@@ -457,6 +457,16 @@ fn lists_and_buttons() {
     let benefit = &model.population.input_benefits[0];
     assert_eq!(benefit.additional_supply.as_deref(), Some("3"));
 
+    // On an empty place a double-click adds a row (72899).
+    app.test_set_picker_replace("1010196", "1010192");
+    app.test_double_click("$LREPLACE");
+    let replaced = rows(&app, "$LREPLACE");
+    assert_eq!(replaced.len(), 2);
+    let new = replaced.iter().position(|row| row[2] == "1010196");
+    app.test_form()
+        .listview_select("$LREPLACE", new.expect("the new row"));
+    app.test_form().listview_delete_selected("$LREPLACE");
+
     for (button, hidden, guid, name) in [
         (
             "$BTREPLACEWORKFORCE",
