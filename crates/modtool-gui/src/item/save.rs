@@ -227,7 +227,7 @@ impl ItemApp {
         let mut document = None;
         for guid in targets.iter().filter(|guid| is_mod_guid(guid)) {
             let folder = files.join("_lEffectsMODs");
-            let Some(file) = crate::effectlist_ui::find_guid_xml_in_dir(&folder, guid) else {
+            let Some(file) = modtool_features::object_files::find_by_id(&folder, guid, false) else {
                 continue;
             };
             let bytes = fs::read(&file).map_err(|error| format!("{}: {error}", file.display()))?;

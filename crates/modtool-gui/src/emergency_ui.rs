@@ -97,7 +97,7 @@ impl<'a> EmergencyDialog<'a> {
         self.resources
             .editor_files
             .as_ref()
-            .and_then(|folder| find_t_all_wrapper(&folder.join("_tAll"), guid, false).ok()?)
+            .and_then(|folder| find_t_all_wrapper(&folder.join("_tAll"), guid, false))
             .and_then(|file| Document::parse_bytes(&fs::read(file).ok()?).ok())
             .map(|document| values_below(&document, document.root(), parent, name))
             .unwrap_or_default()
