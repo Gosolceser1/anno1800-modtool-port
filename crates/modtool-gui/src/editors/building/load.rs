@@ -9,10 +9,9 @@ impl BuildingApp {
         let _wait = WaitCursor::new();
         let editor_files = self.resources.editor_files.clone();
         let files = editor_files.as_deref();
-        let Some(loaded) = self.loaded.as_mut() else {
+        let Some(loaded) = self.loaded.as_ref() else {
             return;
         };
-        loaded.restore_record(record);
         let mut model =
             match BuildingModel::load(loaded, record, self.kind, files, &self.texts, self.lang) {
                 Ok(model) => model,

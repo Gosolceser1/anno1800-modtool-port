@@ -86,9 +86,6 @@ impl ProductApp {
         guid: &str,
         quiet_errors: bool,
     ) {
-        if let Some(loaded) = self.loaded.as_mut() {
-            loaded.restore_record(record_index);
-        }
         let Some(loaded) = self.loaded.as_ref() else {
             return;
         };
