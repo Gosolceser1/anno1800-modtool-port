@@ -36,10 +36,6 @@ impl BuildingApp {
         self.handle_combo("$CBPARTICIPANTS");
     }
 
-    pub fn test_model_viewer(&self) -> Option<&ModelViewer> {
-        self.model_viewer.as_ref()
-    }
-
     pub fn test_set_import_result(&mut self, outcome: Option<&str>) {
         self.picker_seam.import = Some(Ok(outcome.map(str::to_owned)));
     }

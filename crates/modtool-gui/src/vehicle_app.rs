@@ -14,7 +14,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 use modtool_anno::splitter::serialize_asset_xml;
 use modtool_core::asset_xml::Document;
-use modtool_features::costs::MATERIAL_DEFAULT;
+use modtool_features::costs::shown_cost;
 use modtool_features::docklands::TradeRouteSettings;
 use modtool_features::editors_objects::{
     CostItem, GlobalTradeSettings, MaintenanceItem, ShipyardState, VEHICLE_TEMPLATES, VehicleModel,
@@ -35,9 +35,7 @@ use crate::form_data_vehicle::{VEHICLE_CONTROLS, VEHICLE_MENUS, VEHICLE_WINDOW};
 use crate::history_side::HistoryHost;
 use crate::infomsg_ui::{COL_BACK, COL_GREEN, COL_RED, COL_YELLOW};
 use crate::loader::{CatalogLoader, LoadTarget, LoadedCatalog, LoaderEvent, load_object};
-use crate::model_viewer::{
-    ModelViewer, ModelViewerOptions, model_viewer_button_image, open_model_viewer,
-};
+use crate::model_viewer;
 use crate::native::{
     CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages, status,
 };
@@ -105,8 +103,6 @@ pub struct VehicleApp {
     allocator: Option<GuidAllocator>,
     prompt: Option<Prompt>,
     prompt_action: Option<PromptAction>,
-    /// In-process model viewer (`$BTMODELVIEW` toggle).
-    model_viewer: Option<ModelViewer>,
     /// One-shot test seam for the modal picker helpers.
     picker_seam: PickerSeam,
     /// Test/evidence override for the writable quicksave workspace root.
@@ -253,24 +249,6 @@ fn attackable_field(model: &VehicleModel, index: usize) -> Option<&Option<String
         5 => Some(&attackable.can_be_attacked_by_player),
         _ => None,
     }
-}
-
-/// Ingredient and amount shown in a cost slot (51218-51245): empty without an
-/// amount, a default material without an ingredient, no amount for 0.
-fn cost_slot(costs: &[CostItem], index: usize) -> (&str, &str) {
-    let Some(item) = costs.get(index) else {
-        return ("", "");
-    };
-    let Some(amount) = item.amount.as_deref().filter(|amount| !amount.is_empty()) else {
-        return ("", "");
-    };
-    let ingredient = item
-        .ingredient
-        .as_deref()
-        .filter(|ingredient| !ingredient.is_empty())
-        .unwrap_or(MATERIAL_DEFAULT[index]);
-    let zero = autoit_int(amount) == 0;
-    (ingredient, if zero { "" } else { amount })
 }
 
 /// Write `model.costs[index]` field, extending with empty `CostItem`s only
@@ -460,7 +438,6 @@ impl VehicleApp {
             allocator,
             prompt: None,
             prompt_action: None,
-            model_viewer: None,
             picker_seam: PickerSeam::default(),
             quick_root_override: None,
             export_root_override: None,
@@ -513,6 +490,7 @@ impl VehicleApp {
     /// trigger radio "Always", `$AUTOSHIPCARGO` and the
     /// `RESETGLOBALSETTINGS` defaults.
     fn initialise_controls(&mut self) {
+        model_viewer::bind_button(&self.form, "$BTMODELVIEW", &self.resources);
         let path_items = path_planner_items(self.lang);
         self.form
             .combo_set_items("$CPATHPLANNERLAYER", &path_items, Some(0));
@@ -629,9 +607,6 @@ impl VehicleApp {
         if let Some(prompt) = self.prompt.take() {
             drop(prompt);
         }
-        if let Some(mut viewer) = self.model_viewer.take() {
-            viewer.close();
-        }
         self.write_report();
         crate::app::remember_editor_session(self.form.hwnd, self.lang);
         self.next_editor
@@ -734,6 +709,7 @@ impl VehicleApp {
         write_current_asset(&self.resources, guid, &state.source_xml);
         // The trade settings belong to the window, not to the ship.
         state.trade = self.trade.clone();
+        model_viewer::show_object(&self.resources, &self.texts, guid, 5);
         self.add_to_history(guid);
         let home = crate::paths::uses_home();
         if home
@@ -928,7 +904,19 @@ impl VehicleApp {
 
             // XMLGETCOSTSFARMSFACTORIES (51196): 4 visible slots, 6 hidden GUIDs.
             for index in 0..6 {
-                let (ingredient, amount) = cost_slot(&model.costs, index);
+                let cost = model
+                    .costs
+                    .get(index)
+                    .and_then(|item| {
+                        shown_cost(
+                            item.ingredient.as_deref().unwrap_or(""),
+                            item.amount.as_deref().unwrap_or(""),
+                            false,
+                            index,
+                        )
+                    })
+                    .unwrap_or_default();
+                let (ingredient, amount) = (cost.ingredient.as_str(), cost.amount.as_str());
                 let slot = index + 1;
                 form.set_text(&format!("$IINGREDIENTGUID{slot}"), ingredient);
                 if index < 4 {
@@ -1128,35 +1116,7 @@ impl VehicleApp {
             self.dispatch_prompt(event);
             return;
         }
-        if self.dispatch_model_viewer(event) {
-            return;
-        }
         self.dispatch_main(event);
-    }
-
-    /// Route events for the in-process model viewer (`$BTMODELVIEW`): events
-    /// of the viewer window and `Esc` close it; closing drops the window and
-    /// resets the button image.
-    fn dispatch_model_viewer(&mut self, event: UiEvent) -> bool {
-        let Some(viewer) = self.model_viewer.as_mut() else {
-            return false;
-        };
-        let hwnd = viewer.hwnd() as isize;
-        let targets_viewer = event.window() == hwnd;
-        let escape = matches!(event, UiEvent::Key { vk: 0x1B, .. });
-        if targets_viewer || escape {
-            let closed = viewer.handle_event(event);
-            if closed || viewer.is_closed() {
-                self.model_viewer = None;
-                self.form.set_image(
-                    "$BTMODELVIEW",
-                    &self.resources,
-                    model_viewer_button_image(false),
-                );
-            }
-            return true;
-        }
-        false
     }
 
     fn dispatch_prompt(&mut self, event: UiEvent) {
@@ -1226,7 +1186,7 @@ impl VehicleApp {
             0x73 /* F4 */ => self.request_editor(EditorKind::Item),
             0x74 /* F5 */ => {} // already the active editor
             0x75 /* F6 */ => self.request_editor(EditorKind::Public),
-            0x76 /* F7 */ => self.toggle_model_viewer(&self.form.text("$IGUID")),
+            0x76 /* F7 */ => self.toggle_model_viewer("$IGUID"),
             0x77 /* F8 */ => self.open_xml_search_dialog(),
             0x78 /* F9 */ => self.import_object(),
             0x79 /* F10 */ => self.export(),
@@ -1789,7 +1749,7 @@ impl VehicleApp {
             }
             "$ATTACKABLEPROPERTIES[5]" => self.toggle_can_be_attacked(),
             "$BTMODELDEF" => self.set_model_from_current_guid(),
-            "$BTMODELVIEW" => self.toggle_model_viewer(&self.form.text("$IMODELGUID")),
+            "$BTMODELVIEW" => self.toggle_model_viewer("$IMODELGUID"),
             "$BTMODEL" => self.pick_model_dialog(),
             "$BTICON" => self.open_icon_chooser_dialog(),
             "$BTFIXEDCARGO" => self.pick_fixed_cargo(),
@@ -1869,25 +1829,23 @@ impl VehicleApp {
         }
     }
 
+    /// `MODELVIEWER(…, 1)`: open or close the viewer for the GUID in `var`.
+    fn toggle_model_viewer(&self, var: &str) {
+        let guid = self.form.text(var);
+        model_viewer::toggle(self.lang, &self.resources, &self.texts, &guid, 5);
+    }
+
     /// `$BTMODEL` (`GETMODEL`, 73726–73732): native `_lModels` chooser; a
     /// picked model GUID updates `$BTMODEL`, `$IMODELGUID`, their tooltip and
     /// the bound model (`model_guid`).
     fn pick_model_dialog(&mut self) {
-        let initial = self
-            .state
-            .as_ref()
-            .map(|state| state.model_guid.clone())
-            .filter(|guid| !guid.trim().is_empty())
-            .or_else(|| {
-                let text = self.form.text("$IMODELGUID");
-                (!text.trim().is_empty()).then_some(text)
-            });
         let Some(res) = pick_model(
             &mut self.picker_seam,
             self.form.hwnd,
             self.lang,
             &self.resources,
-            initial.as_deref(),
+            self.loaded.as_ref(),
+            &self.texts,
         ) else {
             return;
         };
@@ -1899,42 +1857,6 @@ impl VehicleApp {
             state.model_guid = res.clone();
             state.model_label = label;
             state.editor.model.model_guid = Some(res);
-        }
-    }
-
-    /// `MODELVIEWER($GUID, 1)`: open the model viewer or close it.
-    fn toggle_model_viewer(&mut self, guid: &str) {
-        if self.model_viewer.is_some() {
-            if let Some(mut viewer) = self.model_viewer.take() {
-                viewer.close();
-            }
-            self.form.set_image(
-                "$BTMODELVIEW",
-                &self.resources,
-                model_viewer_button_image(false),
-            );
-            return;
-        }
-        let mut options = ModelViewerOptions::for_model_guid(self.lang, guid.trim());
-        options = options.with_parent(self.form.hwnd);
-        if let Some(dir) = self.resources.modtool_dir.clone() {
-            options = options.with_app_dir(dir);
-        }
-        match open_model_viewer(&self.resources, &options) {
-            Ok(Some(viewer)) => {
-                self.form
-                    .set_image("$BTMODELVIEW", &self.resources, viewer.button_image());
-                self.model_viewer = Some(viewer);
-            }
-            Ok(None) => {}
-            Err(error) => {
-                message_box(
-                    self.form.hwnd,
-                    &format!("Could not open the model viewer: {error}"),
-                    APP_TITLE,
-                    0x30,
-                );
-            }
         }
     }
 
@@ -3099,13 +3021,6 @@ impl VehicleApp {
     #[doc(hidden)]
     pub fn test_set_picker_result(&mut self, guid: &str) {
         self.picker_seam.picked = Some(guid.to_owned());
-    }
-
-    /// Test/evidence instrumentation: open model viewer state (`None` when
-    /// closed).
-    #[doc(hidden)]
-    pub fn test_model_viewer(&self) -> Option<&ModelViewer> {
-        self.model_viewer.as_ref()
     }
 
     /// Test/evidence instrumentation: canned `IMPORTOBJECT` picker result.

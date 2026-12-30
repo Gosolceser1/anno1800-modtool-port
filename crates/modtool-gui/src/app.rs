@@ -147,24 +147,6 @@ pub(crate) fn pick_quick(
     crate::quickload::quick_load(parent, lang, resources, loaded, texts, request)
 }
 
-/// Old form of [`pick_quick`]: one row, first folder.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn pick_filter(
-    seam: &mut PickerSeam,
-    parent: HWND,
-    lang: Lang,
-    resources: &Resources,
-    texts: &GameTexts,
-    _title0: &str,
-    _title1: &str,
-    filter: &str,
-    _width: i32,
-    _height: i32,
-) -> Option<String> {
-    let request = crate::quickload::QuickRequest::new(filter, 1);
-    pick_quick(seam, parent, lang, resources, None, texts, &request).pop()
-}
-
 /// `picker_support::pick_from_id_cache` with the one-shot test seam.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn pick_id_cache(
@@ -203,19 +185,21 @@ pub(crate) fn pick_trigger_target(
     crate::trigger_ui::pick_trigger_target(parent, lang, resources, texts, kind, initial)
 }
 
-/// `model_viewer::choose_model` (`GETMODEL`, F55-style `#_lModels` QUICKLOAD)
-/// with the one-shot test seam.
+/// `GETMODEL` (72576): `QUICKLOAD` for a model, also of objects without an
+/// editor.
 pub(crate) fn pick_model(
     seam: &mut PickerSeam,
     parent: HWND,
     lang: Lang,
     resources: &Resources,
-    initial: Option<&str>,
+    loaded: Option<&crate::loader::LoadedCatalog>,
+    texts: &GameTexts,
 ) -> Option<String> {
-    if let Some(guid) = seam.picked.take() {
-        return Some(guid);
-    }
-    crate::model_viewer::choose_model(parent, lang, resources, initial)
+    let request = crate::quickload::QuickRequest {
+        all_assets: true,
+        ..crate::quickload::QuickRequest::new("#_lModels", 1)
+    };
+    pick_quick(seam, parent, lang, resources, loaded, texts, &request).pop()
 }
 
 /// `picker_support::pick_object_percent` (`GETOBJECTPERCENT` F19) returning
@@ -1641,6 +1625,12 @@ fn run_editor(options: LaunchOptions) -> Result<Left, String> {
     }
     use crate::building::BuildingApp;
     let kind = options.editor;
+    use EditorKind::{Factory, Farm, Item, Product, Public, Vehicle};
+    match kind {
+        Farm | Factory | Vehicle | Public => crate::model_viewer::set_visible(true),
+        Product | Item => crate::model_viewer::set_visible(false),
+        _ => {}
+    }
     Ok(match kind {
         EditorKind::Product => run(App::new(options)?, App::run_loop),
         EditorKind::Farm | EditorKind::Factory => {
@@ -1651,7 +1641,7 @@ fn run_editor(options: LaunchOptions) -> Result<Left, String> {
             run(BuildingApp::new(options, kind)?, BuildingApp::run_loop)
         }
         EditorKind::Item => {
-            use crate::item_app::ItemApp as Editor;
+            use crate::item::ItemApp as Editor;
             run(Editor::new(options)?, Editor::run_loop)
         }
         EditorKind::Vehicle => {
@@ -2576,7 +2566,13 @@ impl App {
             0x73 /* F4 */ => self.request_editor(EditorKind::Item),
             0x74 /* F5 */ => self.request_editor(EditorKind::Vehicle),
             0x75 /* F6 */ => self.request_editor(EditorKind::Public),
-            0x76 /* F7 */ => {} // TOGGLEMODELVIEWER: this editor has no viewer in the port yet
+            0x76 /* F7 */ => crate::model_viewer::toggle(
+                self.lang,
+                &self.resources,
+                &self.texts,
+                &self.form.text("$IGUID"),
+                1,
+            ),
             0x77 /* F8 */ => self.open_xml_search_dialog(),
             0x78 /* F9 */ => self.import_object(),
             0x79 /* F10 */ => self.export_product(),
@@ -2945,23 +2941,8 @@ impl App {
         }
     }
 
-    /// Writable `DemandLayout` for the `$PRODPOP*` editor: the sandbox
-    /// `<settings-app-root>/product-demand` gets a copy of the shipped
-    /// `EditorFiles/Population` inputs once (`Temp/Population` is the working
-    /// copy created by `REFRESHDEMAND`).
-    fn demand_layout(&self) -> crate::demand_ui::DemandLayout {
-        let root = crate::paths::home(&self.resources);
-        if let Some(shipped) = self.resources.editor_files.as_ref() {
-            let _ = copy_sandbox_tree(
-                &shipped.join("Population"),
-                &root.join("EditorFiles").join("Population"),
-            );
-        }
-        crate::demand_ui::DemandLayout::new(root)
-    }
-
-    /// `LOADPRODUCTXML` → `REFRESHDEMAND(0)` (50421): the consumers of the
-    /// loaded product.
+    /// `LOADPRODUCTXML` → `REFRESHDEMAND(0)` (50421) + `REFRESHDEMANDVALUES`
+    /// (50199–50270): rebuild the demand editor for the current model.
     fn refresh_demand_panel(&mut self) {
         let Some(model) = self.model.as_ref() else {
             self.demand = None;
@@ -2969,7 +2950,7 @@ impl App {
         };
         let guid = model.guid.clone();
         let is_abstract = model.abstract_good;
-        let layout = self.demand_layout();
+        let layout = demand_layout(&self.resources);
         let mut demand = crate::product_demand::PopulationDemandEditor::new(layout);
         demand.reload_texts(&self.resources, self.lang);
         demand.set_product_guid(&guid);
@@ -4164,18 +4145,6 @@ fn category_index_from_label(model: &ProductModel, texts: &GameTexts) -> Option<
         .category_options
         .iter()
         .position(|option| option.label == model.category_guid)
-}
-
-pub(crate) fn sanitize_file_name(name: &str) -> String {
-    name.chars()
-        .map(|c| {
-            if matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') {
-                '_'
-            } else {
-                c
-            }
-        })
-        .collect()
 }
 
 fn wide(text: &str) -> Vec<u16> {

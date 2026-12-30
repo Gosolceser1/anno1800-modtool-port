@@ -1,12 +1,11 @@
-//! The effect list window (`CREATEEFFECTLISTGUI` 68123): collects objects and
-//! effect lists and saves them as an effect target pool in a mod of its own
-//! (`EFFECTLISTTOARRAY` 68054). Also the "Contents" windows of the target
-//! lists (`TRACELISTFROMLV` 53011).
+//! The window for own effect lists (`CREATEEFFECTLISTGUI` 68123, form F48)
+//! and the contents of effect lists (`TRACELISTFROMLV` 53011).
 //!
-//! Unlike the original, an effect list that contains itself does not loop
-//! forever, and Esc closes the window.
+//! Fixed: "Close" is readable, a list that contains itself does not run
+//! forever, and a saved list can be chosen right away.
 
 use std::fs;
+use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 
 use windows_sys::Win32::Foundation::HWND;
@@ -15,22 +14,22 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{IsWindow, SetForegroundWindow}
 
 use modtool_core::asset_xml::Document;
 use modtool_features::editors_objects::effect_list_asset;
-use modtool_features::export::sorter_prefix;
+use modtool_features::settings::Settings;
 use modtool_features::translation::{CleanStringMode, clean_string};
-use modtool_mods::guid::Guid;
 use modtool_tools::beautify::beautify_modops;
 
+use crate::app::PickerSeam;
 use crate::choice::{QuickChoice, QuickChoiceParams};
 use crate::desaturate::ModalDesaturation;
-use crate::dialogs::{LEGACY_GUID_BASE, set_used_guids, used_guids};
-use crate::editor_tools::write_object_mod;
+use crate::dialogs::{LEGACY_GUID_BASE, YesNoOptions, set_used_guids, used_guids, yes_no};
+use crate::editor_tools::{ask_value, write_object_mod};
 use crate::form::{Lang, translate};
 use crate::form_data_extra;
 use crate::loader::LoadedCatalog;
-use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, message_box};
-use crate::packaging::{MODTOOL_TAG_FILE, sanitize_mod_folder_name, validate_export_modops};
-use crate::paths::home;
+use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events};
+use crate::packaging::{MODTOOL_TAG_FILE, validate_export_modops};
 use crate::quickload::{QuickLoad, QuickLoadEnv};
+use crate::quicksave::sorted_mod_folder_name;
 use crate::resources::Resources;
 use crate::texts::GameTexts;
 
@@ -42,10 +41,8 @@ pub const EFFECTLIST_HEIGHT: i32 = 362;
 pub const ADD_OBJECTS_FILTER: &str = "_tFarmsAll;_tFarmsMODs;_tFactoriesAll;_tFactoriesMODs;_tPublicAll;_tPublicMODs;_sShipsAll;_sShipsMODs";
 /// `$BTADDLIST` / `$BTLOADLIST` `QUICKLOAD` filter (68194, 68216).
 pub const EFFECT_LISTS_FILTER: &str = "#_lEffects";
-/// `EFFECTLISTTOARRAY` mod content type (`modtool.tag`, 68116).
-pub const EFFECT_LIST_CONTENT_TYPE: &str = "Effect list";
-/// `<ModOp GUID="6000018" Type="AddNextSibling">` anchor (68075).
-pub const EFFECT_LIST_MODOP_GUID: &str = "6000018";
+/// New lists are put behind this one (68075).
+const EFFECT_LIST_ANCHOR: &str = "6000018";
 /// `GUI_TRANSLATE("Target list")` title of the read-only contents
 /// `QUICKCHOICE` (66899, 68188, 73014).
 pub const PEEK_TITLE_KEY: &str = "Target list";
@@ -64,47 +61,6 @@ fn live_parent(parent: HWND) -> Option<HWND> {
     } else {
         None
     }
-}
-
-/// `GETUSERVALUE("List Name", …, "", 0)` (68056) through the ported
-/// single-input prompt; the owner window is disabled while the prompt is up.
-fn ask_list_name(resources: &Resources, lang: Lang, owner: HWND) -> Option<String> {
-    let message = translate(lang, "List Name");
-    let mut prompt = crate::app::build_prompt(resources, lang, owner, &message, "").ok()?;
-    let owner_alive = !owner.is_null() && unsafe { IsWindow(owner) != 0 };
-    if owner_alive {
-        unsafe {
-            EnableWindow(owner, 0);
-        }
-    }
-    let mut quit = false;
-    while !prompt.done {
-        let (q, events) = crate::native::pump_shortcuts(&[VK_RETURN, VK_ESCAPE], 10);
-        if q {
-            quit = true;
-            break;
-        }
-        for event in events {
-            prompt.handle_event(event);
-            if prompt.done {
-                break;
-            }
-        }
-    }
-    if quit && !prompt.done {
-        prompt.done = true;
-        prompt.accepted = false;
-    }
-    let accepted = prompt.accepted;
-    let value = prompt.value.clone();
-    drop(prompt);
-    if owner_alive {
-        unsafe {
-            EnableWindow(owner, 1);
-            SetForegroundWindow(owner);
-        }
-    }
-    if accepted { Some(value) } else { None }
 }
 
 /// `QUICKLOAD("", filter, tag, mode, $PARENT)` replacement callback.
@@ -159,7 +115,7 @@ impl<'a> EffectListOptions<'a> {
 
 /// `FILENAMEWILD(dir & "\<guid> ")`: first sorted file whose name starts with
 /// `"<guid> "` and ends with `.xml`.
-fn find_guid_xml_in_dir(dir: &Path, guid: &str) -> Option<PathBuf> {
+pub(crate) fn find_guid_xml_in_dir(dir: &Path, guid: &str) -> Option<PathBuf> {
     let guid = guid.trim();
     if guid.is_empty() {
         return None;
@@ -495,6 +451,24 @@ fn quickload_result_guids(result: &str) -> Vec<String> {
     guids
 }
 
+/// Write `text` as `folder\\file` and add it to the list of the folder.
+fn add_object_file(folder: &Path, file: &str, text: &str) -> io::Result<()> {
+    fs::create_dir_all(folder)?;
+    fs::write(folder.join(file), text)?;
+    let list = folder.join("xml.List");
+    if list.is_file() {
+        let old = fs::read(&list)?;
+        let line_end = if old.is_empty() || old.ends_with(b"\n") {
+            ""
+        } else {
+            "\r\n"
+        };
+        let mut list = fs::OpenOptions::new().append(true).open(list)?;
+        write!(list, "{line_end}{file}\r\n")?;
+    }
+    Ok(())
+}
+
 fn legacy_free_guid() -> String {
     let mut candidate = crate::dialogs::guid_session_base()
         .unwrap_or_else(|| LEGACY_GUID_BASE.parse().unwrap_or(1_400_000_000));
@@ -814,66 +788,34 @@ impl<'a> EffectListDialog<'a> {
         )
     }
 
-    /// `EFFECTLISTTOARRAY` (68054): the mod `lst_<name>` with an effect target
-    /// pool of `guids`, and its entries in `EditorFiles`. Returns the new GUID.
+    /// `EFFECTLISTTOARRAY` (68054): the mod `lst_<name>` with the list, and its
+    /// file in `EditorFiles`, where the pickers find it. Returns the new GUID.
     pub fn create_effect_list(&self, name: &str, guids: &[String]) -> Result<String, String> {
-        let Some(mods_root) = self.options.mods_root else {
-            return Err(
-                "Effect list save target (mods folder, $GGTARGET) is not configured".to_owned(),
-            );
-        };
-        let targets: Vec<String> = guids
-            .iter()
-            .map(|guid| guid.trim().to_owned())
-            .filter(|guid| !guid.is_empty())
-            .collect();
-        if targets.is_empty() {
-            return Err("effect list has no target GUIDs".to_owned());
-        }
+        let mods_root = self.options.mods_root.ok_or("no folder for new mods")?;
         let clean = clean_string(name, CleanStringMode::Lower);
-        let sorter =
-            sorter_prefix(crate::save_tools::settings(&home(self.resources)).modtool_first);
-        let folder_name = format!("{sorter}lst_{clean}");
-        sanitize_mod_folder_name(&folder_name)?;
         let guid = match self.options.free_guid {
             Some(allocate) => allocate(),
             None => legacy_free_guid(),
         };
-        let asset = effect_list_asset(&guid, name, &targets).map_err(|error| error.to_string())?;
-        let xml = beautify_modops(&format!(
-            "<ModOps><ModOp GUID=\"{EFFECT_LIST_MODOP_GUID}\" Type=\"AddNextSibling\">{asset}</ModOp></ModOps>"
+        let asset = effect_list_asset(&guid, name, guids).map_err(|error| error.to_string())?;
+        let modops = beautify_modops(&format!(
+            "<ModOps><ModOp GUID=\"{EFFECT_LIST_ANCHOR}\" Type=\"AddNextSibling\">{asset}</ModOp></ModOps>"
         ))
         .map_err(|error| error.to_string())?;
-        validate_export_modops(&xml)?;
-        let mod_dir = mods_root.join(&folder_name);
-        write_object_mod(
-            &mod_dir,
-            EFFECT_LIST_CONTENT_TYPE,
-            xml.as_bytes(),
-            &guid,
-            name,
-            &[],
-        )?;
-        let write = |path: PathBuf, text: &str| {
-            fs::write(&path, text)
-                .map_err(|error| format!("cannot write {}: {error}", path.display()))
-        };
+        validate_export_modops(&modops)?;
+        let settings = Settings::load(&crate::paths::home(self.resources));
+        let modtool_first = settings.is_ok_and(|load| load.settings.modtool_first);
+        let folder = sorted_mod_folder_name(modtool_first, &format!("lst_{clean}"));
+        let folder = mods_root.join(folder);
+        write_object_mod(&folder, "Effect list", modops.as_bytes(), &guid, name, &[])?;
         // 68115: no empty line at the end, unlike CREATEMODROOT.
-        write(
-            mod_dir.join(MODTOOL_TAG_FILE),
-            &format!("[ModTool]\r\n{EFFECT_LIST_CONTENT_TYPE}\r\n"),
-        )?;
-        // 68108-68114: the pickers find the list at once.
-        if let Some(editor_files) = self
-            .options
-            .editor_files
-            .or(self.resources.editor_files.as_deref())
-        {
-            for folder in ["_lEffectsMODs", "_lEffects", "_tAll"] {
-                let folder = editor_files.join(folder);
-                fs::create_dir_all(&folder)
-                    .map_err(|error| format!("cannot create {}: {error}", folder.display()))?;
-                write(folder.join(format!("{guid} [{clean}_MOD].xml")), &xml)?;
+        fs::write(folder.join(MODTOOL_TAG_FILE), "[ModTool]\r\nEffect list\r\n")
+            .map_err(|error| format!("{MODTOOL_TAG_FILE}: {error}"))?;
+        if let Some(files) = self.options.editor_files {
+            let file = format!("{guid} [{clean}_MOD].xml");
+            for folder in ["_tAll", "_lEffectsMODs", "_lEffects"] {
+                add_object_file(&files.join(folder), &file, &modops)
+                    .map_err(|error| format!("{folder}\\{file}: {error}"))?;
             }
         }
         self.options.texts.insert(&guid, name);
@@ -895,7 +837,15 @@ impl<'a> EffectListDialog<'a> {
         }
         let name = match self.options.name_prompt {
             Some(prompt) => prompt(),
-            None => ask_list_name(self.resources, self.lang, self.form.hwnd),
+            None => ask_value(
+                &mut PickerSeam::default(),
+                self.form.hwnd,
+                self.lang,
+                self.resources,
+                "List Name",
+                "",
+                false,
+            ),
         };
         let Some(name) = name else {
             return false;
@@ -910,7 +860,7 @@ impl<'a> EffectListDialog<'a> {
                 true
             }
             Err(error) => {
-                self.notice = Some(format!("Effect list could not be saved: {error}"));
+                self.notice = Some(format!("{}: {error}", translate(self.lang, "Illegal name")));
                 false
             }
         }
@@ -991,7 +941,12 @@ impl<'a> EffectListDialog<'a> {
             for event in events {
                 self.handle_event(event);
                 if let Some(notice) = self.take_notice() {
-                    message_box(self.form.hwnd, &notice, crate::app::APP_TITLE, 0x30);
+                    let options = YesNoOptions {
+                        text: &notice,
+                        mode: 2,
+                        ..Default::default()
+                    };
+                    yes_no(self.form.hwnd, self.lang, self.resources, &options);
                 }
                 if self.done {
                     break;
@@ -1027,10 +982,4 @@ pub fn effect_list_dialog(
             None
         }
     }
-}
-
-/// Parse a new GUID string into the validated ModOps [`Guid`] type (helper
-/// for callers that want to validate the blocking result).
-pub fn parse_effect_list_guid(guid: &str) -> Option<Guid> {
-    guid.trim().parse::<Guid>().ok()
 }

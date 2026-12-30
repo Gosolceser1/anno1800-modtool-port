@@ -223,31 +223,10 @@ impl PublicApp {
         set_rows_mode(&self.form, InsertMode::Before, self.lang);
     }
 
-    pub(super) fn toggle_model_viewer(&mut self) {
-        if let Some(mut viewer) = self.model_viewer.take() {
-            viewer.close();
-            self.form.set_image(
-                "$BTMODELVIEW",
-                &self.resources,
-                model_viewer_button_image(false),
-            );
-            return;
-        }
-        let guid = self.form.text("$IMODELGUID");
-        let mut options =
-            ModelViewerOptions::for_model_guid(self.lang, guid.trim()).with_parent(self.form.hwnd);
-        if let Some(dir) = self.resources.modtool_dir.clone() {
-            options = options.with_app_dir(dir);
-        }
-        match open_model_viewer(&self.resources, &options) {
-            Ok(Some(viewer)) => {
-                self.form
-                    .set_image("$BTMODELVIEW", &self.resources, viewer.button_image());
-                self.model_viewer = Some(viewer);
-            }
-            Ok(None) => {}
-            Err(error) => self.warn(&format!("Could not open the model viewer: {error}")),
-        }
+    /// `MODELVIEWER(…, 1)`: open or close the viewer for the GUID in `var`.
+    pub(super) fn toggle_model_viewer(&self, var: &str) {
+        let guid = self.form.text(var);
+        model_viewer::toggle(self.lang, &self.resources, &self.texts, &guid, 6);
     }
 
     /// Tools menu `$M_DEFSETTINGS`: native `CREATEABOUTGUI` (F44, 65472–65743).

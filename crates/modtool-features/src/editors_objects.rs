@@ -1154,9 +1154,11 @@ impl ExpeditionFields {
         )?;
         // Attribute list
         if self.attributes != baseline.attributes {
+            // Slots without an amount are not written (56645, 59535).
             let list: Vec<(Option<&str>, Option<&str>)> = self
                 .attributes
                 .iter()
+                .filter(|a| a.amount.as_deref().map_or(0, autoit_int) != 0)
                 .map(|a| (a.attribute.as_deref(), a.amount.as_deref()))
                 .collect();
             rebuild_item_list(

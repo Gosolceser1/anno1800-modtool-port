@@ -370,16 +370,9 @@ fn farm_picker_arms_update_model_lists_and_trigger_state() {
     assert_eq!(app.test_form().text("$IMODELGUID"), "1010262");
     assert_eq!(app.test_model().expect("model").model_guid, "1010262");
     app.test_click("$BTMODELVIEW");
-    assert!(
-        app.test_model_viewer()
-            .is_some_and(|viewer| !viewer.is_closed()),
-        "model viewer opens for $IMODELGUID"
-    );
+    assert!(crate::model_viewer::is_open());
     app.test_click("$BTMODELVIEW");
-    assert!(
-        app.test_model_viewer().is_none(),
-        "second $BTMODELVIEW click closes and drops the viewer"
-    );
+    assert!(!crate::model_viewer::is_open());
 
     // Trigger target pick (CHECKTRIGGERRADIO): object target gets GUID,
     // amount 1 and label; an empty paired row receives the same target.
@@ -948,4 +941,36 @@ fn a_saved_mod_restores_its_modtool_block() {
         model.build_menu_rows[0][3..],
         ["25000", "1010262", "0", "3"]
     );
+}
+
+#[test]
+fn a_cloned_field_becomes_a_mod_and_the_field_of_the_farm() {
+    let fixture = building_fixture();
+    let mut app = load_building_app(&fixture, BuildingKind::Farm, "1010262");
+    let root = tempfile::tempdir().unwrap();
+    app.test_set_export_root(root.path());
+    let files = root.path().join("EditorFiles");
+    fs::create_dir_all(files.join("_tAll")).unwrap();
+    fs::write(
+        files.join("_tAll/1010270 [Field].xml"),
+        "<ModOps><ModOp GUID=\"1010270\" Type=\"replace\" Path=\"/\"><Asset>\
+         <Template>Farmfield</Template><Values><Standard><GUID>1010270</GUID><ID>F</ID></Standard>\
+         <Building><AssociatedRegions>Moderate</AssociatedRegions></Building>\
+         <ModuleIrrigation /></Values></Asset></ModOp></ModOps>",
+    )
+    .unwrap();
+    app.clone_farm_field(&files, "1010270", "My Field").unwrap();
+
+    let guid = app.form.text("$IMODULEGUID");
+    assert!(is_own(&guid), "{guid}");
+    assert_eq!(app.form.text("$BTMODULE"), "My Field");
+    assert_eq!(app.text_for(&guid), "My Field");
+    let folder = root.path().join("new_mods/_field_my_field");
+    let xml = fs::read_to_string(folder.join("data/config/export/main/asset/assets.xml")).unwrap();
+    assert!(xml.contains(&format!("<GUID>{guid}</GUID>")), "{xml}");
+    assert!(xml.contains("Moderate;Colony01;Africa;Arctic"));
+    assert!(xml.contains("<RequiresIrrigation>0</RequiresIrrigation>"));
+    let tag = fs::read_to_string(folder.join("modtool.tag")).unwrap();
+    assert!(tag.contains("Farm Field"), "{tag}");
+    assert!(app.clone_farm_field(&files, "5", "X").is_err());
 }

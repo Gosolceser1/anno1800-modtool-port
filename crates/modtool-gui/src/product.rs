@@ -798,7 +798,7 @@ pub fn expedition_label(editor_files: Option<&Path>, attribute: &str, texts: &Ga
 }
 
 /// The attribute name for a text GUID (`$ODICTEXP`), used when QuickLoad picks
-/// an expedition bonus (wired in `app.rs`, `item_app.rs` and `vehicle_app.rs`).
+/// an expedition bonus (wired in `app.rs`, `item/` and `vehicle_app.rs`).
 pub fn expedition_attribute_for_guid(editor_files: Option<&Path>, guid: &str) -> Option<String> {
     expedition_attribute_guids(editor_files)
         .into_iter()

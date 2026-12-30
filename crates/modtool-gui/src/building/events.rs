@@ -4,7 +4,7 @@ use super::*;
 
 impl BuildingApp {
     pub(super) fn dispatch(&mut self, event: UiEvent) {
-        if self.dispatch_model_viewer(event) || self.history_event(&event) {
+        if self.history_event(&event) {
             return;
         }
         // The window of a key event is the control with the focus.
@@ -39,22 +39,6 @@ impl BuildingApp {
             }
             _ => {}
         }
-    }
-
-    /// The model viewer closes with its own button or `Esc`.
-    pub(super) fn dispatch_model_viewer(&mut self, event: UiEvent) -> bool {
-        let Some(viewer) = self.model_viewer.as_mut() else {
-            return false;
-        };
-        let escape = matches!(event, UiEvent::Key { vk: 0x1B, .. });
-        if event.window() != viewer.hwnd() as isize && !escape {
-            return false;
-        }
-        if viewer.handle_event(event) || viewer.is_closed() {
-            self.model_viewer = None;
-            self.show_viewer_button();
-        }
-        true
     }
 
     /// `INFOBOX` (68268)
@@ -346,13 +330,13 @@ impl BuildingApp {
             "$BTFREEAREATYPE" => self.pick_from_cache(var, "Type", "freeAreaTypes.cache"),
             "$BTCHOOSEINFLUENCECOSTTYPE" => self.pick_influence_cost_type(),
             "$BTMODEL" => {
-                let current = form.text("$IMODELGUID");
                 let picked = pick_model(
                     &mut self.picker_seam,
                     self.form.hwnd,
                     self.lang,
                     &self.resources,
-                    Some(current.as_str()).filter(|guid| !guid.is_empty()),
+                    self.loaded.as_ref(),
+                    &self.texts,
                 );
                 if let Some(guid) = picked {
                     self.form.set_text("$BTMODEL", &self.text_for(&guid));
