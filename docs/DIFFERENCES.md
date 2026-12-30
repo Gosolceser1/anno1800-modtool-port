@@ -45,8 +45,11 @@ original that would lose work or show something wrong. Numbers are lines of
 ## Item and Ship
 
 - Item: no trigger is written for objects of the game (56382).
+- Item: the chances of the trade goods of the game are kept (the original sets them all to 20); values without a field in the window are kept, too.
+- Item: a clone gets its own description number; adding a trader or target twice makes no second row; Enter without a supply does not set the residents to 0.
 - Ship: the reset buttons of the five trade limits reset their own field. In the original all five write into the first one (73552 ff.).
 - Ship: changes made in the text editor survive saving.
+- Ship: "---" removes the projectile; `MultiSelectable` and the reroll cost write their own values; the skins of a clone get their own text numbers; the trade settings load without a message at the start.
 - Ship: the working copy `assets.xml.old` is not left in the mod folder (59637).
 
 ## World Map, Docklands, Research
