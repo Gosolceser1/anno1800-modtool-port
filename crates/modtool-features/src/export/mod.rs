@@ -29,6 +29,7 @@ use modtool_anno::legacy_split::{
 };
 use modtool_core::asset_xml::{Document, NodeId, NodeKind, XmlError};
 use modtool_core::path::{SafeRelativePath, safe_file_name};
+pub(crate) use modtool_core::xml::escape_xml_text;
 use modtool_mods::compiler::LegacyEditor;
 use modtool_mods::guid::{Guid, GuidError, GuidRegistry};
 use modtool_mods::metadata::{MetadataError, ModMetadata};

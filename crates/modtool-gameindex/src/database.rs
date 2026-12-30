@@ -21,6 +21,7 @@
 //! # Ok(()) }
 //! ```
 
+use modtool_core::xml::child_text_nonempty;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -54,13 +55,6 @@ fn parse_file(path: &Path) -> Result<Document, DatabaseError> {
         source,
     })?;
     Document::parse_bytes(&bytes).map_err(DatabaseError::Xml)
-}
-
-fn direct_nonempty(document: &Document, node: NodeId, name: &str) -> Option<String> {
-    document
-        .child_text(node, name)
-        .map(|text| text.trim().to_owned())
-        .filter(|text| !text.is_empty())
 }
 
 #[derive(Debug, Clone)]
@@ -325,8 +319,8 @@ fn index_main(document: &Document) -> BTreeMap<String, MainAsset> {
         else {
             continue;
         };
-        let template = direct_nonempty(document, node, "Template");
-        let base = direct_nonempty(document, node, "BaseAssetGUID");
+        let template = child_text_nonempty(document, node, "Template");
+        let base = child_text_nonempty(document, node, "BaseAssetGUID");
         let values = document.child(node, "Values");
         // Later definitions replace earlier ones with the same GUID, matching
         // the engine's asset tree insert. `MergeStats::duplicate_main_guids`

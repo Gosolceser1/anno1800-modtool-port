@@ -2,6 +2,8 @@
 
 use super::*;
 
+use modtool_core::xml::text_of;
+
 pub(super) fn validate_language(language: &str) -> Result<String, CacheError> {
     match SafeRelativePath::parse(language) {
         Ok(safe) if safe.components().len() == 1 && safe.components()[0] == language => {
@@ -201,13 +203,6 @@ pub(super) fn document_to_string(document: &Document) -> String {
         .write_to(&mut out)
         .expect("writing XML into a String cannot fail");
     out
-}
-
-pub(super) fn text_of(document: &Document, node: NodeId) -> String {
-    document
-        .text_content(node)
-        .map(|text| text.into_owned())
-        .unwrap_or_default()
 }
 
 /// Inner text with surrounding whitespace removed; used for GUIDs, template

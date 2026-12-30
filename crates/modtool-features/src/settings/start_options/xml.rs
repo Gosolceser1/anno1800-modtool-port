@@ -1,6 +1,7 @@
 //! Writing the `<ModOp>` elements.
 
 use super::*;
+use modtool_core::xml::{escape_xml_attr, escape_xml_text};
 
 #[derive(Debug)]
 enum XmlContent {
@@ -43,36 +44,6 @@ impl XmlNode {
     }
 }
 
-fn xml_escape_text(value: &str) -> String {
-    let mut out = String::with_capacity(value.len());
-    for character in value.chars() {
-        match character {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            _ => out.push(character),
-        }
-    }
-    out
-}
-
-fn xml_escape_attr(value: &str) -> String {
-    let mut out = String::with_capacity(value.len());
-    for character in value.chars() {
-        match character {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            '\r' => out.push_str("&#xD;"),
-            '\n' => out.push_str("&#xA;"),
-            '\t' => out.push_str("&#x9;"),
-            _ => out.push(character),
-        }
-    }
-    out
-}
-
 fn xml_indent(out: &mut String, depth: usize) {
     for _ in 0..depth {
         out.push_str("  ");
@@ -87,7 +58,7 @@ fn write_xml_node(out: &mut String, depth: usize, node: &XmlNode) {
         out.push(' ');
         out.push_str(name);
         out.push_str("=\"");
-        out.push_str(&xml_escape_attr(value));
+        out.push_str(&escape_xml_attr(value));
         out.push('"');
     }
     if node.content.is_empty() {
@@ -98,7 +69,7 @@ fn write_xml_node(out: &mut String, depth: usize, node: &XmlNode) {
         && let XmlContent::Text(text) = &node.content[0]
     {
         out.push('>');
-        out.push_str(&xml_escape_text(text));
+        out.push_str(&escape_xml_text(text));
         out.push_str("</");
         out.push_str(node.name);
         out.push_str(">\r\n");

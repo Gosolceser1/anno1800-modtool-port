@@ -3,6 +3,7 @@
 use std::borrow::Cow;
 
 use modtool_core::asset_xml::{Document, NodeId, NodeKind};
+pub(crate) use modtool_core::xml::child_text_trimmed;
 
 /// Split a semicolon-separated value (`Moderate;Colony01`, `Railway;Street`)
 /// into trimmed, non-empty tokens. Empty input yields an empty list.
@@ -98,17 +99,6 @@ pub(crate) fn parse_bool(text: &str) -> Option<bool> {
         "0" | "false" => Some(false),
         _ => None,
     }
-}
-
-/// Trimmed text of the first direct child named `name`.
-pub(crate) fn child_text_trimmed(
-    document: &Document,
-    parent: NodeId,
-    name: &str,
-) -> Option<String> {
-    document
-        .child_text(parent, name)
-        .map(|text| text.trim().to_owned())
 }
 
 pub(crate) fn child_i64(document: &Document, parent: NodeId, name: &str) -> Option<i64> {

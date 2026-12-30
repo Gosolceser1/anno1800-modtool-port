@@ -1,6 +1,7 @@
 //! The texts of a language.
 
 use super::*;
+use modtool_core::xml::text_of;
 
 pub(super) enum TextEntryKind {
     /// `//Texts/Text` in `texts_<lang>.xml`.

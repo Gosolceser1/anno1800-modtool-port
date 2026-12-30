@@ -2,6 +2,7 @@
 
 use super::*;
 use modtool_core::autoit::reaches_own_guids;
+use modtool_core::xml::text_of;
 
 /// Result of [`GameTextDictionary::load_game_texts_xml`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
