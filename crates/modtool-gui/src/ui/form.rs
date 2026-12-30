@@ -126,6 +126,9 @@ pub struct FontSpec {
 }
 
 impl FontSpec {
+    /// Of a window without `GUISetFont`.
+    pub const DEFAULT: Self = Self::new(AUTOIT_DEFAULT_FONT_PT, 400, AUTOIT_DEFAULT_FONT_FACE);
+
     pub const fn new(pt: f32, weight: u16, face: &'static str) -> Self {
         Self { pt, weight, face }
     }

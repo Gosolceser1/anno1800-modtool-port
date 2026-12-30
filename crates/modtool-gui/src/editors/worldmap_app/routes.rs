@@ -20,6 +20,10 @@ impl WorldMapApp {
             let cells = [&row.from_name, &row.from_guid, &row.to_name, &row.to_guid];
             form.listview_add_row("$CONNECTS", &cells.map(String::clone));
         }
+        // 76735
+        for (column, width) in [150, 0, 150, 0].into_iter().enumerate() {
+            form.listview_set_column_width("$CONNECTS", column, width);
+        }
     }
 
     /// Click on a route: show its waypoints (77132).

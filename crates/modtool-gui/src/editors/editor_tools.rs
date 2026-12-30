@@ -557,8 +557,7 @@ pub(crate) fn pick_expedition(
     )
     .into_iter()
     .next()?;
-    let editor_files = tools.resources.editor_files.as_deref();
-    let attribute = crate::editors::product::expedition_attribute_for_guid(editor_files, &guid);
+    let attribute = crate::editors::product::expedition_attribute_for_guid(&guid);
     let perk = attribute
         .as_ref()
         .is_some_and(|name| name.to_ascii_lowercase().contains("perk"));

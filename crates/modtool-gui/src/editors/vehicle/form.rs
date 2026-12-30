@@ -103,9 +103,8 @@ pub(super) fn show(
     for (var, value) in fields(&mut ship.clone()) {
         form.set_text(&var, value);
     }
-    let editor_files = icons.resources.editor_files.as_deref();
     for (index, (attribute, _)) in ship.expedition.iter().enumerate() {
-        let label = expedition_label(editor_files, attribute, icons.texts);
+        let label = expedition_label(attribute, icons.texts);
         form.set_text(&format!("$BTEXP{}", index + 1), &label);
     }
     show_fixed_cargo(form, icons, &ship.fixed_cargo);

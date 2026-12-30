@@ -6,7 +6,7 @@ use std::path::Path;
 use modtool_core::asset_xml::{Document, NodeId, XmlError};
 use modtool_core::autoit::autoit_int;
 
-use super::warehouse_grid::{WarehouseRow, collect_warehouse_rows, parse_list_file_name};
+use super::warehouse_grid::{WarehouseRow, collect_warehouse_rows};
 use crate::data::guid_allocator::{MOD_GUID_BASE, free_guid};
 use crate::data::loader::LoadedCatalog;
 use crate::data::texts::GameTexts;
@@ -234,7 +234,7 @@ impl ProductModel {
                     .child_text(item, "Amount")
                     .map(|text| text.trim().to_owned())
                     .unwrap_or_default();
-                let label = expedition_label(editor_files, &attribute, texts);
+                let label = expedition_label(&attribute, texts);
                 expedition[slot] = ExpeditionSlot {
                     attribute,
                     label,
@@ -482,62 +482,47 @@ fn category_options(texts: &GameTexts) -> Vec<CategoryOption> {
         .collect()
 }
 
-/// Build the attribute GUID -> attribute-name mapping from the original
-/// `EditorFiles/_lExpeditionAll/xml.list` cache (fallback: built-in table).
-fn expedition_attribute_guids(editor_files: Option<&Path>) -> Vec<(String, String)> {
-    let mut entries = Vec::new();
-    if let Some(editor_files) = editor_files {
-        if let Ok(contents) =
-            modtool_core::autoit::read_text(editor_files.join("_lExpeditionAll").join("xml.list"))
-        {
-            for line in contents.lines() {
-                let line = line.trim();
-                if let Some((guid, name)) = parse_list_file_name(line) {
-                    entries.push((guid, name));
-                }
-            }
-        }
-    }
-    if entries.is_empty() {
-        for (guid, name) in [
-            ("12260", "PerkJackOfAllTraits"),
-            ("12261", "PerkEntertainer"),
-            ("12262", "PerkArcheologist"),
-            ("12266", "PerkPolyglot"),
-            ("3920", "Diplomacy"),
-            ("3921", "Melee"),
-            ("3922", "Might"),
-            ("3923", "Navigation"),
-            ("3924", "Medicine"),
-            ("3925", "Faith"),
-            ("3926", "Crafting"),
-            ("3927", "Hunting"),
-        ] {
-            entries.push((guid.to_owned(), name.to_owned()));
-        }
-    }
-    entries
-}
+/// `$ODICTEXP` (44372): the expedition skills and their text ids.
+const EXPEDITION_SKILLS: [(&str, &str); 24] = [
+    ("PerkJackOfAllTraits", "12260"),
+    ("PerkAirship", "12263"),
+    ("PerkEntertainer", "12261"),
+    ("PerkArcheologist", "12262"),
+    ("PerkPolyglot", "12266"),
+    ("Diplomacy", "3920"),
+    ("Melee", "3921"),
+    ("Might", "3922"),
+    ("Navigation", "3923"),
+    ("Medicine", "3924"),
+    ("Faith", "3925"),
+    ("Crafting", "3926"),
+    ("Hunting", "3927"),
+    ("PerkAnthropologist", "3928"),
+    ("PerkHypnotist", "3929"),
+    ("PerkFormerPirate", "3930"),
+    ("PerkDiver", "3931"),
+    ("PerkMilitaryShip", "3932"),
+    ("PerkTradeShip", "3933"),
+    ("PerkZoologist", "9998"),
+    ("PerkFemale", "15798"),
+    ("PerkMale", "15797"),
+    ("PerkSailingShip", "15796"),
+    ("PerkSteamShip", "15795"),
+];
 
-/// `$ODICTEXPREVERSE`: attribute name -> text GUID (e.g. `Medicine` -> `3924`),
-/// then `TEXTFORID`; unknown attributes show `<<ATTR>>` like XMLREADEXPEDITION.
-pub fn expedition_label(editor_files: Option<&Path>, attribute: &str, texts: &GameTexts) -> String {
-    if attribute.is_empty() {
+/// The text of a skill. An unknown one shows `<<name>>` (XMLREADEXPEDITION).
+pub fn expedition_label(skill: &str, texts: &GameTexts) -> String {
+    if skill.is_empty() {
         return String::new();
     }
-    for (guid, name) in expedition_attribute_guids(editor_files) {
-        if name == attribute {
-            return texts.text_for_id(&guid);
-        }
+    match EXPEDITION_SKILLS.iter().find(|(name, _)| *name == skill) {
+        Some((_, guid)) => texts.text_for_id(guid),
+        None => format!("<<{skill}>>"),
     }
-    format!("<<{attribute}>>")
 }
 
-/// The attribute name for a text GUID (`$ODICTEXP`), used when QuickLoad picks
-/// an expedition bonus (wired in `app.rs`, `item/` and `vehicle_app.rs`).
-pub fn expedition_attribute_for_guid(editor_files: Option<&Path>, guid: &str) -> Option<String> {
-    expedition_attribute_guids(editor_files)
-        .into_iter()
-        .find(|(entry_guid, _)| entry_guid == guid)
-        .map(|(_, name)| name)
+/// The skill of a text id, used when an expedition bonus is picked.
+pub fn expedition_attribute_for_guid(guid: &str) -> Option<String> {
+    let skill = EXPEDITION_SKILLS.iter().find(|(_, id)| *id == guid)?;
+    Some(skill.0.to_owned())
 }

@@ -2,8 +2,6 @@
 //! the controls hold the item: loading writes them ([`show`]), saving reads
 //! them ([`read`]). What no control shows is taken from the loaded item.
 
-use std::path::Path;
-
 use modtool_core::autoit::autoit_int;
 use modtool_features::item::{
     ALLOCATIONS, ExpeditionAttribute, InputAmount, InputBenefit, ItemModel, NeedProvideNeed,
@@ -455,13 +453,7 @@ const EXPEDITION: [(&str, &str); 6] = [
 
 /// Write the item into the controls, apart from its number, name, description
 /// and icon.
-pub(crate) fn show(
-    form: &NativeForm,
-    model: &ItemModel,
-    texts: &GameTexts,
-    resources: &Resources,
-    editor_files: Option<&Path>,
-) {
+pub(crate) fn show(form: &NativeForm, model: &ItemModel, texts: &GameTexts, resources: &Resources) {
     let mut model = model.clone();
     form.set_text("$BTTEMPLATE", &model.template);
     form.update_tip("$BTTEMPLATE", &format!("Template: {}", model.template));
@@ -483,7 +475,7 @@ pub(crate) fn show(
         form.set_text(button, &text_for(texts, &form.text(hidden)));
     }
     for (slot, (guid, _)) in EXPEDITION.into_iter().enumerate() {
-        let label = expedition_label(editor_files, &form.text(guid), texts);
+        let label = expedition_label(&form.text(guid), texts);
         form.set_text(&format!("$BTEXP{}", slot + 1), &label);
     }
     let buff = model.item_action.active_buff.as_deref().unwrap_or("");

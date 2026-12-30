@@ -366,7 +366,7 @@ impl ProductApp {
         };
         let slot = &mut model.expedition[number - 1];
         slot.label = self.texts.text_for_id(guid);
-        let name = expedition_attribute_for_guid(self.resources.editor_files.as_deref(), guid);
+        let name = expedition_attribute_for_guid(guid);
         let perk = name
             .as_ref()
             .is_some_and(|name| name.to_ascii_lowercase().contains("perk"));
