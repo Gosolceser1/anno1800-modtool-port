@@ -183,9 +183,13 @@ impl BuildingApp {
         let regions = chain_selection(model).regions;
         let field = clone_farm_field_wrapper(&bytes, &guid, name, regions)
             .map_err(|error| error.to_string())?;
-        let root =
-            crate::app::export_app_root(&self.resources, self.export_root_override.as_deref());
-        let sorter = crate::app::export_layout(&root, "").sorter().to_owned();
+        let root = crate::mod_export::export_app_root(
+            &self.resources,
+            self.export_root_override.as_deref(),
+        );
+        let sorter = crate::mod_export::export_layout(&root, "")
+            .sorter()
+            .to_owned();
         let folder = format!("{sorter}{}", field.mod_folder);
         write_object_mod(
             &root.join("new_mods").join(&folder),

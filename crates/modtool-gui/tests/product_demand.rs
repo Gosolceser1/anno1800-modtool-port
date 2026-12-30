@@ -20,13 +20,12 @@ use modtool_gui::demand_ui::{
     SupplyBalance, ensure_population_copy, population_building_path,
 };
 use modtool_gui::form::Lang;
-use modtool_gui::product_demand::{
+use modtool_gui::product::demand::{
     self, COL_BACKCOLOR, COL_GREEN, COL_RED, COL_YELLOW, DemandCategory, DemandControlsState,
     DemandDataItem, DemandDataModOp, DemandDataPlan, DemandInputValues, GroupNeeds, IMAGE_DELETE,
-    IMAGE_DELETE_DISABLED, NEED_FILES, NEED_POPULATION_GUIDS, PRODPOP_LABEL_VARS, PRODPOP_LIST_VAR,
-    PRODPOP_VALUE_VARS, PopulationDemandEditor, RATE_IMAGE_DOWN1, RATE_IMAGE_DOWN1_DISABLED,
-    RATE_IMAGE_DOWN2, RATE_IMAGE_DOWN2_DISABLED, RATE_IMAGE_UP1, RATE_IMAGE_UP1_DISABLED,
-    RATE_IMAGE_UP2, RATE_IMAGE_UP2_DISABLED, RESIDENT_LIST_COLUMN_WIDTHS, RESIDENT_LIST_COLUMNS,
+    IMAGE_DELETE_DISABLED, NEED_FILES, NEED_POPULATION_GUIDS, PopulationDemandEditor,
+    RATE_IMAGE_DOWN1, RATE_IMAGE_DOWN1_DISABLED, RATE_IMAGE_DOWN2, RATE_IMAGE_DOWN2_DISABLED,
+    RATE_IMAGE_UP1, RATE_IMAGE_UP1_DISABLED, RATE_IMAGE_UP2, RATE_IMAGE_UP2_DISABLED,
 };
 use modtool_gui::resources::Resources;
 use modtool_gui::texts::GameTexts;
@@ -162,6 +161,31 @@ fn editor_for(f: &Fixture, product: &str) -> PopulationDemandEditor {
     editor
 }
 
+fn select_and_load(
+    editor: &mut PopulationDemandEditor,
+    population: &str,
+) -> Result<Option<demand::DemandValuesView>, String> {
+    if !editor.select_population(population) {
+        return Ok(None);
+    }
+    editor.refresh_demand_values().map(Some)
+}
+
+fn guids(list: &str) -> Vec<String> {
+    list.split(';')
+        .map(str::trim)
+        .filter(|guid| !guid.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+fn demand_summary(
+    editor: &PopulationDemandEditor,
+    population: &str,
+) -> Result<demand_ui::DemandSummary, String> {
+    demand_ui::demand_summary(editor.layout(), editor.texts(), population)
+}
+
 fn snapshot_tree(root: &Path) -> BTreeMap<String, (Vec<u8>, SystemTime)> {
     fn walk(root: &Path, dir: &Path, out: &mut BTreeMap<String, (Vec<u8>, SystemTime)>) {
         let mut entries: Vec<_> = fs::read_dir(dir).unwrap().flatten().collect();
@@ -256,35 +280,9 @@ fn shipped_fixture_refresh_population_levels_builds_rows_and_labels() {
     assert_eq!(editor.category(), DemandCategory::SelectPopulation);
     assert_eq!(editor.controls_state(), DemandControlsState::default());
 
-    // Constants / form variable names (1:1 with the AutoIt globals).
-    assert_eq!(PRODPOP_LIST_VAR, "$PRODPOP_LRESIDENTSLIST");
-    assert_eq!(PRODPOP_VALUE_VARS[0], "$PRODPOPVALUES[0]");
-    assert_eq!(PRODPOP_VALUE_VARS[9], "$PRODPOPVALUES[9]");
-    assert_eq!(PRODPOP_LABEL_VARS[0], "$PRODPOPLABELS[0]");
-    assert_eq!(PRODPOP_LABEL_VARS[9], "$PRODPOPLABELS[9]");
-    assert_eq!(RESIDENT_LIST_COLUMNS, ["Name", "GUID", "Curr./Max."]);
-    assert_eq!(RESIDENT_LIST_COLUMN_WIDTHS, [80, 0, 80]);
-    assert_eq!(
-        product_demand::PRODPOP_RATE_DOWN1_VAR,
-        "$PRODPOP_BTRATEDOWN1"
-    );
-    assert_eq!(
-        product_demand::PRODPOP_RATE_DOWN2_VAR,
-        "$PRODPOP_BTRATEDOWN2"
-    );
-    assert_eq!(product_demand::PRODPOP_RATE_UP1_VAR, "$PRODPOP_BTRATEUP1");
-    assert_eq!(product_demand::PRODPOP_RATE_UP2_VAR, "$PRODPOP_BTRATEUP2");
-    assert_eq!(product_demand::PRODPOP_ADD_VAR, "$PRODPOP_BTADDCONSUMER");
-    assert_eq!(product_demand::PRODPOP_DELETE_VAR, "$PRODPOP_BTDELCONSUMER");
-    assert_eq!(
-        product_demand::PRODPOP_RESET_VAR,
-        "$PRODPOP_BTRESETCONSUMER"
-    );
-    assert_eq!(product_demand::PRODPOP_HELP_VAR, "$PRODPOP_BTHELP");
-
     // Product 1010200 (Fish) is consumed by Farmers (15000000) and Workers
     // (15000001), in $POPPOPULATIONGUIDS order.
-    let report = editor.refresh_population_levels().unwrap();
+    let report = editor.refresh_demand().unwrap();
     assert_eq!(report.column_widths, [80, 0, 80]);
     assert!(report.warnings.is_empty());
     assert_eq!(report.rows.len(), 2);
@@ -294,7 +292,7 @@ fn shipped_fixture_refresh_population_levels_builds_rows_and_labels() {
     assert_eq!(farmers.name, "Farmers");
     assert_eq!((farmers.sum, farmers.max), (10, 10));
     assert_eq!(farmers.balance, SupplyBalance::Equal);
-    assert!(farmers.is_balanced());
+    assert!(farmers.balance == SupplyBalance::Equal);
     assert_eq!(farmers.text, "10/10");
     assert_eq!(farmers.colour, None);
     assert_eq!(farmers.cells(), ["Farmers", "15000000", "10/10"]);
@@ -343,7 +341,7 @@ fn shipped_fixture_refresh_population_levels_builds_rows_and_labels() {
     // REFRESHDEMAND: 1010213 is consumed by Workers, Artisans and Tourists;
     // the scan ends on Tourists 0.008333333 → Round(1/x) = 120 (never ×20).
     editor.set_product_guid("1010213");
-    let report = editor.populate().unwrap();
+    let report = editor.refresh_demand().unwrap();
     let guids: Vec<&str> = report
         .rows
         .iter()
@@ -463,13 +461,10 @@ fn refresh_demand_values_loads_inputs_controls_and_category() {
     assert_eq!(view.values.no_weight_population_count, "");
 
     // click handler 81811: select + load in one step.
-    let view = editor
-        .select_population_and_load("15000000")
-        .unwrap()
-        .unwrap();
+    let view = select_and_load(&mut editor, "15000000").unwrap().unwrap();
     assert_eq!(view.values.amount, "2400");
     assert_eq!(editor.values().money_value, "10");
-    assert!(editor.select_population_and_load("nope").unwrap().is_none());
+    assert!(select_and_load(&mut editor, "nope").unwrap().is_none());
     assert_eq!(editor.selected_population(), Some("15000000"));
 
     // Schnapps (1010216) on Farmers: HappinessValue present → Luxury.
@@ -512,10 +507,7 @@ fn refresh_demand_values_loads_inputs_controls_and_category() {
     // Tourists (601379) 1010213: 0.008333333 → Round(1/x) = 120, ×20 = 2400.
     editor.set_product_guid("1010213");
     editor.refresh_demand().unwrap();
-    let view = editor
-        .select_population_and_load("601379")
-        .unwrap()
-        .unwrap();
+    let view = select_and_load(&mut editor, "601379").unwrap().unwrap();
     assert_eq!(view.category, DemandCategory::Basics);
     assert_eq!(view.values.amount, "2400");
     assert_eq!(view.values.supply_weight, "55");
@@ -526,10 +518,7 @@ fn refresh_demand_values_loads_inputs_controls_and_category() {
     // Tourists 1010247: 0.01666667 → 60 ×20 = 1200; HappinessValue 3 → Luxury.
     editor.set_product_guid("1010247");
     editor.refresh_demand().unwrap();
-    let view = editor
-        .select_population_and_load("601379")
-        .unwrap()
-        .unwrap();
+    let view = select_and_load(&mut editor, "601379").unwrap().unwrap();
     assert_eq!(view.category, DemandCategory::Luxury);
     assert_eq!(view.values.amount, "1200");
     assert_eq!(view.values.money_value, "120");
@@ -601,15 +590,15 @@ fn residents_max_read_write_and_row_colours() {
         population_building_path(&f.layout, "15000000"),
         Some(temp_building.clone())
     );
-    assert_eq!(editor.resident_max("15000000"), 10);
     assert_eq!(editor.residents_max("15000000"), 10);
-    assert_eq!(editor.resident_max("nope"), 0);
-    assert_eq!(editor.resident_max("15000001"), 20);
+    assert_eq!(editor.residents_max("15000000"), 10);
+    assert_eq!(editor.residents_max("nope"), 0);
+    assert_eq!(editor.residents_max("15000001"), 20);
 
     // Write new max: returns the old value, edits only the temp copy.
-    let old = editor.set_resident_max("15000000", "5").unwrap();
+    let old = editor.set_residents_max("15000000", "5").unwrap();
     assert_eq!(old, 10);
-    assert_eq!(editor.resident_max("15000000"), 5);
+    assert_eq!(editor.residents_max("15000000"), 5);
     let temp_text = fs::read_to_string(&temp_building).unwrap();
     assert!(
         temp_text.contains("<ResidentMax>5</ResidentMax>"),
@@ -629,7 +618,7 @@ fn residents_max_read_write_and_row_colours() {
     assert_eq!(report.rows[1].colour, None);
 
     // 10 < 20 → red; equal → no explicit colour.
-    assert_eq!(editor.set_resident_max("15000000", "20").unwrap(), 5);
+    assert_eq!(editor.set_residents_max("15000000", "20").unwrap(), 5);
     let report = editor.refresh_demand().unwrap();
     assert_eq!((report.rows[0].sum, report.rows[0].max), (10, 20));
     assert_eq!(report.rows[0].balance, SupplyBalance::Under);
@@ -639,7 +628,7 @@ fn residents_max_read_write_and_row_colours() {
     let before = fs::read(&temp_building).unwrap();
     assert_eq!(editor.set_residents_max("15000000", "").unwrap(), 20);
     assert_eq!(fs::read(&temp_building).unwrap(), before);
-    assert_eq!(editor.resident_max("15000000"), 20);
+    assert_eq!(editor.residents_max("15000000"), 20);
 
     // $IDDBLCLK = 952 flow (71615–71625): set selected + REFRESHDEMAND(0).
     let report = editor.set_selected_residents_max("12").unwrap();
@@ -680,11 +669,11 @@ fn residents_max_read_write_and_row_colours() {
     assert_eq!(report.rows[0].text, "10/0");
     assert_eq!(report.warnings.len(), 1);
     assert!(report.warnings[0].contains("15000000"));
-    assert_eq!(editor.resident_max("15000000"), 0);
-    assert!(editor.set_resident_max("15000000", "7").is_err());
+    assert_eq!(editor.residents_max("15000000"), 0);
+    assert!(editor.set_residents_max("15000000", "7").is_err());
 
     // Wrong / unknown population, and no selection for the selected setter.
-    assert!(editor.set_resident_max("nope", "1").is_err());
+    assert!(editor.set_residents_max("nope", "1").is_err());
     editor.set_product_guid("99999999");
     editor.refresh_demand().unwrap();
     assert_eq!(editor.selected_population(), None);
@@ -705,61 +694,58 @@ fn needs_follow_arrneedfiles_order_and_line_scanner() {
     assert_eq!(NEED_FILES.len(), 13);
     assert_eq!(NEED_POPULATION_GUIDS.len(), 13);
     assert_eq!(NEED_POPULATION_GUIDS[12], "601379");
-    assert_eq!(product_demand::NEED_FILES[6], "15000005 [Jornaleros].xml");
-    assert_eq!(product_demand::NEED_FILES[12], "601379 [Touristen].xml");
+    assert_eq!(demand::NEED_FILES[6], "15000005 [Jornaleros].xml");
+    assert_eq!(demand::NEED_FILES[12], "601379 [Touristen].xml");
 
     // Shipped distribution has no EditorFiles/PopulationLevel7 line files →
     // documented fallback to the DemandsDatabase rules.
     assert!(!f.app.join("EditorFiles/PopulationLevel7").exists());
-    let farmers = product_demand::needs_for_index(&f.layout, 0).unwrap();
+    let farmers = demand::needs_for_index(&f.layout, 0).unwrap();
     assert_eq!(farmers.basic, ["120020", "1010200", "1010237"]);
     assert_eq!(farmers.luxury, ["1010216", "1010349"]);
     assert_eq!(farmers.basic_string(), "120020|1010200|1010237");
     assert_eq!(farmers.luxury_string(), "1010216|1010349");
     assert_eq!(
-        farmers.both_string(),
+        farmers.both().join("|"),
         "120020|1010200|1010237|1010216|1010349"
     );
     assert_eq!(farmers.both().len(), 5);
 
     // Index 8 is Explorers (112642 — its $POPPOPULATIONGUIDS index is 9).
-    let explorers = product_demand::needs_for_index(&f.layout, 8).unwrap();
+    let explorers = demand::needs_for_index(&f.layout, 8).unwrap();
     assert_eq!(explorers.basic, ["114890", "112705", "112702"]);
     assert_eq!(explorers.luxury, ["112708", "112701", "1010216"]);
     assert_eq!(
-        explorers.both_string(),
+        explorers.both().join("|"),
         "114890|112705|112702|112708|112701|1010216"
     );
 
     // Index 12 is Tourists (601379 — $POPPOPULATIONGUIDS index 6).
-    let tourists = product_demand::needs_for_index(&f.layout, 12).unwrap();
+    let tourists = demand::needs_for_index(&f.layout, 12).unwrap();
     assert_eq!(tourists.basic.len(), 9);
     assert_eq!(tourists.luxury.len(), 11);
     assert_eq!(tourists.both().len(), 20);
     assert_eq!(tourists.basic[0], "133891");
     assert_eq!(tourists.luxury[0], "1010247");
     assert_eq!(
-        tourists.both_string(),
+        tourists.both().join("|"),
         format!("{}|{}", tourists.basic_string(), tourists.luxury_string())
-    );
-    assert_eq!(
-        product_demand::needs_for_guid(&f.layout, "601379").unwrap(),
-        tourists
     );
 
     // Out-of-range index: original FileReadToArray error path → empty.
     assert_eq!(
-        product_demand::needs_for_index(&f.layout, 13).unwrap(),
+        demand::needs_for_index(&f.layout, 13).unwrap(),
         GroupNeeds::default()
     );
     assert_eq!(
-        product_demand::needs_for_index(&f.layout, 99).unwrap(),
+        demand::needs_for_index(&f.layout, 99).unwrap(),
         GroupNeeds::default()
     );
     assert_eq!(
-        product_demand::needs_for_index(&f.layout, 13)
+        demand::needs_for_index(&f.layout, 13)
             .unwrap()
-            .both_string(),
+            .both()
+            .join("|"),
         "|"
     );
 
@@ -812,43 +798,24 @@ fn needs_follow_arrneedfiles_order_and_line_scanner() {
         "<ModOps>\n<PopulationInputs>\n<Item>\n<Product>900003</Product>\n<SupplyWeight>5</SupplyWeight>\n</Item>\n</PopulationInputs>\n</ModOps>\n",
     )
     .unwrap();
-    let line = product_demand::needs_for_index(&f.layout, 12).unwrap();
+    let line = demand::needs_for_index(&f.layout, 12).unwrap();
     assert_eq!(line.basic, ["900001"]);
     assert_eq!(line.luxury, ["900002", "900005"]);
-    assert_eq!(line.both_string(), "900001|900002|900005");
-    assert_eq!(
-        product_demand::needs_for_guid(&f.layout, "601379").unwrap(),
-        line
-    );
+    assert_eq!(line.both().join("|"), "900001|900002|900005");
     // Index 6 uses 15000005 [Jornaleros].xml, not the Tourists file.
-    let jornaleros = product_demand::needs_for_index(&f.layout, 6).unwrap();
+    let jornaleros = demand::needs_for_index(&f.layout, 6).unwrap();
     assert_eq!(jornaleros.basic, ["900003"]);
     assert!(jornaleros.luxury.is_empty());
-    assert_eq!(jornaleros.both_string(), "900003|");
+    assert_eq!(jornaleros.both().join("|"), "900003|");
     // No legacy file for Farmers → still falls back to the database.
-    assert_eq!(
-        product_demand::needs_for_index(&f.layout, 0).unwrap(),
-        farmers
-    );
-    // Unknown GUID → database fallback (unknown population → empty lists).
-    let unknown = product_demand::needs_for_guid(&f.layout, "not-a-population").unwrap();
-    assert!(unknown.basic.is_empty());
-    assert!(unknown.luxury.is_empty());
-    assert_eq!(unknown.both_string(), "|");
-
-    // Editor convenience wrappers.
-    let editor = editor_for(&f, "1010200");
-    assert_eq!(editor.needs_for_index(0).unwrap(), farmers);
-    assert_eq!(editor.needs_for_guid("601379").unwrap(), line);
-
-    // Unreadable legacy file (invalid UTF-8) is reported, not skipped.
-    fs::write(
-        legacy_dir.join("15000001 [Arbeiter].xml"),
-        [0xFFu8, 0xFE, 0x00, 0x80],
-    )
-    .unwrap();
-    let err = product_demand::needs_for_index(&f.layout, 1).unwrap_err();
-    assert!(err.contains("cannot read"), "{err}");
+    assert_eq!(demand::needs_for_index(&f.layout, 0).unwrap(), farmers);
+    // Files with the characters of Windows 1252 are read as well.
+    let old = legacy_dir.join("15000001 [Arbeiter].xml");
+    let mut bytes = b"<!-- K\xe4se -->\n".to_vec();
+    bytes.extend(fs::read(legacy_dir.join("15000005 [Jornaleros].xml")).unwrap());
+    fs::write(old, bytes).unwrap();
+    let workers = demand::needs_for_index(&f.layout, 1).unwrap();
+    assert_eq!(workers.basic, ["900003"]);
 }
 
 // ---------------------------------------------------------------------------
@@ -868,10 +835,7 @@ fn save_demand_values_round_trips_and_recomputes_rows() {
     let explorers_block_before = asset_block(&before_text, "112642").to_owned();
     let workers_block_before = asset_block(&before_text, "15000001").to_owned();
 
-    let view = editor
-        .select_population_and_load("15000000")
-        .unwrap()
-        .unwrap();
+    let view = select_and_load(&mut editor, "15000000").unwrap().unwrap();
     assert_eq!(view.values.amount, "1800");
     assert_eq!(view.values.money_value, "30");
     assert_eq!(view.values.happiness_value, "8");
@@ -1047,10 +1011,7 @@ fn tourist_amount_factor_round_trips_and_refresh_quirk() {
     assert_eq!(initial.amount_override.as_deref(), Some("60"));
     assert_eq!(editor.value(POPVAL_AMOUNT), "60");
 
-    let view = editor
-        .select_population_and_load("601379")
-        .unwrap()
-        .unwrap();
+    let view = select_and_load(&mut editor, "601379").unwrap().unwrap();
     assert_eq!(view.category, DemandCategory::Luxury);
     assert_eq!(view.values.amount, "1200"); // Round(1/0.01666667)=60 ×20
     assert_eq!(view.values.money_value, "120");
@@ -1102,10 +1063,7 @@ fn tourist_amount_factor_round_trips_and_refresh_quirk() {
     assert_eq!(report.selected_population.as_deref(), Some("15000002"));
     assert_eq!(report.amount_override.as_deref(), Some("30"));
     assert_eq!(editor.value(POPVAL_AMOUNT), "30");
-    let view = editor
-        .select_population_and_load("601379")
-        .unwrap()
-        .unwrap();
+    let view = select_and_load(&mut editor, "601379").unwrap().unwrap();
     assert_eq!(view.values.amount, "600");
 }
 
@@ -1244,7 +1202,7 @@ fn add_and_delete_consumer_flow() {
     assert!(editor.set_value(POPVAL_HEATVALUE, "7"));
 
     // ADDCONSUMER with the raw QuickLoad string "15000001;601379".
-    let add = editor.add_consumer_selection("15000001;601379").unwrap();
+    let add = editor.add_consumer(&guids("15000001;601379")).unwrap();
     assert_eq!(add.added, ["15000001", "601379"]);
     assert!(add.duplicates.is_empty());
     assert_eq!(add.selected_population.as_deref(), Some("601379"));
@@ -1320,7 +1278,7 @@ fn add_and_delete_consumer_flow() {
 
     // Duplicate GUID check aborts the whole add without side effects.
     let before = fs::read(&working_path).unwrap();
-    let dup = editor.add_consumer_selection("601379;15000000").unwrap();
+    let dup = editor.add_consumer(&guids("601379;15000000")).unwrap();
     assert!(dup.added.is_empty());
     assert_eq!(dup.duplicates, ["601379"]);
     assert_eq!(dup.save, None);
@@ -1339,7 +1297,7 @@ fn add_and_delete_consumer_flow() {
 
     // Abstract add: no Amount default, only HappinessValue = 5 written.
     editor.set_abstract(true);
-    let add = editor.add_consumer_selection("112642").unwrap();
+    let add = editor.add_consumer(&guids("112642")).unwrap();
     assert_eq!(add.added, ["112642"]);
     assert_eq!(add.selected_population.as_deref(), Some("112642"));
     let save = add.save.as_ref().unwrap();
@@ -1453,7 +1411,7 @@ fn add_and_delete_consumer_flow() {
     assert!(empty.added.is_empty());
     assert!(empty.save.is_none());
     assert!(empty.notes[0].contains("no GUID selected"));
-    let empty = editor.add_consumer_selection(" ; ").unwrap();
+    let empty = editor.add_consumer(&guids(" ; ")).unwrap();
     assert!(empty.added.is_empty());
     assert!(empty.save.is_none());
 }
@@ -1610,10 +1568,10 @@ fn reset_population_patches_working_demands_from_org() {
     assert_eq!(fs::read(&working_path).unwrap(), good_after);
 
     // Patch with an XPath predicate the in-process patcher does not support
-    // (Product=…) is reported instead of failing silently; no change.
+    // (contains) is reported instead of failing silently; no change.
     fs::write(
         &patch_path,
-        "<ModOps><ModOp Type=\"remove\" GUID=\"15000000\" Path=\"/Values/PopulationLevel7/PopulationInputs/Item[Product=123]\"/></ModOps>",
+        "<ModOps><ModOp Type=\"remove\" GUID=\"15000000\" Path=\"/Values/PopulationLevel7/PopulationInputs/Item[contains(Product,123)]\"/></ModOps>",
     )
     .unwrap();
     let report = editor.reset_population("15000000").unwrap();
@@ -1640,9 +1598,9 @@ fn rate_buttons_wheel_and_amount_colour_flow() {
 
     // No selection yet? refresh_demand selects Farmers, so first test the
     // abstract/unknown-button refusals with a valid selection.
-    assert!(product_demand::rate_button_delta("$PRODPOP_BTRATEDOWN2", false) == Some(10));
+    assert!(demand::rate_button_delta("$PRODPOP_BTRATEDOWN2", false) == Some(10));
     assert_eq!(
-        product_demand::rate_button_delta("$PRODPOP_BTDELCONSUMER", false),
+        demand::rate_button_delta("$PRODPOP_BTDELCONSUMER", false),
         None
     );
     editor.set_abstract(true);
@@ -1710,11 +1668,11 @@ fn rate_buttons_wheel_and_amount_colour_flow() {
     );
 
     // Mouse wheel (71543–71562): up −10/−100, down +10/+100.
-    assert_eq!(product_demand::wheel_delta(1, false), Some(-10));
-    assert_eq!(product_demand::wheel_delta(-1, false), Some(10));
-    assert_eq!(product_demand::wheel_delta(1, true), Some(-100));
-    assert_eq!(product_demand::wheel_delta(-1, true), Some(100));
-    assert_eq!(product_demand::wheel_delta(0, false), None);
+    assert_eq!(demand::wheel_delta(1, false), Some(-10));
+    assert_eq!(demand::wheel_delta(-1, false), Some(10));
+    assert_eq!(demand::wheel_delta(1, true), Some(-100));
+    assert_eq!(demand::wheel_delta(-1, true), Some(100));
+    assert_eq!(demand::wheel_delta(0, false), None);
     assert!(editor.set_value(POPVAL_AMOUNT, "200"));
     assert_eq!(editor.apply_wheel(1, false).as_deref(), Some("190"));
     assert_eq!(editor.apply_wheel(1, true).as_deref(), Some("90"));
@@ -1732,7 +1690,7 @@ fn rate_buttons_wheel_and_amount_colour_flow() {
     let changed = editor.apply_rate_button("$PRODPOP_BTRATEDOWN2", false);
     assert_eq!(changed.as_deref(), Some("2410"));
     assert_eq!(editor.amount_colour(), COL_BACKCOLOR);
-    assert_eq!(editor.amount_colour_name(), "backcolor");
+    assert_eq!(editor.amount_colour(), COL_BACKCOLOR);
     let report = editor.save_demand_values().unwrap();
     // 1/2410 = 0.0004149377… → "%1.8f" = 0.00041494.
     assert_eq!(report.amount_written.as_deref(), Some("0.00041494"));
@@ -1742,10 +1700,10 @@ fn rate_buttons_wheel_and_amount_colour_flow() {
     // Colour thresholds (71629–71636): Int(amount) < 1000/2000/8000.
     assert!(editor.set_value(POPVAL_AMOUNT, "999"));
     assert_eq!(editor.amount_colour(), COL_RED);
-    assert_eq!(editor.amount_colour_name(), "red");
+    assert_eq!(editor.amount_colour(), COL_RED);
     assert!(editor.set_value(POPVAL_AMOUNT, "1000"));
     assert_eq!(editor.amount_colour(), COL_YELLOW);
-    assert_eq!(editor.amount_colour_name(), "yellow");
+    assert_eq!(editor.amount_colour(), COL_YELLOW);
     assert!(editor.set_value(POPVAL_AMOUNT, "1999.9"));
     assert_eq!(editor.amount_colour(), COL_YELLOW);
     assert!(editor.set_value(POPVAL_AMOUNT, "2000"));
@@ -1754,9 +1712,8 @@ fn rate_buttons_wheel_and_amount_colour_flow() {
     assert_eq!(editor.amount_colour(), COL_BACKCOLOR);
     assert!(editor.set_value(POPVAL_AMOUNT, "8000"));
     assert_eq!(editor.amount_colour(), COL_GREEN);
-    assert_eq!(editor.amount_colour_name(), "green");
-    assert_eq!(product_demand::amount_colour_rgb(""), COL_RED);
-    assert_eq!(product_demand::amount_colour_name_rgb(COL_GREEN), "green");
+    assert_eq!(editor.amount_colour(), COL_GREEN);
+    assert_eq!(demand::amount_colour_rgb(""), COL_RED);
 
     // No selection: rate buttons / wheel are refused.
     editor.set_product_guid("99999999");
@@ -1781,11 +1738,6 @@ fn preview_glue_updates_panel_and_summaries_from_database() {
     let mut editor = editor_for(&f, "1010200");
     editor.refresh_demand().unwrap();
     editor.refresh_demand_values().unwrap();
-
-    // preview_state reflects $IGUID + selected population.
-    let state = editor.preview_state();
-    assert_eq!(state.product_guid, "1010200");
-    assert_eq!(state.population_guid.as_deref(), Some("15000000"));
 
     // $DEFPOPULATION (71704–71709): CREATE + UPDATE(selected) + SHOW.
     let mut panel = editor
@@ -1822,7 +1774,7 @@ fn preview_glue_updates_panel_and_summaries_from_database() {
     );
 
     // Summary rows from the DemandsDatabase (demand_summary_from_db).
-    let summary = editor.summary("15000000").unwrap();
+    let summary = demand_summary(&editor, "15000000").unwrap();
     assert_eq!(summary.population_guid, "15000000");
     assert_eq!(summary.name, "Farmers");
     assert_eq!(summary.basics.len(), 3);
@@ -1834,24 +1786,6 @@ fn preview_glue_updates_panel_and_summaries_from_database() {
     assert_eq!(summary.supply_sum, 10);
     assert_eq!(summary.residents_max, 10);
     assert_eq!(summary.supply_balance(), SupplyBalance::Equal);
-    let summaries = editor.summaries().unwrap();
-    assert_eq!(summaries.len(), editor.rows().len());
-    let summary_guids: Vec<&str> = summaries
-        .iter()
-        .map(|summary| summary.population_guid.as_str())
-        .collect();
-    assert_eq!(
-        summary_guids,
-        editor
-            .rows()
-            .iter()
-            .map(|row| row.population_guid.as_str())
-            .collect::<Vec<_>>()
-    );
-    assert_eq!(summaries[0], summary);
-    assert_eq!(summaries[1].population_guid, "15000001");
-    assert_eq!(summaries[1].supply_sum, 20);
-    assert_eq!(summaries[1].residents_max, 20);
 
     // Edit Fish into a luxury item (HappinessValue set, SupplyWeight cleared)
     // and save (SAVEDEMANDVALUES → UPDATEDEMANDPREVIEW($ID), 50149).
@@ -1862,7 +1796,7 @@ fn preview_glue_updates_panel_and_summaries_from_database() {
     let saved = editor.save_demand_values().unwrap();
     assert_eq!(saved.category, DemandCategory::Luxury);
     assert_eq!(saved.preview_population.as_deref(), Some("15000000"));
-    let summary = editor.summary("15000000").unwrap();
+    let summary = demand_summary(&editor, "15000000").unwrap();
     let basics: Vec<&str> = summary
         .basics
         .iter()
@@ -1944,7 +1878,7 @@ fn preview_glue_updates_panel_and_summaries_from_database() {
     editor.set_product_guid("99999999");
     let report = editor.refresh_demand().unwrap();
     assert!(report.rows.is_empty());
-    assert_eq!(editor.preview_state().population_guid, None);
+    assert_eq!(editor.selected_population(), None);
     assert_eq!(editor.update_preview(&mut panel).unwrap(), None);
     assert_eq!(panel.product_guid(), "99999999");
     assert_eq!(panel.population_guid(), Some("15000000"));
@@ -2125,11 +2059,11 @@ fn demand_data_plan_matches_savedemanddata_and_is_valid_xml() {
         full_doc.descendants_named(full_doc.root(), "ModOp").count(),
         36
     );
-    assert!(full.contains("<!-- Schnapps -->"));
+    assert!(full.contains("<!--Schnapps-->"));
     assert!(full.contains(
         "<ModOp Type=\"replace\" GUID=\"15000000\" Path=\"/Values/PopulationLevel7/PopulationInputs/Item[Product=999999999]\">"
     ));
-    assert!(full.contains("<Item>\n<!-- Schnapps -->\n<Product>1010216</Product>"));
+    assert!(full.contains("<Item>\n<!--Schnapps-->\n<Product>1010216</Product>"));
     assert!(full.contains("<RequiredToBeBuilding>24792</RequiredToBeBuilding>"));
     // The first replace path with "[last()]" is escaped only where needed.
     assert!(full.contains("Item[Product=1010216 or (not(../Item/Product=1010216))][last()]"));
@@ -2140,7 +2074,7 @@ fn demand_data_plan_matches_savedemanddata_and_is_valid_xml() {
     // Plan reflects edited values: update Farmers Schnapps and re-plan.
     // SAVEDEMANDVALUES rewrites the displayed rate 1800 as 1/1800 =
     // 0.00055556 ("%1.8f").
-    editor.select_population_and_load("15000000").unwrap();
+    select_and_load(&mut editor, "15000000").unwrap();
     assert!(editor.set_value(POPVAL_SUPPLYWEIGHT, "4"));
     assert!(editor.set_value(POPVAL_HEATVALUE, "2"));
     assert!(editor.save_demand_values().unwrap().modified);
@@ -2196,8 +2130,8 @@ fn demand_data_plan_matches_savedemanddata_and_is_valid_xml() {
     assert_eq!(hostile.ops[0].item.as_ref().unwrap().all_fields().len(), 2);
 
     // Missing / empty product cases.
-    let empty = product_demand::build_demand_data_plan(&f.layout, "  ", &[], &GameTexts::default())
-        .unwrap_err();
+    let empty =
+        demand::build_demand_data_plan(&f.layout, "  ", &[], &GameTexts::default()).unwrap_err();
     assert!(empty.contains("empty product GUID"), "{empty}");
     assert_eq!(editor.rows().len(), 5);
 }
@@ -2311,7 +2245,7 @@ fn synthetic_demands_supply_sum_exclusions_and_save_flow() {
 
     // REFRESHDEMAND via the startup-style copy; names fall back to GUIDs
     // (empty TEXTFORID dictionary).
-    let report = editor.refresh_population_levels().unwrap();
+    let report = editor.refresh_demand().unwrap();
     assert_eq!(report.rows.len(), 2);
     let farmers = &report.rows[0];
     assert_eq!(farmers.population_guid, "15000000");
@@ -2338,7 +2272,7 @@ fn synthetic_demands_supply_sum_exclusions_and_save_flow() {
     // Preview classification: Basics = SupplyWeight present AND
     // HappinessValue absent; GET*NEEDS: basic = SupplyWeight > 0, luxury =
     // SupplyWeight 0/absent.
-    let summary = editor.summary("15000000").unwrap();
+    let summary = demand_summary(&editor, "15000000").unwrap();
     let basics: Vec<&str> = summary
         .basics
         .iter()
@@ -2361,7 +2295,10 @@ fn synthetic_demands_supply_sum_exclusions_and_save_flow() {
     assert_eq!(summary.residents_max, 15);
     assert_eq!(summary.supply_balance(), SupplyBalance::Under);
     assert_eq!(
-        editor.needs_for_index(0).unwrap().both_string(),
+        demand::needs_for_index(editor.layout(), 0)
+            .unwrap()
+            .both()
+            .join("|"),
         "1001|1002|1003|1004|1005|1006|1007"
     );
 
@@ -2429,7 +2366,7 @@ fn synthetic_demands_supply_sum_exclusions_and_save_flow() {
     );
 
     // Updated summary: 1001 moved to the Luxury preview, sum 13.
-    let summary = editor.summary("15000000").unwrap();
+    let summary = demand_summary(&editor, "15000000").unwrap();
     let luxuries: Vec<&str> = summary
         .luxuries
         .iter()
@@ -2445,10 +2382,7 @@ fn synthetic_demands_supply_sum_exclusions_and_save_flow() {
     assert_eq!(view.values.supply_weight, "6");
     assert_eq!(view.values.money_value, "25");
     assert_eq!(view.values.happiness_value, "9");
-    let view = editor
-        .select_population_and_load("15000001")
-        .unwrap()
-        .unwrap();
+    let view = select_and_load(&mut editor, "15000001").unwrap().unwrap();
     assert_eq!(view.category, DemandCategory::Luxury);
     assert_eq!(view.values.amount, "1000");
     assert_eq!(view.values.supply_weight, "3");
@@ -2456,19 +2390,19 @@ fn synthetic_demands_supply_sum_exclusions_and_save_flow() {
     assert_eq!(view.values.happiness_value, "4");
 
     // RESIDENTSMAX on the synthetic building XML + row colours.
-    assert_eq!(editor.set_resident_max("15000000", "20").unwrap(), 15);
+    assert_eq!(editor.set_residents_max("15000000", "20").unwrap(), 15);
     let report = editor.refresh_demand().unwrap();
     assert_eq!((report.rows[0].sum, report.rows[0].max), (13, 20));
     assert_eq!(report.rows[0].balance, SupplyBalance::Under);
     assert_eq!(report.rows[0].text, "13/20");
     assert_eq!(report.rows[0].colour, Some(COL_RED));
-    assert_eq!(editor.set_resident_max("15000000", "5").unwrap(), 20);
+    assert_eq!(editor.set_residents_max("15000000", "5").unwrap(), 20);
     let report = editor.refresh_demand().unwrap();
     assert_eq!((report.rows[0].sum, report.rows[0].max), (13, 5));
     assert_eq!(report.rows[0].balance, SupplyBalance::Over);
     assert_eq!(report.rows[0].text, "13/5");
     assert_eq!(report.rows[0].colour, Some(COL_YELLOW));
-    assert_eq!(editor.set_resident_max("15000000", "13").unwrap(), 5);
+    assert_eq!(editor.set_residents_max("15000000", "13").unwrap(), 5);
     let report = editor.set_selected_residents_max("13").unwrap();
     // set_selected_residents_max runs REFRESHDEMAND(0), selecting row 0.
     assert_eq!(report.selected_population.as_deref(), Some("15000000"));
@@ -2507,8 +2441,8 @@ fn error_paths_missing_and_corrupt_xml() {
     assert_eq!(editor.take_error(), Some(err));
     assert_eq!(editor.last_error(), None);
     assert!(!app.join("Temp/Population").exists());
-    assert!(editor.refresh_population_levels().is_err());
-    assert!(editor.populate().is_err());
+    assert!(editor.refresh_demand().is_err());
+    assert!(editor.refresh_demand().is_err());
     // No selection: REFRESHDEMANDVALUES returns the empty state without
     // touching the missing working file (50205–50219).
     let view = editor.refresh_demand_values().unwrap();
@@ -2521,16 +2455,13 @@ fn error_paths_missing_and_corrupt_xml() {
     let err = editor.reset_population("15000000").unwrap_err();
     assert!(err.contains("no reset file"), "{err}");
     assert!(editor.demand_supply_sum("15000000").is_err());
-    assert!(editor.summary("15000000").is_err());
-    assert!(editor.summaries().is_err());
+    assert!(demand_summary(&editor, "15000000").is_err());
     assert!(editor.demand_data_plan().is_err());
-    assert!(editor.needs_for_index(0).is_err());
-    assert_eq!(editor.needs_for_index(13).unwrap(), GroupNeeds::default());
-    assert_eq!(editor.resident_max("15000000"), 0);
-    assert!(editor.set_resident_max("15000000", "5").is_err());
-    assert!(product_demand::needs_for_guid(&layout, "nope").is_err());
+    assert!(demand::needs_for_index(editor.layout(), 0).is_err());
+    assert_eq!(editor.residents_max("15000000"), 0);
+    assert!(editor.set_residents_max("15000000", "5").is_err());
     assert!(
-        product_demand::build_demand_data_plan(
+        demand::build_demand_data_plan(
             &layout,
             "1010200",
             &["15000000".to_owned()],
@@ -2547,7 +2478,7 @@ fn error_paths_missing_and_corrupt_xml() {
     };
     let mut editor = editor_for(&f, "1010200");
     editor.refresh_demand().unwrap();
-    editor.select_population_and_load("15000000").unwrap();
+    select_and_load(&mut editor, "15000000").unwrap();
     let working_path = f.layout.working_demands_path();
     let good = fs::read(&working_path).unwrap();
     // DTD declaration → rejected by DemandsDatabase::parse_bytes (same
@@ -2571,11 +2502,9 @@ fn error_paths_missing_and_corrupt_xml() {
     assert_eq!(fs::read(&working_path).unwrap(), corrupt);
     assert_eq!(editor.rows().len(), 2);
     assert_eq!(editor.selected_population(), Some("15000000"));
-    assert!(editor.summary("15000000").is_err());
-    assert!(editor.summaries().is_err());
+    assert!(demand_summary(&editor, "15000000").is_err());
     assert!(editor.demand_supply_sum("15000000").is_err());
     assert!(editor.demand_data_plan().is_err());
-    assert!(product_demand::needs_for_guid(&f.layout, "15000000").is_err());
 
     let err = editor.refresh_demand().unwrap_err();
     assert!(err.contains("refreshDemand"), "{err}");
@@ -2585,7 +2514,7 @@ fn error_paths_missing_and_corrupt_xml() {
     // Restore the good file, select a row, then remove the working file.
     fs::write(&working_path, &good).unwrap();
     editor.refresh_demand().unwrap();
-    editor.select_population_and_load("15000000").unwrap();
+    select_and_load(&mut editor, "15000000").unwrap();
     fs::remove_file(&working_path).unwrap();
     let err = editor.refresh_demand_values().unwrap_err();
     assert!(err.contains("refreshDemandValues"), "{err}");
@@ -2608,7 +2537,7 @@ fn error_paths_missing_and_corrupt_xml() {
     // honest no-item path (removes the row, records a note, file unchanged).
     fs::write(&working_path, &good).unwrap();
     editor.refresh_demand().unwrap();
-    editor.select_population_and_load("15000000").unwrap();
+    select_and_load(&mut editor, "15000000").unwrap();
     let other_only = "<?xml version=\"1.0\"?>\n<ModOps>\n<ModOp GUID=\"112642\" Type=\"replace\" Path=\"/\">\n<Asset>\n<Template>PopulationLevel7</Template>\n<Values>\n<Standard><GUID>112642</GUID></Standard>\n<PopulationLevel7>\n<PopulationInputs>\n<Item>\n<Product>1010216</Product>\n<MoneyValue>35</MoneyValue>\n</Item>\n</PopulationInputs>\n</PopulationLevel7>\n</Values>\n</Asset>\n</ModOp>\n</ModOps>\n";
     fs::write(&working_path, other_only).unwrap();
     let err = editor.save_demand_values().unwrap_err();
@@ -2634,7 +2563,7 @@ fn error_paths_missing_and_corrupt_xml() {
     assert_eq!(explorers.balance, SupplyBalance::Under);
     assert_eq!(explorers.text, "0/10");
     assert_eq!(explorers.colour, Some(COL_RED));
-    let summary = editor.summary("112642").unwrap();
+    let summary = demand_summary(&editor, "112642").unwrap();
     assert_eq!(summary.population_guid, "112642");
     assert_eq!(summary.supply_sum, 0);
     assert_eq!(summary.residents_max, 10);
@@ -2673,7 +2602,7 @@ fn never_writes_into_shipped_tree() {
     // resident max write, needs, save plan.
     let mut editor = editor_for(&f, "1010216");
     editor.refresh_demand().unwrap();
-    editor.select_population_and_load("15000000").unwrap();
+    select_and_load(&mut editor, "15000000").unwrap();
     assert!(editor.set_value(POPVAL_AMOUNT, "3600"));
     assert!(editor.set_value(POPVAL_SUPPLYWEIGHT, "4"));
     let saved = editor.save_demand_values().unwrap();
@@ -2690,7 +2619,7 @@ fn never_writes_into_shipped_tree() {
     );
     editor.set_product_guid("424242");
     editor.refresh_demand().unwrap();
-    let added = editor.add_consumer_selection("601379").unwrap();
+    let added = editor.add_consumer(&guids("601379")).unwrap();
     let save = added.save.as_ref().unwrap();
     assert!(save.path.starts_with(&f.app));
     editor.refresh_demand().unwrap();
@@ -2700,7 +2629,7 @@ fn never_writes_into_shipped_tree() {
     // DB fallback for Farmers now includes Schnapps (SupplyWeight was set to
     // 4 in this test, and GETBASICNEEDS only requires SupplyWeight > 0).
     assert_eq!(
-        editor.needs_for_index(0).unwrap().basic,
+        demand::needs_for_index(editor.layout(), 0).unwrap().basic,
         ["120020", "1010200", "1010216", "1010237"]
     );
     assert!(editor.demand_data_plan().is_ok());

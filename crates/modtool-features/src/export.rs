@@ -1,237 +1,11 @@
-//! AutoIt MOD export / output builder and splitter-export backend port.
+//! Saving a mod: everything `CREATEMOD` (53064) and the `SAVE...` functions of
+//! the editors do between the edited asset and the finished folder in
+//! `new_mods`. [`plan_export`] checks a request, [`build_mod`] writes the mod
+//! as a whole and installs it. Also the backend of the asset splitter window
+//! (`SPLITASSETS` 68691, `EXPORTTEMPLATES` 68539).
 //!
-//! This module is the direct Rust port of the AutoIt save/export pipeline that
-//! turns an editor's temporary ModOps XML into a complete mod folder, plus the
-//! stand-alone output builders and the Asset Splitter backend.  The
-//! authoritative source is `_research/autoit/AssetEditor.decoded.au3` (SHA-256
-//! `0D2723C6…EF22F716`, 5.55 delta checked: none of these functions changed).
-//! Every line number below refers to that file.
-//!
-//! # What the original does
-//!
-//! The six editors (`SAVEPRODUCT` 55985–56218, `SAVEFARM` 54004–54369,
-//! `SAVEFACTORY7` 53413–53730, `SAVEITEM` 56331–57265, `SAVEVEHICLE`
-//! 59389–59602, `SAVEPUBLIC` 60688–61082) follow the same pattern:
-//!
-//! 1. Compose the save `<ModOps>` document in `Temp\*.xml`: the edited
-//!    `<Asset>` first, then `OUTPUTPRODUCTIONCHAIN`, `OUTPUTPOOLLISTS`,
-//!    `OUTPUTBUILDMENU`, `OUTPUTTRIGGERS` and — after closing the document —
-//!    `XML_OUTPUTTRIGGERRESET`.
-//! 2. Call `CREATEMOD($PARENT, $SAVENAME, $MODEL)`: ask for the mod name and
-//!    the install/model options, scan all existing `new_mods` folders for
-//!    duplicate GUIDs, clean the name (`CLEANSTRING`), append the region suffix,
-//!    confirm the overwrite (`ASKOVERWRITE`), replace the folder, copy the save
-//!    XML to `data\config\export\main\asset\assets.xml`, copy the icon to
-//!    `data\modgraphics\icons\icon_<clean name>.png` (and mirror it into the
-//!    app's `modgraphics` preview cache) and fix/copy the model (`FIXMODEL`).
-//! 3. Post-process the new folder: `SAVEMODTOOLDATA` inserts a `<ModTool>`
-//!    child under the first `<ModOp>/<Asset>` (editor round-trip state),
-//!    `modtool.tag` is copied from `res\modtool.tag` plus the content-type
-//!    line, `SAVELANGUAGES` writes all eleven `data\config\gui\texts_*.xml`,
-//!    `SAVEPUBLIC` additionally calls `MAKEJSON` (writes `modinfo.Json`), and
-//!    `AUTOINSTALL` copies the folder into the game's `mods` directory (with
-//!    optional `MODBACKUP`).
-//!
-//! [`build_mod`] ports that pipeline end to end: it renders the remaining
-//! output pieces (chain, pools, build menu, triggers, reset trigger, ModTool
-//! block), validates the result, writes the mod folder atomically and
-//! optionally installs it.  [`plan_export`] is the non-dialog preflight that a
-//! GUI shows before asking the overwrite question.
-//!
-//! # Function map
-//!
-//! | AutoIt function | Lines | Rust entry point |
-//! |---|---|---|
-//! | `CREATEMOD` | 53064–53283 | [`plan_export`], [`build_mod`], [`ExportRequest`], [`ExportResult`] |
-//! | `GET2VAL` | 54408–54441 | [`get2_val`], [`ModelDimensions`] (dialog is GUI-only) |
-//! | `OUTPUTPRODUCTIONCHAIN` | 54442–54473 | [`output_production_chain`] (re-exported from `buildmenu`), [`ExportOutputs::chain`] |
-//! | `OUTPUTPOOLLISTS` | 54474–54493 | [`output_pool_lists`] (re-exported), [`ExportOutputs::pools`] |
-//! | `OUTPUTBUILDMENU` | 54533–54612 | [`output_build_menu`] (re-exported), [`ExportOutputs::build_menu`] |
-//! | `OUTPUTMODEL` | 54613–54642 | [`output_model`] |
-//! | `XGETMODELSTRING` | 54643–54667 | [`xget_model_string`] |
-//! | `XMLADDFILE` | 57266–57321 | [`add_file_documents`], [`add_file`] |
-//! | `MERGEXML` | 67477–67503 | [`merge_xml`] (DOM kernel: `buildmenu::merge_modops_fragment`) |
-//! | `ASSETTYPE` | 67514–67522 | [`asset_type`], [`AssetType`] |
-//! | `MAKEJSON` | 68444–68538 | [`make_json`], [`build_modinfo`], [`write_modinfo_file`], [`build_mod`] (`modinfo`) |
-//! | `EXPORTTEMPLATES` | 68539–68570 | [`export_templates`] |
-//! | `SPLITASSETS` | 68691–68743 | [`split_assets`] (`modtool-anno::legacy_split` is the AssetSplit.exe port) |
-//! | `ISASSETVALID` | 68744–68762 | [`is_asset_valid`] (dead in 5.5, kept for completeness) |
-//! | `FIXMODEL` | 53284–53355 | [`fix_model`] (called by `CREATEMOD`) |
-//! | `SAVEMODTOOLDATA` | 48733–48851 | [`modtool_xml`], [`write_modtool_data`], [`ModToolData`] |
-//! | `XML_OUTPUTTRIGGERRESET` | 54668–54704 | `triggers::append_trigger_reset_xml` (reused) |
-//! | `SAVELANGUAGES`/`SAVELANGUAGE` | 53899–53958 | `translation::GameTextDictionary::save_languages_in_dir` (reused) |
-//! | `SORTER` | 67472–67476 | [`ExportLayout::sorter`] |
-//! | `CLEANSTRING` | 44131–44182 | `buildmenu::clean_string` (reused) |
-//! | `ASKOVERWRITE` | 61276–61289 | [`plan_export`], [`OverwritePolicy`] (YES/NO dialog is GUI-only) |
-//! | `AUTOINSTALL`/`MODBACKUP` | 54380–54407 | [`InstallOptions`] + `modtool-mods` `ModStore` |
-//! | `FILENAMEFROMID`/`FILENAMEWILD` | 48385–48444 | [`find_t_all_wrapper`] (deterministic subset) |
-//! | `XMLCOMBINE` | 74883–74925 | dead in 5.5; intentionally not ported |
-//! | `XML_OUTPUTPOOLLISTS` | 54494–54501 | dead no-op in 5.5; documented only |
-//! | `CREATESPLITASSETSGUI` | 68571–68690 | GUI-only; data/workflow in [`split_assets`], [`export_templates`], [`restore_standard_template_filter`] |
-//! | `COLORCTRL` | 67504–67513 | GUI-only colour mapping; data in [`asset_type`] |
-//!
-//! # Generated mod folder
-//!
-//! ```text
-//! <new_mods>/<sorter><mod_name>/
-//!   modtool.tag                                     [ModTool]\n<ContentType>\n
-//!   modinfo.Json                                    only when MAKEJSON runs (Public saves)
-//!   data/config/export/main/asset/assets.xml        final ModOps document (UTF-8)
-//!   data/config/gui/texts_<language>.xml            all 11 languages (SAVELANGUAGES)
-//!   data/modgraphics/icons/icon_<icon_name>.png     when an icon source is given
-//!   <model folder>/<name>.cfg, <name>.ifo, ...      when a model is given (FIXMODEL)
-//! ```
-//!
-//! `<sorter>` is `_` while `$G_MODTOOL_FIRST` is non-zero (default), else empty.
-//! The final `assets.xml` contains, in order: the editor's `<ModOp>` (with the
-//! `<ModTool>` block appended under `<Asset>`), the production-chain ModOp, the
-//! pool-list ModOp, the build-menu ModOps, the trigger ModOps and the optional
-//! reset-register trigger ModOp.  The chain wrapper
-//! `EditorFiles/_tAll/<chainGUID> [ PC <name>_MOD].xml` is written by the
-//! reused `buildmenu::output_production_chain`, exactly like the original.
-//!
-//! # Deliberate deviations (original defects fixed)
-//!
-//! 1. **`MAKEJSON` wrote into the wrong folder and could emit invalid JSON.**
-//!    `SAVEPUBLIC` calls `MAKEJSON($GGTARGET, $MODNAME)` (61075) while
-//!    `CREATEMOD` created `$GGTARGET\<SORTER><MODNAME>`; with the default
-//!    `modtool_first=1` the `_` prefix made `MAKEJSON` fail silently and no
-//!    `modinfo.Json` was ever written (68458/68484).  The port writes into the
-//!    actual mod folder.  Strings are serialized with `serde_json` so quotes,
-//!    backslashes and control characters in names/descriptions no longer
-//!    produce malformed JSON, GUIDs are de-duplicated, and empty templates are
-//!    skipped instead of creating a `,,` category.  Field order, the
-//!    `modtool_<guid>…` ID scheme, the eleven language keys, `[null]`
-//!    `IncompatibleIds` and null optional fields are preserved; template
-//!    order and duplicates are preserved (the shipped `zzzTrigger` mod has
-//!    `"TownhallItem,Trigger,Trigger"`).
-//! 2. **`XMLADDFILE`** (57266–57321) was a line scanner: it matched any
-//!    `//Standard/GUID` (including trigger/nested assets), deleted
-//!    `//ModOp[//Standard/GUID=…]`, looped forever when the patch had no
-//!    `<ModOps>`, and truncated the base at the first `</ModOps>` line.  The
-//!    port merges with the tolerant DOM, keys replacement on each ModOp's own
-//!    `Asset/Values/Standard/GUID`, appends the patch ModOps (and top-level
-//!    comments), creates a missing base with `<!-- MENU -->`, and writes the
-//!    base atomically only after a successful merge.
-//! 3. **`MERGEXML`** (67477–67503) dropped every target ModOp when the patch
-//!    contained no `<ModOp ` line, lost content after `</ModOps>`, and
-//!    re-appended a closing tag through `_ARRAYADD`.  [`merge_xml`] uses the
-//!    DOM kernel [`buildmenu::merge_modops_fragment`], never loses existing
-//!    target operations and writes the target atomically.
-//! 4. **`OUTPUTMODEL`/`XGETMODELSTRING`** (54613–54667) picked the first
-//!    `_tAll` match in directory order (so a stale original wrapper could win
-//!    over the mod wrapper), indexed `$TEMPARR[$T]` past the end of the file
-//!    when `<Object>` had no closing line, and wrote the model filename into
-//!    `<Filename>` without XML escaping.  [`find_t_all_wrapper`] is
-//!    deterministic and prefers `_MOD].xml` for both functions, both read the
-//!    DOM, and [`output_model`] escapes the value.  Both return structured
-//!    errors instead of showing an info box.
-//! 5. **`FIXMODEL`** (53284–53355) wrote an empty `.cfg` when the source was
-//!    missing, discarded everything after `</Info>` while inserting the
-//!    generated `<BuildBlocker>`, lost the line indentation of the replaced
-//!    terrain marker, and treated non-numeric `GET2VAL` input as zero.  The
-//!    port preserves the file encoding/BOM, replaces only the marker token,
-//!    inserts the blocker before the original `</Info>` line (keeping the
-//!    trailing lines), returns warnings instead of silently producing broken
-//!    models, and validates the dimensions (empty fields fall back to 3×3).
-//! 6. **`SPLITASSETS`** (68691–68743) passed `-u` to `AssetSplit.exe`; the C#
-//!    program then read `used_templates.txt` and completely ignored the
-//!    `bin\AssetSplit.txt` list that the splitter GUI edits and restores
-//!    ("Standard", 68649–68654).  The port feeds the GUI filter file
-//!    (`bin/assetsplit.txt`) to the Rust splitter and falls back to
-//!    `used_templates.txt` and the bundled list only when it is absent, so
-//!    "Edit…" and "Standard" actually affect extraction.  The restore also
-//!    finds the shipped `assetsplit.Backup` on case-sensitive file systems.
-//!    Like the original, `SPLITASSETS` replaces `<target>\Assets` and removes
-//!    the post-run `BaseAssetGUID` folder; no external binary is started.
-//! 7. **`CREATEMOD`** (53064–53283): the overwrite confirmation and the
-//!    "scanning all GUIDs" warning dialog become [`plan_export`] /
-//!    [`OverwritePolicy`]; the mod folder is staged and swapped atomically so
-//!    a failed copy cannot destroy the previous mod (the original
-//!    `DirRemove` first); an empty cleaned name is an error instead of a
-//!    silent `""` return; the duplicate-GUID scan normalizes GUID text and
-//!    does not report the export's own target folder as a duplicate; an icon
-//!    copy failure is a warning instead of pointing `$CURRENTICON` at a
-//!    missing file; `modtool.tag` gets a line break before the content-type
-//!    line even when `res\modtool.tag` lacks one; and the source save XML and
-//!    icon are read before the old folder is replaced, so saving from inside
-//!    the target folder cannot overwrite its own input.
-//! 8. **`EXPORTTEMPLATES`** (68539–68670): an unclosed `<Template>` block
-//!    crashed the original array loop; names could escape the `Templates`
-//!    directory or produce `.xml`; comments could contain `--`.  The port
-//!    handles an unclosed block with a warning, sanitizes names, writes
-//!    atomically, and always emits a legal comment.
-//! 9. **`GET2VAL`** and `ASSETTYPE` validate/normalize their inputs instead of
-//!    relying on AutoIt `Int()`/division quirks.
-//! 10. **DOM canonicalization of generated fragments.**  The output builders
-//!     emit XML text that is parsed and merged through the tolerant DOM; edited
-//!     attributes are re-serialized canonically, so a single quote inside a
-//!     double-quoted predicate is written as `&apos;` (e.g. the build-menu
-//!     `Path="…/Item[Building=&apos;1010207&apos; or …]"`).  The decoded
-//!     attribute value is byte-for-byte the original AutoIt predicate, and
-//!     every XML parser (including Anno's ModOps patcher) reads it identically;
-//!     only the source spelling differs from `BeautifyXML.exe`'s output.
-//!     Indentation of appended fragments likewise follows the generated
-//!     fragment instead of the external beautifier.
-//! 11. **JSON formatting.**  `modinfo.Json` is pretty-printed with two-space
-//!     indentation by `serde_json` instead of the original hand-written
-//!     tab/space mix; the key order, values and nulls are identical, so every
-//!     JSON reader (including the CreateCache/mod-manager parser) sees the same
-//!     document.
-//! 12. **Encoding / BOM.**  `XMLADDFILE` and `MERGEXML` write the base/target
-//!     bytes in the document's original encoding and BOM flag
-//!     (`Document::to_bytes`), so an ISO-8859-1 or UTF-16 source keeps its
-//!     declaration and non-ASCII bytes.  The generated mod `assets.xml`
-//!     (`render_export_outputs`, `write_modtool_data`, `build_mod`) is UTF-8
-//!     without BOM and its XML declaration is normalized to `utf-8`, so a
-//!     legacy save with `encoding="ISO-8859-1"` cannot produce mis-decoded
-//!     text.  Model `.cfg`/`.ifo` files keep their original bytes (only ASCII
-//!     tokens are replaced/inserted).
-//!
-//! # GUI-only / dead remainder
-//!
-//! * `CREATEMOD`'s dialog (`$SAVEGUI`, 53103–53163), the duplicate-GUID list
-//!   view and the "Delete selected" button, `ASKOVERWRITE`'s `YESNO` prompt,
-//!   the `GET2VAL` window (54411–54440), and `CREATESPLITASSETSGUI`
-//!   (68571–68690: folder picker, progress bars, "Show target folder",
-//!   `ShellExecute` of `assetsplit.txt`) are native Win32 GUI work, ported in
-//!   `modtool-gui` (`createmod_ui.rs` F14 `CreateModDialog`/`open_create_mod`,
-//!   `dialogs.rs` `get2val`/`yes_no`, `split_ui.rs` F50). Their data and
-//!   decisions are exposed by [`plan_export`], [`ModelDimensions`],
-//!   [`split_assets`], [`export_templates`] and
-//!   [`restore_standard_template_filter`].
-//! * `COLORCTRL` (67504–67513) only maps [`AssetType`] to three GUI colours
-//!   and is left to the GUI.
-//! * `XML_OUTPUTPOOLLISTS` (54494–54501) is a dead no-op; `XMLCOMBINE`
-//!   (74883–74925) is dead in 5.5; `ISASSETVALID` (68744–68762) is dead and
-//!   only kept as [`is_asset_valid`].
-//! * `MODDELETE`/cache cleanup of `EditorFiles/_tAll` wrappers of a replaced
-//!   mod is not part of this function set: overwriting a mod replaces its
-//!   folder, and stale wrappers are left to the editor/cache layer.
-//! * `SAVETRIGGERS` (63261, called from `SAVEPUBLIC` before `MAKEJSON`) belongs
-//!   to the trigger/public-editor tasks and is not duplicated here.
-//! * `SAVEITEM`'s post-save `XMLADDFILE` loop over `_lEffectsMODs` files and
-//!   the `ADDGUITEXT` calls that follow it (57233–57249) are not run
-//!   implicitly by [`build_mod`]; the editor calls [`add_file`] and
-//!   `translation::add_gui_text` on the written mod folder (or composes the
-//!   save XML with [`add_file_documents`] first).  `SAVEITEM`'s
-//!   `modtool.data.itm` cleanup is likewise editor state.
-//! * `BEAUTIFYXML.exe` is not invoked: the tolerant DOM serializes the final
-//!   document directly, and every generated fragment is parsed and validated
-//!   with `modtool-mods`' ModOps model before the folder is written.
-//!
-//! # Gaps
-//!
-//! * `EXPORTTEMPLATES` reproduces the original line-oriented output (raw
-//!   template lines with localized comments, ` />` collapsed to `/>`) rather
-//!   than re-indenting the DOM; XML semantics are identical.
-//! * `MERGEXML`/`XMLADDFILE` use the tolerant DOM; an input whose root is not
-//!   `<ModOps>` (or a bare `<ModOp>` patch) is rejected with a structured
-//!   error instead of `xmltest.exe`-style patching.  Full XPath patch
-//!   semantics of `xmltest.exe` are out of scope (see `buildmenu` docs).
-//! * `SAVELANGUAGES` writes the same object/description text to all eleven
-//!   language files, exactly like `SAVELANGUAGE`; only the vehicle skin rows
-//!   and any `extra_entries` vary per user of this API, not per language.
+//! Unlike the original, a mod folder is replaced only when the new one is
+//! complete, and texts are escaped where they are written.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -1008,33 +782,6 @@ pub fn asset_type(id: &str, t_all_dir: Option<&Path>) -> AssetType {
     AssetType::Original
 }
 
-/// `ISASSETVALID($TEMPLATE, $FILTERARR, $EXCLUDE)` (68744–68762).
-///
-/// Dead in 5.5 (the splitter's C# `AssetSplit.exe` never used it), kept for
-/// completeness.  A filter ending in `*` is a substring test on the prefix,
-/// any other filter is an exact match.  The original `BitXOR($RET, $EXCLUDE)`
-/// returns true when exactly one of "matched" and "exclude" is true; with an
-/// empty filter list it returns `exclude`.  The port reproduces that logic
-/// without AutoIt's truthiness coercion.
-pub fn is_asset_valid(template: &str, filters: &[String], exclude: bool) -> bool {
-    if filters.is_empty() {
-        return exclude;
-    }
-    let mut matched = false;
-    for filter in filters {
-        if let Some(prefix) = filter.strip_suffix('*') {
-            if template.contains(prefix) {
-                matched = true;
-                break;
-            }
-        } else if template == filter {
-            matched = true;
-            break;
-        }
-    }
-    matched ^ exclude
-}
-
 /// `FILENAMEFROMID`/`FILENAMEWILD` subset (48385–48444): resolve the
 /// `EditorFiles/_tAll/<GUID> [*.xml` wrapper of an asset.
 ///
@@ -1100,102 +847,6 @@ pub fn find_t_all_wrapper(
         names.first().cloned()
     };
     Ok(chosen.map(|name| t_all_dir.join(name)))
-}
-
-fn first_object_filename(document: &Document) -> Option<String> {
-    for object in document.descendants_named(document.root(), "Object") {
-        let Some(variations) = document.child(object, "Variations") else {
-            continue;
-        };
-        let Some(item) = document
-            .child_elements(variations)
-            .find(|&child| document.name(child) == Some("Item"))
-        else {
-            continue;
-        };
-        if let Some(filename) = document.child(item, "Filename") {
-            let value = document
-                .text_content(filename)
-                .map(|text| text.trim().to_owned())
-                .unwrap_or_default();
-            if !value.is_empty() {
-                return Some(value);
-            }
-        }
-    }
-    None
-}
-
-/// Read the model filename of the asset wrapper in `EditorFiles/_tAll`.
-///
-/// Both [`output_model`] and [`xget_model_string`] share this DOM lookup (the
-/// original `XGETMODELSTRING` used XPath `//Object/Variations/Item[1]/Filename`
-/// and `OUTPUTMODEL` scanned raw lines).  The first non-empty match wins.
-fn model_filename_from_t_all(
-    layout: &ExportLayout,
-    guid: &str,
-    fallback_guid: Option<&str>,
-) -> Result<Option<(PathBuf, String)>, ExportError> {
-    let t_all = layout.t_all_dir();
-    let Some(wrapper) = find_t_all_wrapper(&t_all, guid, true)? else {
-        if let Some(fallback) = fallback_guid
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            && fallback != guid
-            && let Some(wrapper) = find_t_all_wrapper(&t_all, fallback, true)?
-        {
-            let bytes = read_bytes(&wrapper)?;
-            let document = parse_document_bytes(&wrapper, &bytes)?;
-            return Ok(first_object_filename(&document).map(|name| (wrapper, name)));
-        }
-        return Ok(None);
-    };
-    let bytes = read_bytes(&wrapper)?;
-    let document = parse_document_bytes(&wrapper, &bytes)?;
-    Ok(first_object_filename(&document).map(|name| (wrapper, name)))
-}
-
-/// `OUTPUTMODEL($OUTFILE, $GUID)` (54613–54642).
-///
-/// Finds the `_tAll` wrapper of `guid`, reads the first
-/// `<Object>/<Variations>/<Item>/<Filename>` value and writes
-/// `<Filename>value</Filename>` to `out_file` (the original's `tmp_model.xml` /
-/// `tmp.tmp`), returning the value for the caller's `_XMLREPLACE`.  A missing
-/// wrapper, `<Object>` without `<Filename>` or an empty value returns
-/// `Ok(None)` without writing `out_file` (the original returned `""`; the
-/// `While 1` loop that could read past the end of the file is replaced by the
-/// DOM lookup).
-///
-/// Deviations: prefers the `_MOD].xml` wrapper like `XGETMODELSTRING`; the
-/// written value is XML-escaped; parsing errors are returned instead of
-/// showing an info box.
-pub fn output_model(
-    layout: &ExportLayout,
-    guid: &str,
-    out_file: &Path,
-) -> Result<Option<String>, ExportError> {
-    let Some((_wrapper, value)) = model_filename_from_t_all(layout, guid, None)? else {
-        return Ok(None);
-    };
-    let line = format!("<Filename>{}</Filename>\n", escape_xml_text(&value));
-    write_atomic(out_file, line.as_bytes())?;
-    Ok(Some(value))
-}
-
-/// `XGETMODELSTRING($GUID)` (54643–54667).
-///
-/// Reads the model filename from `EditorFiles/_tAll` using `guid`, falling back
-/// to `fallback_guid` (the original read `GUICtrlRead($IGUID)` when no wrapper
-/// existed — the GUI passes the current asset GUID here).  Returns `Ok(None)`
-/// when neither wrapper has an `<Object>/<Variations>/<Item>/<Filename>`
-/// value.  Unlike the original, the fallback is only used when the primary
-/// wrapper is missing, and a malformed wrapper is a structured error.
-pub fn xget_model_string(
-    layout: &ExportLayout,
-    guid: &str,
-    fallback_guid: Option<&str>,
-) -> Result<Option<String>, ExportError> {
-    Ok(model_filename_from_t_all(layout, guid, fallback_guid)?.map(|(_path, name)| name))
 }
 
 // ---------------------------------------------------------------------------
@@ -1553,27 +1204,6 @@ pub fn write_modinfo_file(
         info: info.clone(),
         bytes: json.len(),
     })
-}
-
-/// `MAKEJSON($MODROOT, $MOD)` (68444–68538) as a file operation on an existing
-/// mod folder: read `<mod_dir>/data/config/export/main/asset/assets.xml`,
-/// build the metadata and write `<mod_dir>/modinfo.Json`.
-///
-/// Unlike the original, `mod_dir` is the actual mod folder (including the
-/// `_` sorter prefix), which fixes the silent failure described in the module
-/// docs.
-pub fn make_json_file(
-    mod_dir: &Path,
-    mod_name: &str,
-    author: &str,
-    dictionary: &GameTextDictionary,
-) -> Result<ModInfoReport, ExportError> {
-    let assets_path = mod_dir.join(ASSETS_XML_RELATIVE_PATH);
-    let bytes = read_bytes(&assets_path)?;
-    let document = parse_document_bytes(&assets_path, &bytes)?;
-    let info =
-        build_modinfo_from_document(&document, mod_name, author, dictionary, MODINFO_VERSION)?;
-    write_modinfo_file(mod_dir, &info, MODINFO_FILE_NAME)
 }
 
 // ---------------------------------------------------------------------------
@@ -2244,81 +1874,45 @@ pub fn add_file_documents(
     Ok(report)
 }
 
-/// `XMLADDFILE($BASEFILE, $PATCHFILE)` (57266–57321) as a file operation.
-///
-/// The base is created (`<ModOps>` + `<!-- MENU -->`) when missing; the result
-/// is written atomically over the base.  The patch file is only read, never
-/// modified.
-pub fn add_file(base_file: &Path, patch_file: &Path) -> Result<AddFileReport, ExportError> {
-    let patch_bytes = read_bytes(patch_file)?;
-    let patch_document = parse_document_bytes(patch_file, &patch_bytes)?;
-    let existed = match fs::symlink_metadata(base_file) {
-        Ok(_) => true,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
-        Err(error) => return Err(io_error(base_file, error)),
-    };
-    let mut base_document = if existed {
-        let bytes = read_bytes(base_file)?;
-        parse_document_bytes(base_file, &bytes)?
-    } else {
-        // `_XMLCREATEFILE($BASEFILE, "ModOps")` + `_XMLCREATECOMMENT("/ModOps", "MENU")`.
-        Document::parse("<?xml version=\"1.0\"?>\n<ModOps>\n<!-- MENU -->\n</ModOps>\n")?
-    };
-    let mut report = add_file_documents(&mut base_document, &patch_document)?;
-    report.created_base = !existed;
-    // Preserve the base document's original encoding and BOM flag; the report
-    // text is the UTF-8 view with the original declaration.
-    write_atomic(base_file, &base_document.to_bytes())?;
-    Ok(report)
-}
-
-/// Report of [`merge_xml`].
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-pub struct MergeXmlReport {
-    /// Patch ModOps appended to the target.
-    pub appended_modops: usize,
-    /// Number of ModOps the target has after the merge.
-    pub target_modops: usize,
-    /// Complete target XML text.
-    pub target_xml: String,
-}
-
-/// `MERGEXML($PATCHXML, $TARGETXML)` (67477–67503).
-///
-/// Appends every `<ModOp>` of `patch_xml` to the end of `target_xml` and
-/// writes the target atomically.  The target's existing operations are kept
-/// (the original dropped them when the patch had no `<ModOp ` line), content
-/// after `</ModOps>` is preserved by the DOM, and a patch without ModOps is a
-/// no-op append (reported as zero) instead of corrupting the target.
-///
-/// The DOM merge kernel is `buildmenu::merge_modops_fragment`, which is itself
-/// the port of this function's merge semantics used by the build-menu code.
-/// Both files must have a `<ModOps>` root (a bare `<ModOp>` patch is accepted
-/// and appended as one operation).
-pub fn merge_xml(patch_xml: &Path, target_xml: &Path) -> Result<MergeXmlReport, ExportError> {
-    let patch_bytes = read_bytes(patch_xml)?;
-    let patch_document = parse_document_bytes(patch_xml, &patch_bytes)?;
-    root_named(&patch_document, "ModOps")?;
-    let target_bytes = read_bytes(target_xml)?;
-    let mut target_document = parse_document_bytes(target_xml, &target_bytes)?;
-    root_named(&target_document, "ModOps")?;
-
-    // Reuse the build-menu port's MERGEXML kernel: it appends the patch's
-    // ModOps to the end of the target without touching the existing ones.
-    let patch_text = patch_document.to_string();
-    let appended = buildmenu::merge_modops_fragment(&mut target_document, &patch_text)?;
-    let target_root = target_document
-        .root_element()
-        .ok_or_else(|| ExportError::InvalidInput("target root disappeared".to_owned()))?;
-    let target_modops = modop_nodes(&target_document, target_root).len();
-    let target_text = target_document.to_string();
-    // Preserve the target's original encoding and BOM flag.
-    write_atomic(target_xml, &target_document.to_bytes())?;
-    Ok(MergeXmlReport {
-        appended_modops: appended,
-        target_modops,
-        target_xml: target_text,
-    })
+/// The last step of `SAVEITEM` (57235-57248): the user's own effect lists that
+/// the item uses become part of its mod (`XMLADDFILE`). Returns the GUIDs and
+/// names of these lists.
+fn add_effect_lists(
+    layout: &ExportLayout,
+    assets_xml: &mut String,
+) -> Result<Vec<(String, String)>, ExportError> {
+    let mut document = Document::parse(assets_xml)?;
+    let root = root_named(&document, "ModOps")?;
+    let mut targets: Vec<String> = Vec::new();
+    for list in document.descendants_named(root, "EffectTargets") {
+        for item in document.children_named(list, "Item") {
+            let guid = document.child_text(item, "GUID").unwrap_or_default();
+            let guid = normalize_guid_text(&guid);
+            let own = guid.parse().is_ok_and(|guid: u32| guid >= BASE_GUID_LOWEST);
+            if own && !targets.contains(&guid) {
+                targets.push(guid);
+            }
+        }
+    }
+    let folder = layout.editor_files().join("_lEffectsMODs");
+    let mut added = Vec::new();
+    for guid in targets {
+        let Some(file) = find_t_all_wrapper(&folder, &guid, true)? else {
+            continue;
+        };
+        let patch = parse_document_bytes(&file, &read_bytes(&file)?)?;
+        let name = patch
+            .descendants_named(patch.root(), "Standard")
+            .find_map(|standard| patch.child_text(standard, "Name"));
+        add_file_documents(&mut document, &patch)?;
+        added.push((guid, name.unwrap_or_default().into_owned()));
+    }
+    if !added.is_empty() {
+        *assets_xml = beautify_modops(&document.to_string())
+            .map_err(|error| ExportError::InvalidInput(error.to_string()))?;
+        assets_xml.push_str("\r\n");
+    }
+    Ok(added)
 }
 
 // ---------------------------------------------------------------------------
@@ -4314,7 +3908,8 @@ pub fn build_mod(request: &ExportRequest) -> Result<ExportResult, ExportError> {
     if plan.exists && request.overwrite != OverwritePolicy::Replace {
         return Err(ExportError::ModExists(plan.mod_dir.clone()));
     }
-    let rendered = render_export_outputs(request)?;
+    let mut rendered = render_export_outputs(request)?;
+    let mut effect_lists = Vec::new();
     plan.duplicate_guids = rendered.duplicate_guids.clone();
     plan.collector_guids = rendered.collector.clone();
     let mut warnings = rendered.warnings.clone();
@@ -4322,6 +3917,9 @@ pub fn build_mod(request: &ExportRequest) -> Result<ExportResult, ExportError> {
     let mut stage = StageGuard::create(&request.layout.new_mods_dir)?;
 
     // 1. assets.xml
+    if request.editor == LegacyEditor::Item {
+        effect_lists = add_effect_lists(&request.layout, &mut rendered.assets_xml)?;
+    }
     write_atomic(
         &stage.path.join(ASSETS_XML_RELATIVE_PATH),
         rendered.assets_xml.as_bytes(),
@@ -4403,6 +4001,17 @@ pub fn build_mod(request: &ExportRequest) -> Result<ExportResult, ExportError> {
         skin_entries
             .iter()
             .map(|(guid, text)| (guid.as_str(), text.as_str())),
+    );
+    // ADDGUITEXT (57244)
+    for (guid, name) in &mut effect_lists {
+        if let Some(text) = dictionary.get(guid) {
+            text.clone_into(name);
+        }
+    }
+    extra_entries.extend(
+        effect_lists
+            .iter()
+            .map(|(guid, name)| (guid.as_str(), name.as_str())),
     );
     let language_input = SaveLanguageInput {
         desc: &languages_request.desc,

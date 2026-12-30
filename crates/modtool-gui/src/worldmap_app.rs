@@ -24,9 +24,10 @@ use modtool_features::worldmap::{
 };
 use modtool_mods::{ANNO_1800, GuidRangeRegistry, GuidRegistry};
 
-use crate::app::{EditorKind, LaunchOptions, guid_allocator_from_options};
+use crate::app::{EditorKind, LaunchOptions};
 use crate::form::{COL_BACKCOLOR, COL_GREEN, COL_YELLOW, ControlSpec, Lang, translate};
 use crate::form_data_extra;
+use crate::guid_allocator::guid_allocator_from_options;
 use crate::messages::Messages;
 use crate::native::{
     CreateOptions, ModalScope, NativeForm, UiEvent, drain_events, editor_origin, message_box,

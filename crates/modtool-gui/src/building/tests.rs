@@ -605,7 +605,7 @@ fn factory_clone_export_writes_chain_pools_menu_and_model() {
             vec![["Menu", "after", "Farm", "25000", "1010262", "1", "4"].map(str::to_owned)];
         model.model_guid = "1010262".to_owned();
         model.model_filename =
-            crate::app::model_path_for_guid(app.loaded.as_ref(), None, "1010262")
+            crate::mod_export::model_path_for_guid(app.loaded.as_ref(), None, "1010262")
                 .expect("model file of the picked farm");
     }
     app.create_tiers();

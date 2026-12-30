@@ -8,9 +8,11 @@ use modtool_features::costs::shown_cost;
 
 use super::lists::*;
 use crate::form::Lang;
+use crate::guid_allocator::free_guid;
 use crate::loader::LoadedCatalog;
-use crate::product::{TriggerState, find_text_element, free_guid, load_trigger_state};
+use crate::product::find_text_element;
 use crate::texts::GameTexts;
+use crate::trigger_state::{TriggerState, load_trigger_state};
 
 /// Default asset opened by the Farm editor (`agriculture_01 (Grain Farm)`).
 pub const DEFAULT_FARM_GUID: &str = "1010262";

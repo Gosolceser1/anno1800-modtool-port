@@ -35,13 +35,13 @@ use crate::object_icon::IconContext;
 use crate::popups::{
     Choice, ProgressOptions, ProgressOverlay, YesNoOptions, YesNoResult, choose, yes_no,
 };
-use crate::product::{TriggerMode, TriggerState, TriggerTarget};
 use crate::quicksave::ModToolBlock;
 use crate::resources::Resources;
 use crate::texts::GameTexts;
 use crate::trigger_output::{
     AssetPoolScope, OutputTriggersOptions, ResetTriggerMode, TriggerCacheStore,
 };
+use crate::trigger_state::{TriggerMode, TriggerState, TriggerTarget};
 use modtool_features::triggers::{TriggerDefinitionFile, TriggerRole};
 
 /// `$G_BASEGUIDLOWEST`
@@ -539,7 +539,7 @@ pub(crate) fn after_save(
     result: &CreateModResult,
     saved: &SavedMod<'_>,
 ) {
-    crate::app::remember_auto_install_models(result.auto_install_models);
+    crate::session::remember_auto_install_models(result.auto_install_models);
     for guid in [saved.guid, saved.description_guid]
         .into_iter()
         .chain(result.allocated_guids.iter().map(String::as_str))
