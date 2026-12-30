@@ -1243,11 +1243,9 @@ fn export_templates_synthetic_comments_and_safety() {
     // ` />` collapsed to `/>` as in 68556.
     assert!(product.contains("<Empty/>"));
     // Localized comment after the line; XML-safe comment (no `--`).
-    assert!(
-        product.contains(
-            "          <Name>1400000001</Name>\r\n  <!-- Named Product - - with dash -->\r\n"
-        )
-    );
+    assert!(product.contains(
+        "          <Name>1400000001</Name>\r\n  <!-- Named Product - - with dash -->\r\n"
+    ));
     assert!(!product.contains("-- with dash -->"));
     // Unknown raw values get no comment.
     assert!(!read_text(&report.templates_dir.join("GuildhouseItem.xml")).contains("<!--"));
