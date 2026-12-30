@@ -1,15 +1,13 @@
 //! The quick files (`DEFSAVE` 72056, `DEFLOAD` 72073): how an editor was left
 //! comes back when it is opened again.
 
-use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::app::EditorKind;
-use crate::form::Kind;
 use crate::native::NativeForm;
 use crate::quicksave::{
-    self, ApplyQuickReport, QuickSave, QuickSaveKind, QuickSaveReport, QuickSaveWorkspace,
+    self, ApplyQuickReport, QuickSaveKind, QuickSaveReport, QuickSaveWorkspace,
 };
 use crate::resources::Resources;
 
@@ -131,90 +129,5 @@ pub(crate) fn restore_quick(
             eprintln!("warning: DEFLOAD: {error}");
             None
         }
-    }
-}
-
-/// Startup `DEFLOAD()` (72073–72089) into a freshly bound editor form:
-/// consume `Temp/<editor>.quick` and apply it with `apply_quick_state`.
-/// A quick file whose saved `$IGUID` belongs to another object is consumed and
-/// discarded (same effect as `LOADOBJECT` clearing stale quick files). Missing
-/// quick files return `Ok(None)`.
-pub(crate) fn load_startup_quick(
-    form: &NativeForm,
-    workspace: &QuickSaveWorkspace,
-    kind: QuickSaveKind,
-) -> Result<Option<ApplyQuickReport>, String> {
-    let Some(save) = quicksave::consume_quick(workspace, kind)? else {
-        return Ok(None);
-    };
-    if let Some((saved_guid, live_guid)) = quick_saved_guid(form, &save)
-        && !saved_guid.is_empty()
-        && !live_guid.is_empty()
-        && saved_guid != live_guid
-        // A clone that is not saved yet goes on with its source object.
-        && !(matches!(kind, QuickSaveKind::Vehicle | QuickSaveKind::Item)
-            && crate::vehicle::is_mod_guid(&saved_guid))
-    {
-        return Ok(None);
-    }
-    Ok(Some(quicksave::apply_quick_state(form, &save)))
-}
-
-/// The `$IGUID` value saved in a quick-save file, matched through the live
-/// form's `$IGUID` control key.
-fn quick_saved_guid(form: &NativeForm, save: &QuickSave) -> Option<(String, String)> {
-    let (class_name, instance, address) = quick_key_for_var(form, "$IGUID")?;
-    let saved = save
-        .controls
-        .iter()
-        .find(|control| control.class_name == class_name && control.instance == instance)?
-        .text
-        .trim()
-        .to_owned();
-    let live = form.text(address).trim().to_owned();
-    Some((saved, live))
-}
-
-/// `(class_name, 1-based class instance, spec instance address)` of `var` in
-/// the live form's quick-save enumeration order. Inputs/statics are preferred
-/// when a variable names both a hidden input and a button (`$IGUID`).
-fn quick_key_for_var(form: &NativeForm, var: &str) -> Option<(&'static str, u32, &'static str)> {
-    let mut counts: HashMap<&'static str, u32> = HashMap::new();
-    let mut fallback = None;
-    for (index, spec) in form.specs.iter().enumerate() {
-        if form.controls.get(index).copied().flatten().is_none() {
-            continue;
-        }
-        let class_name = quick_class_for_kind(spec.kind);
-        if class_name.is_empty() {
-            continue;
-        }
-        let count = counts.entry(class_name).or_insert(0);
-        *count += 1;
-        if spec.var == var {
-            let key = (class_name, *count, spec.instance);
-            if matches!(spec.kind, Kind::Input | Kind::Edit | Kind::Label) {
-                return Some(key);
-            }
-            if fallback.is_none() {
-                fallback = Some(key);
-            }
-        }
-    }
-    fallback
-}
-
-/// Quick-save control class name (`_WINCONTROLS_COMMON` adapter order).
-fn quick_class_for_kind(kind: Kind) -> &'static str {
-    match kind {
-        Kind::Label | Kind::Pic => "Static",
-        Kind::Button | Kind::Checkbox | Kind::Radio | Kind::Group => "Button",
-        Kind::Input | Kind::Edit => "Edit",
-        Kind::Combo => "ComboBox",
-        Kind::ComboBoxEx => "ComboBoxEx32",
-        Kind::ListView => "SysListView32",
-        Kind::Tab => "SysTabControl32",
-        Kind::Updown => "msctls_updown32",
-        Kind::TabItem | Kind::Dummy => "",
     }
 }

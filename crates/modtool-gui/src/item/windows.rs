@@ -88,12 +88,7 @@ impl ItemApp {
             let current = self.current_icon_path();
             let options = crate::icon_ui::IconChooserOptions {
                 current_icon: current.as_deref(),
-                ctrl_pressed: unsafe {
-                    (windows_sys::Win32::UI::Input::KeyboardAndMouse::GetKeyState(
-                        windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_CONTROL as i32,
-                    ) as i16)
-                        < 0
-                },
+                ctrl_pressed: control_pressed(),
                 modgraphics_dir: Some(modgraphics.as_path()),
                 pick_file: None,
                 background: None,

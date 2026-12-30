@@ -678,8 +678,17 @@ pub(crate) fn alt_click(
 
 /// `ISPRESSED(10)`
 pub(crate) fn shift_pressed() -> bool {
-    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_SHIFT};
-    unsafe { GetKeyState(i32::from(VK_SHIFT)) < 0 }
+    key_pressed(windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_SHIFT)
+}
+
+/// `ISPRESSED(11)`
+pub(crate) fn control_pressed() -> bool {
+    key_pressed(windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_CONTROL)
+}
+
+fn key_pressed(key: u16) -> bool {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetKeyState;
+    unsafe { GetKeyState(i32::from(key)) < 0 }
 }
 
 /// Whether the left mouse button is held on the control `var`.
