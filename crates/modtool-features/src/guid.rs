@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use modtool_core::asset_xml::{Document, NodeId};
 use modtool_core::files::atomic_write;
 use modtool_mods::guid::{
-    DEFAULT_BASE_GUID, GUID_RANGE_HIGH, GUID_RANGE_LOW, Guid, GuidError, GuidRegistry,
+    GUID_RANGE_HIGH, GUID_RANGE_LOW, Guid, GuidError, GuidRegistry,
 };
 
 /// `$G_GUID_MIN` (source 38600) = `$G_BASEGUIDLOWEST` (38958).
@@ -66,20 +66,6 @@ pub enum GuidManagerError {
 // ---------------------------------------------------------------------------
 // GUID validation and free-GUID helpers
 // ---------------------------------------------------------------------------
-
-/// `VALIDGUID` (64915-64922): return the canonical GUID when its numeric value
-/// is in `[$G_BASEGUIDLOWEST, 2147483647)`, otherwise the base GUID.
-pub fn valid_guid(raw: &str) -> String {
-    valid_guid_with_base(raw, DEFAULT_BASE_GUID)
-}
-
-/// [`valid_guid`] with the configured base GUID (`$G_BASEGUIDLOWEST`).
-pub fn valid_guid_with_base(raw: &str, base: u32) -> String {
-    match parse_decimal(raw.trim()) {
-        Some(value) if value >= base && value < VALID_GUID_MAX_EXCLUSIVE => value.to_string(),
-        _ => base.to_string(),
-    }
-}
 
 /// `ADDUSEDGUID` (57411-57415): record GUIDs at or above `$G_BASEGUIDLOWEST`.
 ///
@@ -1351,20 +1337,6 @@ mod tests {
         assert_eq!(convert("1010117", "Moderate;Africa"), (String::new(), None));
         assert_eq!(convert("1010017", "Africa"), ("1010017".into(), None));
         assert_eq!(convert("1010117", ""), ("1010117".into(), None));
-    }
-
-    #[test]
-    fn valid_guid_canonicalises_and_clamps() {
-        assert_eq!(valid_guid("1400000001"), "1400000001");
-        assert_eq!(valid_guid(" 001400000001 "), "1400000001");
-        assert_eq!(valid_guid("15000000"), "1400000000");
-        assert_eq!(valid_guid("2147483647"), "1400000000");
-        assert_eq!(valid_guid("2147483646"), "2147483646");
-        assert_eq!(valid_guid("garbage"), "1400000000");
-        assert_eq!(
-            valid_guid_with_base("1399999999", 1_000_000_000),
-            "1399999999"
-        );
     }
 
     #[test]

@@ -57,8 +57,6 @@ pub const DEFAULT_GOODS_TRIGGER: Guid = Guid::new(131_849);
 /// Main Dockland asset GUID (`$BTTRIGGERUNLOCKPOPULATION` target in
 /// `MODCREATETRIGGER(..., "601470", ...)`).
 pub const DOCKLAND_MAIN_GUID: Guid = Guid::new(601_470);
-/// `TradeContractFeature` asset GUID (`131764`).
-pub const TRADE_CONTRACT_FEATURE_GUID: Guid = Guid::new(131_764);
 /// `TradeRouteFeature` balancing asset GUID (first `SAVETRADEROUTE` target).
 pub const TRADE_ROUTE_FEATURE_GUID: Guid = Guid::new(140_011);
 /// `ShipToRent` asset GUID whose `ItemContainer/StackLimit` is changed.
@@ -106,9 +104,6 @@ pub const MODULE_NAMES: [&str; MODULE_COUNT] = [
     "DocklandModuleRepair",
     "DocklandModuleItem",
 ];
-/// UI module rows (`ADDMODULES[$T][$U]`): Legendary, Epic, Rare, Uncommon and
-/// the base "Base" row (modelled as `ModuleLimits` row index 4).
-pub const MODULE_ROW_NAMES: [&str; MODULE_ROWS] = ["Legendary", "Epic", "Rare", "Uncommon", "Base"];
 /// Qualities for which `SAVEDOCKLANDS` writes
 /// `AdditionalModuleLimitsPerExportLevel/<quality>/.../AdditionalAmount`.
 pub const ADDITIONAL_LIMIT_QUALITIES: [&str; MODULE_EXPORT_LEVELS] =
@@ -116,10 +111,6 @@ pub const ADDITIONAL_LIMIT_QUALITIES: [&str; MODULE_EXPORT_LEVELS] =
 /// Rarities in the order of `$ARRRARITIES` (39319).
 pub const RARITIES: [&str; TRADE_UPGRADE_ROWS] =
     ["Common", "Uncommon", "Rare", "Epic", "Legendary"];
-/// `SAVEDOCKLANDS` trade-upgrade XML field names.
-pub const TRADE_UPGRADE_FIELDS: [&str; 2] = ["Factor", "NeededAmount"];
-/// `UPDATEDOCKLANDS` trade-upgrade XML field names.
-pub const TRADE_UPGRADE_READ_FIELDS: [&str; 3] = ["Factor", "NeededAmount", "MaximumAllowedGoods"];
 /// Trade-trigger types shown in the `$IPLAYERCOUNTER` combo in the order the
 /// original populated it (`ExportedGoodAmount` is appended by `UPDATEDOCKLANDS`).
 pub const TRADE_TRIGGER_TYPES: [&str; 4] = [
@@ -128,10 +119,6 @@ pub const TRADE_TRIGGER_TYPES: [&str; 4] = [
     "ActiveTradeContracts",
     "ExportedGoodAmount",
 ];
-/// `$DOCK_EMPTY_BTN` (38555) file name; UI binds it to empty slots.
-pub const DOCK_EMPTY_BUTTON_IMAGE: &str = "dock_empty_btn.bmp";
-/// `$G_DEFBACKBUTTON` (38553).
-pub const DEFAULT_BACK_BUTTON_IMAGE: &str = "back_common.bmp";
 /// Trader icon template copied by `ADDTRADER` (69263).
 pub const TRADER_ICON_TEMPLATE: &str = "data/modgraphics/icons/icon_trader_00.png";
 /// Trader banner template copied by `ADDTRADER`.
@@ -152,8 +139,6 @@ pub const TRADE_ROUTE_MOD_NAME: &str = "0Global";
 /// `modtool.tag` content type written for exported Docklands mods
 /// (`CREATEMODTAG` 69447).
 pub const DOCKLANDS_MOD_TYPE: &str = "Docklands, Trades, Triggers";
-/// Prefix forced on exported Docklands mod folder names (69224).
-pub const DOCKLANDS_MOD_PREFIX: &str = "dock_";
 /// `modtool.tag` content type for the 0Global trade-route mod (`BTSAVETRADE`,
 /// 73917).
 pub const GLOBAL_SETTINGS_MOD_TYPE: &str = "Global Settings";
@@ -1231,14 +1216,6 @@ pub fn min_to_sec(input: &str) -> u64 {
     let minutes = parts.next().unwrap_or(0);
     let seconds = parts.next().unwrap_or(0);
     minutes.saturating_mul(60).saturating_add(seconds)
-}
-
-/// Format seconds as `M:SS` (`SECTOMIN` 69385).
-///
-/// Returns `""` for zero, exactly like the legacy `If Int($INPUT) <= 0 Then
-/// Return ""`; the caller renders that as an empty waiting-time field.
-pub fn sec_to_min(seconds: u32) -> String {
-    format_min_seconds(u64::from(seconds))
 }
 
 /// `SECTOMIN($VAL[1] / 1000)` for the millisecond `TraderTransferTime`
