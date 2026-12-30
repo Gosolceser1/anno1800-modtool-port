@@ -78,7 +78,7 @@ fn tier_values(recipe: &TierRecipe, first_input_resolved: bool) -> Vec<String> {
     values
 }
 
-fn build_menu_list(rows: &[[String; 7]]) -> BuildMenuList {
+pub(crate) fn build_menu_list(rows: &[[String; 7]]) -> BuildMenuList {
     BuildMenuList {
         rows: rows
             .iter()

@@ -343,8 +343,6 @@ pub const BASE_GUID_LOWEST: u32 = BASE_GUID;
 pub const ITEM_ANCHOR_GUID: &str = "191388";
 /// Anchor used by `SAVEVEHICLE` for a new (mod) vehicle.
 pub const VEHICLE_ANCHOR_GUID: &str = "114341";
-/// Anchor used by the public editor for a new (mod) building.
-pub const PUBLIC_ANCHOR_GUID: &str = "114341";
 /// Anchor used when creating a new passive-trade `RewardPool` asset
 /// (`addnextSibling`, 57135).
 pub const REWARD_POOL_ANCHOR_GUID: &str = "193483";
@@ -452,32 +450,6 @@ pub const VEHICLE_TEMPLATES: [&str; 6] = [
     "TradeShipPermit",
     "WarShip",
     "EventTradeShip",
-];
-/// Public-building templates (`$__TEMPLATES_PUBLIC`, 38234).
-pub const PUBLIC_TEMPLATES: [&str; 23] = [
-    "PowerplantBuilding",
-    "PublicServiceBuilding",
-    "PublicServiceBuildingWithBus",
-    "CityInstitutionBuilding",
-    "CityInstitutionBuilding_Africa",
-    "CultureBuilding",
-    "HarborDepot",
-    "HarborWarehouseStrategic",
-    "HarborLandingStage7",
-    "HarborLandingStage7_BuildPermit",
-    "DocklandStorageModule",
-    "HarborWarehouse7",
-    "Warehouse",
-    "HarborOffice",
-    "Guildhouse",
-    "Heater_Arctic",
-    "Market",
-    "Shipyard",
-    "Monument_with_Shipyard",
-    "ResearchCenter",
-    "Docklands",
-    "WorkforceConnector",
-    "IrrigationPropagationSource",
 ];
 /// Default material lists used by `XMLGETCOSTSFARMSFACTORIES` when a cost
 /// item has an `Amount` but no `Ingredient` (51203–51206).
