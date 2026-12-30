@@ -1,0 +1,7 @@
+product: exit=0 ms=2914 size=29459
+item: exit=0 ms=2449 size=74879
+vehicle: exit=0 ms=2457 size=37620
+public: exit=0 ms=2421 size=43775
+docklands: exit=0 ms=704 size=37134
+research: exit=0 ms=489 size=24688
+worldmap: exit=0 ms=441 size=11911

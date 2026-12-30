@@ -1,0 +1,105 @@
+<?xml version="1.0"?>
+<!-- Author: Pogobuckel -->
+<ModOps>
+<!-- ModTool Factory -->
+<ModOp GUID='1010280' Type="replace" Path="/">
+<Asset>
+                          <Template>FactoryBuilding7</Template>
+                          <Values>
+                            <Standard>
+                              <GUID>1010280</GUID>
+                              <Name>Scripted Concrete Factory</Name>
+                              <IconFilename>data/modgraphics/icons/icon_scripted_concrete_factory.png</IconFilename>
+                            </Standard>
+                            <Building>
+                              <BuildModeRandomRotation>180</BuildModeRandomRotation>
+                              <AssociatedRegions>Moderate;Colony01;Arctic</AssociatedRegions>
+                            <TerrainType>Terrain</TerrainType></Building>
+                            <Blocking><GroundDecalAsset>0</GroundDecalAsset><GroundDecalAssetExtra>0</GroundDecalAssetExtra><GroundDecalInvisible>0</GroundDecalInvisible><HasBuildingBaseTiles>0</HasBuildingBaseTiles></Blocking>
+                            <Cost>
+                              
+                            <Costs><Item><Ingredient>1010017</Ingredient><Amount>15000</Amount></Item><Item><Ingredient>1010196</Ingredient><Amount>20</Amount></Item><Item><Ingredient>1010205</Ingredient><Amount>30</Amount></Item><Item><Ingredient>1010218</Ingredient><Amount>24</Amount></Item><Item><Ingredient>1010207</Ingredient><Amount>25</Amount></Item><Item><Ingredient>1010202</Ingredient><Amount></Amount></Item></Costs></Cost>
+                            <Object>
+                              
+                              <Skins>
+                                <DefaultSkinName>1010280</DefaultSkinName>
+                                <DefaultSkinDescription>23853</DefaultSkinDescription>
+                                <DefaultSkinCategoryName>7312</DefaultSkinCategoryName>
+                              </Skins>
+                            <Variations><Item><Filename>data/graphics/buildings/production/factory_01/factory_01.cfg</Filename></Item></Variations></Object>
+                            <Mesh></Mesh>
+                            <Selection>
+                              <OnSelection>
+                                <IsBaseAutoCreateAsset>1</IsBaseAutoCreateAsset>
+                                <Values>
+                                  <ActionList></ActionList>
+                                </Values>
+                              </OnSelection>
+                              <ParticipantMessageArcheType>Resident_tier04_atWork</ParticipantMessageArcheType>
+                              <Colors>
+                                <WeakSelectionColorType>NoColor</WeakSelectionColorType>
+                              </Colors>
+                            </Selection>
+                            <Text>
+                              <LocaText>
+                                <English>
+                                  <Text>Concrete Factory</Text>
+                                  <Status>Exported</Status>
+                                </English>
+                              </LocaText>
+                              <LineID>5251</LineID>
+                            </Text>
+                            <Constructable></Constructable>
+                            <Locked></Locked>
+                            <SoundEmitter>
+                              <ActiveSounds>
+                                <Item>
+                                  <Sound>216871</Sound>
+                                </Item>
+                                <Item>
+                                  <Sound>239317</Sound>
+                                </Item>
+                              </ActiveSounds>
+                              <IncidentSounds>
+                                <InfectedFire>
+                                  <Item>
+                                    <Sound>214659</Sound>
+                                  </Item>
+                                </InfectedFire>
+                              </IncidentSounds>
+                              <MaterialType>Soil</MaterialType>
+                            </SoundEmitter>
+                            <FeedbackController></FeedbackController>
+                            <Infolayer></Infolayer>
+                            <UpgradeList></UpgradeList>
+                            <Factory7></Factory7>
+                            <FactoryBase>
+                              
+                              
+                              <CycleTime>20</CycleTime>
+                              <IsMainFactory>0</IsMainFactory>
+                            <FactoryOutputs><Item><Product>1010202</Product><Amount>3</Amount><StorageAmount>2</StorageAmount></Item></FactoryOutputs><FactoryInputs><Item><Product>1010231</Product><Amount>7</Amount><StorageAmount>3</StorageAmount></Item><Item><Product>1010219</Product><Amount>1</Amount><StorageAmount>4</StorageAmount></Item></FactoryInputs></FactoryBase>
+                            <LogisticNode><PathLayers>Street;Railway</PathLayers></LogisticNode>
+                            <AmbientMoodProvider>
+                              <Murmur>Factory</Murmur>
+                              <DynamicEnvironmentType>None</DynamicEnvironmentType>
+                            </AmbientMoodProvider>
+                            
+                            <Attackable>
+                              <AttackableType>IslandBuilding</AttackableType>
+                              <MaximumHitPoints>3500</MaximumHitPoints>
+                              <SelfHealPerHealTick>6</SelfHealPerHealTick>
+                            </Attackable>
+                            <Pausable></Pausable>
+                            
+                            <Industrializable><MandatoryIndustrialization>0</MandatoryIndustrialization><BoostedByIndustrialization>0</BoostedByIndustrialization></Industrializable>
+                            <Culture>
+                              <CultureType>Culture</CultureType>
+                            </Culture>
+                            <QuestObject></QuestObject>
+                            <Electrifiable></Electrifiable>
+                            <EcoSystemProvider></EcoSystemProvider>
+                          <Maintenance><Maintenances><Item><Product>1010017</Product><Amount>400</Amount><InactiveAmount>200</InactiveAmount></Item><Item><Product>1010117</Product><Amount>75</Amount><InactiveAmount>37</InactiveAmount></Item></Maintenances></Maintenance><Heated><RequiresHeat>0</RequiresHeat></Heated><IncidentInfectable><IncidentInfectionChanceFactors><Fire><DensityDistance>20</DensityDistance><FactoryProductivityFactor>0.1</FactoryProductivityFactor><FactoryUndertimeFactor>0.05</FactoryUndertimeFactor></Fire><Riot><FactoryUndertimeFactor>0.2</FactoryUndertimeFactor><FactoryOvertimeFactor>0.4</FactoryOvertimeFactor></Riot><Explosion><BaseChance>0.25</BaseChance></Explosion><Illness><HappinessMax>0.33</HappinessMax></Illness></IncidentInfectionChanceFactors></IncidentInfectable></Values>
+                        </Asset>
+</ModOp>
+</ModOps>

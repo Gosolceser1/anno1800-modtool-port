@@ -1,0 +1,339 @@
+ModTool native Win32 GUI inspection report
+runtime: Rust + windows-sys (Win32 FFI), no AutoIt/.NET/egui
+editor: Docklands (Docklands)
+window_title: ModTool
+language: English
+form_id: F51
+form_function: CREATEDOCKLANDSGUI
+inventory_total: 228 controls: 216 skipped_instances: 12 menus: 0 secondary_windows: 1
+skipped_detail: 0 Group, 12 runtime ListViewItem rows; native Group controls: 1
+workspace_opened: true
+workspace: C:\Users\vadim\Desktop\ModTool_5.5\target\tmp\docklands_workspace
+source_dir: C:\Users\vadim\Desktop\ModTool_5.5\ModTool_5.5\ModTool\EditorFiles\TradeContractFeature
+mods_root: C:\Users\vadim\Desktop\ModTool_5.5\target\tmp\docklands_workspace\new_mods
+editor_files_dir: C:\Users\vadim\Desktop\ModTool_5.5\target\tmp\docklands_workspace\EditorFiles
+game_language: german
+bonus_mods: true
+autosave: false
+texts_entries: 58682
+name_dictionary_entries: 58684
+main_window: rect=(480, 374, 1600, 692) client=1600x692 style=0x94000000 exstyle=0x00080000 visible=true
+main_child_windows: 219
+main_classes: {"Button": 60, "ComboBox": 1, "Edit": 64, "Static": 60, "SysHeader32": 2, "SysListView32": 2, "msctls_updown32": 30}
+
+# main native controls (HWND order, with AutoIt instance/source line)
+F51-I0001		class=Static	id=1000	style=0x5000030E	rect=(480,414,4,652)	visible=true	text=""	font=""
+F51-I0002		class=Static	id=1001	style=0x5000030E	rect=(2076,414,4,652)	visible=true	text=""	font=""
+F51-I0003		class=Static	id=1002	style=0x5000030E	rect=(480,1062,1600,4)	visible=true	text=""	font=""
+F51-I0004		class=Static	id=1003	style=0x5000030E	rect=(480,1050,16,16)	visible=true	text=""	font=""
+F51-I0005		class=Static	id=1004	style=0x5000030E	rect=(2064,1050,16,16)	visible=true	text=""	font=""
+F51-I0006		class=Static	id=1005	style=0x5000030E	rect=(480,374,1300,40)	visible=true	text=""	font=""
+F51-I0007	$G_LBAUTHOR	class=Static	id=1006	style=0x50000302	rect=(1330,374,550,40)	visible=true	text=""	font="Bookman Old Style -16"
+F51-I0008	$BTHELPDOCKLANDS	class=Button	id=1007	style=0x50010080	rect=(2030,374,50,40)	visible=true	text=""	font="Bookman Old Style -13"
+F51-I0009		class=Static	id=1008	style=0x5000030E	rect=(480,374,1550,40)	visible=true	text=""	font=""
+F51-I0010		class=Static	id=1009	style=0x50000100	rect=(496,378,1492,36)	visible=true	text="Docklands / Trading Options"	font="Bookman Old Style -27"
+F51-I0011	$PICCAPTAIN	class=Static	id=1010	style=0x5000030E	rect=(496,420,225,269)	visible=true	text=""	font=""
+F51-I0012		class=Button	id=1011	style=0x50000007	rect=(496,704,212,164)	visible=true	text="Costs"	font="Bookman Old Style -16"
+F51-I0013	$COST_INGREDIENTS[0]	class=Button	id=1012	style=0x50010080	rect=(504,736,28,28)	visible=true	text=""	font="Bookman Old Style -13"
+F51-I0014	$COST_AMOUNTS[0]	class=Edit	id=1013	style=0x50010081	rect=(536,736,64,27)	visible=true	text="25000"	font="Bookman Old Style -13"
+F51-I0015	$COST_INGREDIENTSGUID[0]	class=Edit	id=1014	style=0x50010080	rect=(330,1118,36,28)	visible=true	text="1010017"	font="Bookman Old Style -13"
+F51-I0016	$COST_INGREDIENTS[1]	class=Button	id=1015	style=0x50010080	rect=(504,768,28,28)	visible=true	text=""	font="Bookman Old Style -13"
+F51-I0017	$COST_AMOUNTS[1]	class=Edit	id=1016	style=0x50010081	rect=(536,768,64,27)	visible=true	text="20"	font="Bookman Old Style -13"
+F51-I0018	$COST_INGREDIENTSGUID[1]	class=Edit	id=1017	style=0x50010080	rect=(330,1118,36,28)	visible=true	text="1010196"	font="Bookman Old Style -13"
+F51-I0019	$COST_INGREDIENTS[2]	class=Button	id=1018	style=0x50010080	rect=(504,800,28,28)	visible=true	text=""	font="Bookman Old Style -13"
+F51-I0020	$COST_AMOUNTS[2]	class=Edit	id=1019	style=0x50010081	rect=(536,800,64,27)	visible=true	text="60"	font="Bookman Old Style -13"
+F51-I0021	$COST_INGREDIENTSGUID[2]	class=Edit	id=1020	style=0x50010080	rect=(330,1118,36,28)	visible=true	text="1010205"	font="Bookman Old Style -13"
+F51-I0022	$COST_INGREDIENTS[3]	class=Button	id=1021	style=0x50010080	rect=(608,736,28,28)	visible=true	text=""	font="Bookman Old Style -13"
+F51-I0023	$COST_AMOUNTS[3]	class=Edit	id=1022	style=0x50010081	rect=(640,736,64,27)	visible=true	text="50"	font="Bookman Old Style -13"
+F51-I0024	$COST_INGREDIENTSGUID[3]	class=Edit	id=1023	style=0x50010080	rect=(330,1118,36,28)	visible=true	text="1010218"	font="Bookman Old Style -13"
+F51-I0025	$COST_INGREDIENTS[4]	class=Button	id=1024	style=0x50010080	rect=(608,768,28,28)	visible=true	text=""	font="Bookman Old Style -13"
+F51-I0026	$COST_AMOUNTS[4]	class=Edit	id=1025	style=0x50010081	rect=(640,768,64,27)	visible=true	text="30"	font="Bookman Old Style -13"
+F51-I0027	$COST_INGREDIENTSGUID[4]	class=Edit	id=1026	style=0x50010080	rect=(330,1118,36,28)	visible=true	text="1010207"	font="Bookman Old Style -13"
+F51-I0028	$COST_INGREDIENTS[5]	class=Button	id=1027	style=0x50010080	rect=(608,800,28,28)	visible=true	text=""	font="Bookman Old Style -13"
+F51-I0029	$COST_AMOUNTS[5]	class=Edit	id=1028	style=0x50010081	rect=(640,800,64,27)	visible=true	text=""	font="Bookman Old Style -13"
+F51-I0030	$COST_INGREDIENTSGUID[5]	class=Edit	id=1029	style=0x50010080	rect=(330,1118,36,28)	visible=true	text="1010202"	font="Bookman Old Style -13"
+F51-I0031	$COST_BT_RESTORE	class=Button	id=1030	style=0x50010080	rect=(642,832,24,24)	visible=true	text=""	font="Bookman Old Style -13"
+F51-I0032	$COST_BT_SAVE	class=Button	id=1031	style=0x50010080	rect=(678,832,24,24)	visible=true	text=""	font="Bookman Old Style -13"
+F51-I0033	$PICTRADERBK	class=Static	id=1032	style=0x5000030E	rect=(1000,704,260,50)	visible=true	text=""	font=""
+F51-I0034	$PICTRADER	class=Button	id=1033	style=0x50010080	rect=(1006,708,40,40)	visible=true	text="{APPDIR}\\res\\bt_res_deselected.bmp"	font="Bookman Old Style -13"
+F51-I0035	$LBTRADER	class=Static	id=1034	style=0x50000100	rect=(1055,718,200,45)	visible=true	text="Tattershire Farms"	font="Bookman Old Style -16"
+F51-I0036	$SHADERTRADE	class=Static	id=1035	style=0x4000030E	rect=(1000,758,260,228)	visible=false	text=""	font=""
+F51-I0037	$BTDOCKLANDTRADERGOODS[0]	class=Button	id=1036	style=0x50010080	rect=(1000,758,48,48)	visible=true	text="1010195|Common|131849"	font="Bookman Old Style -13"
+F51-I0038	$BTDOCKLANDTRADERGOODSSELECTED[0]	class=Static	id=1037	style=0x5000028E	rect=(1000,806,48,8)	visible=true	text=""	font=""
+F51-I0039	$BTDOCKLANDTRADERGOODS[1]	class=Button	id=1038	style=0x50010080	rect=(1053,758,48,48)	visible=true	text="1010199|Common|131849"	font="Bookman Old Style -13"
+F51-I0040	$BTDOCKLANDTRADERGOODSSELECTED[1]	class=Static	id=1039	style=0x5000028E	rect=(1053,806,48,8)	visible=true	text=""	font=""
+F51-I0041	$BTDOCKLANDTRADERGOODS[2]	class=Button	id=1040	style=0x50010080	rect=(1106,758,48,48)	visible=true	text="1010192|Common|131849"	font="Bookman Old Style -13"
+F51-I0042	$BTDOCKLANDTRADERGOODSSELECTED[2]	class=Static	id=1041	style=0x5000028E	rect=(1106,806,48,8)	visible=true	text=""	font=""
+F51-I0043	$BTDOCKLANDTRADERGOODS[3]	class=Button	id=1042	style=0x50010080	rect=(1159,758,48,48)	visible=true	text="120008|Common|131849"	font="Bookman Old Style -13"
+F51-I0044	$BTDOCKLANDTRADERGOODSSELECTED[3]	class=Static	id=1043	style=0x5000028E	rect=(1159,806,48,8)	visible=true	text=""	font=""
+F51-I0045	$BTDOCKLANDTRADERGOODS[4]	class=Button	id=1044	style=0x50010080	rect=(1212,758,48,48)	visible=true	text="114370|Common|131850"	font="Bookman Old Style -13"
+F51-I0046	$BTDOCKLANDTRADERGOODSSELECTED[4]	class=Static	id=1045	style=0x5000028E	rect=(1212,806,48,8)	visible=true	text=""	font=""
+F51-I0047	$BTDOCKLANDTRADERGOODS[5]	class=Button	id=1046	style=0x50010080	rect=(1000,818,48,48)	visible=true	text="120034|Common|131850"	font="Bookman Old Style -13"
+F51-I0048	$BTDOCKLANDTRADERGOODSSELECTED[5]	class=Static	id=1047	style=0x5000028E	rect=(1000,866,48,8)	visible=true	text=""	font=""
+F51-I0049	$BTDOCKLANDTRADERGOODS[6]	class=Button	id=1048	style=0x50010080	rect=(1053,818,48,48)	visible=true	text="1010198|Common|131850"	font="Bookman Old Style -13"
+F51-I0050	$BTDOCKLANDTRADERGOODSSELECTED[6]	class=Static	id=1049	style=0x5000028E	rect=(1053,866,48,8)	visible=true	text=""	font=""
+F51-I0051	$BTDOCKLANDTRADERGOODS[7]	class=Button	id=1050	style=0x50010080	rect=(1106,818,48,48)	visible=true	text="114357|Common|131850"	font="Bookman Old Style -13"
+F51-I0052	$BTDOCKLANDTRADERGOODSSELECTED[7]	class=Static	id=1051	style=0x5000028E	rect=(1106,866,48,8)	visible=true	text=""	font=""
+F51-I0053	$BTDOCKLANDTRADERGOODS[8]	class=Button	id=1052	style=0x50010080	rect=(1159,818,48,48)	visible=true	text="1010193|Common|131850"	font="Bookman Old Style -13"
+F51-I0054	$BTDOCKLANDTRADERGOODSSELECTED[8]	class=Static	id=1053	style=0x5000028E	rect=(1159,866,48,8)	visible=true	text=""	font=""
+F51-I0055	$BTDOCKLANDTRADERGOODS[9]	class=Button	id=1054	style=0x50010080	rect=(1212,818,48,48)	visible=true	text="112694|Common|131851"	font="Bookman Old Style -13"
+F51-I0056	$BTDOCKLANDTRADERGOODSSELECTED[9]	class=Static	id=1055	style=0x5000028E	rect=(1212,866,48,8)	visible=true	text=""	font=""
+F51-I0057	$BTDOCKLANDTRADERGOODS[10]	class=Button	id=1056	style=0x50010080	rect=(1000,878,48,48)	visible=true	text="1010194|Uncommon|131851"	font="Bookman Old Style -13"
+F51-I0058	$BTDOCKLANDTRADERGOODSSELECTED[10]	class=Static	id=1057	style=0x5000028E	rect=(1000,926,48,8)	visible=true	text=""	font=""
+F51-I0059	$BTDOCKLANDTRADERGOODS[11]	class=Button	id=1058	style=0x50010080	rect=(1053,878,48,48)	visible=true	text="1010236|Rare|131852"	font="Bookman Old Style -13"
+F51-I0060	$BTDOCKLANDTRADERGOODSSELECTED[11]	class=Static	id=1059	style=0x5000028E	rect=(1053,926,48,8)	visible=true	text=""	font=""
+F51-I0061	$BTDOCKLANDTRADERGOODS[12]	class=Button	id=1060	style=0x50010080	rect=(1106,878,48,48)	visible=true	text="112697|Rare|131852"	font="Bookman Old Style -13"
+F51-I0062	$BTDOCKLANDTRADERGOODSSELECTED[12]	class=Static	id=1061	style=0x5000028E	rect=(1106,926,48,8)	visible=true	text=""	font=""
+F51-I0063	$BTDOCKLANDTRADERGOODS[13]	class=Button	id=1062	style=0x50010080	rect=(1159,878,48,48)	visible=true	text="114369|Rare|131852"	font="Bookman Old Style -13"
+F51-I0064	$BTDOCKLANDTRADERGOODSSELECTED[13]	class=Static	id=1063	style=0x5000028E	rect=(1159,926,48,8)	visible=true	text=""	font=""
+F51-I0065	$BTDOCKLANDTRADERGOODS[14]	class=Button	id=1064	style=0x50010080	rect=(1212,878,48,48)	visible=true	text=""	font="Bookman Old Style -13"
+F51-I0066	$BTDOCKLANDTRADERGOODSSELECTED[14]	class=Static	id=1065	style=0x5000028E	rect=(1212,926,48,8)	visible=true	text=""	font=""
+F51-I0067	$BTDOCKLANDTRADERGOODS[15]	class=Button	id=1066	style=0x50010080	rect=(1000,938,48,48)	visible=true	text=""	font="Bookman Old Style -13"
+F51-I0068	$BTDOCKLANDTRADERGOODSSELECTED[15]	class=Static	id=1067	style=0x5000028E	rect=(1000,986,48,8)	visible=true	text=""	font=""
+F51-I0069	$BTDOCKLANDTRADERGOODS[16]	class=Button	id=1068	style=0x50010080	rect=(1053,938,48,48)	visible=true	text=""	font="Bookman Old Style -13"
+F51-I0070	$BTDOCKLANDTRADERGOODSSELECTED[16]	class=Static	id=1069	style=0x5000028E	rect=(1053,986,48,8)	visible=true	text=""	font=""
+F51-I0071	$BTDOCKLANDTRADERGOODS[17]	class=Button	id=1070	style=0x50010080	rect=(1106,938,48,48)	visible=true	text=""	font="Bookman Old Style -13"
+F51-I0072	$BTDOCKLANDTRADERGOODSSELECTED[17]	class=Static	id=1071	style=0x5000028E	rect=(1106,986,48,8)	visible=true	text=""	font=""
+F51-I0073	$BTDOCKLANDTRADERGOODS[18]	class=Button	id=1072	style=0x50010080	rect=(1159,938,48,48)	visible=true	text=""	font="Bookman Old Style -13"
+F51-I0074	$BTDOCKLANDTRADERGOODSSELECTED[18]	class=Static	id=1073	style=0x5000028E	rect=(1159,986,48,8)	visible=true	text=""	font=""
+F51-I0075	$BTDOCKLANDTRADERGOODS[19]	class=Button	id=1074	style=0x50010080	rect=(1212,938,48,48)	visible=true	text=""	font="Bookman Old Style -13"
+F51-I0076	$BTDOCKLANDTRADERGOODSSELECTED[19]	class=Static	id=1075	style=0x5000028E	rect=(1212,986,48,8)	visible=true	text=""	font=""
+F51-I0077	$BTTRIGGERSAVEAS	class=Button	id=1076	style=0x50010080	rect=(1280,876,24,24)	visible=true	text="New trigger"	font="Bookman Old Style -13"
+F51-I0078	$BTTRIGGERSAVE	class=Button	id=1077	style=0x50010080	rect=(1324,876,24,24)	visible=true	text="Save trigger"	font="Bookman Old Style -13"
+F51-I0079	$BTTRIGGERREMOVE	class=Button	id=1078	style=0x50010080	rect=(1368,876,24,24)	visible=true	text="Delete trigger"	font="Bookman Old Style -13"
+F51-I0080	$BTTRIGGERRESTORE	class=Button	id=1079	style=0x50010080	rect=(1412,876,24,24)	visible=true	text="Restore trigger"	font="Bookman Old Style -13"
+F51-I0081	$BTTRIGGERRESTOREALL	class=Button	id=1080	style=0x50010080	rect=(1456,876,24,24)	visible=true	text="Restore all"	font="Bookman Old Style -13"
+F51-I0082		class=Static	id=1081	style=0x50000100	rect=(1458,480,148,23)	visible=true	text="Trigger"	font="Bookman Old Style -16"
+F51-I0083	$BTHELPTRIGGER	class=Button	id=1082	style=0x50010080	rect=(1694,480,22,22)	visible=true	text=""	font="Bookman Old Style -13"
+F51-I0084	$BTIMPORTTRIGGER	class=Button	id=1083	style=0x50010080	rect=(1670,480,22,22)	visible=true	text=""	font="Bookman Old Style -13"
+F51-I0085	$BTFINDTRIGGER	class=Button	id=1084	style=0x50010080	rect=(1642,480,22,22)	visible=true	text=""	font="Bookman Old Style -13"
+F51-I0086	$CTRIGGERTRUE	class=Button	id=1085	style=0x50000009	rect=(1458,510,256,17)	visible=true	text="Always active, no conditions"	font="Bookman Old Style -13"
+F51-I0087	$CTRIGGERPOPULATION	class=Button	id=1086	style=0x50010009	rect=(1458,530,256,17)	visible=true	text="Population reaches level"	font="Bookman Old Style -13"
+F51-I0088	$CTRIGGEROBJECT	class=Button	id=1087	style=0x50000009	rect=(1458,550,256,17)	visible=true	text="Objects constructed"	font="Bookman Old Style -13"
+F51-I0089	$CTRIGGERUNLOCK	class=Button	id=1088	style=0x50000009	rect=(1458,570,256,17)	visible=true	text="Object is unlocked"	font="Bookman Old Style -13"
+F51-I0090	$BTTRIGGERUNHIDEPOPULATION	class=Button	id=1089	style=0x50010000	rect=(1530,602,138,23)	visible=true	text="Artisans"	font="Bookman Old Style -12"
+F51-I0091	$BTTRIGGERUNLOCKPOPULATION	class=Button	id=1090	style=0x50010000	rect=(1530,626,138,23)	visible=true	text="Artisans"	font="Bookman Old Style -12"
+F51-I0092	$BTTRIGGERUNHIDEOBJECT	class=Button	id=1091	style=0x48010000	rect=(1530,602,138,23)	visible=false	text=""	font="Bookman Old Style -12"
+F51-I0093	$BTTRIGGERUNLOCKOBJECT	class=Button	id=1092	style=0x48010000	rect=(1530,626,138,23)	visible=false	text=""	font="Bookman Old Style -12"
+F51-I0094	$BTTRIGGERBIND	class=Button	id=1093	style=0x50010080	rect=(1506,602,24,47)	visible=true	text=""	font="Bookman Old Style -13"
+F51-I0095	$ITRIGGERUNLOCKPOPULATION	class=Edit	id=1094	style=0x50010081	rect=(1668,626,49,23)	visible=true	text="250"	font="Bookman Old Style -12"
+F51-I0096	$ITRIGGERUNHIDEOBJECT	class=Edit	id=1095	style=0x48010081	rect=(1668,602,49,23)	visible=false	text=""	font="Bookman Old Style -12"
+F51-I0097	$ITRIGGERUNLOCKOBJECT	class=Edit	id=1096	style=0x48010081	rect=(1668,626,49,23)	visible=false	text=""	font="Bookman Old Style -12"
+F51-I0098	$ITRIGGERUNHIDEPOPULATION	class=Edit	id=1097	style=0x50010081	rect=(1668,602,49,23)	visible=true	text="1"	font="Bookman Old Style -12"
+F51-I0099	$LBLTRIG1	class=Static	id=1098	style=0x50000302	rect=(1420,602,80,17)	visible=true	text="Unhide at"	font="Bookman Old Style -13"
+F51-I0100	$LBLTRIG2	class=Static	id=1099	style=0x50000302	rect=(1420,626,80,17)	visible=true	text="Unlock at"	font="Bookman Old Style -13"
+F51-I0101	$ITRIGGERUNLOCKPOPULATIONGUID	class=Edit	id=1100	style=0x50010080	rect=(180,390,43,23)	visible=true	text="15000002"	font="Bookman Old Style -13"
+F51-I0102	$ITRIGGERUNHIDEPOPULATIONGUID	class=Edit	id=1101	style=0x50010080	rect=(430,374,43,23)	visible=true	text="15000002"	font="Bookman Old Style -13"
+F51-I0103	$ITRIGGERUNHIDEOBJECTGUID	class=Edit	id=1102	style=0x50010080	rect=(430,374,43,23)	visible=true	text=""	font="Bookman Old Style -13"
+F51-I0104	$ITRIGGERUNLOCKOBJECTGUID	class=Edit	id=1103	style=0x50010080	rect=(430,374,43,23)	visible=true	text=""	font="Bookman Old Style -13"
+F51-I0105	$CBBONUSMODS	class=Button	id=1104	style=0x50010003	rect=(1900,824,150,24)	visible=true	text="Bonus Mods"	font="Bookman Old Style -13"
+F51-I0106	$CBAUTOSAVE	class=Button	id=1105	style=0x50010003	rect=(1900,854,80,24)	visible=true	text="Autosave"	font="Bookman Old Style -13"
+F51-I0107	$BTTRADERLOAD	class=Button	id=1106	style=0x50010000	rect=(1900,884,150,24)	visible=true	text="Import MOD"	font="Bookman Old Style -13"
+F51-I0108	$BTTRADERSAVE	class=Button	id=1107	style=0x50010000	rect=(1900,914,150,24)	visible=true	text="Save Docklands"	font="Bookman Old Style -13"
+F51-I0109	$BTCLOSE	class=Button	id=1108	style=0x50010000	rect=(1900,1014,150,24)	visible=true	text="Close Docklands"	font="Bookman Old Style -13"
+F51-I0110	$BTTRADERRESTORE	class=Button	id=1109	style=0x50010000	rect=(1900,974,150,24)	visible=true	text="Restore Docklands"	font="Bookman Old Style -13"
+F51-I0111	$BTEXPORT	class=Button	id=1110	style=0x50010000	rect=(1900,944,150,24)	visible=true	text="Export MOD"	font="Bookman Old Style -13"
+F51-I0112	$BTTRADEUPDATE	class=Button	id=1111	style=0x50010000	rect=(470,364,1,1)	visible=true	text="Update"	font="Bookman Old Style -13"
+F51-I0113	$BTTRIGGERUPDATE	class=Button	id=1112	style=0x50010000	rect=(470,364,1,1)	visible=true	text="Update"	font="Bookman Old Style -13"
+F51-I0114		class=Static	id=1113	style=0x50000100	rect=(730,482,80,24)	visible=true	text="Modules"	font="Bookman Old Style -13"
+F51-I0115		class=Static	id=1114	style=0x50000100	rect=(730,506,80,24)	visible=true	text="Legendary"	font="Bookman Old Style -13"
+F51-I0116		class=Static	id=1115	style=0x50000100	rect=(730,530,80,24)	visible=true	text="Epic"	font="Bookman Old Style -13"
+F51-I0117		class=Static	id=1116	style=0x50000100	rect=(730,554,80,24)	visible=true	text="Rare"	font="Bookman Old Style -13"
+F51-I0118		class=Static	id=1117	style=0x50000100	rect=(730,578,80,24)	visible=true	text="Uncommon"	font="Bookman Old Style -13"
+F51-I0119		class=Static	id=1118	style=0x50000100	rect=(730,602,80,24)	visible=true	text="Base"	font="Bookman Old Style -13"
+F51-I0120		class=Static	id=1119	style=0x50000100	rect=(814,482,70,24)	visible=true	text="Create mod"	font="Bookman Old Style -13"
+F51-I0121	$ADDMODULES[0][0]	class=Edit	id=1120	style=0x50010001	rect=(830,506,44,24)	visible=true	text="2"	font="Bookman Old Style -13"
+F51-I0122	$BTADDMODULES_INC[0][0]	class=msctls_updown32	id=1121	style=0x5000000A	rect=(814,506,18,24)	visible=true	text=""	font=""
+F51-I0123	$ADDMODULES[0][1]	class=Edit	id=1122	style=0x50010001	rect=(830,530,44,24)	visible=true	text="1"	font="Bookman Old Style -13"
+F51-I0124	$BTADDMODULES_INC[0][1]	class=msctls_updown32	id=1123	style=0x5000000A	rect=(814,530,18,24)	visible=true	text=""	font=""
+F51-I0125	$ADDMODULES[0][2]	class=Edit	id=1124	style=0x50010001	rect=(830,554,44,24)	visible=true	text="1"	font="Bookman Old Style -13"
+F51-I0126	$BTADDMODULES_INC[0][2]	class=msctls_updown32	id=1125	style=0x5000000A	rect=(814,554,18,24)	visible=true	text=""	font=""
+F51-I0127	$ADDMODULES[0][3]	class=Edit	id=1126	style=0x50010001	rect=(830,578,44,24)	visible=true	text="1"	font="Bookman Old Style -13"
+F51-I0128	$BTADDMODULES_INC[0][3]	class=msctls_updown32	id=1127	style=0x5000000A	rect=(814,578,18,24)	visible=true	text=""	font=""
+F51-I0129	$ADDMODULES[0][4]	class=Edit	id=1128	style=0x50010001	rect=(830,602,44,24)	visible=true	text="2"	font="Bookman Old Style -13"
+F51-I0130	$BTADDMODULES_INC[0][4]	class=msctls_updown32	id=1129	style=0x5000000A	rect=(814,602,18,24)	visible=true	text=""	font=""
+F51-I0131		class=Static	id=1130	style=0x50000100	rect=(890,482,70,24)	visible=true	text="Depot"	font="Bookman Old Style -13"
+F51-I0132	$ADDMODULES[1][0]	class=Edit	id=1131	style=0x50010001	rect=(906,506,44,24)	visible=true	text="2"	font="Bookman Old Style -13"
+F51-I0133	$BTADDMODULES_INC[1][0]	class=msctls_updown32	id=1132	style=0x5000000A	rect=(890,506,18,24)	visible=true	text=""	font=""
+F51-I0134	$ADDMODULES[1][1]	class=Edit	id=1133	style=0x50010001	rect=(906,530,44,24)	visible=true	text="2"	font="Bookman Old Style -13"
+F51-I0135	$BTADDMODULES_INC[1][1]	class=msctls_updown32	id=1134	style=0x5000000A	rect=(890,530,18,24)	visible=true	text=""	font=""
+F51-I0136	$ADDMODULES[1][2]	class=Edit	id=1135	style=0x50010001	rect=(906,554,44,24)	visible=true	text="2"	font="Bookman Old Style -13"
+F51-I0137	$BTADDMODULES_INC[1][2]	class=msctls_updown32	id=1136	style=0x5000000A	rect=(890,554,18,24)	visible=true	text=""	font=""
+F51-I0138	$ADDMODULES[1][3]	class=Edit	id=1137	style=0x50010001	rect=(906,578,44,24)	visible=true	text="2"	font="Bookman Old Style -13"
+F51-I0139	$BTADDMODULES_INC[1][3]	class=msctls_updown32	id=1138	style=0x5000000A	rect=(890,578,18,24)	visible=true	text=""	font=""
+F51-I0140	$ADDMODULES[1][4]	class=Edit	id=1139	style=0x50010001	rect=(906,602,44,24)	visible=true	text="5"	font="Bookman Old Style -13"
+F51-I0141	$BTADDMODULES_INC[1][4]	class=msctls_updown32	id=1140	style=0x5000000A	rect=(890,602,18,24)	visible=true	text=""	font=""
+F51-I0142		class=Static	id=1141	style=0x50000100	rect=(966,482,70,24)	visible=true	text="Pier"	font="Bookman Old Style -13"
+F51-I0143	$ADDMODULES[2][0]	class=Edit	id=1142	style=0x50010001	rect=(982,506,44,24)	visible=true	text="2"	font="Bookman Old Style -13"
+F51-I0144	$BTADDMODULES_INC[2][0]	class=msctls_updown32	id=1143	style=0x5000000A	rect=(966,506,18,24)	visible=true	text=""	font=""
+F51-I0145	$ADDMODULES[2][1]	class=Edit	id=1144	style=0x50010001	rect=(982,530,44,24)	visible=true	text="1"	font="Bookman Old Style -13"
+F51-I0146	$BTADDMODULES_INC[2][1]	class=msctls_updown32	id=1145	style=0x5000000A	rect=(966,530,18,24)	visible=true	text=""	font=""
+F51-I0147	$ADDMODULES[2][2]	class=Edit	id=1146	style=0x50010001	rect=(982,554,44,24)	visible=true	text="1"	font="Bookman Old Style -13"
+F51-I0148	$BTADDMODULES_INC[2][2]	class=msctls_updown32	id=1147	style=0x5000000A	rect=(966,554,18,24)	visible=true	text=""	font=""
+F51-I0149	$ADDMODULES[2][3]	class=Edit	id=1148	style=0x50010001	rect=(982,578,44,24)	visible=true	text="1"	font="Bookman Old Style -13"
+F51-I0150	$BTADDMODULES_INC[2][3]	class=msctls_updown32	id=1149	style=0x5000000A	rect=(966,578,18,24)	visible=true	text=""	font=""
+F51-I0151	$ADDMODULES[2][4]	class=Edit	id=1150	style=0x50010001	rect=(982,602,44,24)	visible=true	text="3"	font="Bookman Old Style -13"
+F51-I0152	$BTADDMODULES_INC[2][4]	class=msctls_updown32	id=1151	style=0x5000000A	rect=(966,602,18,24)	visible=true	text=""	font=""
+F51-I0153		class=Static	id=1152	style=0x50000100	rect=(1042,482,70,24)	visible=true	text="Speed"	font="Bookman Old Style -13"
+F51-I0154	$ADDMODULES[3][0]	class=Edit	id=1153	style=0x50010001	rect=(1058,506,44,24)	visible=true	text="2"	font="Bookman Old Style -13"
+F51-I0155	$BTADDMODULES_INC[3][0]	class=msctls_updown32	id=1154	style=0x5000000A	rect=(1042,506,18,24)	visible=true	text=""	font=""
+F51-I0156	$ADDMODULES[3][1]	class=Edit	id=1155	style=0x50010001	rect=(1058,530,44,24)	visible=true	text="2"	font="Bookman Old Style -13"
+F51-I0157	$BTADDMODULES_INC[3][1]	class=msctls_updown32	id=1156	style=0x5000000A	rect=(1042,530,18,24)	visible=true	text=""	font=""
+F51-I0158	$ADDMODULES[3][2]	class=Edit	id=1157	style=0x50010001	rect=(1058,554,44,24)	visible=true	text="1"	font="Bookman Old Style -13"
+F51-I0159	$BTADDMODULES_INC[3][2]	class=msctls_updown32	id=1158	style=0x5000000A	rect=(1042,554,18,24)	visible=true	text=""	font=""
+F51-I0160	$ADDMODULES[3][3]	class=Edit	id=1159	style=0x50010001	rect=(1058,578,44,24)	visible=true	text="1"	font="Bookman Old Style -13"
+F51-I0161	$BTADDMODULES_INC[3][3]	class=msctls_updown32	id=1160	style=0x5000000A	rect=(1042,578,18,24)	visible=true	text=""	font=""
+F51-I0162	$ADDMODULES[3][4]	class=Edit	id=1161	style=0x50010001	rect=(1058,602,44,24)	visible=true	text="2"	font="Bookman Old Style -13"
+F51-I0163	$BTADDMODULES_INC[3][4]	class=msctls_updown32	id=1162	style=0x5000000A	rect=(1042,602,18,24)	visible=true	text=""	font=""
+F51-I0164		class=Static	id=1163	style=0x50000100	rect=(1118,482,70,24)	visible=true	text="Repair"	font="Bookman Old Style -13"
+F51-I0165	$ADDMODULES[4][0]	class=Edit	id=1164	style=0x50010001	rect=(1134,506,44,24)	visible=true	text="2"	font="Bookman Old Style -13"
+F51-I0166	$BTADDMODULES_INC[4][0]	class=msctls_updown32	id=1165	style=0x5000000A	rect=(1118,506,18,24)	visible=true	text=""	font=""
+F51-I0167	$ADDMODULES[4][1]	class=Edit	id=1166	style=0x50010001	rect=(1134,530,44,24)	visible=true	text="1"	font="Bookman Old Style -13"
+F51-I0168	$BTADDMODULES_INC[4][1]	class=msctls_updown32	id=1167	style=0x5000000A	rect=(1118,530,18,24)	visible=true	text=""	font=""
+F51-I0169	$ADDMODULES[4][2]	class=Edit	id=1168	style=0x50010001	rect=(1134,554,44,24)	visible=true	text="1"	font="Bookman Old Style -13"
+F51-I0170	$BTADDMODULES_INC[4][2]	class=msctls_updown32	id=1169	style=0x5000000A	rect=(1118,554,18,24)	visible=true	text=""	font=""
+F51-I0171	$ADDMODULES[4][3]	class=Edit	id=1170	style=0x50010001	rect=(1134,578,44,24)	visible=true	text="0"	font="Bookman Old Style -13"
+F51-I0172	$BTADDMODULES_INC[4][3]	class=msctls_updown32	id=1171	style=0x5000000A	rect=(1118,578,18,24)	visible=true	text=""	font=""
+F51-I0173	$ADDMODULES[4][4]	class=Edit	id=1172	style=0x50010001	rect=(1134,602,44,24)	visible=true	text="3"	font="Bookman Old Style -13"
+F51-I0174	$BTADDMODULES_INC[4][4]	class=msctls_updown32	id=1173	style=0x5000000A	rect=(1118,602,18,24)	visible=true	text=""	font=""
+F51-I0175		class=Static	id=1174	style=0x50000100	rect=(1194,482,70,24)	visible=true	text="HarborOffice"	font="Bookman Old Style -13"
+F51-I0176	$ADDMODULES[5][0]	class=Edit	id=1175	style=0x50010001	rect=(1210,506,44,24)	visible=true	text="2"	font="Bookman Old Style -13"
+F51-I0177	$BTADDMODULES_INC[5][0]	class=msctls_updown32	id=1176	style=0x5000000A	rect=(1194,506,18,24)	visible=true	text=""	font=""
+F51-I0178	$ADDMODULES[5][1]	class=Edit	id=1177	style=0x50010001	rect=(1210,530,44,24)	visible=true	text="1"	font="Bookman Old Style -13"
+F51-I0179	$BTADDMODULES_INC[5][1]	class=msctls_updown32	id=1178	style=0x5000000A	rect=(1194,530,18,24)	visible=true	text=""	font=""
+F51-I0180	$ADDMODULES[5][2]	class=Edit	id=1179	style=0x50010001	rect=(1210,554,44,24)	visible=true	text="1"	font="Bookman Old Style -13"
+F51-I0181	$BTADDMODULES_INC[5][2]	class=msctls_updown32	id=1180	style=0x5000000A	rect=(1194,554,18,24)	visible=true	text=""	font=""
+F51-I0182	$ADDMODULES[5][3]	class=Edit	id=1181	style=0x50010001	rect=(1210,578,44,24)	visible=true	text="0"	font="Bookman Old Style -13"
+F51-I0183	$BTADDMODULES_INC[5][3]	class=msctls_updown32	id=1182	style=0x5000000A	rect=(1194,578,18,24)	visible=true	text=""	font=""
+F51-I0184	$ADDMODULES[5][4]	class=Edit	id=1183	style=0x50010001	rect=(1210,602,44,24)	visible=true	text="2"	font="Bookman Old Style -13"
+F51-I0185	$BTADDMODULES_INC[5][4]	class=msctls_updown32	id=1184	style=0x5000000A	rect=(1194,602,18,24)	visible=true	text=""	font=""
+F51-I0186	$LABEL17	class=Static	id=1185	style=0x50000100	rect=(1310,482,70,24)	visible=true	text="Factor"	font="Bookman Old Style -13"
+F51-I0187	$LABEL18	class=Static	id=1186	style=0x50000100	rect=(1360,482,70,24)	visible=true	text="Limit"	font="Bookman Old Style -13"
+F51-I0188		class=Static	id=1187	style=0x50000101	rect=(1290,506,20,24)	visible=true	text="I"	font="Bookman Old Style -13"
+F51-I0189	$TRADELEVELS[0][0]	class=Edit	id=1188	style=0x50010001	rect=(1310,506,40,24)	visible=true	text="2"	font="Bookman Old Style -13"
+F51-I0190	$TRADELEVELS[0][1]	class=Edit	id=1189	style=0x50010001	rect=(1360,506,60,24)	visible=true	text="7000"	font="Bookman Old Style -13"
+F51-I0191		class=Static	id=1190	style=0x50000101	rect=(1290,532,20,24)	visible=true	text="II"	font="Bookman Old Style -13"
+F51-I0192	$TRADELEVELS[1][0]	class=Edit	id=1191	style=0x50010001	rect=(1310,530,40,24)	visible=true	text="1.6"	font="Bookman Old Style -13"
+F51-I0193	$TRADELEVELS[1][1]	class=Edit	id=1192	style=0x50010001	rect=(1360,530,60,24)	visible=true	text="4000"	font="Bookman Old Style -13"
+F51-I0194		class=Static	id=1193	style=0x50000101	rect=(1290,558,20,24)	visible=true	text="III"	font="Bookman Old Style -13"
+F51-I0195	$TRADELEVELS[2][0]	class=Edit	id=1194	style=0x50010001	rect=(1310,554,40,24)	visible=true	text="1.4"	font="Bookman Old Style -13"
+F51-I0196	$TRADELEVELS[2][1]	class=Edit	id=1195	style=0x50010001	rect=(1360,554,60,24)	visible=true	text="2500"	font="Bookman Old Style -13"
+F51-I0197		class=Static	id=1196	style=0x50000101	rect=(1290,584,20,24)	visible=true	text="IV"	font="Bookman Old Style -13"
+F51-I0198	$TRADELEVELS[3][0]	class=Edit	id=1197	style=0x50010001	rect=(1310,578,40,24)	visible=true	text="1.2"	font="Bookman Old Style -13"
+F51-I0199	$TRADELEVELS[3][1]	class=Edit	id=1198	style=0x50010001	rect=(1360,578,60,24)	visible=true	text="1000"	font="Bookman Old Style -13"
+F51-I0200		class=Static	id=1199	style=0x50000101	rect=(1290,610,20,24)	visible=true	text=""	font="Bookman Old Style -13"
+F51-I0201	$TRADELEVELS[4][0]	class=Edit	id=1200	style=0x50010001	rect=(1310,602,40,24)	visible=true	text="1"	font="Bookman Old Style -13"
+F51-I0202	$TRADELEVELS[4][1]	class=Edit	id=1201	style=0x50010001	rect=(1360,602,60,24)	visible=true	text=""	font="Bookman Old Style -13"
+F51-I0203	$LABEL21	class=Static	id=1202	style=0x50000300	rect=(720,704,100,24)	visible=true	text="Traders"	font="Bookman Old Style -16"
+F51-I0204	$LABEL17	class=Static	id=1203	style=0x50000102	rect=(820,704,90,24)	visible=true	text="Waiting time"	font="Bookman Old Style -13"
+F51-I0205	$IWAITTIME	class=Edit	id=1204	style=0x50010001	rect=(920,704,60,24)	visible=true	text="20:00"	font="Bookman Old Style -13"
+F51-I0206	$LTRADERLIST	class=SysListView32	id=1205	style=0x50000009	rect=(720,730,260,232)	visible=true	text=""	font="Bookman Old Style -13"
+		class=SysHeader32	id=0	style=0x500000C2	rect=(722,732,256,22)	visible=true	text=""	font="Bookman Old Style -13"
+F51-I0207	$BTADDNEWTRADER	class=Button	id=1206	style=0x50010000	rect=(720,964,128,24)	visible=true	text="Add new trader"	font="Bookman Old Style -13"
+F51-I0208	$BTDELETETRADER	class=Button	id=1207	style=0x50010000	rect=(852,964,128,24)	visible=true	text="Delete trader"	font="Bookman Old Style -13"
+F51-I0209	$LABEL22	class=Static	id=1208	style=0x50000100	rect=(1280,704,260,24)	visible=true	text="Unlocks"	font="Bookman Old Style -16"
+F51-I0210	$LTRIGGERLIST	class=SysListView32	id=1209	style=0x50200009	rect=(1280,730,200,146)	visible=true	text=""	font="Bookman Old Style -13"
+		class=SysHeader32	id=0	style=0x500000C2	rect=(1282,732,196,22)	visible=true	text=""	font="Bookman Old Style -13"
+F51-I0211	$IPLAYERCOUNTER	class=ComboBox	id=1210	style=0x50010202	rect=(1280,912,200,26)	visible=true	text="AlwaysTrue"	font="Bookman Old Style -13"
+F51-I0002		class=Edit	id=1001	style=0x50000300	rect=(1283,915,177,20)	visible=true	text="AlwaysTrue"	font="Bookman Old Style -13"
+F51-I0212	$LBLGOOD	class=Static	id=1211	style=0x58000300	rect=(1280,936,126,24)	visible=true	text="Good"	font="Bookman Old Style -13"
+F51-I0213	$LBLAMOUNT	class=Static	id=1212	style=0x58000300	rect=(1430,936,50,24)	visible=true	text="Amount"	font="Bookman Old Style -13"
+F51-I0214	$ICONTEXTTEXT	class=Button	id=1213	style=0x58010000	rect=(1280,960,150,24)	visible=true	text=""	font="Bookman Old Style -13"
+F51-I0215	$ICOUNTERAMOUNT	class=Edit	id=1214	style=0x58010080	rect=(1430,960,50,24)	visible=true	text=""	font="Bookman Old Style -13"
+F51-I0216	$ICONTEXT	class=Edit	id=1215	style=0x50010080	rect=(344,974,100,24)	visible=true	text=""	font="Bookman Old Style -13"
+
+# bound editor state
+traders: 9
+trader: idx=0 guid=131819 name=Tattershire Farms desc=131820
+trader: idx=1 guid=131809 name=FEEDL desc=131810
+trader: idx=2 guid=131765 name=Chanteuse desc=131766
+trader: idx=3 guid=131815 name=Qinsa Mining desc=131816
+trader: idx=4 guid=131767 name=Old Levant & Co. desc=131768
+trader: idx=5 guid=131811 name=KITEA desc=131812
+trader: idx=6 guid=131817 name=The Promise Trust desc=131818
+trader: idx=7 guid=131813 name=Ganymedia desc=131814
+trader: idx=8 guid=1610000000 name=Pogobuckels Kramladen desc=1610000001
+triggers: 37
+trigger: idx=0 guid=131769 name=Chanteuse_Unlock0
+trigger: idx=1 guid=131770 name=Chanteuse_Unlock1
+trigger: idx=2 guid=131823 name=Chanteuse_Unlock2
+trigger: idx=3 guid=131824 name=Chanteuse_Unlock3
+trigger: idx=4 guid=131825 name=Old_Levant_Unlock0
+trigger: idx=5 guid=131826 name=Old_Levant_Unlock1
+trigger: idx=6 guid=131827 name=Old_Levant_Unlock2
+trigger: idx=7 guid=131828 name=Old_Levant_Unlock3
+trigger: idx=8 guid=131829 name=FEEDL_Unlock0
+trigger: idx=9 guid=131830 name=FEEDL_Unlock1
+trigger: idx=10 guid=131831 name=FEEDL_Unlock2
+trigger: idx=11 guid=131832 name=FEEDL_Unlock3
+trigger: idx=12 guid=131833 name=KITEA_Unlock0
+trigger: idx=13 guid=131834 name=KITEA_Unlock1
+trigger: idx=14 guid=131835 name=KITEA_Unlock2
+trigger: idx=15 guid=131836 name=KITEA_Unlock3
+trigger: idx=16 guid=131837 name=Ganymedia_Unlock0
+trigger: idx=17 guid=131838 name=Ganymedia_Unlock1
+trigger: idx=18 guid=131839 name=Ganymedia_Unlock2
+trigger: idx=19 guid=131840 name=Ganymedia_Unlock3
+trigger: idx=20 guid=131841 name=Qinsa_Mining_Unlock0
+trigger: idx=21 guid=131842 name=Qinsa_Mining_Unlock1
+trigger: idx=22 guid=131843 name=Qinsa_Mining_Unlock2
+trigger: idx=23 guid=131844 name=Qinsa_Mining_Unlock3
+trigger: idx=24 guid=131845 name=Promise_Trust_Unlock0
+trigger: idx=25 guid=131846 name=Promise_Trust_Unlock1
+trigger: idx=26 guid=131847 name=Promise_Trust_Unlock2
+trigger: idx=27 guid=131848 name=Promise_Trust_Unlock3
+trigger: idx=28 guid=131849 name=Tattershire_Farms_Unlock0
+trigger: idx=29 guid=131850 name=Tattershire_Farms_Unlock1
+trigger: idx=30 guid=131851 name=Tattershire_Farms_Unlock2
+trigger: idx=31 guid=131852 name=Tattershire_Farms_Unlock3
+trigger: idx=32 guid=1620000100 name=Pogobuckel_Unlock0
+trigger: idx=33 guid=1620000101 name=Pogobuckel_Unlock1
+trigger: idx=34 guid=1620000102 name=Pogobuckel_Unlock2
+trigger: idx=35 guid=1620000103 name=Pogobuckel_Unlock3
+trigger: idx=36 guid=1620000105 name=Trigger_Unlock0
+selected_trader: Some(0)
+selected_trigger: None
+trader_display: guid=131819 name=Tattershire Farms desc=131820 icon=Some("data/ui/2kimages/main/3dicons/trader_docklands/icon_tattershire_farms.png") icon_exists=false
+goods_count: 14
+goods: slot=0 good=1010195 level=Common unlock=131849
+goods: slot=1 good=1010199 level=Common unlock=131849
+goods: slot=2 good=1010192 level=Common unlock=131849
+goods: slot=3 good=120008 level=Common unlock=131849
+goods: slot=4 good=114370 level=Common unlock=131850
+goods: slot=5 good=120034 level=Common unlock=131850
+goods: slot=6 good=1010198 level=Common unlock=131850
+goods: slot=7 good=114357 level=Common unlock=131850
+goods: slot=8 good=1010193 level=Common unlock=131850
+goods: slot=9 good=112694 level=Common unlock=131851
+goods: slot=10 good=1010194 level=Uncommon unlock=131851
+goods: slot=11 good=1010236 level=Rare unlock=131852
+goods: slot=12 good=112697 level=Rare unlock=131852
+goods: slot=13 good=114369 level=Rare unlock=131852
+transfer_time: 20:00
+module: m=0 name=DocklandModuleExport rows=[2, 1, 1, 1, 2]
+module: m=1 name=DocklandModuleStorage rows=[2, 2, 2, 2, 5]
+module: m=2 name=DocklandModulePier rows=[2, 1, 1, 1, 3]
+module: m=3 name=DocklandModuleSpeed rows=[2, 2, 1, 1, 2]
+module: m=4 name=DocklandModuleRepair rows=[2, 1, 1, 0, 3]
+module: m=5 name=DocklandModuleItem rows=[2, 1, 1, 0, 2]
+trade_level: row=0 rarity=Legendary factor=Some("2") needed_amount=Some("7000") maximum_allowed_goods=Some("1")
+trade_level: row=1 rarity=Epic factor=Some("1.6") needed_amount=Some("4000") maximum_allowed_goods=Some("2")
+trade_level: row=2 rarity=Rare factor=Some("1.4") needed_amount=Some("2500") maximum_allowed_goods=Some("3")
+trade_level: row=3 rarity=Uncommon factor=Some("1.2") needed_amount=Some("1000") maximum_allowed_goods=Some("4")
+trade_level: row=4 rarity=Common factor=Some("1") needed_amount=None maximum_allowed_goods=Some("-1")
+cost: slot=0 ingredient=1010017 amount=25000
+cost: slot=1 ingredient=1010196 amount=20
+cost: slot=2 ingredient=1010205 amount=60
+cost: slot=3 ingredient=1010218 amount=50
+cost: slot=4 ingredient=1010207 amount=30
+cost: slot=5 ingredient=1010202 amount=None
+trigger_editor: type=AlwaysTrue amount="" context="" context_text="" amount_enabled=false context_enabled=false good_label_enabled=false
+trigger_state: mode=Population unhide_population=(guid=15000002,amount=1) unlock_population=(guid=15000002,amount=250) unhide_object=(guid=None,amount=None) unlock_object=(guid=None,amount=None)
+selector: [false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false]
+warnings: 1
+warning: trader 131819 icon not found at C:\Users\vadim\Desktop\ModTool_5.5\target\tmp\docklands_workspace\modgraphics\data\ui\2kimages\main\3dicons\trader_docklands\icon_tattershire_farms.png
+trade_route: max_good_transfer_amount_normal=50 max_trade_actions_per_station_normal=8 max_good_transfer_amount_oil=400 max_trade_actions_per_station_oil=1 max_good_transfer_amount_charter=40 harbour_construction_area_radius=28 trader_item_reroll_cost=5000 trader_item_reroll_cost_increase=5000 auto_adjust_ship_cargo=true
+available_mods: 0
+trigger_bind: false
+auto_export: false
+status: workspace opened: 9 trader(s), 37 trigger(s), 14 good(s)

@@ -1,0 +1,130 @@
+ModTool native Win32 GUI inspection report
+runtime: Rust + windows-sys (Win32 FFI), no AutoIt/.NET/egui
+editor: World Map (WorldMap)
+window_title: World Map
+language: English
+form_id: F60
+function: WORLDMAPPER
+inventory_total: 64
+skipped_instances: 10
+skipped_kinds: {"ListViewItem": 10}
+editor_open: true
+closed: false
+dialog_suppressed: true
+game_dir: C:\Users\vadim\Desktop\ModTool_5.5\target\worldmap-game
+app_dir: C:\Users\vadim\Desktop\ModTool_5.5\ModTool_5.5\ModTool
+texts_entries: 58682
+main_window: rect=(483, 291, 1594, 858) client=1594x858 style=0x94000000 exstyle=0x00080000 visible=true
+main_child_windows: 50
+main_classes: {"Button": 21, "Static": 21, "SysHeader32": 4, "SysListView32": 4}
+
+# main native controls (HWND order, with AutoIt instance/source line)
+F60-I0001		class=Static	id=1000	style=0x5000030E	rect=(483,291,1594,40)	visible=true	text=""	font=""
+F60-I0002		class=Static	id=1001	style=0x5000030E	rect=(483,331,4,818)	visible=true	text=""	font=""
+F60-I0003		class=Static	id=1002	style=0x5000030E	rect=(2073,331,4,818)	visible=true	text=""	font=""
+F60-I0004		class=Static	id=1003	style=0x5000030E	rect=(483,1145,1594,4)	visible=true	text=""	font=""
+F60-I0005		class=Static	id=1004	style=0x5000030E	rect=(483,1133,16,16)	visible=true	text=""	font=""
+F60-I0006		class=Static	id=1005	style=0x5000030E	rect=(2061,1133,16,16)	visible=true	text=""	font=""
+F60-I0007		class=Static	id=1006	style=0x5000030E	rect=(483,291,16,16)	visible=true	text=""	font=""
+F60-I0008		class=Static	id=1007	style=0x5000030E	rect=(2061,291,16,16)	visible=true	text=""	font=""
+F60-I0009	$LBTOP	class=Static	id=1008	style=0x50000100	rect=(499,295,1486,36)	visible=true	text="Session Editor"	font="Bookman Old Style -27"
+F60-I0010	$WMPIC	class=Static	id=1009	style=0x5000030E	rect=(493,341,1024,800)	visible=true	text=""	font=""
+F60-I0011	$LMX	class=Static	id=1010	style=0x40000100	rect=(491,1117,100,24)	visible=false	text=""	font="Bookman Old Style -15"
+F60-I0012	$LMY	class=Static	id=1011	style=0x40000100	rect=(591,1117,100,24)	visible=false	text=""	font="Bookman Old Style -15"
+F60-I0013	$LCX	class=Static	id=1012	style=0x40000100	rect=(691,1117,100,24)	visible=false	text=""	font="Bookman Old Style -15"
+F60-I0014	$LCZ	class=Static	id=1013	style=0x40000100	rect=(791,1117,100,24)	visible=false	text=""	font="Bookman Old Style -15"
+F60-I0015	$BTSAVE	class=Button	id=1014	style=0x50010080	rect=(1523,1061,24,24)	visible=true	text=""	font="Bookman Old Style -15"
+F60-I0016	$BTDELETE	class=Button	id=1015	style=0x50010080	rect=(1551,1061,24,24)	visible=true	text=""	font="Bookman Old Style -15"
+F60-I0017	$BTREDUCE	class=Button	id=1016	style=0x50010080	rect=(1579,1061,24,24)	visible=true	text=""	font="Bookman Old Style -15"
+F60-I0018	$WMAUTOBACK	class=Button	id=1017	style=0x50010003	rect=(1523,1113,200,24)	visible=true	text="Auto-reverse route"	font="Bookman Old Style -15"
+F60-I0019	$AUTOSAVE	class=Button	id=1018	style=0x50010003	rect=(1523,1089,200,24)	visible=true	text="Autosave"	font="Bookman Old Style -15"
+F60-I0020	$BTCLOSE	class=Button	id=1019	style=0x50010000	rect=(1723,1099,80,32)	visible=true	text="Close"	font="Bookman Old Style -15"
+F60-I0021	$BTSAVECLOSE	class=Button	id=1020	style=0x50010000	rect=(1805,1099,218,32)	visible=true	text="Save and Close"	font="Bookman Old Style -15"
+F60-I0022	$BTDELSESSION	class=Button	id=1021	style=0x50010080	rect=(2027,365,24,24)	visible=true	text=""	font="Bookman Old Style -15"
+F60-I0023	$BTRENAME	class=Button	id=1022	style=0x50010080	rect=(2027,397,24,24)	visible=true	text=""	font="Bookman Old Style -15"
+F60-I0024	$BTRESET	class=Button	id=1023	style=0x50010080	rect=(2027,429,24,24)	visible=true	text=""	font="Bookman Old Style -15"
+F60-I0025	$BTSAVESET	class=Button	id=1024	style=0x50010080	rect=(2027,493,24,24)	visible=true	text=""	font="Bookman Old Style -15"
+F60-I0026	$BTLOADSET	class=Button	id=1025	style=0x50010080	rect=(2027,525,24,24)	visible=true	text=""	font="Bookman Old Style -15"
+F60-I0027		class=Static	id=1026	style=0x50000300	rect=(1523,341,190,24)	visible=true	text="Current route"	font="Bookman Old Style -15"
+F60-I0028	$WMLIST	class=SysListView32	id=1027	style=0x50100009	rect=(1523,365,190,696)	visible=true	text=""	font="Bookman Old Style -15"
+		class=SysHeader32	id=0	style=0x500000C2	rect=(1525,367,186,23)	visible=true	text=""	font="Bookman Old Style -15"
+F60-I0029		class=Static	id=1028	style=0x50000300	rect=(1723,651,150,24)	visible=true	text="Routes"	font="Bookman Old Style -15"
+F60-I0030	$CONNECTS	class=SysListView32	id=1029	style=0x50000009	rect=(1723,675,300,386)	visible=true	text=""	font="Bookman Old Style -15"
+		class=SysHeader32	id=0	style=0x500000C2	rect=(1725,677,296,23)	visible=true	text=""	font="Bookman Old Style -15"
+F60-I0031	$BTCLEAR	class=Button	id=1030	style=0x58010000	rect=(1607,1061,108,24)	visible=true	text="Clear route"	font="Bookman Old Style -15"
+F60-I0032	$WMSHOWALL	class=Button	id=1031	style=0x50010003	rect=(1873,651,150,24)	visible=true	text="Show all"	font="Bookman Old Style -15"
+F60-I0033	$DETECTEMPTY	class=Button	id=1032	style=0x40010000	rect=(1723,1067,150,24)	visible=false	text="Clear route"	font="Bookman Old Style -15"
+F60-I0034	$WMREPLACETRELAWNEY	class=Button	id=1033	style=0x50010003	rect=(1723,1061,270,24)	visible=true	text="Shrink Crown Falls"	font="Bookman Old Style -15"
+F60-I0035	$BTHELPREPLACETRELAWNEY	class=Button	id=1034	style=0x50010080	rect=(1999,1061,24,24)	visible=true	text=""	font="Bookman Old Style -15"
+F60-I0036		class=Static	id=1035	style=0x50000100	rect=(1723,341,150,24)	visible=true	text="Sessions"	font="Bookman Old Style -15"
+F60-I0037	$BTFLAGSTOGGLE	class=Button	id=1036	style=0x50010003	rect=(1873,341,150,24)	visible=true	text="Show other"	font="Bookman Old Style -15"
+F60-I0038	$WMFLAGS1	class=SysListView32	id=1037	style=0x5010000D	rect=(1723,365,300,276)	visible=true	text=""	font="Bookman Old Style -15"
+		class=SysHeader32	id=0	style=0x500000C2	rect=(1725,367,296,23)	visible=true	text=""	font="Bookman Old Style -15"
+F60-I0039	$WMFLAGS2	class=SysListView32	id=1038	style=0x4000000D	rect=(1723,365,300,276)	visible=false	text=""	font="Bookman Old Style -15"
+		class=SysHeader32	id=0	style=0x500000C2	rect=(1725,367,296,23)	visible=false	text=""	font="Bookman Old Style -15"
+F60-I0042	$FLAGS[0]	class=Button	id=1040	style=0x50010080	rect=(770,898,36,40)	visible=true	text=""	font="Bookman Old Style -15"
+F60-I0043	$FLAGLABELS[0]	class=Static	id=1041	style=0x50000101	rect=(718,938,140,20)	visible=true	text="The New World"	font="Bookman Old Style -13"
+F60-I0044	$WMEXPEDITIONS[0]	class=Button	id=1042	style=0x40010080	rect=(483,291,16,16)	visible=false	text=""	font="Bookman Old Style -15"
+F60-I0045	$WMEXPEDITIONLABELS[0]	class=Static	id=1043	style=0x40000101	rect=(483,291,140,20)	visible=false	text=""	font="Bookman Old Style -15"
+F60-I0046		class=Static	id=1044	style=0x50000100	rect=(499,1117,800,24)	visible=true	text="Hold CTRL and click to create selected route"	font="Bookman Old Style -16"
+F60-I0062	$FLAGS[$FLAGCOUNT]	class=Button	id=1045	style=0x50010080	rect=(1058,713,36,40)	visible=true	text=""	font="Bookman Old Style -15"
+F60-I0063	$FLAGLABELS[$FLAGCOUNT]	class=Static	id=1046	style=0x50000101	rect=(1006,753,140,20)	visible=true	text="The Old World"	font="Bookman Old Style -13"
+
+# bound editor state
+session_mod_dir: C:\Users\vadim\Desktop\ModTool_5.5\target\worldmap-game\mods\[Sessions] ModTool
+fc_path: C:\Users\vadim\Desktop\ModTool_5.5\target\worldmap-game\mods\[Sessions] ModTool\data/graphics/ui/3d_objects/world_map\world_map_01.fc
+xml_path: C:\Users\vadim\Desktop\ModTool_5.5\target\worldmap-game\mods\[Sessions] ModTool\data/graphics/ui/3d_objects/world_map\world_map_01.xml
+xml_exists: true
+asset_path: C:\Users\vadim\Desktop\ModTool_5.5\target\worldmap-game\mods\[Sessions] ModTool\data/config/export/main/asset/assets.xml
+sessions: 21
+known_sessions: 5
+other_sessions: 16
+splines: 85
+model_warnings: 0
+session[0]: guid=180025 name="The New World" raw="180025_0" x=16.128237 y=-0.123510 z=10.544896 known=true custom=false region=None flag=flag_colony01.bmp
+session[1]: guid=180023 name="The Old World" raw="180023_0" x=-0.795442 y=-0.249013 z=-0.343082 known=true custom=false region=None flag=flag_moderate.bmp
+session[2]: guid=180045 name="The Arctic" raw="180045_0" x=14.212831 y=-0.181641 z=-17.091898 known=true custom=false region=None flag=flag_arctic.bmp
+session[3]: guid=800384 name="800384" raw="800384_0" x=17.191269 y=-0.101748 z=-15.118542 known=false custom=false region=None flag=flag.bmp
+session[4]: guid=800385 name="800385" raw="800385_0" x=0.426434 y=-0.159529 z=-13.370769 known=false custom=false region=None flag=flag.bmp
+session[5]: guid=800386 name="800386" raw="800386_0" x=16.889523 y=0.165257 z=5.718249 known=false custom=false region=None flag=flag.bmp
+session[6]: guid=800387 name="800387" raw="800387_0" x=15.269151 y=-0.111730 z=14.047122 known=false custom=false region=None flag=flag.bmp
+session[7]: guid=800390 name="800390" raw="800390_0" x=16.258606 y=-0.001170 z=10.638605 known=false custom=false region=None flag=flag.bmp
+session[8]: guid=800432 name="800432" raw="800432_0" x=-9.143167 y=0.052447 z=3.167879 known=false custom=false region=None flag=flag.bmp
+session[9]: guid=800433 name="800433" raw="800433_0" x=2.142451 y=-0.051916 z=-5.192088 known=false custom=false region=None flag=flag.bmp
+session[10]: guid=800703 name="800703" raw="800703_0" x=13.728330 y=-0.181640 z=-18.062603 known=false custom=false region=None flag=flag.bmp
+session[11]: guid=801999 name="801999" raw="801999_0" x=12.479930 y=0.080100 z=12.832088 known=false custom=false region=None flag=flag.bmp
+session[12]: guid=110934 name="Cape Trelawney" raw="110934_0" x=-6.076108 y=-0.214507 z=3.003687 known=true custom=false region=None flag=flag_moderate.bmp
+session[13]: guid=112132 name="Enbesa" raw="112132_0" x=-8.238844 y=-0.127732 z=14.513391 known=true custom=false region=None flag=flag_africa.bmp
+session[14]: guid=803423 name="803423" raw="803423_0" x=-6.982327 y=-0.180706 z=14.797709 known=false custom=false region=None flag=flag.bmp
+session[15]: guid=803421 name="803421" raw="803421_0" x=-5.993505 y=-0.108245 z=3.534967 known=false custom=false region=None flag=flag.bmp
+session[16]: guid=803422 name="803422" raw="803422_0" x=13.578321 y=-0.181640 z=-17.115276 known=false custom=false region=None flag=flag.bmp
+session[17]: guid=24762 name="24762" raw="24762_0" x=12.256287 y=-0.015818 z=14.186264 known=false custom=false region=None flag=flag.bmp
+session[18]: guid=24804 name="24804" raw="24804_0" x=19.475689 y=-0.054122 z=5.422946 known=false custom=false region=None flag=flag.bmp
+session[19]: guid=1975 name="1975" raw="1975_0" x=12.712361 y=0.050198 z=11.271175 known=false custom=false region=None flag=flag.bmp
+session[20]: guid=103943 name="103943" raw="103943_0" x=22.500000 y=-0.041798 z=2.500000 known=false custom=false region=None flag=flag.bmp
+selected_session: None
+selected_session_region: None
+session_dialog_defaults: traders=[false, false, false, false, false, false] keyboard_shortcut="Keypad 7" layout=None (name via GETUSERVALUE prompt; full GETSESSIONNAME dialog not ported)
+selected_connection: None
+route_points: 0
+selected_route_point: None
+draw_segments: 0 marker: false
+auto_reverse: true
+autosave: true
+show_all: false
+show_other: false
+replace_trelawney: false
+reduce_splines: true
+changed: false
+last_save: None
+add_anchor: None
+detect_empty: false
+connections: 0
+flag_slot[0]: button=$FLAGS[0] label=$FLAGLABELS[0] guid=Some("180025") visible=true pos=Some((305, 647))
+flag_slot[1]: button=$FLAGS[$FLAGCOUNT] label=$FLAGLABELS[$FLAGCOUNT] guid=Some("180023") visible=true pos=Some((593, 462))
+expedition_slot: button=$WMEXPEDITIONS[0] label=$WMEXPEDITIONLABELS[0] guid=Some("800384") visible=false pos=Some((287, 210))
+list_wmflags1_rows: 5
+list_wmflags2_rows: 16
+list_connections_rows: 0
+list_route_rows: 0
+selected_route_point_row: None

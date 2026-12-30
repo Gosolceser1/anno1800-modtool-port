@@ -1,0 +1,190 @@
+ModTool native Win32 GUI — verification
+date: 2026-12-28T22:08:33.3513767-06:00
+rustc: rustc 1.101.0 (4fe83d837 2026-12-22)
+
+=== fmt check ===
+fmt: clean (exit 0)
+=== clippy ===
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.23s
+=== tests ===
+     Running unittests src\lib.rs (target\debug\build\modtool-gui/0182cabd239cf398\out\modtool_gui-0182cabd239cf398.exe)
+running 11 tests
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running unittests src\main.rs (target\debug\build\modtool-gui/da401d1ac17c71ba\out\modtool_gui-da401d1ac17c71ba.exe)
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests\native_window.rs (target\debug\build\modtool-gui/4422cd7c7e7cd1cc\out\native_window-4422cd7c7e7cd1cc.exe)
+running 3 tests
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.54s
+     Running tests\parity.rs (target\debug\build\modtool-gui/8b3fc7f50b280eee\out\parity-8b3fc7f50b280eee.exe)
+running 6 tests
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+     Running tests\product_model.rs (target\debug\build\modtool-gui/15de40c84ccc9bcf\out\product_model-15de40c84ccc9bcf.exe)
+running 7 tests
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 16.60s
+     Running tests\quickload.rs (target\debug\build\modtool-gui/931707e692e109d6\out\quickload-931707e692e109d6.exe)
+running 3 tests
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.44s
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+=== release build ===
+    Finished `release` profile [optimized] target(s) in 0.12s
+=== debug build ===
+   Compiling modtool-gui v0.1.0 (C:\Users\vadim\Desktop\ModTool_5.5\crates\modtool-gui)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 3.57s
+=== egui/eframe/rfd code references ===
+none (only explanatory comments mentioning the removed egui prototype)
+=== running processes after verification ===
+none
+
+=== wave-2/3 editors evidence (2026-12-29 01:12, debug binary, --exit-after-bind --dump-report) ===
+- evidence/native-report-item.txt    74,880 bytes: editor Item (Item), 549 child HWNDs (Button 127, ComboBox 6, Edit 119, Static 204, SysHeader32 8, SysListView32 8, SysTabControl32 1, msctls_updown32 76), assets_loaded=true, 58,682 texts.
+- evidence/native-report-vehicle.txt 37,621 bytes: editor Vehicle (Vehicle), 252 child HWNDs (Button 86, ComboBox 3, ComboBoxEx32 1, Edit 74, Static 85, SysHeader32 1, SysListView32 1, msctls_updown32 1), assets_loaded=true.
+- evidence/native-report-public.txt  43,776 bytes: editor Public (Public), 291 child HWNDs (Button 131, ComboBox 2, Edit 56, Static 98, SysHeader32 2, SysListView32 2), assets_loaded=true.
+- evidence/native-report-research.txt 24,648 bytes: editor Research (Research), F52 form (91 native controls + 12 runtime ListViewItem + 2 skipped Group), texts_entries=58,682.
+- evidence/native-report-worldmap.txt 11,911 bytes: editor World Map (WorldMap), window title "World Map" (1594x858), 50 child windows (Button 21, Static 21, SysHeader32 4, SysListView32 4), skipped_kinds {"ListViewItem": 10}.
+All five CLI runs exited 0 (research 1.7 s, worldmap 3.1 s, public 20.1 s, vehicle 19.0 s, item 22.5 s).
+
+=== wave 4/5 native tool UIs, engine and CLI verification (2026-12-29T02:43:31-06:00) ===
+rustc: rustc 1.101.0 (4fe83d837 2026-12-22)
+scope: serial runs from C:\Users\vadim\Desktop\ModTool_5.5 while other agents were still landing wave 4/5 modules; the base section and wave-2/3 block above are preserved unchanged. No source/test/doc files were edited by this task.
+retries: first-pass compile errors occurred while another agent was mid-edit (unresolved `modtool_moms` import / parse error in a concurrently edited file); after 15 s and a clean `cargo check -p modtool-gui --lib`, all retried targets passed. `choice` also needed one compile retry at the start of the rerun batch. No genuine test failure remained.
+
+=== wave 4/5 tool/dialog test targets (cargo test -p modtool-gui --test <name>) ===
+# completed 22 targets from tool-ui-evidence.md (all re-run, 182 passed, 0 failed)
+- choice                3 passed (0.20s)
+- quickload             3 passed (0.41s)
+- dialogs              14 passed (1.57s)
+- pickers              13 passed (1.19s)
+- history_ui            6 passed (1.25s)
+- icon_ui              13 passed (5.83s)
+- settings_ui          14 passed (2.02s)
+- menu_ui               9 passed (2.78s)
+- split_ui              4 passed (0.59s)
+- emergency_ui          4 passed (0.68s)
+- modman_ui             7 passed (2.81s)
+- createmod_ui         15 passed (0.77s)
+- demand_ui            11 passed (0.73s)
+- overlay_ui           11 passed (6.61s)
+- html_ui               8 passed (0.53s)
+- guid_ui               3 passed (0.46s)
+- fertility_ui          3 passed (0.91s)
+- ignore_ui             3 passed (0.45s)
+- finder_ui             8 passed (5.25s)
+- iteminfo_ui           3 passed (0.21s)
+- collectguids_ui       6 passed (0.46s)
+- buildmenu_ui         21 passed (4.54s)
+Subtotal: 22 targets, 182 passed, 0 failed, 0 ignored.
+
+# additional wave 4/5 tool/runtime/workflow targets verified in this section (doc sync 2026-12-29 ~02:52 -06:00: 62 passed, 0 failed)
+- search_ui            6 passed (1.47s)  F54 FILTERXML (landed during tool-ui-evidence reporting)
+- translator_ui        5 passed (8.49s)  F56 GUITRANSLATOR (landed during reporting)
+- effectlist_ui        5 passed (0.43s)  F48 CREATEEFFECTLISTGUI (landed during reporting)
+- infomsg_ui           5 passed (0.64s)  F17 SHOWINFOMSG + F38/F39 progress overlays; 5/5 passing (was 3/5 at the 02:29 snapshot, fixed)
+- quicksave           16 passed (0.06s)  quicksave.rs implemented; 16 integration tests (replaces earlier 15-test count/probe) + 3 lib units
+- trigger_output       6 passed (0.06s)  trigger_output.rs OUTPUTTRIGGERS/MODCREATETRIGGER/IMPORTTRIGGERS/FINDTRIGGERS
+- native_runtime_extras 5 passed (0.08s) explicit BS_AUTO3STATE checkbox styles preserved, NativeForm::set_check_state/check_state, ListView per-row background colours via NM_CUSTOMDRAW, set_topmost/is_topmost
+- native_runtime_fg_tips 2 passed (0.07s) new shared runtime foreground/tooltip extras target (tests/native_runtime_fg_tips.rs)
+- tool_ui_workflows    5 passed (1.75s)  cross-module F48/F54/F56 workflows + shared helper dialogs/pickers
+- clonefarmfield_ui    4 passed (0.43s)  F25 CLONEFARMFIELD (clonefarmfield_ui.rs landed; was 1-line placeholder at tool-ui-evidence snapshot)
+- cropsession_ui       3 passed (1.67s)  F61 CROPSESSIONSHOT (cropsession_ui.rs landed; was 1-line placeholder)
+Subtotal: 11 targets, 62 passed, 0 failed, 0 ignored.
+
+Tool/runtime total: 33 targets run, 244 passed, 0 failed, 0 ignored (22 completed baseline = 182; 11 additional = 62).
+In progress / not counted: trigger_ui (src/trigger_ui.rs 51,023 B + tests/trigger_ui.rs 57,730 B landed 02:49:23; `cargo test -p modtool-gui --test trigger_ui` fails to compile at snapshot: first attempt hit concurrent app.rs:1722 / item_app.rs:2468 translator_ui match-arm errors; after 15 s retry the remaining errors are inside tests/trigger_ui.rs itself — unresolved import `modtool_gui::dialogs::message_box` at line 15 and borrow errors around `chooser` at line 454 — test file still being edited; retried twice, still failing). product_demand.rs (107,399 B) present with 5 lib unit tests passing (product_demand: 5), no dedicated integration target; app.rs wiring not observed at snapshot (only lib.rs `pub mod product_demand`). itempreview_ui.rs (F10) remains the only 1-line placeholder (104 B).
+
+=== wave 4/5 GUI unit tests ===
+cargo test -p modtool-gui --lib: 70 passed, 0 failed, 0 ignored (test finish 0.02s; wall 9.2s; rerun 02:49 still 70 passed).
+(Count rose from 62 at the tool-ui-evidence snapshot to 70 in the current lib run; the latest lib module listing includes product_demand 5, quicksave 3, search_ui 6 and other newly landed module unit tests.)
+
+=== engine and CLI verification ===
+cargo test -p modtool-features: exit 0, 106.9 s wall, 414 passed, 0 failed, 0 ignored across 17 result lines:
+  lib unittests 15; tests/buildmenu.rs 38; tests/costs.rs 10; tests/docklands.rs 40; tests/editors.rs 38; tests/editors_objects.rs 30; tests/export.rs 44; tests/guid_manager.rs 13; tests/history.rs 10; tests/icons.rs 10; tests/modmanager.rs 13; tests/research.rs 19; tests/settings.rs 51; tests/translation.rs 19; tests/triggers.rs 49; tests/worldmap.rs 14; doctest 1.
+cargo test -p modtool-mods: exit 0, 13.5 s wall, 85 passed, 0 failed, 0 ignored across 10 result lines:
+  lib unittests 13; tests/check.rs 3; tests/clone.rs 8; tests/compiler.rs 14; tests/guid_registry.rs 6; tests/modinfo.rs 9; tests/modops.rs 14; tests/real_data.rs 3; tests/store.rs 14; doctest 1.
+cargo test -p modtool-cli: exit 0, 7.1 s wall, 25 passed, 0 failed, 0 ignored across 3 targets:
+  lib unittests src/main.rs 4 (0.18s); tests/cli.rs 9 (3.40s); tests/features.rs 12 (0.55s).
+cargo check --workspace --exclude modtool-gui: clean (exit 0, Finished dev profile, warm 0.4 s).
+
+=== editor native-report evidence — regenerated 2026-12-29 02:46:05–02:46:49 -06:00 (post-Group-flip debug binary) ===
+Regenerated with `cargo build -p modtool-gui` (exit 0, Finished dev profile) and hidden `target\debug\modtool-gui.exe --editor <name> --exit-after-bind --dump-report crates\modtool-gui\evidence\native-report-<name>.txt`; all six runs exited 0. Reports now match the post-Group-flip form tables (docklands controls 216 / skipped 12 / children 219; research form_controls 93 / form_skipped 12 / children 94). Evidence directory is crates/modtool-gui/evidence/.
+- native-report-item.txt     74,880 bytes; exit 0 (20.1 s); main_child_windows: 549 (Button 127, ComboBox 6, Edit 119, Static 204, SysHeader32 8, SysListView32 8, SysTabControl32 1, msctls_updown32 76); assets_loaded true, 58,682 texts; structurally unchanged.
+- native-report-vehicle.txt  37,621 bytes; exit 0 (18.3 s); main_child_windows: 252 (Button 86, ComboBox 3, ComboBoxEx32 1, Edit 74, Static 85, SysHeader32 1, SysListView32 1, msctls_updown32 1); assets_loaded true, 58,682 texts; structurally unchanged.
+- native-report-public.txt   43,776 bytes; exit 0 (19.0 s); main_child_windows: 291 (Button 131, ComboBox 2, Edit 56, Static 98, SysHeader32 2, SysListView32 2); assets_loaded true, 58,682 texts; structurally unchanged.
+- native-report-docklands.txt 37,123 bytes (was 37,043); exit 0 (2.3 s); F51 CREATEDOCKLANDSGUI inventory_total 228 controls: 216 skipped_instances: 12 menus: 0 secondary_windows: 1; skipped_detail: "0 Group, 12 runtime ListViewItem rows; native Group controls: 1"; main_child_windows: 219 (was 218) (Button 60 [+1 native Group], ComboBox 1, Edit 64, Static 60, SysHeader32 2, SysListView32 2, msctls_updown32 30); game_language german, texts_entries 58,682. Matches expected post-Group-flip values.
+- native-report-research.txt 24,688 bytes (was 24,648); exit 0 (1.1 s); F52 CREATERESEARCHGUI form_inventory_total 105 form_controls: 93 (was 91) form_skipped: 12 (all ListViewItem runtime rows; no skipped Group); main_child_windows: 94 (was 92) (Button 41, Edit 27, Static 24, SysHeader32 1, SysListView32 1); assets_loaded false (research XML files), texts_entries 58,682. Matches expected post-Group-flip values.
+- native-report-worldmap.txt 11,911 bytes; exit 0 (2.8 s); F60 WORLDMAPPER inventory_total 64 skipped_kinds {"ListViewItem": 10}, main_child_windows: 50 (Button 21, Static 21, SysHeader32 4, SysListView32 4), editor_open true, closed false, texts_entries 58,682; structurally unchanged (F60 has no Kind::Group controls).
+All six reports were regenerated at 2026-12-29 02:46 local (02:46:05–02:46:49 -06:00) with the post-Group-flip debug binary; the earlier wave-2/3 summary block above still describes the older 01:11–01:12 / 01:32 snapshots and is preserved unchanged (docklands was not listed there).
+
+=== cross-references / close-out note ===
+- tool-ui-evidence.md (doc sync ~02:52 -06:00): per-module AutoIt line maps, fixed defects, gaps, native-runtime notes and the 22-target / 182-test baseline, plus updated §1/§3.4/§5/§6 for infomsg_ui 5, quicksave 16, trigger_output 6, native_runtime_extras 5, native_runtime_fg_tips 2, tool_ui_workflows 5, clonefarmfield_ui 4, cropsession_ui 3, product_demand (5 lib units, wiring pending), trigger_ui (source/test landed 02:49 but compile-failing at snapshot) and FORM_COVERAGE.md reference.
+- FORM_COVERAGE.md now exists at crates/modtool-gui/FORM_COVERAGE.md (34,000 bytes, snapshot 2026-12-29 02:40); its snapshot predates the F25/F61 landings and latest test counts, so its owner should refresh it.
+- Evidence reports regenerated at 2026-12-29 02:46 local; editor report staleness noted in the previous revision is resolved for docklands/research and all six files.
+- docs/PORT_MATRIX.md updated 02:24, docs/PORTING_REPORT.md 02:12, docs/IMPLEMENTATION_STATUS.md 01:55, docs/PORT_GOAL.md 02:08 (lead updates; not edited here).
+- Final full-workspace `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --check` and release build are run by the lead at close-out; this section records only the targeted serial runs and `cargo check --workspace --exclude modtool-gui` above. No full-workspace test/clippy/fmt/release build was run for this doc-sync task.
+
+=== release build + release-binary editor evidence (2026-12-29 03:07 -06:00) ===
+Release build (this section records the snapshot built before final workspace close-out):
+- `cargo build --release -p modtool-gui -p modtool-cli` -> exit 0, 2m 09s, 0 warnings, 0 errors.
+- `target\release\modtool-gui.exe`: 9,691,136 bytes, timestamp 2026-12-29 03:04:11.
+- `target\release\modtool.exe`: 5,684,736 bytes, timestamp 2026-12-29 03:03:36.
+- Honest snapshot note: the release binary was built at 03:04:11 while editor wiring pass 4 / helper agents were still active; the lead will do the final rebuild + full-workspace verification after all wiring edits settle.
+
+Release-binary editor evidence (hidden Start-Process, WaitForExit 180000 ms, all exit 0 on first attempt, empty stdout/stderr, no timeouts/retries):
+- product: 4,014 ms, 29,446 bytes, 264 lines -> `release-native-report-product.txt`; default Product (report has no `editor:` line, same as debug), `assets_loaded: true`, `load_ms: 2957`, `catalog_assets: 96102`, `dom_nodes: 10104534`, texts 58,682; `native_child_windows: 210`; `native_classes: [("Button", 91), ("ComboBox", 2), ("Edit", 35), ("Static", 77), ("SysHeader32", 2), ("SysListView32", 2), ("msctls_updown32", 1)]`.
+- item: 3,175 ms, 74,879 bytes, 609 lines -> `release-native-report-item.txt`; editor Item (Item), `assets_loaded: true`, `load_ms: 2312`; `main_child_windows: 549` (Button 127, ComboBox 6, Edit 119, Static 204, SysHeader32 8, SysListView32 8, SysTabControl32 1, msctls_updown32 76).
+- vehicle: 3,031 ms, 37,620 bytes, 378 lines -> `release-native-report-vehicle.txt`; editor Vehicle (Vehicle), `assets_loaded: true`, `load_ms: 2395`; `main_child_windows: 252` (Button 86, ComboBox 3, ComboBoxEx32 1, Edit 74, Static 85, SysHeader32 1, SysListView32 1, msctls_updown32 1).
+- public: 3,788 ms, 43,775 bytes, 415 lines -> `release-native-report-public.txt`; editor Public (Public), `assets_loaded: true`, `load_ms: 2769`; `main_child_windows: 291` (Button 131, ComboBox 2, Edit 56, Static 98, SysHeader32 2, SysListView32 2).
+- docklands: 1,631 ms, 37,123 bytes, 339 lines -> `release-native-report-docklands.txt`; editor Docklands (Docklands), F51 `CREATEDOCKLANDSGUI`, inventory_total 228, controls 216, skipped_instances 12 (0 Group + 12 runtime ListViewItem rows), menus 0, secondary_windows 1; workspace opened, game_language german; `main_child_windows: 219` (Button 60, ComboBox 1, Edit 64, Static 60, SysHeader32 2, SysListView32 2, msctls_updown32 30).
+- research: 549 ms, 24,688 bytes, 264 lines -> `release-native-report-research.txt`; editor Research (Research), F52 `CREATERESEARCHGUI`, form_inventory_total 105, form_controls 93, form_skipped 12 (all ListViewItem runtime rows), form_menus 0, form_secondary_windows 1 (`SHOWINFOMSG` line 55457); `assets_loaded: false` (expected: research XML files); `main_child_windows: 94` (Button 41, Edit 27, Static 24, SysHeader32 1, SysListView32 1).
+- worldmap: 609 ms, 11,911 bytes, 130 lines -> `release-native-report-worldmap.txt`; editor World Map (WorldMap), F60 `WORLDMAPPER`, inventory_total 64, skipped_instances 10 (`{"ListViewItem": 10}`), editor_open true, closed false; `main_child_windows: 50` (Button 21, Static 21, SysHeader32 4, SysListView32 4).
+- Summary file added: `crates/modtool-gui/evidence/release-native-report-summary.txt` (build data, per-editor timings/sizes/key headers, debug comparison, CLI smoke results).
+- Debug comparison: all 7 release reports match their debug-generated counterparts (`native-report.txt` / `native-report-<name>.txt`) line-for-line after normalizing only `load_ms` (0 differing lines). Raw sizes differ by 1 byte for item/vehicle/public because debug `load_ms` had 5 digits vs 4 in release; no structural drift from editor wiring pass 4.
+
+Release CLI smoke tests:
+- `target\release\modtool.exe doctor --json` -> exit 0, valid JSON, tool `modtool 0.1.0 phase-1-read-only`, game null, `capabilities.features_cli` = 16 flags all true: `assets_origin`, `buildmenu_prodchain`, `buildmenu_using`, `costs`, `export_templates`, `guid_check`, `guid_scan`, `history_parse`, `icons_library`, `icons_scan`, `mods_list`, `settings_show`, `split_assets`, `translation_create`, `translation_rows`, `triggers_render`.
+- `target\release\modtool.exe features --help` -> exit 0; prints `modtool.exe features <COMMAND>` help with 16 subcommands + help.
+
+Current test results recorded with this section (2026-12-29 ~03:06 -06:00):
+- `cargo test -p modtool-gui --doc` -> exit 0, 3 passed, 0 failed, 0 ignored (product_demand line 53, quicksave line 93, demand_ui line 51 compile doctests all pass; doctest failures reported honestly: none currently).
+- `cargo test -p modtool-gui --lib` -> exit 0, 71 passed, 0 failed, 0 ignored (0.04s).
+- Note on transient state: the first doc/lib attempt failed to compile with 6 `app.rs` errors while another agent was mid-edit (`message_box` returning i32 in match arms around app.rs:2020–2213); after waiting 15 s the retry compiled cleanly and produced the results above.
+- Targeted integration run (`cargo test -p modtool-gui --test itempreview_ui --test clonefarmfield_ui --test cropsession_ui --test infomsg_ui --test trigger_ui --test product_demand --test quicksave --test trigger_output --test native_runtime_extras --test native_runtime_fg_tips`) -> exit 0, 10 targets, **64 passed, 0 failed, 0 ignored**:
+  - itempreview_ui 3 passed (0.65s), clonefarmfield_ui 4 passed (0.48s), cropsession_ui 3 passed (2.37s), infomsg_ui 5 passed (0.36s), trigger_ui 5 passed (0.48s), product_demand 15 passed (0.70s), quicksave 16 passed (0.11s), trigger_output 6 passed (0.07s), native_runtime_extras 5 passed (0.16s), native_runtime_fg_tips 2 passed (0.08s).
+  - All ten target files exist; product_demand now has a dedicated integration target (previous in-progress note above is superseded by this 15-test result); trigger_ui compiles and passes 5/5 (previous in-progress note above superseded).
+
+=== post-pass-5 full GUI verification sweep (2026-12-29 ~03:37) ===
+scope: post-pass-5 editor wiring state (history panel wired in 6 editors, append_export_triggers wired in 5 export paths, Product demand wiring, Docklands sandbox fix). Serial runs from C:\Users\vadim\Desktop\ModTool_5.5; existing sections above preserved unchanged.
+
+=== full GUI suite: cargo test -p modtool-gui --no-fail-fast ===
+- attempt 1 (03:20:45-03:26:16, 331 s): exit 101 with one transient execution error - tests\worldmap_app.rs test exe could not be executed ("os error 2: The system cannot find the file specified ... never executed", concurrent build race); the other 56 integration targets (343 tests), lib 71 and doctests 3 passed (417 passed, 0 failed). Retry after 25 s: cargo test -p modtool-gui --test worldmap_app -> 4 passed (9.15 s). Not a test failure.
+- attempt 2 (03:28:53-03:34:19, 326 s): exit 0 - 57 integration targets / 347 tests passed, 0 failed, 0 ignored; lib 72 passed (includes new app::tests::product_demand_fragment_emits_savedemanddata_modops); main 0; doctests 3 passed; total 422 passed, 0 failed, 0 ignored (60 result lines; no FAILED/panicked/error lines).
+- slowest targets: vehicle_app 95.7 s, docklands_app 51.1 s, item_app 23.7 s, public_app 21.8 s, building_model 17.5 s, product_model 16.5 s, worldmap_app 8.9 s, translator_ui 8.3 s, overlay_ui 5.7 s.
+- mid-run touches: app.rs (03:31:40, +73 B), item_app.rs (03:31:56, +50 B), vehicle_app.rs (03:31:56, +12 B) changed after the test binaries were compiled. Current-tree follow-ups: cargo test -p modtool-gui --test item_app --test item_window --test vehicle_app --test vehicle_window -> exit 0, 14 passed (item_app 3, item_window 3, vehicle_app 5, vehicle_window 3; 120 s, 03:34:44-03:36:44); cargo test -p modtool-gui --lib -> 72 passed at 03:34. No failures.
+
+=== lib / doctests / clippy / check ===
+- cargo test -p modtool-gui --lib -> 72 passed, 0 failed, 0 ignored (0.06 s).
+- cargo test -p modtool-gui --doc -> 3 passed, 0 failed, 0 ignored (demand_ui line 51, product_demand line 53, quicksave line 93).
+- cargo clippy -p modtool-gui --all-targets -- -D warnings -> exit 0, zero findings (fresh artifacts; only Finished line).
+- cargo check -p modtool-gui --all-targets --message-format short -> exit 0, 0 warnings / 0 errors. Earlier transient dead_code warnings for append_export_triggers in app.rs, building_app.rs, item_app.rs, public_app.rs, vehicle_app.rs resolved once pass-5 wired the calls into the export paths.
+
+=== formatting: cargo fmt --all -- --check ===
+- exit 1; 10 files / 263 diff locations (down from 12 files / 268 earlier; modtool-cli now clean):
+  - crates\modtool-gui (4 files, 13 locations): src\form_data_extra.rs (1, line 32), src\lib.rs (1, line 58), tests\guid_alloc.rs (3, lines 6/46/57), tests\packaging.rs (8, lines 51/115/126/162/236/246/253/261).
+  - crates\modtool-features (6 files, 250 locations): src\editors_objects.rs (132), tests\editors_objects.rs (103), tests\guid_manager.rs (7), tests\worldmap.rs (5), tests\costs.rs (2), tests\history.rs (1).
+- None of the editor files or earlier-owned UI modules are listed; the lead will run cargo fmt --all at close-out.
+
+=== close-out note ===
+- A further small editor wiring (clone farm field + item preview) and the final release rebuild / fmt / whole-workspace close-out remain lead steps after this snapshot. In-game loading validation remains human-only.
+
+=== final close-out verification (2026-12-29 03:50 local) ===
+- cargo fmt --all applied to the 10 pending files (4 modtool-gui + 6 modtool-features); `cargo fmt --all -- --check` -> exit 0 (clean).
+- `cargo check --workspace --all-targets` -> exit 0, 0 warnings.
+- `cargo clippy --workspace --all-targets -- -D warnings` -> exit 0, zero findings.
+- Final post-format GUI suite `cargo test -p modtool-gui --no-fail-fast` -> all targets ok: lib 72 passed, 57 integration targets / 347 tests passed (0 failed, 0 ignored), doctests 3 passed => 422 passed, 0 failed.
+- `cargo test -p modtool-gui --doc` -> 3 passed (demand_ui, product_demand, quicksave).
+- Final post-format non-GUI workspace `cargo test --workspace --exclude modtool-gui --no-fail-fast` -> 60 result lines all "test result: ok." (0 failed; 5 ignored as designed; 754 passed at the 03:31 sweep; modtool-cli 29).
+- Final release build (03:48-03:49): `cargo build --release -p modtool-gui -p modtool-cli` -> exit 0, 0 warnings; target/release/modtool-gui.exe 10,422,784 B (03:49:04), target/release/modtool.exe 5,821,440 B (03:48:39); release CLI advertises 18/18 features_cli flags.
+- Final release-binary editor reports regenerated with the 03:49 binary (all exit 0, 441-2914 ms): release-native-report-{product,item,vehicle,public,docklands,research,worldmap}.txt + release-native-report-summary.txt; docklands report now shows the writable sandbox `mods_root: <workspace>/target/tmp/docklands_workspace/new_mods`.
+- Distribution integrity (`distribution-integrity.txt`, 03:10): ModTool_5.5/ 1,566/1,566 files SHA-256 match, 0 extra/missing, root hygiene clean, no external helper-process invocation in runtime code.
+- Remaining: human in-game loading validation on the user's Anno 1800 install (definition-of-done item 5); documented honest gaps remain (not_ported notices: QUICKLOAD/QUICKCHOICE picker call sites, trigger target pickers, remaining model viewer/finder/help viewer/GENICONLIB fallback, full quick-save/DEFSAVE/DEFLOAD/<ModTool>/SAVELANGUAGES editor persistence, ActiveX/GIF/toast/desaturate limits, ListView per-row icons, legacy pack.7z).

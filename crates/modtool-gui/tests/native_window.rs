@@ -1,0 +1,281 @@
+//! Native window smoke/parity checks (real Win32 controls, no screenshots).
+//!
+//! Creates the Product form through the same `NativeForm` runtime used by the
+//! application and inspects real HWNDs (class, control id, style, rectangle,
+//! text, font face). Also verifies the conditional `$IGUID` branches.
+
+use std::collections::BTreeMap;
+
+use modtool_gui::form::Lang;
+use modtool_gui::form_data::{PRODUCT_CONTROLS, PRODUCT_MENUS, PRODUCT_WINDOW};
+use modtool_gui::native::{CreateOptions, NativeForm, inspect};
+use modtool_gui::resources::Resources;
+
+fn english_resources() -> Resources {
+    Resources::discover(None, None, None, None, None)
+}
+
+#[test]
+fn product_form_creates_real_win32_controls() {
+    let resources = english_resources();
+    let form = NativeForm::create(
+        &PRODUCT_WINDOW,
+        PRODUCT_CONTROLS,
+        PRODUCT_MENUS,
+        &resources,
+        Lang::English,
+        CreateOptions::default(),
+    )
+    .expect("native Product form is created");
+
+    // 208 active child controls (209 inventory windows minus the inactive
+    // $IGUID branch) + two SysHeader32 windows owned by the ListViews.
+    let children = inspect::children(form.hwnd);
+    let mut by_class: BTreeMap<String, usize> = BTreeMap::new();
+    for child in &children {
+        *by_class.entry(child.class.clone()).or_default() += 1;
+    }
+    assert_eq!(
+        by_class.get("Static").copied(),
+        Some(77),
+        "46 Pic + 31 Label"
+    );
+    assert_eq!(
+        by_class.get("Button").copied(),
+        Some(91),
+        "75 Button + 12 Checkbox + 4 Radio"
+    );
+    assert_eq!(
+        by_class.get("Edit").copied(),
+        Some(35),
+        "35 Inputs (+0 inactive) + 1 Edit - 1 inactive"
+    );
+    assert_eq!(by_class.get("ComboBox").copied(), Some(2));
+    assert_eq!(by_class.get("SysListView32").copied(), Some(2));
+    assert_eq!(by_class.get("SysHeader32").copied(), Some(2));
+    assert_eq!(by_class.get("msctls_updown32").copied(), Some(1));
+    assert_eq!(children.len(), 210);
+
+    // Conditional branch: default $G_MANUAL_GUID = 0 creates the Button, not
+    // the Input, for $IGUID (66603/66605).
+    let by_id: BTreeMap<i32, &inspect::ChildInfo> =
+        children.iter().map(|child| (child.id, child)).collect();
+    let guid_hwnd = form.hwnd_by_var("$IGUID").expect("$IGUID active branch");
+    let guid_spec_index = PRODUCT_CONTROLS
+        .iter()
+        .position(|spec| spec.instance == "I0169")
+        .unwrap();
+    assert_eq!(
+        guid_hwnd as isize,
+        by_id[&(1000 + guid_spec_index as i32)].hwnd
+    );
+    let inactive = PRODUCT_CONTROLS
+        .iter()
+        .position(|spec| spec.instance == "I0168")
+        .unwrap();
+    assert_eq!(form.controls[inactive], None);
+    assert_eq!(by_class.get("Edit").copied(), Some(35));
+
+    // Exact geometry / style of representative controls relative to the
+    // 1600x692 client origin.
+    let window_origin = {
+        let mut rect = windows_sys::Win32::Foundation::RECT::default();
+        unsafe {
+            windows_sys::Win32::UI::WindowsAndMessaging::GetWindowRect(form.hwnd, &mut rect);
+        }
+        (rect.left, rect.top)
+    };
+    let rel = |instance: &str| -> (i32, i32, i32, i32, u32, String) {
+        let index = PRODUCT_CONTROLS
+            .iter()
+            .position(|candidate| candidate.instance == instance)
+            .unwrap();
+        let child = by_id[&(1000 + index as i32)];
+        (
+            child.rect.0 - window_origin.0,
+            child.rect.1 - window_origin.1,
+            child.rect.2,
+            child.rect.3,
+            child.style,
+            child.class.clone(),
+        )
+    };
+    let (x, y, w, h, style, class) = rel("I0016");
+    assert_eq!((x, y, w, h), (16, 4, 1492, 36), "LBTOP geometry");
+    assert_eq!(class, "Static");
+    assert_eq!(
+        style & 0x5000_0100,
+        0x5000_0100,
+        "WS_CHILD|WS_VISIBLE|SS_NOTIFY"
+    );
+    let (x, y, w, h, style, _) = rel("I0203");
+    // Windows adjusts a ComboBox's closed height to its item height (26px for
+    // 10pt Bookman at 96 DPI); the source rectangle is 192,254,290,25.
+    assert_eq!((x, y, w), (192, 254, 290), "category combo x/y/w");
+    assert!(h == 25 || h == 26, "combo native height {h}");
+    assert_eq!(style & 0x10000, 0x10000, "WS_TABSTOP forced on combos");
+    assert_eq!(
+        style & 0x43,
+        0x43,
+        "CBS_DROPDOWNLIST | CBS_AUTOHSCROLL from source"
+    );
+    let (x, y, w, h, style, _) = rel("I0176");
+    assert_eq!((x, y, w, h), (500, 450, 24, 24), "rate-down pic geometry");
+    assert_eq!(style & 0x30E, 0x30E, "SS_NOTIFY|SS_BITMAP|SS_CENTERIMAGE");
+    let (x, y, w, h, style, _) = rel("I0051");
+    assert_eq!(
+        (x, y, w, h),
+        (800, 124, 321, 226),
+        "warehouse ListView geometry"
+    );
+    assert_eq!(style & 0x1, 0x1, "LVS_REPORT forced");
+    let (_, _, _, _, style, _) = rel("I0163");
+    assert_eq!(
+        style & 0x1000_0000,
+        0,
+        "BTSHOWMYITEMS hidden in Product mode"
+    );
+    let (_, _, _, _, style, _) = rel("I0226");
+    assert_eq!(style & 0x1000_0000, 0, "CLOGSTREET hidden at creation");
+    let (_, _, _, _, style, _) = rel("I0006");
+    assert_eq!(style & 0x4000_0000, 0x4000_0000, "top_clear is WS_CHILD");
+
+    // Window: real WS_POPUP + WS_EX_LAYERED 1600x692.
+    let mut client = windows_sys::Win32::Foundation::RECT::default();
+    unsafe {
+        windows_sys::Win32::UI::WindowsAndMessaging::GetClientRect(form.hwnd, &mut client);
+    }
+    assert_eq!((client.right, client.bottom), (1600, 692));
+    let exstyle = unsafe {
+        windows_sys::Win32::UI::WindowsAndMessaging::GetWindowLongPtrW(
+            form.hwnd,
+            windows_sys::Win32::UI::WindowsAndMessaging::GWL_EXSTYLE,
+        ) as u32
+    };
+    assert_eq!(exstyle & 0x0008_0000, 0x0008_0000, "WS_EX_LAYERED");
+
+    // Values written through the form API are read back from the real controls.
+    form.set_text("$INAME", "Probe Name");
+    assert_eq!(form.text("$INAME"), "Probe Name");
+    form.set_text("$IDESC", "Probe description");
+    assert_eq!(form.text("$IDESC"), "Probe description");
+    form.set_text("$IPRICE", "77");
+    assert_eq!(form.text("$IPRICE"), "77");
+    form.combo_set_items(
+        "$CBCATEGORYPRODUCT",
+        &["Resource".to_owned(), "Luxury".to_owned()],
+        Some(1),
+    );
+    assert_eq!(form.combo_selected("$CBCATEGORYPRODUCT"), Some(1));
+    assert_eq!(form.text("$CBCATEGORYPRODUCT"), "Luxury");
+    form.listview_add_row(
+        "$LPRODUCTLISTS",
+        &[
+            "ConsumerGoods".to_owned(),
+            "501954".to_owned(),
+            "501960".to_owned(),
+        ],
+    );
+    assert_eq!(form.listview_count("$LPRODUCTLISTS"), 1);
+    assert_eq!(form.listview_cell("$LPRODUCTLISTS", 0, 1), "501954");
+    assert_eq!(form.listview_cell("$LPRODUCTLISTS", 0, 2), "501960");
+    form.set_checked("$CMODERATE", true);
+    assert!(form.is_checked("$CMODERATE"));
+    assert!(!form.is_checked("$CCOLONY01"));
+
+    // Bookman Old Style loaded from the bundled BOOKOS.TTF via GDI.
+    let name_hwnd = form.hwnd_by_var("$INAME").unwrap();
+    let (face, height) = inspect::font_face(name_hwnd).expect("control has a GDI font");
+    assert_eq!(face, "Bookman Old Style", "bundled font resolved by GDI");
+    assert_eq!(height, -13, "10pt at 96 DPI");
+    let title_hwnd = form.hwnd_by_var("$LBTOP").unwrap();
+    let (face, height) = inspect::font_face(title_hwnd).unwrap();
+    assert_eq!(face, "Bookman Old Style");
+    assert_eq!(height, -27, "20pt at 96 DPI");
+
+    // Menu handles / item map created from the two GUICtrlCreateContextMenu calls.
+    assert_eq!(form.menu_handles.len(), 2);
+    assert_eq!(
+        form.menu_items.len(),
+        13,
+        "17 menu items minus 4 separators"
+    );
+    let menu = form.menu_for_owner("$BTFINDERCUR").expect("history menu");
+    assert_eq!(
+        unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetMenuItemCount(menu) },
+        2
+    );
+    let tools = form.menu_for_owner("$DEFTOOLS").expect("tools menu");
+    assert_eq!(
+        unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetMenuItemCount(tools) },
+        15
+    );
+
+    drop(form);
+}
+
+#[test]
+fn manual_guid_branch_creates_input_instead_of_button() {
+    let resources = english_resources();
+    let form = NativeForm::create(
+        &PRODUCT_WINDOW,
+        PRODUCT_CONTROLS,
+        PRODUCT_MENUS,
+        &resources,
+        Lang::English,
+        CreateOptions {
+            manual_guid: true,
+            ..CreateOptions::default()
+        },
+    )
+    .expect("manual-GUID Product form is created");
+    let children = inspect::children(form.hwnd);
+    let by_id: BTreeMap<i32, &inspect::ChildInfo> =
+        children.iter().map(|child| (child.id, child)).collect();
+    let input_index = PRODUCT_CONTROLS
+        .iter()
+        .position(|spec| spec.instance == "I0168")
+        .unwrap();
+    let button_index = PRODUCT_CONTROLS
+        .iter()
+        .position(|spec| spec.instance == "I0169")
+        .unwrap();
+    assert!(form.controls[input_index].is_some(), "$IGUID input created");
+    assert!(
+        form.controls[button_index].is_none(),
+        "$IGUID button not created"
+    );
+    assert_eq!(by_id[&(1000 + input_index as i32)].class, "Edit");
+    assert_eq!(
+        form.hwnd_by_var("$IGUID").map(|h| h as isize),
+        Some(by_id[&(1000 + input_index as i32)].hwnd)
+    );
+    assert_eq!(
+        children.len(),
+        210,
+        "same total: one branch replaces the other"
+    );
+    drop(form);
+}
+
+#[test]
+fn german_language_uses_original_translations() {
+    let resources = english_resources();
+    let form = NativeForm::create(
+        &PRODUCT_WINDOW,
+        PRODUCT_CONTROLS,
+        PRODUCT_MENUS,
+        &resources,
+        Lang::German,
+        CreateOptions {
+            hidden: true,
+            ..CreateOptions::default()
+        },
+    )
+    .expect("German Product form is created");
+    assert_eq!(form.text("$LBTOP"), "Produkte");
+    assert_eq!(form.text("$DEFPRODUCT"), "Produkte");
+    assert_eq!(form.text("$CMODERATE"), "Alte Welt");
+    assert!(!form.is_visible(), "hidden option keeps the form hidden");
+    drop(form);
+}

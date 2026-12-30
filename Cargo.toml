@@ -1,0 +1,40 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/modtool-core",
+    "crates/modtool-formats",
+    "crates/modtool-cli",
+    "crates/modtool-anno",
+    "crates/modtool-mods",
+    "crates/modtool-gui",
+    "crates/modtool-tools",
+    "crates/modtool-features",
+    "crates/modtool-gameindex",
+]
+default-members = ["crates/modtool-cli"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+publish = false
+
+[workspace.dependencies]
+anyhow = "1.0"
+clap = { version = "4.5", features = ["derive"] }
+flate2 = "1.1"
+globset = "0.4"
+image = { version = "0.25", default-features = false, features = ["png"] }
+image_dds = { version = "0.7.2", default-features = false, features = ["ddsfile", "image"] }
+quick-xml = "0.37"
+roxmltree = "0.21"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.10"
+tempfile = "3.20"
+thiserror = "2.0"
+
+[profile.release]
+strip = "symbols"
+lto = "thin"
+codegen-units = 1

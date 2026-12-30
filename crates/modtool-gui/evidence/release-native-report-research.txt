@@ -1,0 +1,264 @@
+ModTool native Win32 GUI inspection report
+runtime: Rust + windows-sys (Win32 FFI), no AutoIt/.NET/egui
+editor: Research (Research)
+window_title: ModTool
+language: English
+assets_loaded: false (the Research editor works on EditorFiles research XML files, not the retail catalog)
+texts_entries: 58682
+form_id: F52
+form_function: CREATERESEARCHGUI
+form_inventory_total: 105
+form_controls: 93
+form_menus: 0
+form_skipped: 12
+form_skipped_instance: F52-I0064 kind=ListViewItem reason=runtime ListViewItem row created by code, not a static control
+form_skipped_instance: F52-I0065 kind=ListViewItem reason=runtime ListViewItem row created by code, not a static control
+form_skipped_instance: F52-I0066 kind=ListViewItem reason=runtime ListViewItem row created by code, not a static control
+form_skipped_instance: F52-I0067 kind=ListViewItem reason=runtime ListViewItem row created by code, not a static control
+form_skipped_instance: F52-I0068 kind=ListViewItem reason=runtime ListViewItem row created by code, not a static control
+form_skipped_instance: F52-I0069 kind=ListViewItem reason=runtime ListViewItem row created by code, not a static control
+form_skipped_instance: F52-I0100 kind=ListViewItem reason=runtime ListViewItem row created by code, not a static control
+form_skipped_instance: F52-I0101 kind=ListViewItem reason=runtime ListViewItem row created by code, not a static control
+form_skipped_instance: F52-I0102 kind=ListViewItem reason=runtime ListViewItem row created by code, not a static control
+form_skipped_instance: F52-I0103 kind=ListViewItem reason=runtime ListViewItem row created by code, not a static control
+form_skipped_instance: F52-I0104 kind=ListViewItem reason=runtime ListViewItem row created by code, not a static control
+form_skipped_instance: F52-I0105 kind=ListViewItem reason=runtime ListViewItem row created by code, not a static control
+form_secondary_windows: 1
+form_secondary_window: function=SHOWINFOMSG line=55457 size=0x0
+work_root: C:\Users\vadim\Desktop\ModTool_5.5\target\tmp\research-app
+work_dir: C:\Users\vadim\Desktop\ModTool_5.5\target\tmp\research-app\Temp\Research
+editor_files_work_copy: C:\Users\vadim\Desktop\ModTool_5.5\target\tmp\research-app\EditorFiles
+new_mods_dir: C:\Users\vadim\Desktop\ModTool_5.5\target\tmp\research-app\new_mods
+main_window: rect=(480, 374, 1600, 692) client=1600x692 style=0x94000000 exstyle=0x00080000 visible=true
+main_child_windows: 94
+main_classes: {"Button": 41, "Edit": 27, "Static": 24, "SysHeader32": 1, "SysListView32": 1}
+
+# main native controls (HWND order, with AutoIt instance/source line)
+F52-I0001		class=Static	id=1000	style=0x5000030E	rect=(480,414,4,652)	visible=true	text=""	font=""
+F52-I0002		class=Static	id=1001	style=0x5000030E	rect=(2076,414,4,652)	visible=true	text=""	font=""
+F52-I0003		class=Static	id=1002	style=0x5000030E	rect=(480,1062,1600,4)	visible=true	text=""	font=""
+F52-I0004		class=Static	id=1003	style=0x5000030E	rect=(480,1050,16,16)	visible=true	text=""	font=""
+F52-I0005		class=Static	id=1004	style=0x5000030E	rect=(2064,1050,16,16)	visible=true	text=""	font=""
+F52-I0006		class=Static	id=1005	style=0x5000030E	rect=(480,374,1300,40)	visible=true	text=""	font=""
+F52-I0007	$G_LBAUTHOR	class=Static	id=1006	style=0x50000302	rect=(1330,374,550,40)	visible=true	text=""	font="Bookman Old Style -16"
+F52-I0008		class=Static	id=1007	style=0x5000030E	rect=(480,374,1550,40)	visible=true	text=""	font=""
+F52-I0009	$BTHELPRESEARCH	class=Button	id=1008	style=0x50010080	rect=(2030,374,50,40)	visible=true	text=""	font="MS Shell Dlg -11"
+F52-I0010		class=Static	id=1009	style=0x50000100	rect=(496,378,1492,36)	visible=true	text="Research Institute"	font="Bookman Old Style -27"
+F52-I0011	$PICCAPTAIN	class=Static	id=1010	style=0x5000030E	rect=(496,430,225,269)	visible=true	text=""	font=""
+F52-I0012		class=Static	id=1011	style=0x50000100	rect=(1448,430,148,23)	visible=true	text="Trigger"	font="Bookman Old Style -16"
+F52-I0013	$BTHELPTRIGGER	class=Button	id=1012	style=0x50010080	rect=(1684,430,22,22)	visible=true	text=""	font="Bookman Old Style -13"
+F52-I0014	$BTIMPORTTRIGGER	class=Button	id=1013	style=0x50010080	rect=(1660,430,22,22)	visible=true	text=""	font="Bookman Old Style -13"
+F52-I0015	$BTFINDTRIGGER	class=Button	id=1014	style=0x50010080	rect=(1632,430,22,22)	visible=true	text=""	font="Bookman Old Style -13"
+F52-I0016	$CTRIGGERTRUE	class=Button	id=1015	style=0x50000009	rect=(1448,460,256,17)	visible=true	text="Always active, no conditions"	font="Bookman Old Style -13"
+F52-I0017	$CTRIGGERPOPULATION	class=Button	id=1016	style=0x50010009	rect=(1448,480,256,17)	visible=true	text="Population reaches level"	font="Bookman Old Style -13"
+F52-I0018	$CTRIGGEROBJECT	class=Button	id=1017	style=0x50000009	rect=(1448,500,256,17)	visible=true	text="Objects constructed"	font="Bookman Old Style -13"
+F52-I0019	$CTRIGGERUNLOCK	class=Button	id=1018	style=0x50000009	rect=(1448,520,256,17)	visible=true	text="Object is unlocked"	font="Bookman Old Style -13"
+F52-I0020	$BTTRIGGERUNHIDEPOPULATION	class=Button	id=1019	style=0x50010000	rect=(1520,552,138,23)	visible=true	text="Elders"	font="Bookman Old Style -12"
+F52-I0021	$BTTRIGGERUNLOCKPOPULATION	class=Button	id=1020	style=0x50010000	rect=(1520,576,138,23)	visible=true	text="Elders"	font="Bookman Old Style -12"
+F52-I0022	$BTTRIGGERUNHIDEOBJECT	class=Button	id=1021	style=0x40010000	rect=(1520,552,138,23)	visible=false	text=""	font="Bookman Old Style -12"
+F52-I0023	$BTTRIGGERUNLOCKOBJECT	class=Button	id=1022	style=0x40010000	rect=(1520,576,138,23)	visible=false	text=""	font="Bookman Old Style -12"
+F52-I0024	$BTTRIGGERBIND	class=Button	id=1023	style=0x50010080	rect=(1496,552,24,47)	visible=true	text=""	font="Bookman Old Style -13"
+F52-I0025	$ITRIGGERUNLOCKPOPULATION	class=Edit	id=1024	style=0x50010081	rect=(1658,576,49,23)	visible=true	text="300"	font="Bookman Old Style -12"
+F52-I0026	$ITRIGGERUNHIDEOBJECT	class=Edit	id=1025	style=0x40010081	rect=(1658,552,49,23)	visible=false	text=""	font="Bookman Old Style -12"
+F52-I0027	$ITRIGGERUNLOCKOBJECT	class=Edit	id=1026	style=0x40010081	rect=(1658,576,49,23)	visible=false	text=""	font="Bookman Old Style -12"
+F52-I0028	$ITRIGGERUNHIDEPOPULATION	class=Edit	id=1027	style=0x50010081	rect=(1658,552,49,23)	visible=true	text="200"	font="Bookman Old Style -12"
+F52-I0029	$LBLTRIG1	class=Static	id=1028	style=0x50000302	rect=(1410,552,80,17)	visible=true	text="Unhide at"	font="Bookman Old Style -13"
+F52-I0030	$LBLTRIG2	class=Static	id=1029	style=0x50000302	rect=(1410,576,80,17)	visible=true	text="Unlock at"	font="Bookman Old Style -13"
+F52-I0031	$ITRIGGERUNLOCKPOPULATIONGUID	class=Edit	id=1030	style=0x50010080	rect=(180,390,43,23)	visible=true	text="114330"	font="Bookman Old Style -13"
+F52-I0032	$ITRIGGERUNHIDEPOPULATIONGUID	class=Edit	id=1031	style=0x50010080	rect=(430,374,43,23)	visible=true	text="114330"	font="Bookman Old Style -13"
+F52-I0033	$ITRIGGERUNHIDEOBJECTGUID	class=Edit	id=1032	style=0x50010080	rect=(430,374,43,23)	visible=true	text=""	font="Bookman Old Style -13"
+F52-I0034	$ITRIGGERUNLOCKOBJECTGUID	class=Edit	id=1033	style=0x50010080	rect=(430,374,43,23)	visible=true	text=""	font="Bookman Old Style -13"
+F52-I0035		class=Button	id=1034	style=0x50000007	rect=(496,710,212,164)	visible=true	text="Costs"	font="Bookman Old Style -16"
+F52-I0036	$COST_INGREDIENTS[0]	class=Button	id=1035	style=0x50010080	rect=(504,742,28,28)	visible=true	text=""	font="Bookman Old Style -13"
+F52-I0037	$COST_AMOUNTS[0]	class=Edit	id=1036	style=0x50010081	rect=(536,742,64,27)	visible=true	text="120000"	font="Bookman Old Style -13"
+F52-I0038	$COST_INGREDIENTSGUID[0]	class=Edit	id=1037	style=0x50010080	rect=(330,1118,36,28)	visible=true	text="1010017"	font="Bookman Old Style -13"
+F52-I0039	$COST_INGREDIENTS[1]	class=Button	id=1038	style=0x50010080	rect=(504,774,28,28)	visible=true	text=""	font="Bookman Old Style -13"
+F52-I0040	$COST_AMOUNTS[1]	class=Edit	id=1039	style=0x50010081	rect=(536,774,64,27)	visible=true	text="100"	font="Bookman Old Style -13"
+F52-I0041	$COST_INGREDIENTSGUID[1]	class=Edit	id=1040	style=0x50010080	rect=(330,1118,36,28)	visible=true	text="1010196"	font="Bookman Old Style -13"
+F52-I0042	$COST_INGREDIENTS[2]	class=Button	id=1041	style=0x50010080	rect=(504,806,28,28)	visible=true	text=""	font="Bookman Old Style -13"
+F52-I0043	$COST_AMOUNTS[2]	class=Edit	id=1042	style=0x50010081	rect=(536,806,64,27)	visible=true	text="300"	font="Bookman Old Style -13"
+F52-I0044	$COST_INGREDIENTSGUID[2]	class=Edit	id=1043	style=0x50010080	rect=(330,1118,36,28)	visible=true	text="1010205"	font="Bookman Old Style -13"
+F52-I0045	$COST_INGREDIENTS[3]	class=Button	id=1044	style=0x50010080	rect=(608,742,28,28)	visible=true	text=""	font="Bookman Old Style -13"
+F52-I0046	$COST_AMOUNTS[3]	class=Edit	id=1045	style=0x50010081	rect=(640,742,64,27)	visible=true	text="275"	font="Bookman Old Style -13"
+F52-I0047	$COST_INGREDIENTSGUID[3]	class=Edit	id=1046	style=0x50010080	rect=(330,1118,36,28)	visible=true	text="1010218"	font="Bookman Old Style -13"
+F52-I0048	$COST_INGREDIENTS[4]	class=Button	id=1047	style=0x50010080	rect=(608,774,28,28)	visible=true	text=""	font="Bookman Old Style -13"
+F52-I0049	$COST_AMOUNTS[4]	class=Edit	id=1048	style=0x50010081	rect=(640,774,64,27)	visible=true	text="195"	font="Bookman Old Style -13"
+F52-I0050	$COST_INGREDIENTSGUID[4]	class=Edit	id=1049	style=0x50010080	rect=(330,1118,36,28)	visible=true	text="1010207"	font="Bookman Old Style -13"
+F52-I0051	$COST_INGREDIENTS[5]	class=Button	id=1050	style=0x50010080	rect=(608,806,28,28)	visible=true	text=""	font="Bookman Old Style -13"
+F52-I0052	$COST_AMOUNTS[5]	class=Edit	id=1051	style=0x50010081	rect=(640,806,64,27)	visible=true	text="195"	font="Bookman Old Style -13"
+F52-I0053	$COST_INGREDIENTSGUID[5]	class=Edit	id=1052	style=0x50010080	rect=(330,1118,36,28)	visible=true	text="1010202"	font="Bookman Old Style -13"
+F52-I0054	$COST_BT_RESTORE	class=Button	id=1053	style=0x50010080	rect=(642,838,24,24)	visible=true	text=""	font="Bookman Old Style -13"
+F52-I0055	$COST_BT_SAVE	class=Button	id=1054	style=0x50010080	rect=(678,838,24,24)	visible=true	text=""	font="Bookman Old Style -13"
+F52-I0056		class=Static	id=1055	style=0x50000300	rect=(496,890,200,24)	visible=true	text="Research workforce"	font="Bookman Old Style -16"
+F52-I0057	$BTRESEARCHPOPULATION	class=Button	id=1056	style=0x50030000	rect=(496,920,200,25)	visible=true	text="Scholars"	font="Bookman Old Style -13"
+F52-I0058	$IRESEARCHPOPULATION	class=Edit	id=1057	style=0x50010080	rect=(464,373,1,1)	visible=true	text="118745"	font="Bookman Old Style -13"
+F52-I0059		class=Static	id=1058	style=0x50000300	rect=(496,960,200,24)	visible=true	text="Crafting workforce"	font="Bookman Old Style -16"
+F52-I0060	$BTCRAFTINGPOPULATION	class=Button	id=1059	style=0x50010000	rect=(496,990,200,25)	visible=true	text="Engineer Workforce"	font="Bookman Old Style -13"
+F52-I0061	$ICRAFTINGPOPULATION	class=Edit	id=1060	style=0x50010080	rect=(464,373,1,1)	visible=true	text="1010117"	font="Bookman Old Style -13"
+F52-I0062		class=Static	id=1061	style=0x50000300	rect=(746,430,200,24)	visible=true	text="Research object"	font="Bookman Old Style -16"
+F52-I0063	$LGODLIKELIST	class=SysListView32	id=1062	style=0x50004001	rect=(746,460,300,434)	visible=true	text=""	font="Bookman Old Style -13"
+		class=SysHeader32	id=0	style=0x500000CA	rect=(746,460,300,0)	visible=true	text=""	font="Bookman Old Style -13"
+F52-I0070		class=Button	id=1063	style=0x50000007	rect=(1080,430,300,446)	visible=true	text="Crafting cost config"	font="Bookman Old Style -16"
+F52-I0071	$PICICON	class=Button	id=1064	style=0x50010080	rect=(1096,460,72,72)	visible=true	text="{APPDIR}\\res\\back_common.bmp"	font="Bookman Old Style -13"
+F52-I0072	$SELGODLIKE	class=Static	id=1065	style=0x50000100	rect=(1176,460,210,72)	visible=true	text="Common"	font="Bookman Old Style -16"
+F52-I0073		class=Static	id=1066	style=0x50000302	rect=(1096,540,130,24)	visible=true	text="Min. workforce:"	font="Bookman Old Style -13"
+F52-I0074	$IMINWORKFORCE	class=Edit	id=1067	style=0x50010080	rect=(1238,540,80,24)	visible=true	text="1"	font="Bookman Old Style -13"
+F52-I0075	$CBCRAFT[0]	class=Button	id=1068	style=0x50010003	rect=(1322,540,24,24)	visible=true	text=""	font="Bookman Old Style -13"
+F52-I0076		class=Static	id=1069	style=0x50000302	rect=(1096,570,130,24)	visible=true	text="Waiting time:"	font="Bookman Old Style -13"
+F52-I0077	$IMINWORKFORCETIME	class=Edit	id=1070	style=0x50010080	rect=(1238,570,80,24)	visible=true	text="30:00"	font="Bookman Old Style -13"
+F52-I0078	$CBCRAFT[1]	class=Button	id=1071	style=0x50010003	rect=(1322,570,24,24)	visible=true	text=""	font="Bookman Old Style -13"
+F52-I0079		class=Static	id=1072	style=0x50000302	rect=(1096,630,130,24)	visible=true	text="Max. workforce:"	font="Bookman Old Style -13"
+F52-I0080	$IMAXWORKFORCE	class=Edit	id=1073	style=0x50010080	rect=(1238,630,80,24)	visible=true	text="10000"	font="Bookman Old Style -13"
+F52-I0081	$CBCRAFT[2]	class=Button	id=1074	style=0x50010003	rect=(1322,630,24,24)	visible=true	text=""	font="Bookman Old Style -13"
+F52-I0082		class=Static	id=1075	style=0x50000302	rect=(1096,660,130,24)	visible=true	text="Waiting time:"	font="Bookman Old Style -13"
+F52-I0083	$IMAXWORKFORCETIME	class=Edit	id=1076	style=0x50010080	rect=(1238,660,80,24)	visible=true	text="10:00"	font="Bookman Old Style -13"
+F52-I0084	$CBCRAFT[3]	class=Button	id=1077	style=0x50010003	rect=(1322,660,24,24)	visible=true	text=""	font="Bookman Old Style -13"
+F52-I0085		class=Static	id=1078	style=0x50000302	rect=(1096,720,130,24)	visible=true	text="Max. points cost:"	font="Bookman Old Style -13"
+F52-I0086	$IMAXPOINTS	class=Edit	id=1079	style=0x50010080	rect=(1238,720,80,24)	visible=true	text=""	font="Bookman Old Style -13"
+F52-I0087	$CBCRAFT[4]	class=Button	id=1080	style=0x50010003	rect=(1322,720,24,24)	visible=true	text=""	font="Bookman Old Style -13"
+F52-I0088		class=Static	id=1081	style=0x50000302	rect=(1096,720,130,24)	visible=true	text="Balancing ID:"	font="Bookman Old Style -13"
+F52-I0089	$IGUID_TR	class=Button	id=1082	style=0x50010000	rect=(1238,720,80,24)	visible=true	text="128475"	font="Bookman Old Style -13"
+F52-I0090		class=Static	id=1083	style=0x50000100	rect=(1096,794,220,48)	visible=true	text="Save ticked values to all selected research objects"	font="Bookman Old Style -13"
+F52-I0091	$BTSAVEGODLIKE	class=Button	id=1084	style=0x50010001	rect=(1096,840,220,24)	visible=true	text="Save to selected"	font="Bookman Old Style -13"
+F52-I0092	$BTSAVEGODLIKEAUTO	class=Button	id=1085	style=0x50010000	rect=(1316,840,48,24)	visible=true	text="Auto"	font="Bookman Old Style -13"
+F52-I0093	$CBBONUSMODS	class=Button	id=1086	style=0x50010003	rect=(1900,824,150,24)	visible=true	text="Bonus Mods"	font="Bookman Old Style -13"
+F52-I0094	$CBAUTOSAVE	class=Button	id=1087	style=0x50010003	rect=(1900,854,80,24)	visible=true	text="Autosave"	font="Bookman Old Style -13"
+F52-I0095	$BTLOADRESEARCH	class=Button	id=1088	style=0x50010000	rect=(1900,884,150,24)	visible=true	text="Import MOD"	font="Bookman Old Style -13"
+F52-I0096	$BTSAVERESEARCH	class=Button	id=1089	style=0x50010000	rect=(1900,914,150,24)	visible=true	text="Save Research"	font="Bookman Old Style -13"
+F52-I0097	$BTCLOSERESEARCH	class=Button	id=1090	style=0x50010000	rect=(1900,1014,150,24)	visible=true	text="Close Research"	font="Bookman Old Style -13"
+F52-I0098	$BTRESTORERESEARCH	class=Button	id=1091	style=0x50010000	rect=(1900,974,150,24)	visible=true	text="Restore Research"	font="Bookman Old Style -13"
+F52-I0099	$BTEXPORTRESEARCH	class=Button	id=1092	style=0x50010000	rect=(1900,944,150,24)	visible=true	text="Export MOD"	font="Bookman Old Style -13"
+
+# bound editor state
+open: true
+bonus_mods: true
+autosave: false
+auto_save_selected: false
+selected: quality:Common
+selected_row: 0
+list_rows: 17
+list_row.0: name="Common" guid="0" kind=header group=0 background=15794160
+list_row.1: name="Uncommon" guid="1" kind=header group=0 background=15794160
+list_row.2: name="Rare" guid="2" kind=header group=0 background=15794160
+list_row.3: name="Epic" guid="3" kind=header group=0 background=15794160
+list_row.4: name="Legendary" guid="4" kind=header group=0 background=15794160
+list_row.5: name="Move Clay Deposit" guid="124839" kind=item group=1 background=16773360
+list_row.6: name="Move Oil Spring" guid="124840" kind=item group=1 background=16773360
+list_row.7: name="Change Deposit Ore" guid="124841" kind=item group=1 background=16773360
+list_row.8: name="Change Fertility" guid="124842" kind=item group=1 background=16773360
+list_row.9: name="Campus Extension Permit" guid="125340" kind=item group=2 background=15790335
+list_row.10: name="Great Eastern Permit" guid="124843" kind=item group=2 background=15790335
+list_row.11: name="Pier Upgrade Permit" guid="124844" kind=item group=2 background=15790335
+list_row.12: name="Research Kit" guid="124846" kind=item group=2 background=15790335
+list_row.13: name="Old World Coffee Production" guid="124845" kind=item group=3 background=16777200
+list_row.14: name="Old World Rum Production" guid="124849" kind=item group=3 background=16777200
+list_row.15: name="Old World Cotton Production" guid="124850" kind=item group=3 background=16777200
+list_row.16: name="Old World Chocolate Production" guid="2000006004" kind=item group=3 background=16777200
+form_fields: min_workforce="1" min_time="30:00" max_workforce="10000" max_time="10:00" max_points_cost=""
+checks: min_workforce=true min_time=true max_workforce=true max_time=true max_points_cost=true
+research_population: "118745"
+item_crafting_workforce: "1010117"
+quality: min_workforce="1" min_time="30:00" min_ms=1800000 max_workforce="10000" max_time="10:00" max_ms=600000 balancing="128475" max_points="" cleared=false
+quality: min_workforce="100" min_time="30:00" min_ms=1800000 max_workforce="10000" max_time="10:00" max_ms=600000 balancing="128952" max_points="" cleared=false
+quality: min_workforce="250" min_time="45:00" min_ms=2700000 max_workforce="10000" max_time="10:00" max_ms=600000 balancing="128953" max_points="" cleared=false
+quality: min_workforce="500" min_time="60:00" min_ms=3600000 max_workforce="10000" max_time="10:00" max_ms=600000 balancing="128954" max_points="" cleared=false
+quality: min_workforce="1000" min_time="90:00" min_ms=5400000 max_workforce="10000" max_time="10:00" max_ms=600000 balancing="128955" max_points="" cleared=false
+godlike.124839: min_workforce="1000" min_time="90:00" min_ms=5400000 max_workforce="10000" max_time="10:00" max_ms=600000 balancing="126888" max_points="250000" cleared=false
+godlike.124840: min_workforce="1000" min_time="90:00" min_ms=5400000 max_workforce="10000" max_time="10:00" max_ms=600000 balancing="126888" max_points="250000" cleared=false
+godlike.124841: min_workforce="1000" min_time="90:00" min_ms=5400000 max_workforce="10000" max_time="10:00" max_ms=600000 balancing="126888" max_points="250000" cleared=false
+godlike.124842: min_workforce="1000" min_time="90:00" min_ms=5400000 max_workforce="10000" max_time="10:00" max_ms=600000 balancing="126888" max_points="250000" cleared=false
+godlike.125340: min_workforce="1" min_time="30:00" min_ms=1800000 max_workforce="10000" max_time="10:00" max_ms=600000 balancing="129525" max_points="" cleared=false
+godlike.124843: min_workforce="1000" min_time="90:00" min_ms=5400000 max_workforce="10000" max_time="10:00" max_ms=600000 balancing="126888" max_points="250000" cleared=false
+godlike.124844: min_workforce="1000" min_time="90:00" min_ms=5400000 max_workforce="10000" max_time="10:00" max_ms=600000 balancing="126888" max_points="250000" cleared=false
+godlike.124846: min_workforce="1000" min_time="90:00" min_ms=5400000 max_workforce="10000" max_time="10:00" max_ms=600000 balancing="126888" max_points="250000" cleared=false
+godlike.124845: min_workforce="1000" min_time="90:00" min_ms=5400000 max_workforce="10000" max_time="10:00" max_ms=600000 balancing="126888" max_points="250000" cleared=false
+godlike.124849: min_workforce="1000" min_time="90:00" min_ms=5400000 max_workforce="10000" max_time="10:00" max_ms=600000 balancing="126888" max_points="250000" cleared=false
+godlike.124850: min_workforce="1000" min_time="90:00" min_ms=5400000 max_workforce="10000" max_time="10:00" max_ms=600000 balancing="126888" max_points="250000" cleared=false
+godlike.2000006004: min_workforce="1000" min_time="90:00" min_ms=5400000 max_workforce="10000" max_time="10:00" max_ms=600000 balancing="1700009011" max_points="250000" cleared=false
+trigger_mode: Population
+trigger.unhide_population: guid="114330" amount="200"
+trigger.unlock_population: guid="114330" amount="300"
+trigger.unhide_object: guid="" amount=""
+trigger.unlock_object: guid="" amount=""
+cost.0: ingredient="1010017" amount="120000"
+cost.1: ingredient="1010196" amount="100"
+cost.2: ingredient="1010205" amount="300"
+cost.3: ingredient="1010218" amount="275"
+cost.4: ingredient="1010207" amount="195"
+cost.5: ingredient="1010202" amount="195"
+costs_file: Some("C:\\Users\\vadim\\Desktop\\ModTool_5.5\\target\\tmp\\research-app\\Temp\\Research\\118940 [Forschungsinstitut].xml")
+feature_file: C:\Users\vadim\Desktop\ModTool_5.5\target\tmp\research-app\Temp\Research\120244 [ResearchFeature].xml
+center_file: Some("C:\\Users\\vadim\\Desktop\\ModTool_5.5\\target\\tmp\\research-app\\Temp\\Research\\118940 [Forschungsinstitut].xml")
+trigger_file_read: Some("C:\\Users\\vadim\\Desktop\\ModTool_5.5\\target\\tmp\\research-app\\Temp\\Research\\ResearchInstituteTrigger.xml")
+loaded_godlikes: 12
+missing_godlikes: []
+update_warnings: []
+
+# bound form controls (selected)
+form.$SELGODLIKE: Common
+form.$IMINWORKFORCE: 1
+form.$IMINWORKFORCETIME: 30:00
+form.$IMAXWORKFORCE: 10000
+form.$IMAXWORKFORCETIME: 10:00
+form.$IMAXPOINTS: 
+form.$IGUID_TR: 128475
+form.$IRESEARCHPOPULATION: 118745
+form.$BTRESEARCHPOPULATION: Scholars
+form.$ICRAFTINGPOPULATION: 1010117
+form.$BTCRAFTINGPOPULATION: Engineer Workforce
+form.$BTTRIGGERUNHIDEPOPULATION: Elders
+form.$BTTRIGGERUNLOCKPOPULATION: Elders
+form.$ITRIGGERUNHIDEPOPULATION: 200
+form.$ITRIGGERUNHIDEPOPULATIONGUID: 114330
+form.$ITRIGGERUNLOCKPOPULATION: 300
+form.$ITRIGGERUNLOCKPOPULATIONGUID: 114330
+form.$BTTRIGGERUNHIDEOBJECT: 
+form.$ITRIGGERUNHIDEOBJECT: 
+form.$ITRIGGERUNHIDEOBJECTGUID: 
+form.$ITRIGGERUNLOCKOBJECT: 
+form.$ITRIGGERUNLOCKOBJECTGUID: 
+form.$CBBONUSMODS: true
+form.$CBAUTOSAVE: false
+form.$CBCRAFT[0]: true
+form.$CBCRAFT[1]: true
+form.$CBCRAFT[2]: true
+form.$CBCRAFT[3]: true
+form.$CBCRAFT[4]: true
+form.$CTRIGGERTRUE: false
+form.$CTRIGGERPOPULATION: true
+form.$CTRIGGEROBJECT: false
+form.$CTRIGGERUNLOCK: false
+form.$BTSAVEGODLIKE.enabled: true
+form.$ITRIGGERUNHIDEPOPULATION.visible: true
+form.$BTTRIGGERUNHIDEPOPULATION.visible: true
+form.$BTTRIGGERUNHIDEOBJECT.visible: false
+form.$LGODLIKELIST.rows: 17
+form.$LGODLIKELIST.row.0: cells=["Common", "0"] checked=false selected=true
+form.$LGODLIKELIST.row.1: cells=["Uncommon", "1"] checked=false selected=false
+form.$LGODLIKELIST.row.2: cells=["Rare", "2"] checked=false selected=false
+form.$LGODLIKELIST.row.3: cells=["Epic", "3"] checked=false selected=false
+form.$LGODLIKELIST.row.4: cells=["Legendary", "4"] checked=false selected=false
+form.$LGODLIKELIST.row.5: cells=["Move Clay Deposit", "124839"] checked=false selected=false
+form.$LGODLIKELIST.row.6: cells=["Move Oil Spring", "124840"] checked=false selected=false
+form.$LGODLIKELIST.row.7: cells=["Change Deposit Ore", "124841"] checked=false selected=false
+form.$LGODLIKELIST.row.8: cells=["Change Fertility", "124842"] checked=false selected=false
+form.$LGODLIKELIST.row.9: cells=["Campus Extension Permit", "125340"] checked=false selected=false
+form.$LGODLIKELIST.row.10: cells=["Great Eastern Permit", "124843"] checked=false selected=false
+form.$LGODLIKELIST.row.11: cells=["Pier Upgrade Permit", "124844"] checked=false selected=false
+form.$LGODLIKELIST.row.12: cells=["Research Kit", "124846"] checked=false selected=false
+form.$LGODLIKELIST.row.13: cells=["Old World Coffee Production", "124845"] checked=false selected=false
+form.$LGODLIKELIST.row.14: cells=["Old World Rum Production", "124849"] checked=false selected=false
+form.$LGODLIKELIST.row.15: cells=["Old World Cotton Production", "124850"] checked=false selected=false
+form.$LGODLIKELIST.row.16: cells=["Old World Chocolate Production", "2000006004"] checked=false selected=false
+form.$COST_INGREDIENTSGUID[0]: 1010017
+form.$COST_AMOUNTS[0]: 120000
+form.$COST_INGREDIENTSGUID[1]: 1010196
+form.$COST_AMOUNTS[1]: 100
+form.$COST_INGREDIENTSGUID[2]: 1010205
+form.$COST_AMOUNTS[2]: 300
+form.$COST_INGREDIENTSGUID[3]: 1010218
+form.$COST_AMOUNTS[3]: 275
+form.$COST_INGREDIENTSGUID[4]: 1010207
+form.$COST_AMOUNTS[4]: 195
+form.$COST_INGREDIENTSGUID[5]: 1010202
+form.$COST_AMOUNTS[5]: 195

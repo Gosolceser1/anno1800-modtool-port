@@ -1,0 +1,227 @@
+ModTool native Win32 GUI — Farm/Factory evidence summary
+date: 2026-12-28T22:56:46.379739
+release exe: target/release/modtool-gui.exe (Rust + windows-sys FFI, no AutoIt/.NET/egui)
+
+== Native window inventory (release, --exit-after-bind --dump-report) ==
+-- Farm main ($FARMGUI) (report-farm.txt)
+   editor: Farm (Farm)
+   assets_loaded: true
+   catalog_assets: 96102
+   load_ms: 2073
+   main_window: rect=(480, 374, 1600, 692) client=1600x692 style=0x94000000 exstyle=0x00080000 visible=true
+   main_child_windows: 272
+   main_classes: {"Button": 125, "ComboBox": 4, "Edit": 49, "Static": 90, "SysHeader32": 2, "SysListView32": 2}
+   extras_window: rect=(1099, 534, 362, 372) client=362x372 style=0x84000000 exstyle=0x00080000 visible=false
+   extras_child_windows: 55
+   extras_classes: {"Button": 1, "Edit": 19, "Static": 34, "SysTabControl32": 1}
+   extras_tab_items: 4 pages: 4 selected: Some(0) visible_pages: [true, false, false, false]
+   guid: 1010262
+   name: Grain Farm
+   template: FarmBuilding
+   participant: "Resident_tier01_atWork" [0]
+   regions: [true, false, false, false]
+   terrain: 0 (Terrain)
+   fertility: "1010571" [3]
+   output: guid=1010192 amount=1 storage=2 name="Grain"
+   inputs: ["++", "++"]
+   cycle_time: 60
+   flags: boosted=false mandatory=false heated=false main_factory=true irrigation=false irrigation_profit=false add_productivity=false rail=false
+   farm_area: has_modules=true has_range=false radius="" area="" max_workers="" pause="" num_modules="144" build_radius="0" worker_unit="" motorizable="Tractor" free_area_type="" cut_tree=false hard_config="1"
+   slot: work_area_index=0 chain_guid=1010262
+   build_menu_rows: 0
+   effect_rows: 0
+   trigger_mode: Always
+
+-- Factory main ($FACTORYGUI) (report-factory.txt)
+   editor: Factory (Factory)
+   assets_loaded: true
+   catalog_assets: 96102
+   load_ms: 2046
+   main_window: rect=(480, 374, 1600, 692) client=1600x692 style=0x94000000 exstyle=0x00080000 visible=true
+   main_child_windows: 271
+   main_classes: {"Button": 134, "ComboBox": 5, "Edit": 44, "Static": 84, "SysHeader32": 2, "SysListView32": 2}
+   extras_window: rect=(1099, 534, 362, 372) client=362x372 style=0x84000000 exstyle=0x00080000 visible=false
+   extras_child_windows: 55
+   extras_classes: {"Button": 1, "Edit": 19, "Static": 34, "SysTabControl32": 1}
+   extras_tab_items: 4 pages: 4 selected: Some(0) visible_pages: [true, false, false, false]
+   guid: 1010280
+   name: Concrete Factory
+   template: FactoryBuilding7
+   participant: "Resident_tier04_atWork" [3]
+   regions: [true, false, false, false]
+   terrain: 0 (Terrain)
+   fertility: "" [0]
+   output: guid=1010202 amount=1 storage=2 name="Reinforced Concrete"
+   inputs: ["1010231+1+3", "1010219+1+4"]
+   cycle_time: 60
+   flags: boosted=true mandatory=false heated=false main_factory=true irrigation=false irrigation_profit=false add_productivity=false rail=false
+   farm_area: has_modules=false has_range=true radius="" area="" max_workers="" pause="" num_modules="" build_radius="" worker_unit="" motorizable="" free_area_type="" cut_tree=false hard_config=""
+   slot: work_area_index=0 chain_guid=1400000000
+   build_menu_rows: 0
+   effect_rows: 0
+   trigger_mode: Always
+
+-- Factory slot asset 1010304 (report-factory-slot.txt)
+   editor: Factory (Factory)
+   assets_loaded: true
+   catalog_assets: 96102
+   load_ms: 2002
+   main_window: rect=(480, 374, 1600, 692) client=1600x692 style=0x94000000 exstyle=0x00080000 visible=true
+   main_child_windows: 271
+   main_classes: {"Button": 134, "ComboBox": 5, "Edit": 44, "Static": 84, "SysHeader32": 2, "SysListView32": 2}
+   extras_window: rect=(1099, 534, 362, 372) client=362x372 style=0x84000000 exstyle=0x00080000 visible=false
+   extras_child_windows: 55
+   extras_classes: {"Button": 1, "Edit": 19, "Static": 34, "SysTabControl32": 1}
+   extras_tab_items: 4 pages: 4 selected: Some(0) visible_pages: [true, false, false, false]
+   guid: 1010304
+   name: Coal Mine
+   template: SlotFactoryBuilding7
+   participant: "Resident_tier02_atWork" [1]
+   regions: [true, false, false, false]
+   terrain: 0 (Terrain)
+   fertility: "" [0]
+   output: guid=1010226 amount=1 storage=8 name="Coal"
+   inputs: ["++", "++"]
+   cycle_time: 15
+   flags: boosted=true mandatory=false heated=false main_factory=true irrigation=false irrigation_profit=false add_productivity=false rail=false
+   farm_area: has_modules=false has_range=true radius="" area="" max_workers="" pause="" num_modules="" build_radius="" worker_unit="" motorizable="" free_area_type="" cut_tree=false hard_config=""
+   slot: work_area_index=2 chain_guid=1400000000
+   build_menu_rows: 0
+   effect_rows: 0
+   trigger_mode: Always
+
+-- Farm + Extras shown, tab 2 (report-farm-extras.txt)
+   editor: Farm (Farm)
+   assets_loaded: true
+   catalog_assets: 96102
+   load_ms: 2013
+   main_window: rect=(480, 374, 1600, 692) client=1600x692 style=0x94000000 exstyle=0x00080000 visible=true
+   main_child_windows: 272
+   main_classes: {"Button": 125, "ComboBox": 4, "Edit": 49, "Static": 90, "SysHeader32": 2, "SysListView32": 2}
+   extras_window: rect=(1099, 534, 362, 372) client=362x372 style=0x94000000 exstyle=0x00080000 visible=true
+   extras_child_windows: 55
+   extras_classes: {"Button": 1, "Edit": 19, "Static": 34, "SysTabControl32": 1}
+   extras_tab_items: 4 pages: 4 selected: Some(2) visible_pages: [false, false, true, false]
+   guid: 1010262
+   name: Grain Farm
+   template: FarmBuilding
+   participant: "Resident_tier01_atWork" [0]
+   regions: [true, false, false, false]
+   terrain: 0 (Terrain)
+   fertility: "1010571" [3]
+   output: guid=1010192 amount=1 storage=2 name="Grain"
+   inputs: ["++", "++"]
+   cycle_time: 60
+   flags: boosted=false mandatory=false heated=false main_factory=true irrigation=false irrigation_profit=false add_productivity=false rail=false
+   farm_area: has_modules=true has_range=false radius="" area="" max_workers="" pause="" num_modules="144" build_radius="0" worker_unit="" motorizable="Tractor" free_area_type="" cut_tree=false hard_config="1"
+   slot: work_area_index=0 chain_guid=1010262
+   build_menu_rows: 0
+   effect_rows: 0
+   trigger_mode: Always
+
+== German UI (--editor farm --lang de) ==
+   language: German
+   I0016	$LBTOP	class=Static	id=1015	style=0x50000100	rect=(496,378,1492,36)	visible=true	text="Farmen"	font="Bookman Old Style -27"
+   I0165		class=Static	id=1164	style=0x50000100	rect=(750,794,232,23)	visible=true	text="Baumenüeinträge"	font="Bookman Old Style -16"
+   I0319		class=Static	id=1018	style=0x50000300	rect=(1143,767,223,26)	visible=false	text="FactoryUndertimeFactor"	font="Bookman Old Style -12"
+
+== Scripted Win32 interactions (real controls, BM_CLICK/WM_COMMAND/mouse messages to tab) ==
+-- Farm
+   ﻿BOUND guid=1010262 name=Grain Farm desc=Produces goods. expected=1010262
+   BASELINE amount1=500 output=1 terrain_index=0 regions=[1,0,0,0] boost=0 num_modules=144 modules_branch_visible=True radius_visible=False
+   EXTRAS_HWND=3018320 visible=False
+   EXTRAS_TABS items=4 fire_visible=False riot_visible=False illness_max_visible=False
+   AFTER_EDITS name=Scripted Grain Farm amount1=777 output=3 num_modules=200 terrain_index=1 regions=[0,1,0,1] boost=1
+   AFTER_EXTRAS_CLICK visible=True fire_visible=True riot_visible=False illness_max_visible=False
+   AFTER_TAB1 sel=1 alive=True riot_visible=True fire_visible=False illness_max_visible=False
+   AFTER_TAB3 sel=3 alive=True illness_max_visible=True riot_visible=False fire_visible=False
+   AFTER_TAB2 sel=2 alive=True explosion_visible=True illness_max_visible=False
+   INCIDENT_INPUTS illness_max=0.33 explosion_base=0.25
+   AFTER_CLOSE_EXTRAS visible=False
+   EXPORTED path=target\tmp\gui-win32\export-farm.xml size=8819
+   FINAL main_visible=True extras_visible=False
+   EXIT_CODE=0
+
+-- Factory (Concrete Factory 1010280)
+   ﻿BOUND guid=1010280 name=Concrete Factory desc=Produces goods. expected=1010280
+   BASELINE input_amount1='1' input_max1='3' input_guid1='1010231' output=1 cycle=60 work_area_index=0 rail=0 main_factory=1 regions=[1,0,0,0] boost=1 irrigation_enabled=False
+   EXTRAS_HWND=4917484 visible=False
+   EXTRAS_TABS items=4 fire_visible=False riot_visible=False illness_max_visible=False
+   AFTER_EDITS name=Scripted Concrete Factory has_inputs=True input_amount1=7 output=3 cycle=20 work_area_index=3 rail=1 main_factory=0 regions=[1,1,1,0] boost=0
+   AFTER_EXTRAS_CLICK visible=True fire_visible=True riot_visible=False illness_max_visible=False
+   AFTER_TAB1 sel=1 alive=True riot_visible=True fire_visible=False illness_max_visible=False
+   AFTER_TAB3 sel=3 alive=True illness_max_visible=True riot_visible=False fire_visible=False
+   AFTER_TAB2 sel=2 alive=True explosion_visible=True illness_max_visible=False
+   INCIDENT_INPUTS illness_max=0.33 explosion_base=0.25
+   AFTER_CLOSE_EXTRAS visible=False
+   EXPORTED path=target\tmp\gui-win32\export-factory.xml size=7256
+   FINAL main_visible=True extras_visible=False
+   EXIT_CODE=0
+
+-- Factory (Coal Mine 1010304, SlotFactory)
+   ﻿BOUND guid=1010304 name=Coal Mine desc=Produces goods. expected=1010304
+   BASELINE input_amount1='' input_max1='' input_guid1='' output=1 cycle=15 work_area_index=2 rail=0 main_factory=1 regions=[1,0,0,0] boost=1 irrigation_enabled=False
+   EXTRAS_HWND=2428326 visible=False
+   EXTRAS_TABS items=4 fire_visible=False riot_visible=False illness_max_visible=False
+   AFTER_EDITS name=Scripted Coal Mine has_inputs=False input_amount1= output=3 cycle=20 work_area_index=3 rail=1 main_factory=0 regions=[1,1,1,0] boost=0
+   AFTER_EXTRAS_CLICK visible=True fire_visible=True riot_visible=False illness_max_visible=False
+   AFTER_TAB1 sel=1 alive=True riot_visible=True fire_visible=False illness_max_visible=False
+   AFTER_TAB3 sel=3 alive=True illness_max_visible=True riot_visible=False fire_visible=False
+   AFTER_TAB2 sel=2 alive=True explosion_visible=True illness_max_visible=False
+   INCIDENT_INPUTS illness_max=0.33 explosion_base=0.25
+   AFTER_CLOSE_EXTRAS visible=False
+   EXPORTED path=target\tmp\gui-win32\export-factory-1010304.xml size=6824
+   FINAL main_visible=True extras_visible=False
+   EXIT_CODE=0
+
+== Exported ModOps XML checks ==
+-- Farm (export-farm.xml, 8692 chars)
+   <Name>Scripted Grain Farm</Name> <IconFilename>data/modgraphics/icons/icon_scripted_grain_farm.png</IconFilename> 
+   <AssociatedRegions>Colony01;Africa</AssociatedRegions> <TerrainType>Coast</TerrainType></Building> 
+   <TerrainType>Coast</TerrainType></Building> <Blocking><GroundDecalAsset>0</GroundDecalAsset><GroundDecalAssetExtra>0</Grou
+   <FactoryOutputs><Item><Product>1010192</Product><Amount>3</Amount><StorageAmount>2</StorageAmount></Item></FactoryOutputs></FactoryBase> 
+   <CycleTime>60</CycleTime> <IsMainFactory>1</IsMainFactory> <FactoryOutputs><Item><Product>10
+   <IsMainFactory>1</IsMainFactory> <FactoryOutputs><Item><Product>1010192</Product><Amount>3</Amount><StorageAmount>2</Stora
+   <LogisticNode></LogisticNode> <ModuleOwner> 
+   <ModuleLimits><Main><Limit>200</Limit></Main></ModuleLimits><ConstructionOptions><Item><ModuleGUID>1010270</ModuleGUID></Item></ConstructionOptions><E
+   incident edits present: 0.33=True 0.25=True; author/modops: True True
+
+-- Factory 1010280 (export-factory.xml, 7159 chars)
+   <Name>Scripted Concrete Factory</Name> <IconFilename>data/modgraphics/icons/icon_scripted_concrete_factory.png</IconFile
+   <AssociatedRegions>Moderate;Colony01;Arctic</AssociatedRegions> <TerrainType>Terrain</TerrainType></Building> 
+   <TerrainType>Terrain</TerrainType></Building> <Blocking><GroundDecalAsset>0</GroundDecalAsset><GroundDecalAssetExtra>0</Gr
+   <FactoryInputs><Item><Product>1010231</Product><Amount>7</Amount><StorageAmount>3</StorageAmount></Item><Item><Product>1010219</Product><Amount>1</Amo
+   <FactoryOutputs><Item><Product>1010202</Product><Amount>3</Amount><StorageAmount>2</StorageAmount></Item></FactoryOutputs><FactoryInputs><Item><Produc
+   <CycleTime>20</CycleTime> <IsMainFactory>0</IsMainFactory> <FactoryOutputs><Item><Product>10
+   <IsMainFactory>0</IsMainFactory> <FactoryOutputs><Item><Product>1010202</Product><Amount>3</Amount><StorageAmount>2</Stora
+   <LogisticNode><PathLayers>Street;Railway</PathLayers></LogisticNode> <AmbientMoodProvider> <
+   incident edits present: 0.33=True 0.25=True; author/modops: True True
+
+-- Factory 1010304 (export-factory-1010304.xml, 6732 chars)
+   <Name>Scripted Coal Mine</Name> <IconFilename>data/modgraphics/icons/icon_scripted_coal_mine.png</IconFilename> 
+   <AssociatedRegions>Moderate;Colony01;Arctic</AssociatedRegions> <TerrainType>Terrain</TerrainType></Building> 
+   <TerrainType>Terrain</TerrainType></Building> <Blocking><GroundDecalAsset>0</GroundDecalAsset><GroundDecalAssetExtra>0</Gr
+   <FactoryInputs></FactoryInputs></FactoryBase> <LogisticNode><PathLayers>Street;Railway</PathLayers></LogisticNode> 
+   <FactoryOutputs><Item><Product>1010226</Product><Amount>3</Amount><StorageAmount>8</StorageAmount></Item></FactoryOutputs><FactoryInputs></FactoryInpu
+   <CycleTime>20</CycleTime> <IsMainFactory>0</IsMainFactory> <FactoryOutputs><Item><Product>10
+   <IsMainFactory>0</IsMainFactory> <FactoryOutputs><Item><Product>1010226</Product><Amount>3</Amount><StorageAmount>8</Stora
+   <Slot><SlotType>Iron</SlotType><WorkArea>1010543</WorkArea></Slot><Maintenance><Maintenances><Item><Product>1010017</Product><Amount>50</Amount><Inact
+   <LogisticNode><PathLayers>Street;Railway</PathLayers></LogisticNode> <AmbientMoodProvider> 
+   incident edits present: 0.33=True 0.25=True; author/modops: True True
+
+== Sidebar editor switching (Product → Farm → Factory → Product) ==
+   ﻿PRODUCT bound guid=1010253 name=Cotton
+   FARM bound title='Farm Editor' guid=1010262 name=Grain Farm
+   FACTORY bound title='Factory Editor' guid=1010280 name=Concrete Factory
+   PRODUCT returned title='Product Editor' guid=1010253 name=Cotton
+   EXIT_CODE=0
+
+== UI Automation (UIAutomationClient; ControlType.Pane caveat for all Win32 children) ==
+   Farm main + Extras shown: uia-farm.tsv: rows=235; window rows heads: 
+      0	164	ControlType.Pane	Button		1149	True	1716,954,219,35	
+      0	166	ControlType.Pane	Edit		1151	True	1941,954,69,35	
+   Factory main + Extras shown: uia-factory.tsv: rows=245; window rows heads: 
+      0	174	ControlType.Pane	Button		1149	True	2001,1191,36,36	
+      0	177	ControlType.Pane	Button		1151	True	2046,1227,120,72	
+   Note: this environment reports ControlType.Pane for all native Win32 children (reproduced with a stock WinForms probe); Win32 class/style evidence is in the native reports.
+   The owned $FACTORYEXGUI popup is not enumerated by UIAutomation root-children in this environment; its 55 controls and tab states are verified in native-report-farm-extras.txt and building_window tests.

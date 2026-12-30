@@ -1,0 +1,236 @@
+﻿window	index	control_type	class	name	automation_id	enabled	rect	value
+0	0	ControlType.Pane	ModToolNativeGui			True	1649,801,543,558	
+0	1	ControlType.Pane	Static		1000	True	1649,801,543,60	
+0	2	ControlType.Pane	Static		1001	True	1649,861,6,498	
+0	3	ControlType.Pane	Static		1002	True	2186,861,6,498	
+0	4	ControlType.Pane	Static		1003	True	1649,1353,543,6	
+0	5	ControlType.Pane	Static		1004	True	1649,1335,24,24	
+0	6	ControlType.Pane	Static		1005	True	2168,1335,24,24	
+0	7	ControlType.Pane	Static		1006	True	1649,801,24,24	
+0	8	ControlType.Pane	Static		1007	True	2168,801,24,24	
+0	9	ControlType.Pane	Static		1008	True	1649,801,468,60	
+0	10	ControlType.Pane	Static	Extras	1009	True	1673,807,381,54	
+0	11	ControlType.Pane	SysTabControl32		1010	True	1673,885,494,398	
+0	12	ControlType.Pane	Static		1011	False	1676,923,485,356	
+0	13	ControlType.Pane	Button	Close	1012	True	1985,1293,180,38	
+0	14	ControlType.Pane	Static	Explosion	1038	True	1715,959,336,35	
+0	15	ControlType.Pane	Static	BaseChance	1039	True	1715,1007,335,39	
+0	16	ControlType.Pane	Static	SatisfactionThreshold	1040	True	1715,1055,335,39	
+0	17	ControlType.Pane	Static	FactoryProductivityFactor	1041	True	1715,1103,335,39	
+0	18	ControlType.Pane	Static	FactoryOvertimeFactor	1042	True	1715,1199,335,39	
+0	19	ControlType.Pane	Static	FactoryUndertimeFactor	1043	True	1715,1151,335,39	
+0	20	ControlType.Pane	Edit		1044	True	2051,1151,86,32	
+0	21	ControlType.Pane	Edit		1045	True	2051,1103,86,32	
+0	22	ControlType.Pane	Edit		1046	True	2051,1055,86,32	
+0	23	ControlType.Pane	Edit		1047	True	2051,1007,86,32	
+0	24	ControlType.Pane	Edit		1048	True	2051,1199,86,32	
+0	25	ControlType.Pane	Static		1000	True	720,621,6,978	
+0	26	ControlType.Pane	Static		1001	True	3114,621,6,978	
+0	27	ControlType.Pane	Static		1002	True	720,1593,2400,6	
+0	28	ControlType.Pane	Static		1003	True	720,1575,24,24	
+0	29	ControlType.Pane	Static		1004	True	3096,1575,24,24	
+0	30	ControlType.Pane	Static		1005	True	720,561,1950,60	
+0	31	ControlType.Pane	Static		1006	True	729,624,36,24	
+0	32	ControlType.Pane	Static		1007	True	774,624,36,24	
+0	33	ControlType.Pane	Static		1008	True	2853,624,36,36	
+0	34	ControlType.Pane	Button		1009	True	2889,621,240,150	
+0	35	ControlType.Pane	Button		1010	True	3045,561,75,60	
+0	36	ControlType.Pane	Button		1011	True	2970,561,75,60	
+0	37	ControlType.Pane	Button		1012	True	2895,561,75,60	
+0	38	ControlType.Pane	Button		1013	True	2820,561,75,60	
+0	39	ControlType.Pane	Static		1014	True	1995,561,825,60	
+0	40	ControlType.Pane	Static	Farm Editor	1015	True	744,567,2238,54	
+0	41	ControlType.Pane	Static		1016	True	1733,567,375,54	
+0	42	ControlType.Pane	Button		1017	True	780,705,192,192	
+0	43	ControlType.Pane	Static	Icon	1018	True	780,669,192,36	
+0	44	ControlType.Pane	Static	Template	1019	True	1140,669,222,36	
+0	45	ControlType.Pane	Button	FarmBuilding	1020	True	1140,705,270,36	
+0	46	ControlType.Pane	Button	Items	1021	True	1481,789,113,113	
+0	47	ControlType.Pane	Edit	Produces goods.	1022	True	978,789,503,113	
+0	48	ControlType.Pane	Button	Clone	1023	True	1413,705,180,36	
+0	49	ControlType.Pane	Static	GUID	1024	True	978,669,158,36	
+0	50	ControlType.Pane	Edit		1025	True	570,411,15,36	
+0	51	ControlType.Pane	Button	1010262	1027	True	978,705,158,36	
+0	52	ControlType.Pane	Static	Name	1028	True	978,747,69,36	
+0	53	ControlType.Pane	Edit	Grain Farm	1029	True	1053,747,360,36	
+0	54	ControlType.Pane	Button		1030	True	1413,747,180,36	
+0	55	ControlType.Pane	Static	Participants image	1031	True	2520,669,330,36	
+0	56	ControlType.Pane	Button		1032	True	2520,717,330,213	
+0	57	ControlType.Pane	ComboBox	Farmer	1033	True	2520,933,150,39	
+0	58	ControlType.Pane	Button	Quick edit	1034	True	2682,933,180,36	
+0	59	ControlType.Pane	Static	Product	1035	True	2520,1011,143,36	
+0	60	ControlType.Pane	Button		1036	True	2520,1047,144,144	
+0	61	ControlType.Pane	Static	Amount	1037	True	2670,1047,120,36	
+0	62	ControlType.Pane	Edit	1	1038	True	2799,1047,51,36	
+0	63	ControlType.Pane	Static	Storage	1039	True	2670,1095,120,36	
+0	64	ControlType.Pane	Edit	2	1040	True	2799,1095,51,36	
+0	65	ControlType.Pane	Static	Time	1041	True	2670,1143,120,36	
+0	66	ControlType.Pane	Edit	60	1042	True	2799,1143,51,36	
+0	67	ControlType.Pane	Static	Regions	1043	True	2520,1236,180,35	
+0	68	ControlType.Pane	Button		1044	True	2817,1236,33,33	
+0	69	ControlType.Pane	ComboBox		1045	True	495,1665,146,39	
+0	70	ControlType.Pane	Button	Old World	1046	True	2520,1272,165,26	
+0	71	ControlType.Pane	Button	New World	1047	True	2520,1302,165,26	
+0	72	ControlType.Pane	Button	The Arctic	1048	True	2685,1272,165,26	
+0	73	ControlType.Pane	Button	Enbesa	1049	True	2685,1302,165,26	
+0	74	ControlType.Pane	Static	Farm needs this fertility	1050	True	1680,1005,330,36	
+0	75	ControlType.Pane	ComboBox	Grain Fertility	1051	True	1680,1041,330,39	
+0	76	ControlType.Pane	Static	Production type	1052	True	2130,669,216,35	
+0	77	ControlType.Pane	Button	Has modules	1053	True	2130,717,230,26	
+0	78	ControlType.Pane	Button	Needs free area	1054	True	2130,753,230,26	
+0	79	ControlType.Pane	Static	Module	1060	True	2130,789,83,39	
+0	80	ControlType.Pane	Button	Grain Field	1061	True	2220,789,180,39	
+0	81	ControlType.Pane	Edit	144	1062	True	2403,789,57,39	
+0	82	ControlType.Pane	Static	Radius	1066	True	2130,837,83,36	
+0	83	ControlType.Pane	Edit	0	1067	True	2223,837,51,36	
+0	84	ControlType.Pane	Button	Clone	1068	True	2283,837,176,36	
+0	85	ControlType.Pane	Static	Booster	1071	True	2130,885,83,39	
+0	86	ControlType.Pane	Button	Tractor Barn	1072	True	2220,885,240,39	
+0	87	ControlType.Pane	Static	Fertilizer	1073	True	2100,933,113,39	
+0	88	ControlType.Pane	Button	Fertiliser Silo	1074	True	2220,933,240,39	
+0	89	ControlType.Pane	Edit		1075	True	495,1341,159,32	
+0	90	ControlType.Pane	Edit	269839	1076	True	495,1293,159,32	
+0	91	ControlType.Pane	Edit	25240	1077	True	495,1293,159,32	
+0	92	ControlType.Pane	Edit	Tractor	1078	True	495,1413,207,32	
+0	93	ControlType.Pane	Edit	1010270	1079	True	495,1245,159,32	
+0	94	ControlType.Pane	Edit		1080	True	495,1461,207,32	
+0	95	ControlType.Pane	Edit	1010571	1081	True	495,1461,159,32	
+0	96	ControlType.Pane	Edit	1	1082	True	-525,411,51,36	
+0	97	ControlType.Pane	Static	Costs	1083	True	780,921,120,35	
+0	98	ControlType.Pane	Button	Main Factory	1084	True	888,918,192,36	
+0	99	ControlType.Pane	Button		1085	True	780,957,42,42	
+0	100	ControlType.Pane	Edit	500	1086	True	828,957,96,41	
+0	101	ControlType.Pane	Button		1087	True	939,957,42,42	
+0	102	ControlType.Pane	Edit	4	1088	True	987,957,96,41	
+0	103	ControlType.Pane	Button		1089	True	780,1005,42,42	
+0	104	ControlType.Pane	Edit		1090	True	828,1005,96,41	
+0	105	ControlType.Pane	Button		1091	True	939,1005,42,42	
+0	106	ControlType.Pane	Edit		1092	True	987,1005,96,41	
+0	107	ControlType.Pane	Button		1093	True	780,1053,42,42	
+0	108	ControlType.Pane	Edit		1094	True	828,1053,96,41	
+0	109	ControlType.Pane	Button		1095	True	939,1053,42,42	
+0	110	ControlType.Pane	Edit		1096	True	987,1053,96,41	
+0	111	ControlType.Pane	Static	Influence	1097	True	780,1113,96,26	
+0	112	ControlType.Pane	Button		1098	True	876,1113,165,36	
+0	113	ControlType.Pane	Edit		1099	True	1044,1113,39,36	
+0	114	ControlType.Pane	Static	Maintenance	1100	True	780,1161,240,26	
+0	115	ControlType.Pane	Button		1101	True	780,1197,42,42	
+0	116	ControlType.Pane	Edit	20	1102	True	828,1197,96,41	
+0	117	ControlType.Pane	Button		1103	True	939,1197,42,42	
+0	118	ControlType.Pane	Edit	20	1104	True	987,1197,96,41	
+0	119	ControlType.Pane	Edit	1010017	1105	True	495,1677,54,42	
+0	120	ControlType.Pane	Edit	1010196	1106	True	495,1677,54,42	
+0	121	ControlType.Pane	Edit	1010205	1107	True	495,1677,54,42	
+0	122	ControlType.Pane	Edit	1010218	1108	True	495,1677,54,42	
+0	123	ControlType.Pane	Edit	1010207	1109	True	495,1677,54,42	
+0	124	ControlType.Pane	Edit	1010202	1110	True	495,1677,54,42	
+0	125	ControlType.Pane	Edit	1010017	1111	True	495,1641,87,32	
+0	126	ControlType.Pane	Edit	1010052	1112	True	495,1677,87,32	
+0	127	ControlType.Pane	Button		1113	True	1008,1275,72,72	
+0	128	ControlType.Pane	Static	Terrain	1114	True	780,1266,225,36	
+0	129	ControlType.Pane	ComboBox	Solid ground	1115	True	780,1302,225,39	
+0	130	ControlType.Pane	Static	Model/Decals	1116	True	780,1362,327,35	
+0	131	ControlType.Pane	Button	agriculture_01.cfg	1117	True	780,1398,225,36	
+0	132	ControlType.Pane	Button	ModelView	1118	True	1008,1398,36,36	
+0	133	ControlType.Pane	Button		1119	True	1044,1398,36,36	
+0	134	ControlType.Pane	Button	Show decals offshore	1120	True	780,1434,327,26	
+0	135	ControlType.Pane	Static	Sound set	1121	True	780,1470,327,35	
+0	136	ControlType.Pane	Button	Grain Farm	1122	True	780,1506,261,36	
+0	137	ControlType.Pane	Button		1123	True	1044,1506,36,36	
+0	138	ControlType.Pane	Edit	data/graphics/buildings/production/agriculture_01/agriculture_01.cfg	1124	True	420,1311,300,32	
+0	139	ControlType.Pane	Edit	1010262	1125	True	495,1269,54,36	
+0	140	ControlType.Pane	Static	Effects lists	1126	True	1125,921,198,35	
+0	141	ControlType.Pane	Button		1127	True	1332,921,36,36	
+0	142	ControlType.Pane	Button		1128	True	1377,921,36,36	
+0	143	ControlType.Pane	Button		1129	True	1422,921,36,36	
+0	144	ControlType.Pane	Button		1130	True	1467,921,36,36	
+0	145	ControlType.Pane	Button		1131	True	1512,921,36,36	
+0	146	ControlType.Pane	Button	?	1132	True	1557,921,36,36	
+0	147	ControlType.Pane	SysListView32		1133	True	1125,957,468,210	
+0	148	ControlType.Pane	SysHeader32			True	1128,960,462,33	
+0	149	ControlType.Pane	Static	Trigger	1134	True	1680,669,222,35	
+0	150	ControlType.Pane	Button		1135	True	1974,669,36,36	
+0	151	ControlType.Pane	Button		1136	True	1938,669,36,36	
+0	152	ControlType.Pane	Button		1137	True	1902,669,36,36	
+0	153	ControlType.Pane	Button	Always active, no conditions	1138	True	1680,714,330,26	
+0	154	ControlType.Pane	Button	Population reaches level	1139	True	1680,744,330,26	
+0	155	ControlType.Pane	Button	Objects constructed	1140	True	1680,774,330,26	
+0	156	ControlType.Pane	Button	Object is unlocked	1141	True	1680,804,330,26	
+0	157	ControlType.Pane	Static	Unhide at	1142	True	1716,852,120,26	
+0	158	ControlType.Pane	Button		1143	True	1716,882,219,35	
+0	159	ControlType.Pane	Button		1144	True	1716,882,219,35	
+0	160	ControlType.Pane	Edit		1145	True	1941,882,69,35	
+0	161	ControlType.Pane	Edit		1146	True	1941,882,69,35	
+0	162	ControlType.Pane	Static	Unlock at	1147	True	1716,924,120,26	
+0	163	ControlType.Pane	Button		1148	True	1716,954,219,35	
+0	164	ControlType.Pane	Button		1149	True	1716,954,219,35	
+0	165	ControlType.Pane	Edit		1150	True	1941,954,69,35	
+0	166	ControlType.Pane	Edit		1151	True	1941,954,69,35	
+0	167	ControlType.Pane	Button		1152	True	1680,900,36,71	
+0	168	ControlType.Pane	Edit		1153	True	270,585,65,35	
+0	169	ControlType.Pane	Edit		1154	True	645,561,65,35	
+0	170	ControlType.Pane	Edit		1155	True	645,561,65,35	
+0	171	ControlType.Pane	Edit		1156	True	645,561,65,35	
+0	172	ControlType.Pane	Static	Supplies	1157	True	2520,1359,240,26	
+0	173	ControlType.Pane	Button	Electricity optional	1158	True	2520,1389,240,26	
+0	174	ControlType.Pane	Button	Electricity mandatory	1159	True	2520,1419,240,26	
+0	175	ControlType.Pane	Button	Heat mandatory	1160	True	2520,1449,240,26	
+0	176	ControlType.Pane	Button	Irrigation optional	1161	True	2520,1479,240,26	
+0	177	ControlType.Pane	Button	Irrigation mandatory	1162	True	2520,1509,240,26	
+0	178	ControlType.Pane	Button	Boost enabled	1163	True	2520,1539,240,26	
+0	179	ControlType.Pane	Static	Build menu entries	1164	True	1125,1191,348,35	
+0	180	ControlType.Pane	Static	Mode	1165	True	2019,1191,120,36	
+0	181	ControlType.Pane	Static	Refresh	1166	True	2147,1191,120,36	
+0	182	ControlType.Pane	Button		1167	True	1866,1191,36,36	
+0	183	ControlType.Pane	Button		1168	True	1902,1191,36,36	
+0	184	ControlType.Pane	Button		1169	True	1938,1191,36,36	
+0	185	ControlType.Pane	Button		1170	True	1974,1191,36,36	
+0	186	ControlType.Pane	SysListView32		1171	True	1125,1227,885,180	
+0	187	ControlType.Pane	SysHeader32			True	1128,1230,879,33	
+0	188	ControlType.Pane	Button		1172	True	2019,1227,120,72	
+0	189	ControlType.Pane	Button	Toggle	1173	True	2147,1227,120,72	
+0	190	ControlType.Pane	Button	Ignore mods...	1174	True	2019,1301,248,36	
+0	191	ControlType.Pane	Button	Preview currently imported object	1175	True	2019,1337,249,75	
+0	192	ControlType.Pane	Button	Add object	1176	True	1664,1413,348,36	
+0	193	ControlType.Pane	Button		1177	True	2019,1413,24,36	
+0	194	ControlType.Pane	Static	Custom menus...	1178	True	2052,1413,210,36	
+0	195	ControlType.Pane	Static	Host Menu	1179	True	1125,1413,135,36	
+0	196	ControlType.Pane	Button		1180	True	1268,1413,372,36	
+0	197	ControlType.Pane	Edit		1181	True	-30,1449,372,36	
+0	198	ControlType.Pane	Static		1183	True	1125,1476,36,72	
+0	199	ControlType.Pane	Static		1184	True	2268,1476,36,72	
+0	200	ControlType.Pane	Button		1185	True	1164,1476,72,72	
+0	201	ControlType.Pane	Button		1189	True	1238,1476,72,72	
+0	202	ControlType.Pane	Button		1193	True	1311,1476,72,72	
+0	203	ControlType.Pane	Button		1197	True	1385,1476,72,72	
+0	204	ControlType.Pane	Button		1201	True	1458,1476,72,72	
+0	205	ControlType.Pane	Button		1205	True	1532,1476,72,72	
+0	206	ControlType.Pane	Button		1209	True	1605,1476,72,72	
+0	207	ControlType.Pane	Button		1213	True	1679,1476,72,72	
+0	208	ControlType.Pane	Button		1217	True	1752,1476,72,72	
+0	209	ControlType.Pane	Button		1221	True	1826,1476,72,72	
+0	210	ControlType.Pane	Button		1225	True	1899,1476,72,72	
+0	211	ControlType.Pane	Button		1229	True	1973,1476,72,72	
+0	212	ControlType.Pane	Button		1233	True	2046,1476,72,72	
+0	213	ControlType.Pane	Button		1237	True	2120,1476,72,72	
+0	214	ControlType.Pane	Button		1241	True	2193,1476,72,72	
+0	215	ControlType.Pane	Edit		1245	True	570,561,32,32	
+0	216	ControlType.Pane	Static		1246	False	2889,621,240,978	
+0	217	ControlType.Pane	Static		1247	False	2889,621,240,978	
+0	218	ControlType.Pane	Static		1248	False	2889,1584,240,15	
+0	219	ControlType.Pane	Button	Product Editor	1249	True	2913,795,185,38	
+0	220	ControlType.Pane	Button	Farm Editor	1251	True	2913,843,185,38	
+0	221	ControlType.Pane	Static		1252	True	2888,843,26,38	
+0	222	ControlType.Pane	Button	Factory Editor	1253	True	2913,891,185,38	
+0	223	ControlType.Pane	Button	Item Editor	1255	True	2913,939,185,38	
+0	224	ControlType.Pane	Button	Ship Editor	1257	True	2913,987,185,38	
+0	225	ControlType.Pane	Button	Public buildings	1259	True	2913,1035,185,38	
+0	226	ControlType.Pane	Button	Docklands	1261	True	2913,1107,185,38	
+0	227	ControlType.Pane	Button	Research	1262	True	2913,1155,185,38	
+0	228	ControlType.Pane	Button	Tools	1263	True	2913,1227,185,38	
+0	229	ControlType.Pane	Button	XML-Search	1264	True	2913,1275,185,38	
+0	230	ControlType.Pane	Button	Import	1265	True	2913,1347,185,72	
+0	231	ControlType.Pane	Button	MOD Creator	1266	True	2913,1437,185,72	
+0	232	ControlType.Pane	Button	Exit	1267	True	2913,1527,185,38	
+0	233	ControlType.Pane	Button		1269	True	570,645,72,72	
+0	234	ControlType.Pane	Edit	1010192	1270	True	270,1209,87,32	

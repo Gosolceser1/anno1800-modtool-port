@@ -1,0 +1,21 @@
+//! Core data contracts shared by the ModTool Rust revival.
+//!
+//! This crate is deliberately free of GUI, archive and filesystem-layout
+//! assumptions. The shipping contracts are the extraction manifest, a
+//! portable conservative archive-relative path type, and a tolerant,
+//! lossless-enough DOM for Anno asset XML ([`asset_xml`]).
+
+pub mod asset_xml;
+pub mod hash;
+pub mod manifest;
+pub mod path;
+
+pub use asset_xml::{
+    Attribute, Diagnostic, DiagnosticKind, Document, DocumentStats, Encoding, EncodingPolicy,
+    NodeId, NodeKind, ParseLimits, ParseMode, ParseOptions, XmlError,
+};
+pub use manifest::{
+    EntryFlags, ExtractionManifest, FormatIdentity, MANIFEST_SCHEMA_VERSION, ManifestEntry,
+    ManifestSummary, SourceIdentity, ToolInfo,
+};
+pub use path::{SafePathError, SafeRelativePath};
