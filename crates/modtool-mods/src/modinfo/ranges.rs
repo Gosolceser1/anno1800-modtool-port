@@ -97,23 +97,24 @@ impl<'de> Deserialize<'de> for GuidRangeDeclaration {
                 let key = key.trim();
                 let (start, end) = match key.split_once('-') {
                     Some((left, right)) => (
-                        parse_declared_guid(left).ok_or_else(|| {
+                        modtool_core::parse::parse_decimal_u32(left).ok_or_else(|| {
                             <A::Error as serde::de::Error>::custom(format!(
                                 "invalid GuidRanges start GUID {left:?}"
                             ))
                         })?,
-                        parse_declared_guid(right).ok_or_else(|| {
+                        modtool_core::parse::parse_decimal_u32(right).ok_or_else(|| {
                             <A::Error as serde::de::Error>::custom(format!(
                                 "invalid GuidRanges end GUID {right:?}"
                             ))
                         })?,
                     ),
                     None => {
-                        let guid = parse_declared_guid(key).ok_or_else(|| {
-                            <A::Error as serde::de::Error>::custom(format!(
-                                "invalid GuidRanges GUID/range key {key:?}"
-                            ))
-                        })?;
+                        let guid =
+                            modtool_core::parse::parse_decimal_u32(key).ok_or_else(|| {
+                                <A::Error as serde::de::Error>::custom(format!(
+                                    "invalid GuidRanges GUID/range key {key:?}"
+                                ))
+                            })?;
                         (guid, guid)
                     }
                 };
@@ -128,8 +129,6 @@ impl<'de> Deserialize<'de> for GuidRangeDeclaration {
         deserializer.deserialize_any(DeclarationVisitor)
     }
 }
-
-use modtool_core::parse::parse_decimal_u32 as parse_declared_guid;
 
 /// Whether a GUID is in the documented personal-use range
 /// (`2001000000–2001009999`). These GUIDs work for local experiments but

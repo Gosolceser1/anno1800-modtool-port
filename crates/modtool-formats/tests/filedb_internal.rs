@@ -14,7 +14,7 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use modtool_formats::filedb::{FileDbDocument, FileDbTag, FileDbVersion, write_7bit};
+use modtool_formats::filedb::{FileDbDocument, FileDbTag, FileDbVersion};
 use modtool_formats::filedb_interp::Interpreter;
 use modtool_formats::rda::RdaArchive;
 
@@ -29,6 +29,14 @@ fn hex_encode(bytes: &[u8]) -> String {
         write!(out, "{byte:02X}").expect("writing to a String cannot fail");
     }
     out
+}
+
+fn write_7bit(out: &mut Vec<u8>, mut value: u32) {
+    while value >= 0x80 {
+        out.push((value as u8 & 0x7f) | 0x80);
+        value >>= 7;
+    }
+    out.push(value as u8);
 }
 
 /// Hand-encode a FileDB v1 document. `nodes` holds the node records without

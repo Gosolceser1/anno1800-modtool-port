@@ -46,7 +46,7 @@ impl GuidCache {
             if line.is_empty() {
                 continue;
             }
-            match parse_decimal(line) {
+            match modtool_core::parse::parse_decimal_u32(line) {
                 Some(value) if value != 0 => {
                     if !cache.insert(value) {
                         skipped += 1;
@@ -207,7 +207,7 @@ fn text_guids(doc: &Document) -> Vec<u32> {
             continue;
         }
         if let Some(text) = doc.text_content(node)
-            && let Some(value) = parse_decimal(text.trim())
+            && let Some(value) = modtool_core::parse::parse_decimal_u32(text.trim())
         {
             out.push(value);
         }

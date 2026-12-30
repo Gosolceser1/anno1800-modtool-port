@@ -85,5 +85,3 @@ pub fn add_used_guid(guid: u32, registry: &mut GuidRegistry) -> bool {
     }
     registry.insert(Guid::new(guid), "used")
 }
-
-use modtool_core::parse::parse_decimal_u32 as parse_decimal;
