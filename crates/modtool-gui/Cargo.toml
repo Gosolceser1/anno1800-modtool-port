@@ -17,6 +17,7 @@ modtool-core = { path = "../modtool-core" }
 modtool-features = { path = "../modtool-features" }
 modtool-formats = { path = "../modtool-formats" }
 modtool-mods = { path = "../modtool-mods" }
+modtool-tools = { path = "../modtool-tools" }
 quick-xml.workspace = true
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",

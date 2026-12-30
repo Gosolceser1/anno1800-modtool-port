@@ -3878,8 +3878,16 @@ impl App {
         match var {
             "$M_HIST_DEL" => self.clear_history(),
             "$M_HIST_SHOW" => self.choose_from_history(),
-            "$M_DEFCOMPOSE" => self.tools().open_mod_tools_dialog(false),
-            "$M_DEFMODMAN" => self.tools().open_mod_tools_dialog(true),
+            "$M_DEFCOMPOSE" | "$M_DEFMODMAN" => {
+                let mods = self.tools().open_mod_tools_dialog(var == "$M_DEFMODMAN");
+                crate::save_tools::pick_up_mods(
+                    &self.resources,
+                    self.lang,
+                    &mods,
+                    self.loaded.as_mut(),
+                    &mut self.texts,
+                );
+            }
             "$M_DEFFERTILITY" => self.tools().open_fertility_dialog(),
             "$M_DEFGLOBAL" => self.tools().open_global_settings_dialog(),
             "$M_DEFWORLDMAPPER" => self.request_editor(EditorKind::WorldMap),

@@ -1,22 +1,12 @@
-//! GUIDs in use (`$G_USEDGUIDS`): one list for all editors and tools.
-
-use std::cell::RefCell;
-use std::path::PathBuf;
+//! GUIDs in use (`$G_USEDGUIDS`): one list for all editors and tools. The list
+//! itself is kept in [`crate::dialogs`].
 
 use modtool_features::settings::{Settings, execute_release_unused_guids};
 use modtool_mods::{Guid, GuidRegistry};
 
+use crate::dialogs;
 use crate::paths;
 use crate::resources::Resources;
-
-struct Used {
-    home: PathBuf,
-    registry: GuidRegistry,
-}
-
-thread_local! {
-    static USED: RefCell<Option<Used>> = const { RefCell::new(None) };
-}
 
 /// `RELEASEUNUSEDGUIDS` (47948): collect the GUIDs of the exported and the
 /// installed mods again. Returns how many GUIDs are free again.
@@ -32,46 +22,46 @@ pub fn refresh(resources: &Resources) -> Result<usize, String> {
         &settings.effective_game_language(&home),
     )
     .map_err(|error| error.to_string())?;
-    let released = outcome.released.len();
-    USED.with(|used| {
-        *used.borrow_mut() = Some(Used {
-            home,
-            registry: outcome.registry,
-        });
-    });
-    Ok(released)
+    dialogs::start_guid_session(u64::from(settings.base_guid), &values(&outcome.registry));
+    Ok(outcome.released.len())
 }
 
-/// Work on the list; it is read from the mods when it is used first.
+fn values(registry: &GuidRegistry) -> Vec<u64> {
+    registry
+        .guids()
+        .map(|guid| u64::from(guid.value()))
+        .collect()
+}
+
+/// Work on the list; it is read from the mods when it is used first. New GUIDs
+/// start at the base GUID of the user (`$G_BASEGUID`).
 pub fn with_registry<T>(resources: &Resources, action: impl FnOnce(&mut GuidRegistry) -> T) -> T {
-    let home = paths::home(resources);
-    let loaded = USED.with(|used| used.borrow().as_ref().is_some_and(|used| used.home == home));
-    if !loaded && let Err(error) = refresh(resources) {
+    if dialogs::guid_session_base().is_none()
+        && let Err(error) = refresh(resources)
+    {
         eprintln!("warning: could not read the used GUIDs: {error}");
-        USED.with(|used| {
-            *used.borrow_mut() = Some(Used {
-                home,
-                registry: GuidRegistry::with_legacy_reservations(),
-            });
-        });
+        let reserved = GuidRegistry::with_legacy_reservations();
+        dialogs::start_guid_session(u64::from(reserved.base()), &values(&reserved));
     }
-    USED.with(|used| action(&mut used.borrow_mut().as_mut().expect("list is loaded").registry))
+    let base = dialogs::guid_session_base()
+        .and_then(|base| u32::try_from(base).ok())
+        .unwrap_or(modtool_features::guid::GUID_MIN);
+    let mut registry = GuidRegistry::with_range(base, modtool_features::guid::GUID_MAX);
+    for guid in dialogs::used_guids() {
+        if let Ok(guid) = u32::try_from(guid) {
+            registry.insert(Guid::new(guid), "used");
+        }
+    }
+    let result = action(&mut registry);
+    dialogs::set_used_guids(&values(&registry));
+    result
 }
 
-/// `$G_BASEGUID`: the first GUID for new objects, from the settings.
-pub fn base_guid(resources: &Resources) -> u32 {
-    Settings::load(&paths::home(resources))
-        .map(|load| load.settings)
-        .unwrap_or_default()
-        .base_guid
-}
-
-/// `GETFREEGUID` (57401) from the base GUID of the user.
+/// `GETFREEGUID` (57401): the next free GUID, which is in use from now on.
 pub fn free_guid(resources: &Resources) -> Result<u32, String> {
-    let base = base_guid(resources);
     with_registry(resources, |registry| {
         registry
-            .allocate_from(Guid::new(base), "new object")
+            .allocate()
             .map(|guid| guid.value())
             .map_err(|error| error.to_string())
     })

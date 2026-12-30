@@ -1988,8 +1988,16 @@ impl ResearchApp {
             // `CHECKHISTORY` (58473) returns immediately for `$RESEARCHGUI`: no
             // history panel in the Research editor.
             "$M_HIST_DEL" | "$M_HIST_SHOW" => {}
-            "$M_DEFCOMPOSE" => self.tools().open_mod_tools_dialog(false),
-            "$M_DEFMODMAN" => self.tools().open_mod_tools_dialog(true),
+            "$M_DEFCOMPOSE" | "$M_DEFMODMAN" => {
+                let mods = self.tools().open_mod_tools_dialog(var == "$M_DEFMODMAN");
+                crate::save_tools::pick_up_mods(
+                    &self.resources,
+                    self.lang,
+                    &mods,
+                    None,
+                    &mut self.texts,
+                );
+            }
             "$M_DEFFERTILITY" => self.tools().open_fertility_dialog(),
             "$M_DEFGLOBAL" => self.tools().open_global_settings_dialog(),
             "$M_DEFWORLDMAPPER" => self.request_editor(EditorKind::WorldMap),

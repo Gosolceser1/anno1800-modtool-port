@@ -5,8 +5,9 @@
 use std::path::Path;
 
 use modtool_features::buildmenu::{BuildMenuLayout, UpdateBuildMenusOptions, update_build_menus};
-use modtool_features::guid::{ReleaseRoots, release_unused_guids};
-use modtool_features::modmanager::{PickupLayout, pickup_mods, sorter, underscore_mods};
+use modtool_features::modmanager::{
+    PickupLayout, mod_get_guid, pickup_mods_internal, underscore_mods,
+};
 use modtool_features::settings::Settings;
 use modtool_features::translation::GameTextDictionary;
 use modtool_mods::{Guid, GuidRegistry};
@@ -57,30 +58,10 @@ pub(crate) fn start_session(resources: &Resources) {
     ) {
         eprintln!("warning: {error}");
     }
-    collect_used_guids(resources, &settings);
+    if let Err(error) = crate::guids::refresh(resources) {
+        eprintln!("warning: {error}");
+    }
     refresh_build_menus(resources, &home);
-}
-
-/// `RELEASEUNUSEDGUIDS` (47948): the GUIDs used by any mod.
-fn collect_used_guids(resources: &Resources, settings: &Settings) {
-    let home = crate::paths::home(resources);
-    let report = release_unused_guids(
-        &GuidRegistry::with_base(LOWEST),
-        &ReleaseRoots {
-            modtool_xml_dir: Some(home.join("EditorFiles").join("_tAll")),
-            game_mods_dir: Some(crate::paths::game_mods_dir(resources)),
-            target_mods_dir: Some(crate::paths::new_mods_dir(resources)),
-            // The original adds the prefix twice here and then finds nothing.
-            target_prefix: None,
-            docklands_texts: None,
-        },
-    );
-    let used: Vec<u64> = report
-        .registry
-        .guids()
-        .map(|guid| u64::from(guid.value()))
-        .collect();
-    dialogs::start_guid_session(u64::from(settings.base_guid), &used);
 }
 
 /// Read the user's base GUID again (`$G_BASEGUID`), after a settings change.
@@ -421,36 +402,9 @@ pub(crate) fn after_save(
     if !saved.description_guid.trim().is_empty() {
         texts.insert(saved.description_guid, saved.description);
     }
-    // PICKUPMODS (47788)
-    let first = settings(app_root).modtool_first;
-    let layout = PickupLayout::new(app_root).with_modtool_first(first);
     let mut names = GameTextDictionary::new();
     names.add_text(saved.guid, saved.name);
-    let folder = result
-        .folder_name
-        .strip_prefix(sorter(first))
-        .unwrap_or(&result.folder_name);
-    match pickup_mods(&layout, &names, folder) {
-        Ok(report) => {
-            for warning in &report.warnings {
-                eprintln!("warning: {warning}");
-            }
-            // SCANOBJECTIO/ADDTOIMAGELIST: icons, regions and templates come
-            // from the catalog.
-            if let Some(loaded) = loaded {
-                for file in report.picked.iter().flat_map(|picked| &picked.editor_files) {
-                    let in_all = file
-                        .parent()
-                        .and_then(Path::file_name)
-                        .is_some_and(|name| name == "_tAll");
-                    if in_all && let Err(error) = loaded.add_mod_file(file) {
-                        eprintln!("warning: {error}");
-                    }
-                }
-            }
-        }
-        Err(error) => eprintln!("warning: PICKUPMODS: {error}"),
-    }
+    pick_up(app_root, &result.folder_name, &names, loaded);
     remember_last_object(app_root, saved.kind, saved.guid);
     // ANNOUNCESUCCESS (53731)
     if matches!(
@@ -461,6 +415,71 @@ pub(crate) fn after_save(
         refresh_build_menus(resources, app_root);
     }
     status(&translate(lang, "Success."), 2000);
+}
+
+/// `PICKUPMODS` (47788) and `SCANOBJECTIO` for the folder `name` of `new_mods`:
+/// its object appears in `EditorFiles`, and icons, regions and templates come
+/// from the catalog.
+fn pick_up(
+    app_root: &Path,
+    name: &str,
+    names: &GameTextDictionary,
+    loaded: Option<&mut LoadedCatalog>,
+) {
+    let layout =
+        PickupLayout::new(app_root).with_modtool_first(settings(app_root).modtool_first);
+    let report =
+        match pickup_mods_internal(&layout, names, &layout.new_mods_dir, Some(name), false) {
+            Ok(report) => report,
+            Err(error) => {
+                eprintln!("warning: PICKUPMODS: {error}");
+                return;
+            }
+        };
+    for warning in &report.warnings {
+        eprintln!("warning: {warning}");
+    }
+    let Some(loaded) = loaded else {
+        return;
+    };
+    for file in report.picked.iter().flat_map(|picked| &picked.editor_files) {
+        let in_all = file
+            .parent()
+            .and_then(Path::file_name)
+            .is_some_and(|name| name == "_tAll");
+        if in_all && let Err(error) = loaded.add_mod_file(file) {
+            eprintln!("warning: {error}");
+        }
+    }
+}
+
+/// Mods that a tool wrote to `new_mods`: their texts (`READMODLANGTEXT`
+/// 44531), GUIDs and objects are known to the editor afterwards.
+pub(crate) fn pick_up_mods(
+    resources: &Resources,
+    lang: Lang,
+    mods: &[String],
+    mut loaded: Option<&mut LoadedCatalog>,
+    texts: &mut GameTexts,
+) {
+    let home = crate::paths::home(resources);
+    for name in mods {
+        let folder = crate::paths::new_mods_dir(resources).join(name);
+        let file = folder.join("data/config/gui").join(lang.text_file_name());
+        if file.is_file()
+            && let Err(error) = texts.overlay(&file)
+        {
+            eprintln!("warning: {error}");
+        }
+        let mut names = GameTextDictionary::new();
+        for guid in mod_get_guid(&folder).unwrap_or_default() {
+            names.add_text(&guid, &texts.text_for_id(&guid));
+            if let Ok(guid) = guid.parse() {
+                dialogs::add_used_guid(guid);
+            }
+        }
+        pick_up(&home, name, &names, loaded.as_deref_mut());
+    }
 }
 
 fn last_slot(settings: &mut Settings, kind: EditorKind) -> Option<&mut String> {

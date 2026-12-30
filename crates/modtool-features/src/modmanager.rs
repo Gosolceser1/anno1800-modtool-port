@@ -1,148 +1,15 @@
-//! AutoIt mod manager / pickup / compatibility backend port.
+//! Mod folders of ModTool and the game: lists and types for the MOD Manager,
+//! switching mods on and off, taking exported mods over into `EditorFiles`,
+//! and splitting faulty mods for the construction menu.
 //!
-//! Source file: `_research/autoit/AssetEditor.decoded.au3` (5.5; 5.55 only
-//! added a debug-key display to `GETMODTYPE`, no behaviour change). Line
-//! ranges refer to that file. Pure Rust data backend: folder scanning,
-//! classification, compatibility list, pickup/import copy, enable/disable
-//! renames, safe delete and the dead-code `MODCOLLECTFIXMOD` text fixer.
-//!
-//! | AutoIt function / global | Lines | Rust entry point |
-//! |---|---|---|
-//! | `GETMODTYPE` | 47871–47920 | [`get_mod_type`], [`ModTypeInfo`], [`ModOrigin`] |
-//! | `REFRESHMODMANLISTS` | 64187–64237 | [`refresh_modman_lists`], [`ModManagerLists`], [`ModEntry`] |
-//! | `LVSETIMAGE` | 64171–64185 | [`list_icon`], [`ModListIcon`] |
-//! | `MODGETGUID` | 64238–64241 | [`mod_get_guid`] |
-//! | `MODCHECKCOMPATIBILITY` / `$ODICTCOMPAT` | 44680–44686 / 44367–44371 | [`CompatibilityList`] |
-//! | `MODDELETE` | 44687–44723 | [`mod_delete`], [`ModDeleteReport`] |
-//! | `MODNAMEGUID` | 66940–66947 | [`mod_name_guid`], [`NameGuid`] |
-//! | `SORTER` | 67472–67476 | [`sorter`] |
-//! | `MODREADTAG` | 67849–67853 | [`mod_read_tag`], [`read_mod_tag`], [`ModTag`] |
-//! | `MODFIND` | 47774–47787 | [`mod_find`] |
-//! | `GETANNOMODS` | 60219–60234 | [`get_anno_mods`], [`anno_mods`], [`AnnoModsFilter`] |
-//! | `SPLITMOD` | 74315–74377 | [`split_mod`], [`filter_split_mod_xml`], [`SplitModReport`], [`SplitModFilterReport`] (`XMLPATCH` 60209–60218 via `buildmenu::apply_menu_modops`) |
-//! | `ISSEPMOD` | 63590–63613 | [`is_sep_mod`] |
-//! | `UNDERSCOREMODS` / `_UNDERSCOREMODS` | 47997–48064 | [`underscore_mods`], [`underscore_mods_dir`], [`underscore_rename_target`], [`UnderscoreReport`] |
-//! | `PICKUPMODS` | 47788–47791 | [`pickup_mods`] |
-//! | `PICKUPMODS_INTERNAL` | 47792–47870 | [`pickup_mods_internal`], [`PickupReport`], [`PickupLayout`] |
-//! | `PICKUPMODSCOPYFILES` | 47672–47748 | file-copy branch of [`pickup_mods_internal`], [`pickup_folder`] |
-//! | `PICKUPMODSCOPYICONS` | 47749–47773 | icon-only branch of [`pickup_mods_internal`] |
-//! | `MODCOLLECTFIXMOD` | 66953–67002 | [`mod_collect_fix_mod`], [`ModFixOutcome`], [`ModFixReport`] |
-//! | `CREATEMODMANGUI` data actions | 64454–64892 | [`ModManager::add_mod_from_source`], [`ModManager::set_mod_active`], [`ModManager::rename_mod`], [`ModManager::delete_mod_folder`], [`ModManager::read_description`], [`ModManager::save_description`], [`ModManager::clear_loader_cache`] |
-//! | `CREATEMODTAG` | 69447–69461 | `modtool_mods::ModMetadata` (already ported in `modtool-mods`) |
-//! | `GETVALUEXML` | 51657–51696 | template/fertility fallback inside [`get_mod_type`] |
-//! | `FILENAMEWILD` (tag probe) | 48414–48444 | exact `modtool.tag` check inside [`get_mod_type`] |
-//!
-//! `GETMODTYPE` also reads Anno Mod Loader `modinfo.json` metadata: a folder
-//! without `modtool.tag` stays `Alien` (as in the original, where such folders
-//! return an empty content type), but its `modinfo.json` / legacy
-//! `modinfo.Json` is parsed into [`ModInfoSummary`] (name/category/ModID/…).
-//! `modtool_mods::ModInfo` strict validation is exposed as
-//! [`ModInfoSummary::strict_valid`]; it intentionally rejects legacy ModTool
-//! files with `Version: "1"` and `null` arrays.
-//!
-//! # Deliberate deviations (original defects fixed / safety)
-//!
-//! 1. **`GETMODTYPE` duplicate `yard_` branch.** 47896–47902 checked `yard_`
-//!    twice, so the `Trade Route` branch was unreachable; the second check is
-//!    now `trade_` (matching `ISSEPMOD`/`COMPOSERFILLLIST`, which use
-//!    `trade_`). AutoIt comparisons are case-insensitive; all type/prefix
-//!    tests here are ASCII case-insensitive.
-//! 2. **`MODNAMEGUID` returned the wrong field.** 66944–66945 assigned
-//!    `$RETARR[0] = $ARR[1]` and `$RETARR[1] = StringTrimRight($ARR[1], 4)`
-//!    (trimming the GUID twice instead of the name). The port returns
-//!    `guid` from the part before ` [` and the display name between ` [` and
-//!    `]` with the trailing `.xml` removed.
-//! 3. **`MODDELETE` wildcard injection and path scope.** `$DEL_GUID & " *"`
-//!    was used as a file pattern, so a GUID containing `*`, `?` or `..` could
-//!    match unrelated files. [`mod_delete`] accepts decimal GUIDs only and
-//!    walks `EditorFiles` itself without following symlinks/reparse points.
-//! 4. **Unsafe directory deletes.** `DirRemove($PATH, 1)` was called on paths
-//!    built from list-view text. All mutating APIs validate a single
-//!    portable folder name (no separators/`..`/reserved device names), refuse
-//!    symlinks/reparse points, and only touch children of caller-supplied
-//!    roots.
-//! 5. **`MODCOLLECTFIXMOD` never worked.** It moved the file to `.in` and
-//!    then read the moved-away original (`_FILEREADTOARRAY($FNAME, ...)`
-//!    after `FileMove($FNAME, $FNAME & ".in")`), returning 0; it also left
-//!    the `.in` file behind and replaced only the first matching line of the
-//!    texts file per key (`ExitLoop`). The port reads the original, keeps the
-//!    `.guid` backup, replaces every occurrence, writes atomically and never
-//!    leaves `.in` files. The unused `$LOWEST` parameter is dropped.
-//! 6. **Active/passive overwrite is explicit.** `BTACTIVATEMOD` deleted the
-//!    active target folder without confirmation before moving. The port
-//!    refuses an existing destination unless `overwrite` is passed, and even
-//!    then guards the removed folder (name validation, no links). The
-//!    `BTADDMOD` source copy reports `DestinationExists` instead of silently
-//!    merging.
-//! 7. **`UNDERSCOREMODS` collision handling.** `DirMove` failures were
-//!    ignored mid-loop. Renames are now preflighted per folder; existing
-//!    targets are reported in [`UnderscoreReport::conflicts`] and left
-//!    untouched (no silent partial overwrite). Hidden/untagged folders are
-//!    reported instead of skipped silently. `$MODE = 1` boolean typo in
-//!    `UNDERSCOREMODS` (47999/48001) is replaced by the real `modtool_first`
-//!    flag.
-//! 8. **Tag probe.** `FILENAMEWILD(<mod>\modtool.tag)` appended `*` and fell
-//!    back to `EditorFiles\_tAll\modtool.tag*`, which could classify an
-//!    unrelated mod as `ModTool`. Only `<mod>\modtool.tag` itself counts.
-//! 9. **Pickup safety and robustness.** `PICKUPMODS` concatenated the XML
-//!    `GUID` into file names and the first `</Asset>` line was detected by a
-//!    line scanner that skipped lines containing both content and `</Asset>`.
-//!    The port extracts the first `ModOp` with the tolerant DOM and formats
-//!    it in-process (no `BeautifyXML.exe`, no `Temp\import_<guid>.xml`
-//!    scratch file), validates the GUID as one safe file name, creates the
-//!    destination folders (`_tAll` is absent in the shipped distribution),
-//!    and returns the files/`$ODICTPRODCHAINS` entries instead of mutating
-//!    process globals. The external `WATCHDOG("add_asset" …)` call is not
-//!    spawned; the written wrapper paths are returned for the in-process
-//!    `modtool-tools` WatchDog.
-//! 10. **Precise GUID comparisons.** `DICTAPPENDITEM`'s substring test is
-//!     replaced by whole-token comparisons in
-//!     [`ProductionChainEntry`] appends (as in `icons::IconLibrary`).
-//! 11. **Compatibility list normalization.** `unsupported.guid` lines and
-//!     lookups are trimmed and numeric keys ignore leading zeros
-//!     (`024116` = `24116`); blank lines are skipped.
-//! 12. **No message boxes / dialogs.** `SHOWINFOMSG`, `YESNO`, `GETUSERVALUE`,
-//!     `CURSORWAIT` and `WinGetHandle` are GUI concerns; outcomes are returned
-//!     in reports and errors.
-//! 13. **`GETANNOMODS` ordering/safety.** `_FILELISTTOARRAY` order is OS
-//!     dependent; [`get_anno_mods`] sorts names case-insensitively and skips
-//!     symlinks (like the other scanners in this module). Type `1`/`2` probe
-//!     `<name>/modtool.tag` case-insensitively; plain file entries have no tag.
-//! 14. **`SPLITMOD` in-process splitter.** [`filter_split_mod_xml`] keeps the
-//!     legacy line scanner and the three `_XMLGETVALUE` probes, but validates
-//!     each candidate as XML before keeping it (invalid candidates are counted
-//!     in `unparsed` and never left as stray temp files), keeps a non-self-
-//!     closing single-line `<ModOp …>…</ModOp>` intact (the `While` loop was
-//!     skipped and only `</ModOp>` written) and closes an unterminated block at
-//!     EOF. [`split_mod`] writes the kept `<mod_folder>%04d.xml` files under a
-//!     caller-supplied writable `temp_root/splitmods` (never a shipped tree),
-//!     rejects traversal in `mod_folder`, returns `ModNotFound` for a missing
-//!     `assets.xml` (legacy returned `0`), and applies `$ORGFILE` patches with
-//!     [`crate::buildmenu::apply_menu_modops`] instead of the external
-//!     `xmltest.exe` (`XMLPATCH`, 60209–60218); patch warnings are reported.
-//!
-//! # GUI-only / out-of-scope functions left to `crates/modtool-gui`
-//!
-//! * `CREATEMODMANGUI` widgets and event loop (64454–64892) and
-//!   `REFRESHMODMANLISTS` list-view items/images are ported in
-//!   `modtool-gui::modman_ui` (`ModManDialog`); the data backend is
-//!   [`ModManager`] / [`refresh_modman_lists`].
-//! * `CREATEJOINGUI` (63742–64170), `COMPOSERFILLLIST` (63520–63589),
-//!   `SHOWPACKAGE` (63626–63647), `COPYMOD` (63648–63697) and
-//!   `MODPACKAGESAVE` (63698–63741): composer/package GUI in
-//!   `modtool-gui::modman_ui::ComposerDialog`; `PACKMOD`/`UNPACKMOD`
-//!   (69462–69527) are covered by the `modtool-mods` compiler.
-//! * `MODCOLLECTSCANNER` (67003–67078), `MODCOLLECTGUIDS` (67079–67175):
-//!   dead in 5.5 and list-view bound; ported in `modtool-gui::collectguids_ui`
-//!   (backend `mod_collect_guids`/`scan_mods` in that GUI module); the fixer
-//!   they feed ([`mod_collect_fix_mod`]) is ported here and accepts the GUID
-//!   mapping.
-//! * `INTEGRATEMOD` (48104–48198), `INTEGRATEGETTARGETFOLDER`
-//!   (48199–48225), `SCANALIENFOLDER` (48065–48103), `SEPMODLOAD` and the
-//!   other separate-mod loaders: GUI-driven mod integration flows outside
-//!   this scope (the `modtool-mods` store covers install).
-//! * `UPDATEBUILDMENUS` / `UPDATEMENUPREVIEW` (called by `MODDELETE`),
-//!   `INFOBOX`, `GETUSERVALUE`, `YESNO`.
+//! What the original does wrong and this port does right:
+//! * `GETMODTYPE` tested `yard_` twice, so trade routes had no type (47899).
+//! * `MODNAMEGUID` returned the GUID in both fields (66944).
+//! * `UNDERSCOREMODS` has a typo in its mode test (47999); a mod that cannot
+//!   be renamed is reported and does not stop the others.
+//! * `MODCOLLECTFIXMOD` read the file it had just moved away (66953).
+//! * Folder names and GUIDs from lists are checked before anything is deleted,
+//!   and links are never followed.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -365,7 +232,7 @@ fn sort_names(names: &mut [String]) {
 
 /// Immediate directory names of `dir`, sorted case-insensitively, excluding
 /// symlinks/reparse points. Missing directories yield an empty list.
-fn list_child_dirs(dir: &Path) -> Vec<String> {
+pub fn list_child_dirs(dir: &Path) -> Vec<String> {
     let Ok(entries) = fs::read_dir(dir) else {
         return Vec::new();
     };
@@ -678,14 +545,14 @@ pub fn mod_read_tag(mod_folder: &Path) -> String {
 pub struct NameGuid {
     /// Part before ` [`.
     pub guid: String,
-    /// Display name between ` [` and `]` with `.xml` removed (deviation 2).
+    /// Display name between ` [` and `]` with `.xml` removed.
     pub name: String,
 }
 
 /// `MODNAMEGUID($FILENAME)` (66940–66947).
 ///
 /// Returns `None` unless the name contains exactly one ` [` separator.
-/// Deviation 2: the original trimmed four characters from the GUID field
+/// The original trimmed four characters from the GUID field
 /// instead of the name field; the port returns the display name between
 /// ` [` and `]` with a trailing `.xml` (case-insensitive) removed and leaves
 /// names without `.xml`/`]` intact.
@@ -934,7 +801,7 @@ fn assets_has_fertility(assets_path: &Path) -> bool {
 ///    when the tag has a second, empty line);
 /// 3. `MOD package` without `package_dir.txt` becomes `Old MOD Package`;
 /// 4. line 1 `Bonus-Mod` forces origin `ModTool` and content `Bonus-Mod`;
-/// 5. `yard_`, `0fert_`, `trade_` (fixed, deviation 1), `lst_`, `pub_`,
+/// 5. `yard_`, `0fert_`, `trade_`, `lst_`, `pub_`,
 ///    `0pop_`, `field_` prefixes (after `SORTER()`) override the content type;
 /// 6. an empty content type falls back to the first `<Asset><Template>`
 ///    value of `assets.xml`, then to `Fertility` when
@@ -985,7 +852,7 @@ pub fn get_mod_type(
     } else if starts_with_ci(mod_name, &prefix("0fert_")) {
         content_type = "Fertility".to_owned();
     } else if starts_with_ci(mod_name, &prefix("trade_")) {
-        // Deviation 1: original repeated `yard_` here, making this branch
+        // The original repeated `yard_` here, making this branch
         // unreachable; `ISSEPMOD`/`COMPOSERFILLLIST` use `trade_`.
         content_type = "Trade Route".to_owned();
     } else if starts_with_ci(mod_name, &prefix("lst_")) {
@@ -1007,6 +874,20 @@ pub fn get_mod_type(
     info.origin = origin;
     info.content_type = content_type;
     Ok(info)
+}
+
+/// Type column of the MOD Composer (`COMPOSERFILLLIST` 63551–63581).
+pub fn composer_type(mod_folder: &Path) -> String {
+    let name = mod_folder.file_name().unwrap_or_default();
+    if let Some(kind) = is_sep_mod(&name.to_string_lossy()) {
+        return kind.to_owned();
+    }
+    let assets = assets_xml_in(mod_folder);
+    let template = assets_template(&assets);
+    if template.is_empty() && assets_has_fertility(&assets) {
+        return "Fertility".to_owned();
+    }
+    template
 }
 
 // ---------------------------------------------------------------------------
@@ -1191,7 +1072,7 @@ fn collect_guid_mod_wrappers(
 ///    `//Asset/Values/Standard/GUID` of `assets.xml` equals `del_guid`, that
 ///    mod folder is removed (`DirRemove(..., 1)`) and scanning stops.
 ///
-/// Deviation 3/4: `del_guid` must be a positive decimal number (no wildcard
+/// `del_guid` must be a positive decimal number (no wildcard
 /// injection), symlinks/reparse points are never followed, and only
 /// `EditorFiles` children are deleted.
 pub fn mod_delete(
@@ -1260,7 +1141,7 @@ pub struct UnderscoreReport {
     pub renamed: Vec<ModRename>,
     /// Folders whose computed target equals their current name.
     pub unchanged: Vec<String>,
-    /// Renames skipped because the target folder already exists.
+    /// Folders that kept their name: the new one exists or the folder is in use.
     pub conflicts: Vec<ModRename>,
     /// Renames skipped because the target name failed validation.
     pub rejected: Vec<ModRename>,
@@ -1339,8 +1220,8 @@ fn remove_dir_all_safe(dir: &Path) -> Result<bool, ModManagerError> {
 ///
 /// Folders starting with `.` are skipped; folders without `modtool.tag` are
 /// skipped; the target from [`underscore_rename_target`] is applied with
-/// `DirMove`. Existing targets are reported as conflicts and left alone
-/// (deviation 7). With `dry_run` nothing is renamed but the plan is returned.
+/// `DirMove`. Existing targets are reported as conflicts and left alone.
+/// With `dry_run` nothing is renamed but the plan is returned.
 pub fn underscore_mods_dir(
     dir: &Path,
     modtool_first: bool,
@@ -1373,20 +1254,17 @@ pub fn underscore_mods_dir(
             continue;
         }
         let destination = dir.join(&target);
-        if destination.exists() {
-            report.conflicts.push(ModRename {
-                from: name,
-                to: target,
-            });
-            continue;
-        }
-        if !dry_run {
-            fs::rename(&folder, &destination).map_err(|error| io_error(&folder, error))?;
-        }
-        report.renamed.push(ModRename {
+        let blocked =
+            destination.exists() || (!dry_run && fs::rename(&folder, &destination).is_err());
+        let rename = ModRename {
             from: name,
             to: target,
-        });
+        };
+        if blocked {
+            report.conflicts.push(rename);
+        } else {
+            report.renamed.push(rename);
+        }
     }
     Ok(report)
 }
@@ -1742,7 +1620,7 @@ pub fn pickup_mods(
 ///   `Public`/`Vehicle`/`Product`/`Factory`/`Farm`/`Item` types.
 ///
 /// Reports warnings instead of `SHOWINFOMSG` and does not invoke
-/// `WATCHDOG`/`BEAUTIFYXML` processes (deviation 9).
+/// `WATCHDOG`/`BEAUTIFYXML` processes.
 pub fn pickup_mods_internal(
     layout: &PickupLayout,
     texts: &GameTextDictionary,
@@ -2037,7 +1915,7 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), ModManagerError> {
 ///   characters are preserved; files are replaced atomically and no `.in`
 ///   scratch files remain.
 ///
-/// Deviation 5: original read the moved-away file and returned 0 for every
+/// The original read the moved-away file and returned 0 for every
 /// mod; this implementation performs the intended fix. The unused `$LOWEST`
 /// argument is not part of the Rust signature.
 pub fn mod_collect_fix_mod(
@@ -2144,20 +2022,6 @@ fn copy_dir_merge(source: &Path, destination: &Path) -> Result<CopyStats, ModMan
         }
     }
     Ok(stats)
-}
-
-/// Result of copying a source mod folder into `<anno>/mods`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ModCopyOutcome {
-    /// Source folder that was copied.
-    pub source: PathBuf,
-    /// Destination folder in `<anno>/mods` (with `_`/`__` prefix for
-    /// ModTool-first mode and `-` for inactive).
-    pub destination: PathBuf,
-    /// Number of files copied.
-    pub files_copied: usize,
-    /// Number of bytes copied.
-    pub bytes_copied: u64,
 }
 
 /// Result of moving/renaming a mod folder.
@@ -2382,73 +2246,24 @@ impl ModManager {
         )
     }
 
-    /// `BTADDMOD` / `IDDBLCLK 3002` (64787–64844): copy a mod folder from
-    /// `source_root` (`$GGPACKAGES`, `$GGTARGET` or `res/BonusMods`) into
-    /// `<anno>/mods`.
-    ///
-    /// Target name: leading `_` stripped; in ModTool-first mode `_` is added
-    /// again for ModTool mods and an extra `_` for `MOD package` mods
-    /// (`__name`). Inactive copies (`active = false`, `BTADDMOD`) are prefixed
-    /// with `-` (`-__name`, `-_name`, `-name`). An existing destination is an
-    /// error unless `overwrite` is true, in which case the source files are
-    /// merged over it (`DirCopy(..., 1)`).
-    pub fn add_mod_from_source(
-        &self,
-        source_root: &Path,
-        folder_name: &str,
-        active: bool,
-        overwrite: bool,
-    ) -> Result<ModCopyOutcome, ModManagerError> {
-        validate_mod_folder_name(folder_name)?;
-        let source = source_root.join(folder_name);
-        let metadata = fs::symlink_metadata(&source).map_err(|error| {
-            if is_not_found(&error) {
-                ModManagerError::ModNotFound(source.clone())
-            } else {
-                io_error(&source, error)
-            }
-        })?;
-        if is_link_or_reparse(&metadata) {
-            return Err(ModManagerError::Symlink(source.clone()));
-        }
-        if !metadata.is_dir() {
-            return Err(ModManagerError::NotADirectory(source.clone()));
-        }
-        let mut name = strip_leading(folder_name, '_').to_owned();
-        if self.modtool_first {
-            name.insert(0, '_');
-            if mod_read_tag(&source).eq_ignore_ascii_case("MOD package") {
-                name.insert(0, '_');
-            }
-        }
-        let target_name = if active { name } else { format!("-{name}") };
-        validate_mod_folder_name(&target_name)?;
-        let mods_dir = self.mods_dir();
-        let destination = mods_dir.join(&target_name);
-        if destination.exists() {
-            if !overwrite {
-                let name = destination
-                    .file_name()
-                    .map(|name| name.to_string_lossy().into_owned())
-                    .unwrap_or_default();
-                return Err(ModManagerError::DestinationExists(name));
-            }
-            let existing = fs::symlink_metadata(&destination)
-                .map_err(|error| io_error(&destination, error))?;
-            if is_link_or_reparse(&existing) {
-                return Err(ModManagerError::Symlink(destination));
-            }
-            if !existing.is_dir() {
-                return Err(ModManagerError::NotADirectory(destination));
-            }
-        }
-        let stats = copy_dir_merge(&source, &destination)?;
-        Ok(ModCopyOutcome {
-            source,
-            destination,
-            files_copied: stats.files,
-            bytes_copied: stats.bytes,
-        })
+    /// Folder name for the mod `source` in the game's `mods` (64790–64800):
+    /// ModTool's mods get `_` and packages `__` when they are loaded first,
+    /// inactive ones start with `-`.
+    pub fn target_name(&self, source: &Path, active: bool) -> String {
+        let folder = source.file_name().unwrap_or_default().to_string_lossy();
+        let prefix = match (
+            self.modtool_first,
+            mod_read_tag(source).eq_ignore_ascii_case("MOD package"),
+        ) {
+            (false, _) => "",
+            (true, false) => "_",
+            (true, true) => "__",
+        };
+        format!(
+            "{}{prefix}{}",
+            if active { "" } else { "-" },
+            strip_leading(&folder, '_')
+        )
     }
 
     /// `BTACTIVATEMOD` (64849–64862) / `BTDEACTIVATEMOD` (64863–64876):
@@ -2542,7 +2357,7 @@ impl ModManager {
             return Err(ModManagerError::NotADirectory(source));
         }
         let destination = base_dir.join(new_name);
-        if destination.exists() {
+        if destination.exists() && old_name.to_lowercase() != new_name.to_lowercase() {
             return Err(ModManagerError::DestinationExists(new_name.to_owned()));
         }
         fs::rename(&source, &destination).map_err(|error| io_error(&source, error))?;

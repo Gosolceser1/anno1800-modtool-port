@@ -74,48 +74,32 @@ impl Tools<'_> {
             crate::split_ui::open_split_assets(self.hwnd, self.lang, self.resources, options);
     }
 
-    /// Tools menu `$M_DEFMODMAN` / `$M_DEFCOMPOSE`: native `CREATEMODMANGUI`
-    /// (F42, 64454–64892) and `CREATEJOINGUI` (F40, 63742–64170). The dialogs
-    /// jump to each other (`$BTJUMPCOMPOSER` / `$BTJUMPMODMAN`), so they are
-    /// looped here until one closes. `ModManager` paths live in the writable
-    /// sandbox `<settings-app-root>/mod-tools` (game dir `anno/`), never in
-    /// the shipped `ModTool_5.5/ModTool/new_mods` or the game `mods` folder
-    /// (deviation: read-only original tree).
-    pub(crate) fn open_mod_tools_dialog(&self, start_manager: bool) {
-        seed_sandbox_bonus_mods(self.resources);
-        let manager = mod_tools_manager(self.resources, self.lang);
-        let mut manager_page = start_manager;
+    /// MOD Manager (`$M_DEFMODMAN`) and MOD Composer (`$M_DEFCOMPOSE`); each has
+    /// a button that opens the other one. Returns the mods that the composer
+    /// wrote to `new_mods`.
+    pub(crate) fn open_mod_tools_dialog(&self, start_manager: bool) -> Vec<String> {
+        let mut unpacked = Vec::new();
+        let mut show_manager = start_manager;
         loop {
-            if manager_page {
-                let options = crate::modman_ui::ModManOptions::new(manager.clone());
-                match crate::modman_ui::mod_manager(
-                    self.hwnd,
-                    self.lang,
-                    self.resources,
-                    options,
-                ) {
-                    Some(crate::modman_ui::ModManExit::Composer) => manager_page = false,
-                    _ => break,
-                }
+            let manager = mod_tools_manager(self.resources, self.lang);
+            let go_on = if show_manager {
+                crate::modman_ui::mod_manager(self.hwnd, self.lang, self.resources, manager)
             } else {
-                let options = crate::modman_ui::ComposerOptions::new(manager.clone());
-                match crate::modman_ui::mod_composer(
-                    self.hwnd,
-                    self.lang,
-                    self.resources,
-                    options,
-                ) {
-                    Some(crate::modman_ui::ComposerExit::ModManager) => manager_page = true,
-                    _ => break,
-                }
+                let (go_on, mods) =
+                    crate::composer_ui::mod_composer(self.hwnd, self.lang, self.resources, manager);
+                unpacked.extend(mods);
+                go_on
+            };
+            if !go_on {
+                return unpacked;
             }
+            show_manager = !show_manager;
         }
     }
 
     /// Tools menu `$M_DEFGUIDMGR`: native `CREATEGUIDMGR` (F47, 67854–67975).
     pub(crate) fn open_guid_manager_dialog(&self) {
-        let options = guid_manager_options(self.hwnd, self.lang, self.resources);
-        crate::guid_ui::create_guid_manager(options, self.resources);
+        crate::guid_ui::guid_manager(self.hwnd, self.lang, self.resources);
     }
 
     /// Tools menu `$M_DEFGLOBAL`: native `CREATEGLOBALGUI` (F43, 65044–65471).
@@ -510,60 +494,19 @@ pub(crate) fn splitter_readonly_source(
     None
 }
 
-/// Seed the shipped bundled `res/BonusMods` into the writable `mod-tools`
-/// sandbox once, so source mode 3 of the MOD manager lists the bundled bonus
-/// mods without reading or writing the read-only shipped tree.
-pub(crate) fn seed_sandbox_bonus_mods(resources: &Resources) {
-    let sandbox = crate::paths::home(resources)
-        .join("res")
-        .join("BonusMods");
-    if sandbox.exists() {
-        return;
-    }
-    let Some(shipped) = &resources.modtool_dir else {
-        return;
-    };
-    let source = shipped.join("res").join("BonusMods");
-    if source.is_dir() {
-        let _ = copy_sandbox_tree(&source, &sandbox);
-    }
-}
-
-/// `ModManager` rooted in the writable tool sandbox
-/// (`<settings-app-root>/mod-tools`, game dir `anno/`), never the shipped
-/// `ModTool_5.5/ModTool/new_mods` or the user's game `mods` folder (deviation:
-/// keeps the read-only original tree hash-identical).
+/// The mod folders of ModTool and the game with the user's load order.
 pub(crate) fn mod_tools_manager(
     resources: &Resources,
     lang: Lang,
 ) -> modtool_features::modmanager::ModManager {
-    let root = crate::paths::home(resources);
-    let anno = crate::paths::game_dir(resources);
-    let language = lang.game_language_name();
-    let mut manager =
-        modtool_features::modmanager::ModManager::new(&root, &anno).with_language(language);
-    // The folder every editor exports to, so new mods show up in the manager.
-    manager.new_mods_dir = crate::paths::new_mods_dir(resources);
-    manager
-}
-
-/// Opening options for `CREATEGUIDMGR` (F47) in the writable MOD-tools
-/// sandbox: `new_mods` is shared with the MOD composer (`$M_DEFMODMAN` /
-/// `$M_DEFCOMPOSE`) and the fertility editor, and `guids.cache` lives in the
-/// sandbox `Temp/` — never the shipped `ModTool_5.5/ModTool` tree.
-pub(crate) fn guid_manager_options(
-    parent: HWND,
-    lang: Lang,
-    resources: &Resources,
-) -> crate::guid_ui::GuidManagerOptions {
-    let root = crate::paths::home(resources);
-    crate::guid_ui::GuidManagerOptions {
-        parent,
-        lang,
-        new_mods_dir: root.join("new_mods"),
-        cache_path: root.join("Temp").join("guids.cache"),
-        suppress_dialogs: false,
-    }
+    let home = crate::paths::home(resources);
+    let settings = modtool_features::settings::Settings::load(&home)
+        .map(|load| load.settings)
+        .unwrap_or_default();
+    modtool_features::modmanager::ModManager::new(&home, crate::paths::game_dir(resources))
+        .with_language(lang.game_language_name())
+        .with_new_mods_dir(crate::paths::new_mods_dir(resources))
+        .with_modtool_first(settings.modtool_first)
 }
 
 /// Opening options for `CREATEFERTILITYGUI` (F29): the module's sandbox
