@@ -1979,9 +1979,9 @@ impl PopulationDemandEditor {
     ///
     /// Aborts without changes when any GUID is already listed (duplicate
     /// check 50161; the port pre-checks all GUIDs instead of leaving a
-    /// partial add). Otherwise appends a row per GUID, selects the last one,
-    /// clears the inputs, sets `HappinessValue = "5"` (and `Amount = "3600"`
-    /// when not abstract) and runs `SAVEDEMANDVALUES(0)`. The caller then
+    /// partial add). Otherwise appends a row per GUID, clears the inputs, sets
+    /// `HappinessValue = "5"` (and `Amount = "3600"` when not abstract) and
+    /// runs `SAVEDEMANDVALUES(0)` for each of them. The caller then
     /// runs `REFRESHDEMAND(0)` (71675), i.e.
     /// [`refresh_demand`](Self::refresh_demand).
     pub fn add_consumer(&mut self, guids: &[String]) -> Result<DemandAddReport, String> {
@@ -2040,23 +2040,23 @@ impl PopulationDemandEditor {
                 colour: None,
             });
         }
-        // 50164–50165: _GUICtrlListView_ClickItem(list, count - 1).
-        self.selected_population = self.rows.last().map(|row| row.population_guid.clone());
-        // 50166–50172: clear inputs, HappinessValue = "5", non-abstract
-        // Amount = "3600" (all nine inputs cleared; fixed defect for [9]).
+        // 50164-50173. The original saves only the last population, and the
+        // others are gone after the REFRESHDEMAND that follows.
         self.values.clear();
         self.values.happiness_value = "5".to_owned();
         if !self.is_abstract {
             self.values.amount = "3600".to_owned();
         }
-        let save = self.save_demand_values()?;
-        // 50173 saved the selected (last added) row; the earlier added rows
-        // remain listed until the caller's REFRESHDEMAND rebuilds the list.
+        let mut save = None;
+        for guid in &guids {
+            self.selected_population = Some(guid.clone());
+            save = Some(self.save_demand_values()?);
+        }
         Ok(DemandAddReport {
             added: guids,
             duplicates: Vec::new(),
             selected_population: self.selected_population.clone(),
-            save: Some(save),
+            save,
             rows: self.rows.clone(),
             values: self.values.clone(),
             category: self.category,
@@ -2154,6 +2154,41 @@ impl PopulationDemandEditor {
             controls: self.controls_state(),
             notes,
         })
+    }
+
+    /// Give `to` the demands of `from`, for a new object made from a product.
+    /// Populations that already want `to` keep their values.
+    pub fn copy_product(&self, from: &str, to: &str) -> Result<(), String> {
+        let path = self.layout.working_demands_path();
+        let describe = |error: &dyn std::fmt::Display| format!("{}: {error}", path.display());
+        let bytes = fs::read(&path).map_err(|error| describe(&error))?;
+        let mut doc = Document::parse_bytes(&bytes).map_err(|error| describe(&error))?;
+        let mut changed = false;
+        for population in POPULATION_GUIDS {
+            let Some(inputs) = find_asset_by_guid(&doc, population).and_then(|asset| {
+                doc.find_path(asset, &["Values", "PopulationLevel7", "PopulationInputs"])
+            }) else {
+                continue;
+            };
+            let Some(item) = find_item(&doc, inputs, from) else {
+                continue;
+            };
+            if find_item(&doc, inputs, to).is_some() {
+                continue;
+            }
+            let copy = doc.clone_subtree(item).map_err(|error| describe(&error))?;
+            if let Some(product) = doc.child(copy, "Product") {
+                doc.set_text_content(product, to)
+                    .map_err(|error| describe(&error))?;
+            }
+            doc.append_child(inputs, copy)
+                .map_err(|error| describe(&error))?;
+            changed = true;
+        }
+        if changed {
+            write_atomic(&path, &doc.to_bytes())?;
+        }
+        Ok(())
     }
 
     /// `RESETPOPULATION($ID)` (50195–50198): find

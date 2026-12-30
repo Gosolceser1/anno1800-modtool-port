@@ -100,9 +100,8 @@
 //! Product app as `Option<DemandPreviewPanel>` and dropped when `handle_event`
 //! returns `true` or when the Product editor closes. Event routing: the only
 //! events that finish the panel are a `BN_CLICKED` command from
-//! `$BTCLOSEDEMANDPREVIEW`, a `WM_CLOSE` on the panel window, and Esc whose
-//! `window` is the panel or one of its controls; all other events return
-//! `false` and should be handled by the Product editor as before. Because
+//! `$BTCLOSEDEMANDPREVIEW` and a `WM_CLOSE` on the panel window; all other
+//! events return `false` and should be handled by the Product editor. Because
 //! `handle_event` consumes the event, pass panel-targeted events to it and
 //! handle everything else in the editor loop (or check
 //! [`DemandPreviewPanel::is_panel_event`] before routing).
@@ -168,10 +167,9 @@
 //!    instances.
 //! 10. **Event loop**: `CHECKDEMANDPREVIEW` only handled the Close button
 //!     (`$BTCLOSEDEMANDPREVIEW`) and busy-waited for the left mouse release.
-//!     The port closes on the Close button, Esc pressed on the panel or one
-//!     of its controls, `WM_CLOSE` on the panel, and offers
-//!     [`DemandPreviewPanel::close`]; the mouse-release busy wait is not
-//!     reproduced.
+//!     The port closes on the Close button and `WM_CLOSE` on the panel, and
+//!     offers [`DemandPreviewPanel::close`]; the mouse-release busy wait is
+//!     not reproduced.
 //! 11. **Language switch**: [`DemandPreviewPanel::set_language`] re-translates
 //!     the title, Basics/Luxury labels and Close button in place, reloads
 //!     `TEXTFORID` texts and refreshes tooltips (the original reloads the
@@ -377,7 +375,6 @@ pub const POPVAL_HEATVALUE: usize = 7;
 /// `$POPVAL_REQUIREDFLOORLEVEL`.
 pub const POPVAL_REQUIREDFLOORLEVEL: usize = 8;
 
-const VK_ESCAPE: u32 = 0x1B;
 const BN_CLICKED: u16 = 0;
 const RES_FILE_EMPTY_BUTTON: &str = "pop_empty_btn.bmp";
 const RES_FILE_BACK_DEFAULT: &str = "back_factory.bmp";
@@ -1328,8 +1325,8 @@ pub struct DemandPreviewPanel {
     icon_cache: HashMap<PathBuf, Option<RgbaImage>>,
     copy_report: PopulationCopyReport,
     last_error: Option<String>,
-    /// `CHECKDEMANDPREVIEW` returned 1 (`$BTCLOSEDEMANDPREVIEW`), Esc or
-    /// window close.
+    /// `CHECKDEMANDPREVIEW` returned 1 (`$BTCLOSEDEMANDPREVIEW`), or the
+    /// window was closed.
     pub done: bool,
 }
 
@@ -1783,8 +1780,7 @@ impl DemandPreviewPanel {
     /// Returns `true` when the panel is done and must be dropped:
     ///
     /// * `$BTCLOSEDEMANDPREVIEW` click (`BN_CLICKED`);
-    /// * `WM_CLOSE` on the panel window;
-    /// * Esc (`VK_ESCAPE`) pressed on the panel or one of its controls.
+    /// * `WM_CLOSE` on the panel window.
     ///
     /// Clicks on the 48 demand buttons and events for other windows are
     /// ignored (they return `false`).
@@ -1792,14 +1788,6 @@ impl DemandPreviewPanel {
         let hwnd = self.form.hwnd as isize;
         match event {
             UiEvent::Close { window } if window == hwnd => {
-                self.done = true;
-                true
-            }
-            UiEvent::Key {
-                vk: VK_ESCAPE,
-                window,
-                ..
-            } if self.is_panel_window(window) => {
                 self.done = true;
                 true
             }
@@ -1865,8 +1853,8 @@ impl Drop for DemandPreviewPanel {
 /// Blocking convenience wrapper around [`DemandPreviewPanel`] for standalone
 /// callers/tools: opens the panel (see [`DemandPreviewPanel::open`]), pumps
 /// messages and feeds drained [`UiEvent`]s to
-/// [`handle_event`](DemandPreviewPanel::handle_event) until the Close button,
-/// Esc or window close ends it. The Product editor should instead keep the
+/// [`handle_event`](DemandPreviewPanel::handle_event) until the Close button
+/// or window close ends it. The Product editor should instead keep the
 /// panel in its own event loop (see the module header) and never disables its
 /// window while the preview is open, exactly like the source.
 pub fn run_demand_preview(

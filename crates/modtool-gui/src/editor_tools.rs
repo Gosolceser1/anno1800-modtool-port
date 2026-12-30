@@ -13,7 +13,8 @@ use crate::app::APP_TITLE;
 use crate::finder_ui::{FinderCatalog, FinderEntry};
 use crate::form::Lang;
 use crate::loader::LoadedCatalog;
-use crate::native::message_box;
+use crate::native::{NativeForm, message_box};
+use crate::object_icon::{DEFAULT_BACKDROP, IconContext};
 use crate::packaging::{ASSETS_XML_RELATIVE_PATH, LANGUAGE_TEXT_FILES, MODTOOL_TAG_FILE};
 use crate::resources::Resources;
 use crate::texts::GameTexts;
@@ -275,6 +276,58 @@ impl Tools<'_> {
         FinderCatalog::from_entries(entries, true)
     }
 
+    /// `QREFRESHLIST` (46973) for a list of an editor: the objects in some
+    /// `EditorFiles` folders as `Name|GUID` rows.
+    pub(crate) fn show_folders(&self, form: &NativeForm, list: &str, folders: &[&str]) {
+        let _wait = WaitCursor::new();
+        let hide = crate::quickload::hide_unsupported_setting(self.resources);
+        let compatible = crate::modman_ui::icon_compatibility(self.resources);
+        let mut rows: Vec<[String; 2]> = Vec::new();
+        for folder in folders {
+            let Some(folder) = self
+                .resources
+                .editor_files
+                .as_ref()
+                .map(|root| root.join(folder))
+            else {
+                continue;
+            };
+            for file in listed_files(&folder) {
+                let Some((guid, name)) = crate::product::parse_list_file_name(&file) else {
+                    continue;
+                };
+                if hide && !compatible.is_compatible(&guid) || rows.iter().any(|row| row[1] == guid)
+                {
+                    continue;
+                }
+                let mut text = if self.texts.contains(&guid) {
+                    self.texts.text_for_id(&guid)
+                } else {
+                    name
+                };
+                if is_mod_guid(&guid) {
+                    text.push_str(" (MOD)");
+                }
+                rows.push([text, guid]);
+            }
+        }
+        rows.sort_by_key(|row| row[0].to_lowercase());
+        form.listview_clear(list);
+        form.listview_clear_row_colors(list);
+        for row in &rows {
+            form.listview_add_row(list, row);
+        }
+        // UPDATELVICONS (43104)
+        for index in 0..form.listview_count(list) {
+            let guid = form.listview_cell(list, index, 1);
+            if !compatible.is_compatible(&guid) {
+                form.listview_set_row_color(list, index, 14_721_184);
+            } else if is_mod_guid(&guid) {
+                form.listview_set_row_color(list, index, 13_693_136);
+            }
+        }
+    }
+
     /// `SHOWINFOMSG("", $TEXT, $CLOSE, $COLOR)` (55416): closes by itself
     /// after `close_ms`; 0 waits for OK.
     pub(crate) fn info(&self, text: &str, close_ms: u32, color: u32) {
@@ -512,6 +565,134 @@ pub(crate) fn write_object_mod(
     files.extend(LANGUAGE_TEXT_FILES.map(|file| format!("data/config/gui/{file}")));
     files.sort();
     Ok(files)
+}
+
+fn is_mod_guid(guid: &str) -> bool {
+    modtool_features::editors::autoit_int(guid)
+        >= i64::from(modtool_features::export::BASE_GUID_LOWEST)
+}
+
+/// The object files of an `EditorFiles` folder: its `xml.List`, else what is
+/// in the folder.
+fn listed_files(folder: &std::path::Path) -> Vec<String> {
+    if let Ok(list) = std::fs::read_to_string(folder.join("xml.List")) {
+        return list
+            .lines()
+            .map(|line| line.trim().to_owned())
+            .filter(|line| !line.is_empty())
+            .collect();
+    }
+    std::fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter(|name| name.to_ascii_lowercase().ends_with(".xml"))
+        .collect()
+}
+
+/// `GETUSERVALUE` (70586) for one text; `None` when cancelled.
+pub(crate) fn ask_value(
+    seam: &mut crate::app::PickerSeam,
+    parent: HWND,
+    lang: Lang,
+    resources: &Resources,
+    info: &str,
+    default: &str,
+    centred: bool,
+) -> Option<String> {
+    use crate::dialogs::{GetUserValueOptions, get_user_value};
+    if let Some(value) = seam.picked.take() {
+        return Some(value).filter(|value| !value.is_empty());
+    }
+    let options = GetUserValueOptions {
+        info,
+        default,
+        clean: false,
+        style: if centred { 1 } else { -1 },
+        ..Default::default()
+    };
+    get_user_value(parent, lang, resources, &options)?
+        .single()
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
+}
+
+/// `CURSORWAIT` (69833): busy cursor until this value is dropped.
+pub(crate) struct WaitCursor(windows_sys::Win32::UI::WindowsAndMessaging::HCURSOR);
+
+impl WaitCursor {
+    pub(crate) fn new() -> Self {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{IDC_WAIT, LoadCursorW, SetCursor};
+        Self(unsafe { SetCursor(LoadCursorW(std::ptr::null_mut(), IDC_WAIT)) })
+    }
+}
+
+impl Drop for WaitCursor {
+    fn drop(&mut self) {
+        unsafe {
+            windows_sys::Win32::UI::WindowsAndMessaging::SetCursor(self.0);
+        }
+    }
+}
+
+/// Right click on a control (`GUIHANDLERCLICK` 52394), except the build-menu
+/// buttons. Returns the controls that were cleared; the editor reads them back.
+pub(crate) fn right_click(
+    form: &NativeForm,
+    icons: &IconContext<'_>,
+    appmode: i32,
+    target: isize,
+) -> Vec<&'static str> {
+    let Some(var) = form.var_by_hwnd(target as HWND) else {
+        return Vec::new();
+    };
+    if var == "$BTFINDER" {
+        crate::settings_ui::choose_text_editor(form.hwnd, icons.lang, icons.resources);
+        return Vec::new();
+    }
+    let cleared = crate::mouse::cleared_by_right_click(appmode, var, shift_pressed());
+    for (control, text) in &cleared {
+        form.set_text(control, text);
+    }
+    if !cleared.is_empty()
+        && (var.starts_with("$BTINGREDIENT")
+            || var.starts_with("$BTMAINTENANCE")
+            || var == "$BTOUTPUT")
+    {
+        icons.set_res_png(form, var, DEFAULT_BACKDROP);
+        form.update_tip(var, "");
+    }
+    cleared.into_iter().map(|(control, _)| control).collect()
+}
+
+/// Alt+click on a button (`LOADOBJECTFROMBUTTON` 72090): the object to open.
+pub(crate) fn alt_click(
+    form: &NativeForm,
+    loaded: Option<&LoadedCatalog>,
+    target: isize,
+) -> Option<String> {
+    let var = form.var_by_hwnd(target as HWND)?;
+    crate::mouse::object_behind_button(loaded, &form.text(var))
+}
+
+/// `ISPRESSED(10)`
+pub(crate) fn shift_pressed() -> bool {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_SHIFT};
+    unsafe { GetKeyState(i32::from(VK_SHIFT)) < 0 }
+}
+
+/// Whether the left mouse button is held on the control `var`.
+pub(crate) fn button_held(form: &NativeForm, var: &str) -> bool {
+    use windows_sys::Win32::Foundation::POINT;
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetCursorPos, WindowFromPoint};
+    let mut point = POINT { x: 0, y: 0 };
+    unsafe {
+        GetAsyncKeyState(VK_LBUTTON.into()) < 0
+            && GetCursorPos(&mut point) != 0
+            && form.hwnd_by_var(var) == Some(WindowFromPoint(point))
+    }
 }
 
 /// Read-only `SOURCE_XML` inputs for the Asset Splitter when the sandbox has no
