@@ -961,11 +961,7 @@ pub(crate) fn startup_due(options: &LaunchOptions) -> bool {
 /// stale, `settings_ui::welcome_if_due` writes the marker and returns the
 /// `#welcome` help target.
 pub(crate) fn welcome_anchor_if_due_at(app_dir: &Path, lang: Lang) -> Option<String> {
-    let language = match lang {
-        Lang::German => modtool_features::translation::Language::German,
-        Lang::English => modtool_features::translation::Language::English,
-    };
-    match crate::settings_ui::welcome_if_due(app_dir, language) {
+    match crate::settings_ui::welcome_if_due(app_dir, lang) {
         Ok(Some(outcome)) => outcome
             .target
             .fragment()
@@ -995,13 +991,6 @@ pub(crate) fn app_mode_for_editor(kind: EditorKind) -> Option<modtool_features::
         EditorKind::Vehicle => Some(AppMode::Vehicle),
         EditorKind::Public => Some(AppMode::Public),
         EditorKind::Docklands | EditorKind::Research | EditorKind::WorldMap => None,
-    }
-}
-
-fn ui_language(lang: Lang) -> modtool_features::translation::Language {
-    match lang {
-        Lang::German => modtool_features::translation::Language::German,
-        Lang::English => modtool_features::translation::Language::English,
     }
 }
 
@@ -1302,7 +1291,7 @@ pub(crate) fn finish_startup_session(
     if let Some(value) = take_auto_install_models() {
         settings.auto_install_models = value;
     }
-    let language = ui_language(lang);
+    let language = lang;
     let language_changed = settings.language != language;
     settings.language = language;
     if language_changed {
@@ -1674,10 +1663,7 @@ pub fn run(options: LaunchOptions) -> Result<(), String> {
             );
             let app_dir = crate::settings_ui::settings_app_root(&resources);
             if let Ok(load) = modtool_features::settings::Settings::load(&app_dir) {
-                options.lang = match load.settings.language {
-                    modtool_features::translation::Language::German => Lang::German,
-                    _ => Lang::English,
-                };
+                options.lang = load.settings.language;
             }
         }
         loop {
@@ -4359,7 +4345,7 @@ impl App {
         // re-applied after the form is rebuilt.
         let new_lang = match self.lang {
             Lang::English => Lang::German,
-            Lang::German => Lang::English,
+            _ => Lang::English,
         };
         let new_texts = self.resources.load_texts(new_lang).unwrap_or_default();
         let new_form = match create_product_form(
@@ -5349,10 +5335,7 @@ pub(crate) fn save_file_dialog(owner: HWND, default_name: &str) -> Option<PathBu
 
 /// Format translation for tests and evidence helpers.
 pub fn lang_label(lang: Lang) -> &'static str {
-    match lang {
-        Lang::English => "English",
-        Lang::German => "German",
-    }
+    lang.gui_name()
 }
 
 /// `GT` label helper for the app.

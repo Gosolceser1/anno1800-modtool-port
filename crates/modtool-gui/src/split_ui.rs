@@ -557,10 +557,7 @@ fn desktop_dir() -> PathBuf {
 }
 
 fn game_language_name(lang: Lang) -> &'static str {
-    match lang {
-        Lang::English => "english",
-        Lang::German => "german",
-    }
+    lang.game_language_name()
 }
 
 /// `SOURCE_XML` inputs (`assets.xml`, `templates.xml`, `properties.xml`,
@@ -1311,7 +1308,7 @@ impl SplitAssetsDialog {
     pub fn toggle_language(&mut self) -> Result<(), String> {
         let next = match self.lang {
             Lang::English => Lang::German,
-            Lang::German => Lang::English,
+            _ => Lang::English,
         };
         self.set_language(next)
     }

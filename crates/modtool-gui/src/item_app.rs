@@ -4238,7 +4238,7 @@ impl ItemApp {
         }
         let new_lang = match self.lang {
             Lang::English => Lang::German,
-            Lang::German => Lang::English,
+            _ => Lang::English,
         };
         let new_texts = self.resources.load_texts(new_lang).unwrap_or_default();
         let mut window = ITEM_WINDOW;
