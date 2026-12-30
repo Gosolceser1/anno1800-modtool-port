@@ -1,5 +1,6 @@
 //! The texts of the game and of mods.
 
+use modtool_core::autoit::reaches_own_guids;
 use super::*;
 
 /// Result of [`GameTextDictionary::load_game_texts_xml`].
@@ -321,16 +322,16 @@ impl GameTextDictionary {
 
     fn language_entries(&self, input: &SaveLanguageInput<'_>) -> Vec<(String, String)> {
         let mut entries = Vec::new();
-        if numeric_at_least(input.chain_guid, BASE_GUID_LOWEST) {
+        if reaches_own_guids(input.chain_guid) {
             entries.push((
                 input.chain_guid.to_owned(),
                 self.text_for_id(input.output_guid),
             ));
         }
-        if numeric_at_least(input.guid, BASE_GUID_LOWEST) {
+        if reaches_own_guids(input.guid) {
             entries.push((input.guid.to_owned(), input.object_name.to_owned()));
         }
-        if !input.desc.is_empty() && numeric_at_least(input.desc_guid, BASE_GUID_LOWEST) {
+        if !input.desc.is_empty() && reaches_own_guids(input.desc_guid) {
             entries.push((input.desc_guid.to_owned(), input.desc.to_owned()));
         }
         for &(guid, text) in input.extra_entries {
@@ -552,7 +553,7 @@ pub struct SaveLanguageInput<'a> {
     /// Production-chain GUID (`$CHAINGUID`); empty when none.
     pub chain_guid: &'a str,
     /// Value of the `$IOUTPUTGUID` control used by `TEXTFORID` for the chain
-    /// text. Ignored unless `chain_guid >= BASE_GUID_LOWEST`.
+    /// text. Only used when `reaches_own_guids(chain_guid)`.
     pub output_guid: &'a str,
     /// Object GUID (`$GUID`).
     pub guid: &'a str,

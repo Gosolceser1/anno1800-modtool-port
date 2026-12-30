@@ -1,12 +1,39 @@
 //! Production chain, participants and region conversion.
 
+use modtool_core::asset_xml::Document;
+use modtool_core::autoit::read_text;
+
 use super::*;
 
 impl BuildingApp {
+    /// Who makes and needs which good: the lists of the start (44448-44477)
+    /// and the buildings of the mods (`SCANOBJECTIO` 44783).
     pub(super) fn chain_index(&mut self) -> Option<&FactoryIndex> {
         if self.chain_index.is_none() {
-            let loaded = self.loaded.as_ref()?;
-            self.chain_index = Some(FactoryIndex::from_document(&loaded.document));
+            let temp = crate::paths::home(&self.resources).join("Temp");
+            let read = |name| read_text(temp.join(name)).unwrap_or_default();
+            let mut index = FactoryIndex::from_cache_text(
+                &read("inputs.cache"),
+                &read("outputs.cache"),
+                &read("regions.cache"),
+            );
+            if index.outputs.is_empty() {
+                // no caches yet
+                index = FactoryIndex::from_document(&self.loaded.as_ref()?.document);
+            }
+            let files = self.resources.editor_files.iter();
+            for folder in files.flat_map(|files| {
+                ["_tFarmsMODs", "_tFactoriesMODs"].map(|folder| files.join(folder))
+            }) {
+                for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+                    if let Ok(text) = read_text(entry.path())
+                        && let Ok(document) = Document::parse(&text)
+                    {
+                        index.insert_assets_from_document(&document);
+                    }
+                }
+            }
+            self.chain_index = Some(index);
         }
         self.chain_index.as_ref()
     }
