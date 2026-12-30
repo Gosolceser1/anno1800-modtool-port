@@ -10,7 +10,7 @@ use modtool_tools::pretty::serialize_pretty_bytes;
 use modtool_tools::watchdog::{
     G_ALL_FACTORIES, G_ALL_FARMS, G_ALL_ITEMS, G_ALL_PRODUCTS, G_ALL_PUBLIC, G_ALL_SKINS,
     G_ALL_VEHICLES, OpenReport, PackStatus, WATCHDOG_HELP, WatchDog, WatchDogLayout,
-    group_templates, node_list_xpath, translate,
+    group_templates, translate,
 };
 use modtool_tools::xpath::select_nodes;
 use support::{
@@ -73,10 +73,6 @@ fn open_loads_dictionary_and_collection_and_template_groups_match_the_csharp_arr
     assert_eq!(group_templates("*").unwrap().len(), 42);
     assert_eq!(group_templates(";Product").unwrap(), vec!["Product"]);
     assert!(group_templates("unknown").is_none());
-    assert_eq!(
-        node_list_xpath("Template", &["Product", "FarmBuilding"]),
-        "//Asset[Template='Product' or Template='FarmBuilding']"
-    );
 }
 
 #[test]

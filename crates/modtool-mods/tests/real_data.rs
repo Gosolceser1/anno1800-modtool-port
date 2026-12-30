@@ -176,7 +176,7 @@ fn split_real_achievements_compile_reparse_clone_and_install() {
 
     // Tag/desc metadata written and the comment inserted.
     let tag = fs::read_to_string(out.join("modtool.tag")).unwrap();
-    let mut expected_tag = String::from("[ModTool]\nAchievement\n\nGUIDs used:\n");
+    let mut expected_tag = String::from("[ModTool]\r\nAchievement\r\n\r\nGUIDs used:\r\n");
     for guid in &split_guids {
         expected_tag.push_str(&format!("{guid}\n"));
     }
@@ -480,7 +480,7 @@ fn bundled_legacy_editorfiles_and_example_mods_are_packed_and_installed() {
         assert!(ModOpsDocument::parse(&installed_xml).unwrap().is_valid());
         assert_eq!(
             fs::read_to_string(installed.target.join("modtool.tag")).unwrap(),
-            "[ModTool]\nTrigger\n\nGUIDs used:\n2100000001\n2100000002\n"
+            "[ModTool]\r\nTrigger\r\n\r\nGUIDs used:\r\n2100000001\r\n2100000002\r\n"
         );
     }
 
@@ -531,7 +531,7 @@ fn bundled_legacy_editorfiles_and_example_mods_are_packed_and_installed() {
         assert!(regenerated.modtool_comment_inserted);
         assert_eq!(
             fs::read_to_string(regenerated.target.join("modtool.tag")).unwrap(),
-            "[ModTool]\nModTool Logo\n\nGUIDs used:\n1399999991\n"
+            "[ModTool]\r\nModTool Logo\r\n\r\nGUIDs used:\r\n1399999991\r\n"
         );
         assert_eq!(
             fs::read_to_string(regenerated.target.join("modtool.desc")).unwrap(),

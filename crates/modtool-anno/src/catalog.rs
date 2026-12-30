@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 use std::str::FromStr;
 
@@ -288,15 +288,6 @@ pub fn find_asset_node_by_guid(document: &Document, guid: &str) -> Option<NodeId
             .path_text(node, &["Values", "Standard", "GUID"])
             .is_some_and(|text| text.trim() == guid)
     })
-}
-
-/// Template names in the catalog, sorted for stable CLI/report output.
-pub fn template_names(catalog: &AssetCatalog) -> BTreeSet<&str> {
-    catalog
-        .effective_template_counts
-        .keys()
-        .map(String::as_str)
-        .collect()
 }
 
 /// Coarse editor-family classification based on the effective template.

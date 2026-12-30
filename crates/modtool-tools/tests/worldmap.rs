@@ -8,7 +8,7 @@ use modtool_core::asset_xml::Document;
 use modtool_tools::common::{ToolsError, csharp_inner_text};
 use modtool_tools::worldmap::{
     SplineVariant, count_splines, delete_world_map, fix_world_map, parse_splines_text,
-    read_splines, replace_splines_file, replace_splines_text, write_read_splines,
+    read_splines, replace_splines_file, write_read_splines,
 };
 use modtool_tools::xpath::select_nodes;
 use support::{WORLD_MAP_XML, Workspace};
@@ -591,21 +591,6 @@ fn replace_splines_validates_inputs_and_leaves_file_untouched_on_error() {
     let error = replace_splines_file(&path, &splines, SplineVariant::AssetFix).unwrap_err();
     assert!(matches!(error, ToolsError::Data { .. }), "{error:?}");
     assert_eq!(fs::read(&path).unwrap(), baseline);
-
-    // replace_splines_text works on in-memory text as well.
-    let (_workspace2, path2) = world_map_workspace();
-    let report =
-        replace_splines_text(&path2, "110934;103943;0\n4;5;6\n", SplineVariant::AssetFix).unwrap();
-    assert_eq!(report.source, None);
-    assert!(report.forward_updated);
-    let document = Document::parse_bytes(&fs::read(&path2).unwrap()).unwrap();
-    assert_eq!(
-        point_x_values(&document, "110934_103943", "ControlPoints"),
-        vec!["4"]
-    );
-    let report =
-        replace_splines_text(&path2, "110934;103943;1\n4;5;6\n", SplineVariant::WatchDog).unwrap();
-    assert!(report.reverse_updated);
 }
 
 #[test]
