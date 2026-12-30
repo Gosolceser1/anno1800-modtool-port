@@ -11,9 +11,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 use crate::desaturate::ModalDesaturation;
 use crate::form::Lang;
-use crate::native::{
-    CreateOptions, NativeForm, UiEvent, drain_events, pump_messages,
-};
+use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, pump_messages};
 use crate::resources::Resources;
 
 pub const EN_CHANGE: u16 = 0x0300;

@@ -1801,7 +1801,10 @@ fn real_editor_add_rename_delete_session_full_cycle() {
     let placeholder = editor
         .select_connection(&guid, "180023")
         .expect("placeholder route");
-    assert!(placeholder.points.is_empty(), "a new route has no points yet");
+    assert!(
+        placeholder.points.is_empty(),
+        "a new route has no points yet"
+    );
 
     // Rename: both labels are updated in every language; file paths stay.
     let report = editor

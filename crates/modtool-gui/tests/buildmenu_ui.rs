@@ -40,10 +40,7 @@ fn catalog() -> LoadedCatalog {
         building("FarmBuilding", FARM, "Farm"),
         building("FactoryBuilding7", FACTORY, "Factory"),
     );
-    LoadedCatalog::from_document(
-        PathBuf::from("assets.xml"),
-        Document::parse(&xml).unwrap(),
-    )
+    LoadedCatalog::from_document(PathBuf::from("assets.xml"), Document::parse(&xml).unwrap())
 }
 
 struct Fixture {
@@ -56,7 +53,7 @@ struct Fixture {
 
 impl Fixture {
     fn new(lang: Lang) -> Self {
-        let mut texts = GameTexts::default();
+        let texts = GameTexts::default();
         texts.insert(FARM, "Farm");
         texts.insert(FACTORY, "Factory");
         Self {

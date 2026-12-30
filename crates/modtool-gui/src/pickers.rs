@@ -319,11 +319,7 @@ trait ModalCore {
 
 /// Runs a window until it is closed. Closing the editor meanwhile closes the
 /// window first.
-fn run_modal<D: ModalCore>(
-    mut dialog: D,
-    parent: HWND,
-    blocked: ModalDesaturation,
-) -> D::Output {
+fn run_modal<D: ModalCore>(mut dialog: D, parent: HWND, blocked: ModalDesaturation) -> D::Output {
     let dialog_hwnd = dialog.form_ref().hwnd;
     let mut parent_close = false;
     let mut finished = false;

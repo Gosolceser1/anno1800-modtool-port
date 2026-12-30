@@ -1740,9 +1740,7 @@ pub fn compose_package(
             )));
         }
         let mut copy_dirs = Vec::new();
-        for entry in
-            fs::read_dir(&data_dir).map_err(|error| ToolsError::io(&data_dir, error))?
-        {
+        for entry in fs::read_dir(&data_dir).map_err(|error| ToolsError::io(&data_dir, error))? {
             let entry = entry.map_err(|error| ToolsError::io(&data_dir, error))?;
             let file_type = entry
                 .file_type()
@@ -1779,9 +1777,7 @@ pub fn compose_package(
                 continue;
             }
             match read_document(&texts_path) {
-                Ok(document)
-                    if document.root_element().is_some() && document.is_well_formed() =>
-                {
+                Ok(document) if document.root_element().is_some() && document.is_well_formed() => {
                     texts.push(Some(document))
                 }
                 Ok(_) => {

@@ -1733,7 +1733,9 @@ pub fn host_menus(menu_xml: &Path, guid: &str) -> Result<Vec<String>, BuildMenuE
     let doc = parse_document(menu_xml)?;
     let mut hosts: Vec<String> = Vec::new();
     for modop in doc.descendants_named(doc.root(), "ModOp") {
-        if modop_item_buildings(&doc, modop).iter().any(|item| item == guid)
+        if modop_item_buildings(&doc, modop)
+            .iter()
+            .any(|item| item == guid)
             && let Some(host) = doc.attr(modop, "GUID").map(|host| host.trim().to_owned())
             && !hosts.contains(&host)
         {
@@ -1885,11 +1887,7 @@ pub fn export_custom_assets(
     let root = root_modops(&target)?;
     let of = |doc: &Document| -> Vec<NodeId> {
         doc.descendants_named(doc.root(), "ModOp")
-            .filter(|modop| {
-                guids
-                    .iter()
-                    .any(|guid| modop_belongs_to(doc, *modop, guid))
-            })
+            .filter(|modop| guids.iter().any(|guid| modop_belongs_to(doc, *modop, guid)))
             .collect()
     };
     for modop in of(&target) {

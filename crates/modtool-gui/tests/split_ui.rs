@@ -25,9 +25,7 @@ use modtool_gui::split_ui::{
 };
 use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
-use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetWindowRect, GetWindowTextW, IsWindow,
-};
+use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowRect, GetWindowTextW, IsWindow};
 
 fn resources() -> Resources {
     modtool_gui::native::set_editor_origin((0, 0));
@@ -1143,4 +1141,3 @@ fn progress_overlay_drives_extract_and_split_and_closes_on_error() {
 // ---------------------------------------------------------------------------
 // In-process F49 help panel (`$BTHELPSPLIT` → `INFOBOX("#splitter")`)
 // ---------------------------------------------------------------------------
-

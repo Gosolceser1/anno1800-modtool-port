@@ -10,7 +10,9 @@ use windows_sys::Win32::Foundation::HWND;
 use crate::browser::Browser;
 use crate::form::{Lang, Rect};
 use crate::form_data_extra::form as window_table;
-use crate::native::{CreateOptions, NativeForm, UiEvent, editor_origin, handle_events, message_box};
+use crate::native::{
+    CreateOptions, NativeForm, UiEvent, editor_origin, handle_events, message_box,
+};
 use crate::resources::Resources;
 
 /// Where the browser is in the window (68363).
@@ -73,7 +75,8 @@ pub fn show_at(chapter: &str, place: Option<(i32, i32)>, lang: Lang, resources: 
             help.form.move_to(x, y);
         }
         help.form.set_topmost(true);
-        help.browser.navigate(&help.page, chapter.trim_start_matches('#'));
+        help.browser
+            .navigate(&help.page, chapter.trim_start_matches('#'));
         help.form.show();
     });
 }

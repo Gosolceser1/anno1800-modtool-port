@@ -9,8 +9,8 @@ use modtool_features::editors_objects::{
     PassiveTradeGen, autoit_int,
 };
 
+use super::lists;
 use crate::form::{Lang, translate};
-use crate::item_lists;
 use crate::native::NativeForm;
 use crate::product::expedition_label;
 use crate::resources::Resources;
@@ -502,7 +502,7 @@ pub(crate) fn show(
     for var in ACTION_TAB_CONTROLS {
         form.set_enabled_var(var, action);
     }
-    item_lists::show(form, &model, &|guid| text_for(texts, guid));
+    lists::show(form, &model, &|guid| text_for(texts, guid));
     // Only for editing.
     for var in [
         "$IBASE",
@@ -608,7 +608,7 @@ pub(crate) fn read(form: &NativeForm, loaded: &ItemModel) -> ItemModel {
         additional_money: value("$ITAX"),
         additional_research: value("$IRESEARCH"),
     };
-    item_lists::read(form, &mut model, &benefit);
+    lists::read(form, &mut model, &benefit);
     // One value for all goods (56960); goods that differ in the game keep
     // their own until it is changed.
     for good in &mut model.population.input_benefits {

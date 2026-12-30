@@ -222,8 +222,7 @@ use modtool_core::asset_xml::{Document, NodeId, NodeKind};
 
 use crate::desaturate::ModalDesaturation;
 use crate::dialogs::{
-    GetUserValueOptions, GetUserValueResult, YesNoOptions, YesNoResult,
-    get_user_value, yes_no,
+    GetUserValueOptions, GetUserValueResult, YesNoOptions, YesNoResult, get_user_value, yes_no,
 };
 use crate::form::{
     Condition, ControlSpec, FontSpec, Kind, Lang, MenuSpec, Rect, WindowSpec, translate,

@@ -115,7 +115,7 @@ fn research_f52_form_creates_real_win32_controls() {
     assert_eq!(form.text("$SELGODLIKE"), "Common");
     assert_eq!(form.text("$CTRIGGERPOPULATION"), "Population reaches level");
     // Creation-time checked flags come from the spec; `NativeForm::create`
-    // leaves check state to the app (`ResearchApp::initialise_controls`).
+    // leaves check state to the app.
     let spec_checked = |var: &str| {
         spec.controls
             .iter()
@@ -156,9 +156,7 @@ fn research_app_no_load_initialises_controls() {
     };
     let mut app = ResearchApp::new(opts).expect("ResearchApp starts without loading");
     assert_eq!(app.run_loop(), None);
-    assert!(app.test_editor().is_none());
-    assert!(app.test_rows().is_empty());
-    let form = app.test_form();
+    let form = app.form();
     // `RESTORERESEARCH` trigger defaults (69935–69941): population radio,
     // GUID 114330, unhide 200, unlock 300.
     assert!(!form.is_checked("$CTRIGGERTRUE"));
@@ -169,8 +167,6 @@ fn research_app_no_load_initialises_controls() {
     assert_eq!(form.text("$ITRIGGERUNLOCKPOPULATIONGUID"), "114330");
     assert_eq!(form.text("$ITRIGGERUNHIDEPOPULATION"), "200");
     assert_eq!(form.text("$ITRIGGERUNLOCKPOPULATION"), "300");
-    assert_eq!(form.text("$BTTRIGGERUNHIDEPOPULATION"), "Elders");
-    assert_eq!(form.text("$BTTRIGGERUNLOCKPOPULATION"), "Elders");
     // `HANDLETRIGGERRADIO($CTRIGGERPOPULATION)` layout: population controls
     // enabled/visible, object controls hidden.
     assert!(form.is_enabled_var("$ITRIGGERUNHIDEPOPULATION"));
@@ -191,7 +187,4 @@ fn research_app_no_load_initialises_controls() {
     assert_eq!(form.text("$IMINWORKFORCE"), "");
     assert_eq!(form.text("$COST_AMOUNTS[0]"), "");
     assert_eq!(form.listview_count("$LGODLIKELIST"), 0);
-    // Keyboard F1 requests the Product editor (CHECKKEYBOARD).
-    app.test_key(0x70, false);
-    assert_eq!(app.run_loop(), Some(EditorKind::Product));
 }

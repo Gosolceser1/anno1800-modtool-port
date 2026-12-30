@@ -10,8 +10,8 @@ use modtool_gui::form::{Lang, Rect};
 use modtool_gui::form_data_extra::form;
 use modtool_gui::infomsg_ui::{
     COL_BACK, COL_GREEN, COL_RED, COL_YELLOW, InfoMsg, InfoMsgLayout, InfoMsgOptions, InfoOverlay,
-    ProgressKind, ProgressOptions, ProgressOverlay, hide_info_msg,
-    is_window_topmost, layout_info_msg, show_info,
+    ProgressKind, ProgressOptions, ProgressOverlay, hide_info_msg, is_window_topmost,
+    layout_info_msg, show_info,
 };
 use modtool_gui::native::{
     CreateOptions, NativeForm, UiEvent, editor_origin, inspect, set_editor_origin,

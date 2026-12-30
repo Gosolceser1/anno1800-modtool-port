@@ -325,6 +325,7 @@
 //!   defaults used by `RESETGLOBALSETTINGS`/`UPDATEAUTOCARGO` live in
 //!   [`GlobalTradeSettings`].
 
+pub use modtool_core::autoit::autoit_int;
 use std::collections::BTreeMap;
 
 use modtool_core::asset_xml::{Document, NodeId, NodeKind, XmlError};
@@ -606,33 +607,6 @@ pub fn mod_icon_filename(display_name: &str) -> String {
 /// `StringLower(CLEANSTRING($ONAME))` as used for item `Name` and icons.
 pub fn cleaned_asset_name(display_name: &str) -> String {
     clean_string(display_name, 1)
-}
-
-/// AutoIt `Int()`-like conversion: leading optional sign and digits, 0 when
-/// the text does not start with a number.
-pub fn autoit_int(text: &str) -> i64 {
-    let text = text.trim();
-    let mut chars = text.chars().peekable();
-    let mut sign = 1i64;
-    if let Some(&ch) = chars.peek() {
-        if ch == '-' {
-            sign = -1;
-            chars.next();
-        } else if ch == '+' {
-            chars.next();
-        }
-    }
-    let mut value = 0i64;
-    let mut seen = false;
-    for ch in chars {
-        if let Some(digit) = ch.to_digit(10) {
-            value = value.saturating_mul(10).saturating_add(i64::from(digit));
-            seen = true;
-        } else {
-            break;
-        }
-    }
-    if seen { value * sign } else { 0 }
 }
 
 /// AutoIt numeric conversion for arithmetic (`$VAL * 10`, `$VAL / 1000`,

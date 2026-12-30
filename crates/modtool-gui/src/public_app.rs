@@ -425,13 +425,10 @@ impl PublicApp {
             export_status: None,
         };
         app.initialise_controls();
-        app.form.show();
-        if app.opts.welcome_help
-            && let Some(anchor) = crate::app::welcome_anchor_if_due(&app.resources, app.lang)
-        {
-            app.open_help(&anchor);
-        }
         app.start_loading();
+        if !app.loader.is_loading() {
+            app.reveal();
+        }
         Ok(app)
     }
 
@@ -557,6 +554,12 @@ impl PublicApp {
         self.next_editor
     }
 
+    /// Shows the editor once it has its object (`HIDEEMPTYGUI` 66000).
+    fn reveal(&mut self) {
+        let welcome = std::mem::take(&mut self.opts.welcome_help);
+        crate::loading_screen::reveal(&self.form, welcome, self.lang, &self.resources);
+    }
+
     fn poll_loader(&mut self) {
         for event in self.loader.poll() {
             match event {
@@ -572,9 +575,11 @@ impl PublicApp {
                             self.loaded = Some(loaded);
                             self.texts = self.resources.load_texts(self.lang).unwrap_or_default();
                             self.bind_default();
+                            self.reveal();
                         }
                         Err(error) if !self.load_error_reported => {
                             self.load_error_reported = true;
+                            self.reveal();
                             self.warn(&format!("Could not load assets.xml:\n{error}"));
                         }
                         Err(_) => {}
@@ -1555,7 +1560,7 @@ impl PublicApp {
             }
             "$M_DEFFERTILITY" => self.tools().open_fertility_dialog(),
             "$M_DEFGLOBAL" => self.tools().open_global_settings_dialog(),
-            "$M_DEFWORLDMAPPER" => self.request_editor(EditorKind::WorldMap),
+            "$M_DEFWORLDMAPPER" => crate::worldmap_app::open(self.form.hwnd, &self.opts),
             "$M_DEFGUIDMGR" => self.tools().open_guid_manager_dialog(),
             "$M_DEFEMERGENCY" => self.tools().open_emergency_dialog(),
             "$M_IGNOREMODS" => {
@@ -2237,8 +2242,10 @@ impl PublicApp {
         if self.icon_file().is_some() {
             model.icon = product_icon_filename(&model.name);
         }
-        let mut document =
-            Document::parse(&building.asset_xml).map_err(|error| error.to_string())?;
+        // With the changes that were made in the text editor
+        let source = read_current_asset(&self.resources);
+        let mut document = Document::parse(source.as_deref().unwrap_or(&building.asset_xml))
+            .map_err(|error| error.to_string())?;
         let asset = document.root_element().ok_or("empty asset")?;
         let model_file = crate::app::model_path_for_guid(
             self.loaded.as_ref(),

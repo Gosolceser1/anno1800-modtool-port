@@ -32,9 +32,9 @@ use modtool_gui::trigger_ui::{
     TriggerImportSelection, TriggerImportSource, apply_find_report, apply_import_outcome,
     choose_trigger_match, choose_trigger_match_for_role, choose_trigger_match_with_hook,
     import_from_candidate, pick_trigger_import_file_with_hook, pick_trigger_import_with_hook,
-    pick_trigger_target, trigger_choice_entries, trigger_choice_label, trigger_import_candidates,
-    trigger_import_entries, trigger_import_label, trigger_target_entries, trigger_target_filter,
-    trigger_target_label, trigger_ui_update,
+    pick_trigger_target, trigger_choice_entries, trigger_import_candidates, trigger_import_entries,
+    trigger_import_label, trigger_target_entries, trigger_target_filter, trigger_target_label,
+    trigger_ui_update,
 };
 use modtool_mods::Guid;
 use tempfile::tempdir;
@@ -250,115 +250,16 @@ fn accept_picker_entry(picker: &mut TriggerImportPicker, entry: &str) -> bool {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn trigger_choice_entries_format_names_guids_sources_and_duplicates() {
-    let dict = GameTextDictionary::new();
-    let unlock = match_entry(
-        1_600_000_101,
-        Some(130_251),
-        "Unlock Def",
-        TriggerMatchSource::TriggerDefinition,
-        true,
-        false,
-    );
-    assert_eq!(
-        trigger_choice_label(&unlock, &dict),
-        "Unlock Def — 1600000101 (definition, unlock)"
-    );
-    let unhide = match_entry(
-        1_600_000_102,
-        Some(130_249),
-        "Unhide Def",
-        TriggerMatchSource::TriggerDefinition,
-        false,
-        true,
-    );
-    assert_eq!(
-        trigger_choice_label(&unhide, &dict),
-        "Unhide Def — 1600000102 (definition, unhide)"
-    );
-    let both = match_entry(
-        1_600_000_103,
-        Some(130_253),
-        "Both Def",
-        TriggerMatchSource::TriggerDefinition,
-        true,
-        true,
-    );
-    assert_eq!(
-        trigger_choice_label(&both, &dict),
-        "Both Def — 1600000103 (definition, unlock+unhide)"
-    );
-    let neither = match_entry(
-        1_600_000_104,
-        None,
-        "Plain",
-        TriggerMatchSource::TriggerDefinition,
-        false,
-        false,
-    );
-    assert_eq!(
-        trigger_choice_label(&neither, &dict),
-        "Plain — 1600000104 (definition)"
-    );
-    let cache = match_entry(
-        1_500_000_020,
-        None,
-        "Cached Object",
-        TriggerMatchSource::Cache,
-        true,
-        true,
-    );
-    assert_eq!(
-        trigger_choice_label(&cache, &dict),
-        "Cached Object — 1500000020 (cache, unlock+unhide)"
-    );
+fn the_question_shows_the_names_of_the_trigger_files() {
+    let entries = trigger_choice_entries(&sample_matches());
+    assert_eq!(entries[0], "1600000101 [trigger].xml");
+}
 
-    // Empty name falls back to the text dictionary, then the GUID.
+#[test]
+fn the_import_list_names_the_triggers() {
+    let dict = GameTextDictionary::new();
     let mut translations = GameTextDictionary::new();
     translations.add_text("1600000105", "Translated Trigger");
-    let unnamed = match_entry(
-        1_600_000_105,
-        None,
-        "",
-        TriggerMatchSource::TriggerDefinition,
-        true,
-        false,
-    );
-    assert_eq!(
-        trigger_choice_label(&unnamed, &translations),
-        "Translated Trigger — 1600000105 (definition, unlock)"
-    );
-    let unknown = match_entry(
-        1_600_000_106,
-        None,
-        "",
-        TriggerMatchSource::TriggerDefinition,
-        false,
-        true,
-    );
-    assert_eq!(
-        trigger_choice_label(&unknown, &translations),
-        "1600000106 — 1600000106 (definition, unhide)"
-    );
-
-    // Entries keep match order and make duplicate labels unique.
-    let entries = trigger_choice_entries(
-        &[unlock.clone(), unhide.clone(), both, unlock.clone(), unlock],
-        &dict,
-    );
-    assert_eq!(
-        entries,
-        vec![
-            "Unlock Def — 1600000101 (definition, unlock)".to_owned(),
-            "Unhide Def — 1600000102 (definition, unhide)".to_owned(),
-            "Both Def — 1600000103 (definition, unlock+unhide)".to_owned(),
-            "Unlock Def — 1600000101 (definition, unlock) (#2)".to_owned(),
-            "Unlock Def — 1600000101 (definition, unlock) (#3)".to_owned(),
-        ]
-    );
-    let unique: std::collections::BTreeSet<&String> = entries.iter().collect();
-    assert_eq!(unique.len(), entries.len());
-
     // Import candidate labels: Name — ID (source[, Template]).
     let definition = TriggerImportCandidate {
         trigger_id: "130249".to_owned(),
@@ -434,7 +335,7 @@ fn trigger_chooser_dialog_select_cancel_double_click_and_mapping() {
     let parent = make_parent("trigger-ui-chooser");
     let texts = GameTexts::default();
     let matches = sample_matches();
-    let entries = trigger_choice_entries(&matches, &texts);
+    let entries = trigger_choice_entries(&matches);
 
     // Empty matches and single-match short-circuits open no dialog.
     assert_eq!(owned_dialogs(parent.hwnd).len(), 0);
@@ -805,7 +706,7 @@ fn chooser_closure_with_resolve_triggers_and_adapter() {
                 .iter()
                 .all(|item| item.source == TriggerMatchSource::TriggerDefinition)
         );
-        let entries = trigger_choice_entries(matches, &texts);
+        let entries = trigger_choice_entries(matches);
         let wanted = entries[1].clone(); // Unlock B (match index 1)
         let mut hook = |chooser: &mut TriggerChooser| {
             assert!(unsafe { IsWindowEnabled(parent_raw as HWND) == 0 });

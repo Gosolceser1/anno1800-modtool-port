@@ -6,9 +6,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use modtool_gui::desaturate::{is_desaturated, set_test_setting};
-use modtool_gui::dialogs::{
-    set_used_guids, used_guids,
-};
+use modtool_gui::dialogs::{set_used_guids, used_guids};
 use modtool_gui::effectlist_ui::{
     ADD_OBJECTS_FILTER, EFFECT_LISTS_FILTER, EffectListDialog, EffectListOptions,
     effect_list_dialog, peek_guids_choice, peek_list_rows, read_effect_targets, trace_guid_rows,
@@ -683,7 +681,16 @@ fn effect_list_save_writes_validated_packaged_mod() {
     }
     assert!(!folder.join("modinfo.json").exists());
 
-    // The pure writer is reusable (replaces the folder with overwrite=true).
+    // The pickers, the next window and the editor find the list.
+    for folder in ["_tAll", "_lEffectsMODs"] {
+        let file = editor_files
+            .join(folder)
+            .join("1400000077 [my_list_MOD].xml");
+        assert_eq!(read_effect_targets(&file).unwrap(), ["500"]);
+    }
+    assert_eq!(texts.text_for_id("1400000077"), "My List");
+
+    // Saving the same list again replaces the mod.
     let second = dialog
         .create_effect_list("My List", &["101".to_owned()])
         .unwrap();
@@ -740,7 +747,7 @@ fn effect_list_save_cancel_missing_root_and_legacy_guid_sequence() {
     assert!(!dialog.done);
     assert_eq!(dialog.result, None);
     let notice = dialog.take_notice().expect("save error notice");
-    assert!(notice.contains("not configured"), "{notice}");
+    assert!(notice.contains("Illegal name"), "{notice}");
     drop(dialog);
 
     // Name prompt cancelled or empty -> stays open without writing.

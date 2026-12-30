@@ -73,8 +73,7 @@ impl Setup {
 }
 
 fn row_of(app: &WorldMapApp, list: &str, guid: &str) -> Option<usize> {
-    (0..app.form().listview_count(list))
-        .find(|&row| app.form().listview_cell(list, row, 1) == guid)
+    (0..app.form().listview_count(list)).find(|&row| app.form().listview_cell(list, row, 1) == guid)
 }
 
 /// Position of a control in the window.
@@ -127,7 +126,10 @@ fn every_session_has_its_flag_on_the_map() {
         .collect();
     for (n, row) in known.iter().enumerate() {
         let (x, z) = row.map_point().unwrap();
-        let expected = (x as i32 + MAP_PICTURE_OFFSET_X, z as i32 + MAP_PICTURE_OFFSET_Y);
+        let expected = (
+            x as i32 + MAP_PICTURE_OFFSET_X,
+            z as i32 + MAP_PICTURE_OFFSET_Y,
+        );
         let flag = format!("$FLAGS[{n}]");
         assert!(form.is_visible_var(&flag));
         assert_eq!(position(&app, &flag), (expected.0 - 18, expected.1 - 40));
@@ -160,7 +162,10 @@ fn routes_are_listed_drawn_and_saved() {
             .collect()
     };
     assert_eq!(targets(&app), ["110934", "112132", "180025", "180045"]);
-    assert_eq!(app.form().listview_cell("$CONNECTS", 0, 2), "Cape Trelawney");
+    assert_eq!(
+        app.form().listview_cell("$CONNECTS", 0, 2),
+        "Cape Trelawney"
+    );
     app.form().set_checked("$WMSHOWALL", true);
     app.click("$WMSHOWALL");
     assert!(targets(&app).len() > 4);
@@ -176,7 +181,14 @@ fn routes_are_listed_drawn_and_saved() {
     app.click("$BTCLEAR");
     assert_eq!(app.form().listview_count("$WMLIST"), 0);
     let mut last = (0, 0);
-    for position in [(300, 300), (303, 304), (340, 300), (5, 300), (380, 340), (420, 340)] {
+    for position in [
+        (300, 300),
+        (303, 304),
+        (340, 300),
+        (5, 300),
+        (380, 340),
+        (420, 340),
+    ] {
         app.draw_route_to(position, &mut last);
     }
     assert_eq!(app.form().listview_count("$WMLIST"), 4);
@@ -264,7 +276,13 @@ fn reset_removes_all_added_sessions() {
     assert_eq!(app.form().listview_count("$WMFLAGS1"), 5);
     assert!(!app.form().is_visible_var("$FLAGS[5]"));
     assert!(!app.editor().unwrap().changed);
-    assert!(!setup.layout.session_mod_dir().join("data/sessions").exists());
+    assert!(
+        !setup
+            .layout
+            .session_mod_dir()
+            .join("data/sessions")
+            .exists()
+    );
 }
 
 #[test]
@@ -299,7 +317,9 @@ fn other_session_mods_are_disabled_only_with_consent() {
     let Some(setup) = Setup::new() else { return };
     let mods = setup.layout.mods_dir();
     for name in ["Alien1", "Alien2"] {
-        let world = mods.join(name).join("data/graphics/ui/3d_objects/world_map");
+        let world = mods
+            .join(name)
+            .join("data/graphics/ui/3d_objects/world_map");
         std::fs::create_dir_all(&world).unwrap();
         std::fs::write(world.join("world_map_01.fc"), "").unwrap();
         let map = mods.join(name).join("data/sessions/maps/one");
@@ -341,7 +361,8 @@ fn route_and_selected_point_are_painted_on_the_picture() {
     let base = RgbaImage::from_pixel(128, 128, Rgba([10, 20, 30, 255]));
     let point = |x, z| route_point_from_pixel(MapPixel::new(x, z)).unwrap();
     let changed = |image: &RgbaImage, x: u32, y: u32| {
-        (x - 2..=x + 2).any(|x| (y - 2..=y + 2).any(|y| image.get_pixel(x, y) != base.get_pixel(x, y)))
+        (x - 2..=x + 2)
+            .any(|x| (y - 2..=y + 2).any(|y| image.get_pixel(x, y) != base.get_pixel(x, y)))
     };
     assert_eq!(compose_worldmap_picture(&base, &[], Some(0)), base);
     let invalid = [RoutePoint::new("abc", "def")];
@@ -354,5 +375,8 @@ fn route_and_selected_point_are_painted_on_the_picture() {
     let single = compose_worldmap_picture(&base, &route[..1], Some(0));
     assert!(changed(&single, 20, 20) && !changed(&single, 60, 20));
     let far = [RoutePoint::new("1e300", "-1e300"), point(20, 20)];
-    assert_eq!(compose_worldmap_picture(&base, &far, Some(9)).dimensions(), (128, 128));
+    assert_eq!(
+        compose_worldmap_picture(&base, &far, Some(9)).dimensions(),
+        (128, 128)
+    );
 }

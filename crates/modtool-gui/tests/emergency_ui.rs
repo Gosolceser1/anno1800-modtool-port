@@ -68,7 +68,8 @@ fn collects_objects_and_writes_the_trigger_mod() {
         asset("300", "Shipyard", "<Shipyard><AssemblyOptions><Item><Vehicle>1400000009</Vehicle></Item></AssemblyOptions></Shipyard>"),
     ]
     .concat();
-    let document = Document::parse(&format!("<AssetList><Assets>{xml}</Assets></AssetList>")).unwrap();
+    let document =
+        Document::parse(&format!("<AssetList><Assets>{xml}</Assets></AssetList>")).unwrap();
     let loaded = LoadedCatalog::from_document(temp.path().join("assets.xml"), document);
     let texts = GameTexts::default();
     let mods = temp.path().join("mods");
@@ -88,7 +89,11 @@ fn collects_objects_and_writes_the_trigger_mod() {
     assert!(!mods.exists());
 
     dialog.add_groups(&list(&["200"]));
-    assert_eq!(rows(&dialog), ["100 Farm"], "unknown buildings are left out");
+    assert_eq!(
+        rows(&dialog),
+        ["100 Farm"],
+        "unknown buildings are left out"
+    );
     dialog.add_objects(&list(&["300", "100"]));
     dialog.add_ships(&list(&["300"]));
     assert_eq!(

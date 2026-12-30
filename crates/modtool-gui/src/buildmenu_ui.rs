@@ -836,7 +836,7 @@ impl<'a> CustomWindow<'a> {
             texts,
             ..
         } = self.context.objects;
-        let mut texts = texts.clone();
+        let texts = texts.clone();
         texts.insert(&self.guid, &self.name);
         let triggers = ExportTriggers {
             guid: &self.guid,

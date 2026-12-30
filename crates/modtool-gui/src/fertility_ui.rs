@@ -137,9 +137,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use windows_sys::Win32::Foundation::HWND;
-use windows_sys::Win32::UI::WindowsAndMessaging::{
-    IsWindow, PostMessageW, WM_CLOSE,
-};
+use windows_sys::Win32::UI::WindowsAndMessaging::{IsWindow, PostMessageW, WM_CLOSE};
 
 use modtool_core::asset_xml::Document;
 use modtool_features::editors::{

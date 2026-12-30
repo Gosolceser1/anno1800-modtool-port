@@ -1979,4 +1979,3 @@ fn overwrite_removes_old_guid_wrappers_and_keeps_others() {
     assert!(!existing.join("modinfo.json").exists());
     drop(dialog);
 }
-

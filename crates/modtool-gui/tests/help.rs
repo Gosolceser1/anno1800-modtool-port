@@ -57,7 +57,10 @@ fn press(window: HWND, button: usize) {
         "$IDBUTTON_EXIT",
         "$IDBUTTON_FARM",
     ][button];
-    let place = table.controls.iter().position(|control| control.var == name);
+    let place = table
+        .controls
+        .iter()
+        .position(|control| control.var == name);
     let label = table.controls[place.unwrap()].rect;
     let found = (1..5000).find(|id| unsafe {
         let control = GetDlgItem(window, *id);
@@ -69,7 +72,14 @@ fn press(window: HWND, button: usize) {
         (x - left, y - top) == (label.x, label.y)
     });
     let id = found.expect(name);
-    unsafe { PostMessageW(window, WM_COMMAND, id as usize, GetDlgItem(window, id) as isize) };
+    unsafe {
+        PostMessageW(
+            window,
+            WM_COMMAND,
+            id as usize,
+            GetDlgItem(window, id) as isize,
+        )
+    };
 }
 
 #[test]
@@ -88,8 +98,7 @@ fn one_window_with_the_real_pages_next_to_an_open_dialog() {
         source_line: 0,
     };
     let options = CreateOptions::default();
-    let dialog =
-        NativeForm::create(&dialog, &[], &[], &resources, Lang::English, options).unwrap();
+    let dialog = NativeForm::create(&dialog, &[], &[], &resources, Lang::English, options).unwrap();
     dialog.show();
     let _open = ModalScope::enter(dialog.hwnd);
 
