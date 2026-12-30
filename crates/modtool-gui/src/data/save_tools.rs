@@ -340,9 +340,7 @@ fn used_guid_registry(loaded: Option<&LoadedCatalog>) -> GuidRegistry {
 
 fn remember_used_guids(registry: &GuidRegistry) {
     if guids::guid_session_base().is_some() {
-        for guid in registry.guids() {
-            guids::add_used_guid(u64::from(guid.value()));
-        }
+        guids::remember(registry);
     }
 }
 

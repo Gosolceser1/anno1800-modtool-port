@@ -210,7 +210,7 @@ impl<'a> About<'a> {
         let window = self.form.hwnd;
         match execute_release_unused_guids(&home, &game, first, &language) {
             Ok(outcome) => {
-                crate::data::guids::start_session(&outcome.registry, self.settings.base_guid);
+                crate::data::guids::start_session(&outcome, self.settings.base_guid);
                 let released = translate(self.lang, GUID_RELEASED_SUFFIX);
                 let text = format!("{}{released}", outcome.released_count());
                 self.messages.info(window, &text, 0, COL_GREEN);

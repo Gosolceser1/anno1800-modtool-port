@@ -3,7 +3,9 @@
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 
-use modtool_features::settings::{Settings, execute_release_unused_guids};
+use modtool_features::settings::{
+    ReleaseUnusedGuidsOutcome, Settings, execute_release_unused_guids,
+};
 use modtool_mods::{Guid, GuidRegistry};
 
 use crate::program::paths;
@@ -72,14 +74,25 @@ pub fn refresh(resources: &Resources) -> Result<usize, String> {
         &settings.effective_game_language(&home),
     )
     .map_err(|error| error.to_string())?;
-    start_session(&outcome.registry, settings.base_guid);
-    RESERVED.set(outcome.reserved.iter().copied().map(u64::from).collect());
+    start_session(&outcome, settings.base_guid);
     Ok(outcome.released.len())
 }
 
-/// From now on the GUIDs of `used` are the ones in use.
-pub(crate) fn start_session(used: &GuidRegistry, base_guid: u32) {
-    start_guid_session(u64::from(base_guid), &values(used));
+/// From now on the collected GUIDs are the ones in use.
+pub(crate) fn start_session(outcome: &ReleaseUnusedGuidsOutcome, base_guid: u32) {
+    start_guid_session(u64::from(base_guid), &values(&outcome.registry));
+    RESERVED.set(outcome.reserved.iter().copied().map(u64::from).collect());
+}
+
+/// Add the new GUIDs of `registry`. The known ones stay as they are, so a
+/// reserved one is still not counted.
+pub(crate) fn remember(registry: &GuidRegistry) {
+    let known: BTreeSet<u64> = used_guids().into_iter().collect();
+    for guid in values(registry) {
+        if !known.contains(&guid) {
+            add_used_guid(guid);
+        }
+    }
 }
 
 fn values(registry: &GuidRegistry) -> Vec<u64> {
@@ -146,6 +159,12 @@ mod tests {
 
         RESERVED.set([1_999_999_000].into());
         assert_eq!((used_guids().len(), used_guid_count()), (4, 3));
+        let mut known = GuidRegistry::new();
+        for guid in used_guids() {
+            known.insert(Guid::new(guid as u32), "used");
+        }
+        remember(&known);
+        assert_eq!(used_guid_count(), 3, "still only reserved");
         add_used_guid(1_999_999_000);
         assert_eq!(used_guid_count(), 4, "a mod uses it now");
     }
