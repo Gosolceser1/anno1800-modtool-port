@@ -4169,11 +4169,11 @@ mod tests {
                 .map(|item| format!("<Item><Building>{item}</Building></Item>"))
                 .collect();
             format!(
-                "<Asset><Template>ConstructionCategory</Template><Values><Standard><GUID>{guid}</GUID><Name>m</Name></Standard><ConstructionCategory><BuildingList>{items}</BuildingList></ConstructionCategory></Values></Asset>"
+                "<Asset><Template>ConstructionCategory</Template><Values><Standard><GUID>{guid}</GUID><Name>m</Name><IconFilename>data/icon_m.png</IconFilename></Standard><ConstructionCategory><BuildingList>{items}</BuildingList></ConstructionCategory></Values></Asset>"
             )
         };
         let extra = format!(
-            "{}{}<Asset><Template>ProductionChain</Template><Values><Standard><GUID>500100</GUID><Name>c</Name></Standard><ProductionChain><Building>1010304</Building></ProductionChain></Values></Asset></Assets>",
+            "{}{}<Asset><Template>ProductionChain</Template><Values><Standard><GUID>500100</GUID><Name>c</Name><IconFilename>data/icon_c.png</IconFilename></Standard><ProductionChain><Building>1010304</Building></ProductionChain></Values></Asset></Assets>",
             menu("25000189", "1010262 1010268"),
             menu("25000", "1010262 500100 1010268"),
         );
@@ -4198,7 +4198,7 @@ mod tests {
                 .map(|row| row[3..].join(";"))
                 .collect()
         };
-        assert_eq!(rows(&app), ["25000;500100;2;2"]);
+        assert_eq!(rows(&app), ["25000;500100;2;1"]);
         assert_eq!(app.test_model().unwrap().chain_guid, "500100");
         assert_eq!(app.test_form().text("$IBUILDMENUGUID"), "25000");
         assert_eq!(app.test_form().text("$HLASTBUTTON"), "500100");
@@ -4206,7 +4206,7 @@ mod tests {
 
         // A clone goes before the original instead of replacing it.
         app.finish_clone("Test Mill".to_owned());
-        assert_eq!(rows(&app), ["25000;500100;0;2"]);
+        assert_eq!(rows(&app), ["25000;500100;0;1"]);
 
         // Pick another menu, select its second object, add "after" it.
         app.test_set_picker_result("25000189");
@@ -4214,9 +4214,11 @@ mod tests {
         app.test_click("$BTADDBUILDMENU");
         assert_eq!(rows(&app).len(), 1, "nothing selected yet");
         app.test_click("$MENUARR[2]");
+        // replace -> before -> after
+        app.test_click("$PICMENUMODE");
         app.test_click("$PICMENUMODE");
         app.test_click("$BTADDBUILDMENU");
-        assert_eq!(rows(&app), ["25000;500100;0;2", "25000189;1010268;1;2"]);
+        assert_eq!(rows(&app), ["25000;500100;0;1", "25000189;1010268;1;2"]);
 
         // The same menu again replaces its row; the fallback can be edited.
         app.test_click("$MENUARR[1]");
@@ -4225,7 +4227,7 @@ mod tests {
         form.listview_select("$LBUILDMENULIST", 1);
         form.listview_set_cell("$LBUILDMENULIST", 1, 6, "7");
         app.read_menu_rows();
-        assert_eq!(rows(&app), ["25000;500100;0;2", "25000189;1010262;1;7"]);
+        assert_eq!(rows(&app), ["25000;500100;0;1", "25000189;1010262;1;7"]);
         assert_eq!(app.test_form().listview_count("$LBUILDMENULIST"), 2);
 
         // Only the remaining row reaches the exported file.

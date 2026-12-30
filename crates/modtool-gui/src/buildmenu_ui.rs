@@ -58,7 +58,7 @@ pub struct BuildMenuContext<'a> {
     pub objects: IconContext<'a>,
     loaded: &'a LoadedCatalog,
     allocator: Option<&'a GuidAllocator>,
-    pub layout: BuildMenuLayout,
+    pub(crate) layout: BuildMenuLayout,
     assets: AssetFiles,
     /// Names and icons given in these windows.
     names: GameTexts,
@@ -69,7 +69,14 @@ pub struct BuildMenuContext<'a> {
 impl<'a> BuildMenuContext<'a> {
     /// `None` while the game's objects are still being read.
     pub fn new(objects: IconContext<'a>, allocator: Option<&'a GuidAllocator>) -> Option<Self> {
-        let layout = menu_layout(objects.resources);
+        Self::with_layout(objects, allocator, menu_layout(objects.resources))
+    }
+
+    pub fn with_layout(
+        objects: IconContext<'a>,
+        allocator: Option<&'a GuidAllocator>,
+        layout: BuildMenuLayout,
+    ) -> Option<Self> {
         let mut names = GameTexts::default();
         add_custom_names(&mut names, &layout, objects.lang);
         let given = CustomAssetKind::ALL
