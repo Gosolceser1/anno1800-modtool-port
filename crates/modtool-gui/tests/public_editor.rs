@@ -111,6 +111,12 @@ fn loads_changes_and_saves_buildings() {
         &["$IWAREHOUSE3", "$BTOUTPUT"],
     );
     assert_eq!(app.test_form().listview_count("$LBUILDMENULIST"), 1);
+    // 73890: no row is chosen, the button says "after".
+    assert_eq!(app.test_form().listview_selected("$LBUILDMENULIST"), None);
+    check_texts(
+        &app,
+        &[("$CMENUPOSITION", "after"), ("$IBUILDMENUGUID", "25000189")],
+    );
 
     // A saved building without changes keeps its values and its text GUID.
     let xml = export(&mut app, &file);

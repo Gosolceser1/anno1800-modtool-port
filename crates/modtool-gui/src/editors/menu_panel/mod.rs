@@ -142,6 +142,9 @@ pub(crate) struct MenuPanel {
     /// "After" without a selection marks the first place. Not when the menu is
     /// only read again: that passes no mode, which means "replace" (67278).
     marks_first: bool,
+    /// The mode the preview shows until the first action, when it is not the
+    /// one of the button.
+    previewed: Option<InsertMode>,
     hold: HoldScroll,
 }
 
@@ -154,6 +157,7 @@ impl Default for MenuPanel {
             selected: None,
             mode: InsertMode::After,
             marks_first: false,
+            previewed: None,
             hold: HoldScroll::default(),
         }
     }
@@ -178,8 +182,26 @@ impl MenuPanel {
         }
     }
 
+    /// The start of the Public editor (73890): no row is chosen and the button
+    /// says "after"; the preview marks the object itself in the menu that is
+    /// shown, with the mode of the first row (67229).
+    pub(crate) fn public_loaded(&mut self, host: &PanelHost<'_>, rows: &[MenuRow]) {
+        let Some(first) = rows.first() else {
+            return self.object_loaded(host, rows);
+        };
+        show_rows(host.form, rows);
+        host.form
+            .set_checked("$CBUILDMENUMODE", SHOW_OBJECT.with(Cell::get));
+        self.marks_first = false;
+        self.load(&host.icons(), default_menu(&[false; 4]), None);
+        self.select(&first[4]);
+        self.previewed = Some(InsertMode::from_flag(first[5].trim().parse().unwrap_or(2)));
+        self.render(host);
+    }
+
     /// Take over what a quick file put into the controls (`DEFLOAD`).
     pub(crate) fn restored(&mut self, host: &PanelHost<'_>) {
+        self.previewed = None;
         let form = host.form;
         self.mode = InsertMode::from_flag(form.check_state("$CMENUPOSITION").into());
         SHOW_OBJECT.with(|show| show.set(form.is_checked("$CBUILDMENUMODE")));
@@ -237,6 +259,10 @@ impl MenuPanel {
         self.selected
             .and_then(|index| self.entries.get(index))
             .map(String::as_str)
+    }
+
+    fn shown_mode(&self) -> InsertMode {
+        self.previewed.unwrap_or(self.mode)
     }
 
     /// Nothing is selected and the object would go to the first place.
@@ -421,6 +447,7 @@ impl MenuPanel {
     }
 
     fn show_row(&mut self, host: &PanelHost<'_>, row: &MenuRow) {
+        self.previewed = None;
         self.mode = InsertMode::from_flag(row[5].trim().parse().unwrap_or(0));
         self.load(&host.icons(), &row[3], Some(&row[4]));
         self.render(host);
@@ -453,7 +480,8 @@ impl MenuPanel {
     /// Objects on the current page and the button that carries the marker.
     /// `current` is the inserted object, if it is shown.
     fn page(&self, current: Option<&str>) -> (Vec<Option<String>>, Option<usize>) {
-        let marker = self.selected.and_then(|index| match self.mode {
+        let mode = self.shown_mode();
+        let marker = self.selected.and_then(|index| match mode {
             InsertMode::After => Some(index + 1),
             // Without the object the marker points to the button before the gap.
             InsertMode::Before if current.is_none() => index.checked_sub(1),
@@ -462,7 +490,7 @@ impl MenuPanel {
         let marker = marker.or(self.is_first().then_some(0));
         let mut entries = self.entries.clone();
         if let (Some(marker), Some(current)) = (marker, current) {
-            match self.mode {
+            match mode {
                 InsertMode::Replace => entries[marker] = current.to_owned(),
                 _ => entries.insert(marker, current.to_owned()),
             }
@@ -525,6 +553,7 @@ impl MenuPanel {
 
     /// `UPDATEMENUPREVIEW` with the mode, after an action of the user.
     fn redraw(&mut self, host: &PanelHost<'_>) {
+        self.previewed = None;
         self.marks_first = true;
         self.render(host);
     }
@@ -564,7 +593,7 @@ impl MenuPanel {
             self.scroll < self.last_page(),
         );
         icons.control_set_image(form, "$MOUSEPIC", "mb_right.png");
-        icons.set_res_png(form, "$PICMENUMODE", mode_picture(self.mode));
+        icons.set_res_png(form, "$PICMENUMODE", mode_picture(self.shown_mode()));
         form.set_enabled_var("$BTADDBUILDMENU", self.can_add());
         form.set_text("$CMENUPOSITION", &mode_label(self.mode, host.lang));
         form.set_check_state("$CMENUPOSITION", self.mode.flag());
@@ -840,6 +869,14 @@ mod tests {
             (replaced.page(Some("99")).1, replaced.can_add()),
             (None, false)
         );
+        // The start of the Public editor: the object itself is marked, the
+        // button already says "after".
+        let mut start = panel(3, Some(1), InsertMode::After);
+        start.previewed = Some(InsertMode::Replace);
+        let (page, marker) = start.page(Some("2"));
+        assert_eq!((page[1].as_deref(), marker), (Some("2"), Some(1)));
+        assert_eq!(page.iter().flatten().count(), 3);
+        assert!(start.can_add());
         // After the last entry.
         let (page, marker) = panel(3, Some(2), InsertMode::After).page(Some("99"));
         assert_eq!(page[3].as_deref(), Some("99"));

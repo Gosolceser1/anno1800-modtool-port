@@ -188,7 +188,7 @@ impl PublicApp {
         self.check_resolver();
         self.show_family(&model.template);
         self.menu_panel = MenuPanel::default();
-        self.with_panel(|panel, host| panel.object_loaded(host, &menus));
+        self.with_panel(|panel, host| panel.public_loaded(host, &menus));
         self.bound_once = true;
         if crate::program::paths::uses_home() {
             let home = crate::program::paths::home(&self.resources);
