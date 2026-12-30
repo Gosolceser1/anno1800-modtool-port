@@ -102,6 +102,11 @@ impl WorldMapApp {
         match var {
             "$WMPIC" => self.click_map(),
             "$WMAUTOBACK" | "$WMSHOWALL" => {
+                // The original selects and deletes the routes of other sessions
+                // (76716), which counts as a click without a route (77166).
+                if var == "$WMAUTOBACK" || !self.form.is_checked("$WMSHOWALL") {
+                    self.form.set_enabled_var("$BTCLEAR", false);
+                }
                 self.refresh_routes();
                 self.draw();
             }
