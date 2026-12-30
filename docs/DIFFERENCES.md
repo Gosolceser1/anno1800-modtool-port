@@ -77,6 +77,7 @@ original that would lose work or show something wrong. Numbers are lines of
 - MOD Composer: the archive button works (dead in the original); Save appears when there is something to save.
 - MOD Manager: the description of the mod chosen before does not stay, so it cannot be saved into another mod; it asks before it replaces an inactive copy, the original leaves it out without a word.
 - Mod packages: asks before a file is replaced, refuses archives with unsafe paths, numbers used twice get new ones.
+- Rarity, allocation, category or level that the lists do not have (86 items with "Quest" or "Narrative", 52 products): the original keeps what the object before showed (49652-49665, 50526-50538) and saves that over the real value. The port shows the default and saves the real value as long as nobody chooses another one.
 
 ## Files
 

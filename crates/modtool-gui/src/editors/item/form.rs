@@ -5,6 +5,7 @@
 use modtool_core::autoit::autoit_int;
 use modtool_features::item::{
     ALLOCATIONS, ExpeditionAttribute, InputAmount, InputBenefit, ItemModel, NeedProvideNeed,
+    default_allocation_for_template,
 };
 
 use super::lists;
@@ -287,14 +288,20 @@ fn choices(model: &mut ItemModel) -> [Choice<'_>; 6] {
 /// as a last row, but does not select it (49516-49526).
 const OPEN_COMBOS: [&str; 3] = ["$IACTIONITEMACTION", "$IACTIONTARGET", "$IACTIONSCOPE"];
 
-/// The row a combo box shows for a value; items without a type are
-/// specialists, like in an empty window (72750).
-fn choice_index(var: &str, values: &[&str], value: Option<&str>) -> usize {
-    let value = value.unwrap_or("").trim();
-    values
-        .iter()
-        .position(|entry| entry.eq_ignore_ascii_case(value))
-        .unwrap_or(usize::from(var == "$CBITEMTYPE"))
+/// The row a combo box shows for a value. A value the list does not have leaves the row of
+/// before: the allocation that belongs to the template (49478-49490), a specialist (72750).
+fn choice_index(var: &str, values: &[&str], value: Option<&str>, template: &str) -> usize {
+    let row_of = |value: &str| {
+        values
+            .iter()
+            .position(|entry| entry.eq_ignore_ascii_case(value.trim()))
+    };
+    let before = || match var {
+        "$CBALLOCATION" => default_allocation_for_template(template).and_then(row_of),
+        "$CBITEMTYPE" => Some(1),
+        _ => None,
+    };
+    row_of(value.unwrap_or("")).or_else(before).unwrap_or(0)
 }
 
 /// What an input shows for a missing value.
@@ -374,7 +381,7 @@ pub(crate) fn fill_choices(form: &NativeForm, lang: Lang) {
             .collect();
         let selected = match var {
             "$CBRARITY" => 4,
-            _ => choice_index(var, values, None),
+            _ => choice_index(var, values, None, ""),
         };
         form.combo_set_items(var, &entries, Some(selected));
     }
@@ -467,8 +474,9 @@ pub(crate) fn show(form: &NativeForm, model: &ItemModel, texts: &GameTexts, reso
     let mut model = model.clone();
     form.set_text("$BTTEMPLATE", &model.template);
     form.update_tip("$BTTEMPLATE", &format!("Template: {}", model.template));
+    let template = model.template.clone();
     for (var, values, value) in choices(&mut model) {
-        let row = choice_index(var, values, value.as_deref());
+        let row = choice_index(var, values, value.as_deref(), &template);
         if OPEN_COMBOS.contains(&var) {
             let own = value
                 .as_deref()
@@ -533,10 +541,13 @@ pub(crate) fn show(form: &NativeForm, model: &ItemModel, texts: &GameTexts, reso
 /// loaded, so an unchanged item is saved unchanged.
 pub(crate) fn read(form: &NativeForm, loaded: &ItemModel) -> ItemModel {
     let mut model = loaded.clone();
+    let template = model.template.clone();
     for (var, values, value) in choices(&mut model) {
         let selected = form.combo_selected(var).unwrap_or(0);
         // The row behind the known ones is the loaded value itself.
-        if selected < values.len() && selected != choice_index(var, values, value.as_deref()) {
+        if selected < values.len()
+            && selected != choice_index(var, values, value.as_deref(), &template)
+        {
             // " - " is no action, target or scope.
             *value = values
                 .get(selected)
@@ -721,4 +732,21 @@ pub(crate) fn clear(form: &NativeForm, resources: &Resources) {
     }
     show_remove_mode(form, resources);
     show_nate_controls(form);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unknown_allocation_shows_the_one_of_the_template() {
+        let shown = |value, template| {
+            ALLOCATIONS[choice_index("$CBALLOCATION", &ALLOCATIONS, value, template)]
+        };
+        // 105522 in the game's files.
+        assert_eq!(shown(Some("AarhantShip"), "ItemSpecialAction"), "Ship");
+        assert_eq!(shown(Some("Pavilion"), "HarborOfficeItem"), "HarborOffice");
+        assert_eq!(shown(Some("Zoo"), "TownhallItem"), "Zoo");
+        assert_eq!(shown(Some("Pavilion"), "CultureItem"), "GuildHouse");
+    }
 }
