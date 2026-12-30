@@ -19,7 +19,9 @@ original that would lose work or show something wrong. Numbers are lines of
 
 - Product: right click on the warehouse grid does not draw the construction menu over it (52394).
 - Farm: the tip "Create a new Farm Field" stands on "Clone" (66486 puts it on "Fertility editor").
+- Product: a cloned product takes over the demand of every population with its amounts. The original writes them only for the population on screen; the others get an entry without an amount.
 - Farm: a changed farm keeps its `SoundEmitter`.
+- Factory: the own copy of a changed production chain keeps its steps (54461 writes them only into the mod).
 - Product: the description is written to the language files; the icon path stays when there is no icon file; expedition amounts without an effect are left out.
 - A trigger that is reset has its `Template` inside its `Asset`.
 - Public: power plants write only the chosen output; harbour warehouses get no `PathLayers` or `TransporterCountMax`; "none" removes `SocketScopeRadiusOverlapCategory`; `modinfo.json` also goes to a mod folder that starts with `_`.
