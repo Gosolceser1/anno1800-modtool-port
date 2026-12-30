@@ -22,8 +22,8 @@ use crate::loader::{CatalogLoader, LoadTarget, LoaderEvent, load_object};
 use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages};
 use crate::picker_support;
 use crate::product::{
-    CIV_LEVELS, GuidAllocator, MOD_GUID_BASE, PRODUCT_CATEGORIES, ProductField, ProductModel,
-    REGION_NAMES, TriggerState, WarehouseRow, expedition_attribute_for_guid, free_guid_with,
+    CIV_LEVELS, GuidAllocator, MOD_GUID_BASE, PRODUCT_CATEGORIES, ProductModel, REGION_NAMES,
+    TriggerState, WarehouseRow, expedition_attribute_for_guid, free_guid_with,
 };
 use crate::quickload::QuickRequest;
 use crate::related::Relation;
@@ -147,24 +147,6 @@ pub(crate) fn pick_quick(
     crate::quickload::quick_load(parent, lang, resources, loaded, texts, request)
 }
 
-/// Old form of [`pick_quick`]: one row, first folder.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn pick_filter(
-    seam: &mut PickerSeam,
-    parent: HWND,
-    lang: Lang,
-    resources: &Resources,
-    texts: &GameTexts,
-    _title0: &str,
-    _title1: &str,
-    filter: &str,
-    _width: i32,
-    _height: i32,
-) -> Option<String> {
-    let request = crate::quickload::QuickRequest::new(filter, 1);
-    pick_quick(seam, parent, lang, resources, None, texts, &request).pop()
-}
-
 /// `picker_support::pick_from_id_cache` with the one-shot test seam.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn pick_id_cache(
@@ -203,19 +185,21 @@ pub(crate) fn pick_trigger_target(
     crate::trigger_ui::pick_trigger_target(parent, lang, resources, texts, kind, initial)
 }
 
-/// `model_viewer::choose_model` (`GETMODEL`, F55-style `#_lModels` QUICKLOAD)
-/// with the one-shot test seam.
+/// `GETMODEL` (72576): `QUICKLOAD` for a model, also of objects without an
+/// editor.
 pub(crate) fn pick_model(
     seam: &mut PickerSeam,
     parent: HWND,
     lang: Lang,
     resources: &Resources,
-    initial: Option<&str>,
+    loaded: Option<&crate::loader::LoadedCatalog>,
+    texts: &GameTexts,
 ) -> Option<String> {
-    if let Some(guid) = seam.picked.take() {
-        return Some(guid);
-    }
-    crate::model_viewer::choose_model(parent, lang, resources, initial)
+    let request = crate::quickload::QuickRequest {
+        all_assets: true,
+        ..crate::quickload::QuickRequest::new("#_lModels", 1)
+    };
+    pick_quick(seam, parent, lang, resources, loaded, texts, &request).pop()
 }
 
 /// `picker_support::pick_object_percent` (`GETOBJECTPERCENT` F19) returning
@@ -1137,7 +1121,7 @@ pub(crate) fn open_external_xml_editor(owner: HWND, resources: &Resources) -> Re
 /// Status lines recorded after the F14 dialog closes with a result.
 pub(crate) fn create_mod_export_status(result: &crate::createmod_ui::CreateModResult) -> String {
     format!(
-        "createmod_ok: true\nexport_ok: true\nexport_path: {}\nexport_mod_name: {}\nexport_folder_name: {}\nexport_files: {}\nexport_texts_files: {}\nexport_replaced: {}\nexport_overwritten_guid: {}\nexport_removed_wrappers: {}\nexport_auto_install_models: {}\nexport_warnings: {:?}\nexport_notes: {:?}\n",
+        "createmod_ok: true\nexport_ok: true\nexport_path: {}\nexport_mod_name: {}\nexport_folder_name: {}\nexport_files: {}\nexport_texts_files: {}\nexport_replaced: {}\nexport_overwritten_guid: {}\nexport_removed_wrappers: {}\nexport_auto_install_models: {}\nexport_warnings: {:?}\n",
         result.mod_dir.display(),
         result.mod_name,
         result.folder_name,
@@ -1147,8 +1131,7 @@ pub(crate) fn create_mod_export_status(result: &crate::createmod_ui::CreateModRe
         result.overwritten_guid.as_deref().unwrap_or(""),
         result.removed_wrappers,
         result.auto_install_models,
-        result.warnings,
-        result.notes
+        result.warnings
     )
 }
 
@@ -1642,6 +1625,12 @@ fn run_editor(options: LaunchOptions) -> Result<Left, String> {
     }
     use crate::building::BuildingApp;
     let kind = options.editor;
+    use EditorKind::{Factory, Farm, Item, Product, Public, Vehicle};
+    match kind {
+        Farm | Factory | Vehicle | Public => crate::model_viewer::set_visible(true),
+        Product | Item => crate::model_viewer::set_visible(false),
+        _ => {}
+    }
     Ok(match kind {
         EditorKind::Product => run(App::new(options)?, App::run_loop),
         EditorKind::Farm | EditorKind::Factory => {
@@ -1652,7 +1641,7 @@ fn run_editor(options: LaunchOptions) -> Result<Left, String> {
             run(BuildingApp::new(options, kind)?, BuildingApp::run_loop)
         }
         EditorKind::Item => {
-            use crate::item_app::ItemApp as Editor;
+            use crate::item::ItemApp as Editor;
             run(Editor::new(options)?, Editor::run_loop)
         }
         EditorKind::Vehicle => {
@@ -2577,7 +2566,13 @@ impl App {
             0x73 /* F4 */ => self.request_editor(EditorKind::Item),
             0x74 /* F5 */ => self.request_editor(EditorKind::Vehicle),
             0x75 /* F6 */ => self.request_editor(EditorKind::Public),
-            0x76 /* F7 */ => {} // TOGGLEMODELVIEWER: this editor has no viewer in the port yet
+            0x76 /* F7 */ => crate::model_viewer::toggle(
+                self.lang,
+                &self.resources,
+                &self.texts,
+                &self.form.text("$IGUID"),
+                1,
+            ),
             0x77 /* F8 */ => self.open_xml_search_dialog(),
             0x78 /* F9 */ => self.import_object(),
             0x79 /* F10 */ => self.export_product(),
@@ -2946,23 +2941,8 @@ impl App {
         }
     }
 
-    /// Writable `DemandLayout` for the `$PRODPOP*` editor: the sandbox
-    /// `<settings-app-root>/product-demand` gets a copy of the shipped
-    /// `EditorFiles/Population` inputs once (`Temp/Population` is the working
-    /// copy created by `REFRESHDEMAND`).
-    fn demand_layout(&self) -> crate::demand_ui::DemandLayout {
-        let root = crate::paths::home(&self.resources);
-        if let Some(shipped) = self.resources.editor_files.as_ref() {
-            let _ = copy_sandbox_tree(
-                &shipped.join("Population"),
-                &root.join("EditorFiles").join("Population"),
-            );
-        }
-        crate::demand_ui::DemandLayout::new(root)
-    }
-
-    /// `LOADPRODUCTXML` → `REFRESHDEMAND(0)` (50421): the consumers of the
-    /// loaded product.
+    /// `LOADPRODUCTXML` → `REFRESHDEMAND(0)` (50421) + `REFRESHDEMANDVALUES`
+    /// (50199–50270): rebuild the demand editor for the current model.
     fn refresh_demand_panel(&mut self) {
         let Some(model) = self.model.as_ref() else {
             self.demand = None;
@@ -2970,7 +2950,7 @@ impl App {
         };
         let guid = model.guid.clone();
         let is_abstract = model.abstract_good;
-        let layout = self.demand_layout();
+        let layout = demand_layout(&self.resources);
         let mut demand = crate::product_demand::PopulationDemandEditor::new(layout);
         demand.reload_texts(&self.resources, self.lang);
         demand.set_product_guid(&guid);
@@ -3663,9 +3643,8 @@ impl App {
         self.save_demand_values(); // 71753
         self.allocate_changed_description_guid();
         let model = self.model.clone()?;
-        // SAVEPRODUCT 56062: the asset points at the icon CREATEMOD copies. When
-        // no icon file is available the loaded path is kept (it is still valid).
-        let exported_icon = self
+        // 56062: the icon CREATEMOD copies. Without a file the old path stays.
+        let icon = self
             .current_icon_path()
             .filter(|path| Path::new(path).is_file())
             .map(|_| modtool_features::export::product_icon_filename(&model.name));
@@ -3686,30 +3665,8 @@ impl App {
             node,
             ..model.clone()
         };
-        for field in [
-            ProductField::Guid,
-            ProductField::Name,
-            ProductField::Price,
-            ProductField::Category,
-            ProductField::CivLevel,
-            ProductField::StorageLevel,
-            ProductField::Regions,
-            ProductField::ProductionRegions,
-            ProductField::Rail,
-            ProductField::Street,
-            ProductField::Strategic,
-            ProductField::Abstract,
-            ProductField::Morale,
-            ProductField::Expedition,
-        ] {
-            if let Err(error) = copy.write_field(&mut document, field) {
-                notes.push(format!("field {field:?} not written: {error}"));
-            }
-        }
-        // The description text itself goes to `texts_*.xml`; the asset only
-        // stores its GUID (56063).
-        if let Err(error) = copy.write_export_references(&mut document, exported_icon.as_deref()) {
-            notes.push(format!("icon/description reference not written: {error}"));
+        if let Err(error) = copy.write_export(&mut document, icon.as_deref()) {
+            notes.push(format!("asset not complete: {error}"));
         }
         let asset_xml = match modtool_anno::splitter::serialize_asset_xml(&document, node) {
             Ok(xml) => xml,
@@ -4190,18 +4147,6 @@ fn category_index_from_label(model: &ProductModel, texts: &GameTexts) -> Option<
         .position(|option| option.label == model.category_guid)
 }
 
-pub(crate) fn sanitize_file_name(name: &str) -> String {
-    name.chars()
-        .map(|c| {
-            if matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') {
-                '_'
-            } else {
-                c
-            }
-        })
-        .collect()
-}
-
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(std::iter::once(0)).collect()
 }
@@ -4498,7 +4443,7 @@ fn product_list_modops(
             ));
         } else {
             out.push_str(&format!(
-                "<ModOp Type=\"addPrevSibling\" GUID=\"{list}\" Path=\"{path}/Item[Product='{position}']\">\n{item}"
+                "<ModOp Type=\"addprevsibling\" GUID=\"{list}\" Path=\"{path}/Item[Product='{position}']\">\n{item}"
             ));
         }
     };
@@ -5339,8 +5284,59 @@ mod tests {
             exported_xml.contains("<GUID>1010253</GUID>"),
             "{exported_xml}"
         );
+        // Byte for byte what SAVEPRODUCT, SAVEMODTOOLDATA and BEAUTIFYXML
+        // (56048-56200) leave; the ModOps of the populations follow.
+        let author = &request.export.layout.author;
+        let expected = format!(
+            r#"<ModOps>
+  <!-- Author: {author} -->
+  <ModOp GUID="1010253" Type="Replace" Path="/">
+    <Asset>
+      <Values>
+        <Standard>
+          <GUID>1010253</GUID>
+          <Name>Cotton</Name>
+          <IconFilename>data/modgraphics/icons/icon_cotton.png</IconFilename>
+          <InfoDescription>11787</InfoDescription>
+        </Standard>
+        <Product>
+          <BasePrice>5</BasePrice>
+          <ProductCategory>11702</ProductCategory>
+          <CivLevel>2</CivLevel>
+          <AssociatedRegion>Moderate</AssociatedRegion>
+        </Product>
+        <ExpeditionAttribute>
+          <BaseMorale />
+          <ExpeditionAttributes />
+        </ExpeditionAttribute>
+      </Values>
+      <Template>Product</Template>
+      <ModTool>
+        <ModToolVersion>24.10.2022</ModToolVersion>
+        <ModToolTrigger>3;;;;;;;;</ModToolTrigger>
+        <ModToolRegions>Moderate</ModToolRegions>
+        <ModToolAuthor>{author}</ModToolAuthor>
+      </ModTool>
+    </Asset>
+  </ModOp>
+  <ModOp Type="add" GUID="120055" Path="/Values/ProductStorageList/ProductList">
+    <Item>
+      <Product>1010253</Product>
+    </Item>
+  </ModOp>
+  <ModOp Type="remove" GUID="120055" Path="/Values/ProductStorageList/ProductList/Item[Product=1010253]" />
+  <ModOp Type="add" GUID="120055" Path="/Values/ProductStorageList/ProductList">
+    <Item>
+      <Product>1010253</Product>
+    </Item>
+  </ModOp>
+"#
+        )
+        .replace('\n', "\r\n");
+        assert!(exported_xml.starts_with(&expected), "{exported_xml}");
+        assert!(exported_xml.ends_with(" />\r\n</ModOps>"), "{exported_xml}");
         let tag = fs::read_to_string(first_folder.join("modtool.tag")).expect("read modtool.tag");
-        assert!(tag.contains("Product"), "{tag}");
+        assert_eq!(tag, "[ModTool]\r\nProduct\r\n");
         assert!(
             first_folder
                 .join("data/config/gui/texts_english.xml")
@@ -5419,14 +5415,6 @@ mod tests {
         assert!(replaced.replaced_existing);
         assert_eq!(replaced.overwritten_guid.as_deref(), Some("1010253"));
         assert_eq!(replaced.removed_wrappers, 2);
-        assert!(
-            replaced
-                .notes
-                .iter()
-                .any(|note| note.contains("1010253") && note.contains("wrapper")),
-            "{:?}",
-            replaced.notes
-        );
         assert!(!marker.exists(), "old folder contents were replaced");
         assert!(
             !old_wrapper.exists(),

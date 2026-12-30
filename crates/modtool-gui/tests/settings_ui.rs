@@ -27,11 +27,10 @@ use modtool_gui::form_data_extra::form;
 use modtool_gui::native::{CreateOptions, NativeForm, UiEvent, inspect};
 use modtool_gui::resources::Resources;
 use modtool_gui::settings_ui::{
-    AboutClose, AboutDialog, AboutOptions, AboutRequest, EDIT_CARGO_AMOUNT_NOTICE, GlobalClose,
-    GlobalDialogParams, GlobalRequest, GlobalSettingsDialog, GlobalSettingsOptions, IniLoadDialog,
-    IniLoadOptions, IniLoadOutcome, IniLoadRequest, PICK_CARGO_NOTICE, PICK_SHIP_NOTICE,
-    Win32Registry, about_request_notice, dialog_help_target, global_request_notice, ini_save,
-    open_about, open_global_settings, open_ini_load, settings_app_root, startup_config,
+    AboutClose, AboutDialog, AboutOptions, AboutRequest, GlobalClose, GlobalDialogParams,
+    GlobalRequest, GlobalSettingsDialog, GlobalSettingsOptions, IniLoadDialog, IniLoadOptions,
+    IniLoadOutcome, IniLoadRequest, Win32Registry, about_request_notice, dialog_help_target,
+    ini_save, open_about, open_global_settings, open_ini_load, settings_app_root, startup_config,
     take_restart_request, welcome_if_due,
 };
 use modtool_gui::texts::GameTexts;
@@ -141,7 +140,7 @@ fn about_click(dialog: &mut AboutDialog, var: &str) -> bool {
     about_command(dialog, var, 0)
 }
 
-fn global_command(dialog: &mut GlobalSettingsDialog, var: &str, code: u16) -> bool {
+fn global_command(dialog: &mut GlobalSettingsDialog<'_>, var: &str, code: u16) -> bool {
     let id = dialog
         .form
         .control_id_for_var(var)
@@ -150,7 +149,7 @@ fn global_command(dialog: &mut GlobalSettingsDialog, var: &str, code: u16) -> bo
     dialog.handle_event(UiEvent::Command { window, id, code })
 }
 
-fn global_click(dialog: &mut GlobalSettingsDialog, var: &str) -> bool {
+fn global_click(dialog: &mut GlobalSettingsDialog<'_>, var: &str) -> bool {
     global_command(dialog, var, 0)
 }
 
@@ -167,7 +166,7 @@ fn ini_click(dialog: &mut IniLoadDialog, var: &str) -> bool {
     ini_command(dialog, var, 0)
 }
 
-fn list_notify(dialog: &mut GlobalSettingsDialog, list_var: &str, code: i32) -> bool {
+fn list_notify(dialog: &mut GlobalSettingsDialog<'_>, list_var: &str, code: i32) -> bool {
     let id = dialog
         .form
         .control_id_for_var(list_var)
@@ -303,6 +302,7 @@ fn global_params<'a>(
         game_dir: game_dir.to_path_buf(),
         modtool_first: true,
         texts,
+        loaded: None,
     }
 }
 
@@ -1175,10 +1175,6 @@ fn global_dialog_fleet_switch_clone_delete_add_and_maintenance() {
     // $BTADDSHIP: request + honest notice; add_ship appends a row.
     global_click(&mut dialog, "$BTADDSHIP");
     assert_eq!(dialog.take_requests(), vec![GlobalRequest::PickShip]);
-    assert_eq!(
-        global_request_notice(&GlobalRequest::PickShip).as_deref(),
-        Some(PICK_SHIP_NOTICE)
-    );
     assert!(dialog.add_ship("100437", &texts));
     assert_eq!(dialog.form.listview_count("$LTRADINGFLEET"), 4);
     assert_eq!(dialog.form.text("$GLOBALSHIPMAINTENANCE"), "550");
@@ -1258,14 +1254,6 @@ fn global_dialog_cargo_editing_updates_selected_row() {
             GlobalRequest::PickCargo { slot: 1 },
             GlobalRequest::EditCargoAmount { slot: 1 }
         ]
-    );
-    assert_eq!(
-        global_request_notice(&GlobalRequest::PickCargo { slot: 1 }).as_deref(),
-        Some(PICK_CARGO_NOTICE)
-    );
-    assert_eq!(
-        global_request_notice(&GlobalRequest::EditCargoAmount { slot: 2 }).as_deref(),
-        Some(EDIT_CARGO_AMOUNT_NOTICE)
     );
 
     // Item pick: 1010200 has Values/Item/MaxStackSize = 20.
@@ -1513,6 +1501,7 @@ fn global_dialog_save_round_trip_and_reset_confirmation() {
         game_dir: game2.clone(),
         modtool_first: false,
         texts: &texts,
+        loaded: None,
     })
     .unwrap();
     global_click(&mut dialog2, "$BTSAVE");
@@ -1532,6 +1521,7 @@ fn global_dialog_save_round_trip_and_reset_confirmation() {
         game_dir: game3.clone(),
         modtool_first: true,
         texts: &texts,
+        loaded: None,
     })
     .unwrap();
     dialog3.form.set_text("$FUNDS_EASY", "abc");
@@ -2183,19 +2173,6 @@ fn startup_helpers_and_honest_notices() {
     assert!(
         about_request_notice(&AboutRequest::Maintenance(MaintenanceAction::ClearCache)).is_none()
     );
-    assert_eq!(
-        global_request_notice(&GlobalRequest::PickShip).as_deref(),
-        Some(PICK_SHIP_NOTICE)
-    );
-    assert_eq!(
-        global_request_notice(&GlobalRequest::PickCargo { slot: 0 }).as_deref(),
-        Some(PICK_CARGO_NOTICE)
-    );
-    assert_eq!(
-        global_request_notice(&GlobalRequest::EditCargoAmount { slot: 0 }).as_deref(),
-        Some(EDIT_CARGO_AMOUNT_NOTICE)
-    );
-    assert!(global_request_notice(&GlobalRequest::ConfirmReset).is_none());
 
     // Writable app root default is outside the read-only distribution.
     let root = settings_app_root(&resources);

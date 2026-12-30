@@ -965,7 +965,7 @@ impl DemandDataPlan {
                 Some(item) => {
                     out.push_str(&format!("<ModOp {attrs}>\n<Item>\n"));
                     if let Some(comment) = &item.comment {
-                        out.push_str(&format!("<!-- {} -->\n", sanitize_comment(comment)));
+                        out.push_str(&format!("<!--{}-->\n", sanitize_comment(comment)));
                     }
                     out.push_str(&format!(
                         "<Product>{}</Product>\n",

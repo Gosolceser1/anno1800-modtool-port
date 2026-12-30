@@ -73,14 +73,12 @@ impl ModMetadata {
     /// ```
     ///
     /// The caller is expected to have called [`ModMetadata::validate`]. Lines
-    /// are separated by `\n`; the legacy AutoIt build wrote CRLF because it
-    /// used `FileWriteLine` on Windows, and all line-oriented readers accept
-    /// both.
+    /// end with CRLF, as `FileWriteLine` writes them.
     pub fn tag_contents(&self, guids: &[Guid]) -> String {
-        let mut tag = format!("[ModTool]\n{}\n\nGUIDs used:\n", self.content_type);
+        let mut tag = format!("[ModTool]\r\n{}\r\n\r\nGUIDs used:\r\n", self.content_type);
         for guid in guids {
             tag.push_str(&guid.to_string());
-            tag.push('\n');
+            tag.push_str("\r\n");
         }
         tag
     }

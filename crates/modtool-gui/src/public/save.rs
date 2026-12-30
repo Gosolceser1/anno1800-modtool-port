@@ -135,7 +135,7 @@ impl PublicApp {
                 extra_guids: &[model.description_guid.as_str()],
                 state: &self.trigger,
                 chain_guid: None,
-                reset: true,
+                reset: false,
             },
             &self.texts,
             self.loaded.as_ref(),
@@ -160,14 +160,15 @@ impl PublicApp {
         )
         .map_err(|error| format!("build menu: {error}"))?;
         more.push_str(&menu.xml);
-        for request in model.companion_modops() {
-            more.push_str(&request.to_xml());
-            more.push('\n');
-        }
-        let end = output
-            .rfind("</ModOps>")
-            .ok_or("the exported document has no <ModOps>")?;
-        output.insert_str(end, &more);
+        insert_modops(&mut output, &more)?;
+        // 60988
+        output = save_tools::append_reset_trigger(output, self.loaded.as_ref(), &self.resources)?;
+        let companions: String = model
+            .companion_modops()
+            .iter()
+            .map(|request| request.to_xml() + "\n")
+            .collect();
+        insert_modops(&mut output, &companions)?;
 
         // SAVEMODTOOLDATA (61057)
         let modtool = ModToolData {
@@ -248,4 +249,13 @@ impl PublicApp {
         self.last_create_request = Some(request.clone());
         Ok(request)
     }
+}
+
+/// Add ModOps at the end of the document.
+fn insert_modops(output: &mut String, modops: &str) -> Result<(), String> {
+    let end = output
+        .rfind("</ModOps>")
+        .ok_or("the exported document has no <ModOps>")?;
+    output.insert_str(end, modops);
+    Ok(())
 }

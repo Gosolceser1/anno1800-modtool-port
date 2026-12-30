@@ -540,10 +540,10 @@ impl ProductModel {
                     .map_err(|error| error.to_string())
             }
             ProductField::Expedition => {
-                let attribute =
-                    ensure_path(document, self.node, &["Values", "ExpeditionAttribute"])?;
-                ensure_child(document, attribute, "BaseMorale")?;
-                remove_path(document, attribute, &["ExpeditionAttributes"])?;
+                let values = ensure_path(document, self.node, &["Values"])?;
+                remove_path(document, values, &["ExpeditionAttribute"])?;
+                let attribute = ensure_child(document, values, "ExpeditionAttribute")?;
+                replace_text(document, attribute, "BaseMorale", &self.morale)?;
                 let attributes = new_element(document, "ExpeditionAttributes")?;
                 document
                     .append_child(attribute, attributes)
@@ -577,63 +577,40 @@ impl ProductModel {
         }
     }
 
-    /// Apply every editor field to the DOM (the XML side of `SAVEPRODUCT`).
-    /// Trigger generation, the demand fragment, the `<ModTool>` block and the
-    /// F14 packaging/language files are handled by the editor export flow
-    /// (`app.rs::prepare_product_export` → `createmod_ui`/`packaging`).
-    pub fn apply_all(&self, document: &mut Document) -> Result<(), String> {
+    /// `SAVEPRODUCT` (56058-56134): all fields in the order of the original,
+    /// which decides where they stand in the file. `icon` is the packaged one.
+    pub fn write_export(&self, document: &mut Document, icon: Option<&str>) -> Result<(), String> {
+        replace_text(document, self.node, "Template", "Product")?;
+        self.write_field(document, ProductField::Guid)?;
+        self.write_field(document, ProductField::Name)?;
+        let standard = ensure_path(document, self.node, &["Values", "Standard"])?;
+        if let Some(icon) = icon {
+            replace_text(document, standard, "IconFilename", icon)?;
+        }
+        replace_text(
+            document,
+            standard,
+            "InfoDescription",
+            &self.description_guid,
+        )?;
+        // 56064: "-" stands for no ID.
+        match self.object_id.trim() {
+            "" | "-" => remove_path(document, standard, &["ID"])?,
+            id => replace_text(document, standard, "ID", id)?,
+        }
         for field in [
-            ProductField::Guid,
-            ProductField::Name,
             ProductField::Price,
             ProductField::Category,
             ProductField::CivLevel,
-            ProductField::StorageLevel,
             ProductField::Regions,
-            ProductField::ProductionRegions,
-            ProductField::Rail,
-            ProductField::Street,
-            ProductField::Strategic,
-            ProductField::Abstract,
-            ProductField::Morale,
             ProductField::Expedition,
+            ProductField::Abstract,
+            ProductField::Strategic,
+            ProductField::Street,
+            ProductField::StorageLevel,
+            ProductField::ProductionRegions,
         ] {
             self.write_field(document, field)?;
-        }
-        // Description: best effort when the Text asset exists.
-        if self.description_node.is_some() {
-            self.write_field(document, ProductField::Description)?;
-        }
-        Ok(())
-    }
-
-    /// Export-only references of `SAVEPRODUCT` (56062–56063): the exported icon
-    /// path (when an icon is packaged) and the description text GUID.
-    pub fn write_export_references(
-        &self,
-        document: &mut Document,
-        icon_filename: Option<&str>,
-    ) -> Result<(), String> {
-        if let Some(icon) = icon_filename {
-            set_path_text(
-                document,
-                self.node,
-                &["Values", "Standard", "IconFilename"],
-                icon,
-            )?;
-        }
-        // 56064: "-" stands for no ID.
-        match self.object_id.trim() {
-            "" | "-" => remove_path(document, self.node, &["Values", "Standard", "ID"])?,
-            id => set_path_text(document, self.node, &["Values", "Standard", "ID"], id)?,
-        }
-        if !self.description_guid.trim().is_empty() {
-            set_path_text(
-                document,
-                self.node,
-                &["Values", "Standard", "InfoDescription"],
-                &self.description_guid,
-            )?;
         }
         Ok(())
     }
@@ -674,9 +651,22 @@ fn set_path_text(
     path: &[&str],
     value: &str,
 ) -> Result<(), String> {
-    let target = ensure_path(document, parent, path)?;
+    let (name, parents) = path.split_last().expect("path");
+    let parent = ensure_path(document, parent, parents)?;
+    replace_text(document, parent, name, value)
+}
+
+/// `_XMLREPLACE` (54366): the new element stands last in its parent.
+fn replace_text(
+    document: &mut Document,
+    parent: NodeId,
+    name: &str,
+    value: &str,
+) -> Result<(), String> {
+    remove_path(document, parent, &[name])?;
+    let element = ensure_child(document, parent, name)?;
     document
-        .set_text_content(target, value)
+        .set_text_content(element, value)
         .map_err(|error| error.to_string())
 }
 
@@ -695,10 +685,7 @@ fn set_flag(
 ) -> Result<(), String> {
     let product = ensure_path(document, asset, &["Values", "Product"])?;
     if enabled {
-        let element = ensure_child(document, product, name)?;
-        document
-            .set_text_content(element, "1")
-            .map_err(|error| error.to_string())
+        replace_text(document, product, name, "1")
     } else {
         remove_path(document, product, &[name])
     }
@@ -811,7 +798,7 @@ pub fn expedition_label(editor_files: Option<&Path>, attribute: &str, texts: &Ga
 }
 
 /// The attribute name for a text GUID (`$ODICTEXP`), used when QuickLoad picks
-/// an expedition bonus (wired in `app.rs`, `item_app.rs` and `vehicle_app.rs`).
+/// an expedition bonus (wired in `app.rs`, `item/` and `vehicle_app.rs`).
 pub fn expedition_attribute_for_guid(editor_files: Option<&Path>, guid: &str) -> Option<String> {
     expedition_attribute_guids(editor_files)
         .into_iter()

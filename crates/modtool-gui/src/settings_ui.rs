@@ -34,10 +34,14 @@ use windows_sys::Win32::UI::Controls::Dialogs::{
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::GetWindowRect;
 
-use crate::form::{ControlSpec, FontSpec, Kind, Lang, translate};
+use crate::editor_tools::{ask_value, shift_pressed};
+use crate::form::{COL_BACKCOLOR, ControlSpec, FontSpec, Kind, Lang, translate};
 use crate::form_data_extra;
+use crate::loader::LoadedCatalog;
 use crate::messages::Messages;
 use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages};
+use crate::object_icon::IconContext;
+use crate::quickload::{QuickRequest, quick_load};
 use crate::resources::Resources;
 use crate::texts::GameTexts;
 
@@ -509,7 +513,7 @@ trait ModalDialog {
 /// `show_notice` (a native message box by default; tests/embedding can pass
 /// [`AboutOptions::on_notice`]). `help_panel` holds an optional native F49
 /// `INFOBOX` panel whose events are routed through
-/// `html_ui::dispatch_info_box`. Returns all shown notices.
+/// the help window. Returns all shown notices.
 fn run_modal<D: ModalDialog>(
     dialog: &mut D,
     parent: HWND,
@@ -1417,26 +1421,11 @@ pub enum GlobalRequest {
     ShowHelp(HelpTarget),
 }
 
-/// Honest notice for the `QUICKLOAD #_sShips` ship picker (`$BTADDSHIP`).
-pub const PICK_SHIP_NOTICE: &str =
-    "Ship picker (QUICKLOAD #_sShips) is not wired to this standalone dialog yet.";
-/// Honest notice for the `QUICKLOAD` product/item picker (`$CARGOSLOTS`).
-pub const PICK_CARGO_NOTICE: &str =
-    "Cargo item picker (QUICKLOAD product/item lists) is not wired to this standalone dialog yet.";
-/// Honest notice for the `GETUSERVALUE` prompt (`$CARGOAMOUNTS`).
-pub const EDIT_CARGO_AMOUNT_NOTICE: &str =
-    "Value prompt (GETUSERVALUE) is not wired to this standalone dialog yet.";
+/// Picture of a cargo slot without cargo.
+const EMPTY_CARGO: &str = "bt_empty_default.bmp";
 
-/// Honest notice for an F43 request the standalone wrapper cannot execute;
-/// `None` for requests the wrapper handles (reset confirmation, help).
-pub fn global_request_notice(request: &GlobalRequest) -> Option<String> {
-    match request {
-        GlobalRequest::PickShip => Some(PICK_SHIP_NOTICE.to_owned()),
-        GlobalRequest::PickCargo { .. } => Some(PICK_CARGO_NOTICE.to_owned()),
-        GlobalRequest::EditCargoAmount { .. } => Some(EDIT_CARGO_AMOUNT_NOTICE.to_owned()),
-        _ => None,
-    }
-}
+/// Folders of the cargo picker (65201).
+const CARGO_FILTER: &str = "_pProductsAll;_pProductsBasics;_pProductsLuxury;_pProductsConstruction;_pProductsMODs;_iItemsGuildHouse;_iItemsHarborOffice;_iItemsTownHall;_iItemsMODs";
 
 /// Fleet lists in UI order with their `$LIST` variables (65167–65168).
 const FLEET_LISTS: [(FleetKind, &str); 3] = [
@@ -1494,10 +1483,14 @@ pub struct GlobalDialogParams<'a> {
     pub modtool_first: bool,
     /// `TEXTFORID` dictionary for ship names in the fleet lists.
     pub texts: &'a GameTexts,
+    /// The editor's objects (pictures of the cargo).
+    pub loaded: Option<&'a LoadedCatalog>,
 }
 
 /// Non-blocking core of `CREATEGLOBALGUI` (F43, 65044–65471).
-pub struct GlobalSettingsDialog {
+pub struct GlobalSettingsDialog<'a> {
+    catalog: Option<&'a LoadedCatalog>,
+    messages: Messages,
     pub form: NativeForm,
     pub lang: Lang,
     resources: Resources,
@@ -1529,11 +1522,11 @@ pub struct GlobalSettingsDialog {
     notices: Vec<String>,
 }
 
-impl GlobalSettingsDialog {
+impl<'a> GlobalSettingsDialog<'a> {
     /// Build the F43 window, load `0GlobalStart`/`0Global` and bind the
     /// control state (`RESETGLOBAL` 65173 + `UPDATEGLOBAL` 65174 +
     /// `UPDATEMAINTENANCE` 65175 + the initial row click 65180).
-    pub fn open(params: GlobalDialogParams<'_>) -> Result<Self, String> {
+    pub fn open(params: GlobalDialogParams<'a>) -> Result<Self, String> {
         let spec = form_data_extra::form("F43")
             .ok_or_else(|| "generated F43 (CREATEGLOBALGUI) form spec is missing".to_owned())?;
         let form = NativeForm::create(
@@ -1558,14 +1551,12 @@ impl GlobalSettingsDialog {
             form.listview_set_column_width(list_var, 2, 0);
         }
         for slot in 0..GLOBAL_CARGO_SLOTS {
-            form.set_image(
-                &cargo_slot_var(slot),
-                params.resources,
-                "bt_empty_default.bmp",
-            );
+            form.set_image(&cargo_slot_var(slot), params.resources, EMPTY_CARGO);
         }
         let load = load_global_start(&params.game_dir, params.modtool_first);
         let mut dialog = Self {
+            catalog: params.loaded,
+            messages: Messages::new(params.resources, params.lang, false),
             form,
             lang: params.lang,
             resources: params.resources.clone(),
@@ -1662,15 +1653,27 @@ impl GlobalSettingsDialog {
         self.update_maintenance();
     }
 
+    /// `CONTROLSETIMAGE($CARGOSLOTS[$NUM], $ODICTICONS.Item($CARGOID))`: the
+    /// picture of the slot's cargo.
+    fn draw_cargo(&self, slot: usize) {
+        let var = cargo_slot_var(slot);
+        let texts = GameTexts::default();
+        let icon = IconContext {
+            loaded: self.catalog,
+            resources: &self.resources,
+            texts: &texts,
+            lang: self.lang,
+        };
+        if !icon.set_plain(&self.form, &var, &self.form.text(&var), EMPTY_CARGO) {
+            self.form.set_image(&var, &self.resources, EMPTY_CARGO);
+        }
+    }
+
     fn clear_cargo_controls(&mut self) {
         for slot in 0..GLOBAL_CARGO_SLOTS {
             self.form.set_text(&cargo_slot_var(slot), "");
             self.form.set_text(&cargo_amount_var(slot), "");
-            self.form.set_image(
-                &cargo_slot_var(slot),
-                &self.resources,
-                "bt_empty_default.bmp",
-            );
+            self.draw_cargo(slot);
             self.form.set_enabled_var(&cargo_slot_var(slot), false);
             self.form.set_enabled_var(&cargo_amount_var(slot), false);
         }
@@ -1761,6 +1764,7 @@ impl GlobalSettingsDialog {
             }
             self.form.set_text(&cargo_slot_var(slot), product);
             self.form.set_text(&cargo_amount_var(slot), amount);
+            self.draw_cargo(slot);
             slot += 1;
         }
     }
@@ -1800,11 +1804,7 @@ impl GlobalSettingsDialog {
         }
         self.form.set_text(&cargo_slot_var(slot), "");
         self.form.set_text(&cargo_amount_var(slot), "");
-        self.form.set_image(
-            &cargo_slot_var(slot),
-            &self.resources,
-            "bt_empty_default.bmp",
-        );
+        self.draw_cargo(slot);
         self.update_selected_row_cargo();
         true
     }
@@ -1855,11 +1855,7 @@ impl GlobalSettingsDialog {
         for target in slot..=last {
             self.form.set_text(&cargo_slot_var(target), guid);
             self.form.set_text(&cargo_amount_var(target), &amount_text);
-            self.form.set_image(
-                &cargo_slot_var(target),
-                &self.resources,
-                "bt_empty_default.bmp",
-            );
+            self.draw_cargo(target);
         }
         self.update_selected_row_cargo();
         true
@@ -2032,6 +2028,8 @@ impl GlobalSettingsDialog {
     pub fn save(&mut self) -> Result<GlobalSaveOutcome, SettingsError> {
         let saving = translate(self.lang, GLOBAL_SAVING_STATUS);
         crate::native::status(&saving, 0);
+        self.messages
+            .busy(self.form.hwnd, GLOBAL_SAVING_STATUS, COL_BACKCOLOR);
         self.last_status = Some(saving);
         for (var, label) in [
             ("$FUNDS_EASY", "Easy"),
@@ -2046,11 +2044,15 @@ impl GlobalSettingsDialog {
             }
         }
         let state = self.current_state();
-        let outcome = state.write_mod(&self.game_dir, self.modtool_first)?;
+        let outcome = state.write_mod(&self.game_dir, self.modtool_first);
+        self.messages.hide();
+        let outcome = outcome?;
         self.saved_xml = Some(state.to_modops_xml());
         self.save_outcome = Some(outcome.clone());
         let success = translate(self.lang, GLOBAL_SUCCESS_STATUS);
         crate::native::status(&success, 2000);
+        self.messages
+            .info(self.form.hwnd, GLOBAL_SUCCESS_STATUS, 500, COL_BACKCOLOR);
         self.last_status = Some(success);
         Ok(outcome)
     }
@@ -2161,7 +2163,7 @@ impl GlobalSettingsDialog {
     }
 }
 
-impl ModalDialog for GlobalSettingsDialog {
+impl ModalDialog for GlobalSettingsDialog<'_> {
     type Request = GlobalRequest;
 
     fn form(&self) -> &NativeForm {
@@ -2206,6 +2208,8 @@ pub struct GlobalSettingsOptions<'a> {
     /// `TEXTFORID` dictionary; `None` loads from `resources` for `lang`
     /// (empty dictionary when no game texts are found).
     pub texts: Option<&'a GameTexts>,
+    /// The editor's objects, for the pickers and the pictures of the cargo.
+    pub loaded: Option<&'a LoadedCatalog>,
     /// Optional confirmation hook for `$BTRESET` (default: native
     /// `MessageBoxW` YES/NO).
     pub confirm: Option<&'a dyn Fn(&str) -> bool>,
@@ -2230,6 +2234,7 @@ impl<'a> GlobalSettingsOptions<'a> {
             game_dir: game_dir.into(),
             modtool_first: true,
             texts: None,
+            loaded: None,
             confirm: None,
             auto_close_ms: None,
         }
@@ -2262,6 +2267,7 @@ pub fn open_global_settings(options: GlobalSettingsOptions<'_>) -> Result<Global
         game_dir,
         modtool_first,
         texts,
+        loaded,
         confirm,
         auto_close_ms,
     } = options;
@@ -2281,7 +2287,13 @@ pub fn open_global_settings(options: GlobalSettingsOptions<'_>) -> Result<Global
         game_dir,
         modtool_first,
         texts,
+        loaded,
     })?;
+    let quick_load = |parent: HWND, filter: &str, tag: i32| {
+        let mut request = QuickRequest::new(filter, tag);
+        request.show_icon = true;
+        quick_load(parent, lang, resources, loaded, texts, &request).pop()
+    };
     let dialog_hwnd = dialog.form.hwnd;
     let mut show_notice = |notice: &str| {
         message_box(dialog_hwnd, notice, MESSAGE_TITLE, 0x40);
@@ -2305,7 +2317,33 @@ pub fn open_global_settings(options: GlobalSettingsOptions<'_>) -> Result<Global
                 crate::help::show(&target.tag, lang, resources);
                 None
             }
-            other => global_request_notice(&other),
+            GlobalRequest::PickShip => {
+                if let Some(ship) = quick_load(dialog_hwnd, "#_sShips", -2) {
+                    dialog.add_ship(&ship, texts);
+                }
+                None
+            }
+            GlobalRequest::PickCargo { slot } => {
+                if let Some(cargo) = quick_load(dialog_hwnd, CARGO_FILTER, -4) {
+                    dialog.apply_cargo_pick(slot, &cargo, shift_pressed());
+                }
+                None
+            }
+            GlobalRequest::EditCargoAmount { slot } => {
+                let amount = ask_value(
+                    &mut Default::default(),
+                    dialog_hwnd,
+                    lang,
+                    resources,
+                    &translate(lang, "Enter value:"),
+                    &dialog.form.text(&cargo_amount_var(slot)),
+                    false,
+                );
+                if let Some(amount) = amount {
+                    dialog.set_cargo_amount(slot, &amount);
+                }
+                None
+            }
         },
     );
     let state = dialog.current_state();

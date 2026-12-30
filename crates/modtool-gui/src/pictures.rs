@@ -9,7 +9,7 @@ use image::imageops::{self, FilterType};
 use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
     BITMAP, BITMAPINFO, BITMAPINFOHEADER, CreateDIBSection, DIB_RGB_COLORS, DeleteObject, GetDC,
-    GetDIBits, GetObjectW, HBITMAP, ReleaseDC, SetDIBitsToDevice,
+    GetDIBits, GetObjectW, HBITMAP, HDC, ReleaseDC, SetDIBitsToDevice,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     BM_GETIMAGE, BM_SETIMAGE, CopyImage, GetWindowRect, IMAGE_BITMAP, LR_CREATEDIBSECTION,
@@ -144,7 +144,16 @@ pub fn pixels(bitmap: HBITMAP) -> Option<RgbaImage> {
 
 /// Draws straight onto a window, also from another thread. The window forgets
 /// it when it paints itself.
-pub fn draw(window: HWND, (x, y): (i32, i32), image: &RgbaImage) {
+pub fn draw(window: HWND, at: (i32, i32), image: &RgbaImage) {
+    unsafe {
+        let screen = GetDC(window);
+        draw_on(screen, at, image);
+        ReleaseDC(window, screen);
+    }
+}
+
+/// Draws while a window paints itself.
+pub fn draw_on(target: HDC, (x, y): (i32, i32), image: &RgbaImage) {
     let (width, height) = image.dimensions();
     let mut bits = image.as_raw().clone();
     for pixel in bits.chunks_exact_mut(4) {
@@ -152,9 +161,8 @@ pub fn draw(window: HWND, (x, y): (i32, i32), image: &RgbaImage) {
     }
     let info = bitmap_info(width as i32, height as i32);
     unsafe {
-        let screen = GetDC(window);
         SetDIBitsToDevice(
-            screen,
+            target,
             x,
             y,
             width,
@@ -167,7 +175,6 @@ pub fn draw(window: HWND, (x, y): (i32, i32), image: &RgbaImage) {
             &info,
             DIB_RGB_COLORS,
         );
-        ReleaseDC(window, screen);
     }
 }
 

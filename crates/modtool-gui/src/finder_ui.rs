@@ -315,7 +315,7 @@ impl FinderCatalog {
 /// Decode one `EditorFiles/**/xml.list` file: UTF-16LE/BE with BOM, otherwise
 /// UTF-8 lossy. The shipped caches are legacy CP1252 text and may contain
 /// non-UTF-8 bytes (for example `_lPopulation/xml.list` has `Älteste`), which
-/// `fs::read_to_string` would reject, dropping the whole folder's GUIDs.
+/// `modtool_core::autoit::read_text` would reject, dropping the whole folder's GUIDs.
 fn decode_xml_list(bytes: &[u8]) -> String {
     if bytes.starts_with(&[0xFF, 0xFE]) {
         let units: Vec<u16> = bytes[2..]
