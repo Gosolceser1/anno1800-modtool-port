@@ -136,6 +136,7 @@ fn real_names() -> NameMap {
         ("101282", "Corn Field"),
         ("101253", "Coffee Field"),
         ("101280", "Banana Field"),
+        ("1010569", "Potato Fertility"),
     ]);
     let texts = workspace_root().join("target/retail-live/data/config/gui/texts_english.xml");
     if texts.is_file()
