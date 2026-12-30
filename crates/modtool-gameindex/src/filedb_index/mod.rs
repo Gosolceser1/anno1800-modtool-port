@@ -92,6 +92,7 @@ use thiserror::Error;
 
 mod index;
 mod parser;
+mod reader;
 mod records;
 mod reference;
 
