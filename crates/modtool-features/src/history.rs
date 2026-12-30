@@ -4,6 +4,7 @@
 //! Unlike the original, a list that is full stays as it is, and only GUIDs are
 //! read from a file.
 
+use modtool_core::files::atomic_write;
 use std::ffi::OsString;
 use std::fs;
 use std::io;
@@ -293,32 +294,6 @@ fn is_valid_guid(raw: &str) -> bool {
     !raw.is_empty()
         && raw.bytes().all(|byte| byte.is_ascii_digit())
         && matches!(raw.parse::<u32>(), Ok(value) if value >= 1 && value <= i32::MAX as u32)
-}
-
-fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let parent = path.parent().unwrap_or_else(|| Path::new("."));
-    let file_name = path
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "workspace".to_owned());
-    let unique = format!(
-        ".{file_name}.{}.{}.tmp",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|elapsed| elapsed.as_nanos())
-            .unwrap_or(0)
-    );
-    let temp = parent.join(unique);
-    let result = (|| -> io::Result<()> {
-        fs::write(&temp, bytes)?;
-        fs::rename(&temp, path)?;
-        Ok(())
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&temp);
-    }
-    result
 }
 
 #[cfg(test)]
