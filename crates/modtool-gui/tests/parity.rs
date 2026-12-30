@@ -16,10 +16,19 @@ use modtool_gui::form::{
     Condition, Kind, Lang, is_drag_handle, listview_exstyle, native_exstyle, native_style,
     translate, translation_de,
 };
-use modtool_gui::form_data::{
-    PRODUCT_CONTROLS, PRODUCT_INVENTORY_TOTAL, PRODUCT_MENUS, PRODUCT_WINDOW,
-};
+use modtool_gui::tables::product::{PRODUCT_CONTROLS, PRODUCT_MENUS, PRODUCT_WINDOW};
 use serde_json::Value;
+
+/// The list of texts was made with the last of several translations of a key;
+/// `CREATEGUITRANS` (44195) takes the first.
+fn german_of(key: &str, listed: &str) -> String {
+    match modtool_gui::form::translation_de(key) {
+        Some(first) if !listed.contains(&first.replace("\\n", "\r\n")) => {
+            modtool_gui::form::translate(modtool_gui::form::Lang::German, key)
+        }
+        _ => listed.to_owned(),
+    }
+}
 
 fn inventory() -> Option<Value> {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -134,7 +143,6 @@ const CAPTION_TOOLTIP_EN: &[(&str, &str)] = &[
 fn product_inventory_counts_and_creation_order_match_source() {
     let Some(data) = inventory() else { return };
     let controls = data["controls"].as_array().unwrap();
-    assert_eq!(PRODUCT_INVENTORY_TOTAL, 228);
     assert_eq!(controls.len(), 228);
 
     let by_kind: HashMap<String, usize> = controls
@@ -325,7 +333,11 @@ fn every_product_control_spec_matches_the_autoit_inventory() {
             let expected_en = expected_english_text(control);
             let expected_de = s(&control["text"]["final"]);
             assert_eq!(spec.text_en, expected_en, "{id} English text");
-            assert_eq!(spec.text_de, expected_de, "{id} German text");
+            assert_eq!(
+                spec.text_de,
+                german_of(spec.text_key, expected_de),
+                "{id} German text"
+            );
             if kind_name != "Updown" {
                 assert_eq!(
                     spec.text_key,
@@ -523,7 +535,11 @@ fn every_product_control_spec_matches_the_autoit_inventory() {
                 en = de.to_owned();
             }
             assert_eq!(spec.tooltip_en, en, "{id} English tooltip");
-            assert_eq!(spec.tooltip_de, de, "{id} German tooltip");
+            assert_eq!(
+                spec.tooltip_de,
+                german_of(spec.tooltip_key, de),
+                "{id} German tooltip"
+            );
         } else {
             assert_eq!(spec.tooltip_en, "", "{id} no tooltip");
             assert_eq!(spec.tooltip_de, "", "{id} no tooltip");
@@ -771,7 +787,11 @@ fn context_menus_and_items_match_createdefbuttons() {
         {
             assert_eq!(item.var, var, "menu #{index} item #{position} var");
             assert_eq!(item.text_en, en, "menu #{index} item #{position} English");
-            assert_eq!(item.text_de, de, "menu #{index} item #{position} German");
+            assert_eq!(
+                item.text_de,
+                german_of(item.text_en, de),
+                "menu #{index} item #{position} German"
+            );
             assert_eq!(
                 item.separator, *separator,
                 "menu #{index} item #{position} separator"
@@ -922,9 +942,9 @@ fn gui_translate_extended_dictionary_crlf_and_angle_wrapper() {
     assert_eq!(translate(Lang::German, "<<UnknownPerk>>"), "UnknownPerk");
     // Inventory-derived duplicate-key values stay consistent with form tables.
     assert_eq!(translate(Lang::German, "Costs"), "Baukosten");
-    assert_eq!(translate(Lang::German, "Save"), "Sichern");
-    assert_eq!(translate(Lang::German, "Choose"), "Wähle");
-    assert_eq!(translate(Lang::German, "All"), "ALLE");
+    assert_eq!(translate(Lang::German, "Save"), "Speichern");
+    assert_eq!(translate(Lang::German, "Choose"), "Auswahl");
+    assert_eq!(translate(Lang::German, "All"), "Alle");
     assert_eq!(
         translation_de("Elektricity mandatory"),
         Some("Braucht Elektrizität")

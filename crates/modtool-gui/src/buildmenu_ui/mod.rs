@@ -26,7 +26,6 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 use crate::editor_tools::ctrl_pressed;
 use crate::form::translate;
-use crate::form_data_extra;
 use crate::guid_allocator::{GuidAllocator, free_guid_with_extra};
 use crate::loader::LoadedCatalog;
 use crate::menu_panel::{add_custom_names, menu_layout};
@@ -41,6 +40,7 @@ use crate::popups::{
 use crate::quickload::{QuickRequest, quick_load};
 use crate::resources::Resources;
 use crate::save_tools::{ExportTriggers, append_export_triggers};
+use crate::tables;
 use crate::texts::GameTexts;
 use crate::trigger_state::TriggerState;
 
@@ -135,7 +135,7 @@ fn show_message(
 
 /// The form in the middle of the editor, still hidden.
 fn create_form(id: &str, parent: HWND, objects: &IconContext<'_>) -> Result<NativeForm, String> {
-    let spec = form_data_extra::form(id).ok_or_else(|| format!("{id} form is missing"))?;
+    let spec = tables::form(id).ok_or_else(|| format!("{id} form is missing"))?;
     let window = &spec.window;
     let options = CreateOptions {
         owner: Some(parent),

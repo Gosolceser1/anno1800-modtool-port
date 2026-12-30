@@ -174,7 +174,7 @@ impl<'a> ExportWindow<'a> {
         export.install = InstallOptions::default();
         let plan = plan_export(&export).map_err(|error| error.to_string())?;
         let doubles = !plan.duplicate_guids.is_empty();
-        let table = crate::form_data_extra::form("F14").ok_or("form F14 is not defined")?;
+        let table = crate::tables::form("F14").ok_or("form F14 is not defined")?;
         let mut window = table.window;
         window.width = if doubles { 600 } else { 360 };
         window.height = HEIGHT;

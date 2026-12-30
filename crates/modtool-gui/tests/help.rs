@@ -53,7 +53,7 @@ fn place(window: HWND) -> (i32, i32) {
 
 /// Presses a button the way a click does: through the message queue.
 fn press(window: HWND, button: usize) {
-    let table = modtool_gui::form_data_extra::form("F49").unwrap();
+    let table = modtool_gui::tables::form("F49").unwrap();
     let name = [
         "$IDBUTTON_BACK",
         "$IDBUTTON_CONTENT",

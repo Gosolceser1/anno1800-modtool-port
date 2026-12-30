@@ -7,11 +7,9 @@
 use std::collections::BTreeMap;
 
 use modtool_gui::form::Lang;
-use modtool_gui::form_data_public::{
-    PUBLIC_CONTROLS, PUBLIC_INVENTORY_TOTAL, PUBLIC_MENUS, PUBLIC_WINDOW,
-};
 use modtool_gui::native::{CreateOptions, NativeForm, inspect};
 use modtool_gui::resources::Resources;
+use modtool_gui::tables::public::{PUBLIC_CONTROLS, PUBLIC_MENUS, PUBLIC_WINDOW};
 
 fn resources() -> Resources {
     Resources::discover(None, None, None, None, None)
@@ -39,7 +37,6 @@ fn public_form_creates_real_win32_controls() {
     .expect("native Public form is created");
     let (by_class, total) = class_counts(&form);
     // Inventory: 319 instances = 290 child specs + 3 context menus + 26 items.
-    assert_eq!(PUBLIC_INVENTORY_TOTAL, 319);
     assert_eq!(PUBLIC_CONTROLS.len(), 290);
     assert_eq!(PUBLIC_MENUS.len(), 3);
     // 290 child specs - 1 inactive $IGUID Input = 289 child windows;

@@ -16,10 +16,10 @@ use modtool_gui::form::{
     Condition, ControlSpec, FontSpec, Kind, Lang, Rect, WS_CHILD, WS_TABSTOP, WS_VISIBLE,
     WindowSpec, forced_style, native_style,
 };
-use modtool_gui::form_data_extra;
-use modtool_gui::form_data_public::PUBLIC_CONTROLS;
 use modtool_gui::native::{CreateOptions, NativeForm, UiEvent, drain_events, inspect};
 use modtool_gui::resources::Resources;
+use modtool_gui::tables;
+use modtool_gui::tables::public::PUBLIC_CONTROLS;
 use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::UI::Controls::{
     CDDS_ITEMPREPAINT, CDDS_PREPAINT, CDRF_DODEFAULT, CDRF_NEWFONT, CDRF_NOTIFYITEMDRAW,
@@ -222,7 +222,7 @@ fn native_style_preserves_explicit_button_styles() {
 
     // Generated F29 fertility Africa boxes are plain Checkboxes with
     // $BS_AUTO3STATE (style_value 6), now created as tri-state buttons.
-    let fertility = form_data_extra::form("F29").expect("F29 extras spec");
+    let fertility = tables::form("F29").expect("F29 extras spec");
     let africa = fertility
         .controls
         .iter()

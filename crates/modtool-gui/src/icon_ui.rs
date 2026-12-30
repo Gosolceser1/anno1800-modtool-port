@@ -33,11 +33,11 @@ use modtool_features::translation::GuiTranslations;
 use crate::editor_tools::{ctrl_pressed, shift_pressed};
 use crate::file_dialog::{pick_file, pick_folder};
 use crate::form::{ControlSpec, Lang, translate};
-use crate::form_data_extra;
 use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages};
 use crate::object_icon::{alpha_blend_over, resize_bicubic};
 use crate::popups::{ProgressOptions, ProgressOverlay};
 use crate::resources::Resources;
+use crate::tables;
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -282,11 +282,11 @@ pub struct ImportImageResult {
     pub height: u32,
 }
 
-/// `IMPORTIMAGE` control table (F06, 22 controls): the `form_data_extra`
+/// `IMPORTIMAGE` control table (F06, 22 controls): the `tables`
 /// inventory rows with the two `GUICTRLPNG` button bitmaps
 /// (`$TB1` = `mb_left.png`, `$TB2` = `mb_right.png`, 43452/43460) filled in.
 pub fn import_image_specs() -> Vec<ControlSpec> {
-    let Some(form) = form_data_extra::form("F06") else {
+    let Some(form) = tables::form("F06") else {
         return Vec::new();
     };
     let mut specs = form.controls.to_vec();
@@ -413,7 +413,7 @@ impl ImportImageDialog {
         let background =
             resize_bicubic(&background_source, IMPORT_IMAGE_PIXELS, IMPORT_IMAGE_PIXELS);
 
-        let Some(extra) = form_data_extra::form("F06") else {
+        let Some(extra) = tables::form("F06") else {
             return Err("F06 IMPORTIMAGE inventory spec not available".to_owned());
         };
         let specs = import_image_specs();

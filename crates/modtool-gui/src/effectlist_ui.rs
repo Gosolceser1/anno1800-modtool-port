@@ -145,7 +145,7 @@ impl<'a> EffectListDialog<'a> {
         context: &IconContext<'a>,
         free_guid: &'a dyn Fn() -> String,
     ) -> Result<Self, String> {
-        let mut controls = crate::form_data_extra::form("F48")
+        let mut controls = crate::tables::form("F48")
             .ok_or("form F48 is not defined")?
             .controls
             .to_vec();

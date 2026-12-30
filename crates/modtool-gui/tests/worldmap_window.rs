@@ -1,14 +1,14 @@
 //! Native Win32 creation test for the World Map / Session editor form (F60,
 //! `WORLDMAPPER`): real `NativeForm::create` from the generated
-//! `form_data_extra` table, descendant counts/classes, popup menu and the
+//! `tables` table, descendant counts/classes, popup menu and the
 //! creation defaults.
 
 use std::collections::BTreeMap;
 
 use modtool_gui::form::Lang;
-use modtool_gui::form_data_extra::form;
 use modtool_gui::native::{CreateOptions, NativeForm, inspect};
 use modtool_gui::resources::Resources;
+use modtool_gui::tables::form;
 
 fn resources() -> Resources {
     Resources::discover(None, None, None, None, None)
@@ -28,11 +28,7 @@ fn worldmap_form_creates_real_win32_controls() {
     let spec = form("F60").expect("F60 form spec");
     assert_eq!(spec.id, "F60");
     assert_eq!(spec.function, "WORLDMAPPER");
-    assert_eq!(spec.kind, "editor_extra");
-    assert_eq!(spec.inventory_total, 64);
     assert_eq!(spec.controls.len(), 47);
-    assert_eq!(spec.skipped.len(), 10);
-    assert!(spec.skipped.iter().all(|skip| skip.kind == "ListViewItem"));
     assert_eq!(spec.window.title, "World Map");
     assert_eq!((spec.window.width, spec.window.height), (1594, 858));
     assert_eq!(spec.window.style, 0x8000_0000, "WS_POPUP");

@@ -8,9 +8,9 @@
 use std::collections::BTreeMap;
 
 use modtool_gui::form::{Kind, Lang};
-use modtool_gui::form_data_item::{ITEM_CONTROLS, ITEM_INVENTORY_TOTAL, ITEM_MENUS, ITEM_WINDOW};
 use modtool_gui::native::{CreateOptions, NativeForm, inspect};
 use modtool_gui::resources::Resources;
+use modtool_gui::tables::item::{ITEM_CONTROLS, ITEM_MENUS, ITEM_WINDOW};
 use windows_sys::Win32::UI::Controls::UDM_GETBUDDY;
 use windows_sys::Win32::UI::WindowsAndMessaging::{GWL_EXSTYLE, GWL_STYLE, GetWindowLongPtrW};
 
@@ -31,7 +31,6 @@ fn class_counts(form: &NativeForm) -> (BTreeMap<String, usize>, usize) {
 fn item_inventory_matches_source_counts() {
     // 571 inventory instances = 552 child specs + 2 context menus + 17 items.
     let menu_items: usize = ITEM_MENUS.iter().map(|menu| menu.items.len()).sum();
-    assert_eq!(ITEM_INVENTORY_TOTAL, 571);
     assert_eq!(ITEM_CONTROLS.len() + ITEM_MENUS.len() + menu_items, 571);
     let count = |kind: Kind| {
         ITEM_CONTROLS
