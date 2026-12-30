@@ -139,6 +139,9 @@ pub(crate) struct MenuPanel {
     scroll: usize,
     selected: Option<usize>,
     mode: InsertMode,
+    /// "After" without a selection marks the first place. Not when the menu is
+    /// only read again: that passes no mode, which means "replace" (67278).
+    marks_first: bool,
     hold: HoldScroll,
 }
 
@@ -150,6 +153,7 @@ impl Default for MenuPanel {
             scroll: 0,
             selected: None,
             mode: InsertMode::After,
+            marks_first: false,
             hold: HoldScroll::default(),
         }
     }
@@ -182,6 +186,7 @@ impl MenuPanel {
 
     /// `UPDATEMENUPREVIEW()`: read the shown menu again and draw it.
     pub(crate) fn reload(&mut self, host: &PanelHost<'_>) {
+        self.marks_first = false;
         if self.menu.is_empty() {
             self.menu = default_menu(&host.object.regions).to_owned();
         }
@@ -230,13 +235,18 @@ impl MenuPanel {
             .map(String::as_str)
     }
 
+    /// Nothing is selected and the object would go to the first place.
+    fn is_first(&self) -> bool {
+        self.selected.is_none() && self.marks_first && self.mode == InsertMode::After
+    }
+
     /// Whether "Add" is possible (67369): something at or right of the first
-    /// button is selected. "After" nothing is the first button; the original
-    /// shows it like that, but adds no row.
+    /// button is selected. The original also enables it for the first place,
+    /// but adds no row then.
     fn can_add(&self) -> bool {
         match self.selected {
             Some(index) => index >= self.scroll,
-            None => self.mode == InsertMode::After && self.scroll == 0,
+            None => self.is_first() && self.scroll == 0,
         }
     }
 
@@ -281,7 +291,7 @@ impl MenuPanel {
             match code {
                 BN_CLICKED => {
                     self.select(&host.form.text(&button_var(slot)));
-                    self.render(host);
+                    self.redraw(host);
                 }
                 BN_DBLCLK => self.add(host),
                 _ => {}
@@ -300,7 +310,7 @@ impl MenuPanel {
                 if self.hold.press(arrow) {
                     self.render_fast(host);
                 } else {
-                    self.render(host);
+                    self.redraw(host);
                 }
             }
             return true;
@@ -309,11 +319,11 @@ impl MenuPanel {
         match var {
             "$PICMENUMODE" | "$CMENUPOSITION" if clicked => {
                 self.mode = self.mode.next();
-                self.render(host);
+                self.redraw(host);
             }
             "$CBUILDMENUMODE" if clicked => {
                 SHOW_OBJECT.with(|show| show.set(host.form.is_checked(var)));
-                self.render(host);
+                self.redraw(host);
             }
             "$BTADDBUILDMENU" if clicked => self.add(host),
             "$BTREMOVEALLBUILDMENU" if clicked => host.form.listview_clear(LIST),
@@ -335,7 +345,7 @@ impl MenuPanel {
                 );
                 if let Some(menu) = picked.first() {
                     self.load(&host.icons(), menu, None);
-                    self.render(host);
+                    self.redraw(host);
                 }
             }
             "$BTREFRESHMENU" if clicked => {
@@ -371,7 +381,7 @@ impl MenuPanel {
                 self.scroll_by(step);
                 self.render_fast(host);
             }
-            HoldStep::Released => self.render(host),
+            HoldStep::Released => self.redraw(host),
         }
     }
 
@@ -387,7 +397,9 @@ impl MenuPanel {
             self.menu = menu;
             self.selected = self.selected.filter(|&index| index < self.entries.len());
             self.scroll = self.scroll.min(self.last_page());
-            self.render(host);
+            self.redraw(host);
+        } else if !self.marks_first {
+            self.redraw(host);
         }
     }
 
@@ -437,14 +449,13 @@ impl MenuPanel {
     /// Objects on the current page and the button that carries the marker.
     /// `current` is the inserted object, if it is shown.
     fn page(&self, current: Option<&str>) -> (Vec<Option<String>>, Option<usize>) {
-        let marker = self.selected.map_or(-1, |index| index as isize);
-        let marker = match self.mode {
-            InsertMode::After => marker + 1,
+        let marker = self.selected.and_then(|index| match self.mode {
+            InsertMode::After => Some(index + 1),
             // Without the object the marker points to the button before the gap.
-            InsertMode::Before if current.is_none() => marker - 1,
-            _ => marker,
-        };
-        let marker = usize::try_from(marker).ok();
+            InsertMode::Before if current.is_none() => index.checked_sub(1),
+            _ => Some(index),
+        });
+        let marker = marker.or(self.is_first().then_some(0));
         let mut entries = self.entries.clone();
         if let (Some(marker), Some(current)) = (marker, current) {
             match self.mode {
@@ -508,6 +519,12 @@ impl MenuPanel {
         self.draw_page(host);
     }
 
+    /// `UPDATEMENUPREVIEW` with the mode, after an action of the user.
+    fn redraw(&mut self, host: &PanelHost<'_>) {
+        self.marks_first = true;
+        self.render(host);
+    }
+
     /// `UPDATEMENUPREVIEW`: buttons, markers, arrows and mode controls.
     pub(crate) fn render(&self, host: &PanelHost<'_>) {
         let form = host.form;
@@ -557,7 +574,7 @@ impl MenuPanel {
 
     fn context_menu(&mut self, slot: usize, host: &mut PanelHost<'_>) {
         self.select(&host.form.text(&button_var(slot)));
-        self.render(host);
+        self.redraw(host);
         let command = self
             .show_context_menu(host)
             .and_then(|id| host.form.menu_var_by_id(id));
@@ -786,6 +803,7 @@ mod tests {
             entries: (1..=count).map(|guid| guid.to_string()).collect(),
             selected,
             mode,
+            marks_first: true,
             ..Default::default()
         }
     }
@@ -810,6 +828,9 @@ mod tests {
         let (page, marker) = panel(3, None, InsertMode::After).page(Some("99"));
         assert_eq!((page[0].as_deref(), marker), (Some("99"), Some(0)));
         assert!(panel(3, None, InsertMode::After).can_add());
+        let mut fresh = panel(3, None, InsertMode::After);
+        fresh.marks_first = false;
+        assert_eq!((fresh.page(Some("99")).1, fresh.can_add()), (None, false));
         let replaced = panel(3, None, InsertMode::Replace);
         assert_eq!(
             (replaced.page(Some("99")).1, replaced.can_add()),
