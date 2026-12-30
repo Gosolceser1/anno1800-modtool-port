@@ -187,21 +187,20 @@ struct ModFile {
     record: Option<usize>,
 }
 
-/// Everything the editors need after a load.
+/// Everything the editors need after a load. Clones share the data; only
+/// [`Self::refresh_mods`] changes it.
 #[derive(Clone)]
 pub struct LoadedCatalog {
     pub path: PathBuf,
-    pub document: Document,
+    pub document: Arc<Document>,
     /// Catalog built from `document`.
-    pub catalog: AssetCatalog,
-    pub index: AssetIndex,
+    pub catalog: Arc<AssetCatalog>,
+    pub index: Arc<AssetIndex>,
     pub load_duration: Duration,
     pub node_count: usize,
     /// `EditorFiles\_tAll`, when `path` is the collection.
     mod_folder: Option<PathBuf>,
     mods: HashMap<String, ModFile>,
-    /// Unchanged copies of the records an editor has loaded.
-    untouched: HashMap<usize, NodeId>,
 }
 
 impl fmt::Debug for LoadedCatalog {
@@ -219,14 +218,13 @@ impl LoadedCatalog {
         let catalog = build_catalog_from_document(&document);
         Self {
             path,
-            index: AssetIndex::build(&document, &catalog),
+            index: Arc::new(AssetIndex::build(&document, &catalog)),
             node_count: document.node_count(),
-            document,
-            catalog,
+            document: Arc::new(document),
+            catalog: Arc::new(catalog),
             load_duration: Duration::ZERO,
             mod_folder: None,
             mods: HashMap::new(),
-            untouched: HashMap::new(),
         }
     }
 
@@ -265,6 +263,22 @@ impl LoadedCatalog {
     /// Read the `_MOD].xml` files that appeared, changed or vanished since the
     /// last call. The original reads an object's file whenever it is opened.
     pub fn refresh_mods(&mut self) {
+        let mut cache = COLLECTION.lock().unwrap_or_else(PoisonError::into_inner);
+        let shared = cache
+            .as_ref()
+            .filter(|(_, known)| Arc::ptr_eq(&known.document, &self.document))
+            .map(|(stamp, _)| *stamp);
+        // Data that nobody else holds is changed in place instead of copied.
+        if shared.is_some() {
+            *cache = None;
+        }
+        self.read_mods();
+        if let Some(stamp) = shared {
+            *cache = Some((stamp, self.clone()));
+        }
+    }
+
+    fn read_mods(&mut self) {
         let Some(folder) = self.mod_folder.clone() else {
             return;
         };
@@ -301,16 +315,18 @@ impl LoadedCatalog {
     }
 
     fn add_asset(&mut self, source: &Document, asset: NodeId) -> Result<usize, XmlError> {
-        let root = self.document.root_element().ok_or(XmlError::InvalidNode)?;
-        let node = import_node(&mut self.document, source, asset)?.ok_or(XmlError::InvalidNode)?;
-        let modop = self.document.new_element("ModOp")?;
-        self.document.append_child(modop, node)?;
-        self.document.append_child(root, modop)?;
-        let record = asset_record(&self.document, node);
-        self.index.push(&record.guid, node);
-        self.catalog.assets.push(record);
-        self.catalog.asset_count = self.catalog.assets.len();
-        Ok(self.catalog.assets.len() - 1)
+        let document = Arc::make_mut(&mut self.document);
+        let root = document.root_element().ok_or(XmlError::InvalidNode)?;
+        let node = import_node(document, source, asset)?.ok_or(XmlError::InvalidNode)?;
+        let modop = document.new_element("ModOp")?;
+        document.append_child(modop, node)?;
+        document.append_child(root, modop)?;
+        let record = asset_record(document, node);
+        Arc::make_mut(&mut self.index).push(&record.guid, node);
+        let catalog = Arc::make_mut(&mut self.catalog);
+        catalog.assets.push(record);
+        catalog.asset_count = catalog.assets.len();
+        Ok(catalog.assets.len() - 1)
     }
 
     /// The record stays as an empty entry, so other record numbers keep their
@@ -319,35 +335,11 @@ impl LoadedCatalog {
         let Some(record) = self.mods.remove(name).and_then(|file| file.record) else {
             return;
         };
-        let _ = self.document.remove(self.index.nodes[record]);
-        let guid = std::mem::take(&mut self.catalog.assets[record]).guid;
-        self.untouched.remove(&record);
-        if self.index.by_guid.get(&guid) == Some(&record) {
-            self.index.by_guid.remove(&guid);
-        }
-    }
-
-    /// Call before an editor loads a record: undoes what an earlier save wrote
-    /// into the document. The original copies the object's file again on every
-    /// load, and a save only writes the mod's own file.
-    pub fn restore_record(&mut self, record: usize) {
-        let Some(&node) = self.index.nodes.get(record) else {
-            return;
-        };
-        let Some(&untouched) = self.untouched.get(&record) else {
-            if let Ok(copy) = self.document.clone_subtree(node) {
-                self.untouched.insert(record, copy);
-            }
-            return;
-        };
-        let Some(parent) = self.document.parent(node) else {
-            return;
-        };
-        if let Ok(copy) = self.document.clone_subtree(untouched)
-            && self.document.insert_before(parent, node, copy).is_ok()
-        {
-            let _ = self.document.remove(node);
-            self.index.nodes[record] = copy;
+        let index = Arc::make_mut(&mut self.index);
+        let _ = Arc::make_mut(&mut self.document).remove(index.nodes[record]);
+        let guid = std::mem::take(&mut Arc::make_mut(&mut self.catalog).assets[record]).guid;
+        if index.by_guid.get(&guid) == Some(&record) {
+            index.by_guid.remove(&guid);
         }
     }
 }
@@ -416,7 +408,7 @@ fn remove_mod_entries(document: &mut Document) {
 // ---------------------------------------------------------------------------
 
 /// The collection as read last. It is large and does not change after
-/// start-up, so the next editor gets a copy instead of parsing it again.
+/// start-up, so the next editor shares it instead of parsing it again.
 static COLLECTION: Mutex<Option<(FileStamp, LoadedCatalog)>> = Mutex::new(None);
 
 /// Read, parse and index `collection.xml` or a raw `assets.xml`.
@@ -456,20 +448,21 @@ fn load_collection(
         .map_err(|source| read_error(path, source))?;
     // Held while parsing: a second loader waits instead of parsing as well.
     let mut cache = COLLECTION.lock().unwrap_or_else(PoisonError::into_inner);
-    let mut loaded = match &*cache {
-        Some((stamp, loaded)) if *stamp == current && loaded.path == path => loaded.clone(),
-        _ => {
-            *cache = None;
+    let known = cache
+        .take()
+        .filter(|(stamp, loaded)| *stamp == current && loaded.path == path);
+    let mut loaded = match known {
+        Some((_, loaded)) => loaded,
+        None => {
             let mut document = read_document(path, progress)?;
             remove_mod_entries(&mut document);
             let mut loaded = LoadedCatalog::from_document(path.to_path_buf(), document);
             loaded.mod_folder = Some(folder);
-            *cache = Some((current, loaded.clone()));
             loaded
         }
     };
-    drop(cache);
-    loaded.refresh_mods();
+    loaded.read_mods();
+    *cache = Some((current, loaded.clone()));
     Ok(loaded)
 }
 
@@ -765,27 +758,10 @@ mod tests {
         fs::remove_file(&own).unwrap();
         let next = load_assets_file(&collection, &mut |_| panic!("parsed again")).unwrap();
         assert_eq!(next.record_of("1400000000", false), None);
+        assert_ne!(loaded.record_of("1400000000", false), None);
         loaded.refresh_mods();
         assert_eq!(loaded.record_of("1400000000", false), None);
-    }
-
-    #[test]
-    fn loading_an_object_again_drops_what_a_save_changed() {
-        let xml = format!(
-            "<AssetList><Assets>{}</Assets></AssetList>",
-            asset("10", "Cotton", "")
-        );
-        let document = Document::parse(&xml).unwrap();
-        let mut loaded = LoadedCatalog::from_document(PathBuf::new(), document);
-        for _ in 0..2 {
-            loaded.restore_record(0);
-            assert_eq!(name_of(&loaded, 0), "Cotton");
-            let node = loaded
-                .document
-                .find_path(loaded.index.nodes[0], &["Values", "Standard", "Name"])
-                .unwrap();
-            loaded.document.set_text_content(node, "Edited").unwrap();
-            assert_eq!(name_of(&loaded, 0), "Edited");
-        }
+        let shared = load_assets_file(&collection, &mut |_| {}).unwrap();
+        assert!(Arc::ptr_eq(&next.document, &shared.document));
     }
 }

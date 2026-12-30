@@ -27,10 +27,9 @@ impl ItemApp {
     /// `LOADITEMXML` (49395)
     pub(super) fn load_record(&mut self, record: usize) -> bool {
         let _wait = WaitCursor::new();
-        let Some(loaded) = self.loaded.as_mut() else {
+        let Some(loaded) = self.loaded.as_ref() else {
             return false;
         };
-        loaded.restore_record(record);
         let guid = loaded.catalog.assets[record].guid.clone();
         let read = || -> Result<(String, ItemModel), String> {
             let (document, node) = asset_copy(loaded, &guid)?;
