@@ -43,7 +43,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use modtool_core::asset_xml::{Document, NodeId};
-use modtool_tools::beautify::BeautifyXml;
+use modtool_tools::beautify::write_modops;
 
 /// Number of ingredient cost slots (source 51197-51199: six controls).
 pub const COST_SLOTS: usize = 6;
@@ -543,14 +543,14 @@ impl StandaloneCosts {
             source,
         })?;
         let report = self.write_document(&mut doc)?;
-        atomic_write(path, &doc.to_bytes()).map_err(|source| CostError::Io {
-            path: path.to_path_buf(),
-            source,
-        })?;
         if beautify {
-            BeautifyXml::unlocalized()
-                .run(path, false)
+            write_modops(path, &doc.to_string())
                 .map_err(|error| CostError::Beautify(error.to_string()))?;
+        } else {
+            atomic_write(path, &doc.to_bytes()).map_err(|source| CostError::Io {
+                path: path.to_path_buf(),
+                source,
+            })?;
         }
         Ok(report)
     }

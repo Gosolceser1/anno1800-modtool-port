@@ -284,7 +284,7 @@ pub fn save_traderoute_mod(
     }
     fs::create_dir_all(&package_dir).map_err(|error| io_error(&package_dir, error))?;
     let tag_path = package_dir.join("modtool.tag");
-    let tag = format!("[ModTool]\n{GLOBAL_SETTINGS_MOD_TYPE}\n");
+    let tag = format!("[ModTool]\r\n{GLOBAL_SETTINGS_MOD_TYPE}\r\n");
     write_bytes_atomic(&tag_path, tag.as_bytes())?;
     let assets_path = package_dir.join(ASSETS_XML_RELATIVE_PATH);
     save_traderoute(&assets_path, settings)?;

@@ -308,13 +308,25 @@ pub fn beautify_modops(xml: &str) -> Result<String, ToolsError> {
     let text = serialize_pretty(&document);
     let is_frame = |line: &&str| {
         let line = line.to_ascii_lowercase();
-        ["<modops>", "</modops>", "<?xml "]
+        ["<modops>", "</modops>", "<modops />", "<?xml "]
             .iter()
             .any(|tag| line.contains(tag))
     };
     let lines: Vec<&str> = text.lines().filter(|line| !is_frame(line)).collect();
     let framed = format!("<ModOps>\n{}\n</ModOps>", lines.join("\n"));
-    Ok(serialize_pretty(&Document::parse(&framed)?))
+    let text = serialize_pretty(&Document::parse(&framed)?);
+    // .NET keeps both tags of an element that was read with both.
+    let empty = "<ModOps />";
+    Ok(match text == empty {
+        true => "<ModOps>\r\n</ModOps>".to_owned(),
+        false => text,
+    })
+}
+
+/// Write the ModOps document `xml` to `path` like every save of the original
+/// ends: [`beautify_modops`].
+pub fn write_modops(path: &Path, xml: &str) -> Result<(), ToolsError> {
+    crate::common::write_atomic(path, beautify_modops(xml)?.as_bytes())
 }
 
 /// Remove every comment that does not contain `Author:` or `Autor:`.

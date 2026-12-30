@@ -17,7 +17,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     IsWindowEnabled, VK_ESCAPE, VK_N, VK_RETURN,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumThreadWindows, IsWindowVisible, KillTimer, PostMessageW, SetTimer, WM_KEYDOWN,
+    EnumThreadWindows, IsWindowVisible, KillTimer, PostMessageW, SetTimer, WM_CLOSE, WM_KEYDOWN,
 };
 
 const ASSETS: &str = r#"<AssetList><Groups><Group><Assets>
@@ -216,7 +216,8 @@ fn dds() -> Vec<u8> {
     picture
 }
 
-/// Presses a key in the windows of this thread until it is dropped.
+/// Presses a key in the windows of this thread until it is dropped; 0 closes
+/// them.
 struct PressKey(usize);
 
 static KEY: AtomicU32 = AtomicU32::new(0);
@@ -227,7 +228,8 @@ impl PressKey {
             let key = KEY.load(Ordering::Relaxed) as usize;
             unsafe {
                 if IsWindowVisible(window) != 0 && IsWindowEnabled(window) != 0 {
-                    PostMessageW(window, WM_KEYDOWN, key, 0);
+                    let message = if key == 0 { WM_CLOSE } else { WM_KEYDOWN };
+                    PostMessageW(window, message, key, 0);
                 }
             }
             1
@@ -428,10 +430,14 @@ fn the_intro_follows_the_setting() {
 #[test]
 fn the_program_ends_without_a_game_or_when_the_user_cancels() {
     let setup = Setup::new();
-    let _key = PressKey::new(VK_ESCAPE);
-    // The first-run dialog comes because there are no settings yet.
+    // The first-run dialog comes because there are no settings yet. It knows
+    // no Escape (55290).
+    let key = PressKey::new(0);
     assert!(setup.start(DEFAULTS).is_none());
     assert!(!setup.home().join("AssetEditor.ini").exists());
+    drop(key);
+
+    let _key = PressKey::new(VK_ESCAPE);
 
     setup.save_settings(|_| {});
     assert!(setup.start(DEFAULTS).is_none(), "data0.rda is missing");

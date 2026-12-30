@@ -3770,7 +3770,7 @@ fn split_packed_assets_validates_markers_and_extracted_files() {
             doc.root_element().map(|root| doc.name(root)),
             Some(Some("ModOps"))
         );
-        assert!(file.xml.starts_with("<?xml version=\"1.0\"?>\n<ModOps>\n"));
+        assert!(file.xml.starts_with("<ModOps>\r\n  <ModOp GUID=\""));
     }
     assert!(files[0].xml.contains("&lt;ModOps&gt; text"));
     assert!(files[0].xml.contains("<GUID>100</GUID>"));
@@ -3846,7 +3846,7 @@ fn split_packed_assets_validates_markers_and_extracted_files() {
     let other_root = "<ModOps>\n<!-- START 100 [A].xml -->\n<Other></Other>\n<!-- END 100 [A].xml -->\n</ModOps>\n";
     let files = split_packed_assets(other_root).unwrap();
     assert_eq!(files.len(), 1);
-    assert!(files[0].xml.contains("<Other></Other>"));
+    assert!(files[0].xml.contains("<Other />"));
 }
 
 #[test]
@@ -3908,7 +3908,10 @@ fn pack_workspace_and_unpack_mod_into_are_staged_and_safe() {
     assert!(combined_text.contains("<!-- START b.xml -->"));
     assert!(combined_text.contains("&lt;ModOps&gt; text"));
     assert_eq!(combined_text.matches("<ModOps>").count(), 1);
-    assert!(!combined_text.contains("<?xml version=\"1.0\"?>\n<ModOps>\n  <ModOp GUID=\"100\""));
+    let start =
+        "<?xml version=\"1.0\"?>\r\n<ModOps>\r\n<!-- START a.xml -->\r\n  <ModOp GUID=\"100\"";
+    assert!(combined_text.starts_with(start), "{combined_text}");
+    assert!(combined_text.ends_with("</ModOp>\r\n<!-- END b.xml -->\r\n</ModOps>\r\n"));
     assert!(
         package
             .join("data")
@@ -4457,7 +4460,10 @@ fn load_and_save_traderoute_files_and_0global_mod() {
         outcome.tag_path,
         mods_root.join("_0Global").join("modtool.tag")
     );
-    assert_eq!(read_text(&outcome.tag_path), "[ModTool]\nGlobal Settings\n");
+    assert_eq!(
+        read_text(&outcome.tag_path),
+        "[ModTool]\r\nGlobal Settings\r\n"
+    );
     assert_eq!(
         load_traderoute(&outcome.assets_path).unwrap(),
         Some(settings.clone())

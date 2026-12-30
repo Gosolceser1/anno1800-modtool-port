@@ -26,13 +26,14 @@ use crate::history::HistoryHost;
 use crate::load_helpers::{object_file, show_guid};
 use crate::loader::{CatalogLoader, LoadTarget, LoadedCatalog, LoaderEvent, load_object};
 use crate::menu_panel::{self, MenuPanel, PanelHost, PanelObject, menu_use, set_rows_mode};
-use crate::mod_export::{apply_export_modtool_block, base_modtool_data, modtool_author};
+use crate::mod_export::{base_modtool_data, modtool_author};
 use crate::native::{
     CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages, status,
 };
 use crate::object_icon::DEFAULT_BACKDROP;
 use crate::object_picks::{PickerSeam, pick_quick};
 use crate::popups::{Choice, Rows};
+use crate::quick_files;
 use crate::quickload::QuickRequest;
 use crate::related::Relation;
 use crate::resources::Resources;

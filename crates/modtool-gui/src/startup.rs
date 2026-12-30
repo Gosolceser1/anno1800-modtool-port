@@ -31,7 +31,7 @@ use crate::form::{Lang, translate};
 use crate::native::{editor_origin, set_editor_origin};
 use crate::popups::{
     InfoMsgOptions, ProgressOptions, ProgressOverlay, YesNoOptions, YesNoResult, run_info_msg,
-    yes_no,
+    run_with_status, yes_no,
 };
 use crate::resources::Resources;
 use crate::splash::{TITLE, TITLE_EXTRACTING, TitleSplash, WaitSplash};
@@ -314,27 +314,12 @@ impl<'a> Stage<'a> {
         }
     }
 
-    /// Run `work` on another thread, so the windows stay alive, and show the
-    /// newest status it sends.
     fn run<S: Send, T: Send>(
         &mut self,
         work: impl FnOnce(mpsc::Sender<S>) -> T + Send,
         show: impl Fn(&mut Self, S),
     ) -> T {
-        let (sender, status) = mpsc::channel();
-        std::thread::scope(|scope| {
-            let worker = scope.spawn(move || work(sender));
-            while !worker.is_finished() {
-                crate::native::pump_messages(20);
-                crate::native::drain_events();
-                if let Some(newest) = status.try_iter().last() {
-                    show(self, newest);
-                }
-            }
-            worker
-                .join()
-                .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
-        })
+        run_with_status(work, |status| show(self, status))
     }
 
     /// [`Self::run`] for the work of `modtool_anno`.
@@ -442,9 +427,7 @@ impl<'a> Stage<'a> {
     /// The cache part of `_STARTUP` (42990-43023).
     fn create_cache(&mut self, home: &Path, settings: &Settings) -> Result<(), String> {
         self.wait_status("", "Cleaning up...", "", 0);
-        for warning in crate::quicksave::cleanup_editor_files(home, "").warnings {
-            eprintln!("warning: {warning}");
-        }
+        crate::quick_files::clean_up(home);
         if let Some(res) = &self.resources.res_dir {
             copy_folder(&res.join("cache"), &home.join("Temp"));
         }

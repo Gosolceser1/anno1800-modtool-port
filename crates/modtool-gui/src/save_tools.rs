@@ -30,12 +30,12 @@ use crate::form::{Lang, translate};
 use crate::guids;
 use crate::loader::LoadedCatalog;
 use crate::messages::Messages;
+use crate::modtool_data::ModToolBlock;
 use crate::native::{NativeForm, pump_messages, status};
 use crate::object_icon::IconContext;
 use crate::popups::{
     Choice, ProgressOptions, ProgressOverlay, YesNoOptions, YesNoResult, choose, yes_no,
 };
-use crate::quicksave::ModToolBlock;
 use crate::resources::Resources;
 use crate::texts::GameTexts;
 use crate::trigger_output::{AssetPoolScope, TriggerCacheStore};
@@ -463,11 +463,9 @@ pub(crate) fn load_modtool_block(editor_files: Option<&Path>, guid: &str) -> Opt
     if !file.to_string_lossy().contains("_MOD].xml") {
         return None;
     }
-    let block = crate::quicksave::load_modtool_data(&file)
+    crate::modtool_data::load(&file, guid)
         .map_err(|error| eprintln!("warning: {error}"))
-        .ok()?;
-    // 48867: a mod without the block counts as made in 2020.
-    Some(block.unwrap_or_else(|| ModToolBlock::without_data(guid)))
+        .ok()
 }
 
 /// `$_XMLWORKINGFILE` (50405): a copy of the loaded object for `$BTFINDER`,
@@ -501,7 +499,7 @@ pub(crate) fn show_modtool_block(form: &NativeForm, lang: Lang, block: &ModToolB
             &format!("{}{author}", translate(lang, "Author: ")),
         );
     }
-    if block.old_version_warning {
+    if block.old_version {
         let text = format!(
             "{}\r\n{}",
             translate(

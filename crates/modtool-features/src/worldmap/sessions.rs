@@ -526,7 +526,7 @@ pub(super) fn save_asset_document(
     layout: &WorldMapLayout,
     document: &Document,
 ) -> Result<(), WorldMapError> {
-    save_pretty(document, &layout.asset_path())?;
+    write_modops(&layout.asset_path(), &document.to_string())?;
     Ok(())
 }
 

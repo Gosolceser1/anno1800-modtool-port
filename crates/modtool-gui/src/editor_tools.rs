@@ -35,37 +35,9 @@ impl Tools<'_> {
         crate::paths::home(self.resources)
     }
 
-    /// Tools menu `$M_DEFSPLITTER`: native `CREATESPLITASSETSGUI` (F50,
-    /// 68571–68690). The dialog gets a writable sandbox `app_dir`
-    /// (`<settings-app-root>/split-app`) seeded with the shipped
-    /// `bin/assetsplit.txt`, `bin/assetsplit.Backup` and
-    /// `bin/used_templates.txt`, so "Edit…" and "Standard" work without
-    /// touching the read-only original `bin/`. `source_xml/` inputs are read
-    /// from the sandbox when prepared, else read-only from the shipped
-    /// `source_xml/` or the live retail extraction (see
-    /// `splitter_readonly_source`).
+    /// Tools menu "Asset Splitter"
     pub(crate) fn open_splitter_dialog(&self) {
-        let sandbox = self.tool_sandbox_root();
-        let bin = sandbox.join("bin");
-        if let Some(shipped) = &self.resources.modtool_dir {
-            let source_bin = shipped.join("bin");
-            for name in ["assetsplit.txt", "assetsplit.Backup", "used_templates.txt"] {
-                let target = bin.join(name);
-                let source = source_bin.join(name);
-                if !target.exists() && source.is_file() {
-                    if std::fs::create_dir_all(&bin).is_ok() {
-                        let _ = std::fs::copy(&source, &target);
-                    }
-                }
-            }
-        }
-        let mut options = crate::split_ui::SplitOptions::new().with_app_dir(&sandbox);
-        if !sandbox.join("source_xml").join("assets.xml").is_file() {
-            if let Some(source) = splitter_readonly_source(self.resources, self.lang) {
-                options = options.with_source(source);
-            }
-        }
-        let _ = crate::split_ui::open_split_assets(self.hwnd, self.lang, self.resources, options);
+        crate::split_ui::open_splitter(self.hwnd, self.lang, self.resources);
     }
 
     /// MOD Manager (`$M_DEFMODMAN`) and MOD Composer (`$M_DEFCOMPOSE`); each has
@@ -710,58 +682,6 @@ pub(crate) fn button_held(form: &NativeForm, var: &str) -> bool {
     }
 }
 
-/// Read-only `SOURCE_XML` inputs for the Asset Splitter when the sandbox has no
-/// prepared `source_xml/`: prefer the shipped `source_xml/`, else the live
-/// retail extraction (`target/retail-current`, `extract-latest` layout).
-/// Mirrors `split_ui::derive_split_source` (including the `texts_german.xml`
-/// fallback) and never writes to these locations.
-pub(crate) fn splitter_readonly_source(
-    resources: &Resources,
-    lang: Lang,
-) -> Option<modtool_anno::legacy_split::LocalSource> {
-    let language = lang.game_language_name();
-    if let Some(dir) = &resources.modtool_dir {
-        let root = dir.join("source_xml");
-        if root.join("assets.xml").is_file() {
-            let mut texts = root.join(format!("texts_{language}.xml"));
-            if !texts.is_file() {
-                let german = root.join("texts_german.xml");
-                if german.is_file() {
-                    texts = german;
-                }
-            }
-            let texts = if texts.is_file() { Some(texts) } else { None };
-            return Some(modtool_anno::legacy_split::LocalSource {
-                assets: root.join("assets.xml"),
-                templates: root.join("templates.xml"),
-                properties: root.join("properties.xml"),
-                texts,
-            });
-        }
-    }
-    if let Some(workspace) = &resources.workspace_root {
-        let retail = workspace.join("target").join("retail-current");
-        let assets = retail.join("data33/data/config/export/main/asset/assets.xml");
-        if assets.is_file() {
-            let mut texts = retail.join(format!("data33/data/config/gui/texts_{language}.xml"));
-            if !texts.is_file() {
-                let german = retail.join("data33/data/config/gui/texts_german.xml");
-                if german.is_file() {
-                    texts = german;
-                }
-            }
-            let texts = if texts.is_file() { Some(texts) } else { None };
-            return Some(modtool_anno::legacy_split::LocalSource {
-                assets,
-                templates: retail.join("data27/data/config/export/main/asset/templates.xml"),
-                properties: retail.join("data31/data/config/export/main/asset/properties.xml"),
-                texts,
-            });
-        }
-    }
-    None
-}
-
 /// The mod folders of ModTool and the game with the user's load order.
 pub(crate) fn mod_tools_manager(resources: &Resources) -> modtool_features::modmanager::ModManager {
     let home = crate::paths::home(resources);
@@ -911,13 +831,6 @@ pub(crate) fn trigger_output_state_from_ui(
         unhide_population: target(&state.unhide_population),
         unlock_population: target(&state.unlock_population),
     }
-}
-
-/// `BTRELOAD` (72197–72201): `FileDelete($APPTEMP & "*.quick")` in the
-/// writable quick-save sandbox (never the shipped `Temp/`).
-pub(crate) fn clear_quick_sandbox(resources: &Resources) {
-    let workspace = crate::quicksave::QuickSaveWorkspace::new(crate::paths::home(resources));
-    let _ = crate::quicksave::clear_quick_files(&workspace);
 }
 
 #[cfg(test)]

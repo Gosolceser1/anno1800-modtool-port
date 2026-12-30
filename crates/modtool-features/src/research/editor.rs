@@ -240,7 +240,7 @@ impl ResearchEditor {
             document.set_text_content(node, guid)?;
             document.append_child(parent, node)?;
         }
-        save_pretty(&document, &feature_file)?;
+        write_modops(&feature_file, &document.to_string())?;
         Ok(true)
     }
 

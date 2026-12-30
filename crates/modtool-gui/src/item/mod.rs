@@ -43,7 +43,7 @@ use crate::history::HistoryHost;
 use crate::item_preview::ItemPreview;
 use crate::load_helpers::{UsageList, show_guid, usage_lists};
 use crate::loader::{CatalogLoader, LoadTarget, LoadedCatalog, LoaderEvent, load_object};
-use crate::mod_export::{apply_export_modtool_block, base_modtool_data, modtool_author};
+use crate::mod_export::{base_modtool_data, modtool_author};
 use crate::native::{
     CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages, status,
 };
@@ -51,7 +51,7 @@ use crate::object_picks::{PickerSeam, pick_quick};
 use crate::popups::Choice;
 use crate::popups::{YesNoOptions, YesNoResult, yes_no};
 use crate::product::demand::{NEED_POPULATION_GUIDS, needs_for_index};
-use crate::quick_files::{restore_quick, save_form_quick_compat};
+use crate::quick_files;
 use crate::quickload::QuickRequest;
 use crate::resources::Resources;
 use crate::save_tools::{self, ExportTriggers, SavedMod};
