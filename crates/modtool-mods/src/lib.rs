@@ -112,7 +112,7 @@ pub use compiler::{
 };
 pub use guid::{
     DEFAULT_BASE_GUID, GUID_RANGE_HIGH, GUID_RANGE_LOW, Guid, GuidCollectError, GuidCollision,
-    GuidError, GuidRegistry, LEGACY_RESERVED_GUIDS,
+    GuidError, GuidRegistry, LEGACY_RESERVED_GUIDS, LEGACY_SOURCE,
 };
 pub use guidranges::{
     BUNDLED_1800_GUID_RANGES, GuidDeclarationIssue, GuidIssue, GuidRange, GuidRangeError,

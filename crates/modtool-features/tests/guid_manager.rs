@@ -447,6 +447,11 @@ fn release_unused_guids_rescans_and_preserves_reserved() {
             .iter()
             .any(|warning| warning.contains("broken_MOD"))
     );
+    // Only the fixed ones and those of the Docklands are in no mod.
+    let mut reserved = LEGACY_RESERVED_GUIDS.to_vec();
+    reserved.push(1_500_000_009);
+    reserved.sort_unstable();
+    assert_eq!(report.reserved, reserved);
     let registry = &mut report.registry;
     for guid in [
         1_500_000_001,

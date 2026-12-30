@@ -11,6 +11,8 @@ use crate::program::resources::Resources;
 
 thread_local! {
     static USED: RefCell<Vec<u64>> = const { RefCell::new(Vec::new()) };
+    /// Taken, but not counted: no mod uses them.
+    static RESERVED: RefCell<BTreeSet<u64>> = const { RefCell::new(BTreeSet::new()) };
     static BASE: Cell<Option<u64>> = const { Cell::new(None) };
 }
 
@@ -34,8 +36,16 @@ pub fn used_guids() -> Vec<u64> {
     USED.with_borrow(Clone::clone)
 }
 
+/// How many GUIDs the mods use (`UBound($G_USEDGUIDS)`, 53140).
+pub fn used_guid_count() -> usize {
+    RESERVED.with_borrow(|reserved| {
+        USED.with_borrow(|used| used.iter().filter(|guid| !reserved.contains(guid)).count())
+    })
+}
+
 /// `ADDUSEDGUID` (57412)
 pub fn add_used_guid(guid: u64) {
+    RESERVED.with_borrow_mut(|reserved| reserved.remove(&guid));
     USED.with_borrow_mut(|used| {
         if guid >= u64::from(modtool_features::guid::GUID_MIN) && !used.contains(&guid) {
             used.push(guid);
@@ -63,6 +73,7 @@ pub fn refresh(resources: &Resources) -> Result<usize, String> {
     )
     .map_err(|error| error.to_string())?;
     start_session(&outcome.registry, settings.base_guid);
+    RESERVED.set(outcome.reserved.iter().copied().map(u64::from).collect());
     Ok(outcome.released.len())
 }
 
@@ -132,5 +143,10 @@ mod tests {
         release_last_guid();
         assert_eq!(free_guid(&resources), Ok(1_400_000_002));
         assert!(used_guids().contains(&1_999_999_000));
+
+        RESERVED.set([1_999_999_000].into());
+        assert_eq!((used_guids().len(), used_guid_count()), (4, 3));
+        add_used_guid(1_999_999_000);
+        assert_eq!(used_guid_count(), 4, "a mod uses it now");
     }
 }

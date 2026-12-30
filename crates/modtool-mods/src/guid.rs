@@ -40,6 +40,9 @@ pub const GUID_RANGE_LOW: u32 = 1_400_000_000;
 /// (default [`u32::MAX`]).
 pub const GUID_RANGE_HIGH: u32 = 2_100_000_000;
 
+/// Source of the GUIDs of [`LEGACY_RESERVED_GUIDS`] in a registry.
+pub const LEGACY_SOURCE: &str = "legacy-builtin";
+
 /// IDs hard-coded as "used" by `GETUSEDGUIDS` (decoded 5.55 script lines
 /// 57416–57434). They are absent from the retail `assets.xml` sample, so a
 /// migration that only scans files would otherwise hand them out to new mods.
@@ -258,7 +261,7 @@ impl GuidRegistry {
     pub fn reserve_legacy_builtin_guids(&mut self) -> usize {
         let mut added = 0;
         for &value in LEGACY_RESERVED_GUIDS {
-            if self.insert(Guid::new(value), "legacy-builtin") {
+            if self.insert(Guid::new(value), LEGACY_SOURCE) {
                 added += 1;
             }
         }
