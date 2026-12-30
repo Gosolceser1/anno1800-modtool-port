@@ -101,6 +101,12 @@ impl Tools<'_> {
         crate::guid_ui::guid_manager(self.hwnd, self.lang, self.resources);
     }
 
+    /// Ignore mods (`$M_IGNOREMODS`). `true` when the construction menu may have
+    /// changed.
+    pub(crate) fn open_ignore_mods(&self) -> bool {
+        crate::ignore_ui::ignore_mods(self.hwnd, self.lang, self.resources)
+    }
+
     /// Tools menu `$M_DEFGLOBAL`: native `CREATEGLOBALGUI` (F43, 65044–65471).
     pub(crate) fn open_global_settings_dialog(&self) {
         let app_dir = crate::settings_ui::settings_app_root(self.resources);
@@ -138,21 +144,15 @@ impl Tools<'_> {
         }
     }
 
-    /// Tools menu `$M_DEFEMERGENCY`: native `CREATEEMERGENCYGUI` (F41,
-    /// 64325–64453). Reads `res/` (`zzzTrigger` template), `EditorFiles/` and
-    /// `html/` read-only from the resources; the generated
-    /// `<sorter>zzzTrigger` mod is written to the game `mods` folder
-    /// ([`crate::paths::game_mods_dir`]), as in the original.
+    /// Emergency trigger (`$M_DEFEMERGENCY`).
     pub(crate) fn open_emergency_dialog(&self) {
-        let mods_dir = crate::paths::game_mods_dir(self.resources);
-        let mut options = crate::emergency_ui::EmergencyOptions::new().with_mods_dir(&mods_dir);
-        if let Some(res_dir) = &self.resources.res_dir {
-            options = options.with_res_dir(res_dir);
-        }
-        if let Some(editor_files) = &self.resources.editor_files {
-            options = options.with_editor_files_dir(editor_files);
-        }
-        let _ = crate::emergency_ui::open_emergency(self.hwnd, self.lang, self.resources, options);
+        crate::emergency_ui::emergency_trigger(
+            self.hwnd,
+            self.lang,
+            self.resources,
+            self.texts,
+            self.loaded,
+        );
     }
 
     /// Tools menu/button `$BTTRANS`: native `GUITRANSLATOR` (F56, 74582–74710).

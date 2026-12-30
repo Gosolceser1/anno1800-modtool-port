@@ -3,15 +3,20 @@
 //! steps that make a saved mod known to the running program.
 
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
-use modtool_features::buildmenu::{BuildMenuLayout, UpdateBuildMenusOptions, update_build_menus};
+use modtool_features::buildmenu::{
+    BuildMenuLayout, UpdateBuildMenusOptions, update_build_menus_with_progress,
+};
 use modtool_features::modmanager::{
-    PickupLayout, mod_get_guid, pickup_mods_internal, underscore_mods,
+    PickupLayout, mod_get_guid, pickup_mods_internal, remember_production_chains, underscore_mods,
 };
 use modtool_features::settings::Settings;
 use modtool_features::translation::GameTextDictionary;
 use modtool_mods::{Guid, GuidRegistry};
 use windows_sys::Win32::Foundation::HWND;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow;
 
 use crate::app::EditorKind;
 use crate::createmod_ui::CreateModResult;
@@ -21,7 +26,9 @@ use crate::editor_tools::{
     trigger_state_from_output,
 };
 use crate::form::{Lang, translate};
+use crate::infomsg_ui::{ProgressOptions, ProgressOverlay};
 use crate::loader::LoadedCatalog;
+use crate::messages::Messages;
 use crate::native::{NativeForm, status};
 use crate::product::{TriggerMode, TriggerState, TriggerTarget};
 use crate::quicksave::ModToolBlock;
@@ -71,9 +78,14 @@ pub(crate) fn refresh_base_guid(resources: &Resources) {
     }
 }
 
-/// `UPDATEBUILDMENUS()` (74393) with the settings of `app_root`.
+/// `UPDATEBUILDMENUS()` (74393) with the settings of `app_root`: put the
+/// construction menu of the editors together from the original one and the
+/// installed mods. When that takes long, the user sees the progress and may
+/// choose mods to leave out (once per start).
 pub(crate) fn refresh_build_menus(resources: &Resources, app_root: &Path) {
+    static ASKED: AtomicBool = AtomicBool::new(false);
     let settings = settings(app_root);
+    let lang = settings.language;
     let layout = BuildMenuLayout::new(app_root, crate::paths::game_mods_dir(resources))
         .with_modtool_first(settings.modtool_first);
     let ignored = crate::ignore_ui::load_ignore_cache(&app_root.join("Temp/ignore.cache"));
@@ -82,8 +94,36 @@ pub(crate) fn refresh_build_menus(resources: &Resources, app_root: &Path) {
         ignore_mods: &ignored,
         ..Default::default()
     };
-    if let Err(error) = update_build_menus(&layout, &options) {
-        eprintln!("warning: UPDATEBUILDMENUS: {error}");
+    let owner = unsafe { GetActiveWindow() };
+    let title = translate(lang, "Updating construction menu");
+    let started = Instant::now();
+    let mut window: Option<ProgressOverlay> = None;
+    let mut choose_mods = false;
+    let result = update_build_menus_with_progress(&layout, &options, &mut |index, count, name| {
+        if started.elapsed() > Duration::from_millis(500) {
+            if window.is_none() {
+                let options = ProgressOptions {
+                    parent: (!owner.is_null()).then_some(owner),
+                    ..ProgressOptions::main(title.clone(), name)
+                };
+                window = ProgressOverlay::open(&options, resources).ok();
+            }
+            if let Some(window) = &mut window {
+                window.set_progress((100 * index / count.max(1)) as i32, &title, name);
+            }
+        }
+        if started.elapsed() > Duration::from_secs(5) && !ASKED.swap(true, Ordering::Relaxed) {
+            let question = "This takes a long time... Disable problem mods from scanning?";
+            choose_mods = Messages::new(resources, lang, false).ask(owner, "", question);
+        }
+        !choose_mods
+    });
+    drop(window);
+    if let Err(error) = result {
+        eprintln!("warning: construction menus: {error}");
+    }
+    if choose_mods {
+        crate::ignore_ui::ignore_mods(owner, lang, resources);
     }
 }
 
@@ -430,6 +470,10 @@ fn pick_up(
         };
     for warning in &report.warnings {
         eprintln!("warning: {warning}");
+    }
+    let temp = app_root.join("Temp");
+    if let Err(error) = remember_production_chains(&temp, &report.production_chains) {
+        eprintln!("warning: production chains of the mods: {error}");
     }
     if let Some(loaded) = loaded {
         loaded.refresh_mods();

@@ -260,6 +260,7 @@ impl ComposerDialog {
         self.fill_packages();
         if let Some(name) = name {
             select_name(&self.form, PACKAGES, &name);
+            self.selection_changed();
         }
     }
 

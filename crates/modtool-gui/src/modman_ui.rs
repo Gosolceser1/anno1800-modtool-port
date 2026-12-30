@@ -182,6 +182,11 @@ impl ModManDialog {
         self.shown[list as usize] = folder;
     }
 
+    fn select(&mut self, list: List, name: &str) {
+        select_name(&self.form, list.var(), name);
+        self.show_description(list);
+    }
+
     /// The user typed into a description: it is saved at once.
     fn save_description(&self, list: List) {
         let Some(folder) = &self.shown[list as usize] else {
@@ -225,7 +230,7 @@ impl ModManDialog {
             }
         }
         self.refresh(to);
-        select_name(&self.form, to.var(), &last);
+        self.select(to, &last);
     }
 
     /// Switch the selected mods on or off by renaming them (64849–64876). An
@@ -258,7 +263,7 @@ impl ModManDialog {
         }
         self.refresh(from);
         self.refresh(to);
-        select_name(&self.form, to.var(), &target(last));
+        self.select(to, &target(last));
     }
 
     /// Rename the first selected mod (64690–64721).
@@ -289,7 +294,7 @@ impl ModManDialog {
             self.refresh(List::Inactive);
             self.refresh(List::Active);
         }
-        select_name(&self.form, list.var(), &value);
+        self.select(list, &value);
     }
 
     /// Delete the selected mods (64722–64770).

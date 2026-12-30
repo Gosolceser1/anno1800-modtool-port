@@ -199,7 +199,8 @@ pub fn replace_mod(source: &Path, target_dir: &Path, name: &str) -> Result<PathB
     Ok(target)
 }
 
-fn copy_tree(source: &Path, target: &Path) -> std::io::Result<()> {
+/// Copy a folder, replacing files that exist (`DirCopy` with flag 1).
+pub(crate) fn copy_tree(source: &Path, target: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(target)?;
     for entry in std::fs::read_dir(source)? {
         let entry = entry?;

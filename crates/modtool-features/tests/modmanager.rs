@@ -369,7 +369,7 @@ fn refresh_modman_lists_modes_and_sorting() {
         .iter()
         .map(|entry| entry.folder_name.as_str())
         .collect();
-    assert_eq!(active, ["_modB", "modA"]);
+    assert_eq!(active, ["modA", "_modB"], "folder order of Windows");
     assert_eq!(passive, ["-modC", "-modD"]);
     assert!(lists.source.is_none());
     assert_eq!(
@@ -677,10 +677,10 @@ fn underscore_mods_plans_and_applies_renames() {
         [
             ("-pkg_c", "-__pkg_c"),
             ("-prod4", "-_prod4"),
-            ("__prod3", "_prod3"),
-            ("_pkg_b", "__pkg_b"),
             ("pkg_a", "__pkg_a"),
             ("prod", "_prod"),
+            ("_pkg_b", "__pkg_b"),
+            ("__prod3", "_prod3"),
         ]
     );
     assert!(
@@ -1294,7 +1294,7 @@ fn modmanager_active_passive_source_operations() {
         .iter()
         .map(|entry| entry.folder_name.as_str())
         .collect();
-    assert_eq!(active, ["__pkg_plain", "pkg_swap"]);
+    assert_eq!(active, ["pkg_swap", "__pkg_plain"]);
     let passive: Vec<&str> = lists
         .passive
         .as_ref()

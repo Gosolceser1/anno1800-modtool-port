@@ -2401,16 +2401,6 @@ impl ItemApp {
         }
     }
 
-    /// Tools menu `$M_IGNOREMODS`: native `CREATEIGNOREGUI` (F27, 58370–58471).
-    fn open_ignore_mods_dialog(&mut self) {
-        let options = crate::ignore_ui::IgnoreModsOptions::sandbox(
-            self.form.hwnd,
-            self.lang,
-            &self.resources,
-        );
-        let _ = crate::ignore_ui::create_ignore_gui(options, &self.resources);
-    }
-
     /// Tools menu `$M_DEFBUILDMENU`: native `CREATEBUILDMENUGUI` (F63,
     /// 78249–78546; 52250–52251).
     fn open_build_menu_pager(&mut self) {
@@ -2729,7 +2719,7 @@ impl ItemApp {
             "$M_DEFWORLDMAPPER" => self.request_editor(EditorKind::WorldMap),
             "$M_DEFGUIDMGR" => self.tools().open_guid_manager_dialog(),
             "$M_DEFEMERGENCY" => self.tools().open_emergency_dialog(),
-            "$M_IGNOREMODS" => self.open_ignore_mods_dialog(),
+            "$M_IGNOREMODS" => drop(self.tools().open_ignore_mods()),
             "$M_DEFSPLITTER" => self.tools().open_splitter_dialog(),
             "$M_DEFICONLIB" => self.tools().open_icon_library_dialog(),
             "$M_DEFSETTINGS" => self.open_about_dialog(),

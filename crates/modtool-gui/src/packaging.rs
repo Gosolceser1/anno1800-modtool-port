@@ -375,8 +375,7 @@ pub fn package_mod(request: &ModPackageRequest<'_>) -> Result<PackagedMod, Strin
     })
 }
 
-/// Run the shipped 7-Zip without a window and wait for it. Exit code 1 only
-/// means warnings.
+/// Run the shipped 7-Zip without a window and wait for it.
 fn run_7zip(resources: &Resources, args: &[&OsStr]) -> Result<String, String> {
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let program = resources
@@ -391,7 +390,7 @@ fn run_7zip(resources: &Resources, args: &[&OsStr]) -> Result<String, String> {
         .creation_flags(CREATE_NO_WINDOW)
         .output()
         .map_err(|error| format!("cannot start {}: {error}", program.display()))?;
-    if matches!(output.status.code(), Some(0 | 1)) {
+    if output.status.success() {
         return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
     }
     let detail = String::from_utf8_lossy(&output.stderr);
@@ -464,6 +463,14 @@ pub fn zip_unpack(
 /// into `package`. An existing package is replaced only when packing worked.
 pub fn zip_pack(resources: &Resources, package: &Path, source: &Path) -> Result<(), String> {
     let fail = |error: std::io::Error| format!("cannot write {}: {error}", package.display());
+    let folder = if source.ends_with("*") {
+        source.parent().unwrap_or(source)
+    } else {
+        source
+    };
+    if !folder.is_dir() {
+        return Err(format!("{} does not exist.", folder.display()));
+    }
     if let Some(parent) = package.parent() {
         fs::create_dir_all(parent).map_err(fail)?;
     }

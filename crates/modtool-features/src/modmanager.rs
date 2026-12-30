@@ -222,15 +222,13 @@ fn is_link_or_reparse(metadata: &fs::Metadata) -> bool {
     false
 }
 
-fn sort_names(names: &mut [String]) {
-    names.sort_by(|left, right| {
-        left.to_lowercase()
-            .cmp(&right.to_lowercase())
-            .then_with(|| left.cmp(right))
-    });
+/// The order in which Windows lists a folder (and `_FILELISTTOARRAY` with it):
+/// upper case letters are compared, so `_` comes after `Z`.
+pub(crate) fn sort_names(names: &mut [String]) {
+    names.sort_by_cached_key(|name| name.to_uppercase());
 }
 
-/// Immediate directory names of `dir`, sorted case-insensitively, excluding
+/// Immediate directory names of `dir` in folder order, excluding
 /// symlinks/reparse points. Missing directories yield an empty list.
 pub fn list_child_dirs(dir: &Path) -> Vec<String> {
     let Ok(entries) = fs::read_dir(dir) else {
@@ -1516,6 +1514,43 @@ fn construction_buildings(doc: &Document) -> Vec<String> {
     buildings
 }
 
+/// `$ODICTPRODCHAINS`, kept in `Temp\\modProdChains.cache` as `GUID->value`
+/// lines (44504).
+pub fn load_production_chains(temp_dir: &Path) -> Vec<ProductionChainEntry> {
+    let bytes = fs::read(temp_dir.join("modProdChains.cache")).unwrap_or_default();
+    String::from_utf8_lossy(&bytes)
+        .lines()
+        .filter_map(|line| line.split_once("->"))
+        .filter(|(guid, _)| autoit_int(guid) > 0)
+        .map(|(guid, value)| ProductionChainEntry {
+            guid: guid.trim().to_owned(),
+            value: value.trim().to_owned(),
+        })
+        .collect()
+}
+
+/// Add the chains of new mods to the list of [`load_production_chains`].
+pub fn remember_production_chains(
+    temp_dir: &Path,
+    new: &[ProductionChainEntry],
+) -> std::io::Result<()> {
+    let mut entries = load_production_chains(temp_dir);
+    let known = entries.clone();
+    for entry in new {
+        entries.retain(|old| old.guid != entry.guid);
+        entries.push(entry.clone());
+    }
+    if entries == known {
+        return Ok(());
+    }
+    let text: String = entries
+        .iter()
+        .map(|entry| format!("{}->{}\r\n", entry.guid, entry.value))
+        .collect();
+    fs::create_dir_all(temp_dir)?;
+    fs::write(temp_dir.join("modProdChains.cache"), text)
+}
+
 fn append_production_chain(entries: &mut Vec<ProductionChainEntry>, key: &str, item: &str) {
     if let Some(position) = entries.iter().position(|entry| entry.guid == key) {
         if entries[position]
@@ -2197,7 +2232,7 @@ impl ModManager {
         let bytes = fs::read(&path).map_err(|error| io_error(&path, error))?;
         let text = String::from_utf8_lossy(&bytes);
         let mut output = String::new();
-        for line in text.lines() {
+        for line in text.trim_start_matches('\u{feff}').lines() {
             output.push_str(line);
             output.push_str("\r\n");
         }

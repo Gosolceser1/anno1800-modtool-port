@@ -1960,12 +1960,7 @@ impl BuildingApp {
     /// (F27, 58370–58471; 67592–67593). On OK the caller refreshes the build
     /// menu (`UPDATEMENUPREVIEW`, 58463).
     fn open_ignore_mods_dialog(&mut self) {
-        let options = crate::ignore_ui::IgnoreModsOptions::sandbox(
-            self.form.hwnd,
-            self.lang,
-            &self.resources,
-        );
-        if crate::ignore_ui::create_ignore_gui(options, &self.resources) {
+        if self.tools().open_ignore_mods() {
             self.refresh_after_build_menu_change();
         }
     }
