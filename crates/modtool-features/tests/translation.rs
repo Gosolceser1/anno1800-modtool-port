@@ -609,7 +609,7 @@ fn gui_translator_edits_persist_and_update_duplicates() {
     // Existing comments and unknown elements survive edits; the file parses.
     let final_raw = read_file(&path);
     assert!(final_raw.contains("<!-- translator fixture comment -->"));
-    assert!(final_raw.contains("<Extra id=\"keep\"><foo>bar</foo></Extra>"));
+    assert!(final_raw.contains("<Extra id=\"keep\">\r\n    <foo>bar</foo>\r\n  </Extra>"));
     let final_doc = Document::parse_bytes(&fs::read(&path).unwrap()).expect("final XML parses");
     assert!(final_doc.is_well_formed());
     let final_loaded = GuiTranslations::load(&path).expect("final reload");

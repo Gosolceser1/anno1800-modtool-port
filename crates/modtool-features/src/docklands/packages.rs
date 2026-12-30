@@ -40,122 +40,36 @@ pub struct ModTagOutcome {
     pub guids: Vec<String>,
 }
 
-fn find_tag_end(text: &str, start: usize) -> Option<(usize, bool)> {
-    let mut quote: Option<char> = None;
-    for (offset, character) in text[start + 1..].char_indices() {
-        match quote {
-            Some(active) => {
-                if character == active {
-                    quote = None;
-                }
-            }
-            None => match character {
-                '"' | '\'' => quote = Some(character),
-                '>' => {
-                    let end = start + 1 + offset + 1;
-                    let self_closing = text[start..end]
-                        .trim_end_matches('>')
-                        .trim_end()
-                        .ends_with('/');
-                    return Some((end, self_closing));
-                }
-                _ => {}
-            },
-        }
-    }
-    None
+/// Whether `line` holds the frame of a ModOps document (69484, 69503).
+fn is_frame(line: &str) -> bool {
+    let line = line.to_ascii_lowercase();
+    ["<modops>", "</modops>", "<?xml version"]
+        .iter()
+        .any(|part| line.contains(part))
 }
 
-/// Inner XML of the root `<ModOps>` element, used by `PACKMOD` to flatten
-/// each source file into the combined document.
-fn root_inner_xml(document: &Document, path: &Path) -> Result<String, DocklandsError> {
-    let root = modops_root(document, path)?;
-    let name = document.name(root).unwrap_or("ModOps").to_owned();
-    let text = document.to_string();
-    let mut position = 0usize;
-    loop {
-        let Some(relative) = text[position..].find('<') else {
-            return Err(DocklandsError::InvalidData {
-                context: path.display().to_string(),
-                message: "could not locate the <ModOps> start tag".to_owned(),
-            });
-        };
-        let at = position + relative;
-        let rest = &text[at..];
-        if rest.starts_with("<?") {
-            let Some(end) = text[at + 2..].find("?>") else {
-                return Err(DocklandsError::InvalidData {
-                    context: path.display().to_string(),
-                    message: "unterminated processing instruction".to_owned(),
-                });
-            };
-            position = at + 2 + end + 2;
-            continue;
-        }
-        if rest.starts_with("<!--") {
-            let Some(end) = text[at + 4..].find("-->") else {
-                return Err(DocklandsError::InvalidData {
-                    context: path.display().to_string(),
-                    message: "unterminated comment".to_owned(),
-                });
-            };
-            position = at + 4 + end + 3;
-            continue;
-        }
-        if rest.starts_with("<!") || rest.starts_with("</") {
-            let Some((end, _)) = find_tag_end(&text, at) else {
-                return Err(DocklandsError::InvalidData {
-                    context: path.display().to_string(),
-                    message: "unterminated markup declaration".to_owned(),
-                });
-            };
-            position = end;
-            continue;
-        }
-        let tag_name_end = text[at + 1..]
-            .find(|character: char| {
-                character.is_whitespace() || character == '>' || character == '/'
-            })
-            .map(|offset| at + 1 + offset)
-            .unwrap_or(text.len());
-        let tag_name = &text[at + 1..tag_name_end];
-        if tag_name != name {
-            return Err(DocklandsError::InvalidData {
-                context: path.display().to_string(),
-                message: format!("first top-level element is <{tag_name}>, expected <{name}>"),
-            });
-        }
-        let Some((start_end, self_closing)) = find_tag_end(&text, at) else {
-            return Err(DocklandsError::InvalidData {
-                context: path.display().to_string(),
-                message: "unterminated <ModOps> start tag".to_owned(),
-            });
-        };
-        if self_closing {
-            return Ok(String::new());
-        }
-        let closing = format!("</{name}>");
-        let Some(close_offset) = text[start_end..].rfind(&closing) else {
-            return Err(DocklandsError::InvalidData {
-                context: path.display().to_string(),
-                message: format!("missing closing tag {closing}"),
-            });
-        };
-        return Ok(text[start_end..start_end + close_offset].trim().to_string());
+/// The lines of `document` for the combined file. One whose frame shares a line
+/// with its content would lose that content, so it is formatted first.
+fn packed_lines(document: &Document, path: &Path) -> Result<String, DocklandsError> {
+    modops_root(document, path)?;
+    let mut text = document.to_string();
+    let alone = |line: &&str| matches!(line.trim(), "<ModOps>" | "</ModOps>");
+    if text.lines().filter(alone).count() != 2 {
+        text = beautified(&text, path)?;
     }
+    let text = text.trim_start_matches('\u{feff}');
+    let lines = text.lines().filter(|line| !is_frame(line));
+    Ok(lines.flat_map(|line| [line, "\r\n"]).collect())
 }
 
 fn packed_assets_xml(sources: &[(String, String)]) -> String {
-    let mut combined = String::from("<?xml version=\"1.0\"?>\n<ModOps>\n");
-    for (name, inner) in sources {
-        combined.push_str(&format!("<!-- START {name} -->\n"));
-        if !inner.is_empty() {
-            combined.push_str(inner);
-            combined.push('\n');
-        }
-        combined.push_str(&format!("<!-- END {name} -->\n"));
+    let mut combined = String::from("<?xml version=\"1.0\"?>\r\n<ModOps>\r\n");
+    for (name, lines) in sources {
+        combined.push_str(&format!(
+            "<!-- START {name} -->\r\n{lines}<!-- END {name} -->\r\n"
+        ));
     }
-    combined.push_str("</ModOps>\n");
+    combined.push_str("</ModOps>\r\n");
     combined
 }
 
@@ -176,7 +90,7 @@ pub fn pack_workspace(workspace: &Path, package_dir: &Path) -> Result<PackOutcom
             continue;
         }
         let document = read_xml_file(&path)?;
-        sources.push((name, root_inner_xml(&document, &path)?));
+        sources.push((name, packed_lines(&document, &path)?));
     }
     if sources.is_empty() {
         return Err(DocklandsError::EmptyPackage(workspace.to_path_buf()));
@@ -257,15 +171,9 @@ pub fn split_packed_assets(xml: &str) -> Result<Vec<PackedFile>, DocklandsError>
                     ),
                 });
             }
-            let body_text = body.join("\n");
-            let body_trimmed = body_text.trim_matches('\n');
-            let wrapped = if body_trimmed.is_empty() {
-                "<?xml version=\"1.0\"?>\n<ModOps>\n</ModOps>\n".to_owned()
-            } else {
-                format!("<?xml version=\"1.0\"?>\n<ModOps>\n{body_trimmed}\n</ModOps>\n")
-            };
+            let framed = format!("<ModOps>\n{}\n</ModOps>", body.join("\n"));
             let probe = PathBuf::from(&open_name);
-            let document = parse_xml_bytes(wrapped.as_bytes(), &probe).map_err(|error| {
+            let document = parse_xml_bytes(framed.as_bytes(), &probe).map_err(|error| {
                 DocklandsError::InvalidPackageFile {
                     name: open_name.clone(),
                     details: error.to_string(),
@@ -276,8 +184,8 @@ pub fn split_packed_assets(xml: &str) -> Result<Vec<PackedFile>, DocklandsError>
                 details: error.to_string(),
             })?;
             files.push(PackedFile {
+                xml: beautified(&framed, &probe)?,
                 name: open_name,
-                xml: wrapped,
             });
             continue;
         }

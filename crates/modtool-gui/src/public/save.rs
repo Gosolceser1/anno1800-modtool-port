@@ -180,7 +180,7 @@ impl PublicApp {
             regions: Some(model.regions.to_region_string()),
             ..base_modtool_data(&author, trigger_output_state_from_ui(&self.trigger))
         };
-        apply_export_modtool_block(
+        crate::modtool_data::save(
             &mut output,
             LegacyEditor::Public,
             &modtool,

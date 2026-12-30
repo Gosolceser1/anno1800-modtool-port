@@ -17,7 +17,7 @@ use modtool_anno::legacy_split::{
     OverwritePolicy as SplitOverwritePolicy, TemplateList,
 };
 use modtool_core::asset_xml::{Document, NodeId, NodeKind, XmlError};
-use modtool_core::path::SafeRelativePath;
+use modtool_core::path::{SafeRelativePath, safe_file_name};
 use modtool_mods::compiler::LegacyEditor;
 use modtool_mods::guid::{Guid, GuidError, GuidRegistry};
 use modtool_mods::metadata::{MetadataError, ModMetadata};
@@ -67,9 +67,6 @@ pub const BASE_GUID_LOWEST: u32 = 1_400_000_000;
 pub const DEFAULT_MODEL_WIDTH: f64 = 3.0;
 /// `GET2VAL` default height.
 pub const DEFAULT_MODEL_HEIGHT: f64 = 3.0;
-
-/// `ModOp GUID='130248'` anchor of `XML_OUTPUTTRIGGERRESET` (54678).
-pub const RESET_TRIGGER_ANCHOR: &str = "130248";
 
 /// Default content-type line of `modtool.tag` per editor (`CREATEMOD` callers).
 pub const fn editor_tag_type(editor: LegacyEditor) -> &'static str {
@@ -640,13 +637,6 @@ impl ModelDimensions {
     }
 }
 
-/// `GET2VAL` (54408–54441) non-dialog part: read the two model-size fields and
-/// return the validated dimensions.  The original returned the raw input
-/// strings; see [`ModelDimensions`] for the validation fixes.
-pub fn get2_val(width: &str, height: &str) -> Result<ModelDimensions, ExportError> {
-    ModelDimensions::from_dialog_inputs(width, height)
-}
-
 /// Cleaned names computed by `CREATEMOD` (53164–53175): the icon name is
 /// `CLEANSTRING($ONAME)`; the default mod name adds the region suffix (except
 /// for `Item` and `Vehicle`) and the dialog value is cleaned the same way.
@@ -774,7 +764,7 @@ pub fn asset_type(id: &str, t_all_dir: Option<&Path>) -> AssetType {
         return AssetType::ModAsset;
     }
     if let Some(t_all_dir) = t_all_dir
-        && let Ok(Some(wrapper)) = find_t_all_wrapper(t_all_dir, raw, true)
+        && let Some(wrapper) = find_t_all_wrapper(t_all_dir, raw, true)
         && wrapper.to_string_lossy().contains("_MOD].xml")
     {
         return AssetType::ModifiedOriginal;
@@ -782,71 +772,14 @@ pub fn asset_type(id: &str, t_all_dir: Option<&Path>) -> AssetType {
     AssetType::Original
 }
 
-/// `FILENAMEFROMID`/`FILENAMEWILD` subset (48385–48444): resolve the
-/// `EditorFiles/_tAll/<GUID> [*.xml` wrapper of an asset.
-///
-/// * An existing file path is returned unchanged (the original `FileExists`
-///   shortcut of `FILENAMEFROMID`).
-/// * Otherwise `_tAll` is scanned for files whose name starts with
-///   `<normalized GUID> [`.  Empty (zero-byte) files are ignored.
-/// * With `prefer_mod` the `_MOD].xml` wrapper wins over an original wrapper,
-///   matching `FILENAMEFROMID(..., True)` / `FILENAMEWILD`'s `_MOD` handling.
-/// * The candidates are sorted before selection so the result is
-///   deterministic (the original depended on directory order).
-///
-/// Returns `Ok(None)` when the directory or no matching wrapper exists.
-pub fn find_t_all_wrapper(
-    t_all_dir: &Path,
-    guid: &str,
-    prefer_mod: bool,
-) -> Result<Option<PathBuf>, ExportError> {
-    let raw = guid.trim();
-    if raw.is_empty() {
-        return Ok(None);
+/// `FILENAMEFROMID` (48385) in `EditorFiles\_tAll`; the path of an existing file
+/// is given back.
+pub fn find_t_all_wrapper(t_all_dir: &Path, guid: &str, prefer_mod: bool) -> Option<PathBuf> {
+    let guid = guid.trim();
+    if Path::new(guid).is_file() {
+        return Some(PathBuf::from(guid));
     }
-    let path = Path::new(raw);
-    if path.is_file() {
-        return Ok(Some(path.to_path_buf()));
-    }
-    let normalized = normalize_guid_text(raw);
-    if normalized.is_empty() {
-        return Ok(None);
-    }
-    let entries = match fs::read_dir(t_all_dir) {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(io_error(t_all_dir, error)),
-    };
-    let prefix = format!("{normalized} [");
-    let mut names: Vec<String> = Vec::new();
-    for entry in entries {
-        let entry = entry.map_err(|error| io_error(t_all_dir, error))?;
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if !name.starts_with(&prefix) {
-            continue;
-        }
-        let metadata = entry
-            .metadata()
-            .map_err(|error| io_error(&entry.path(), error))?;
-        if metadata.is_file() && metadata.len() > 0 {
-            names.push(name);
-        }
-    }
-    names.sort();
-    if names.is_empty() {
-        return Ok(None);
-    }
-    let chosen = if prefer_mod {
-        names
-            .iter()
-            .rev()
-            .find(|name| name.contains("_MOD].xml"))
-            .or_else(|| names.first())
-            .cloned()
-    } else {
-        names.first().cloned()
-    };
-    Ok(chosen.map(|name| t_all_dir.join(name)))
+    crate::object_files::find_by_id(t_all_dir, &normalize_guid_text(guid), prefer_mod)
 }
 
 // ---------------------------------------------------------------------------
@@ -1167,16 +1100,6 @@ fn build_modinfo_from_document(
     })
 }
 
-/// `MAKEJSON` model with the original defaults (`Version = "1"`).
-pub fn make_json(
-    assets_xml: &str,
-    mod_name: &str,
-    author: &str,
-    dictionary: &GameTextDictionary,
-) -> Result<ModInfo, ExportError> {
-    build_modinfo(assets_xml, mod_name, author, dictionary, MODINFO_VERSION)
-}
-
 /// Write a `modinfo.Json` into `mod_dir`; the file name must be a single safe
 /// path component (the original concatenated `modinfo.Json` directly).
 pub fn write_modinfo_file(
@@ -1247,25 +1170,6 @@ pub struct ExportTemplatesReport {
     pub files: Vec<PathBuf>,
     /// Non-fatal conditions (unclosed blocks, duplicate/unsafe names, ...).
     pub warnings: Vec<String>,
-}
-
-fn sanitize_component(raw: &str, fallback: &str) -> String {
-    let mut out = String::with_capacity(raw.len());
-    for ch in raw.chars().take(96) {
-        if ch.is_control() || matches!(ch, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') {
-            out.push('_');
-        } else {
-            out.push(ch);
-        }
-    }
-    let trimmed = out.trim().trim_end_matches(['.', ' ']).to_owned();
-    if trimmed.is_empty() {
-        return sanitize_component(fallback, "template");
-    }
-    if SafeRelativePath::parse(&trimmed).is_err() {
-        return format!("_{trimmed}");
-    }
-    trimmed
 }
 
 /// `GETXMLVAL` (47416): the text between the first `>` and the next `<`.
@@ -1376,7 +1280,7 @@ pub fn export_templates(
             index = end + 1;
             continue;
         }
-        let safe_name = sanitize_component(&name, "template");
+        let safe_name = safe_file_name(&name, "template");
         if safe_name != name {
             warnings.push(format!(
                 "template name {name:?} sanitized to {safe_name:?} for the output file name"
@@ -1897,7 +1801,7 @@ fn add_effect_lists(
     let folder = layout.editor_files().join("_lEffectsMODs");
     let mut added = Vec::new();
     for guid in targets {
-        let Some(file) = find_t_all_wrapper(&folder, &guid, true)? else {
+        let Some(file) = find_t_all_wrapper(&folder, &guid, true) else {
             continue;
         };
         let patch = parse_document_bytes(&file, &read_bytes(&file)?)?;
@@ -3226,7 +3130,7 @@ pub fn vehicle_skin_language_entries(
         if skin_guid.is_empty() {
             continue;
         }
-        let Some(wrapper) = find_t_all_wrapper(&layout.t_all_dir(), skin_guid, true)? else {
+        let Some(wrapper) = find_t_all_wrapper(&layout.t_all_dir(), skin_guid, true) else {
             continue;
         };
         let bytes = read_bytes(&wrapper)?;

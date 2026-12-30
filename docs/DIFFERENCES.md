@@ -1,0 +1,51 @@
+# Where the port differs from ModTool 5.5 on purpose
+
+The port does what the original does. These are the exceptions: mistakes of the
+original that would lose work or show something wrong. Numbers are lines of
+`AssetEditor.decoded.au3`.
+
+## All editors
+
+- "GUID is in use by" has a German text (its first translation in the original is empty).
+- A text with `|` or a line break is not kept for the next start. The original writes a file that it cannot read again (75151).
+- The trigger question at the start is asked once and is always visible.
+- A failed save keeps the window open; files are replaced only after the new one is complete.
+- The mod list in `custom_assets` checks every object by itself, not only the first of a file.
+- Names and translations are rebuilt after a change of the language (43323).
+- An effect list that contains itself no longer hangs the program.
+- Quick choice lists without boxes enable OK at once.
+
+## Product, Farm, Factory, Public
+
+- Product: right click on the warehouse grid does not draw the construction menu over it (52394).
+- Farm: the tip "Create a new Farm Field" stands on "Clone" (66486 puts it on "Fertility editor").
+- Farm: a changed farm keeps its `SoundEmitter`.
+- Product: the description is written to the language files; the icon path stays when there is no icon file; expedition amounts without an effect are left out.
+- A trigger that is reset has its `Template` inside its `Asset`.
+- Public: power plants write only the chosen output; harbour warehouses get no `PathLayers` or `TransporterCountMax`; "none" removes `SocketScopeRadiusOverlapCategory`; `modinfo.json` also goes to a mod folder that starts with `_`.
+
+## Item and Ship
+
+- Item: no trigger is written for objects of the game (56382).
+- Ship: the reset buttons of the five trade limits reset their own field. In the original all five write into the first one (73552 ff.).
+- Ship: changes made in the text editor survive saving.
+
+## World Map, Docklands, Research
+
+- Research: Auto, automatic saving and the limit of points work; Bind works in Docklands and Research.
+- Triggers keep their numbers when a file is saved again.
+- An import that fails keeps the work that is open.
+- World Map: the right flag and set are loaded.
+- Mod packages: asks before a file is replaced, refuses archives with unsafe paths, numbers used twice get new ones.
+
+## Files
+
+- The split of the game files keeps values that `AssetSplit.exe` loses: it replaces the first `<Item>` instead of the numbered one, for example the first accuracy of 62 ships.
+- `CreateCache.exe` compares numbers by "contains" and so drops some; the port compares them as a whole.
+- The translation window keeps its file readable. The original loses the line `<Translations>`.
+- "Create icon library" shows nothing when it is done (52234), as the original does.
+
+## Help
+
+- Help pages without an English version show the German one.
+- The help uses the Windows browser control. "Back" can lose the chapter.

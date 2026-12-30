@@ -15,8 +15,8 @@ use modtool_features::export::{
     ExportRequest, ExportTemplatesOptions, ExtraResource, InstallOptions, LanguagesRequest,
     ModInfo, ModInfoRequest, ModToolData, ModelDimensions, ModelRequest, OverwritePolicy,
     PRODUCT_STORAGE_LIST_GUID, SaveXml, SplitAssetsOptions, SplitTemplateList,
-    TriggerExportRequest, add_file_documents, asset_type, build_mod, derive_export_names,
-    export_templates, find_t_all_wrapper, fix_model, get2_val, make_json, modtool_xml, plan_export,
+    TriggerExportRequest, add_file_documents, asset_type, build_mod, build_modinfo,
+    derive_export_names, export_templates, find_t_all_wrapper, fix_model, modtool_xml, plan_export,
     product_icon_filename, product_list_modops, region_string, region_suffix,
     render_export_outputs, restore_standard_template_filter, scan_duplicate_guids, sorter_prefix,
     split_assets, split_template_filter_path, vehicle_skin_language_entries, write_modinfo_file,
@@ -361,7 +361,7 @@ fn factory_request(temp: &tempfile::TempDir) -> ExportRequest {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn get2val_defaults_and_validation() {
+fn model_dimensions_defaults_and_validation() {
     assert_eq!(
         ModelDimensions::default(),
         ModelDimensions {
@@ -369,27 +369,6 @@ fn get2val_defaults_and_validation() {
             height: 3.0
         }
     );
-    // The original dialog prefilled 3 / 3; empty fields keep that default.
-    let defaults = get2_val("", "  ").unwrap();
-    assert_eq!((defaults.width, defaults.height), (3.0, 3.0));
-    let dims = get2_val("4", "6").unwrap();
-    assert_eq!((dims.width, dims.height), (4.0, 6.0));
-    let dims = get2_val("2.5", "3.5").unwrap();
-    assert_eq!((dims.width, dims.height), (2.5, 3.5));
-    // Defect fix: non-numeric / zero / negative input used to become 0.
-    for (width, height) in [
-        ("abc", "3"),
-        ("3", "abc"),
-        ("0", "3"),
-        ("-1", "3"),
-        ("NaN", "3"),
-    ] {
-        let error = get2_val(width, height).unwrap_err();
-        assert!(
-            matches!(error, ExportError::InvalidInput(_)),
-            "{width}/{height} -> {error}"
-        );
-    }
     assert!(ModelDimensions::new(0.0, 3.0).is_err());
     assert!(ModelDimensions::new(3.0, f64::INFINITY).is_err());
 }
@@ -506,19 +485,28 @@ fn asset_type_classifies_original_modified_and_mod_assets() {
 
     // FILENAMEFROMID/PREFER_MOD: the _MOD wrapper wins when requested, the
     // sorted first wrapper otherwise.
-    let preferred = find_t_all_wrapper(&t_all, "1002", true).unwrap().unwrap();
+    let preferred = find_t_all_wrapper(&t_all, "1002", true).unwrap();
     assert!(preferred.to_string_lossy().contains("zz_MOD"));
-    let plain = find_t_all_wrapper(&t_all, "1002", false).unwrap().unwrap();
+    let plain = find_t_all_wrapper(&t_all, "1002", false).unwrap();
     assert!(plain.to_string_lossy().contains("[Original]"));
-    assert!(find_t_all_wrapper(&t_all, "9999", true).unwrap().is_none());
+    assert!(find_t_all_wrapper(&t_all, "9999", true).is_none());
     // Zero-byte wrappers are ignored.
     write_file(&t_all.join("1003 [Empty].xml"), b"");
-    assert!(find_t_all_wrapper(&t_all, "1003", true).unwrap().is_none());
+    assert!(find_t_all_wrapper(&t_all, "1003", true).is_none());
 }
 
 // ---------------------------------------------------------------------------
 // MAKEJSON
 // ---------------------------------------------------------------------------
+
+fn make_json(
+    assets: &str,
+    name: &str,
+    author: &str,
+    dictionary: &GameTextDictionary,
+) -> Result<ModInfo, ExportError> {
+    build_modinfo(assets, name, author, dictionary, "1")
+}
 
 #[test]
 fn make_json_writes_valid_escaped_metadata() {

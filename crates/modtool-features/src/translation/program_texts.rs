@@ -252,6 +252,10 @@ impl GuiTranslations {
             .map_err(|source| xml_edit(&path, source))?;
         append_pretty_child(&mut self.document, root, item, TRANSLATION_INDENT_UNIT)
             .map_err(|source| xml_edit(&path, source))?;
+        // 74699; BEAUTIFYXML of the original frames the file with <ModOps> and
+        // drops the line of <Translations>, so it cannot be read again.
+        self.document = Document::parse(&serialize_pretty(&self.document))
+            .map_err(|source| xml_edit(&path, source))?;
         self.persist()?;
         Ok(UpsertOutcome::Added)
     }

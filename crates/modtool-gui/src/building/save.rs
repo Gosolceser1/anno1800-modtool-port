@@ -256,7 +256,7 @@ impl BuildingApp {
             modtool_data.production_chain =
                 Some(outputs.chain_guid.as_ref().unwrap_or(&model.guid).clone());
         }
-        apply_export_modtool_block(
+        crate::modtool_data::save(
             &mut output,
             self.legacy_editor(),
             &modtool_data,

@@ -1,6 +1,6 @@
 //! What the loaders of several editors have in common.
 
-use std::fs;
+use modtool_features::object_files::find_by_id;
 use std::path::{Path, PathBuf};
 
 use crate::resources::Resources;
@@ -23,37 +23,9 @@ pub(crate) fn show_guid(form: &NativeForm, guid: &str) {
     form.set_bk_color_var("$IGUID", Some(color));
 }
 
-/// `FILENAMEFROMID` (48385): the file of an object in `EditorFiles\_tAll`, the
-/// one of a mod or of the game first.
+/// The file of an object in `EditorFiles\_tAll`.
 pub fn object_file(editor_files: &Path, id: &str, prefer_mods: bool) -> Option<PathBuf> {
-    let dir = editor_files.join("_tAll");
-    let prefix = format!("{id} ");
-    let mut candidates: Vec<PathBuf> = fs::read_dir(&dir)
-        .ok()?
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| {
-            path.file_name().is_some_and(|name| {
-                let name = name.to_string_lossy();
-                name.starts_with(&prefix) && name.to_ascii_lowercase().ends_with(".xml")
-            })
-        })
-        // Last: this opens the file, and there are more than 11,000.
-        .filter(|path| path.is_file())
-        .collect();
-    candidates.sort();
-    let is_mod = |path: &Path| {
-        path.file_name()
-            .is_some_and(|name| name.to_string_lossy().contains("_MOD].xml"))
-    };
-    if prefer_mods {
-        if let Some(path) = candidates.iter().find(|path| is_mod(path)) {
-            return Some(path.clone());
-        }
-    } else if let Some(path) = candidates.iter().find(|path| !is_mod(path)) {
-        return Some(path.clone());
-    }
-    candidates.into_iter().next()
+    find_by_id(&editor_files.join("_tAll"), id, prefer_mods)
 }
 
 /// The workforce of all population groups (`FOLDERTOARRAY` 57722).

@@ -32,7 +32,7 @@ use crate::native::{
 };
 use crate::object_picks::*;
 use crate::popups::Choice;
-use crate::quick_files::{quick_workspace, restore_quick, save_form_quick_compat};
+use crate::quick_files;
 use crate::quickload::QuickRequest;
 use crate::related::Relation;
 use crate::resources::Resources;

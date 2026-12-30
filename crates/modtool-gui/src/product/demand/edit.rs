@@ -155,7 +155,10 @@ impl PopulationDemandEditor {
                 }
             }
         }
-        let after = doc.to_bytes();
+        let after = match beautify_modops(&doc.to_string()) {
+            Ok(xml) => xml.into_bytes(),
+            Err(error) => return Err(self.fail(format!("err: saveDemandValues(): {error}"))),
+        };
         let modified = after != bytes;
         if modified {
             if let Err(error) = write_atomic(&path, &after) {
@@ -358,7 +361,10 @@ impl PopulationDemandEditor {
         }
         let mut notes = Vec::new();
         if removed {
-            let after = doc.to_bytes();
+            let after = match beautify_modops(&doc.to_string()) {
+                Ok(xml) => xml.into_bytes(),
+                Err(error) => return Err(self.fail(format!("err: delConsumer(): {error}"))),
+            };
             if after != bytes
                 && let Err(error) = write_atomic(&path, &after)
             {
@@ -456,7 +462,7 @@ impl PopulationDemandEditor {
             .editor_files()
             .join("PopulationLevel7")
             .join("org");
-        let Some(source_file) = find_reset_file(&org_dir, guid) else {
+        let Some(source_file) = modtool_features::object_files::find_by_id(&org_dir, guid, false) else {
             let message = self.fail(format!(
                 "err: RESETPOPULATION({guid}): no reset file in {}",
                 org_dir.display()

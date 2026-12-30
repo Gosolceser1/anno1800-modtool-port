@@ -7,7 +7,6 @@ use std::path::{Path, PathBuf};
 use modtool_core::asset_xml::Document;
 use modtool_features::export::{ExportLayout, ModToolData, ModelRequest, SaveXml};
 use modtool_features::settings::Settings;
-use modtool_mods::compiler::LegacyEditor;
 
 use crate::createmod_ui::{CreateModRequest, CreateModResult};
 use crate::loader::LoadedCatalog;
@@ -40,26 +39,6 @@ pub(crate) fn base_modtool_data(
         author: Some(author.to_owned()),
         trigger_state: Some(trigger_state),
         ..Default::default()
-    }
-}
-
-/// `SAVEMODTOOLDATA` (48733–48851): replace/insert the `<ModTool>` block of
-/// the first `<ModOp>/<Asset>` in `output` and merge its validation lint
-/// notes into `notes`. Errors are reported in `notes` and leave `output`
-/// unchanged.
-pub(crate) fn apply_export_modtool_block(
-    output: &mut String,
-    editor: LegacyEditor,
-    data: &ModToolData,
-    author: &str,
-    notes: &mut Vec<String>,
-) {
-    match crate::quicksave::apply_modtool_data_to_xml(output, editor, data, author) {
-        Ok((xml, lint)) => {
-            *output = xml;
-            notes.extend(lint);
-        }
-        Err(error) => notes.push(format!("ModTool block not written: {error}")),
     }
 }
 
@@ -324,7 +303,7 @@ mod tests {
             ..base_modtool_data(&author, crate::trigger_output::TriggerState::default())
         };
         let mut notes = Vec::new();
-        apply_export_modtool_block(
+        crate::modtool_data::save(
             &mut output,
             modtool_mods::compiler::LegacyEditor::Product,
             &data,

@@ -128,10 +128,10 @@ impl PublicApp {
                     .iter()
                     .map(|entry| {
                         menu_panel::row(
-                            &entry.menu_guid,
-                            &entry.entry_guid,
-                            InsertMode::from_flag(entry.action as i64),
-                            entry.default_position.trim().parse().unwrap_or(1),
+                            &entry.menu,
+                            &entry.entry,
+                            InsertMode::from_flag(entry.mode),
+                            entry.position.max(0) as usize,
                             &self.texts,
                             self.lang,
                         )

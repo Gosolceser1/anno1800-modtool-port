@@ -24,12 +24,7 @@
 use super::*;
 
 /// Read-only access to the split asset files under `EditorFiles\_tAll`.
-///
-/// `FILENAMEFROMID` (48385–48413) looked up `<ID> *` with unspecified
-/// wildcard order and preferred `_MOD].xml` only when `$G_PREFER_MODS` was
-/// set. This lookup is deterministic: files are sorted by name; a plain
-/// `<GUID> [...].xml` wins over `<GUID> [... _MOD].xml` unless
-/// [`Self::prefer_mods`] is set. Malformed XML yields `None`/defaults
+/// Malformed XML yields `None`/defaults
 /// instead of a blocking AutoIt error box.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TAllAssets {
@@ -62,50 +57,11 @@ impl TAllAssets {
         self
     }
 
-    /// `FILENAMEFROMID` (48385–48413): locate `<GUID> [...].xml` for a GUID.
+    /// `FILENAMEFROMID` (48385).
     pub fn find_asset_file(&self, guid: &str) -> Option<PathBuf> {
-        let trimmed = guid.trim();
-        if trimmed.is_empty() {
-            return None;
-        }
-        // FILENAMEFROMID normalized with `String(Int($ID))`.
-        let normalized = trimmed
-            .parse::<u64>()
-            .map(|value| value.to_string())
-            .unwrap_or_else(|_| trimmed.to_owned());
-        let prefix = format!("{normalized} ");
-        let mut candidates: Vec<(PathBuf, bool)> = fs::read_dir(&self.dir)
-            .ok()?
-            .filter_map(Result::ok)
-            .filter(|entry| entry.path().is_file())
-            .filter_map(|entry| {
-                let path = entry.path();
-                let name = entry.file_name().to_string_lossy().into_owned();
-                if name.starts_with(&prefix) {
-                    let is_mod = name.contains("_MOD].xml");
-                    Some((path, is_mod))
-                } else {
-                    None
-                }
-            })
-            .collect();
-        candidates.sort_by(|left, right| left.0.file_name().cmp(&right.0.file_name()));
-        if candidates.is_empty() {
-            return None;
-        }
-        if self.prefer_mods {
-            candidates
-                .iter()
-                .rfind(|(_, is_mod)| *is_mod)
-                .or_else(|| candidates.first())
-                .map(|(path, _)| path.clone())
-        } else {
-            candidates
-                .iter()
-                .find(|(_, is_mod)| !*is_mod)
-                .or_else(|| candidates.first())
-                .map(|(path, _)| path.clone())
-        }
+        let number = guid.trim().parse::<u64>().map(|number| number.to_string());
+        let id = number.as_deref().unwrap_or(guid);
+        crate::object_files::find_by_id(&self.dir, id, self.prefer_mods)
     }
 
     /// Load and parse the asset XML for `guid`; `None` when missing or not
@@ -706,7 +662,7 @@ impl GlobalSwitchState {
     /// `0GlobalStart\data\config\export\main\asset\assets.xml`.
     ///
     /// Byte layout matches `MSXML` creation followed by `BeautifyXML.exe`
-    /// (`.NET XmlDocument.Load`/`Save`): `<?xml version="1.0"?>` declaration,
+    /// (`.NET XmlDocument.Load`/`Save`): no declaration,
     /// CRLF, two-space indentation, no BOM, no trailing newline, `<X />` for
     /// empty elements. ModOps and attributes appear in the original creation
     /// order. Duplicate cargo GUIDs are merged (first-seen order, summed
@@ -1298,7 +1254,7 @@ fn write_xml_node(out: &mut String, depth: usize, node: &XmlNode) {
 }
 
 fn render_modops_document(children: &[XmlNode]) -> String {
-    let mut out = String::from("<?xml version=\"1.0\"?>\r\n<ModOps>\r\n");
+    let mut out = String::from("<ModOps>\r\n");
     for child in children {
         write_xml_node(&mut out, 1, child);
     }

@@ -16,6 +16,7 @@ pub mod icons;
 pub mod item;
 pub mod modmanager;
 pub mod modops;
+pub mod object_files;
 pub mod public;
 pub mod research;
 pub mod settings;

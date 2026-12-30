@@ -27,7 +27,6 @@ use modtool_core::asset_xml::{Document, NodeId, ParseLimits, ParseOptions, XmlEr
 
 use crate::app::{self, EditorKind};
 use crate::quick_files;
-use crate::quicksave::QuickSaveWorkspace;
 use crate::resources::Resources;
 
 /// File name of the joined `_tAll` folder (`CreateCache -c`).
@@ -529,7 +528,7 @@ pub(crate) enum LoadTarget {
 pub(crate) fn load_object(
     mut loaded: Option<&mut LoadedCatalog>,
     resources: &Resources,
-    workspace: &QuickSaveWorkspace,
+    temp: &Path,
     guid: &str,
     current: EditorKind,
 ) -> LoadTarget {
@@ -542,9 +541,7 @@ pub(crate) fn load_object(
     let Some(kind) = template.and_then(|template| app::template_editor_kind(&template)) else {
         return LoadTarget::Nowhere;
     };
-    if let Some(quick) = quick_files::quick_kind_for_editor(kind) {
-        let _ = quick_files::clear_quick_kind(workspace, quick);
-    }
+    quick_files::clear(temp, Some(kind));
     if kind != current {
         app::request_load_guid(guid);
         return LoadTarget::Editor(kind);

@@ -386,10 +386,7 @@ fn standalone_roundtrip_on_real_template_with_beautify() {
     let saved = fs::read_to_string(&target).unwrap();
     assert_ne!(saved, original);
     assert!(!saved.contains("<Ingredient></Ingredient>"));
-    assert!(
-        saved.starts_with("<ModOps>") || saved.starts_with("<?xml"),
-        "{saved:.80}"
-    );
+    assert!(saved.starts_with("<ModOps>\r\n  <ModOp"), "{saved:.80}");
     // Beautify indents nested elements with leading spaces on their own lines.
     assert!(saved.contains("\n") && saved.contains("  <ModOp"));
     let doc = Document::parse(&saved).unwrap();

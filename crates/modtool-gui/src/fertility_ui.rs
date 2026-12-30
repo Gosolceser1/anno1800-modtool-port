@@ -11,8 +11,9 @@ use modtool_core::autoit::read_text;
 use modtool_features::docklands::{export_workspace, unpack_mod_into};
 use modtool_features::editors::{
     FERTILITY_FIELDS, FERTILITY_GUIDS, FERTILITY_REGION_RIDS, FERTILITY_ROWS, FertilityCheck,
-    FertilityChecks, fert_close_farm_fix_mod, fert_restore, fert_save, fert_update,
+    FertilityChecks, fert_restore, fert_save, fert_update,
 };
+use modtool_tools::beautify::beautify_modops;
 use windows_sys::Win32::Foundation::HWND;
 
 use crate::app::APP_TITLE;
@@ -194,8 +195,13 @@ impl FertilityDialog {
         let saved =
             fert_save(&self.checks(), &mut documents, &names).map_err(|error| error.to_string())?;
         files.push(self.folder.join(FARM_FIX));
-        let mut contents: Vec<String> = documents.iter().map(ToString::to_string).collect();
-        contents.push(fert_close_farm_fix_mod(&saved.farm_fix));
+        // BEAUTIFYXML (58094) only for the regions
+        let mut contents = documents
+            .iter()
+            .map(|document| beautify_modops(&document.to_string()))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|error| error.to_string())?;
+        contents.push(saved.farm_fix);
         for (file, text) in files.iter().zip(contents) {
             fs::write(file, text).map_err(|error| format!("{}: {error}", file.display()))?;
         }

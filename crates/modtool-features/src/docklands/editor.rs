@@ -1799,10 +1799,12 @@ impl DocklandsController {
             apply_trade_upgrades(&mut trade_document, &trade_path, &self.state.trade_upgrades)?;
 
         let (trigger_xml, trigger_guids, mut warnings) = self.render_docklands_trigger()?;
+        let trigger_xml = crate::triggers::beautify_triggers(&trigger_xml)?;
         let trigger_path = self.config.docklands_trigger_path();
 
         write_xml_atomic(&main_path, &main_document)?;
         write_xml_atomic(&trade_path, &trade_document)?;
+        let trigger_xml = beautified(&trigger_xml, &trigger_path)?;
         write_bytes_atomic(&trigger_path, trigger_xml.as_bytes())?;
 
         let cache_store = TriggerCacheStore::new(&self.config.editor_files_dir)
