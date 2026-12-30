@@ -238,7 +238,8 @@ impl AssetPoolIndex {
         let mut index = Self::default();
         let count = list_text.lines().count().max(1);
         for (line_index, line) in list_text.lines().enumerate() {
-            let name = line.trim();
+            // Some lists hold the names as they stand in XML.
+            let name = &line.trim().replace("&amp;", "&");
             if name.is_empty() {
                 continue;
             }
