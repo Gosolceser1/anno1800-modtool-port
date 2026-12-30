@@ -24,6 +24,12 @@ pub fn autoit_int(text: &str) -> i64 {
         })
 }
 
+/// `$GUID >= $G_BASEGUIDLOWEST`. Both are texts, which AutoIt compares letter
+/// by letter: "500016" counts as well, not only the numbers of mods.
+pub fn reaches_own_guids(guid: &str) -> bool {
+    guid.trim() >= "1400000000"
+}
+
 /// `Round(value)`: halves go away from zero.
 pub fn autoit_round(value: f64) -> i64 {
     value.round() as i64
@@ -64,6 +70,12 @@ mod tests {
     use super::*;
 
     #[test]
+    fn own_guids_are_compared_as_text() {
+        assert!(reaches_own_guids("1400000003") && reaches_own_guids("500016"));
+        assert!(!reaches_own_guids("1010262") && !reaches_own_guids(""));
+    }
+
+    #[test]
     fn int_reads_the_leading_whole_number() {
         for (text, expected) in [
             ("123", 123),
@@ -102,7 +114,10 @@ mod tests {
 
     #[test]
     fn text_in_the_old_character_set_is_kept() {
-        assert_eq!(decode_text(b"114330 [\xC4lteste].xml"), "114330 [Älteste].xml");
+        assert_eq!(
+            decode_text(b"114330 [\xC4lteste].xml"),
+            "114330 [Älteste].xml"
+        );
         assert_eq!(decode_text("\u{feff}Älteste".as_bytes()), "Älteste");
     }
 }

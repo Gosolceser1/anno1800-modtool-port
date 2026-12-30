@@ -2421,8 +2421,8 @@ fn join_collection(
         .map(|(name, part)| (name.to_lowercase(), (name, part)))
         .collect();
     let mut result = CollectionFiles {
-        collection_xml: "<ModOps>\n".to_owned(),
-        menus_xml: "<ModOps>\n".to_owned(),
+        collection_xml: "<ModOps>\r\n".to_owned(),
+        menus_xml: "<ModOps>\r\n".to_owned(),
         modop_count: 0,
         menu_modop_count: 0,
     };
@@ -2446,18 +2446,17 @@ fn join_collection(
             );
         }
         for (modop, is_menu) in part.modops {
-            result.collection_xml.push_str(&modop);
-            result.collection_xml.push('\n');
+            let line = format!("  {modop}\r\n");
+            result.collection_xml.push_str(&line);
             result.modop_count += 1;
             if is_menu {
-                result.menus_xml.push_str(&modop);
-                result.menus_xml.push('\n');
+                result.menus_xml.push_str(&line);
                 result.menu_modop_count += 1;
             }
         }
     }
-    result.collection_xml.push_str("</ModOps>\n");
-    result.menus_xml.push_str("</ModOps>\n");
+    result.collection_xml.push_str("</ModOps>");
+    result.menus_xml.push_str("</ModOps>");
     result
 }
 

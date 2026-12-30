@@ -206,10 +206,7 @@ impl BuildingApp {
         if self.is_factory() {
             append(&mut output, &outputs.xml);
         }
-        let mut collector = format!(
-            "{} (object name);{} (description text);",
-            model.guid, model.description_guid
-        );
+        let mut collector = String::new();
         if let Some(chain) = &outputs.chain_guid {
             collector.push_str(&format!("{chain} (production chain);"));
         }

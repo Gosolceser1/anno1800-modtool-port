@@ -2,6 +2,7 @@
 //! (SAVEFARM / SAVEFACTORY7 / XML_MAKESAVEINCIDENTINFECTABLE /
 //! XMLOUTPUTTERRAINTYPE) and real retail binding.
 
+use modtool_core::asset_xml::Document;
 use std::fs;
 use std::path::Path;
 
@@ -183,6 +184,14 @@ fn load(fixture: &Fixture) -> (LoadedCatalog, BuildingModel, BuildingModel) {
     (loaded, farm, factory)
 }
 
+/// Writes the model into a copy of its asset, which `loaded` holds afterwards.
+fn write_asset(loaded: &mut LoadedCatalog, model: &mut BuildingModel) {
+    let xml = modtool_anno::splitter::serialize_asset_xml(&loaded.document, model.node).unwrap();
+    loaded.document = Document::parse(&xml).unwrap();
+    model.node = loaded.document.root_element().unwrap();
+    model.write_all(&mut loaded.document).unwrap();
+}
+
 fn text_at(loaded: &LoadedCatalog, model: &BuildingModel, path: &[&str]) -> String {
     loaded
         .document
@@ -292,9 +301,7 @@ fn farm_save_writes_mapped_fields_and_free_area_branch() {
     model.irrigation = true;
     model.irrigation_profit = false;
 
-    model
-        .write_all(&mut loaded.document, model.node)
-        .expect("farm save writes");
+    write_asset(&mut loaded, &mut model);
     assert_eq!(
         text_at(&loaded, &model, &["Values", "Standard", "Name"]),
         "My Farm"
@@ -579,7 +586,7 @@ fn farm_save_writes_mapped_fields_and_free_area_branch() {
     model.worker_unit = "1010052".to_owned();
     model.free_area_type = "1".to_owned();
     model.cut_tree = true;
-    model.write_all(&mut loaded.document, model.node).unwrap();
+    write_asset(&mut loaded, &mut model);
     assert!(
         loaded
             .document
@@ -699,9 +706,7 @@ fn factory_model_maps_and_saves_with_slot_and_rail() {
     model.incident[18] = "0.25".to_owned(); // Illness.HappinessMax
     model.guid = "1400000000".to_owned();
     model.chain_guid = "1400000000".to_owned();
-    model
-        .write_all(&mut loaded.document, model.node)
-        .expect("factory save writes");
+    write_asset(&mut loaded, &mut model);
     assert_eq!(
         text_at(&loaded, &model, &["Values", "Standard", "GUID"]),
         "1400000000"
@@ -1006,4 +1011,41 @@ fn retail_farm_and_factory_bind_to_retail_data() {
     assert_eq!(mine.template, "SlotFactoryBuilding7");
     assert_eq!(mine.work_area_index, 2, "Slot/WorkArea 1010542 = coal");
     assert!(!mine.rail, "Coal Mine has no Railway in PathLayers");
+}
+
+/// `_XMLREPLACE` puts a changed entry at the end, `_XMLCREATECHILDNODE` takes
+/// the number 0 for no text (54203).
+#[test]
+fn farm_entries_have_the_order_of_the_original() {
+    let fixture = fixture();
+    let (mut loaded, mut model, _) = load(&fixture);
+    model.irrigation = false;
+    model.irrigation_profit = false;
+    write_asset(&mut loaded, &mut model);
+    let document = &loaded.document;
+    let names = |path: &str| -> Vec<String> {
+        let parent = document.select(path)[0];
+        document
+            .children(parent)
+            .filter_map(|child| document.name(child).map(str::to_owned))
+            .collect()
+    };
+    assert_eq!(names("Asset"), ["Values", "Template"]);
+    let standard = names("Asset/Values/Standard");
+    assert!(
+        standard
+            .join(" ")
+            .contains("GUID Name IconFilename InfoDescription")
+    );
+    let owner = names("Asset/Values/ModuleOwner").join(" ");
+    let order = "ModuleBuildRadius ModuleLimits ConstructionOptions AdditionalModule EnableIrrigationFertilizer";
+    assert!(owner.ends_with(order), "{owner}");
+    assert_eq!(
+        text_at(
+            &loaded,
+            &model,
+            &["Values", "ModuleOwner", "EnableIrrigationFertilizer"]
+        ),
+        ""
+    );
 }

@@ -1524,8 +1524,15 @@ impl FactoryIndex {
 
     /// `DOREFRESH` cache loading (44448–44477): `inputs.cache` and
     /// `outputs.cache` lines of the form `KEY->VALUE`; `VALUE` is `;`-joined.
-    pub fn from_cache_text(inputs_cache: &str, outputs_cache: &str) -> Self {
+    pub fn from_cache_text(inputs_cache: &str, outputs_cache: &str, regions_cache: &str) -> Self {
         let mut index = Self::new();
+        for line in regions_cache.lines() {
+            if let Some((guid, regions)) = line.split_once("->") {
+                index
+                    .regions
+                    .insert(guid.trim().to_owned(), regions.trim().to_owned());
+            }
+        }
         for line in inputs_cache.lines() {
             if let Some((key, value)) = line.split_once("->") {
                 let key = key.trim();
@@ -1606,6 +1613,12 @@ impl FactoryIndex {
                         .map(|text| text.trim().to_owned())
                         .filter(|text| !text.is_empty())
                 {
+                    // A changed good leaves the old one (`DICTDELETEITEM`).
+                    for (good, makers) in &mut self.outputs {
+                        if *good != product {
+                            makers.retain(|maker| *maker != guid);
+                        }
+                    }
                     self.push_output(&product, &guid);
                 }
             }

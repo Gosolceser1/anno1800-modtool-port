@@ -262,7 +262,11 @@ impl CreateModRequest {
             lines.push(format!("{} (description text)", export.description_guid));
         }
         let extra = self.collector.split(';').map(str::trim);
-        lines.extend(extra.filter(|entry| !entry.is_empty()).map(str::to_owned));
+        for entry in extra.filter(|entry| !entry.is_empty()) {
+            if !lines.iter().any(|line| line == entry) {
+                lines.push(entry.to_owned());
+            }
+        }
         for guid in &plan.collector_guids {
             if !lines
                 .iter()

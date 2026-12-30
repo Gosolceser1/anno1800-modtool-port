@@ -197,13 +197,6 @@ impl EditorTriggerSource {
     }
 }
 
-/// `$GUID >= $G_BASEGUIDLOWEST` export gate used by the editors before
-/// `OUTPUTTRIGGERS` (53490, 54073, 56041, 56378, 59426, 60733): retail
-/// replacements (`GUID < base`) do not get new trigger assets.
-pub const fn should_output_triggers(asset: Guid, base_guid: u32) -> bool {
-    asset.value() >= base_guid
-}
-
 fn trigger_error(context: &str, error: TriggerError) -> String {
     format!("{context}: {error}")
 }

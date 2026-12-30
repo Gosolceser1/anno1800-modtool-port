@@ -107,8 +107,8 @@ pub(crate) fn refresh_base_guid(resources: &Resources) {
 
 /// `UPDATEBUILDMENUS()` (74393) with the settings of `app_root`: put the
 /// construction menu of the editors together from the original one and the
-/// installed mods. When that takes long, the user sees the progress and may
-/// choose mods to leave out (once per start).
+/// installed mods. When that takes long, the user may choose mods to leave out
+/// (once per start).
 pub(crate) fn refresh_build_menus(resources: &Resources, app_root: &Path) {
     static ASKED: AtomicBool = AtomicBool::new(false);
     let settings = settings(app_root);
@@ -124,20 +124,15 @@ pub(crate) fn refresh_build_menus(resources: &Resources, app_root: &Path) {
     let owner = unsafe { GetActiveWindow() };
     let title = translate(lang, "Updating construction menu");
     let started = Instant::now();
-    let mut window: Option<ProgressOverlay> = None;
+    let progress = ProgressOptions {
+        parent: (!owner.is_null()).then_some(owner),
+        ..ProgressOptions::main(title.clone(), "")
+    };
+    let mut window = ProgressOverlay::open(&progress, resources).ok();
     let mut choose_mods = false;
     let result = update_build_menus_with_progress(&layout, &options, &mut |index, count, name| {
-        if started.elapsed() > Duration::from_millis(500) {
-            if window.is_none() {
-                let options = ProgressOptions {
-                    parent: (!owner.is_null()).then_some(owner),
-                    ..ProgressOptions::main(title.clone(), name)
-                };
-                window = ProgressOverlay::open(&options, resources).ok();
-            }
-            if let Some(window) = &mut window {
-                window.set_progress((100 * index / count.max(1)) as i32, &title, name);
-            }
+        if let Some(window) = &mut window {
+            window.set_progress((100 * index / count.max(1)) as i32, &title, name);
         }
         if started.elapsed() > Duration::from_secs(5) && !ASKED.swap(true, Ordering::Relaxed) {
             let question = "This takes a long time... Disable problem mods from scanning?";
@@ -411,12 +406,9 @@ pub(crate) fn append_export_triggers(
         .chain_guid
         .and_then(|guid| guid.trim().parse::<u32>().ok())
         .map(Guid::new);
-    // 53492: a new chain needs its triggers even for an original building.
-    if ![Some(asset), chain]
-        .into_iter()
-        .flatten()
-        .any(|guid| crate::trigger_output::should_output_triggers(guid, LOWEST))
-    {
+    // 53492, 54073
+    let own = |guid: Option<&str>| guid.is_some_and(modtool_core::autoit::reaches_own_guids);
+    if !own(Some(triggers.guid)) && !own(triggers.chain_guid) {
         return Ok(unchanged());
     }
     let state = trigger_output_state_from_ui(triggers.state);
