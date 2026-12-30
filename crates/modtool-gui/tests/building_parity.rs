@@ -760,6 +760,10 @@ fn expected_kind_counts(controls: &[&Value]) -> BTreeMap<String, usize> {
     counts
 }
 
+/// `GUICtrlCreateUpdown` for a checkbox: AutoIt makes no arrows there (62443, 62446, 62449), as seen
+/// in the running original.
+const NO_ARROWS: [&str; 3] = ["I0510", "I0512", "I0514"];
+
 fn check_pending(
     form: &str,
     json_form: &Value,
@@ -782,6 +786,7 @@ fn check_pending(
     let child_controls: Vec<&Value> = controls
         .iter()
         .filter(|c| s(&c["kind"]) != "ContextMenu" && s(&c["kind"]) != "MenuItem")
+        .filter(|c| !(form == "Item" && NO_ARROWS.contains(&s(&c["instance_id"]))))
         .collect();
     assert_eq!(specs.len(), child_controls.len(), "{form} control count");
     // Creation order and the complete kind vocabulary (including Dummy,
