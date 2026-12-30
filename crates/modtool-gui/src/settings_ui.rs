@@ -4,7 +4,6 @@
 //! `UPDATEMENUPREVIEW` 74393
 
 use std::collections::VecDeque;
-use std::ffi::c_void;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Instant;
@@ -26,10 +25,6 @@ pub use modtool_features::settings::{
 };
 use modtool_features::translation::Language;
 use windows_sys::Win32::Foundation::{HWND, RECT};
-use windows_sys::Win32::UI::Controls::Dialogs::{
-    GetOpenFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR, OFN_PATHMUSTEXIST,
-    OPENFILENAMEW,
-};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::GetWindowRect;
 
@@ -139,10 +134,11 @@ fn dialog_help_root(app_dir: &Path, resources: &Resources) -> PathBuf {
 /// `FileOpenDialog(GUI_TRANSLATE("Choose your text editor"), "", "Executable
 /// (*.exe)|(*.cmd)|(*.bat)", 0, $G_EDITOR, ...)` (52396, 65620).
 fn pick_editor_file(owner: HWND, lang: Lang, current: &str) -> Option<PathBuf> {
-    open_file_dialog(
+    crate::file_dialog::pick_file(
         owner,
         &translate(lang, "Choose your text editor"),
-        "Executables (*.exe)\0*.exe\0(*.cmd)\0*.cmd\0(*.bat)\0*.bat\0\0",
+        "Executables (*.exe)\0*.exe\0(*.cmd)\0*.cmd\0(*.bat)\0*.bat\0",
+        Path::new(""),
         current,
     )
 }
@@ -160,103 +156,6 @@ pub(crate) fn choose_text_editor(owner: HWND, lang: Lang, resources: &Resources)
         && let Err(error) = settings.save(&root)
     {
         eprintln!("warning: {error}");
-    }
-}
-
-fn open_file_dialog(owner: HWND, title: &str, filter: &str, initial: &str) -> Option<PathBuf> {
-    let mut file = [0u16; 1024];
-    for (slot, unit) in file.iter_mut().zip(initial.encode_utf16()) {
-        *slot = unit;
-    }
-    let filter_wide = wide_utf16(filter);
-    let title_wide = wide_utf16(title);
-    let mut ofn: OPENFILENAMEW = unsafe { std::mem::zeroed() };
-    ofn.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32;
-    ofn.hwndOwner = owner;
-    ofn.lpstrFilter = filter_wide.as_ptr();
-    ofn.lpstrFile = file.as_mut_ptr();
-    ofn.nMaxFile = file.len() as u32;
-    ofn.lpstrTitle = title_wide.as_ptr();
-    ofn.Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
-    let ok = unsafe { GetOpenFileNameW(&mut ofn) };
-    if ok == 0 {
-        return None;
-    }
-    let len = file
-        .iter()
-        .position(|&unit| unit == 0)
-        .unwrap_or(file.len());
-    Some(PathBuf::from(String::from_utf16_lossy(&file[..len])))
-}
-
-// `SHBrowseForFolderW` / `BROWSEINFOW` need the windows-sys
-// `Win32_UI_Shell_Common` feature, which this crate does not enable; declare
-// the stable shell32 ABI directly (pure Rust FFI, no helper process).
-#[repr(C)]
-struct BrowseInfoW {
-    hwnd_owner: HWND,
-    pidl_root: *mut c_void,
-    display_name: *mut u16,
-    title: *const u16,
-    flags: u32,
-    callback: *const c_void,
-    lparam: isize,
-    image: i32,
-}
-
-#[link(name = "shell32")]
-unsafe extern "system" {
-    fn SHBrowseForFolderW(info: *const BrowseInfoW) -> *mut c_void;
-    fn SHGetPathFromIDListW(pidl: *const c_void, path: *mut u16) -> i32;
-}
-
-#[link(name = "ole32")]
-unsafe extern "system" {
-    // Unique Rust name so the declaration never clashes with other modules'
-    // `CoTaskMemFree` bindings.
-    #[link_name = "CoTaskMemFree"]
-    fn free_shell_pidl(pointer: *const c_void);
-}
-
-/// `SELECTANNOPATH` (64903–64914): native folder picker
-/// (`FileSelectFolder(GUI_TRANSLATE("Point to your Anno 1800 gamefolder"),
-/// "", 0, "", $PARENT)`). Returns `None` when cancelled.
-fn open_folder_dialog(owner: HWND, title: &str) -> Option<PathBuf> {
-    const BIF_RETURNONLYFSDIRS: u32 = 0x0001;
-    const BIF_EDITBOX: u32 = 0x0010;
-    let title_wide = wide_utf16(title);
-    let mut display = [0u16; 260];
-    let info = BrowseInfoW {
-        hwnd_owner: owner,
-        pidl_root: std::ptr::null_mut(),
-        display_name: display.as_mut_ptr(),
-        title: title_wide.as_ptr(),
-        flags: BIF_RETURNONLYFSDIRS | BIF_EDITBOX,
-        callback: std::ptr::null(),
-        lparam: 0,
-        image: 0,
-    };
-    let pidl = unsafe { SHBrowseForFolderW(&info) };
-    if pidl.is_null() {
-        return None;
-    }
-    let mut path = [0u16; 1024];
-    let ok = unsafe { SHGetPathFromIDListW(pidl, path.as_mut_ptr()) };
-    unsafe {
-        free_shell_pidl(pidl);
-    }
-    if ok == 0 {
-        return None;
-    }
-    let len = path
-        .iter()
-        .position(|&unit| unit == 0)
-        .unwrap_or(path.len());
-    let text = String::from_utf16_lossy(&path[..len]);
-    if text.is_empty() {
-        None
-    } else {
-        Some(PathBuf::from(text))
     }
 }
 
@@ -1809,17 +1708,17 @@ impl<'a> GlobalSettingsDialog<'a> {
     }
 
     fn is_item_guid(&self, guid: &str) -> bool {
-        let Some(document) = self.assets.load_asset(guid) else {
-            return false;
-        };
-        for values in document.descendants_named(document.root(), "Values") {
-            for item in document.children_named(values, "Item") {
-                if document.child(item, "MaxStackSize").is_some() {
-                    return true;
-                }
-            }
-        }
-        false
+        const ITEM_EDITOR: i32 = 4;
+        self.assets.load_asset(guid).is_some_and(|document| {
+            let template = document
+                .descendants_named(document.root(), "Template")
+                .next();
+            template
+                .and_then(|node| document.text_content(node))
+                .is_some_and(|template| {
+                    crate::quickload::editor_of_template(template.trim()) == Some(ITEM_EDITOR)
+                })
+        })
     }
 
     /// Result of the `$CARGOSLOTS[n]` picker (`QUICKLOAD`, 65200–65225):
@@ -2953,7 +2852,8 @@ pub fn open_ini_load(options: IniLoadOptions<'_>) -> Result<IniLoadResult, Strin
         |dialog, request| match request {
             IniLoadRequest::BrowseAnnoPath => {
                 let title = dialog.picker_title();
-                let selected = open_folder_dialog(dialog.form.hwnd, &title);
+                let selected =
+                    crate::file_dialog::pick_folder(dialog.form.hwnd, &title, Path::new(""));
                 dialog.apply_anno_path_choice(selected.as_deref());
                 None
             }

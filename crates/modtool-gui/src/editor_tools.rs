@@ -217,7 +217,7 @@ impl Tools<'_> {
             .collect();
         let _wait = WaitCursor::new();
         let hide = crate::quickload::hide_unsupported(self.resources);
-        let compatible = crate::modman_ui::icon_compatibility(self.resources);
+        let compatible = self.resources.compatibility();
         let mut rows: Vec<[String; 2]> = Vec::new();
         for folder in folders {
             let Some(folder) = self
@@ -678,6 +678,12 @@ pub(crate) fn alt_click(
 ) -> Option<String> {
     let var = form.var_by_hwnd(target as HWND)?;
     crate::mouse::object_behind_button(loaded, &form.text(var))
+}
+
+/// `ISPRESSED(11)`
+pub(crate) fn ctrl_pressed() -> bool {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL};
+    unsafe { GetKeyState(i32::from(VK_CONTROL)) < 0 }
 }
 
 /// `ISPRESSED(10)`

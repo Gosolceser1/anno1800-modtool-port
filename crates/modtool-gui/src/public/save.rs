@@ -232,7 +232,6 @@ impl PublicApp {
         crate::app::apply_create_mod_install_defaults(&mut request, &self.resources, &app_root);
         crate::app::attach_export_model(
             &mut request,
-            &self.resources,
             &app_root,
             model.terrain != TerrainType::Terrain,
         );

@@ -32,6 +32,7 @@ pub mod emergency_ui;
 mod extract;
 pub(crate) mod feature_window;
 pub mod fertility_ui;
+mod file_dialog;
 pub mod form;
 pub mod form_data;
 pub mod form_data_buildings;

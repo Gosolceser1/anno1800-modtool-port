@@ -863,7 +863,6 @@ fn exported_model_path(save: &modtool_features::export::SaveXml) -> Option<Strin
 /// custom model is always requested, so a missing file is reported.
 pub(crate) fn attach_export_model(
     request: &mut crate::createmod_ui::CreateModRequest,
-    resources: &Resources,
     app_root: &Path,
     zero_terrain_height: bool,
 ) {
@@ -873,13 +872,7 @@ pub(crate) fn attach_export_model(
     let normalized = model.replace('\\', "/");
     let custom = normalized.contains("modgraphics");
     let relative = normalized.replace("modgraphics", "graphics");
-    let source = [
-        Some(app_root.join("modgraphics")),
-        crate::icon_ui::resolve_modgraphics_dir(resources),
-    ]
-    .into_iter()
-    .flatten()
-    .find(|root| root.join(&relative).is_file());
+    let source = Some(app_root.join("modgraphics")).filter(|root| root.join(&relative).is_file());
     // 53150: `$ODICTCFG` holds the models of the game's own objects.
     request.install.model_is_original = is_game_model(app_root, &normalized).unwrap_or(!custom);
     if source.is_none() && !custom {
@@ -2600,49 +2593,22 @@ impl App {
             return Some(icon.clone());
         }
         let model = self.model.as_ref()?;
-        let icon = model.icon_filename.trim();
-        if icon.is_empty() {
-            return None;
-        }
-        if let Some(file) = crate::object_icon::resolve_icon_path(&self.resources, icon) {
-            return Some(file.to_string_lossy().into_owned());
-        }
-        let root = crate::icon_ui::resolve_modgraphics_dir(&self.resources)?;
-        Some(
-            root.join(icon.replace('/', "\\"))
-                .to_string_lossy()
-                .into_owned(),
-        )
+        crate::icon_ui::current_icon(&self.resources, &model.icon_filename)
     }
 
-    /// `$BTICON`: `GETITEMIMAGE` + `UPDATEICON` (43645–43665, 43721–43740,
-    /// 71755–71756 / 71975–71976 / 72471–72472 / 73442–73443 / 73739–73740 /
-    /// 74242–74243). Converted icons go to the writable
-    /// `<settings-app-root>/modgraphics` sandbox (deviation: the shipped
-    /// `ModTool_5.5/ModTool/modgraphics` is never written).
+    /// `GETITEMIMAGE` (43645)
     fn open_icon_chooser_dialog(&mut self) {
-        let chosen = {
-            let modgraphics = self.tools().tool_sandbox_root().join("modgraphics");
-            let current = self.current_icon_path();
-            let options = crate::icon_ui::IconChooserOptions {
-                current_icon: current.as_deref(),
-                ctrl_pressed: unsafe {
-                    (windows_sys::Win32::UI::Input::KeyboardAndMouse::GetKeyState(
-                        windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_CONTROL as i32,
-                    ) as i16)
-                        < 0
-                },
-                modgraphics_dir: Some(modgraphics.as_path()),
-                pick_file: None,
-                background: None,
-            };
-            crate::icon_ui::get_item_image(self.form.hwnd, self.lang, &self.resources, &options)
-        };
-        if let Some(path) = chosen {
-            let icon = path.replace('/', "\\");
-            self.current_icon = Some(icon.clone());
+        let current = self.current_icon_path();
+        let chosen = crate::icon_ui::choose_object_icon(
+            self.form.hwnd,
+            self.lang,
+            &self.resources,
+            current.as_deref(),
+        );
+        if let Some(icon) = chosen {
             self.icons()
-                .update_icon(&self.form, &icon, "back_factory.bmp");
+                .update_icon(&self.form, &icon, crate::object_icon::DEFAULT_BACKDROP);
+            self.current_icon = Some(icon);
         }
     }
 

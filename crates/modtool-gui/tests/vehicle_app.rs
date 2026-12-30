@@ -218,7 +218,7 @@ fn vehicle_binds_schooner_and_dumps_report() {
     assert_eq!(report_line(&report, "fixed_cargo_label"), "All");
     assert_eq!(
         report_line(&report, "projectile"),
-        "asset=None selected=None"
+        "asset=None selected=Some(0)"
     );
     assert_eq!(report_line(&report, "selectable"), "None checkbox=false");
     assert_eq!(

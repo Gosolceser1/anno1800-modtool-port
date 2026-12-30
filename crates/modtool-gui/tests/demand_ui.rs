@@ -23,10 +23,9 @@ use modtool_gui::demand_ui::{
     population_building_path, population_index, residents_max, run_demand_preview,
     set_residents_max,
 };
-use modtool_gui::form::{Kind, Lang};
+use modtool_gui::form::{Kind, Lang, WindowSpec};
 use modtool_gui::form_data_extra;
-use modtool_gui::icon_ui::{LayeredOptions, gui_layered};
-use modtool_gui::native::{UiEvent, inspect};
+use modtool_gui::native::{CreateOptions, NativeForm, UiEvent, inspect};
 use modtool_gui::resources::Resources;
 use modtool_gui::texts::GameTexts;
 
@@ -515,21 +514,26 @@ fn f57_panel_position_follows_parent_window() {
     };
     // Real 1600×692 parent window positioned at (100, 50) (same geometry as
     // the Product shell).
-    let parent = gui_layered(
-        std::ptr::null_mut(),
-        Lang::English,
-        &fixture.resources,
-        &LayeredOptions {
-            top_text: "Parent",
-            width: 1600,
-            height: 692,
-            x: Some(100),
-            y: Some(50),
-        },
-    )
-    .expect("parent window");
+    let window = WindowSpec {
+        title: "Parent",
+        width: 1600,
+        height: 692,
+        style: 0x8000_0000, // WS_POPUP
+        exstyle: 0,
+        color_key: 0,
+        background: 0,
+        function: "TEST",
+        source_line: 0,
+    };
+    let options = CreateOptions {
+        position: Some((100, 50)),
+        ..Default::default()
+    };
+    let res = &fixture.resources;
+    let parent =
+        NativeForm::create(&window, &[], &[], res, Lang::English, options).expect("parent window");
     let panel = DemandPreviewPanel::open(
-        parent.form.hwnd,
+        parent.hwnd,
         Lang::English,
         &fixture.resources,
         &fixture.layout,
@@ -543,11 +547,7 @@ fn f57_panel_position_follows_parent_window() {
     );
     assert_eq!(window_origin(panel.form.hwnd), (1060, 304));
     drop(panel);
-    assert_ne!(
-        unsafe { IsWindow(parent.form.hwnd) },
-        0,
-        "parent stays alive"
-    );
+    assert_ne!(unsafe { IsWindow(parent.hwnd) }, 0, "parent stays alive");
 }
 
 // ===========================================================================

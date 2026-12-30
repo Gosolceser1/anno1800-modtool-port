@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use modtool_features::modmanager::{CompatibilityList, ModManager, list_icon, mod_get_guid};
+use modtool_features::modmanager::{ModManager, list_icon, mod_get_guid};
 use windows_sys::Win32::Foundation::HWND;
 
 use crate::app::APP_TITLE;
@@ -56,15 +56,6 @@ impl List {
     fn of(var: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|list| list.var() == var)
     }
-}
-
-/// `res\unsupported.guid`: objects the editors cannot change
-/// (`MODCHECKCOMPATIBILITY`).
-pub(crate) fn icon_compatibility(resources: &Resources) -> CompatibilityList {
-    resources
-        .res_file("unsupported.guid")
-        .and_then(|path| CompatibilityList::load(&path).ok())
-        .unwrap_or_default()
 }
 
 pub struct ModManDialog {

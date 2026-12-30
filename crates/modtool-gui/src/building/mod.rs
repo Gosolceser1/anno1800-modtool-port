@@ -15,7 +15,6 @@ use modtool_features::translation::GameTextDictionary;
 use modtool_features::triggers::participant_for_key;
 use modtool_mods::compiler::LegacyEditor;
 use windows_sys::Win32::Foundation::HWND;
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL};
 
 use crate::app::{
     APP_TITLE, EditorKind, LaunchOptions, PickerSeam, apply_export_modtool_block,
@@ -240,10 +239,6 @@ fn tables(
             FACTORY_EXTRAS_CONTROLS,
         ),
     }
-}
-
-fn ctrl_pressed() -> bool {
-    unsafe { GetKeyState(i32::from(VK_CONTROL)) < 0 }
 }
 
 impl HistoryHost for BuildingApp {

@@ -1166,34 +1166,19 @@ impl VehicleApp {
         })
     }
 
-    /// `$BTICON`: `GETITEMIMAGE` + `UPDATEICON` (43645–43665, 43721–43740,
-    /// 71755–71756 / 71975–71976 / 72471–72472 / 73442–73443 / 73739–73740 /
-    /// 74242–74243). Converted icons go to the writable
-    /// `<settings-app-root>/modgraphics` sandbox (deviation: the shipped
-    /// `ModTool_5.5/ModTool/modgraphics` is never written).
+    /// `GETITEMIMAGE` (43645)
     fn open_icon_chooser_dialog(&mut self) {
-        let chosen = {
-            let modgraphics = self.tools().tool_sandbox_root().join("modgraphics");
-            let current = self.current_icon.clone();
-            let options = crate::icon_ui::IconChooserOptions {
-                current_icon: current.as_deref(),
-                ctrl_pressed: unsafe {
-                    (windows_sys::Win32::UI::Input::KeyboardAndMouse::GetKeyState(
-                        windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_CONTROL as i32,
-                    ) as i16)
-                        < 0
-                },
-                modgraphics_dir: Some(modgraphics.as_path()),
-                pick_file: None,
-                background: None,
-            };
-            crate::icon_ui::get_item_image(self.form.hwnd, self.lang, &self.resources, &options)
-        };
-        if let Some(path) = chosen {
-            let icon = path.replace('/', "\\");
-            self.current_icon = Some(icon.clone());
+        let current = self.current_icon.clone();
+        let chosen = crate::icon_ui::choose_object_icon(
+            self.form.hwnd,
+            self.lang,
+            &self.resources,
+            current.as_deref(),
+        );
+        if let Some(icon) = chosen {
             self.icons()
-                .update_icon(&self.form, &icon, "back_factory.bmp");
+                .update_icon(&self.form, &icon, crate::object_icon::DEFAULT_BACKDROP);
+            self.current_icon = Some(icon);
         }
     }
 
@@ -2509,24 +2494,14 @@ impl VehicleApp {
         export.modtool = bundle.modtool_data.clone();
         export.icon_source = self.icon_file();
 
-        let graphics = [
-            Some(app_root.join("modgraphics")),
-            crate::icon_ui::resolve_modgraphics_dir(&self.resources),
-        ];
+        let graphics = app_root.join("modgraphics");
         let mut texts = Vec::new();
         for skin in &bundle.skins {
             texts.extend(skin.text_guids().into_iter().filter_map(|guid| {
                 let text = self.texts.text_for_id(&guid);
                 (text != guid).then_some((guid, text))
             }));
-            export.extra_resources.extend(
-                graphics
-                    .iter()
-                    .flatten()
-                    .map(|root| skin.resources(root))
-                    .find(|found| !found.is_empty())
-                    .unwrap_or_default(),
-            );
+            export.extra_resources.extend(skin.resources(&graphics));
         }
         if !texts.is_empty() {
             export
@@ -2538,7 +2513,7 @@ impl VehicleApp {
         let mut request = crate::createmod_ui::CreateModRequest::new(export);
         request.collector = bundle.collector.clone();
         crate::app::apply_create_mod_install_defaults(&mut request, &self.resources, &app_root);
-        crate::app::attach_export_model(&mut request, &self.resources, &app_root, false);
+        crate::app::attach_export_model(&mut request, &app_root, false);
         Ok(request)
     }
 

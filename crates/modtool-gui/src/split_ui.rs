@@ -7,7 +7,6 @@
 //! `SPLITASSETS` 68691, `_PROGRESSON` 63160, `_PROGRESSSET` 63186,
 //! `_PROGRESSOFF` 63217, `CHECKHTML` 68279, `SHOWINFOMSG` 55457
 
-use std::ffi::c_void;
 use std::path::{Path, PathBuf};
 
 use modtool_anno::legacy_split::LocalSource;
@@ -20,16 +19,14 @@ use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetFocus;
 use windows_sys::Win32::UI::Shell::{CSIDL_DESKTOPDIRECTORY, SHGetFolderPathW};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetWindowRect, IsChild, IsWindow, PostMessageW, PostQuitMessage, SendMessageW, WM_CLOSE,
+    GetWindowRect, IsChild, IsWindow, PostMessageW, PostQuitMessage, WM_CLOSE,
 };
 
 use crate::app::APP_TITLE;
 use crate::desaturate::ModalDesaturation;
 use crate::form::{Kind, Lang, translate};
 use crate::form_data_extra::{self, ExtraFormSpec};
-use crate::native::{
-    CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages, wide,
-};
+use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages};
 use crate::popups::{ProgressOptions, ProgressOverlay};
 use crate::resources::Resources;
 
@@ -88,94 +85,13 @@ pub trait FolderPicker {
     fn choose(&self, owner: HWND, title: &str, initial: &Path) -> Option<PathBuf>;
 }
 
-// `SHBrowseForFolderW` / `BROWSEINFOW` live behind the
-// `Win32_UI_Shell_Common` feature which this crate does not enable; declare the
-// stable shell32 ABI directly (pure Rust FFI, same approach as settings_ui).
-#[repr(C)]
-struct BrowseInfoW {
-    hwnd_owner: HWND,
-    pidl_root: *mut c_void,
-    display_name: *mut u16,
-    title: *const u16,
-    flags: u32,
-    callback: *const c_void,
-    lparam: isize,
-    image: i32,
-}
-
-#[link(name = "shell32")]
-unsafe extern "system" {
-    fn SHBrowseForFolderW(info: *const BrowseInfoW) -> *mut c_void;
-    fn SHGetPathFromIDListW(pidl: *const c_void, path: *mut u16) -> i32;
-}
-
-#[link(name = "ole32")]
-unsafe extern "system" {
-    // Unique Rust name so the declaration never clashes with other modules'
-    // `CoTaskMemFree` bindings.
-    #[link_name = "CoTaskMemFree"]
-    fn free_split_pidl(pointer: *const c_void);
-}
-
-unsafe extern "system" fn browse_initial_folder(
-    hwnd: HWND,
-    msg: u32,
-    _lparam: isize,
-    data: isize,
-) -> i32 {
-    const BFFM_INITIALIZED: u32 = 1;
-    const BFFM_SETSELECTIONW: u32 = 0x0400 + 0x67;
-    if msg == BFFM_INITIALIZED && data != 0 {
-        unsafe {
-            SendMessageW(hwnd, BFFM_SETSELECTIONW, 1, data);
-        }
-    }
-    0
-}
-
 /// Default [`FolderPicker`] using `SHBrowseForFolderW` with the source title
 /// (`GUI_TRANSLATE("Select output folder")`).
 pub struct NativeFolderPicker;
 
 impl FolderPicker for NativeFolderPicker {
     fn choose(&self, owner: HWND, title: &str, initial: &Path) -> Option<PathBuf> {
-        const BIF_RETURNONLYFSDIRS: u32 = 0x0001;
-        const BIF_EDITBOX: u32 = 0x0010;
-        let title_wide = wide(title);
-        let initial_wide = wide(&initial.to_string_lossy());
-        let mut display = [0u16; 260];
-        let info = BrowseInfoW {
-            hwnd_owner: owner,
-            pidl_root: std::ptr::null_mut(),
-            display_name: display.as_mut_ptr(),
-            title: title_wide.as_ptr(),
-            flags: BIF_RETURNONLYFSDIRS | BIF_EDITBOX,
-            callback: browse_initial_folder as *const c_void,
-            lparam: initial_wide.as_ptr() as isize,
-            image: 0,
-        };
-        let pidl = unsafe { SHBrowseForFolderW(&info) };
-        if pidl.is_null() {
-            return None;
-        }
-        let mut path = [0u16; 1024];
-        let ok = unsafe { SHGetPathFromIDListW(pidl, path.as_mut_ptr()) };
-        unsafe {
-            free_split_pidl(pidl);
-        }
-        if ok == 0 {
-            return None;
-        }
-        let len = path
-            .iter()
-            .position(|&unit| unit == 0)
-            .unwrap_or(path.len());
-        let text = String::from_utf16_lossy(&path[..len]);
-        if text.is_empty() {
-            None
-        } else {
-            Some(PathBuf::from(text))
-        }
+        crate::file_dialog::pick_folder(owner, title, initial)
     }
 }
 
@@ -376,17 +292,6 @@ fn split_controls() -> &'static [crate::form::ControlSpec] {
     form_spec().controls
 }
 
-/// `@ScriptDir & "\Workspace\"`-style default: the resources ModTool directory.
-fn default_app_dir(resources: &Resources) -> PathBuf {
-    if let Some(dir) = &resources.modtool_dir {
-        return dir.clone();
-    }
-    if let Some(root) = &resources.workspace_root {
-        return root.clone();
-    }
-    PathBuf::from(".")
-}
-
 /// `@DesktopDir` (`GUICtrlCreateInput(@DesktopDir, …)`, 68596).
 fn desktop_dir() -> PathBuf {
     let mut buffer = [0u16; 260];
@@ -523,7 +428,7 @@ impl SplitAssetsDialog {
         let table = form_spec();
         let app_dir = options
             .app_dir
-            .unwrap_or_else(|| default_app_dir(resources));
+            .unwrap_or_else(|| crate::paths::home(resources));
         let source = options.source.unwrap_or_else(|| {
             derive_split_source(&app_dir, lang, options.texts_language.as_deref())
         });
@@ -730,7 +635,7 @@ impl SplitAssetsDialog {
         if !self.show_progress {
             return None;
         }
-        const SIZE: (i32, i32) = (460, 85);
+        const SIZE: (i32, i32) = (460, 87);
         let mut options = ProgressOptions::main(main_text, sub_text);
         options.parent = Some(self.form.hwnd);
         if center_on_dialog {

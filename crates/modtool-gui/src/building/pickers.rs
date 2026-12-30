@@ -125,19 +125,15 @@ impl BuildingApp {
 
     /// `GETITEMIMAGE` (43645)
     pub(super) fn open_icon_chooser_dialog(&mut self) {
-        let modgraphics = self.tools().tool_sandbox_root().join("modgraphics");
         let current = self.current_icon_path();
-        let options = crate::icon_ui::IconChooserOptions {
-            current_icon: current.as_deref(),
-            ctrl_pressed: ctrl_pressed(),
-            modgraphics_dir: Some(modgraphics.as_path()),
-            pick_file: None,
-            background: None,
-        };
-        let chosen =
-            crate::icon_ui::get_item_image(self.form.hwnd, self.lang, &self.resources, &options);
-        if let Some(path) = chosen {
-            self.current_icon = Some(path.replace('/', "\\"));
+        let chosen = crate::icon_ui::choose_object_icon(
+            self.form.hwnd,
+            self.lang,
+            &self.resources,
+            current.as_deref(),
+        );
+        if let Some(icon) = chosen {
+            self.current_icon = Some(icon);
             self.show_icon();
         }
     }

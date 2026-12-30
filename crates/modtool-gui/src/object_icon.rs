@@ -206,7 +206,8 @@ impl IconContext<'_> {
     pub fn update_icon(&self, form: &NativeForm, icon: &str, backdrop: &str) {
         let file = resolve_icon_path(self.resources, icon);
         self.blend(form, "$BTICON", file.as_deref(), backdrop);
-        form.update_tip("$BTICON", &icon.replace('/', "\\"));
+        let shown = crate::icon_ui::current_icon(self.resources, icon).unwrap_or_default();
+        form.update_tip("$BTICON", &shown);
     }
 }
 

@@ -324,12 +324,7 @@ impl BuildingApp {
         let mut request = CreateModRequest::new(export);
         request.collector.clone_from(&bundle.collector);
         crate::app::apply_create_mod_install_defaults(&mut request, &self.resources, &app_root);
-        crate::app::attach_export_model(
-            &mut request,
-            &self.resources,
-            &app_root,
-            model.terrain_index > 0,
-        );
+        crate::app::attach_export_model(&mut request, &app_root, model.terrain_index > 0);
         Ok(request)
     }
 }
