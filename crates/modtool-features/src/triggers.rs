@@ -3863,8 +3863,8 @@ impl TriggerCacheStore {
     ///    [`TriggerFindOutcome::Cached`].
     /// 3. If `EditorFiles/Trigger` has no XML files, return
     ///    [`TriggerFindOutcome::NoTriggerDefinitions`].
-    /// 4. Search definitions; let `chooser` resolve multiple unlock and
-    ///    unhide candidates independently.
+    /// 4. Search definitions; `chooser` resolves several unlock candidates, and
+    ///    several unhide candidates when there is at most one to unlock.
     /// 5. Apply the unlock import (mode 0) and then the unhide import (mode 1)
     ///    to a copy of `initial_state`; if nothing matched, set
     ///    `AlwaysTrue` (legacy `HANDLETRIGGERRADIO($CTRIGGERTRUE)`).
@@ -3906,7 +3906,12 @@ impl TriggerCacheStore {
             return Ok(TriggerFindOutcome::NoTriggerDefinitions);
         }
         let unlock_choice = pick_trigger(chooser, TriggerRole::Unlock, &search.unlock);
-        let unhide_choice = pick_trigger(chooser, TriggerRole::Unhide, &search.unhide);
+        // 63440: the trigger chosen from several gives both conditions.
+        let unhide_choice = if search.unlock.len() > 1 {
+            unlock_choice.clone()
+        } else {
+            pick_trigger(chooser, TriggerRole::Unhide, &search.unhide)
+        };
         let mut state = *initial_state;
         let mut imports = Vec::new();
         if let Some(candidate) = &unlock_choice {

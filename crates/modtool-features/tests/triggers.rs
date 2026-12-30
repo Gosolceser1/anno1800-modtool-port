@@ -2165,7 +2165,7 @@ fn find_triggers_skips_malformed_definitions_and_still_writes_cache() {
 }
 
 #[test]
-fn find_triggers_chooser_gets_independent_unlock_and_unhide_lists() {
+fn find_triggers_uses_the_chosen_unlock_trigger_for_both_conditions() {
     let temp = editor_files();
     let root = temp.path().join("EditorFiles");
     write_trigger_definition(
@@ -2213,7 +2213,7 @@ fn find_triggers_chooser_gets_independent_unlock_and_unhide_lists() {
         ),
     );
     let store = TriggerCacheStore::new(&root);
-    // Choose the second candidate for each role: Unlock B, Unhide D.
+    // Choose the second candidate: Unlock B.
     let mut seen = Vec::new();
     let mut closure =
         |role: TriggerRole, candidates: &[modtool_features::triggers::TriggerDefinitionFile]| {
@@ -2252,25 +2252,20 @@ fn find_triggers_chooser_gets_independent_unlock_and_unhide_lists() {
     else {
         panic!("expected Resolved");
     };
-    assert_eq!(seen.len(), 2);
+    // 63440: asked once, the answer gives both conditions.
+    assert_eq!(seen.len(), 1);
     assert_eq!(seen[0].0, TriggerRole::Unlock);
     assert_eq!(
         seen[0].1,
         vec!["140001 [Unlock A].xml", "140002 [Unlock B].xml"]
     );
-    assert_eq!(seen[1].0, TriggerRole::Unhide);
-    // The 5.5 code passed the unlock list to the unhide chooser (bug fixed).
-    assert_eq!(
-        seen[1].1,
-        vec!["140003 [Unhide C].xml", "140004 [Unhide D].xml"]
-    );
     assert_eq!(unlock.expect("unlock").trigger_id, Some(g(140_002)));
-    assert_eq!(unhide.expect("unhide").trigger_id, Some(g(140_004)));
+    assert_eq!(unhide.expect("unhide").trigger_id, Some(g(140_002)));
     assert_eq!(state.unlock_population, target(Some(15_000_002), Some(200)));
-    assert_eq!(state.unhide_population, target(Some(15_000_002), Some(400)));
+    assert_eq!(state.unhide_population, target(Some(15_000_002), Some(200)));
     assert_eq!(imports.len(), 2);
     assert!(imports[0].file.ends_with("140002 [Unlock B].xml"));
-    assert!(imports[1].file.ends_with("140004 [Unhide D].xml"));
+    assert!(imports[1].file.ends_with("140002 [Unlock B].xml"));
 
     // An out-of-range chooser answer falls back to the first candidate.
     let temp = editor_files();
