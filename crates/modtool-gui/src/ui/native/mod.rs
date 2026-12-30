@@ -32,10 +32,10 @@ use windows_sys::Win32::Foundation::{
 };
 use windows_sys::Win32::Graphics::Gdi::{
     BITMAP, BitBlt, CreateCompatibleDC, CreateFontW, CreateSolidBrush, DC_BRUSH, DEFAULT_CHARSET,
-    DeleteDC, DeleteObject, FillRect, GetDC, GetDeviceCaps, GetObjectW, GetStockObject,
-    GetSysColorBrush, HBITMAP, HBRUSH, HDC, HFONT, HGDIOBJ, InvalidateRect, LOGPIXELSY, NULL_BRUSH,
-    PROOF_QUALITY, ReleaseDC, SRCCOPY, SelectObject, SetBkColor, SetBkMode, SetDCBrushColor,
-    SetTextColor, UpdateWindow, WHITE_BRUSH,
+    DeleteDC, DeleteObject, FillRect, GetDC, GetDeviceCaps, GetObjectW, GetStockObject, HBITMAP,
+    HBRUSH, HDC, HFONT, HGDIOBJ, InvalidateRect, LOGPIXELSY, NULL_BRUSH, PROOF_QUALITY, ReleaseDC,
+    SRCCOPY, SelectObject, SetBkColor, SetBkMode, SetDCBrushColor, SetTextColor, UpdateWindow,
+    WHITE_BRUSH,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Controls::{
@@ -78,7 +78,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 use crate::program::resources::Resources;
 use crate::ui::form::{
-    ControlSpec, Kind, Lang, MenuSpec, WindowSpec, listview_exstyle, native_exstyle, native_style,
+    ControlSpec, FontSpec, Kind, Lang, MenuSpec, WindowSpec, listview_exstyle, native_exstyle,
+    native_style,
 };
 use crate::ui::list_order;
 use crate::ui::pictures::{self, Picture};

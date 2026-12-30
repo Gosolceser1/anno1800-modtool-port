@@ -212,16 +212,6 @@ impl NativeForm {
             }
         }
 
-        // ListView columns, extended style and colours.
-        for (index, spec) in specs.iter().enumerate() {
-            let Some(control) = form.controls[index] else {
-                continue;
-            };
-            if spec.kind == Kind::ListView {
-                form.setup_listview(spec, control);
-            }
-        }
-
         // Native tooltip control (AutoIt's GUICtrlSetTip target).
         form.install_tooltips(resources, lang);
 
@@ -296,9 +286,14 @@ impl NativeForm {
         unsafe {
             SetWindowLongPtrW(control, GWLP_USERDATA, index as isize);
         }
-        let font = font(spec.font.pt, spec.font.weight, spec.font.face);
-        unsafe {
-            SendMessageW(control, WM_SETFONT, font as usize, 1);
+        let list = spec.kind == Kind::ListView;
+        if list {
+            self.setup_listview(spec, control);
+        }
+        // A list without `GUISetFont` keeps the font of the system.
+        if !list || spec.font != FontSpec::DEFAULT {
+            let font = font(spec.font.pt, spec.font.weight, spec.font.face);
+            unsafe { SendMessageW(control, WM_SETFONT, font as usize, 1) };
         }
         // Declarative initial check state (`ControlSpec::checked`, e.g. F52's
         // `$CBBONUSMODS`, `$CBCRAFT[*]`, `$BTCLOSERESEARCH`). Apps still

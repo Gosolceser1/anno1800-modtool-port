@@ -70,6 +70,7 @@ pub(super) struct FilterWindow<'a> {
 impl<'a> FilterWindow<'a> {
     pub fn open(parent: HWND, icons: IconContext<'a>) -> Result<Self, String> {
         let form = create_form("F54", parent, icons.lang, icons.resources)?;
+        icons.control_set_image(&form, "$BTQUICK", "bt_arr_right.png");
         let presets_file = crate::program::paths::home(icons.resources).join("res/filter_all.txt");
         if !presets_file.is_file() {
             copy_presets(&icons, "filter_all.txt", &presets_file)?;

@@ -21,10 +21,10 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 use super::{ICON_SIZE, MB_ICONERROR, decode_image, write_png};
 use crate::editors::editor_tools::shift_pressed;
-use crate::editors::object_icon::{alpha_blend_over, resize_bicubic};
+use crate::editors::object_icon::{DEFAULT_BACKDROP, alpha_blend_over, resize_bicubic};
 use crate::program::resources::Resources;
 use crate::tables;
-use crate::ui::form::{ControlSpec, Lang};
+use crate::ui::form::Lang;
 use crate::ui::native::{
     CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages,
 };
@@ -85,15 +85,6 @@ impl IconEditor {
         let background = icon(&background)?;
 
         let table = tables::form("F06").ok_or("no table of the icon editor")?;
-        let mut specs = table.controls.to_vec();
-        for spec in &mut specs {
-            match spec.var {
-                "$TB1" => spec.image = "mb_left.png",
-                "$TB2" => spec.image = "mb_right.png",
-                _ => {}
-            }
-        }
-        let specs: &'static [ControlSpec] = Box::leak(specs.into_boxed_slice());
         let owner = (!parent.is_null()).then_some(parent);
         let offset = (
             (MAIN_W - table.window.width) / 2,
@@ -105,8 +96,21 @@ impl IconEditor {
             owner_offset: owner.map(|_| offset),
             ..CreateOptions::default()
         };
-        let form = NativeForm::create(&table.window, specs, &[], resources, lang, options)?;
+        let form =
+            NativeForm::create(&table.window, table.controls, &[], resources, lang, options)?;
         form.set_checked("$RICLEAR", true);
+        // GUICTRLPNG (58246)
+        for (button, file) in [("$TB1", "mb_left.png"), ("$TB2", "mb_right.png")] {
+            let files = (
+                resources.res_file(DEFAULT_BACKDROP),
+                resources.res_file(file),
+            );
+            if let ((Some(back), Some(mouse)), Some((w, h))) = (files, form.control_size(button)) {
+                let mut picture = resize_bicubic(&decode_image(&back)?, w, h);
+                alpha_blend_over(&mut picture, &resize_bicubic(&decode_image(&mouse)?, w, h));
+                form.set_image_rgba(button, &picture);
+            }
+        }
         for (instance, low, high) in [("F06-I0017", 1, 128), ("F06-I0020", 0, 255)] {
             if let Some(updown) = form.hwnd_by_instance(instance) {
                 unsafe {
