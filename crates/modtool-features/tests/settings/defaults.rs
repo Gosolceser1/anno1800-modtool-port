@@ -141,7 +141,7 @@ fn evidence_startup_ini() -> String {
         r#"
 lang_gui=1
 lang=german
-gamepath=C:\Users\vadim\Desktop\ModTool_5.5\target\tmp\orig-run\fake-anno
+gamepath=C:\Games\Test folder for ModTool settings-with-a-long-\fake-anno
 editor=notepad.exe
 appmode=1
 screenX=2587
@@ -198,7 +198,7 @@ fn evidence_final_ini() -> String {
         r#"
 lang_gui=0
 lang=english
-gamepath=C:\Users\vadim\Desktop\ModTool_5.5\target\tmp\orig-run\fake-anno
+gamepath=C:\Games\Test folder for ModTool settings-with-a-long-\fake-anno
 editor=notepad.exe
 appmode=6
 screenX=2633
@@ -253,7 +253,7 @@ fn first_run_ini_save_matches_923_byte_evidence_and_reloads() {
     let app = temp.path().join("app");
     let mut settings = Settings {
         game_path: PathBuf::from(
-            r"C:\Users\vadim\Desktop\ModTool_5.5\target\tmp\orig-run\fake-anno",
+            r"C:\Games\Test folder for ModTool settings-with-a-long-\fake-anno",
         ),
         window_x: 2587,
         window_y: 27,
