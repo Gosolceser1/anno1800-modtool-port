@@ -245,15 +245,14 @@ impl PopulationDemandEditor {
         let product = self.product_guid.clone();
         let mut rows = Vec::new();
         let mut warnings = Vec::new();
-        let mut amount_override: Option<String> = None;
         for &population in &POPULATION_GUIDS {
-            let item = db
+            let consumes = db
                 .inputs(population)
                 .iter()
-                .find(|input| input.product.trim() == product);
-            let Some(item) = item else {
+                .any(|input| input.product.trim() == product);
+            if !consumes {
                 continue;
-            };
+            }
             let sum = db.demand_supply_sum(population);
             if let Some(building) = demand_ui::population_building_path(&self.layout, population)
                 && !building.is_file()
@@ -274,16 +273,6 @@ impl PopulationDemandEditor {
                 text: format!("{sum}/{max}"),
                 colour: row_colour_for_refresh(balance),
             });
-            if let Some(amount) = item.amount.as_deref() {
-                // 50347–50349: Round(1 / Amount) — the source does not apply
-                // the Tourists ×20 rule here (documented quirk).
-                if let Some(display) = amount_display_value(amount, "") {
-                    amount_override = Some(display);
-                }
-            }
-        }
-        if let Some(value) = amount_override.clone() {
-            self.values.amount = value;
         }
         self.selected_population = rows.first().map(|row| row.population_guid.clone());
         self.rows = rows;
@@ -291,7 +280,6 @@ impl PopulationDemandEditor {
         Ok(DemandRefreshReport {
             rows: self.rows.clone(),
             selected_population: self.selected_population.clone(),
-            amount_override,
             column_widths: RESIDENT_LIST_COLUMN_WIDTHS,
             warnings,
         })

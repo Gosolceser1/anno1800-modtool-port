@@ -77,7 +77,8 @@ original that would lose work or show something wrong. Numbers are lines of
 - MOD Composer: the archive button works (dead in the original); Save appears when there is something to save.
 - MOD Manager: the description of the mod chosen before does not stay, so it cannot be saved into another mod; it asks before it replaces an inactive copy, the original leaves it out without a word.
 - Mod packages: asks before a file is replaced, refuses archives with unsafe paths, numbers used twice get new ones.
-- Rarity, allocation, category or level that the lists do not have (86 items with "Quest" or "Narrative", 52 products): the original keeps what the object before showed (49652-49665, 50526-50538) and saves that over the real value. The port shows the default and saves the real value as long as nobody chooses another one.
+- Rarity, allocation, action, category, level, placement or path planner that the lists do not have (for example 86 items with "Quest" or "Narrative" and 52 products): the port shows the real value as a row of its own and saves it. The original adds the row but keeps the selection of the object before, and saves that over the real value; the placement of a ship is even emptied (49652-49665, 50526-50538, 59503).
+- Demand: after every refresh the values of the selected residents are shown. The original selects the first row but shows the amount of the last one, for Tourists also without the factor 20 (50347-50366); a save then writes it to the wrong residents.
 
 ## Files
 
@@ -85,7 +86,7 @@ original that would lose work or show something wrong. Numbers are lines of
 - `CreateCache.exe` compares numbers by "contains" and so drops some; the port compares them as a whole.
 - The translation window keeps its file readable. The original loses the line `<Translations>`.
 - The translation window also lists the four texts with `|`; the original leaves them out.
-- "Create icon library" shows nothing when it is done (52234), as the original does.
+- "Create icon library" says "Success." when it is done; the original says nothing (52234).
 
 ## Help
 

@@ -89,10 +89,7 @@ pub(super) fn parse_autoit_number(text: &str) -> Option<f64> {
 
 /// `REFRESHDEMANDVALUES` / `REFRESHDEMAND` display conversion of an
 /// `<Amount>` value: `Round(1 / Amount)` — and for Tourists (`601379`)
-/// `Round(1 / Amount) * 20` in `REFRESHDEMANDVALUES` (50254–50259).
-///
-/// Pass `population_guid = ""` for the `REFRESHDEMAND` quirk (50347–50349),
-/// which never applies the ×20 factor. Returns `None` for empty, zero,
+/// `Round(1 / Amount) * 20` (50254–50259). Returns `None` for empty, zero,
 /// non-numeric or non-finite amounts (fixed defect: original divide-by-zero).
 pub fn amount_display_value(amount: &str, population_guid: &str) -> Option<String> {
     let value = parse_autoit_number(amount)?;
@@ -221,11 +218,6 @@ mod tests {
         assert_eq!(
             amount_save_value("2400", TOURIST_POPULATION_GUID).as_deref(),
             Some("0.00833333")
-        );
-        // The REFRESHDEMAND side effect passes "" and never applies ×20.
-        assert_eq!(
-            amount_display_value("0.008333333", "").as_deref(),
-            Some("120")
         );
         // Zero / empty / garbage never divide by zero.
         assert_eq!(amount_display_value("0", "15000000"), None);

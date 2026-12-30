@@ -5,7 +5,6 @@
 use modtool_core::autoit::autoit_int;
 use modtool_features::item::{
     ALLOCATIONS, ExpeditionAttribute, InputAmount, InputBenefit, ItemModel, NeedProvideNeed,
-    default_allocation_for_template,
 };
 
 use super::lists;
@@ -284,24 +283,18 @@ fn choices(model: &mut ItemModel) -> [Choice<'_>; 6] {
     ]
 }
 
-/// The lists that take in a value they do not have: `GUICtrlSetData` adds it
-/// as a last row, but does not select it (49516-49526).
-const OPEN_COMBOS: [&str; 3] = ["$IACTIONITEMACTION", "$IACTIONTARGET", "$IACTIONSCOPE"];
-
-/// The row a combo box shows for a value. A value the list does not have leaves the row of
-/// before: the allocation that belongs to the template (49478-49490), a specialist (72750).
-fn choice_index(var: &str, values: &[&str], value: Option<&str>, template: &str) -> usize {
-    let row_of = |value: &str| {
-        values
-            .iter()
-            .position(|entry| entry.eq_ignore_ascii_case(value.trim()))
-    };
-    let before = || match var {
-        "$CBALLOCATION" => default_allocation_for_template(template).and_then(row_of),
-        "$CBITEMTYPE" => Some(1),
-        _ => None,
-    };
-    row_of(value.unwrap_or("")).or_else(before).unwrap_or(0)
+/// The row a combo box shows for a value, and the value itself if the list does not have it;
+/// items without a type are specialists, like in an empty window (72750).
+fn choice_row<'a>(var: &str, values: &[&str], value: Option<&'a str>) -> (usize, Option<&'a str>) {
+    let value = value.unwrap_or("").trim();
+    let known = values
+        .iter()
+        .position(|entry| entry.eq_ignore_ascii_case(value));
+    match known {
+        Some(row) => (row, None),
+        None if value.is_empty() || value == "-" => (usize::from(var == "$CBITEMTYPE"), None),
+        None => (values.len(), Some(value)),
+    }
 }
 
 /// What an input shows for a missing value.
@@ -381,7 +374,7 @@ pub(crate) fn fill_choices(form: &NativeForm, lang: Lang) {
             .collect();
         let selected = match var {
             "$CBRARITY" => 4,
-            _ => choice_index(var, values, None, ""),
+            _ => choice_row(var, values, None).0,
         };
         form.combo_set_items(var, &entries, Some(selected));
     }
@@ -474,23 +467,9 @@ pub(crate) fn show(form: &NativeForm, model: &ItemModel, texts: &GameTexts, reso
     let mut model = model.clone();
     form.set_text("$BTTEMPLATE", &model.template);
     form.update_tip("$BTTEMPLATE", &format!("Template: {}", model.template));
-    let template = model.template.clone();
     for (var, values, value) in choices(&mut model) {
-        let row = choice_index(var, values, value.as_deref(), &template);
-        if OPEN_COMBOS.contains(&var) {
-            let own = value
-                .as_deref()
-                .filter(|value| row == 0 && !value.trim().is_empty() && value.trim() != "-");
-            let rows: Vec<String> = values
-                .iter()
-                .copied()
-                .chain(own)
-                .map(str::to_owned)
-                .collect();
-            form.combo_set_items(var, &rows, Some(row));
-        } else {
-            form.combo_select(var, row);
-        }
+        let (row, own) = choice_row(var, values, value.as_deref());
+        form.combo_show_value(var, values.len(), row, own);
     }
     for var in OPTION_INPUT_VARS {
         if let Some(value) = field(&mut model, var) {
@@ -541,13 +520,10 @@ pub(crate) fn show(form: &NativeForm, model: &ItemModel, texts: &GameTexts, reso
 /// loaded, so an unchanged item is saved unchanged.
 pub(crate) fn read(form: &NativeForm, loaded: &ItemModel) -> ItemModel {
     let mut model = loaded.clone();
-    let template = model.template.clone();
     for (var, values, value) in choices(&mut model) {
         let selected = form.combo_selected(var).unwrap_or(0);
         // The row behind the known ones is the loaded value itself.
-        if selected < values.len()
-            && selected != choice_index(var, values, value.as_deref(), &template)
-        {
+        if selected < values.len() && selected != choice_row(var, values, value.as_deref()).0 {
             // " - " is no action, target or scope.
             *value = values
                 .get(selected)
@@ -739,14 +715,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn unknown_allocation_shows_the_one_of_the_template() {
-        let shown = |value, template| {
-            ALLOCATIONS[choice_index("$CBALLOCATION", &ALLOCATIONS, value, template)]
-        };
-        // 105522 in the game's files.
-        assert_eq!(shown(Some("AarhantShip"), "ItemSpecialAction"), "Ship");
-        assert_eq!(shown(Some("Pavilion"), "HarborOfficeItem"), "HarborOffice");
-        assert_eq!(shown(Some("Zoo"), "TownhallItem"), "Zoo");
-        assert_eq!(shown(Some("Pavilion"), "CultureItem"), "GuildHouse");
+    fn values_without_a_row_are_shown_as_they_are() {
+        let row = |var, value| choice_row(var, &RARITIES, value);
+        assert_eq!(row("$CBRARITY", Some("epic")), (3, None));
+        assert_eq!(row("$CBRARITY", Some("Quest")), (5, Some("Quest")));
+        assert_eq!(row("$CBRARITY", None), (0, None));
+        assert_eq!(row("$CBITEMTYPE", Some("")), (1, None));
     }
 }

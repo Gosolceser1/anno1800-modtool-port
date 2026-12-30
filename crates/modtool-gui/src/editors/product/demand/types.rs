@@ -222,9 +222,6 @@ pub struct DemandRefreshReport {
     /// Row selected after the refresh (`_GUICtrlListView_SetItemSelected(0)`,
     /// 50367); `None` when the list is empty.
     pub selected_population: Option<String>,
-    /// Last `Round(1 / Amount)` written into `$PRODPOPVALUES[$POPVAL_AMOUNT]`
-    /// while scanning (50347–50349, without the Tourists ×20 rule).
-    pub amount_override: Option<String>,
     /// Column widths applied after the refresh (50364–50366): `[80, 0, 80]`.
     pub column_widths: [i32; 3],
     /// Non-fatal notes (e.g. missing building file for `RESIDENTSMAX`).

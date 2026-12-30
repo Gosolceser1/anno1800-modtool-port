@@ -44,6 +44,29 @@ impl NativeForm {
         self.combo_select(var, usize::MAX);
     }
 
+    /// Select `row`, or show a value the list of `known` rows does not have as a row of its own
+    /// behind them. The original adds that row but keeps the selection of the object before.
+    pub fn combo_show_value(&self, var: &str, known: usize, row: usize, own: Option<&str>) {
+        let Some(hwnd) = self.hwnd_by_var(var) else {
+            return;
+        };
+        unsafe {
+            // CB_GETCOUNT, CB_DELETESTRING: the own row of the object before.
+            while SendMessageW(hwnd, 0x0146, 0, 0) > known as isize {
+                SendMessageW(hwnd, 0x0144, known, 0);
+            }
+            if let Some(own) = own {
+                SendMessageW(
+                    hwnd,
+                    0x0143, /* CB_ADDSTRING */
+                    0,
+                    wide(own).as_ptr() as isize,
+                );
+            }
+        }
+        self.combo_select(var, if own.is_some() { known } else { row });
+    }
+
     pub fn combo_select(&self, var: &str, index: usize) {
         if let Some(hwnd) = self.hwnd_by_var(var) {
             unsafe {

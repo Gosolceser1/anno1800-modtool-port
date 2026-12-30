@@ -15,7 +15,7 @@ use crate::data::texts::GameTexts;
 use crate::editors::object_icon::{DEFAULT_BACKDROP, IconContext};
 use crate::program::app::APP_TITLE;
 use crate::program::resources::Resources;
-use crate::ui::form::{COL_BLUE, COL_RED, Lang, translate};
+use crate::ui::form::{COL_BLUE, COL_GREEN, COL_RED, Lang, translate};
 use crate::ui::list_order::compare_names;
 use crate::ui::native::{NativeForm, message_box};
 use crate::windows::popups::Choice;
@@ -149,12 +149,15 @@ impl Tools<'_> {
 
     /// Tools menu `$M_DEFICONLIB`: native `GENICONLIB` (52234-52237).
     pub(crate) fn open_icon_library_dialog(&self) {
-        crate::windows::icon_ui::select_and_create_icon_library(
+        let created = crate::windows::icon_ui::select_and_create_icon_library(
             self.hwnd,
             self.lang,
             self.resources,
             &self.resources.icon_library(),
         );
+        if created {
+            self.info(&translate(self.lang, "Success."), 800, COL_GREEN);
+        }
     }
 
     /// `QREFRESHLIST` (46973) for a list of an editor: the objects in some

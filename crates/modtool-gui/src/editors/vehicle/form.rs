@@ -122,16 +122,21 @@ pub(super) fn show(
     form.set_checked("$CSHIPSELECTABLE", ship.selectable);
     form.set_checked("$CSHIPMULTISELECTABLE", ship.multi_selectable);
     form.set_checked("$CSPECIALMOVEMENTTYPE", ship.airship);
-    let mesh = MESH_PLACEMENTS
-        .iter()
-        .position(|value| *value == ship.mesh_placement);
-    form.combo_select("$CMESHPLACEMENT", mesh.unwrap_or(0));
-    match PATH_PLANNERS
-        .iter()
-        .position(|value| *value == ship.path_planner_layer)
-    {
-        Some(index) => form.combo_select("$CPATHPLANNERLAYER", index),
-        None => form.combo_clear_selection("$CPATHPLANNERLAYER"),
+    for (var, known, value) in [
+        (
+            "$CMESHPLACEMENT",
+            &MESH_PLACEMENTS[..],
+            &ship.mesh_placement,
+        ),
+        (
+            "$CPATHPLANNERLAYER",
+            &PATH_PLANNERS[..],
+            &ship.path_planner_layer,
+        ),
+    ] {
+        let row = known.iter().position(|entry| entry == value);
+        let own = (row.is_none() && !value.is_empty()).then_some(value.as_str());
+        form.combo_show_value(var, known.len(), row.unwrap_or(usize::MAX), own);
     }
 }
 
@@ -157,10 +162,22 @@ pub(super) fn read(form: &NativeForm, loaded: &Ship, projectiles: &[Projectile])
         _ if unknown => {}
         _ => ship.projectile.clear(),
     }
-    let mesh = form.combo_selected("$CMESHPLACEMENT").unwrap_or(0);
-    ship.mesh_placement = MESH_PLACEMENTS[mesh].to_owned();
-    if let Some(planner) = form.combo_selected("$CPATHPLANNERLAYER") {
-        ship.path_planner_layer = PATH_PLANNERS[planner].to_owned();
+    // The row behind the known ones is the loaded value.
+    for (var, known, value) in [
+        (
+            "$CMESHPLACEMENT",
+            &MESH_PLACEMENTS[..],
+            &mut ship.mesh_placement,
+        ),
+        (
+            "$CPATHPLANNERLAYER",
+            &PATH_PLANNERS[..],
+            &mut ship.path_planner_layer,
+        ),
+    ] {
+        if let Some(chosen) = form.combo_selected(var).and_then(|row| known.get(row)) {
+            *value = (*chosen).to_owned();
+        }
     }
     ship.skins = (0..form.listview_count("$LSKINS"))
         .map(|row| form.listview_cell("$LSKINS", row, 1))

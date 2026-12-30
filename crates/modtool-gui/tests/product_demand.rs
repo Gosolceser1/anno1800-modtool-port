@@ -324,12 +324,6 @@ fn shipped_fixture_refresh_population_levels_builds_rows_and_labels() {
     assert_eq!(editor.row("15000001"), Some(workers));
     assert_eq!(editor.row("nope"), None);
 
-    // REFRESHDEMAND side effect 50347–50349: the last scanned population with
-    // an <Amount> wins, and the Tourists ×20 factor is NOT applied here.
-    // Workers 0.0008333334 → Round(1/amount) = 1200.
-    assert_eq!(report.amount_override.as_deref(), Some("1200"));
-    assert_eq!(editor.value(POPVAL_AMOUNT), "1200");
-
     // rows() hands out an owned copy.
     let mut cloned = editor.rows();
     cloned.clear();
@@ -348,15 +342,13 @@ fn shipped_fixture_refresh_population_levels_builds_rows_and_labels() {
     assert_eq!(controls.delete_image, IMAGE_DELETE);
 
     // REFRESHDEMANDVALUES reloads the selected (first) row: Farmers Fish
-    // amount is 2400 (overriding the 1200 left by the scan).
+    // amount is 2400, not the 1200 of the last row.
     let view = editor.refresh_demand_values().unwrap();
     assert_eq!(editor.value(POPVAL_AMOUNT), "2400");
     assert_eq!(view.population_guid.as_deref(), Some("15000000"));
     assert_eq!(view.category, DemandCategory::Basics);
 
-    // `populate` alias + $ARRNEEDFILES-independent Tourists factor quirk in
-    // REFRESHDEMAND: 1010213 is consumed by Workers, Artisans and Tourists;
-    // the scan ends on Tourists 0.008333333 → Round(1/x) = 120 (never ×20).
+    // 1010213 is consumed by Workers, Artisans and Tourists.
     editor.set_product_guid("1010213");
     let report = editor.refresh_demand().unwrap();
     let guids: Vec<&str> = report
@@ -373,8 +365,6 @@ fn shipped_fixture_refresh_population_levels_builds_rows_and_labels() {
     assert_eq!(texts, ["20/20", "30/30", "500/500"]);
     assert!(report.rows.iter().all(|row| row.colour.is_none()));
     assert_eq!(report.selected_population.as_deref(), Some("15000001"));
-    assert_eq!(report.amount_override.as_deref(), Some("120"));
-    assert_eq!(editor.value(POPVAL_AMOUNT), "120");
     assert_eq!(editor.demand_supply_sum("15000000").unwrap(), 10);
     assert_eq!(editor.demand_supply_sum("15000001").unwrap(), 20);
     assert_eq!(editor.demand_supply_sum("601379").unwrap(), 500);
@@ -385,7 +375,6 @@ fn shipped_fixture_refresh_population_levels_builds_rows_and_labels() {
     let report = editor.refresh_demand().unwrap();
     assert!(report.rows.is_empty());
     assert_eq!(report.selected_population, None);
-    assert_eq!(report.amount_override, None);
     assert_eq!(editor.selected_population(), None);
 
     // German TEXTFORID labels.
@@ -1003,7 +992,7 @@ fn save_demand_values_round_trips_and_recomputes_rows() {
 }
 
 #[test]
-fn tourist_amount_factor_round_trips_and_refresh_quirk() {
+fn tourist_amount_factor_round_trips() {
     let Some(f) = fixture() else {
         return;
     };
@@ -1015,9 +1004,6 @@ fn tourist_amount_factor_round_trips_and_refresh_quirk() {
         .map(|row| row.population_guid.as_str())
         .collect();
     assert_eq!(guids, ["15000002", "15000003", "601379"]);
-    // Scan order ends on Tourists 0.01666667: Round(60.0) = 60 (no ×20).
-    assert_eq!(initial.amount_override.as_deref(), Some("60"));
-    assert_eq!(editor.value(POPVAL_AMOUNT), "60");
 
     let view = select_and_load(&mut editor, "601379").unwrap().unwrap();
     assert_eq!(view.category, DemandCategory::Luxury);
@@ -1065,12 +1051,9 @@ fn tourist_amount_factor_round_trips_and_refresh_quirk() {
     let view = editor.refresh_demand_values().unwrap();
     assert_eq!(view.values.amount, "600");
 
-    // REFRESHDEMAND scans in population order; Tourists is last → 30, then
-    // REFRESHDEMANDVALUES restores 600 for the selected tourists row.
+    // A refresh selects the first row; the tourists still have their 600.
     let report = editor.refresh_demand().unwrap();
     assert_eq!(report.selected_population.as_deref(), Some("15000002"));
-    assert_eq!(report.amount_override.as_deref(), Some("30"));
-    assert_eq!(editor.value(POPVAL_AMOUNT), "30");
     let view = select_and_load(&mut editor, "601379").unwrap().unwrap();
     assert_eq!(view.values.amount, "600");
 }
@@ -1265,16 +1248,13 @@ fn add_and_delete_consumer_flow() {
     assert!(editor.select_population("15000001"));
     assert!(editor.delete_consumer().unwrap().removed_from_xml);
 
-    // Caller then runs REFRESHDEMAND(0) (71675): only Tourists remains and
-    // the amount override is Round(1/0.00555556) = 180 (no ×20).
+    // Caller then runs REFRESHDEMAND(0) (71675): only Tourists remains.
     let report = editor.refresh_demand().unwrap();
     assert_eq!(report.rows.len(), 1);
     assert_eq!(report.rows[0].population_guid, "601379");
     assert_eq!(report.rows[0].text, "500/500");
     assert_eq!(report.rows[0].colour, None);
     assert_eq!(report.selected_population.as_deref(), Some("601379"));
-    assert_eq!(report.amount_override.as_deref(), Some("180"));
-    assert_eq!(editor.value(POPVAL_AMOUNT), "180");
     let view = editor.refresh_demand_values().unwrap();
     assert_eq!(view.population_guid.as_deref(), Some("601379"));
     assert_eq!(view.category, DemandCategory::Luxury);
@@ -2242,9 +2222,6 @@ fn synthetic_demands_supply_sum_exclusions_and_save_flow() {
     assert_eq!(workers.text, "3/20");
     assert_eq!(workers.colour, Some(COL_RED));
     assert_eq!(report.selected_population.as_deref(), Some("15000000"));
-    // Scan side effect: Farmers 1001 has no Amount, Workers 0.001 → 1000.
-    assert_eq!(report.amount_override.as_deref(), Some("1000"));
-    assert_eq!(editor.value(POPVAL_AMOUNT), "1000");
     assert_eq!(editor.demand_supply_sum("15000000").unwrap(), 11);
     assert_eq!(editor.demand_supply_sum("15000001").unwrap(), 3);
     assert_eq!(editor.demand_supply_sum("nope").unwrap(), 0);

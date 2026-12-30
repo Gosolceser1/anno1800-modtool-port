@@ -333,24 +333,43 @@ fn unchanged_items_keep_their_values() {
     }
 }
 
-/// `GUICtrlSetData` adds a value the list does not have (49520).
+/// A value the list does not have is shown and saved as it is. The original adds the row but
+/// does not select it (49520, 49653).
 #[test]
-fn an_unknown_action_target_becomes_a_row() {
+fn unknown_values_become_a_row() {
     let Some(mut app) = open(DEFAULT_ITEM_GUID, None) else {
         return;
     };
-    app.test_reload_with(|item| item.item_action.action_target = Some("0".to_owned()));
-    let target = |app: &ItemApp| {
-        let action = app.test_model().expect("item").item_action;
-        action.action_target
+    app.test_reload_with(|item| {
+        item.item_action.action_target = Some("0".to_owned());
+        item.item.rarity = Some("Quest".to_owned());
+    });
+    let values = |app: &ItemApp| {
+        let model = app.test_model().expect("item");
+        (model.item_action.action_target, model.item.rarity)
     };
-    check_texts(&app, &[("$IACTIONTARGET", " - "), ("$LBACTIONTARGET", "0")]);
-    assert_eq!(target(&app).as_deref(), Some("0"));
-    app.test_form().combo_select("$IACTIONTARGET", 7);
-    check_texts(&app, &[("$IACTIONTARGET", "0")]);
-    assert_eq!(target(&app).as_deref(), Some("0"));
+    let own = (Some("0".to_owned()), Some("Quest".to_owned()));
+    check_texts(
+        &app,
+        &[
+            ("$IACTIONTARGET", "0"),
+            ("$LBACTIONTARGET", "0"),
+            ("$CBRARITY", "Quest"),
+        ],
+    );
+    assert_eq!(values(&app), own);
     app.test_form().combo_select("$IACTIONTARGET", 1);
-    assert_eq!(target(&app).as_deref(), Some("2001744"));
+    app.test_form().combo_select("$CBRARITY", 0);
+    let chosen = (Some("2001744".to_owned()), Some("Common".to_owned()));
+    assert_eq!(values(&app), chosen);
+    app.test_form().combo_select("$IACTIONTARGET", 7);
+    app.test_form().combo_select("$CBRARITY", 5);
+    assert_eq!(values(&app), own);
+
+    // The next item does not see the row.
+    app.test_reload_with(|item| item.item.rarity = Some("Epic".to_owned()));
+    app.test_form().combo_select("$CBRARITY", 5);
+    assert_eq!(app.test_form().combo_selected("$CBRARITY"), None);
 }
 
 #[test]

@@ -174,7 +174,7 @@ impl ProductModel {
         let storage_level = text_at(&["Values", "Product", "StorageLevel"]);
 
         // SETREGIONSTRING($VAL): if the element exists but is empty the
-        // original selects Arctic (50499-50508); a missing element leaves the
+        // original selects Arctic (50539-50547); a missing element leaves the
         // checkboxes unchanged.
         let mut regions = [false; 4];
         if document
@@ -243,7 +243,22 @@ impl ProductModel {
             }
         }
 
-        let category_options = category_options(texts);
+        // A category or level the lists do not have gets a row of its own.
+        let mut category_options = category_options(texts);
+        if !category_options
+            .iter()
+            .any(|option| option.guid == category_guid)
+        {
+            category_options.push(CategoryOption {
+                label: texts.text_for_id(&category_guid),
+                guid: category_guid.clone(),
+            });
+        }
+        let mut civ_options: Vec<String> =
+            CIV_LEVELS.iter().map(|level| (*level).to_owned()).collect();
+        if !civ_options.contains(&civ_level) {
+            civ_options.push(civ_level.clone());
+        }
         let warehouse_rows = collect_warehouse_rows(loaded, &guid, editor_files, texts);
         let trigger = load_trigger_state(editor_files, &guid, texts);
 
@@ -262,7 +277,7 @@ impl ProductModel {
             category_guid,
             category_options,
             civ_level,
-            civ_options: CIV_LEVELS.iter().map(|level| (*level).to_owned()).collect(),
+            civ_options,
             storage_level,
             regions,
             production_regions,

@@ -47,9 +47,9 @@ impl ProductApp {
         }
     }
 
-    /// `REFRESHDEMAND(0)` (50327–50369): rebuild `$PRODPOP_LRESIDENTSLIST` and
-    /// select the first row. Its values are shown when it is clicked; until
-    /// then the amount is the one of the last population.
+    /// `REFRESHDEMAND(0)` (50327–50369): rebuild `$PRODPOP_LRESIDENTSLIST`, select the first row
+    /// and show its values. The original shows the amount of the last row instead (50349), so a
+    /// save gives it to the first one; only after "Reset" it reads the values again (71687).
     pub(super) fn reload_demand_rows(&mut self) {
         let result = {
             let Some(demand) = self.demand.as_mut() else {
@@ -77,9 +77,7 @@ impl ProductApp {
                 if let Some(index) = selected {
                     self.form.listview_select("$PRODPOP_LRESIDENTSLIST", index);
                 }
-                if let Some(amount) = &report.amount_override {
-                    self.form.set_text("$PRODPOPVALUES[1]", amount);
-                }
+                self.render_demand_values();
             }
             Err(_) => {
                 self.render_demand_rows(&[]);
@@ -278,7 +276,6 @@ impl ProductApp {
             crate::data::save_tools::refresh_build_menus(&self.resources, &home);
         }
         self.reload_demand_rows();
-        self.render_demand_values();
         self.update_demand_preview();
     }
 

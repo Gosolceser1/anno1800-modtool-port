@@ -41,27 +41,29 @@ pub fn create_icon_library(
     .map_err(|error| error.to_string())
 }
 
-/// Tools menu "Create icon library" (52234-52237).
+/// Tools menu "Create icon library" (52234-52237). True if all icons were created.
 pub fn select_and_create_icon_library(
     parent: HWND,
     lang: Lang,
     resources: &Resources,
     library: &IconLibrary,
-) {
+) -> bool {
     let folder = crate::program::paths::home(resources).join("Icons");
     let _ = fs::create_dir_all(&folder);
     let title = translate(lang, "Select destination folder");
     let Some(destination) = pick_folder(parent, &title, &folder) else {
-        return;
+        return false;
     };
     match create_icon_library(parent, lang, resources, library, &destination) {
         Ok(report) => {
             for failure in &report.failed {
                 eprintln!("warning: icon library: {failure}");
             }
+            report.failed.is_empty()
         }
         Err(error) => {
             message_box(parent, &error, "Icon Library", MB_ICONERROR);
+            false
         }
     }
 }

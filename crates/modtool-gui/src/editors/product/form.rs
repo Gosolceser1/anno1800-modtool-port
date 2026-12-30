@@ -154,21 +154,21 @@ impl ProductApp {
                 }
             }
             "$CBCATEGORYPRODUCT" => {
-                if let Some(guid) = self
+                if let Some(option) = self
                     .form
                     .combo_selected(var)
-                    .and_then(|index| PRODUCT_CATEGORIES.get(index))
+                    .and_then(|index| model.category_options.get(index))
                 {
-                    model.category_guid = (*guid).to_owned();
+                    model.category_guid.clone_from(&option.guid);
                 }
             }
             "$CBCIVLEVEL" => {
                 if let Some(level) = self
                     .form
                     .combo_selected(var)
-                    .and_then(|index| CIV_LEVELS.get(index))
+                    .and_then(|index| model.civ_options.get(index))
                 {
-                    model.civ_level = (*level).to_owned();
+                    model.civ_level.clone_from(level);
                 }
             }
             "$CMODERATE" => model.regions[0] = self.form.is_checked(var),

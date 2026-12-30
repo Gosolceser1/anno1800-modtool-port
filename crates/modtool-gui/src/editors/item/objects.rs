@@ -169,13 +169,14 @@ impl ItemApp {
     /// `$BTRESEARCHORIGINLIST` (73325)
     pub(super) fn add_research_origin(&mut self) {
         let rarity = self.form.combo_selected("$CBRARITY").unwrap_or(0);
-        if rarity == 0 {
+        // Neither common items nor quest items can be researched.
+        let Some(rarity) = RARITIES.get(rarity).filter(|_| rarity > 0) else {
             let text = translate(self.lang, "We need at least a level UNCOMMON item.");
             self.tools().info(&text, 0, COL_BACKCOLOR);
             return;
-        }
+        };
         let template = self.form.text("$BTTEMPLATE");
-        let list = research_list(&template, &self.form.text("$CBITEMTYPE"), RARITIES[rarity]);
+        let list = research_list(&template, &self.form.text("$CBITEMTYPE"), rarity);
         let Some(files) = self.resources.editor_files.as_ref() else {
             return;
         };
