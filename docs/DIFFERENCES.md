@@ -42,7 +42,7 @@ original that would lose work or show something wrong. Numbers are lines of
 - Menu window: inserting on an empty tile adds at the end; dragging an empty tile does nothing.
 - Menu and chain window: after "unhook" or "delete" nothing is selected, so Delete, Unhook and Export are grey; in the original they stay clickable without effect.
 - Construction menu list: "before" the first entry can be added also while the object is not shown in the preview; "after" on slot 15 does not crash; a menu with exactly 14 entries is not shifted; adding a row keeps rows that contain the GUID of the menu only as a position; a submenu of a building keeps the building.
-- Construction menu preview: a right click on the tile that shows the building itself keeps the chosen entry. The original then names the building as the entry to replace, so it would replace itself (52415).
+- Construction menu preview: a right click on the tile that shows the building itself keeps the chosen entry. The original then names the building as the entry to replace, so it would replace itself (52415). A right click on an empty tile names the chosen entry too, the original names none. The tile that shows the building does not carry the small symbol of the entry below it.
 - Clone farm field: no `Locked` inside actions (57932); `modtool.tag` names the type; the window stays open when nothing is selected.
 - Fertility: saving stops with a message when the file of a region is missing or broken. The original reports it and saves the rest (58058).
 - Construction menu preview: the menu of a loaded object is shown at once; the original shows it after the first click in the window (67527).

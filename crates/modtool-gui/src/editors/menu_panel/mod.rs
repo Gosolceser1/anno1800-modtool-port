@@ -255,6 +255,14 @@ impl MenuPanel {
         }
     }
 
+    /// A right click (52415). The tile that shows the building stands for the
+    /// entry below it, also when the building has its own place in the menu.
+    fn choose_tile(&mut self, slot: usize, guid: &str, shown: Option<&str>) {
+        if shown.is_none() || self.page(shown).1 != Some(slot) {
+            self.select(guid);
+        }
+    }
+
     fn selected_guid(&self) -> Option<&str> {
         self.selected
             .and_then(|index| self.entries.get(index))
@@ -577,7 +585,8 @@ impl MenuPanel {
             for (var, visible) in [
                 ("PRODCHAINMARKERARR", template == "ProductionChain"),
                 ("CONSTRUCTIONMARKERARR", template == "ConstructionCategory"),
-                ("MENUMARKERARR", marker == Some(slot)),
+                // 67409: an empty button has no marker.
+                ("MENUMARKERARR", marker == Some(slot) && guid.is_some()),
             ] {
                 form.set_visible_var(&format!("${var}[{number}]"), visible);
             }
@@ -606,7 +615,8 @@ impl MenuPanel {
     // Right-click menu ------------------------------------------------------
 
     fn context_menu(&mut self, slot: usize, host: &mut PanelHost<'_>) {
-        self.select(&host.form.text(&button_var(slot)));
+        let shown = SHOW_OBJECT.with(Cell::get).then(|| host.object.menu_guid());
+        self.choose_tile(slot, &host.form.text(&button_var(slot)), shown);
         self.redraw(host);
         let command = self
             .show_context_menu(host)
@@ -877,6 +887,15 @@ mod tests {
         assert_eq!((page[1].as_deref(), marker), (Some("2"), Some(1)));
         assert_eq!(page.iter().flatten().count(), 3);
         assert!(start.can_add());
+        // A right click on the building that stands in for "1" means "1",
+        // though the building is also the second entry.
+        let mut chosen = panel(3, Some(0), InsertMode::Replace);
+        chosen.choose_tile(0, "2", Some("2"));
+        assert_eq!(chosen.selected_guid(), Some("1"));
+        chosen.choose_tile(2, "3", Some("2"));
+        assert_eq!(chosen.selected_guid(), Some("3"));
+        chosen.choose_tile(1, "2", None);
+        assert_eq!(chosen.selected_guid(), Some("2"));
         // After the last entry.
         let (page, marker) = panel(3, Some(2), InsertMode::After).page(Some("99"));
         assert_eq!(page[3].as_deref(), Some("99"));
