@@ -1,126 +1,7 @@
-//! AutoIt trigger system backend, ported from the recovered 5.5 source.
-//!
-//! Authoritative source: `_research/autoit/AssetEditor.decoded.au3`
-//! (SHA-256 `0D2723C6…EF22F716`) and the `triggers-shared` area of
-//! `_research/function-inventory/rust_port_matrix.tsv`. Every function in that
-//! area is accounted for below; GUI-only operations are listed separately and
-//! are not faked here.
-//!
-//! # Function map (AutoIt 5.5 line ranges)
-//!
-//! | AutoIt function | Lines | Rust entry points |
-//! |---|---|---|
-//! | `MODTRIGGERFROMFILE` | 44010–44071 | [`read_trigger_state`], [`read_trigger_state_file`], [`TriggerFileRead`], [`TriggerStateUpdate`] |
-//! | `SETTRIGGERS` (dead in 5.5) | 47624–47634 | [`set_triggers_line`], [`TriggerMode::from_radio_line`] |
-//! | `GETTRIGGERS` | 47635–47649 | [`get_triggers_line`], [`TriggerState::radio_line`], [`modtool_trigger_string`] |
-//! | `UPDATEPARTICIPANT` | 48264–48304 | [`participant_quick_update`], [`PARTICIPANTS`], [`ParticipantBuildMenuRow`] |
-//! | `GETPARTICIPANTNUMFORNAME` | 50083–50092 | [`participant_num_for_name`] |
-//! | `CHECKTRIGGERRADIO` | 52188–52324 | [`trigger_guid_for_find`], [`select_trigger_object`], [`select_trigger_population`] |
-//! | `XML_OUTPUTTRIGGERRESET` | 54668–54704 | [`trigger_asset_guids_in_document`], [`render_trigger_reset_modop`], [`append_trigger_reset_xml`], [`append_trigger_reset_to_file`] |
-//! | `OUTPUTTRIGGERFOOTER` | 54705–54716 | [`trigger_footer_xml`] |
-//! | `OUTPUTTRIGGERHEADER` | 54717–54729 | [`trigger_header_xml`] |
-//! | `OUTPUTTRIGGERTRUE` | 54730–54781 | [`render_trigger_fragment`], [`generate_triggers`] |
-//! | `MODCREATETRIGGER` | 54782–54790 | [`create_trigger_document`], [`create_trigger_file`] |
-//! | `OUTPUTTRIGGERS` | 54791–54812 | [`generate_triggers`] |
-//! | `OUTPUTTRIGGEROBJECT` | 54813–54875 | [`render_trigger_fragment`], [`generate_triggers`] |
-//! | `OUTPUTTRIGGERUNLOCKED` | 54876–54936 | [`render_trigger_fragment`], [`generate_triggers`] |
-//! | `OUTPUTTRIGGERPOPULATION` | 54937–54997 | [`render_trigger_fragment`], [`generate_triggers`] |
-//! | `HANDLETRIGGERRADIO` | 57322–57387 | [`handle_trigger_radio`], [`TriggerRadioLayout`] |
-//! | `FINDINASSETPOOL` | 63131–63159 | [`AssetPoolIndex::find_in_asset_pool`], [`AssetPoolIndex::from_legacy_cache`], [`AssetPoolIndex::from_document`] |
-//! | `SAVETRIGGERS` | 63261–63312 | [`TriggerCacheStore::save_state`], [`TriggerCacheStore::load_state`] |
-//! | `FINDTRIGGERS` | 63313–63482 | [`TriggerCacheStore::find_triggers`], [`TriggerCacheStore::search_trigger_definitions`] |
-//! | `IMPORTTRIGGERS` | 63483–63519 | [`import_trigger_file`], [`TriggerCacheStore::import_trigger`] |
-//!
-//! Trigger-adjacent helpers ported here as well: `TEXTFORID` (44854–44868, as
-//! [`TriggerNames`]), `GETFREEGUID` (57401–57410, through
-//! [`modtool_mods::GuidRegistry`]), `IDFROMFILENAME` (63127–63130, as
-//! [`TriggerDefinitionFile::trigger_id`]), `FILENAMEWILD` (48414–48445, as
-//! [`TriggerCacheStore::find_trigger_definition_file`]) and the trigger part
-//! of `ModToolTrigger` serialization (`SAVEMODTOOLDATA` 48733–48769 /
-//! `LOAD*` 48920–48947, as [`modtool_trigger_string`] /
-//! [`parse_modtool_trigger_string`]).
-//!
-//! # Output bytes
-//!
-//! [`render_trigger_fragment`], [`trigger_header_xml`] and
-//! [`trigger_footer_xml`] reproduce the `OUTPUTTRIGGER*` byte shape exactly:
-//! `Type="addnextSibling" GUID='130248'` (lower-case `next`, single-quoted
-//! anchor), `<Name>MOD Trigger</Name>`, element order, `TEXTFORID` comments,
-//! `ConditionPropsNegatable`, `AdditionalParticipants`, and the
-//! `UnhideAssets`/`UnlockAssets` selection per mode. `MODCREATETRIGGER` in 5.5
-//! then ran the external .NET `BeautifyXML.exe`, which only loaded and saved
-//! the document (see `_research/dotnet/decompiled/BeautifyXML.exe`). That
-//! helper is not used at runtime; the Rust port keeps the exact fragments and
-//! wraps them as `<ModOps>\n…</ModOps>\n` (UTF-8, LF, no XML declaration).
-//! Whitespace and the XML declaration therefore differ from a beautified
-//! legacy file; trigger elements, attributes, values, comments and their order
-//! are identical.
-//!
-//! # Deliberate deviations (fixed AutoIt defects)
-//!
-//! 1. `MODTRIGGERFROMFILE` read `ConditionUnlocked` targets from
-//!    `TriggerCondition[n]/Values/ConditionEvent/UnlockNeeded`, which never
-//!    exists in a trigger produced by `OUTPUTTRIGGERUNLOCKED`. The port reads
-//!    `ConditionUnlocked/UnlockNeeded` first and only falls back to the legacy
-//!    wrong path for compatibility with malformed legacy files. Missing
-//!    `<Template>` on an auto-create condition (common in retail trigger
-//!    assets) is inferred from the condition descriptor, and template text is
-//!    trimmed.
-//! 2. `FINDTRIGGERS` passed the *unlock* candidate list to the unhide
-//!    selection dialog (line 63463), and overwrote an independently found
-//!    unhide trigger whenever several unlock triggers matched. The port
-//!    selects from the correct lists independently. The unrelated
-//!    `ProductionChain/*.xml` early-return guard is removed (only trigger
-//!    definitions matter); the dead `FeatureUnlock` loop is omitted.
-//! 3. Cache restore (`FINDTRIGGERS` 63336–63392) silently dropped cached
-//!    targets that did not match the saved radio type. The port restores every
-//!    cached target and reports malformed cache fields as warnings instead of
-//!    ignoring them.
-//! 4. `IMPORTTRIGGERS` only handled `ConditionPlayerCounter`, used a
-//!    line-oriented path parser, and re-resolved the chosen file by ID (which
-//!    could load a different `_MOD` variant than the one selected). The port
-//!    imports all four condition kinds with the tolerant DOM and imports the
-//!    exact candidate file chosen by `FINDTRIGGERS`; a missing file/`Other`
-//!    template is explicit (`Ok(None)`/`update: None`) instead of an empty
-//!    array with no explanation.
-//! 5. `FINDINASSETPOOL` compared numeric strings with `Int()` (lossy for
-//!    non-numeric values) and looked up `xml.List` case-sensitively. The port
-//!    uses typed GUIDs and a case-insensitive list lookup (plus `xml.list`).
-//! 6. `SAVETRIGGERS` ignored write failures and stored whatever raw UI text
-//!    happened to be present. The port validates/canonicalizes typed values,
-//!    writes atomically, creates the cache directory when missing and always
-//!    records a real trigger type. `$G_BASEGUID` becomes
-//!    [`TriggerCacheStore::with_base_guid`].
-//! 7. `TEXTFORID` was inserted into XML comments without escaping, so a name
-//!    containing `--` or ending in `-` produced malformed XML. Comments are
-//!    sanitized for XML 1.0; `&amp;` is unescaped like `TEXTFORID` did.
-//! 8. `XML_OUTPUTTRIGGERRESET` reported success even when the `//ModOps` root
-//!    was missing; the port returns [`TriggerError::UnsupportedRoot`]. Reset
-//!    insertion preserves all untouched bytes and appends the exact reset
-//!    `ModOp`; non-UTF-8 input is normalized to a valid UTF-8 declaration.
-//! 9. Missing-target fallbacks to `OUTPUTTRIGGERTRUE` are preserved (they are
-//!    intentional in 5.5) but surfaced as `GeneratedTrigger::fallback` instead
-//!    of being silent, and amount `0`/empty still means `1`.
-//! 10. Every file operation is checked and returns structured errors; cache
-//!     and output writes are atomic temp-file renames.
-//! 11. `IMPORTTRIGGERS`/`FINDTRIGGERS` radio selection now also covers
-//!     `ConditionEvent`, `ConditionUnlocked` and `ConditionAlwaysTrue`; the
-//!     legacy mode-0 "set both sides" / mode-1 "set unhide side only" binding
-//!     intended for population triggers is applied uniformly.
-//!
-//! # GUI-only operations left for the native GUI
-//!
-//! These are intentionally not implemented in this backend: MSGBOX/INFOBOX
-//! help; the `QUICKLOAD` asset pickers (the selection effect they used to
-//! apply is available through [`select_trigger_object`] and
-//! [`select_trigger_population`]); `QUICKCHOICE` dialogs (implement
-//! [`TriggerChoiceResolver`] instead of the default first-candidate policy);
-//! progress windows; `GUICtrlSetData`/`GUICtrlSetState` application of
-//! [`TriggerRadioLayout`]; the participant image, maintenance picture and
-//! build-menu listview row (rendered from [`ParticipantQuickUpdate`]); the
-//! trigger-bind button bitmap toggle; the `BTIMPORTTRIGGER` file picker (call
-//! [`TriggerCacheStore::find_triggers`] with the picked asset GUID); and
-//! `BEAUTIFYXML.exe` formatting.
+//! Triggers of mods: reading (`MODTRIGGERFROMFILE` 44010), finding them in the
+//! trigger lists of `EditorFiles` (`FINDTRIGGERS` 63313, cache `SAVETRIGGERS`
+//! 63261), and writing them (`OUTPUTTRIGGERS` 54791, `XML_OUTPUTTRIGGERRESET`
+//! 54668). The choice between several triggers is a callback.
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -261,16 +142,21 @@ pub enum TriggerMode {
     Objects,
     /// `$CTRIGGERUNLOCK`: the chosen object becomes available.
     Unlock,
+    /// No radio button is checked. Farm and Public show this after opening an
+    /// object whose trigger is not about the population (63494). It is written
+    /// like [`Self::AlwaysTrue`].
+    Unset,
 }
 
 impl TriggerMode {
     /// Legacy cache type constant (`SAVETRIGGERS` lines 63284–63293).
-    pub const fn cache_type(self) -> u8 {
+    pub const fn cache_type(self) -> &'static str {
         match self {
-            Self::AlwaysTrue => 0,
-            Self::Population => 1,
-            Self::Objects => 2,
-            Self::Unlock => 3,
+            Self::AlwaysTrue => "0",
+            Self::Population => "1",
+            Self::Objects => "2",
+            Self::Unlock => "3",
+            Self::Unset => "",
         }
     }
 
@@ -293,6 +179,7 @@ impl TriggerMode {
             Self::Population => "2",
             Self::AlwaysTrue => "3",
             Self::Unlock => "4",
+            Self::Unset => "0",
         }
     }
 
@@ -1060,7 +947,9 @@ pub fn generate_triggers(
     names: &TriggerNames,
 ) -> Result<TriggerGeneration, TriggerError> {
     let plans: Vec<(TriggerFragment, TriggerRole)> = match state.mode {
-        TriggerMode::AlwaysTrue => vec![(TriggerFragment::AlwaysTrue, TriggerRole::Unlock)],
+        TriggerMode::AlwaysTrue | TriggerMode::Unset => {
+            vec![(TriggerFragment::AlwaysTrue, TriggerRole::Unlock)]
+        }
         TriggerMode::Objects => vec![
             (
                 TriggerFragment::Object {
@@ -1557,7 +1446,7 @@ pub fn handle_trigger_radio(mode: TriggerMode) -> TriggerRadioLayout {
         UnlockPopulationButton,
     };
     let updates = match mode {
-        TriggerMode::AlwaysTrue => vec![
+        TriggerMode::AlwaysTrue | TriggerMode::Unset => vec![
             radio_update(Label1, Some(false), None),
             radio_update(Label2, Some(false), None),
             radio_update(UnhideObjectButton, Some(false), None),
@@ -2875,7 +2764,7 @@ fn import_from_read(read: &TriggerFileRead, path: &Path, role: TriggerRole) -> T
     };
     let mut info = None;
     match mode {
-        TriggerMode::AlwaysTrue => {}
+        TriggerMode::AlwaysTrue | TriggerMode::Unset => {}
         TriggerMode::Objects | TriggerMode::Unlock => {
             // The first condition describes the target; mode 0 binds both
             // halves, mode 1 only overrides the unhide half.
@@ -3571,7 +3460,7 @@ impl TriggerCacheStore {
         if guid.value() < self.base_guid && !force {
             return Ok(TriggerCacheSave::SkippedRetail);
         }
-        let mode = state.mode.cache_type().to_string();
+        let mode = state.mode.cache_type().to_owned();
         let lines = [
             mode.clone(),
             TRIGGER_ACTION_UNHIDE.to_string(),
@@ -4221,7 +4110,10 @@ mod tests {
             TriggerMode::Unlock,
         ] {
             assert_eq!(TriggerMode::from_radio_line(mode.radio_line()), Some(mode));
-            assert_eq!(TriggerMode::from_cache_type(mode.cache_type()), Some(mode));
+            assert_eq!(
+                TriggerMode::from_cache_type(mode.cache_type().parse().unwrap()),
+                Some(mode)
+            );
         }
         assert_eq!(get_triggers_line(None), "0");
         assert_eq!(set_triggers_line("0"), None);

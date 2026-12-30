@@ -68,7 +68,7 @@ pub fn show(editor: EditorKind, old_editor: HWND, lang: Lang, resources: &Resour
 pub fn reveal(editor: &NativeForm, welcome: bool, lang: Lang, resources: &Resources) {
     editor.show();
     hide();
-    if welcome && let Some(chapter) = crate::app::welcome_anchor_if_due(resources, lang) {
+    if welcome && let Some(chapter) = crate::session::welcome_anchor_if_due(resources, lang) {
         crate::help::show(&chapter, lang, resources);
     }
 }

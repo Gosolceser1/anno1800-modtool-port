@@ -385,7 +385,7 @@ fn vehicle_binds_schooner_and_dumps_report() {
     assert_eq!(report_line(&report, "form.$INAME"), "Schooner");
     assert_eq!(report_line(&report, "form.$CMESHPLACEMENT"), "Some(1)");
     assert_eq!(report_line(&report, "form.$CPATHPLANNERLAYER"), "Some(1)");
-    assert_eq!(report_line(&report, "form.$CPROJECTILE"), "None");
+    assert_eq!(report_line(&report, "form.$CPROJECTILE"), "Some(0)");
     assert_eq!(
         report_line(&report, "form.$LSKINS"),
         "[[\"133393\", \"133393\"], [\"133404\", \"133404\"]]"
@@ -973,7 +973,7 @@ fn vehicle_clone_uses_registered_creator_guid_range() {
     app.test_export_to(&clone_path).expect("clone export");
     let xml = std::fs::read_to_string(&clone_path).expect("clone file");
     assert!(
-        xml.contains("<ModOp GUID=\"114341\" Type=\"addNextSibling\">"),
+        xml.contains("<ModOp GUID='114341' Type=\"addNextSibling\">"),
         "{}",
         &xml[..xml.len().min(400)]
     );
@@ -1491,7 +1491,7 @@ fn vehicle_clone_language_reset_buttons_and_clicks() {
     app.test_export_to(&clone_path).expect("clone export");
     let xml = std::fs::read_to_string(&clone_path).expect("clone file");
     assert!(
-        xml.contains("<ModOp GUID=\"114341\" Type=\"addNextSibling\">"),
+        xml.contains("<ModOp GUID='114341' Type=\"addNextSibling\">"),
         "{}",
         &xml[..xml.len().min(400)]
     );

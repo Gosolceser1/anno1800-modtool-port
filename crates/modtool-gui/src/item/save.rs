@@ -62,7 +62,7 @@ impl ItemApp {
             self.export_status = Some("createmod_cancelled: true\nexport_ok: false\n".to_owned());
             return;
         };
-        self.export_status = Some(crate::app::create_mod_export_status(&result));
+        self.export_status = Some(crate::mod_export::create_mod_export_status(&result));
         let app_root = request.export.layout.app_dir().to_path_buf();
         save_tools::after_save(
             self.lang,
@@ -161,6 +161,7 @@ impl ItemApp {
                 state: &self.trigger,
                 chain_guid: None,
                 reset: false,
+                for_game_objects: false,
             },
             &self.texts,
             self.loaded.as_ref(),
@@ -257,16 +258,18 @@ impl ItemApp {
         &self,
         bundle: &ExportBundle,
     ) -> Result<crate::createmod_ui::CreateModRequest, String> {
-        let app_root =
-            crate::app::export_app_root(&self.resources, self.export_root_override.as_deref());
-        crate::app::ensure_export_resources(&self.resources, &app_root)?;
+        let app_root = crate::mod_export::export_app_root(
+            &self.resources,
+            self.export_root_override.as_deref(),
+        );
+        crate::mod_export::ensure_export_resources(&self.resources, &app_root)?;
         let guid = &bundle.model.guid;
         let name = match bundle.name.trim() {
             "" => guid,
             _ => &bundle.name,
         };
         let mut export = ExportRequest::new(
-            crate::app::export_layout(&app_root, &bundle.author),
+            crate::mod_export::export_layout(&app_root, &bundle.author),
             LegacyEditor::Item,
             name.clone(),
             guid.clone(),
@@ -285,7 +288,11 @@ impl ItemApp {
         }
         let mut request = crate::createmod_ui::CreateModRequest::new(export);
         request.collector = bundle.collector.clone();
-        crate::app::apply_create_mod_install_defaults(&mut request, &self.resources, &app_root);
+        crate::mod_export::apply_create_mod_install_defaults(
+            &mut request,
+            &self.resources,
+            &app_root,
+        );
         Ok(request)
     }
 

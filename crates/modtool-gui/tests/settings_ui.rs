@@ -17,9 +17,9 @@ use std::path::{Path, PathBuf};
 use modtool_features::settings::{
     ANNO_REGISTRY_KEY, ANNO_REGISTRY_VALUE, APP_VERSION, CargoEntry, FirstRunSetup, FleetRow,
     GAME_PATH_ENV, GLOBAL_CARGO_SLOTS, GLOBAL_START_TAG, GUID_RELEASED_SUFFIX, GlobalSwitchState,
-    HelpAnchor, MaintenanceAction, NoRegistry, RegistryLookup, Settings, TextureQuality,
-    WELCOME_HINT_ENGLISH, WELCOME_HINT_GERMAN, execute_maintenance, first_run_due,
-    load_global_start, read_welcome_marker, update_global_lv,
+    HelpAnchor, MaintenanceAction, RegistryLookup, Settings, TextureQuality, WELCOME_HINT_ENGLISH,
+    WELCOME_HINT_GERMAN, execute_maintenance, first_run_due, load_global_start,
+    read_welcome_marker, update_global_lv,
 };
 use modtool_features::translation::Language;
 use modtool_gui::form::{Lang, translate};
@@ -284,7 +284,7 @@ fn fresh_setup_for(game: &Path) -> FirstRunSetup {
             None
         }
     };
-    FirstRunSetup::fresh(&NoRegistry, &env)
+    FirstRunSetup::fresh(&|_: &str, _: &str| None::<String>, &env)
 }
 
 fn global_params<'a>(

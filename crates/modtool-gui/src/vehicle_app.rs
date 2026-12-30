@@ -23,20 +23,19 @@ use modtool_features::editors_objects::{
 use modtool_features::export::product_icon_filename;
 use modtool_features::settings::Settings;
 
-use crate::app::{
-    APP_TITLE, EditorKind, LaunchOptions, PickerSeam, apply_export_modtool_block,
-    base_modtool_data, modtool_author, pick_quick,
-};
+use crate::app::{APP_TITLE, EditorKind, LaunchOptions};
 use crate::editor_tools::*;
 use crate::form::{COL_BACKCOLOR, COL_GREEN, COL_RED, COL_YELLOW, Kind, Lang, translate};
 use crate::form_data_vehicle::{VEHICLE_CONTROLS, VEHICLE_MENUS, VEHICLE_WINDOW};
+use crate::guid_allocator::{GuidAllocator, free_guid_with_extra};
 use crate::history::HistoryHost;
 use crate::loader::{CatalogLoader, LoadTarget, LoadedCatalog, LoaderEvent, load_object};
+use crate::mod_export::{apply_export_modtool_block, base_modtool_data, modtool_author};
 use crate::native::{
     CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages, status,
 };
+use crate::object_picks::{PickerSeam, pick_quick};
 use crate::popups::{Choice, Rows};
-use crate::product::{GuidAllocator, TriggerMode, free_guid_with_extra};
 use crate::quickload::QuickRequest;
 use crate::related::Relation;
 use crate::resources::Resources;
@@ -44,6 +43,7 @@ use crate::save_tools::{self, ExportTriggers, SavedMod};
 use crate::search::{FilterXmlResult, find_by_xml};
 use crate::texts::GameTexts;
 use crate::trigger_output::AssetPoolScope;
+use crate::trigger_state::TriggerMode;
 use crate::vehicle::{
     DEFAULT_SHIPYARD_GUID, DEFAULT_VEHICLE_GUID, ProjectileEntry, VehicleState, is_mod_guid,
     mesh_placement_index, mesh_placement_items, mesh_placement_value, modops_wrapper,
@@ -303,7 +303,7 @@ fn build_export(
         && state.editor.model.model_guid != state.editor.baseline.model_guid
     {
         options.model_filename_for_guid =
-            crate::app::model_path_for_guid(Some(loaded), editor_files, model_guid);
+            crate::mod_export::model_path_for_guid(Some(loaded), editor_files, model_guid);
     }
     let model = &mut state.editor.model;
     model.standard.info_description = Some(state.description_guid.clone());
@@ -387,7 +387,7 @@ impl VehicleApp {
             opts.texts.as_deref(),
             opts.modtool_dir.as_deref(),
         );
-        let allocator = crate::app::guid_allocator_from_options(&opts)?;
+        let allocator = crate::guid_allocator::guid_allocator_from_options(&opts)?;
         let lang = opts.lang;
         let texts = resources.load_texts(lang).unwrap_or_default();
         let mut window = VEHICLE_WINDOW;
@@ -592,7 +592,7 @@ impl VehicleApp {
             }
         }
         self.write_report();
-        crate::app::remember_editor_session(self.form.hwnd, self.lang);
+        crate::session::remember_editor_session(self.form.hwnd, self.lang);
         self.next_editor
     }
 
@@ -1884,9 +1884,13 @@ impl VehicleApp {
         });
         let mut skin = Skin::read(loaded, source)?;
         skin.make_clone(ids.clone(), name)?;
-        let app_root =
-            crate::app::export_app_root(&self.resources, self.export_root_override.as_deref());
-        let sorter = crate::app::export_layout(&app_root, "").sorter().to_owned();
+        let app_root = crate::mod_export::export_app_root(
+            &self.resources,
+            self.export_root_override.as_deref(),
+        );
+        let sorter = crate::mod_export::export_layout(&app_root, "")
+            .sorter()
+            .to_owned();
         let folder = format!("{sorter}skin_{clean}");
         let author = modtool_author(&self.resources).replace("--", "-");
         let xml = format!(
@@ -1967,9 +1971,11 @@ impl VehicleApp {
 
     /// `new_mods` folder and sorter preference of the `0Global` mod.
     fn trade_mod_location(&self) -> (PathBuf, bool) {
-        let root =
-            crate::app::export_app_root(&self.resources, self.export_root_override.as_deref());
-        let layout = crate::app::export_layout(&root, "");
+        let root = crate::mod_export::export_app_root(
+            &self.resources,
+            self.export_root_override.as_deref(),
+        );
+        let layout = crate::mod_export::export_layout(&root, "");
         (root.join("new_mods"), layout.sorter() == "_")
     }
 
@@ -2087,7 +2093,7 @@ impl VehicleApp {
     /// Writable quicksave workspace (`<settings_app_root>/quicksave`, or the
     /// test override).
     fn quick_workspace(&self) -> crate::quicksave::QuickSaveWorkspace {
-        crate::app::quick_workspace(&self.resources, self.quick_root_override.as_deref())
+        crate::quick_files::quick_workspace(&self.resources, self.quick_root_override.as_deref())
     }
 
     /// Quick-save wiring is active for interactive launches and for tests that
@@ -2109,7 +2115,7 @@ impl VehicleApp {
         }
         let workspace = self.quick_workspace();
         let icon = self.current_icon.clone().unwrap_or_default();
-        if let Err(error) = crate::app::save_form_quick_compat(
+        if let Err(error) = crate::quick_files::save_form_quick_compat(
             &self.form,
             &workspace,
             crate::quicksave::QuickSaveKind::Vehicle,
@@ -2125,7 +2131,7 @@ impl VehicleApp {
             return;
         }
         let workspace = self.quick_workspace();
-        match crate::app::load_startup_quick(
+        match crate::quick_files::load_startup_quick(
             &self.form,
             &workspace,
             crate::quicksave::QuickSaveKind::Vehicle,
@@ -2327,7 +2333,7 @@ impl VehicleApp {
             status("", 0);
             return;
         };
-        self.export_status = Some(crate::app::create_mod_export_status(&result));
+        self.export_status = Some(crate::mod_export::create_mod_export_status(&result));
         let app_root = request.export.layout.app_dir().to_path_buf();
         save_tools::after_save(
             self.lang,
@@ -2406,6 +2412,7 @@ impl VehicleApp {
                 state: &state.trigger,
                 chain_guid: None,
                 reset: true,
+                for_game_objects: false,
             },
             &self.texts,
             Some(loaded),
@@ -2474,16 +2481,18 @@ impl VehicleApp {
         &self,
         bundle: &VehicleExportBundle,
     ) -> Result<crate::createmod_ui::CreateModRequest, String> {
-        let app_root =
-            crate::app::export_app_root(&self.resources, self.export_root_override.as_deref());
-        crate::app::ensure_export_resources(&self.resources, &app_root)?;
+        let app_root = crate::mod_export::export_app_root(
+            &self.resources,
+            self.export_root_override.as_deref(),
+        );
+        crate::mod_export::ensure_export_resources(&self.resources, &app_root)?;
         let object_name = if bundle.name.trim().is_empty() {
             bundle.guid.clone()
         } else {
             bundle.name.clone()
         };
         let mut export = modtool_features::export::ExportRequest::new(
-            crate::app::export_layout(&app_root, &bundle.author),
+            crate::mod_export::export_layout(&app_root, &bundle.author),
             modtool_mods::compiler::LegacyEditor::Vehicle,
             object_name,
             bundle.guid.clone(),
@@ -2512,8 +2521,12 @@ impl VehicleApp {
         }
         let mut request = crate::createmod_ui::CreateModRequest::new(export);
         request.collector = bundle.collector.clone();
-        crate::app::apply_create_mod_install_defaults(&mut request, &self.resources, &app_root);
-        crate::app::attach_export_model(&mut request, &app_root, false);
+        crate::mod_export::apply_create_mod_install_defaults(
+            &mut request,
+            &self.resources,
+            &app_root,
+        );
+        crate::mod_export::attach_export_model(&mut request, &app_root, false);
         Ok(request)
     }
 

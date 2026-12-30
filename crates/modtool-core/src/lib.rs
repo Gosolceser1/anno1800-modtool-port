@@ -7,6 +7,7 @@
 
 pub mod asset_xml;
 pub mod autoit;
+pub mod files;
 pub mod hash;
 pub mod manifest;
 pub mod path;

@@ -296,7 +296,16 @@ pub fn beautify_modops(xml: &str) -> Result<String, ToolsError> {
         Some(rest) => rest.split_once("?>").map_or(xml, |(_, body)| body),
         None => xml,
     };
-    let text = serialize_pretty(&Document::parse(body)?);
+    let mut document = Document::parse(body)?;
+    // MSXML writes comments before <ModOps> into the same line, so the line
+    // filter of BEAUTIFYXML drops them: no mod has its "Author:" comment.
+    let top: Vec<_> = document.children(document.root()).collect();
+    for node in top {
+        if document.comment(node).is_some() {
+            document.remove(node)?;
+        }
+    }
+    let text = serialize_pretty(&document);
     let is_frame = |line: &&str| {
         let line = line.to_ascii_lowercase();
         ["<modops>", "</modops>", "<?xml "]

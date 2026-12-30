@@ -1159,7 +1159,7 @@ pub fn trigger_target_controls(
 /// `$CTRIGGERPOPULATION` / `$CTRIGGEROBJECT` / `$CTRIGGERUNLOCK`).
 pub const fn trigger_radio_var(mode: TriggerMode) -> &'static str {
     match mode {
-        TriggerMode::AlwaysTrue => "$CTRIGGERTRUE",
+        TriggerMode::AlwaysTrue | TriggerMode::Unset => "$CTRIGGERTRUE",
         TriggerMode::Population => "$CTRIGGERPOPULATION",
         TriggerMode::Objects => "$CTRIGGEROBJECT",
         TriggerMode::Unlock => "$CTRIGGERUNLOCK",

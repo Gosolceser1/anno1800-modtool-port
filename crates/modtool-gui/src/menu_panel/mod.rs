@@ -20,17 +20,18 @@ use modtool_features::buildmenu::{self, BuildMenuLayout, CustomAssetKind, Insert
 use modtool_features::settings::Settings;
 use windows_sys::Win32::Foundation::HWND;
 
-use crate::app::{PickerSeam, pick_quick};
 use crate::buildmenu_ui::{CustomWindowOptions, open_custom_window};
 use crate::editor_tools::ask_value;
 use crate::form::{Lang, translate};
+use crate::guid_allocator::{GuidAllocator, MOD_GUID_BASE};
 use crate::loader::LoadedCatalog;
 use crate::native::{NativeForm, UiEvent};
 use crate::object_icon::{DEFAULT_BACKDROP, IconContext, MOD_BACKDROP};
-use crate::product::{GuidAllocator, MOD_GUID_BASE, TriggerState};
+use crate::object_picks::{PickerSeam, pick_quick};
 use crate::quickload::QuickRequest;
 use crate::resources::Resources;
 use crate::texts::GameTexts;
+use crate::trigger_state::TriggerState;
 
 /// Buttons on one preview page (`$MENUARR[1..15]`).
 const BUTTONS: usize = 15;

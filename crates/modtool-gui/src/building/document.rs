@@ -16,8 +16,8 @@ use modtool_features::editors::{
 
 use super::{BuildingKind, BuildingModel};
 use crate::editor_tools::asset_copy;
+use crate::guid_allocator::MOD_GUID_BASE;
 use crate::loader::LoadedCatalog;
-use crate::product::MOD_GUID_BASE;
 use crate::texts::GameTexts;
 
 /// Everything appended after the asset ModOp, except the triggers.

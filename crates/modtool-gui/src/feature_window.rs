@@ -11,7 +11,7 @@ use modtool_features::settings::Settings;
 use modtool_features::translation::sort_prefix;
 use modtool_features::triggers;
 
-use crate::app::{APP_TITLE, LaunchOptions, PickerSeam, pick_quick, remember_editor_session};
+use crate::app::{APP_TITLE, LaunchOptions};
 use crate::editor_tools::{Tools, trigger_output_state_from_ui, trigger_state_from_output};
 use crate::form::{COL_BACKCOLOR, COL_BLUE, COL_GREEN, Lang, translate};
 use crate::form_data_extra;
@@ -19,13 +19,15 @@ use crate::loader::{CatalogLoader, LoadedCatalog, LoaderEvent};
 use crate::messages::Messages;
 use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, pump_messages};
 use crate::object_icon::IconContext;
+use crate::object_picks::{PickerSeam, pick_quick};
 use crate::paths;
-use crate::product::TriggerState;
 use crate::quickload::QuickRequest;
 use crate::resources::Resources;
+use crate::session::remember_editor_session;
 use crate::texts::GameTexts;
 use crate::trigger_output::AssetPoolScope;
 use crate::trigger_panel::{self, TriggerPanel};
+use crate::trigger_state::TriggerState;
 
 /// Picture behind goods (`$G_DEFBACKBUTTON`).
 pub(crate) const BACK_COMMON: &str = "back_common.bmp";

@@ -166,7 +166,7 @@ impl BuildingApp {
         // A model that belongs to no object is shown as its file name.
         let shown = form.text("$IMODELGUID").trim().to_owned();
         if shown != model.model_filename && shown != model.model_guid {
-            if let Some(file) = crate::app::model_path_for_guid(
+            if let Some(file) = crate::mod_export::model_path_for_guid(
                 self.loaded.as_ref(),
                 self.resources.editor_files.as_deref(),
                 &shown,

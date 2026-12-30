@@ -16,10 +16,7 @@ use modtool_features::triggers::participant_for_key;
 use modtool_mods::compiler::LegacyEditor;
 use windows_sys::Win32::Foundation::HWND;
 
-use crate::app::{
-    APP_TITLE, EditorKind, LaunchOptions, PickerSeam, apply_export_modtool_block,
-    base_modtool_data, modtool_author, pick_quick,
-};
+use crate::app::{APP_TITLE, EditorKind, LaunchOptions};
 use crate::createmod_ui::CreateModRequest;
 use crate::desaturate::ModalDesaturation;
 use crate::editor_tools::*;
@@ -29,18 +26,18 @@ use crate::form_data_buildings::{
     FACTORY_WINDOW, FARM_CONTROLS, FARM_EXTRAS_CONTROLS, FARM_EXTRAS_WINDOW, FARM_MENUS,
     FARM_WINDOW,
 };
+use crate::guid_allocator::{GuidAllocator, free_guid_with_extra};
 use crate::history::HistoryHost;
 use crate::load_helpers::{object_file, show_guid};
 use crate::loader::{CatalogLoader, LoadTarget, LoadedCatalog, LoaderEvent, load_object};
 use crate::menu_panel::{self, MenuPanel, PanelHost, PanelObject, menu_use, set_rows_mode};
+use crate::mod_export::{apply_export_modtool_block, base_modtool_data, modtool_author};
 use crate::native::{
     CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages, status,
 };
 use crate::object_icon::DEFAULT_BACKDROP;
+use crate::object_picks::{PickerSeam, pick_quick};
 use crate::popups::{Choice, Rows};
-use crate::product::{
-    GuidAllocator, TriggerMode, TriggerState, TriggerTarget, free_guid_with_extra,
-};
 use crate::quickload::QuickRequest;
 use crate::related::Relation;
 use crate::resources::Resources;
@@ -48,6 +45,7 @@ use crate::save_tools::{self, ExportTriggers, SavedMod};
 use crate::search::{FilterXmlResult, find_by_xml};
 use crate::texts::GameTexts;
 use crate::trigger_output::AssetPoolScope;
+use crate::trigger_state::{TriggerMode, TriggerState, TriggerTarget};
 
 mod chain;
 mod controls;
@@ -353,7 +351,7 @@ impl BuildingApp {
             opts.modtool_dir.as_deref(),
         );
         let lang = opts.lang;
-        let allocator = crate::app::guid_allocator_from_options(&opts)?;
+        let allocator = crate::guid_allocator::guid_allocator_from_options(&opts)?;
         let texts = resources.load_texts(lang).unwrap_or_default();
         let (main_window, main_controls, menus, extras_window, extras_controls) = tables(kind);
         let mut window = *main_window;
@@ -507,7 +505,7 @@ impl BuildingApp {
             }
         }
         self.write_report();
-        crate::app::remember_editor_session(self.form.hwnd, self.lang);
+        crate::session::remember_editor_session(self.form.hwnd, self.lang);
         self.next_editor
     }
 

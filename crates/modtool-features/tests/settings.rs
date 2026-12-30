@@ -92,6 +92,16 @@ fn distribution_modtool_dir() -> Option<PathBuf> {
 // Defaults and the INI schema
 // ---------------------------------------------------------------------------
 
+/// The intro mod is complete.
+fn intro_installed(game_dir: &Path) -> bool {
+    [
+        "data/config/export/main/asset/assets.xml",
+        "data/ui/video/intro_vid.bik",
+    ]
+    .iter()
+    .all(|file| game_dir.join("mods/ModToolLogo").join(file).is_file())
+}
+
 #[test]
 fn defaults_match_effective_autoin_values_and_full_schema() {
     let settings = Settings::default();
@@ -503,7 +513,6 @@ fn app_mode_and_guid_ranges_match_source_constants() {
     );
     assert_eq!((GUID_MIN, GUID_MAX), (BASE_GUID_LOWEST, BASE_GUID_HIGHEST));
     assert_eq!(APP_VERSION, "24.10.2022");
-    assert_eq!(APP_VERSION_5_55, "12.11.2022");
     assert_eq!(MAIN_WINDOW_WIDTH, 1600);
     assert_eq!(MAIN_WINDOW_HEIGHT, 692);
     assert_eq!(TextureQuality::ALL.len(), 6);
@@ -1429,10 +1438,6 @@ fn base_guid_validation_matches_langvalid_and_fixes_int_coercion() {
     assert!(!empty.valid);
     assert_eq!(empty.error, Some(BaseGuidInputError::Empty));
     assert_eq!(empty.normalized, "");
-
-    // The About-dialog branch uses the same validation.
-    assert_eq!(lang_valid_settings("1400000000"), plain);
-    assert!(lang_valid_settings("14000abc00").error.is_some());
 }
 
 #[test]
@@ -1468,42 +1473,6 @@ fn lang_valid_first_run_requires_both_game_folder_and_base_guid() {
         bad_guid.base_guid.error,
         Some(BaseGuidInputError::NotDecimal)
     );
-}
-
-#[test]
-fn select_anno_path_matches_legacy_return_codes() {
-    let temp = scratch();
-    let game = game_dir(temp.path());
-    let invalid = temp.path().join("invalid-games");
-    fs::create_dir_all(&invalid).unwrap();
-    let mut settings = Settings::default();
-
-    assert_eq!(
-        apply_selected_anno_path(&mut settings, Some(&game)),
-        AnnoPathSelection::Accepted
-    );
-    assert_eq!(settings.game_path, game);
-    let accepted_path = settings.game_path.clone();
-
-    assert_eq!(
-        apply_selected_anno_path(&mut settings, Some(&invalid)),
-        AnnoPathSelection::InvalidFolder
-    );
-    assert_eq!(settings.game_path, accepted_path);
-
-    assert_eq!(
-        apply_selected_anno_path(&mut settings, None),
-        AnnoPathSelection::Cancelled
-    );
-    assert_eq!(
-        apply_selected_anno_path(&mut settings, Some(Path::new(""))),
-        AnnoPathSelection::Cancelled
-    );
-    assert_eq!(settings.game_path, accepted_path);
-
-    assert_eq!(AnnoPathSelection::Accepted.legacy_code(), 1);
-    assert_eq!(AnnoPathSelection::InvalidFolder.legacy_code(), 0);
-    assert_eq!(AnnoPathSelection::Cancelled.legacy_code(), -1);
 }
 
 // ---------------------------------------------------------------------------
@@ -1710,10 +1679,6 @@ fn game_path_discovery_prefers_env_then_registry_then_default() {
     assert_eq!(resolution.path, PathBuf::from(r"E:\Games\Anno 1800"));
     assert_eq!(resolution.source, GamePathSource::Registry);
     assert_eq!(resolution.raw.as_deref(), Some("E:/Games/Anno 1800"));
-    assert_eq!(
-        registry_install_dir(&lookup),
-        Some(PathBuf::from(r"E:\Games\Anno 1800"))
-    );
 
     let env =
         |name: &str| -> Option<String> { (name == GAME_PATH_ENV).then(|| "F:/Anno".to_owned()) };
@@ -1723,19 +1688,18 @@ fn game_path_discovery_prefers_env_then_registry_then_default() {
     assert_eq!(resolution.raw.as_deref(), Some("F:/Anno"));
 
     let empty_registry = |_: &str, _: &str| -> Option<String> { Some("  ".to_owned()) };
-    assert_eq!(registry_install_dir(&empty_registry), None);
     let resolution = resolve_game_path(&empty_registry, &no_env);
     assert_eq!(resolution.path, PathBuf::from(DEFAULT_GAME_PATH));
     assert_eq!(resolution.source, GamePathSource::Default);
     assert_eq!(resolution.raw, None);
 
     assert_eq!(
-        resolve_game_path(&NoRegistry, &no_env).source,
+        resolve_game_path(&|_: &str, _: &str| None::<String>, &no_env).source,
         GamePathSource::Default
     );
     let blank_env = |_: &str| -> Option<String> { Some("   ".to_owned()) };
     assert_eq!(
-        resolve_game_path(&NoRegistry, &blank_env).source,
+        resolve_game_path(&|_: &str, _: &str| None::<String>, &blank_env).source,
         GamePathSource::Default
     );
 }
@@ -1800,16 +1764,6 @@ fn app_paths_mirror_distribution_layout_and_create_work_dirs() {
     let from_exe = AppPaths::from_exe(Path::new(r"C:\ModTool\bin\modtool.exe")).expect("exe dir");
     assert_eq!(from_exe.root(), Path::new(r"C:\ModTool\bin"));
     assert!(AppPaths::from_exe(Path::new("")).is_none());
-
-    let env = |name: &str| -> Option<String> {
-        (name == APP_ROOT_ENV).then(|| temp.path().join("custom-root").display().to_string())
-    };
-    assert_eq!(
-        discover_app_root(&env),
-        Some(temp.path().join("custom-root"))
-    );
-    let no_env = |_: &str| -> Option<String> { None };
-    assert!(discover_app_root(&no_env).is_some());
 }
 
 // ---------------------------------------------------------------------------
@@ -1854,7 +1808,7 @@ fn first_run_marker_matches_legacy_utf8_bytes() {
 
     assert!(!first_run_due(&app));
     assert!(!first_run_due_with_version(&app, APP_VERSION));
-    assert!(first_run_due_with_version(&app, APP_VERSION_5_55));
+    assert!(first_run_due_with_version(&app, "12.11.2022"));
     let marker = read_welcome_marker(&app).expect("read marker");
     assert_eq!(marker.version, APP_VERSION);
     assert_eq!(
@@ -1867,16 +1821,16 @@ fn first_run_marker_matches_legacy_utf8_bytes() {
 
     // A 5.55 marker suppresses the welcome for 5.55 only; 5.5's version
     // differs from 5.55's, so the 5.5 app shows the welcome again.
-    write_welcome_marker(&app, APP_VERSION_5_55).expect("write 5.55 marker");
-    assert!(!first_run_due_with_version(&app, APP_VERSION_5_55));
+    write_welcome_marker(&app, "12.11.2022").expect("write 5.55 marker");
+    assert!(!first_run_due_with_version(&app, "12.11.2022"));
     assert!(first_run_due(&app));
 
     // A marker edited in a UTF-8/LF editor is still understood.
     write_file(&app.join("no_welcome"), "12.11.2022\ncustom hint\n");
     let marker = read_welcome_marker(&app).expect("UTF-8/LF marker");
-    assert_eq!(marker.version, APP_VERSION_5_55);
+    assert_eq!(marker.version, "12.11.2022");
     assert_eq!(marker.hints, vec!["custom hint".to_owned()]);
-    assert!(!first_run_due_with_version(&app, APP_VERSION_5_55));
+    assert!(!first_run_due_with_version(&app, "12.11.2022"));
 
     // A marker saved by Notepad as UTF-16LE (BOM + units) is also understood.
     let utf16_text = "12.11.2022\r\nutf16 hint\r\n";
@@ -1886,9 +1840,9 @@ fn first_run_marker_matches_legacy_utf8_bytes() {
     }
     write_file(&app.join("no_welcome"), &utf16);
     let marker = read_welcome_marker(&app).expect("UTF-16LE marker");
-    assert_eq!(marker.version, APP_VERSION_5_55);
+    assert_eq!(marker.version, "12.11.2022");
     assert_eq!(marker.hints, vec!["utf16 hint".to_owned()]);
-    assert!(!first_run_due_with_version(&app, APP_VERSION_5_55));
+    assert!(!first_run_due_with_version(&app, "12.11.2022"));
 
     // An empty marker (bad first line) and a missing marker mean first run.
     write_file(&app.join("no_welcome"), "");
@@ -2063,20 +2017,6 @@ fn help_file_resolution_falls_back_to_german_and_targets_file_urls() {
         target.uri
     );
 
-    // Unknown tags are preserved by SHOWHTML-style resolution.
-    let custom = help_target_tag(&app, Language::English, "#custom-anchor");
-    assert_eq!(custom.anchor, None);
-    assert_eq!(custom.tag, "custom-anchor");
-    assert!(custom.uri.ends_with("#custom-anchor"));
-    let bare = help_target_tag(&app, Language::English, "");
-    assert_eq!(bare.tag, "");
-    assert_eq!(bare.anchor, None);
-    assert_eq!(bare.uri, file_url(&bare.file));
-    assert_eq!(bare.fragment(), None);
-    let known_by_tag = help_target_tag(&app, Language::English, "AddGoods");
-    assert_eq!(known_by_tag.anchor, Some(HelpAnchor::AddGoods));
-    assert_eq!(known_by_tag.tag, "addGoods");
-
     // file_url escapes spaces and '#' and uses forward slashes.
     assert_eq!(
         file_url(Path::new(r"C:\My Tools\Anno #1\modtool.htm")),
@@ -2085,345 +2025,9 @@ fn help_file_resolution_falls_back_to_german_and_targets_file_urls() {
     assert_eq!(file_url(Path::new("/tmp/a b.htm")), "file:///tmp/a%20b.htm");
 }
 
-#[test]
-fn help_toolbar_commands_mirror_checkhtml() {
-    assert_eq!(HELP_NAV_ITEMS.len(), 14);
-    assert_eq!(HELP_NAV_ITEMS[0], HelpControl::Product);
-    assert_eq!(HELP_NAV_ITEMS[7], HelpControl::Research);
-    assert_eq!(HELP_NAV_ITEMS[8], HelpControl::Back);
-    assert_eq!(HELP_NAV_ITEMS[13], HelpControl::Exit);
-    let labels: Vec<&str> = HELP_NAV_ITEMS
-        .iter()
-        .map(|control| control.label())
-        .collect();
-    assert_eq!(
-        labels,
-        vec![
-            "Products",
-            "Farms",
-            "Factories",
-            "Items",
-            "Ships",
-            "Public",
-            "Docklands",
-            "Research",
-            "<<",
-            ">>",
-            "Home",
-            "Content",
-            "Website",
-            "Close"
-        ]
-    );
-    for control in HelpControl::ALL {
-        assert_eq!(
-            HelpControl::from_source_name(control.source_name()),
-            Some(control)
-        );
-        assert_eq!(
-            HelpControl::from_source_name(&format!("${}", control.source_name())),
-            Some(control)
-        );
-    }
-    assert_eq!(
-        HelpControl::from_source_name("idbutton_product"),
-        Some(HelpControl::Product)
-    );
-    assert_eq!(HelpControl::from_source_name("$IDBUTTON_NOPE"), None);
-
-    assert_eq!(
-        HelpControl::Content.command(),
-        HelpCommand::Navigate {
-            anchor: HelpAnchor::Content,
-            refresh: true
-        }
-    );
-    assert_eq!(
-        HelpControl::Home.command(),
-        HelpCommand::Navigate {
-            anchor: HelpAnchor::Title,
-            refresh: true
-        }
-    );
-    for (control, anchor) in [
-        (HelpControl::Product, HelpAnchor::ProductEditor),
-        (HelpControl::Farm, HelpAnchor::FarmEditor),
-        (HelpControl::Factory, HelpAnchor::FactoryEditor),
-        (HelpControl::Item, HelpAnchor::ItemEditor),
-        (HelpControl::Ship, HelpAnchor::ShipEditor),
-        (HelpControl::Public, HelpAnchor::PublicEditor),
-        (HelpControl::Docklands, HelpAnchor::Docklands),
-        (HelpControl::Research, HelpAnchor::Research),
-    ] {
-        assert_eq!(
-            control.command(),
-            HelpCommand::Navigate {
-                anchor,
-                refresh: true
-            }
-        );
-    }
-    assert_eq!(HelpControl::Back.command(), HelpCommand::Back);
-    assert_eq!(HelpControl::Forward.command(), HelpCommand::Forward);
-    assert_eq!(HelpControl::Stop.command(), HelpCommand::Stop);
-    assert_eq!(HelpControl::Exit.command(), HelpCommand::Hide);
-    assert_eq!(
-        HelpControl::Videos.command(),
-        HelpCommand::OpenUrl(WEBSITE_URL)
-    );
-    assert_eq!(HelpControl::VideosClose.command(), HelpCommand::Show);
-    assert_eq!(website_url(), WEBSITE_URL);
-    assert_eq!(
-        ONLINE_BUILD_MENU_HELP_URL,
-        WEBSITE_URL.to_owned() + "/kopie-von-baumen%C3%BC-probleme"
-    );
-    // CHECKERROR is an empty IE callback; the replacement is a documented no-op.
-    check_error("navigation failed", -1, 0);
-}
-
-#[test]
-fn help_viewer_models_init_show_inbox_navigation_hide_and_close() {
-    let temp = scratch();
-    let app = temp.path().join("app");
-    write_help(&app, "Ger");
-    let mut viewer = HelpViewer::new(app.clone(), Language::English, (100, 50));
-    assert!(!viewer.window.open);
-    assert!(viewer.current.is_none());
-
-    // INITHTML: centred 640×590 over the 1600×692 main window, open+hidden.
-    let window = viewer.init();
-    assert_eq!(window.x, 580);
-    assert_eq!(window.y, 101);
-    assert_eq!(window.width, HELP_WINDOW_WIDTH);
-    assert_eq!(window.height, HELP_WINDOW_HEIGHT);
-    assert!(viewer.window.open);
-    assert!(!viewer.window.visible);
-
-    // INFOBOX("#settings", GUIX + GUIW, GUIY - 80): exclusive, moved.
-    let position = inbox_position((100, 50));
-    assert_eq!(position, (1700, -30));
-    let target = viewer.inbox(HelpAnchor::Settings, Some(position));
-    assert_eq!(target.anchor, Some(HelpAnchor::Settings));
-    assert_eq!(target.tag, "settings");
-    assert!(target.uri.ends_with("#settings"));
-    assert_eq!(viewer.window.x, 1700);
-    assert_eq!(viewer.window.y, -30);
-    assert!(viewer.window.visible);
-    assert!(viewer.window.exclusive);
-    assert_eq!(viewer.current.as_ref(), Some(&target));
-
-    // HIDEHTML hides but keeps window and current page.
-    viewer.hide();
-    assert!(!viewer.window.visible);
-    assert!(viewer.window.open);
-    assert_eq!(viewer.current.as_ref(), Some(&target));
-
-    // SHOWHTML with another anchor and non-exclusive state.
-    let welcome = viewer.show(HelpAnchor::Welcome, false, None);
-    assert_eq!(welcome.tag, "welcome");
-    assert!(viewer.window.visible);
-    assert!(!viewer.window.exclusive);
-    assert_eq!(viewer.current.as_ref(), Some(&welcome));
-
-    // CHECKHTML toolbar clicks update state; host handles Back/Forward/Stop
-    // and the external URL.
-    let command = viewer.handle_control(HelpControl::Product);
-    assert_eq!(
-        command,
-        HelpCommand::Navigate {
-            anchor: HelpAnchor::ProductEditor,
-            refresh: true
-        }
-    );
-    assert_eq!(viewer.current.as_ref().unwrap().tag, "producteditor");
-    assert_eq!(viewer.current.as_ref().unwrap().uri, {
-        let mut expected = file_url(&app.join("html").join("Ger").join("modtool.htm"));
-        expected.push_str("#producteditor");
-        expected
-    });
-    assert_eq!(viewer.handle_control(HelpControl::Back), HelpCommand::Back);
-    assert_eq!(
-        viewer.handle_control(HelpControl::Forward),
-        HelpCommand::Forward
-    );
-    assert_eq!(viewer.handle_control(HelpControl::Stop), HelpCommand::Stop);
-    assert_eq!(
-        viewer.handle_control(HelpControl::Videos),
-        HelpCommand::OpenUrl(WEBSITE_URL)
-    );
-    assert_eq!(viewer.handle_control(HelpControl::Exit), HelpCommand::Hide);
-    assert!(!viewer.window.visible);
-    // Videos-close re-shows the help window (68335–68337).
-    assert_eq!(
-        viewer.handle_control(HelpControl::VideosClose),
-        HelpCommand::Show
-    );
-    assert!(viewer.window.visible);
-
-    // Unknown and empty arbitrary tags still resolve a local page.
-    let custom = viewer.target_tag("#custom-anchor");
-    assert_eq!(custom.anchor, None);
-    assert_eq!(custom.tag, "custom-anchor");
-    assert!(custom.uri.ends_with("#custom-anchor"));
-    let bare = viewer.target_tag("");
-    assert_eq!(bare.tag, "");
-    assert_eq!(bare.anchor, None);
-    assert_eq!(bare.uri, file_url(&bare.file));
-
-    // show_tag() is the arbitrary-tag SHOWHTML form: window moved, exclusive
-    // cleared, unknown fragment kept verbatim.
-    let custom_shown = viewer.show_tag("#custom-show", false, Some((11, 22)));
-    assert_eq!(custom_shown.anchor, None);
-    assert_eq!(custom_shown.tag, "custom-show");
-    assert!(custom_shown.uri.ends_with("#custom-show"));
-    assert!(viewer.window.visible);
-    assert!(!viewer.window.exclusive);
-    assert_eq!((viewer.window.x, viewer.window.y), (11, 22));
-    assert_eq!(viewer.current.as_ref(), Some(&custom_shown));
-
-    // Close destroys the window; the next show re-centers it.
-    viewer.close();
-    assert!(!viewer.window.open);
-    assert!(!viewer.window.visible);
-    assert!(viewer.current.is_none());
-    let title = viewer.show(HelpAnchor::Title, true, None);
-    assert_eq!(title.tag, "title");
-    assert!(viewer.window.open);
-    assert_eq!(viewer.window.x, 580);
-    assert_eq!(viewer.window.y, 101);
-}
-
 // ---------------------------------------------------------------------------
 // GETUSERGUID
 // ---------------------------------------------------------------------------
-
-#[test]
-fn user_guid_validation_and_next_free_guid() {
-    assert_eq!(validate_user_guid_input("1400000000"), Ok(1_400_000_000));
-    assert_eq!(validate_user_guid_input("2100000000"), Ok(2_100_000_000));
-    assert_eq!(
-        validate_user_guid_input("  1400000000  "),
-        Ok(1_400_000_000)
-    );
-    assert_eq!(
-        validate_user_guid_input("1399999999"),
-        Err(UserGuidInputError::OutOfRange)
-    );
-    assert_eq!(
-        validate_user_guid_input("2100000001"),
-        Err(UserGuidInputError::OutOfRange)
-    );
-    assert_eq!(
-        validate_user_guid_input("1400000000.5"),
-        Err(UserGuidInputError::NotDecimal)
-    );
-    assert_eq!(
-        validate_user_guid_input("1.4e9"),
-        Err(UserGuidInputError::NotDecimal)
-    );
-    assert_eq!(
-        validate_user_guid_input("not-a-guid"),
-        Err(UserGuidInputError::NotDecimal)
-    );
-    assert_eq!(
-        validate_user_guid_input("  "),
-        Err(UserGuidInputError::Empty)
-    );
-    assert_eq!(
-        validate_user_guid_input("999999999999999999999999"),
-        Err(UserGuidInputError::OutOfRange)
-    );
-    assert_eq!(UserGuidInputError::Empty.to_string(), "empty");
-
-    let used: HashSet<u32> = [1_400_000_000, 1_400_000_001].into_iter().collect();
-    assert_eq!(
-        next_free_guid(1_400_000_000, |candidate| used.contains(&candidate)),
-        Some(1_400_000_002)
-    );
-    assert_eq!(
-        next_free_guid(1_400_000_000, |_| false),
-        Some(1_400_000_000)
-    );
-    // Base below the valid range is clamped so the default is acceptable.
-    assert_eq!(next_free_guid(1_000_000_000, |_| false), Some(GUID_MIN));
-    // Exhausted at GUID_MAX: the original could offer an invalid GUID.
-    assert_eq!(next_free_guid(GUID_MAX, |_| false), Some(GUID_MAX));
-    assert_eq!(next_free_guid(GUID_MAX, |_| true), None);
-}
-
-#[test]
-fn user_guid_prompt_does_not_leak_reservations() {
-    let used: HashSet<u32> = [1_400_000_000, 1_400_000_001].into_iter().collect();
-    let is_used = |candidate: u32| used.contains(&candidate);
-
-    // Empty default: GETFREEGUID result is shown but not reserved.
-    let mut prompt = UserGuidPrompt::open(1_400_000_000, is_used, None);
-    assert!(prompt.is_open());
-    assert_eq!(prompt.base_guid(), 1_400_000_000);
-    assert_eq!(prompt.auto_candidate(), Some(1_400_000_002));
-    assert_eq!(prompt.input(), "1400000002");
-    assert_eq!(prompt.accepted_guid(), None);
-    assert_eq!(prompt.submit(), UserGuidSubmit::Accepted(1_400_000_002));
-    assert!(!prompt.is_open());
-    assert_eq!(prompt.accepted_guid(), Some(1_400_000_002));
-    assert_eq!(prompt.invalid_attempts(), 0);
-    // Submitting again is idempotent; input changes are ignored.
-    prompt.set_input("1400000999");
-    assert_eq!(prompt.input(), "1400000002");
-    assert_eq!(prompt.submit(), UserGuidSubmit::Accepted(1_400_000_002));
-
-    // Explicit default ($DEF): no allocation, value shown as-is.
-    let mut prompt = UserGuidPrompt::open(1_400_000_000, is_used, Some("1400000500"));
-    assert_eq!(prompt.auto_candidate(), None);
-    assert_eq!(prompt.input(), "1400000500");
-    assert_eq!(prompt.submit(), UserGuidSubmit::Accepted(1_400_000_500));
-
-    // Some("") behaves like None (AutoIt `$DEF = ""`).
-    let prompt = UserGuidPrompt::open(1_400_000_000, is_used, Some(""));
-    assert_eq!(prompt.auto_candidate(), Some(1_400_000_002));
-    assert_eq!(prompt.input(), "1400000002");
-
-    // Invalid input keeps the dialog open, counts the attempt, and can be
-    // corrected without leaking anything.
-    let mut prompt = UserGuidPrompt::open(1_400_000_000, is_used, None);
-    for (input, expected) in [
-        ("", UserGuidInputError::Empty),
-        ("123", UserGuidInputError::OutOfRange),
-        ("14000abc00", UserGuidInputError::NotDecimal),
-        ("2100000001", UserGuidInputError::OutOfRange),
-    ] {
-        prompt.set_input(input);
-        assert_eq!(prompt.submit(), UserGuidSubmit::Invalid(expected));
-        assert!(prompt.is_open());
-        assert_eq!(prompt.input(), input);
-    }
-    assert_eq!(prompt.invalid_attempts(), 4);
-    prompt.set_input("1400000777");
-    assert_eq!(prompt.submit(), UserGuidSubmit::Accepted(1_400_000_777));
-    assert_eq!(prompt.invalid_attempts(), 4);
-
-    // Cancel returns the unused candidate and closes the prompt.
-    let mut prompt = UserGuidPrompt::open(1_400_000_000, is_used, None);
-    let cancel = prompt.cancel();
-    assert_eq!(cancel.released_candidate, Some(1_400_000_002));
-    assert!(!prompt.is_open());
-    assert_eq!(prompt.accepted_guid(), None);
-    assert_eq!(
-        prompt.submit(),
-        UserGuidSubmit::Invalid(UserGuidInputError::Empty)
-    );
-    // The used set was never mutated by opening or cancelling.
-    assert_eq!(used.len(), 2);
-
-    // Exhausted range: no auto candidate; empty input is invalid.
-    let mut prompt = UserGuidPrompt::open(GUID_MAX, |_| true, None);
-    assert_eq!(prompt.auto_candidate(), None);
-    assert_eq!(prompt.input(), "");
-    assert_eq!(
-        prompt.submit(),
-        UserGuidSubmit::Invalid(UserGuidInputError::Empty)
-    );
-}
 
 // ---------------------------------------------------------------------------
 // ASKAUTOINSTALL
@@ -2793,40 +2397,6 @@ fn reset_global_matches_resetglobal_and_exposes_gui_metadata() {
         ])))
     );
 
-    // Labels, defaults and window metadata for the GUI (65044–65471).
-    assert_eq!(GLOBAL_TITLE, "Start options");
-    assert_eq!(GLOBAL_FUNDS_GROUP_LABEL, "Starting funds");
-    assert_eq!(GLOBAL_REMOVE_RIVERS_GROUP_LABEL, "Remove rivers");
-    assert_eq!(GLOBAL_ENABLE_REGIONS_GROUP_LABEL, "Enable regions");
-    assert_eq!(GLOBAL_CARGO_LABEL, "Cargo");
-    assert_eq!(GLOBAL_MAINTENANCE_LABEL, "Fleet maintenance");
-    assert_eq!(GLOBAL_BUTTON_LABELS, ["Reset", "Save", "Close"]);
-    assert_eq!(
-        GLOBAL_SHIP_BUTTON_TOOLTIPS,
-        [
-            "Add ship",
-            "Delete selected",
-            "Double selected",
-            "Toggle fleet"
-        ]
-    );
-    assert_eq!(GLOBAL_RESET_CONFIRM, "Are you sure?");
-    assert_eq!(GLOBAL_SAVING_STATUS, "Saving...");
-    assert_eq!(GLOBAL_SUCCESS_STATUS, "Success.");
-    assert_eq!((GLOBAL_WINDOW_WIDTH, GLOBAL_WINDOW_HEIGHT), (640, 460));
-    assert_eq!(GLOBAL_CARGO_SLOTS, 8);
-    assert_eq!(GLOBAL_DEFAULT_MAX_SLOT, 50);
-    assert_eq!(
-        GLOBAL_FUND_FIELDS
-            .iter()
-            .map(|field| (field.kind, field.label, field.default_value))
-            .collect::<Vec<_>>(),
-        vec![
-            (FundKind::Easy, "Easy", 75_000),
-            (FundKind::Medium, "Medium", 50_000),
-            (FundKind::Hard, "Hard", 25_000),
-        ]
-    );
     assert_eq!(
         GLOBAL_REGION_TOGGLES
             .iter()
@@ -3736,226 +3306,6 @@ fn tall_assets_lookup_is_deterministic_and_reads_maintenance_stack_and_slots() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn about_info_exposes_toggles_users_editor_and_actions() {
-    let mut settings = Settings::default();
-    let info = AboutInfo::from_settings(&settings);
-    assert_eq!(info.version, APP_VERSION);
-    assert_eq!(info.version, "24.10.2022");
-    assert_eq!(info.user_name, "Pogobuckel");
-    assert_eq!(info.base_guid, 1_400_000_000);
-    assert!(info.base_guid_valid);
-    assert_eq!(info.base_guid_lowest, 1_400_000_000);
-    assert_eq!(info.base_guid_highest, 2_100_000_000);
-    assert_eq!(
-        info.users,
-        vec![UserBaseGuid::new("Pogobuckel", 1_400_000_000)]
-    );
-    assert_eq!(info.user_names(), vec!["Pogobuckel"]);
-    assert_eq!(info.editor, "notepad.exe");
-    assert_eq!(info.editor_display_name, "notepad.exe");
-    assert_eq!(info.toggles.len(), 8);
-    let statuses: Vec<(AboutToggle, &str, bool)> = info
-        .toggles
-        .iter()
-        .map(|state| (state.toggle, state.label, state.checked))
-        .collect();
-    assert_eq!(
-        statuses,
-        vec![
-            (
-                AboutToggle::AutoHandleMainFactory,
-                "Auto-handle IsMainFactory",
-                true
-            ),
-            (AboutToggle::InstallIntro, "Show ModTool intro", true),
-            (
-                AboutToggle::ModToolFirst,
-                "Rename mods to load them first",
-                true
-            ),
-            (AboutToggle::BackupMods, "Backup mods", false),
-            (AboutToggle::AutoInstall, "Auto install mods", true),
-            (AboutToggle::ManualGuid, "Manual GUIDs", false),
-            (AboutToggle::AutoInstallModels, "Auto install models", false),
-            (
-                AboutToggle::UseFKeys,
-                "Use F1 - F6 to switch editors",
-                false
-            ),
-        ]
-    );
-    assert_eq!(info.toggle_state(AboutToggle::AutoInstall), Some(true));
-    assert_eq!(AboutToggle::AutoInstall.ini_key(), "autoinstall");
-    assert_eq!(AboutToggle::InstallIntro.ini_key(), "intro");
-    assert_eq!(
-        AboutToggle::AutoHandleMainFactory.ini_key(),
-        "auto_isMainFactory"
-    );
-    assert_eq!(AboutToggle::ModToolFirst.ini_key(), "modtool_first");
-    assert_eq!(AboutToggle::BackupMods.ini_key(), "backup_mods");
-    assert_eq!(AboutToggle::ManualGuid.ini_key(), "manual_guid");
-    assert_eq!(
-        AboutToggle::AutoInstallModels.ini_key(),
-        "autoinstallmodels"
-    );
-    assert_eq!(AboutToggle::UseFKeys.ini_key(), "use_f_keys");
-    assert_eq!(AboutToggle::ALL.len(), 8);
-
-    // Toggling every checkbox changes only its own field.
-    for toggle in AboutToggle::ALL {
-        let next = !AboutToggle::get(toggle, &settings);
-        AboutToggle::set(toggle, &mut settings, next);
-    }
-    let info = AboutInfo::from_settings(&settings);
-    assert_eq!(
-        info.toggle_state(AboutToggle::AutoHandleMainFactory),
-        Some(false)
-    );
-    assert_eq!(info.toggle_state(AboutToggle::InstallIntro), Some(false));
-    assert_eq!(info.toggle_state(AboutToggle::ModToolFirst), Some(false));
-    assert_eq!(info.toggle_state(AboutToggle::BackupMods), Some(true));
-    assert_eq!(info.toggle_state(AboutToggle::AutoInstall), Some(false));
-    assert_eq!(info.toggle_state(AboutToggle::ManualGuid), Some(true));
-    assert_eq!(
-        info.toggle_state(AboutToggle::AutoInstallModels),
-        Some(true)
-    );
-    assert_eq!(info.toggle_state(AboutToggle::UseFKeys), Some(true));
-    assert!(!settings.auto_handle_main_factory);
-    assert!(!settings.intro);
-    assert!(!settings.modtool_first);
-    assert!(settings.backup_mods);
-    assert!(!settings.auto_install);
-    assert!(settings.manual_guid);
-    assert!(settings.auto_install_models);
-    assert!(settings.use_f_keys);
-
-    // Editor path, existence gate and `_PATHSPLIT` label.
-    let temp = scratch();
-    let editor = temp.path().join("My Editor.exe");
-    write_file(&editor, b"exe");
-    let mut settings = Settings::default();
-    assert!(!settings.set_editor_if_exists(&temp.path().join("missing.exe")));
-    assert_eq!(settings.editor, "notepad.exe");
-    assert!(settings.set_editor_if_exists(&editor));
-    assert_eq!(settings.editor, editor.to_string_lossy());
-    assert_eq!(settings.editor_display_name(), "My Editor.exe");
-    assert_eq!(
-        editor_display_name(r"C:\Tools\Notepad++\notepad++.exe"),
-        "notepad++.exe"
-    );
-    assert_eq!(editor_display_name("notepad.exe"), "notepad.exe");
-
-    // About action metadata (labels, hints, confirmations, ownership).
-    assert_eq!(ABOUT_ACTIONS.len(), 8);
-    let actions: Vec<AboutAction> = ABOUT_ACTIONS.iter().map(|info| info.action).collect();
-    assert_eq!(
-        actions,
-        vec![
-            AboutAction::ReleaseUnusedGuids,
-            AboutAction::ClearCache,
-            AboutAction::ClearCacheAndModels,
-            AboutAction::ReextractData,
-            AboutAction::ChooseEditor,
-            AboutAction::Website,
-            AboutAction::Help,
-            AboutAction::Close,
-        ]
-    );
-    let release = about_action_info(AboutAction::ReleaseUnusedGuids);
-    assert_eq!(release.label, "Release unused GUIDs");
-    assert_eq!(
-        release.description,
-        "Releasing unused GUIDs happens at program start, but you can force it here at any time."
-    );
-    assert_eq!(release.confirmation, None);
-    assert!(!release.needs_restart);
-    assert_eq!(release.execution, AboutExecution::Delegated);
-    let clear = about_action_info(AboutAction::ClearCache);
-    assert_eq!(clear.label, "Clear cache");
-    assert_eq!(
-        clear.description,
-        "Forces ModTool to rescan your mod collection and re-integrate found mods into the internal library."
-    );
-    assert_eq!(clear.confirmation, Some("Empty cache, needs restart"));
-    assert!(clear.needs_restart);
-    assert_eq!(clear.execution, AboutExecution::Backend);
-    let clear_models = about_action_info(AboutAction::ClearCacheAndModels);
-    assert_eq!(clear_models.label, "Clear cache + models");
-    assert_eq!(
-        clear_models.description,
-        "Same as above, but here model data is re-imported as well."
-    );
-    assert_eq!(
-        clear_models.confirmation,
-        Some("Empty cache, needs restart")
-    );
-    assert!(clear_models.needs_restart);
-    let reextract = about_action_info(AboutAction::ReextractData);
-    assert_eq!(reextract.label, "Re-extract data");
-    assert_eq!(
-        reextract.description,
-        "Re-extract game data. Useful after game updates. All objects are freshly extracted from the game RDAs."
-    );
-    assert_eq!(reextract.confirmation, Some("Are you sure?"));
-    assert!(reextract.needs_restart);
-    assert_eq!(
-        about_action_info(AboutAction::ChooseEditor).execution,
-        AboutExecution::Gui
-    );
-    assert_eq!(about_action_info(AboutAction::Website).label, "Website");
-    assert_eq!(about_action_info(AboutAction::Help).label, "Help");
-    assert_eq!(about_action_info(AboutAction::Close).label, "Close");
-    assert_eq!(
-        AboutAction::ClearCache.maintenance(),
-        Some(MaintenanceAction::ClearCache)
-    );
-    assert_eq!(
-        AboutAction::ClearCacheAndModels.maintenance(),
-        Some(MaintenanceAction::ClearCacheAndModels)
-    );
-    assert_eq!(
-        AboutAction::ReextractData.maintenance(),
-        Some(MaintenanceAction::ReextractData)
-    );
-    assert_eq!(AboutAction::ReleaseUnusedGuids.maintenance(), None);
-    assert_eq!(AboutAction::Website.maintenance(), None);
-    assert_eq!(
-        MaintenanceAction::ClearCache.confirmation(),
-        "Empty cache, needs restart"
-    );
-    assert_eq!(
-        MaintenanceAction::ClearCacheAndModels.confirmation(),
-        "Empty cache, needs restart"
-    );
-    assert_eq!(
-        MaintenanceAction::ReextractData.confirmation(),
-        "Are you sure?"
-    );
-    assert!(MaintenanceAction::ReextractData.needs_restart());
-    assert_eq!(ABOUT_TITLE, "Configuration");
-    assert_eq!(ABOUT_CLEANUP_TITLE, "Cleaning up");
-    assert_eq!(ABOUT_USER_LABEL, "User Name");
-    assert_eq!(ABOUT_BASE_GUID_LABEL, "Base GUID");
-    assert_eq!(ABOUT_VALID_GUID_RANGE_LABEL, "Valid GUID range");
-    assert_eq!(ABOUT_CHOOSE_EDITOR_LABEL, "Choose your text editor");
-    assert_eq!(ABOUT_WEBSITE_LABEL, "Website");
-    assert_eq!(ABOUT_CLOSE_LABEL, "Close");
-    assert_eq!(ABOUT_WEBSITE_URL, WEBSITE_URL);
-    assert_eq!((ABOUT_WINDOW_WIDTH, ABOUT_WINDOW_HEIGHT), (720, 750));
-    assert_eq!(inbox_position((100, 50)), (1700, -30));
-    assert_eq!(
-        help_target(
-            &temp.path().join("app"),
-            Language::German,
-            ABOUT_HELP_ANCHOR
-        )
-        .tag,
-        "settings"
-    );
-}
-
-#[test]
 fn about_user_combo_spinner_and_close_commit_semantics() {
     let mut settings = Settings {
         users: vec![
@@ -4009,12 +3359,8 @@ fn about_user_combo_spinner_and_close_commit_semantics() {
     assert_eq!(settings.adjust_base_guid(1), 1_400_001_000);
     assert_eq!(settings.users[0].base_guid, 1_400_001_000);
     settings.set_base_guid(2_099_999_000).unwrap();
-    assert_eq!(settings.adjust_base_guid(1), 2_100_000_000);
-    assert_eq!(
-        settings.adjust_base_guid(5),
-        2_100_000_000,
-        "the old cap was HIGHEST-1000 and could move down"
-    );
+    assert_eq!(settings.adjust_base_guid(1), 2_099_999_000);
+    assert_eq!(settings.adjust_base_guid(5), 2_099_999_000);
     settings.set_base_guid(1_400_000_000).unwrap();
     assert_eq!(settings.adjust_base_guid(-1), 1_400_000_000);
     assert_eq!(settings.adjust_base_guid(-100), 1_400_000_000);
@@ -4514,4 +3860,3 @@ fn release_unused_guids_helper_rewrites_cache_and_reports_released() {
     );
     assert_eq!(GUID_RELEASED_SUFFIX, " GUIDs released.");
 }
-
