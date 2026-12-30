@@ -5125,22 +5125,13 @@ pub fn refresh_global_build_menu_copy(
 /// 3. Trims any text after the closing `</ModOps>` of the menu file (the
 ///    original only trimmed when at least two lines followed).
 ///
-/// The progress dialog and the "This takes a long time" prompt belong to the
-/// GUI ([`update_build_menus_with`]); unreadable mods are recorded as warnings.  `SPLITMOD` is no longer needed because
+/// The original's progress dialog and blocking "This takes a long time"
+/// prompt are GUI-only; this function never blocks and records unreadable
+/// mods as warnings while continuing.  `SPLITMOD` is no longer needed because
 /// the in-process patcher handles each ModOp independently.
 pub fn update_build_menus(
     layout: &BuildMenuLayout,
     options: &UpdateBuildMenusOptions<'_>,
-) -> Result<UpdateBuildMenusReport, BuildMenuError> {
-    update_build_menus_with(layout, options, &mut |_, _, _| true)
-}
-
-/// [`update_build_menus`] with a callback before each mod: number, total and
-/// folder name (`_PROGRESSSET`, 74424). `false` stops the scan (74463).
-pub fn update_build_menus_with(
-    layout: &BuildMenuLayout,
-    options: &UpdateBuildMenusOptions<'_>,
-    on_mod: &mut dyn FnMut(usize, usize, &str) -> bool,
 ) -> Result<UpdateBuildMenusReport, BuildMenuError> {
     let menu_file = layout.build_menu_path();
     let demands_file = layout.working_demands_path();
@@ -5211,9 +5202,6 @@ pub fn update_build_menus_with(
     let mut population_modified = false;
 
     for name in &candidates {
-        if !on_mod(report.mods_scanned + 1, candidates.len(), name) {
-            break;
-        }
         report.mods_scanned += 1;
         if name.starts_with('-') || name.starts_with('.') {
             continue;
