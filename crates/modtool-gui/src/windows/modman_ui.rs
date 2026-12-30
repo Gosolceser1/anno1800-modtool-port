@@ -408,7 +408,7 @@ impl ToolDialog for ModManDialog {
                 match (code, list) {
                     (LVN_ITEMCHANGED, _) => self.show_description(list),
                     (LVN_BEGINDRAG, _) => self.drag.begin(list.var()),
-                    (NM_DBLCLK, List::Source) => self.add(List::Inactive),
+                    // A double click in the left list does nothing (44987).
                     (NM_DBLCLK, List::Inactive) => self.set_active(true),
                     (NM_DBLCLK, List::Active) => self.set_active(false),
                     _ => {}

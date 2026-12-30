@@ -19,7 +19,7 @@ use crate::ui::form::{COL_BACKCOLOR, COL_BLUE, COL_GREEN, COL_RED, Lang, transla
 use crate::ui::messages::Messages;
 use crate::ui::native::{NativeForm, UiEvent, message_box};
 use crate::ui::tool_dialog::{
-    EN_CHANGE, LVN_BEGINDRAG, LVN_ITEMCHANGED, ListRow, NM_DBLCLK, RowDrag, ToolDialog,
+    EN_CHANGE, LVN_BEGINDRAG, LVN_ITEMCHANGED, ListRow, NM_CLICK, NM_DBLCLK, RowDrag, ToolDialog,
     create_form, fill_list, run, select_name, selected_names,
 };
 use crate::windows::popups::last_user_input;
@@ -180,7 +180,6 @@ impl ComposerDialog {
         let first = |list| selected_names(&self.form, list).into_iter().next();
         let mod_name = first(MODS);
         let package = first(PACKAGES).filter(|name| name != UP);
-        self.form.set_visible_var("$BTADDPCK", true);
         self.form.set_visible_var("$BTUNPACKPCK", package.is_some());
         let mods = self.manager.new_mods_dir.clone();
         let packages = match &self.package {
@@ -611,6 +610,8 @@ impl ToolDialog for ComposerDialog {
             UiEvent::Notify { id, code, .. } => match (code, self.form.var_by_control_id(id)) {
                 (LVN_ITEMCHANGED, Some(MODS | PACKAGES)) => self.selection_changed(),
                 (LVN_BEGINDRAG, Some(list @ (MODS | PACKAGES))) => self.drag.begin(list),
+                // The button to add mods appears with the first click (63896).
+                (NM_CLICK, Some(MODS | PACKAGES)) => self.form.set_visible_var("$BTADDPCK", true),
                 (NM_DBLCLK, Some(PACKAGES)) => self.double_click(),
                 _ => {}
             },

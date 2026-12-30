@@ -234,8 +234,8 @@ impl<'a> FirstRun<'a> {
             "$BTENG" => self.choose_language(Lang::English),
             "$BTPATH" => {
                 let title = translate(self.setup.language, "Point to your Anno 1800 gamefolder");
-                let current = self.setup.game_path.clone();
-                let folder = crate::ui::file_dialog::pick_folder(self.form.hwnd, &title, &current);
+                let last = Path::new("");
+                let folder = crate::ui::file_dialog::pick_folder(self.form.hwnd, &title, last);
                 self.choose_folder(folder.as_deref());
             }
             _ => {
