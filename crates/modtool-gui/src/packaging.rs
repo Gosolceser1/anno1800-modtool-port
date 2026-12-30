@@ -1,26 +1,6 @@
-//! Mod-folder packaging shared by the editors (`CREATEMOD`, `SAVELANGUAGES` /
-//! `SAVELANGUAGE`, `SAVEMODTOOLDATA`, updated Anno Mod Loader `modinfo.json`).
-//!
-//! Source mapping (`_research/autoit/AssetEditor.decoded.au3`):
-//!
-//! * `SAVELANGUAGES` 53899–53907 + `SAVELANGUAGE` 53908–53958: for every file
-//!   in `$G_LANGUAGE_TEXTFILES` (`38954`) writes
-//!   `data/config/gui/texts_<lang>.xml` as a ModOps document adding `<Text>`
-//!   entries (`GUID` + `Text`) to `/TextExport/Texts`; only GUIDs in the mod
-//!   range (`$G_BASEGUIDLOWEST` = `1400000000`) are written.
-//! * `CREATEMODTAG` 69447–69461: `modtool.tag` (`[ModTool]`, content type,
-//!   `GUIDs used:` + one GUID per line); `CREATEMOD` writes the mod folder
-//!   with `data/config/export/main/asset/assets.xml` and `modtool.desc`.
-//! * Updated Anno Mod Loader (<https://jakobharder.github.io/anno-mod-loader/>):
-//!   `modinfo.json` (Anno 1800) placed at the mod root alongside the legacy
-//!   metadata, validated before writing.
-//!
-//! The interactive `CREATEMOD` dialog (F14) is ported in `createmod_ui.rs`
-//! (`CreateModDialog` / `open_create_mod`) and calls [`package_mod`] with the
-//! already-produced ModOps XML, metadata and language entries; the same
-//! function is used by `effectlist_ui.rs`, `research_app.rs` and tests.
-//! `pack.7z` and session sets go through the shipped 7-Zip ([`zip_pack`],
-//! [`zip_unpack`]).
+//! Writes mod folders for the editors (`CREATEMOD`, `SAVELANGUAGE` 53908,
+//! `CREATEMODTAG` 69447) and runs the shipped 7-Zip (`ZIPPACK`/`ZIPUNPACK`
+//! 63616-63624). New mods also get a `modinfo.json` for the mod loader.
 
 use std::ffi::OsStr;
 use std::fs;

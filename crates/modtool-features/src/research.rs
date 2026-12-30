@@ -1738,12 +1738,6 @@ pub fn save_research_data(
 // ResearchEditor controller
 // ---------------------------------------------------------------------------
 
-fn read_cached_trigger_state(editor_files: &Path) -> Result<Option<TriggerState>, ResearchError> {
-    let store = TriggerCacheStore::new(editor_files);
-    let restored = store.load_state(Guid::new(RESEARCH_CENTER))?;
-    Ok(restored.map(|restore| restore.state))
-}
-
 /// Result of toggling the "Bonus Mods" checkbox.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BonusToggleReport {
@@ -1801,24 +1795,11 @@ impl ResearchEditor {
         self.reload()
     }
 
-    /// `UPDATERESEARCH` (and the `FINDTRIGGERS` cache branch when the generated
-    /// trigger file is absent): reload the working assets into `data` and load
-    /// the standalone costs for the Research Center.
+    /// `UPDATERESEARCH` (70332). The remembered trigger is only looked up when
+    /// the window opens (`FINDTRIGGERS`), so that a restore shows the defaults.
     pub fn reload(&mut self) -> Result<UpdateReport, ResearchError> {
-        let mut report = update_research_state(&self.layout, self.bonus_mods, &mut self.data)?;
-        if report.trigger_file.is_none() {
-            match read_cached_trigger_state(&self.trigger_cache) {
-                Ok(Some(state)) => self.data.trigger_state = state,
-                Ok(None) => {}
-                Err(error) => {
-                    report
-                        .warnings
-                        .push(format!("could not read cached trigger state: {error}"));
-                }
-            }
-        }
         self.form = GodlikeForm::default();
-        Ok(report)
+        update_research_state(&self.layout, self.bonus_mods, &mut self.data)
     }
 
     /// `REFRESHGODLIKES`: list rows for the current dictionary and bonus flag.

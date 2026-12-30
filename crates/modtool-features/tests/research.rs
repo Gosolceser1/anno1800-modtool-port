@@ -932,7 +932,6 @@ fn real_bundled_research_files_load_and_round_trip() {
         eprintln!("skipping real research test: ModTool_5.5/ModTool/EditorFiles not present");
         return;
     };
-    let names = NameTable::new();
     let mut editor = open_editor(&layout);
     let report = editor.reload().expect("update report");
     assert!(
@@ -1173,6 +1172,23 @@ fn saving_again_uses_the_same_trigger_guids() {
     let first = fs::read(&file).unwrap();
     editor.save_research().unwrap();
     assert_eq!(fs::read(&file).unwrap(), first);
+}
+
+#[test]
+fn restore_brings_back_the_default_trigger() {
+    let Some((_temp, layout)) = real_layout() else {
+        return;
+    };
+    let mut editor = open_editor(&layout);
+    editor.data.trigger_state.unlock_population.amount = Some(1234);
+    editor.save_research().unwrap();
+    editor.reload().unwrap();
+    assert_eq!(
+        editor.data.trigger_state.unlock_population.amount,
+        Some(1234)
+    );
+    editor.restore().unwrap();
+    assert_eq!(editor.data.trigger_state, default_research_trigger_state());
 }
 #[test]
 fn real_restore_bonus_uses_godlike_bonus_sources() {
