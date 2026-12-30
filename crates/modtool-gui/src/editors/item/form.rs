@@ -283,6 +283,10 @@ fn choices(model: &mut ItemModel) -> [Choice<'_>; 6] {
     ]
 }
 
+/// The lists that take in a value they do not have: `GUICtrlSetData` adds it
+/// as a last row, but does not select it (49516-49526).
+const OPEN_COMBOS: [&str; 3] = ["$IACTIONITEMACTION", "$IACTIONTARGET", "$IACTIONSCOPE"];
+
 /// The row a combo box shows for a value; items without a type are
 /// specialists, like in an empty window (72750).
 fn choice_index(var: &str, values: &[&str], value: Option<&str>) -> usize {
@@ -464,7 +468,21 @@ pub(crate) fn show(form: &NativeForm, model: &ItemModel, texts: &GameTexts, reso
     form.set_text("$BTTEMPLATE", &model.template);
     form.update_tip("$BTTEMPLATE", &format!("Template: {}", model.template));
     for (var, values, value) in choices(&mut model) {
-        form.combo_select(var, choice_index(var, values, value.as_deref()));
+        let row = choice_index(var, values, value.as_deref());
+        if OPEN_COMBOS.contains(&var) {
+            let own = value
+                .as_deref()
+                .filter(|value| row == 0 && !value.trim().is_empty() && value.trim() != "-");
+            let rows: Vec<String> = values
+                .iter()
+                .copied()
+                .chain(own)
+                .map(str::to_owned)
+                .collect();
+            form.combo_set_items(var, &rows, Some(row));
+        } else {
+            form.combo_select(var, row);
+        }
     }
     for var in OPTION_INPUT_VARS {
         if let Some(value) = field(&mut model, var) {
@@ -517,7 +535,8 @@ pub(crate) fn read(form: &NativeForm, loaded: &ItemModel) -> ItemModel {
     let mut model = loaded.clone();
     for (var, values, value) in choices(&mut model) {
         let selected = form.combo_selected(var).unwrap_or(0);
-        if selected != choice_index(var, values, value.as_deref()) {
+        // The row behind the known ones is the loaded value itself.
+        if selected < values.len() && selected != choice_index(var, values, value.as_deref()) {
             // " - " is no action, target or scope.
             *value = values
                 .get(selected)
