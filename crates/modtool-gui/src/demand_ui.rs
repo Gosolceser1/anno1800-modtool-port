@@ -22,11 +22,11 @@ use modtool_core::asset_xml::{Document, NodeId};
 use modtool_features::icons::IconLibrary;
 
 use crate::form::{ControlSpec, Lang, translate};
-use crate::form_data_extra;
 use crate::icon_ui::decode_image;
 use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, pump_messages};
 use crate::object_icon::{alpha_blend_over, resize_bicubic};
 use crate::resources::Resources;
+use crate::tables;
 use crate::texts::GameTexts;
 
 // ---------------------------------------------------------------------------
@@ -946,14 +946,14 @@ pub fn compose_button_image(background: &RgbaImage, front: &RgbaImage) -> RgbaIm
 // ---------------------------------------------------------------------------
 
 /// Control table of `CREATEDEMANDPREVIEW` (F57): the 61 inventory rows of
-/// `form_data_extra::form("F57")` (8 `CREATEWINDOW` frame pictures, the
+/// `tables::form("F57")` (8 `CREATEWINDOW` frame pictures, the
 /// duplicate 430×40 `top_clear.bmp`, `$TITLE`, labels Basics/Luxury,
 /// `$BTCLOSEDEMANDPREVIEW` and the 24 + 24 `$DEMANDSBASICS[n]` /
 /// `$DEMANDSLUXURY[n]` bitmap buttons) with a single-space placeholder
 /// tooltip on the 48 demand buttons so the native runtime registers them for
 /// `GUICtrlSetTip` (deviation 4).
 pub fn demand_preview_specs() -> Vec<ControlSpec> {
-    let Some(form) = form_data_extra::form("F57") else {
+    let Some(form) = tables::form("F57") else {
         return Vec::new();
     };
     let mut specs = form.controls.to_vec();
@@ -973,7 +973,7 @@ fn static_preview_specs() -> Result<&'static [ControlSpec], String> {
     if let Some(specs) = SPECS.get() {
         return Ok(specs);
     }
-    let Some(extra) = form_data_extra::form("F57") else {
+    let Some(extra) = tables::form("F57") else {
         return Err("F57 CREATEDEMANDPREVIEW inventory spec not available".to_owned());
     };
     let specs = demand_preview_specs();
@@ -1046,7 +1046,7 @@ impl DemandPreviewPanel {
         product_guid: &str,
         population_guid: Option<&str>,
     ) -> Result<Self, String> {
-        let Some(extra) = form_data_extra::form("F57") else {
+        let Some(extra) = tables::form("F57") else {
             return Err("F57 CREATEDEMANDPREVIEW inventory spec not available".to_owned());
         };
         let copy_report = ensure_population_copy(layout)?;

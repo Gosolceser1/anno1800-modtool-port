@@ -24,7 +24,6 @@ use crate::object_icon::IconContext;
 use crate::packaging::{MODTOOL_TAG_FILE, validate_export_modops};
 use crate::popups::{Choice, choose};
 use crate::quickload::{QuickRequest, quick_load};
-use crate::quicksave::sorted_mod_folder_name;
 use crate::tool_dialog::{ToolDialog, create_form_with, run_blocking};
 
 const LIST: &str = "$LVITEMLIST";
@@ -145,7 +144,7 @@ impl<'a> EffectListDialog<'a> {
         context: &IconContext<'a>,
         free_guid: &'a dyn Fn() -> String,
     ) -> Result<Self, String> {
-        let mut controls = crate::form_data_extra::form("F48")
+        let mut controls = crate::tables::form("F48")
             .ok_or("form F48 is not defined")?
             .controls
             .to_vec();
@@ -264,7 +263,7 @@ impl<'a> EffectListDialog<'a> {
         validate_export_modops(&modops)?;
         let settings = Settings::load(&crate::paths::home(resources));
         let first = settings.is_ok_and(|load| load.settings.modtool_first);
-        let folder = sorted_mod_folder_name(first, &format!("lst_{clean}"));
+        let folder = format!("{}lst_{clean}", modtool_features::export::sorter_prefix(first));
         let folder = self.new_mods.join(folder);
         write_object_mod(&folder, "Effect list", modops.as_bytes(), &guid, name, &[])?;
         // 68115: no empty line at the end, unlike CREATEMODROOT.

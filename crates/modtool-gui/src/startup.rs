@@ -427,9 +427,7 @@ impl<'a> Stage<'a> {
     /// The cache part of `_STARTUP` (42990-43023).
     fn create_cache(&mut self, home: &Path, settings: &Settings) -> Result<(), String> {
         self.wait_status("", "Cleaning up...", "", 0);
-        for warning in crate::quicksave::cleanup_editor_files(home, "").warnings {
-            eprintln!("warning: {warning}");
-        }
+        crate::quick_files::clean_up(home);
         if let Some(res) = &self.resources.res_dir {
             copy_folder(&res.join("cache"), &home.join("Temp"));
         }

@@ -37,13 +37,12 @@ use windows_sys::Win32::Foundation::HWND;
 use crate::app::{APP_TITLE, EditorKind, LaunchOptions, open_external_xml_editor};
 use crate::editor_tools::*;
 use crate::form::{COL_BACKCOLOR, COL_GREEN, COL_RED, Lang, translate};
-use crate::form_data_vehicle::{VEHICLE_CONTROLS, VEHICLE_MENUS, VEHICLE_WINDOW};
 use crate::guid_allocator::{GuidAllocator, free_guid_with_extra};
 use crate::history::HistoryHost;
 use crate::load_helpers::show_guid;
 use crate::loader::{CatalogLoader, LoadTarget, LoadedCatalog, LoaderEvent, load_object};
 use crate::mod_export::{
-    apply_create_mod_install_defaults, apply_export_modtool_block, attach_export_model,
+    apply_create_mod_install_defaults, attach_export_model,
     base_modtool_data, create_mod_export_status, ensure_export_resources, export_app_root,
     export_layout, model_path_for_guid, modtool_author,
 };
@@ -53,12 +52,13 @@ use crate::native::{
 use crate::object_icon::DEFAULT_BACKDROP;
 use crate::object_picks::{PickerSeam, pick_quick};
 use crate::popups::{Choice, Rows};
-use crate::quick_files::{restore_quick, save_form_quick_compat};
+use crate::quick_files;
 use crate::quickload::QuickRequest;
 use crate::related::Relation;
 use crate::resources::Resources;
 use crate::save_tools::{self, ExportTriggers, SavedMod};
 use crate::search::{FilterXmlResult, find_by_xml};
+use crate::tables::vehicle::{VEHICLE_CONTROLS, VEHICLE_MENUS, VEHICLE_WINDOW};
 use crate::texts::GameTexts;
 use crate::trigger_output::AssetPoolScope;
 use crate::trigger_state::TriggerState;

@@ -93,7 +93,7 @@ impl ProgressOverlay {
             ProgressKind::Main => "F38",
             ProgressKind::Start => "F39",
         };
-        let table = crate::form_data_extra::form(id).ok_or("progress window")?;
+        let table = crate::tables::form(id).ok_or("progress window")?;
         let mut window = table.window;
         window.color_key = 0x00FF_00FF;
         window.background = COL_BACKCOLOR;

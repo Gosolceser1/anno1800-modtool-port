@@ -8,13 +8,13 @@
 use std::collections::BTreeMap;
 
 use modtool_gui::form::Lang;
-use modtool_gui::form_data_buildings::{
+use modtool_gui::native::{CreateOptions, NativeForm, inspect};
+use modtool_gui::resources::Resources;
+use modtool_gui::tables::buildings::{
     FACTORY_CONTROLS, FACTORY_EXTRAS_CONTROLS, FACTORY_EXTRAS_WINDOW, FACTORY_MENUS,
     FACTORY_WINDOW, FARM_CONTROLS, FARM_EXTRAS_CONTROLS, FARM_EXTRAS_WINDOW, FARM_MENUS,
     FARM_WINDOW,
 };
-use modtool_gui::native::{CreateOptions, NativeForm, inspect};
-use modtool_gui::resources::Resources;
 
 fn resources() -> Resources {
     Resources::discover(None, None, None, None, None)

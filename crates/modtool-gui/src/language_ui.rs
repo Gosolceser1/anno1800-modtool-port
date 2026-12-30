@@ -41,7 +41,7 @@ pub(crate) fn choose_language(parent: HWND, lang: Lang, resources: &Resources) -
         message_box(parent, &error, crate::app::APP_TITLE, 0x30);
         return None;
     }
-    crate::editor_tools::clear_quick_sandbox(resources);
+    crate::quick_files::clear(&crate::quick_files::temp_folder(resources, None), None);
     crate::app::request_in_process_restart();
     Some(chosen)
 }

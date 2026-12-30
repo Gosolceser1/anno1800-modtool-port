@@ -13,11 +13,11 @@ use windows_sys::Win32::Foundation::{HWND, POINT};
 use windows_sys::Win32::UI::WindowsAndMessaging::{GetCursorPos, IsWindow, SetForegroundWindow};
 
 use crate::form::{ControlSpec, FontSpec, Kind, Lang, Rect, translate};
-use crate::form_data_extra;
 use crate::loader::LoadedCatalog;
 use crate::native::{CreateOptions, NativeForm, UiEvent};
 use crate::object_icon::{DEFAULT_BACKDROP, IconContext};
 use crate::resources::Resources;
+use crate::tables;
 use crate::text_size::string_size;
 use crate::texts::GameTexts;
 
@@ -425,7 +425,7 @@ impl ItemPreview {
         };
         let blank = string_size(" ", 12.0, 800, ARIAL, 344).1;
         let height = (preview.bottom + 24 + blank).max(MIN_HEIGHT);
-        let table = form_data_extra::form(FORM).ok_or("form F10 is not defined")?;
+        let table = tables::form(FORM).ok_or("form F10 is not defined")?;
         let mut window = table.window;
         window.height = height;
         let controls = window_controls(table.controls, &preview, height, icons.lang);
