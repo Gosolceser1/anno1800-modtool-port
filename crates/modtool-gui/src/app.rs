@@ -1186,6 +1186,8 @@ pub(crate) fn attach_export_model(
     .into_iter()
     .flatten()
     .find(|root| root.join(&relative).is_file());
+    // 53150: `$ODICTCFG` holds the models of the game's own objects.
+    request.install.model_is_original = is_game_model(app_root, &normalized).unwrap_or(!custom);
     if source.is_none() && !custom {
         return;
     }
@@ -1193,7 +1195,20 @@ pub(crate) fn attach_export_model(
     let mut fix = modtool_features::export::ModelRequest::new(normalized);
     fix.zero_terrain_height = zero_terrain_height;
     request.export.model = Some(fix);
-    request.install.model_is_original = !custom;
+}
+
+/// Whether a game object uses this model (`Temp/modelsCFG.cache`, 44346);
+/// `None` without that file.
+fn is_game_model(app_root: &Path, model: &str) -> Option<bool> {
+    let cache = fs::read_to_string(app_root.join("Temp").join("modelsCFG.cache")).ok()?;
+    let mut entries = cache.lines().filter_map(|line| line.split_once("->"));
+    Some(entries.any(|(guid, path)| {
+        let game = guid
+            .trim()
+            .parse::<u32>()
+            .is_ok_and(|guid| guid < modtool_features::export::BASE_GUID_LOWEST);
+        game && path.trim().replace('\\', "/") == model
+    }))
 }
 
 /// `$BTFINDER` (58596–58598): `Run($G_EDITOR & " ""Temp\export\current\assets.xml""")`.
@@ -1516,6 +1531,8 @@ enum ChoiceAction {
 struct ProductExportBundle {
     model: ProductModel,
     output: String,
+    /// `$GGUIDCOLLECTOR` entries of the triggers.
+    collector: String,
     modtool_data: modtool_features::export::ModToolData,
     author: String,
     notes: Vec<String>,
@@ -4631,6 +4648,7 @@ impl App {
         output.push_str(&asset_xml);
         output.push_str("\n</ModOp>\n</ModOps>\n");
         // 56041: OUTPUTTRIGGERS($OUTFILE, $GUID, "") for mod-range GUIDs.
+        let mut collector = String::new();
         match crate::save_tools::append_export_triggers(
             &output,
             &crate::save_tools::ExportTriggers {
@@ -4644,12 +4662,10 @@ impl App {
             self.loaded.as_ref(),
             &self.resources,
         ) {
-            Ok((xml, lint, collector)) => {
+            Ok((xml, lint, triggers)) => {
                 output = xml;
                 notes.extend(lint);
-                if !collector.is_empty() {
-                    notes.push(format!("trigger collector: {collector}"));
-                }
+                collector = triggers;
             }
             Err(error) => notes.push(format!("trigger output not written: {error}")),
         }
@@ -4720,6 +4736,7 @@ impl App {
         Some(ProductExportBundle {
             model,
             output,
+            collector,
             modtool_data,
             author,
             notes,
@@ -4789,6 +4806,7 @@ impl App {
             export.icon_source = Some(icon);
         }
         let mut request = crate::createmod_ui::CreateModRequest::new(export);
+        request.collector = bundle.collector.clone();
         apply_create_mod_install_defaults(&mut request, &self.resources, &app_root);
         Ok(request)
     }

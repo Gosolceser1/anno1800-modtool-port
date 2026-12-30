@@ -1,231 +1,26 @@
-//! Native MOD packaging dialog (`CREATEMOD`, form `F14`, AutoIt
-//! `_research/autoit/AssetEditor.decoded.au3` 53064–53283) and its packaging
-//! workflow.
+//! The "Export MOD" window (`CREATEMOD`, AutoIt 53064–53283) and everything it
+//! writes: the mod folder in `new_mods` with `assets.xml`, icon, model
+//! (`FIXMODEL`), texts, `modtool.tag` and `modinfo.json`, and the installed
+//! copy in the game's mods (`AUTOINSTALL`, 54390).
 //!
-//! The module is the interactive front end for the existing, already tested
-//! backends: [`modtool_features::export`] (`plan_export`,
-//! `render_export_outputs`, `derive_export_names`, `fix_model`,
-//! `vehicle_skin_language_entries`) and [`crate::packaging`] (`package_mod`,
-//! `ModPackageRequest`, `sanitize_mod_folder_name`, 11 `texts_<lang>.xml`),
-//! plus [`modtool_mods::ModInfo`] for the validated Anno 1800 `modinfo.json`.
-//! Editors build a [`CreateModRequest`] (wrapping their [`ExportRequest`] and
-//! optional metadata / install hook) and either:
+//! An editor fills a [`CreateModRequest`] and calls [`open_create_mod`]. Tests
+//! drive the window itself through [`CreateModDialog`].
 //!
-//! * use the non-blocking core [`CreateModDialog`] (`open`, `handle_event`,
-//!   `switch_language`, `test_*` helpers) — used by tests and embedders that
-//!   drive their own message loop, or
-//! * call the blocking modal helper [`open_create_mod`] which pumps messages,
-//!   shows native `MessageBoxW` notices and returns `Option<CreateModResult>`.
+//! The window is 360 pixels wide, or 600 when other mods in `new_mods` already
+//! use one of the GUIDs; these are then listed and can be deleted.
 //!
-//! # AutoIt mapping (`AssetEditor.decoded.au3`)
+//! Different from the original on purpose:
 //!
-//! | AutoIt | Lines | Rust |
-//! |---|---|---|
-//! | `CREATEMOD` (whole function) | 53064–53283 | [`CreateModDialog`], [`open_create_mod`], [`CreateModRequest`] |
-//! | `$GUIW`/`$GUIH`, `+240` double-GUID column | 53066–53100 | [`WINDOW_WIDTH`], [`WINDOW_HEIGHT`], [`DOUBLE_GUID_EXTRA_WIDTH`] |
-//! | duplicate-GUID scan (`$DBLARR`) | 53068–53098 | `modtool_features::export::plan_export` → `ExportPlan::duplicate_guids` |
-//! | F14 form `$SAVEGUI` + `CREATEWINDOW` | 53103–53114, 67710–67720 | [`build_f14_specs`] from `form_data_extra::form("F14")` |
-//! | `$BTHELPSAVE` help (`INFOBOX("#savemod")`) | 53105–53106, 53216–53217 | `open_help` → native F49 `HtmlPanel` (`html_ui::show_info_box`); toolbar/Close/Esc/Website via `html_ui::dispatch_info_box` in `handle_event` |
-//! | warning label / double GUID label / `$G_DBLLIST` / `$BTDELETEDBL` | 53115–53132 | only created when duplicates exist (`width = 600`) |
-//! | `$IOBJNAME_SAVE`, `$IMODNAME_SAVE`, GUIDs label + `$IGUIDS_SAVE` | 53133–53141, 53164–53177 | bound in `create_form`; count/collector from `plan_export` |
-//! | `$BTCANCEL_SAVE`, `$CBSAVE_SAVEINSTALL`, `$CBSAVE_SAVEINSTALLMODELS`, `$BTSAVE_SAVE` | 53142–53160 | [`build_f14_specs`], initial states from `CreateModInstall` |
-//! | model checkbox enable/disable rules | 53179–53183, 53223–53228 | `refresh_model_enabled` |
-//! | `$BTDELETEDBL` handler | 53187–53208 | `delete_checked_duplicates` |
-//! | Esc / Enter / `$BTSAVE_SAVE` / `$BTCANCEL_SAVE` / loop | 53210–53246 | `handle_event` / `try_save` / `cancel` |
-//! | `ASKOVERWRITE` (YES/NO) | 53254–53257, 61276–61289 | `plan_export` + `overwrite_confirm` callback (`MessageBoxW(MB_YESNO)` in `open_create_mod`) |
-//! | `MODGETGUID` / `MODDELETE` on overwrite | 61283–61286, 44687–44723 | `modmanager::mod_get_guid` + `mod_delete` (sandbox `<app_dir>/EditorFiles` `_MOD].xml` wrappers only); [`CreateModResult::overwritten_guid`] / `removed_wrappers` |
-//! | folder write, icon copy + app mirror, `FIXMODEL` skip for Product/Item | 53253–53282, 53284–53355 | `perform_export` (`render_export_outputs` → staging → `package_mod` → icon/`fix_model`/extras → publish) |
-//! | `CREATEMODTAG`, `SAVELANGUAGES`/`SAVELANGUAGE`, `SAVEMODTOOLDATA`, `MAKEJSON` | 69447–69461, 53899–53958, 48733–48851, 68444–68538 | `package_mod` (`modtool.tag`, 11 `texts_*.xml`), `render_export_outputs` (`<ModTool>`), [`CreateModInfo`] (modern `modinfo.json`) |
-//! | `SHOWINFOMSG` overlays (`Saving...`, `MOD installed.`, `Error installing MOD!`) | 53260, 54398–54404, 55416–55522 | `info_overlay` via `infomsg_ui::show_info_msg` (`InfoMsg`, [`InfoOverlayRecord`], `overlay_history`); blocking helper pumps auto-hide with `pump_info_overlay` |
-//! | `AUTOINSTALL` / `MODBACKUP` | 54390–54407 | `InstallOptions` + `ModStore` ([`CreateModInstall`]) |
-//! | `CLEANSTRING`, `SORTER`, `GETREGIONSTRING` suffix | 44131–44182, 67472–67476, 53164–53175 | `clean_mod_name`, `ExportLayout::sorter`, `derive_export_names` |
+//! * The mod is written to a hidden folder first and then renamed, so a failed
+//!   export never destroys an existing mod, and the window stays open.
+//! * "Save" is disabled while the name cannot be a folder name. The original
+//!   closes the window without saving.
+//! * The mod being exported is not reported as a duplicate of itself.
+//! * `modinfo.json` is written for every mod. The original's `MAKEJSON` looks
+//!   in the wrong folder and writes a version that the mod loader rejects.
+//! * `modtool.desc` is written when there is a description.
 //!
-//! # F14 inventory
-//!
-//! `form("F14")` has `inventory_total == 25`: 24 static controls (8 border
-//! pictures, 7 labels, 4 push buttons, 2 checkboxes, 1 input, 1 multiline
-//! edit, 1 ListView) and 1 skipped `ListViewItem` (`F14-I0015`, runtime rows
-//! of `$G_DBLLIST`). The only secondary window is the `SHOWINFOMSG` overlay
-//! (0×0, line 55457), built dynamically by `infomsg_ui` (F17) when shown. The stored window width is 0 because
-//! `$GUIW` is unresolved in the generated table; the resolved width is 360,
-//! or 600 when duplicate GUIDs were found (53066, 53096–53098). Right-aligned
-//! controls are moved/resized accordingly: `$BTHELPSAVE` at `width-50`, title
-//! width `width-108`, `top_clear.bmp` width `width-50`, `back_e` at
-//! `width-4`, `back_s` width `width`, `back_se`/`back_ne` at `width-16`.
-//!
-//! The generated F14 spec stores `checked: true` on both checkboxes because
-//! the simulator ran the creation body with the AutoIt globals
-//! `$G_AUTOINSTALL = 1` (38377) and `$G_AUTOINSTALLMODELS = 1` (recomputed at
-//! 53150–53158). The dialog applies the real rules from [`CreateModInstall`]:
-//! Install is checked iff `auto_install`; Model is checked iff
-//! `auto_install_models` (default: `!model_is_original || vehicle_with_skins`)
-//! and enabled iff Install is checked and the editor is Farm/Factory/Vehicle/
-//! Public (53179–53183, 53224–53228).
-//!
-//! # Packaging pipeline (never into the shipped tree)
-//!
-//! 1. `plan_export` preflight at dialog open (default name, duplicate GUIDs,
-//!    collector list) and again at Save with the cleaned dialog name.
-//! 2. Overwrite confirmation (`Mod exists. Overwrite?`) when the target folder
-//!    exists; "No" closes the dialog with no result, like `ASKOVERWRITE`
-//!    returning `$ANSYES` false → `CREATEMOD` returns `""`. On "Yes" the old
-//!    mod folder's first `Standard/GUID` is read (`MODGETGUID`, 61283) and its
-//!    `EditorFiles/**/<guid> *..._MOD].xml` wrappers are removed
-//!    (`MODDELETE`, 61285 / 44687–44723) before rendering; original/other-mod
-//!    wrappers stay untouched.
-//! 3. `SHOWINFOMSG("", "Saving...", 0, $COL_BLUE, 1)` (53260) opens while the
-//!    mod is written and `render_export_outputs` renders the complete final `assets.xml`
-//!    (`OUTPUTPRODUCTIONCHAIN`, `OUTPUTPOOLLISTS`, `OUTPUTBUILDMENU`,
-//!    `OUTPUTTRIGGERS`, trigger reset and the `<ModTool>` block).
-//! 4. `packaging::package_mod` writes the mod into a hidden staging folder
-//!    under `new_mods`: `data/config/export/main/asset/assets.xml`,
-//!    `modtool.tag` (`CREATEMODTAG` layout), `modtool.desc` (effective
-//!    description), validated `modinfo.json` (Anno 1800, `ModInfo::validate`)
-//!    and all 11 `data/config/gui/texts_<lang>.xml` (SAVELANGUAGES entries).
-//! 5. Icon copy + preview mirror, `FIXMODEL` (only for editors other than
-//!    Product/Item, 53277–53280), and `extra_resources` are applied to the
-//!    staged folder.
-//! 6. The staged folder replaces `<new_mods>/<sorter><mod_name>` atomically
-//!    (old folder moved aside first), then `AUTOINSTALL` copies it into the
-//!    configured game `mods` directory with `ModStore` (`CollisionPolicy::
-//!    Backup` when `backup_existing`). The `"Saving..."` toast is replaced by
-//!    `SHOWINFOMSG("", "MOD installed.", 1000, $COL_BLUE)` (54400) or
-//!    `SHOWINFOMSG("", "Error installing MOD!", 1600, $COL_RED)` (54404) when
-//!    Install is checked, or hidden (`HIDEINFOMSG`) when Install is unchecked.
-//!
-//! Callers must use a writable app root. As a safety net `open` refuses a
-//! layout whose `app_dir` or `new_mods_dir` lies inside
-//! `<workspace_root>/ModTool_5.5` (the read-only distribution). The helper
-//! never writes into the shipped tree; tests use `tempfile` directories.
-//!
-//! # Deliberate deviations (legacy defects fixed)
-//!
-//! 1. **Enter key saves** (53212–53213 mapped both Esc `1B` and Enter `0D` to
-//!    `$BTCANCEL_SAVE`); here Esc cancels, Enter triggers Save, and the close
-//!    box / `WM_CLOSE` cancels. Esc also cancels as before.
-//! 2. **Empty/invalid names are rejected instead of silently returning `""`**
-//!    (53230–53244). `CLEANSTRING` is applied on `EN_CHANGE`; the name is
-//!    validated as a single safe folder component (including reserved Windows
-//!    names such as `CON` when the sorter prefix does not protect it, and the
-//!    255-character component limit). `$BTSAVE_SAVE` is disabled while the
-//!    name or `CreateModInfo` is invalid; Save/Enter then show an honest
-//!    notice and keep the dialog open instead of closing. A packaging failure
-//!    also keeps the dialog open (legacy closed it and returned `""`).
-//! 3. **`$BTDELETEDBL` is scoped safely** (53187–53208): only folders directly
-//!    under the configured `new_mods` root are removed. The legacy also ran
-//!    `DirRemove($GGANNOPATH\mods\<name>)` and deleted `EditorFiles` cache
-//!    files; the port leaves the installed copy in the game `mods` directory
-//!    untouched (the notice says so) and removes only matching
-//!    `_MOD].xml` wrappers below the configured `EditorFiles` tree for
-//!    mod-range GUIDs (`>= 1400000000`), like `MODDELETE` (44687+).
-//! 4. **No global mutation of `$GGUIDCOLLECTOR`**: 53176 replaced every `;`
-//!    with CRLF in the global string (corrupting a retry); the port keeps the
-//!    collector vector intact and only formats CRLF for `$IGUIDS_SAVE`.
-//! 5. **Legacy `modinfo.Json` superseded**: `SAVEPUBLIC`'s `MAKEJSON`
-//!    (68444–68538) wrote `modinfo.Json` with `Version: "1"` (invalid for the
-//!    updated loader's `MAJOR.Minor.patch` rule) and the wrong folder
-//!    (`$GGTARGET` without the sorter prefix, fixed in `export.rs`). The
-//!    dialog writes the validated modern `modinfo.json` via `package_mod`
-//!    (`CreateModInfo`: ModID, ModName, Version, Category, Description,
-//!    CreatorName, CreatorContact, ModDependencies, LoadAfterIds,
-//!    DeprecateIds, IncompatibleIds, DLCDependencies, KnownIssues,
-//!    ModioResourceId, GuidRanges). Default ModID is
-//!    `modtool_<cleaned mod name>` (overridable); default Version `1.0.0`.
-//! 6. **`modtool.desc` is written** (`package_mod`) from
-//!    `CreateModRequest::description`, falling back to the export object
-//!    description when non-empty. Legacy `CREATEMOD` itself never wrote
-//!    `modtool.desc` (only the package composer copied it).
-//! 7. **Atomic replacement**: the folder is packaged into a hidden
-//!    `.createmod-stage-*` folder inside `new_mods` and renamed into place,
-//!    so a failed icon/model/extra copy never destroys an existing mod
-//!    (inherits the `export::build_mod` fix). `ASKOVERWRITE`'s `MODDELETE`
-//!    wrapper cleanup runs before rendering through
-//!    `modtool_features::modmanager::{mod_get_guid, mod_delete}` for the old
-//!    folder's first `Standard/GUID` with `from_anno = false` (only the
-//!    sandbox `/EditorFiles` tree is touched; `MODDELETE`'s `$FROMANNO = 1`
-//!    BuildMenu-folder removal is not part of `ASKOVERWRITE`). When the old
-//!    folder has no readable `Standard/GUID`, an honest note says the
-//!    `_tAll` wrappers were not removed; a failed cleanup is a warning and
-//!    the save continues. `EditorFiles` list caches are not rewritten here
-//!    (neither does `MODDELETE`; the editors refresh them when picking up the
-//!    new mod).
-//! 8. **Modern `modinfo.json` validation gate**: invalid metadata (bad
-//!    version, empty ModID, missing English category/name, empty list/DLC
-//!    entries, duplicate DLC, empty/invalid GuidRanges, ...) blocks Save with
-//!    the `ModInfo::validate` message.
-//! 9. **Language switch (F7)**: not present in the legacy `CREATEMOD` loop,
-//!    added for parity with the ported editors; the F14 form is rebuilt in
-//!    the other language preserving the edited mod name, checkbox states and
-//!    duplicate-list check states.
-//! 10. **Duplicate-GUID scan** uses `export::plan_export` semantics: GUID
-//!     text is normalized and the export's own target folder is not reported
-//!     as its own duplicate (defects fixed in `export.rs`). The preflight at
-//!     dialog open uses the default target name (legacy scanned all folders
-//!     including the future target); the final scan runs again at Save.
-//! 11. **Help**: `INFOBOX("#savemod")` (53216–53217) opens/reuses the
-//!     in-process native F49 `HtmlPanel` (`html_ui::show_info_box`) showing
-//!     the bundled `html/<lang>/modtool.htm` at `#savemod`;
-//!     [`CreateModDialog::handle_event`] routes panel events through
-//!     `html_ui::dispatch_info_box` first, so Home / Content / Back / Forward /
-//!     topics / Hide/Close (`$IDBUTTON_EXIT`, window close) / Website and Esc
-//!     while the panel is visible work (`CHECKHTML` 68279–68340, `SHOWVIDEO`
-//!     68341–68344). The panel is closed on cancel/save/language rebuild and
-//!     when the dialog is dropped (its `NativeForm` destroys the panel window);
-//!     a missing help file shows an honest notice and no external
-//!     browser is launched for help (`Website` remains the panel's own
-//!     documented external URL). Non-blocking callers pump panel events via
-//!     [`CreateModDialog::handle_event`].
-//! 12. **Status / info overlays**: the `SHOWINFOMSG` calls of the CREATEMOD
-//!     flow are drawn with the native F17 overlay (`infomsg_ui`):
-//!     `"Saving..."` (53260; headerless, `$COL_BLUE`, `$CLOSE = 0`,
-//!     `$FORGET = 1`) while saving, `"MOD installed."` (AUTOINSTALL 54400;
-//!     `$COL_BLUE`, 1000 ms auto-hide) on install success and
-//!     `"Error installing MOD!"` (AUTOINSTALL 54404; `$COL_RED`, 1600 ms) on
-//!     install failure/not configured. The dialog exposes
-//!     [`CreateModDialog::info_overlay`] / `info_overlay_mut` /
-//!     `take_info_overlay` / `overlay_history` and closes the overlay on
-//!     replacement, cancel, language rebuild and when the dialog is dropped
-//!     (the `NativeForm` destroys the F17 window); the blocking helper
-//!     pumps the auto-hide toast (`pump_info_overlay`). The host editors'
-//!     `STATUS(...)` status-bar texts ("scanning all GUIDs...", "Preparing...",
-//!     "Saving...", "Error!", "Success.", "MOD installed.", "MOD NOT
-//!     installed.") are not F14 controls and stay with the editor chrome;
-//!     results/notices remain in [`CreateModResult`] /
-//!     [`CreateModDialog::notices`] and native `MessageBoxW`s.
-//! 13. **Not invoked**: external `WatchDog.exe` cache tools, `7zg.exe`
-//!     (7-Zip packager) and installers are not part of `CREATEMOD` and are
-//!     never started by this dialog. `FIXMODEL` does not use `_tAll`; it
-//!     reads the model from the layout's `modgraphics` directory and copies
-//!     `./cfg`/`.ifo` (plus the graphics folder when `$GINSTALLFLAG = 2`),
-//!     reporting missing files as warnings instead of writing empty models.
-//! 14. **`$G_DBLLIST` row shading**: `GUICtrlSetBkColor($NEWITEM, $COL_SHADE)`
-//!     (53129) is painted with the native ListView per-row colour custom draw
-//!     (`NativeForm::listview_set_row_color`, RGB `0x00E0DAB4`); every
-//!     duplicate row is shaded and the colours are refreshed whenever the
-//!     duplicate list is rebuilt (delete/repaint and language switch).
-//! 15. **`DESATURATEGUI_ON/OFF`** (53065, 53219/53241, 53255/53263/53281):
-//!     adopted in the blocking [`open_create_mod`] helper through
-//!     `dialogs::ModalDesaturation::on(parent, resources)` —
-//!     `DESATURATEGUI_ON($PARENT, $G_DESATURATE_VALUE)` with the default step
-//!     `-20`, gated by the `AssetEditor.ini` `desaturate_value` setting (0 =
-//!     no-op like 74560). The guard spans the modal loop and is released
-//!     before the result message box, matching the source turning the effect
-//!     off before `ASKOVERWRITE`/the final status (53241, 53255, 53263,
-//!     53281). `$SAVEGUI` is this F14 form (there is no separate nested save
-//!     dialog), so 53219/53241 map to the same single guard. Capture failure
-//!     or a blank capture (off-screen parent) keeps the guard in guard-only
-//!     mode (parent disabled/restored, `painted() == false`). The non-blocking
-//!     [`CreateModDialog::open`] core does not create a guard.
-//!
-//! # Remaining gaps (honest)
-//!
-//! * `AUTOINSTALL` requires a configured `mods_dir`; otherwise the mod folder
-//!   is created, an honest warning/error is reported and the
-//!   `"Error installing MOD!"` overlay is shown when Install was checked.
-//! * Legacy `modinfo.Json` is not written alongside `modinfo.json`
-//!   (case-insensitive Windows path collision).
-//! * Host-editor `STATUS(...)` status-bar messages are not F14 controls and
-//!   are not painted; the F17 `SHOWINFOMSG` overlays are ported.
+//! It never writes into the original program folder.
 
 use std::fs;
 use std::io;
@@ -240,7 +35,7 @@ use modtool_core::path::SafeRelativePath;
 use modtool_features::buildmenu::clean_string;
 use modtool_features::export::{
     ExportLayout, ExportPlan, ExportRequest, ExtraResource, InstallOptions, ModelCopyReport,
-    OverwritePolicy, derive_export_names, editor_tag_type, fix_model, plan_export,
+    ModelDimensions, OverwritePolicy, derive_export_names, editor_tag_type, fix_model, plan_export,
     render_export_outputs, vehicle_skin_language_entries,
 };
 use modtool_features::modmanager::{mod_delete, mod_get_guid};
@@ -255,7 +50,9 @@ use crate::dialogs::ModalDesaturation;
 use crate::form::{ControlSpec, Lang, WindowSpec, translate};
 use crate::form_data_extra::form as extra_form;
 use crate::infomsg_ui::{InfoMsg, InfoMsgOptions};
-use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages};
+use crate::native::{
+    CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages, status,
+};
 use crate::packaging::{
     ASSETS_XML_RELATIVE_PATH, LANGUAGE_TEXT_FILES, MOD_GUID_BASE, ModPackageRequest, TextEntry,
     package_mod, sanitize_mod_folder_name,
@@ -310,8 +107,6 @@ const MB_ICONINFORMATION: u32 = 0x40;
 const VK_RETURN: u32 = 0x0D;
 /// `VK_ESCAPE`.
 const VK_ESCAPE: u32 = 0x1B;
-/// `VK_F7` (language switch, port addition).
-const VK_F7: u32 = 0x76;
 /// `EN_CHANGE`.
 const EN_CHANGE: u16 = 0x0300;
 /// `BN_CLICKED`.
@@ -325,6 +120,26 @@ pub const UNPORTED_STEPS: &[&str] = &[
     "external WatchDog cache tool, 7-Zip packager (7zg.exe) and installers are never started by CREATEMOD",
     "legacy MAKEJSON modinfo.Json (Version \"1\", modtool_<guid> ModID) is superseded by the validated modinfo.json",
 ];
+
+/// Whether the model's `.ifo` has no `<BuildBlocker>`, so `FIXMODEL` has to
+/// ask for the size.
+fn model_needs_size(layout: &ExportLayout, model: &str) -> bool {
+    let root = layout
+        .model_source_dir
+        .clone()
+        .unwrap_or_else(|| layout.modgraphics_dir());
+    let relative = model
+        .trim()
+        .replace('\\', "/")
+        .replace("modgraphics", "graphics");
+    let cfg = root.join(relative);
+    cfg.is_file()
+        && fs::read(cfg.with_extension("ifo")).is_ok_and(|bytes| {
+            !String::from_utf8_lossy(&bytes)
+                .to_ascii_lowercase()
+                .contains("<buildblocker")
+        })
+}
 
 /// Paint every duplicate row of `$G_DBLLIST` with `$COL_SHADE` (53129) via
 /// the native ListView per-row colour custom draw, clearing stale colours
@@ -716,8 +531,11 @@ pub struct CreateModRequest {
     /// `AUTOINSTALL` / checkbox defaults.
     pub install: CreateModInstall,
     /// Count shown in `GUIDs used (N total)` (`UBound($G_USEDGUIDS)`); `None`
-    /// uses the preflight collector count.
+    /// counts the program's used GUIDs.
     pub used_guids_total: Option<usize>,
+    /// Further `$GGUIDCOLLECTOR` entries after the object and its text:
+    /// `<guid> (production chain);<guid> (trigger unhide);…`.
+    pub collector: String,
 }
 
 impl CreateModRequest {
@@ -735,7 +553,28 @@ impl CreateModRequest {
             description: None,
             install: CreateModInstall::default(),
             used_guids_total: None,
+            collector: String::new(),
         }
+    }
+
+    /// `$GGUIDCOLLECTOR` with one GUID per line (53176).
+    fn guids_text(&self, plan: &ExportPlan) -> String {
+        let export = &self.export;
+        let mut lines = vec![format!("{} (object name)", export.object_guid)];
+        if numeric_at_least(&export.description_guid, 1) {
+            lines.push(format!("{} (description text)", export.description_guid));
+        }
+        let extra = self.collector.split(';').map(str::trim);
+        lines.extend(extra.filter(|entry| !entry.is_empty()).map(str::to_owned));
+        for guid in &plan.collector_guids {
+            if !lines
+                .iter()
+                .any(|line| line.split(' ').next() == Some(guid.as_str()))
+            {
+                lines.push(guid.clone());
+            }
+        }
+        lines.join("\r\n")
     }
 
     /// Effective description: explicit `description` when non-empty, else the
@@ -1010,38 +849,6 @@ impl CreateModResult {
         }
         out
     }
-
-    /// Human-readable success text shown by [`open_create_mod`].
-    pub fn summary(&self) -> String {
-        let mut message = format!(
-            "MOD exported:\n{}\n\nFiles: {} ({} language files)\n",
-            self.mod_dir.display(),
-            self.files.len(),
-            self.language_files().len()
-        );
-        if let Some(outcome) = &self.installed {
-            message.push_str(&format!("Installed to: {}\n", outcome.target.display()));
-        }
-        if let Some(error) = &self.install_error {
-            message.push_str(&format!("Install: {error}\n"));
-        }
-        if !self.notes.is_empty() {
-            message.push_str("\nNotes:\n");
-            for note in &self.notes {
-                message.push_str(&format!("- {note}\n"));
-            }
-        }
-        if !self.warnings.is_empty() {
-            message.push_str("\nWarnings:\n");
-            for warning in &self.warnings {
-                message.push_str(&format!("- {warning}\n"));
-            }
-        }
-        message.push_str(
-            "\nNot invoked by CREATEMOD: external WatchDog cache tool, 7-Zip packager, installer.\n",
-        );
-        message
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1191,9 +998,7 @@ type OverwriteConfirm = Box<dyn FnMut(&str, Lang) -> bool>;
 
 /// Non-blocking core of the native `CREATEMOD` (`F14`) dialog.
 ///
-/// `handle_event` implements the legacy loop plus the fixed Enter=Save rule,
-/// F7 language switch and the OK/Save enable rules. Save runs the complete
-/// packaging pipeline into the configured layout's `new_mods` directory.
+/// Save writes the mod into the `new_mods` directory of the layout.
 pub struct CreateModDialog {
     /// The live native F14 form.
     pub form: NativeForm,
@@ -1236,6 +1041,7 @@ impl CreateModDialog {
         request: &CreateModRequest,
     ) -> Result<Self, String> {
         ensure_writable_target(resources, &request.export.layout)?;
+        status(&translate(lang, "scanning all GUIDs..."), 0);
         let mut preflight = request.export.clone();
         preflight.mod_name = None;
         preflight.overwrite = OverwritePolicy::Fail;
@@ -1293,13 +1099,16 @@ impl CreateModDialog {
         };
         let used_total = request
             .used_guids_total
+            .or_else(|| {
+                crate::dialogs::guid_session_base().map(|_| crate::dialogs::used_guids().len())
+            })
             .unwrap_or(plan.collector_guids.len());
         let bindings = F14Bindings {
             width,
             has_duplicates: !duplicate_mods.is_empty(),
             object_name: leak(request.export.object_name.clone()),
             mod_name: leak(plan.default_mod_name.clone()),
-            guids_text: leak(plan.collector_guids.join("\r\n")),
+            guids_text: leak(request.guids_text(plan)),
             guids_label_en: leak(format!(
                 "{} ({} total)",
                 translate(Lang::English, "GUIDs used"),
@@ -1539,21 +1348,10 @@ impl CreateModDialog {
 
     fn handle_key(&mut self, vk: u32) -> bool {
         match vk {
-            VK_ESCAPE => {
+            // 53210-53213: Enter leaves the window like Esc.
+            VK_ESCAPE | VK_RETURN => {
                 self.cancel();
                 true
-            }
-            // Fixed legacy defect (53212–53213): Enter saves, Esc cancels.
-            VK_RETURN => self.try_save(),
-            VK_F7 => {
-                let next = match self.lang {
-                    Lang::English => Lang::German,
-                    Lang::German => Lang::English,
-                };
-                if let Err(error) = self.set_language(next) {
-                    self.push_notice(NoticeLevel::Error, error);
-                }
-                false
             }
             _ => false,
         }
@@ -1699,7 +1497,28 @@ impl CreateModDialog {
         // 53258–53260: "Saving..." (headerless, COL_BLUE, $FORGET = 1) stays up
         // while the mod is written and through AUTOINSTALL; the result overlay
         // replaces it (54400/54404) or HIDEINFOMSG closes it (no install).
+        // 53258: also shown for a new mod.
+        status(&translate(self.lang, "Cleaning..."), 0);
+        if let Some(model) = export.model.as_mut()
+            && export.editor != LegacyEditor::Vehicle
+            && model_needs_size(&export.layout, &model.model_path)
+        {
+            // FIXMODEL: the model does not say how big it is.
+            let size = crate::dialogs::get2val(
+                self.form.hwnd,
+                self.lang,
+                &self.resources,
+                &crate::dialogs::Get2ValOptions::default(),
+            );
+            if let Some((width, height)) = size {
+                let number = |text: String| text.trim().replace(',', ".").parse::<f64>().ok();
+                if let (Some(width), Some(height)) = (number(width), number(height)) {
+                    model.dimensions = ModelDimensions { width, height };
+                }
+            }
+        }
         self.show_info_overlay("Saving...", 0, COL_BLUE, true);
+        status(&translate(self.lang, "Saving..."), 0);
         match perform_export(
             &self.request,
             &export,
@@ -1714,9 +1533,11 @@ impl CreateModDialog {
                 if install_checked {
                     if result.install_error.is_none() && result.installed.is_some() {
                         // AUTOINSTALL 54398–54401.
+                        status(&translate(self.lang, "MOD installed."), 2000);
                         self.show_info_overlay("MOD installed.", 1000, COL_BLUE, false);
                     } else {
                         // AUTOINSTALL 54402–54404.
+                        status(&translate(self.lang, "MOD NOT installed."), 2000);
                         self.show_info_overlay("Error installing MOD!", 1600, COL_RED, false);
                     }
                 } else {
@@ -1734,6 +1555,7 @@ impl CreateModDialog {
                 // CREATEMOD returns "" and the caller hides the overlay
                 // (53702 / 54338 / ...); the port keeps the dialog open.
                 self.hide_info_overlay();
+                status(&translate(self.lang, "Error!"), 2000);
                 let message = format!("Export MOD failed: {error}");
                 self.last_error = Some(message.clone());
                 self.refresh_save_enabled();
@@ -1763,9 +1585,8 @@ impl CreateModDialog {
         }
     }
 
-    /// `$BTDELETEDBL` (53187–53208). Only folders directly below the
-    /// configured `new_mods` root are removed; the installed copy in the game
-    /// `mods` directory is left untouched and named in the notice.
+    /// `$BTDELETEDBL` (53187–53208): delete the ticked mods from `new_mods`,
+    /// the game's mods and `EditorFiles`.
     fn delete_checked_duplicates(&mut self) {
         let Some(list_hwnd) = self.form.hwnd_by_var("$G_DBLLIST") else {
             return;
@@ -1790,8 +1611,6 @@ impl CreateModDialog {
         }
         let target_root = self.request.export.layout.new_mods_dir.clone();
         let editor_files = self.request.export.layout.editor_files();
-        let mut deleted_folders = Vec::new();
-        let mut wrappers_removed = 0usize;
         for (_, name) in &checked {
             let Ok(safe_name) = sanitize_mod_folder_name(name) else {
                 self.push_notice(
@@ -1807,26 +1626,27 @@ impl CreateModDialog {
             {
                 for guid in document.standard_guids() {
                     if guid.is_mod_guid() {
-                        wrappers_removed +=
-                            remove_mod_wrappers(&editor_files, &guid.value().to_string());
+                        remove_mod_wrappers(&editor_files, &guid.value().to_string());
                     }
                 }
             }
-            if folder.exists() {
-                let removed = if folder.is_dir() {
-                    fs::remove_dir_all(&folder)
-                } else {
-                    fs::remove_file(&folder)
-                };
-                match removed {
-                    Ok(()) => deleted_folders.push(safe_name.clone()),
-                    Err(error) => self.push_notice(
+            // 53199-53200: the mod and its installed copy.
+            let installed = self
+                .request
+                .install
+                .mods_dir
+                .as_ref()
+                .map(|mods| mods.join(&safe_name));
+            for folder in [Some(folder), installed]
+                .into_iter()
+                .flatten()
+                .filter(|folder| folder.is_dir())
+            {
+                if let Err(error) = fs::remove_dir_all(&folder) {
+                    self.push_notice(
                         NoticeLevel::Error,
-                        format!(
-                            "Could not delete affected mod folder {}: {error}",
-                            folder.display()
-                        ),
-                    ),
+                        format!("{}: {error}", folder.display()),
+                    );
                 }
             }
             self.duplicate_mods.retain(|existing| existing != name);
@@ -1836,75 +1656,6 @@ impl CreateModDialog {
         // rebuild the duplicate row colours so remaining rows stay shaded and
         // stale/out-of-range colour entries are dropped.
         paint_duplicate_list_rows(&self.form);
-        self.push_notice(
-            NoticeLevel::Info,
-            format!(
-                "Deleted affected mod folder(s) from new_mods: {}; removed {wrappers_removed} EditorFiles _MOD wrapper(s). Installed copies under the game mods directory were left untouched (legacy deleted them without confirmation).",
-                if deleted_folders.is_empty() {
-                    "(none)".to_owned()
-                } else {
-                    deleted_folders.join(", ")
-                }
-            ),
-        );
-    }
-
-    /// Rebuild the F14 form in `lang`, preserving the edited mod name,
-    /// checkbox states, duplicate list rows with their check states and
-    /// pending validation state.
-    pub fn set_language(&mut self, lang: Lang) -> Result<(), String> {
-        if lang == self.lang {
-            return Ok(());
-        }
-        let mod_name = self.form.text("$IMODNAME_SAVE");
-        let install_checked = self.form.is_checked("$CBSAVE_SAVEINSTALL");
-        let model_checked = self.form.is_checked("$CBSAVE_SAVEINSTALLMODELS");
-        let checked_rows: Vec<bool> = if self.duplicate_mods.is_empty() {
-            Vec::new()
-        } else {
-            (0..self.duplicate_mods.len())
-                .map(|row| self.form.listview_is_checked("$G_DBLLIST", row))
-                .collect()
-        };
-        let new_form = Self::create_form(
-            self.parent,
-            lang,
-            &self.resources,
-            &self.request,
-            &self.plan,
-            &self.duplicate_mods,
-        )
-        .map_err(|error| format!("Language switch failed: {error}"))?;
-        new_form.set_text("$IMODNAME_SAVE", &mod_name);
-        new_form.set_checked("$CBSAVE_SAVEINSTALL", install_checked);
-        new_form.set_checked("$CBSAVE_SAVEINSTALLMODELS", model_checked);
-        if !self.duplicate_mods.is_empty() {
-            for (row, checked) in checked_rows.iter().enumerate() {
-                if row < self.duplicate_mods.len() {
-                    new_form.listview_set_checked("$G_DBLLIST", row, *checked);
-                }
-            }
-            paint_duplicate_list_rows(&new_form);
-        }
-        crate::html_ui::close_info_box(&mut self.help_panel);
-        self.hide_info_overlay();
-        let old = std::mem::replace(&mut self.form, new_form);
-        self.lang = lang;
-        drop(old);
-        self.refresh_model_enabled();
-        self.refresh_save_enabled();
-        self.form.show();
-        self.form.foreground();
-        Ok(())
-    }
-
-    /// Toggle the UI language (F7).
-    pub fn switch_language(&mut self) -> Result<(), String> {
-        let next = match self.lang {
-            Lang::English => Lang::German,
-            Lang::German => Lang::English,
-        };
-        self.set_language(next)
     }
 
     // ---- test / evidence helpers -------------------------------------
@@ -2624,12 +2375,9 @@ pub fn open_create_mod(
         }
     }
     if let Some(result) = &dialog.result {
-        let flags = if result.install_error.is_some() || !result.warnings.is_empty() {
-            MB_ICONWARNING
-        } else {
-            MB_ICONINFORMATION
-        };
-        message_box(parent, &result.summary(), APP_TITLE, flags);
+        for warning in &result.warnings {
+            eprintln!("warning: {warning}");
+        }
     }
     let result = dialog.result.take();
     drop(dialog);
