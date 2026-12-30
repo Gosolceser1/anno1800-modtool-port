@@ -1,5 +1,7 @@
 //! Saving an item as a mod (`SAVEITEM`, 56331).
 
+use modtool_features::export::standard_guids_in_document;
+
 use super::*;
 
 pub(super) struct ExportBundle {
@@ -122,27 +124,16 @@ impl ItemApp {
         if self.icon_file().is_some() {
             model.standard.icon_filename = Some(product_icon_filename(&name));
         }
-        let pool = self.free_guid(&[&guid, &description_guid]);
         // 56371: with the changes that were made in the text editor
         let source = read_current_asset(&self.resources);
         let source = source.as_deref().unwrap_or(&item.asset_xml);
         let author = modtool_author(&self.resources);
         let xml = modops_wrapper_after(ITEM_ANCHOR_GUID, &author, &guid, source);
-        let mut document = Document::parse(&xml).map_err(|error| error.to_string())?;
-        model
-            .write(&mut document, &pool)
-            .map_err(|error| error.to_string())?;
-
-        let mut notes = Vec::new();
-        let mut extra_guids = vec![description_guid.as_str()];
-        if model.has_trade_pool() {
-            extra_guids.push(&pool);
-        }
-        let (output, lint, triggers) = save_tools::append_export_triggers(
-            &document.to_string(),
+        let (xml, mut notes, triggers) = save_tools::append_export_triggers(
+            &xml,
             &ExportTriggers {
                 guid: &guid,
-                extra_guids: &extra_guids,
+                extra_guids: &[&description_guid],
                 state: &self.trigger,
                 chain_guid: None,
                 reset: false,
@@ -152,15 +143,21 @@ impl ItemApp {
             self.loaded.as_ref(),
             &self.resources,
         )?;
-        notes.extend(lint);
         let mut collector = format!("{guid} (object name);{description_guid} (description text);");
+        collector.push_str(&triggers);
+        let mut document = Document::parse(&xml).map_err(|error| error.to_string())?;
+        let mut pool = String::new();
         if model.has_trade_pool() {
+            // 57069: after the triggers
+            let mut used = standard_guids_in_document(&document);
+            used.extend([guid.clone(), description_guid.clone()]);
+            let used: Vec<&str> = used.iter().map(String::as_str).collect();
+            pool = self.free_guid(&used);
             collector.push_str(&format!("{pool} (tradelist);"));
         }
-        collector.push_str(&triggers);
-        let mut document = Document::parse(&output).map_err(|error| error.to_string())?;
         model
-            .write_lists(&mut document, &pool, &|list| self.template_of(list))
+            .write(&mut document, &pool)
+            .and_then(|()| model.write_lists(&mut document, &pool, &|list| self.template_of(list)))
             .map_err(|error| error.to_string())?;
         let mut output = document.to_string();
 

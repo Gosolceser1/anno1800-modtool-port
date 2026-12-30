@@ -2286,10 +2286,9 @@ fn language_files_are_byte_equal_to_the_original() {
 /// 44131: codes 58-64 stay, so a semicolon is kept.
 #[test]
 fn clean_string_is_the_same_everywhere() {
-    use modtool_features::{buildmenu, editors, editors_objects};
+    use modtool_features::{buildmenu, editors};
     for (name, clean) in [("A;B c", "a;b_c"), ("Ä?ß.é", "aess_e")] {
         assert_eq!(buildmenu::clean_string(name), clean);
         assert_eq!(editors::clean_string(name, 1), clean);
-        assert_eq!(editors_objects::clean_string(name, 1), clean);
     }
 }

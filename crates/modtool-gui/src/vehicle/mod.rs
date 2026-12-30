@@ -23,6 +23,7 @@ use std::time::{Duration, Instant};
 
 use modtool_anno::splitter::serialize_asset_xml;
 use modtool_core::asset_xml::Document;
+use modtool_core::files::atomic_write;
 use modtool_core::autoit::autoit_int;
 use modtool_features::docklands::{
     TradeRouteSettings, load_traderoute, save_traderoute_mod, trade_route_path,

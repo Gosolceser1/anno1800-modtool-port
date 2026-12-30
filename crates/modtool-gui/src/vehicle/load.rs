@@ -194,7 +194,8 @@ impl VehicleApp {
             return;
         };
         let path = self.last_yard_path();
-        if let Err(error) = fs::write(&path, modops_document(&[yard.replacement()])) {
+        let text = modops_document(&[yard.replacement()]);
+        if let Err(error) = atomic_write(&path, text.as_bytes()) {
             eprintln!("warning: {}: {error}", path.display());
         }
     }

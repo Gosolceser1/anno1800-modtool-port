@@ -216,7 +216,8 @@ fn saves_changes_and_clones() {
             "<!-- Author: ",
             "<ModOp GUID='110936' Type=\"Replace\" Path=\"/\">",
             "<Template>GuildhouseItem</Template>",
-            "<Name>Writing Machine</Name>",
+            // 56398
+            "<Name>writing_machine</Name>",
             "<IconFilename>data/ui/2kimages/main/3dicons/machine_items/icon_writing_machine.png</IconFilename>",
             "<InfoDescription>110939</InfoDescription>",
             "<BuildingDecoration>142628</BuildingDecoration>",

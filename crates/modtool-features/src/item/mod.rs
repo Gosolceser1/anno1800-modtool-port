@@ -447,16 +447,15 @@ pub struct RewardPoolItem {
     pub weight: Option<String>,
 }
 
-/// `Values/PassiveTradeGoodGenUpgrade` plus the referenced `RewardPool`
-/// contents when loaded with [`ItemEditor::load_with_pools`].
+/// `Values/PassiveTradeGoodGenUpgrade` and the goods of its `RewardPool`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PassiveTradeGen {
     /// `GenProbability`.
     pub probability: Option<String>,
     /// `GenPool` GUID.
     pub gen_pool: Option<String>,
-    /// `RewardPool/ItemsPool/Item` entries (empty unless loaded with a pool
-    /// lookup or filled by the GUI).
+    /// `RewardPool/ItemsPool/Item`; in another asset, see
+    /// [`read_reward_pool_items`].
     pub pool_items: Vec<RewardPoolItem>,
 }
 

@@ -9,6 +9,7 @@ use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 
 use modtool_core::asset_xml::Document;
+use modtool_core::files::atomic_write;
 use modtool_features::item::effect_list_asset;
 use modtool_features::settings::Settings;
 use modtool_features::translation::{CleanStringMode, clean_string};
@@ -288,7 +289,7 @@ impl<'a> EffectListDialog<'a> {
 /// Write `text` as `folder\file` and add it to the list of the folder.
 fn add_object_file(folder: &Path, file: &str, text: &str) -> io::Result<()> {
     fs::create_dir_all(folder)?;
-    fs::write(folder.join(file), text)?;
+    atomic_write(&folder.join(file), text.as_bytes())?;
     let list = folder.join("xml.List");
     if list.is_file() {
         let old = fs::read(&list)?;
