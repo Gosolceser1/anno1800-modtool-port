@@ -58,7 +58,7 @@ pub struct BuildMenuContext<'a> {
     pub objects: IconContext<'a>,
     loaded: &'a LoadedCatalog,
     allocator: Option<&'a GuidAllocator>,
-    pub layout: BuildMenuLayout,
+    pub(crate) layout: BuildMenuLayout,
     assets: AssetFiles,
     /// Names and icons given in these windows.
     names: GameTexts,
@@ -69,7 +69,14 @@ pub struct BuildMenuContext<'a> {
 impl<'a> BuildMenuContext<'a> {
     /// `None` while the game's objects are still being read.
     pub fn new(objects: IconContext<'a>, allocator: Option<&'a GuidAllocator>) -> Option<Self> {
-        let layout = menu_layout(objects.resources);
+        Self::with_layout(objects, allocator, menu_layout(objects.resources))
+    }
+
+    pub fn with_layout(
+        objects: IconContext<'a>,
+        allocator: Option<&'a GuidAllocator>,
+        layout: BuildMenuLayout,
+    ) -> Option<Self> {
         let mut names = GameTexts::default();
         add_custom_names(&mut names, &layout, objects.lang);
         let given = CustomAssetKind::ALL
@@ -114,8 +121,10 @@ impl<'a> BuildMenuContext<'a> {
     pub fn set_object(&mut self, guid: &str, name: &str, icon: &str) {
         self.names.insert(guid, name);
         // The file is needed for the copy in the mod.
-        let file = resolve_icon_path(self.objects.resources, icon)
-            .map_or_else(|| icon.to_owned(), |file| file.to_string_lossy().into_owned());
+        let file = resolve_icon_path(self.objects.resources, icon).map_or_else(
+            || icon.to_owned(),
+            |file| file.to_string_lossy().into_owned(),
+        );
         self.icons.insert(guid, file);
     }
 
@@ -136,7 +145,6 @@ impl<'a> BuildMenuContext<'a> {
         }
         &self.assets
     }
-
 }
 
 /// Answers given in advance to the questions of a window (tests).
@@ -281,7 +289,9 @@ pub fn tile_button(number: usize) -> String {
 fn tile_number(name: &str) -> Option<usize> {
     let number: usize = name.strip_prefix("F58-I")?.parse().ok()?;
     let number = number.checked_sub(24)?;
-    (1..=MENU_EDITOR_ENTRIES).contains(&number).then_some(number)
+    (1..=MENU_EDITOR_ENTRIES)
+        .contains(&number)
+        .then_some(number)
 }
 
 fn ctrl_down() -> bool {
@@ -381,8 +391,7 @@ impl<'a> CustomWindow<'a> {
     fn prepare(&self, id: &str) {
         // The source creates name and GUID in two branches; one is used.
         for number in [15, 16] {
-            self.form
-                .set_visible(&format!("{id}-I{number:04}"), false);
+            self.form.set_visible(&format!("{id}-I{number:04}"), false);
         }
         let objects = &self.context.objects;
         objects.control_set_image(&self.form, "$P1", "mb_left.png");
@@ -447,8 +456,8 @@ impl<'a> CustomWindow<'a> {
 
     /// `NEWMENU_GETMODS` (76548) / `NEWPRODCHAINS_GETMODS` (76644)
     fn fill_list(&self) {
-        let entries = buildmenu::custom_assets(&self.context.layout, self.options.kind)
-            .unwrap_or_default();
+        let entries =
+            buildmenu::custom_assets(&self.context.layout, self.options.kind).unwrap_or_default();
         self.form.listview_clear(LIST);
         for entry in &entries {
             let folder = self.options.kind.folder().to_owned();
@@ -480,7 +489,9 @@ impl<'a> CustomWindow<'a> {
     /// Buttons for the selected row (75817–75838).
     fn enable_buttons(&self) {
         let selected = self.selected();
-        let used = selected.first().is_some_and(|guid| !self.hosts(guid).is_empty());
+        let used = selected
+            .first()
+            .is_some_and(|guid| !self.hosts(guid).is_empty());
         for (var, picture, enabled) in [
             ("$BTMENUDEL", "bt_delete", !selected.is_empty()),
             ("$BTMENUUNHOOK", "bt_unhook", !selected.is_empty()),
