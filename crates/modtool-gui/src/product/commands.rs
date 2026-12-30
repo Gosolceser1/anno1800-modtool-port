@@ -48,7 +48,7 @@ impl ProductApp {
             }
             UiEvent::Command { id, code, .. } => self.handle_command(id, code),
             UiEvent::Notify { id, code, .. } => self.handle_notify(id, code),
-            UiEvent::Key { .. } => {}
+            UiEvent::Key { .. } | UiEvent::MouseUp { .. } => {}
         }
     }
 

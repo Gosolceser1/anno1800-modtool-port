@@ -415,7 +415,7 @@ impl PublicApp {
                 self.quit = true;
             }
             UiEvent::Destroyed { .. } => self.quit = true,
-            UiEvent::Notify { .. } | UiEvent::Key { .. } => {}
+            UiEvent::Notify { .. } | UiEvent::Key { .. } | UiEvent::MouseUp { .. } => {}
         }
     }
 

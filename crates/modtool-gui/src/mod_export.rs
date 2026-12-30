@@ -262,19 +262,13 @@ fn is_game_model(app_root: &Path, model: &str) -> Option<bool> {
     }))
 }
 
-/// Status lines recorded after the F14 dialog closes with a result.
+/// Status lines after a mod was saved.
 pub(crate) fn create_mod_export_status(result: &CreateModResult) -> String {
     format!(
-        "createmod_ok: true\nexport_ok: true\nexport_path: {}\nexport_mod_name: {}\nexport_folder_name: {}\nexport_files: {}\nexport_texts_files: {}\nexport_replaced: {}\nexport_overwritten_guid: {}\nexport_removed_wrappers: {}\nexport_auto_install_models: {}\nexport_warnings: {:?}\n",
+        "createmod_ok: true\nexport_ok: true\nexport_path: {}\nexport_folder_name: {}\nexport_files: {}\nexport_warnings: {:?}\n",
         result.mod_dir.display(),
-        result.mod_name,
         result.folder_name,
         result.files.len(),
-        result.texts_files,
-        result.replaced_existing,
-        result.overwritten_guid.as_deref().unwrap_or(""),
-        result.removed_wrappers,
-        result.auto_install_models,
         result.warnings
     )
 }

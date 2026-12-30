@@ -2524,6 +2524,7 @@ impl VehicleApp {
         }
         let mut request = crate::createmod_ui::CreateModRequest::new(export);
         request.collector = bundle.collector.clone();
+        request.install.has_skins = !bundle.skins.is_empty();
         crate::mod_export::apply_create_mod_install_defaults(
             &mut request,
             &self.resources,

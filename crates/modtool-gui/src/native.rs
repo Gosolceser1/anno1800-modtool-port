@@ -49,8 +49,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, TPM_RETURNCMD, TPM_RIGHTBUTTON,
     TrackPopupMenu, TranslateMessage, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_CTLCOLORBTN,
     WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_DESTROY, WM_ERASEBKGND, WM_KEYDOWN,
-    WM_MOUSEWHEEL, WM_MOVE, WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDOWN, WM_NOTIFY, WM_QUIT,
-    WM_SETCURSOR, WM_SETFONT, WM_SETTEXT, WNDCLASSEXW, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
+    WM_LBUTTONUP, WM_MOUSEWHEEL, WM_MOVE, WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDOWN, WM_NOTIFY,
+    WM_QUIT, WM_SETCURSOR, WM_SETFONT, WM_SETTEXT, WNDCLASSEXW, WS_EX_TOPMOST, WS_POPUP,
+    WS_VISIBLE,
 };
 
 use crate::form::{
@@ -147,6 +148,8 @@ pub enum UiEvent {
     Notify { window: isize, id: u32, code: u32 },
     /// Right-click; `target` is the control under the mouse.
     ContextMenu { window: isize, target: isize },
+    /// The left button went up over the window or a disabled control.
+    MouseUp { window: isize },
     /// `WM_CLOSE`.
     Close { window: isize },
     /// `WM_DESTROY`.
@@ -174,6 +177,7 @@ impl UiEvent {
             | Self::Notify { window, .. }
             | Self::ContextMenu { window, .. }
             | Self::AltClick { window, .. }
+            | Self::MouseUp { window }
             | Self::Close { window }
             | Self::Destroyed { window }
             | Self::Wheel { window, .. }
@@ -770,6 +774,12 @@ unsafe extern "system" fn wnd_proc(
                 // destroyed while the main loop is still running. The app
                 // loop owns shutdown and closes when the main window is gone.
                 push_event(UiEvent::Destroyed {
+                    window: hwnd as isize,
+                });
+                0
+            }
+            WM_LBUTTONUP => {
+                push_event(UiEvent::MouseUp {
                     window: hwnd as isize,
                 });
                 0
