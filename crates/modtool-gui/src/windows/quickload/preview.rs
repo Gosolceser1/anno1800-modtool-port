@@ -31,21 +31,22 @@ pub(super) fn add_controls(specs: &mut Table) {
         line.bg = 0;
         line.visible = false;
     }
-    let arial = |weight| FontSpec::new(11.0, weight, "Arial");
     specs
         .picture_button(HEADER[0], "", Rect::new(14, 52, 64, 64), "")
         .visible = false;
-    for (var, rect, weight) in [
-        (HEADER[1], Rect::new(84, 53, 280, 64), 200),
-        (HEADER[2], Rect::new(88, 58, 276, 18), 800),
-        (HEADER[3], Rect::new(88, 76, 276, 24), 200),
+    let plain = FontSpec::DEFAULT;
+    let bold = FontSpec::new(11.0, 800, "Arial");
+    for (var, rect, font) in [
+        (HEADER[1], Rect::new(84, 53, 280, 64), plain),
+        (HEADER[2], Rect::new(88, 58, 276, 18), bold),
+        (HEADER[3], Rect::new(88, 76, 276, 24), plain),
     ] {
-        specs.add(Kind::Label, var, "", rect, arial(weight)).visible = false;
+        specs.add(Kind::Label, var, "", rect, font).visible = false;
     }
     for index in 0..LINES {
         let var: &'static str = Box::leak(line_var(index).into_boxed_str());
         let rect = Rect::new(20, 138, 1, 1);
-        let label = specs.add(Kind::Label, var, "", rect, arial(200));
+        let label = specs.add(Kind::Label, var, "", rect, plain);
         label.fg = 0;
         label.visible = false;
     }
@@ -117,8 +118,8 @@ impl Strip {
             };
             place(&var, label.rect);
             if let Some(hwnd) = form.hwnd_by_var(&var) {
-                let font =
-                    crate::ui::native::font(11.0, if label.bold { 800 } else { 200 }, "Arial");
+                let FontSpec { pt, weight, face } = label.font;
+                let font = crate::ui::native::font(pt, weight, face);
                 unsafe { SendMessageW(hwnd, WM_SETFONT, font as usize, 1) };
             }
             form.set_text(&var, &label.text);

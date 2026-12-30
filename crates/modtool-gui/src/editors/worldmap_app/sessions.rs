@@ -15,9 +15,6 @@ impl WorldMapApp {
                 form.listview_set_column_width(list, column, width);
             }
         }
-        for (column, width) in [150, 0, 150, 0].into_iter().enumerate() {
-            form.listview_set_column_width("$CONNECTS", column, width);
-        }
         let shrink = self
             .editor
             .as_ref()

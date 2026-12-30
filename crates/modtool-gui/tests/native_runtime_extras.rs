@@ -651,3 +651,22 @@ fn topmost_helper_toggles_ws_ex_topmost() {
     assert!(!form.is_topmost());
     drop(form);
 }
+
+/// Measured with `GUICtrlCreateListViewItem` of the original's AutoIt.
+#[test]
+fn a_new_row_widens_the_columns_after_the_first() {
+    let rect = Rect::new(10, 10, 300, 180);
+    let mut list = control("I0001", Kind::ListView, "$LV", -1, rect);
+    list.text_en = "Name|Region|Kind";
+    let form = create_form(vec![list]);
+    for column in 0..3 {
+        form.listview_set_column_width("$LV", column, 100);
+    }
+    let long = "A text that is much wider than the column of the list";
+    form.listview_add_row("$LV", &[long, long, "Item"].map(str::to_owned));
+    let list = form.hwnd_by_var("$LV").unwrap();
+    let widths = [0, 1, 2].map(|column| unsafe {
+        SendMessageW(list, 0x101D /* LVM_GETCOLUMNWIDTH */, column, 0)
+    });
+    assert_eq!(widths, [100, 150, 100]);
+}

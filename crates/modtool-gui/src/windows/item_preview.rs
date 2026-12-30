@@ -98,15 +98,15 @@ fn parse_properties(text: &str) -> Vec<Property> {
         .collect()
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Label {
     pub text: String,
     pub rect: Rect,
-    pub bold: bool,
+    pub font: FontSpec,
 }
 
 /// Everything the preview shows.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Preview {
     pub guid: String,
     pub name: String,
@@ -126,6 +126,9 @@ pub enum Place {
     Strip,
 }
 
+const PLAIN: FontSpec = FontSpec::new(11.0, 200, ARIAL);
+const BOLD: FontSpec = FontSpec::new(11.0, 800, ARIAL);
+
 /// The place beside the list has no more room.
 struct Full;
 
@@ -134,6 +137,8 @@ struct Builder<'a> {
     texts: &'a GameTexts,
     lang: Lang,
     labels: Vec<Label>,
+    /// Of the lines that get no font of their own.
+    font: FontSpec,
     x: i32,
     y: i32,
 }
@@ -143,7 +148,14 @@ impl Builder<'_> {
         translate(self.lang, text)
     }
 
-    fn put(&mut self, text: String, x: i32, w: i32, mut h: i32, bold: bool) -> Result<(), Full> {
+    fn put(
+        &mut self,
+        text: String,
+        x: i32,
+        w: i32,
+        mut h: i32,
+        font: FontSpec,
+    ) -> Result<(), Full> {
         if self.place == Place::Strip {
             if self.y > STRIP_BOTTOM {
                 return Err(Full);
@@ -151,7 +163,7 @@ impl Builder<'_> {
             h = h.min(STRIP_BOTTOM - self.y);
         }
         let rect = Rect::new(x, self.y, w, h);
-        self.labels.push(Label { text, rect, bold });
+        self.labels.push(Label { text, rect, font });
         Ok(())
     }
 
@@ -162,10 +174,10 @@ impl Builder<'_> {
 
     /// A line whose description is `width` wide.
     fn wide_line(&mut self, text: String, width: i32, value: Option<String>) -> Result<(), Full> {
-        self.put(text, self.x, width, LINE, false)?;
+        self.put(text, self.x, width, LINE, self.font)?;
         if let Some(value) = value {
             let (width, _) = string_size(&value, 11.0, 200, ARIAL, 160);
-            self.put(value, self.x + 332 - width, width, LINE, false)?;
+            self.put(value, self.x + 332 - width, width, LINE, self.font)?;
         }
         self.y += LINE;
         Ok(())
@@ -174,8 +186,12 @@ impl Builder<'_> {
     /// Text of several lines, as wide as it needs or `whole` width.
     fn paragraph(&mut self, text: String, whole: bool) -> Result<(), Full> {
         let (width, height) = string_size(&text, 11.0, 200, ARIAL, 344);
-        let width = if whole { 344 } else { width };
-        self.put(text, self.x, width, height, false)?;
+        let (width, font) = if whole {
+            (344, PLAIN)
+        } else {
+            (width, self.font)
+        };
+        self.put(text, self.x, width, height, font)?;
         self.y += height;
         Ok(())
     }
@@ -245,7 +261,7 @@ impl Builder<'_> {
                         return Err(Full);
                     }
                     header = Some(self.labels.len());
-                    self.put(description, self.x, 290, LINE, true)?;
+                    self.put(description, self.x, 290, LINE, BOLD)?;
                     self.y += LINE;
                     header_end = self.y;
                 }
@@ -351,6 +367,11 @@ pub fn build(
         texts,
         lang,
         labels: Vec::new(),
+        font: if place == Place::Strip {
+            FontSpec::DEFAULT
+        } else {
+            PLAIN // 45919
+        },
         x: if place == Place::Strip { 20 } else { 8 },
         y: if place == Place::Strip { 138 } else { 128 },
     };
@@ -358,7 +379,7 @@ pub fn build(
     let _ = (|| {
         if let Some(allocation) = allocation(document) {
             let text = format!("{} {}", builder.gt("Equipped in"), builder.gt(&allocation));
-            builder.put(text, builder.x, 290, 24, true)?;
+            builder.put(text, builder.x, 290, 24, BOLD)?;
             builder.y += 24;
         }
         if let Some(targets) = values(document, "//ItemEffect/EffectTargets/Item/GUID") {
@@ -529,7 +550,7 @@ fn window_controls(
         control.text_en = leak(&label.text);
         control.text_de = control.text_en;
         control.rect = label.rect;
-        control.font = FontSpec::new(11.0, if label.bold { 800 } else { 200 }, ARIAL);
+        control.font = label.font;
         control.fg = 0;
         control.bg = -3;
         controls.push(control);

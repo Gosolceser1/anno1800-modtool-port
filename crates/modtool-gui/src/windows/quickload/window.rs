@@ -213,13 +213,12 @@ impl<'a> QuickLoad<'a> {
         self.rows = self
             .lists
             .rows(&folders, tag, self.hide_unsupported, search);
-        // Items show where they are equipped only in their preview.
+        // 47126
         let items = folders.iter().enumerate().any(|(index, folder)| {
             folder.starts_with("_i") && (tag == 0 || tag == index + 1 || tag > folders.len())
         });
-        let widths = [192, 84, if items { 0 } else { 100 }, 100];
-        for (column, width) in widths.into_iter().enumerate() {
-            self.form.listview_set_column_width(LIST, column, width);
+        if items {
+            self.form.listview_set_column_width(LIST, 2, 0);
         }
         self.fill_list();
     }

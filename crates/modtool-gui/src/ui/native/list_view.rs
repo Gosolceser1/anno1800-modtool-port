@@ -152,6 +152,18 @@ pub(super) fn insert_listview_row(hwnd: HWND, row: usize) {
     });
 }
 
+/// `GUICtrlCreateListViewItem` widens every column but the first to its text,
+/// up to 150 pixels.
+unsafe fn widen_column(list: HWND, column: usize, text: &[u16]) {
+    unsafe {
+        let text = SendMessageW(list, LVM_GETSTRINGWIDTHW, 0, text.as_ptr() as isize);
+        let needed = (text + 12).min(150);
+        if needed > SendMessageW(list, LVM_GETCOLUMNWIDTH, column, 0) {
+            SendMessageW(list, LVM_SETCOLUMNWIDTH, column, needed);
+        }
+    }
+}
+
 impl NativeForm {
     pub(super) fn setup_listview(&self, spec: &ControlSpec, control: HWND) {
         unsafe {
@@ -187,11 +199,11 @@ impl NativeForm {
                 "$LNEEDBONUS" => &[230, 80, 100],
                 "$LTARGETLIST" if spec.function == "CREATEITEMGUI" => &[262],
                 "$LORIGINSLIST" => &[262],
-                "$LSKINS" => &[180],              // 61786
-                "$LTRADERLIST" => &[300, 84, 84], // 69035-69037
-                "$LTRIGGERLIST" => &[260, 84],    // 69043-69044
-                "$CONNECTS" => &[150, 0, 150, 0], // 76735-76738
-                "$LNEWMENUS" => &[200, 100],      // 75781, 76246
+                "$LSKINS" => &[180],                   // 61786
+                "$LTRADERLIST" => &[300, 84, 84],      // 69035-69037
+                "$LTRIGGERLIST" => &[260, 84],         // 69043-69044
+                "$QPICKLIST1" => &[192, 84, 100, 100], // 46553
+                "$LNEWMENUS" => &[200, 100],           // 75781, 76246
                 "$LPRODUCTLISTS" => &[320, 50, 44],
                 "$LTARGETLIST" => &[290, 50],
                 "$LBUILDMENULIST" => &[120, 62, 132, 84, 70, 0, 80],
@@ -298,18 +310,8 @@ impl NativeForm {
                     row as usize,
                     &sub as *const LVITEMW as isize,
                 );
-                // GUICtrlCreateListViewItem widens a column to its text; these
-                // two lists keep that width for their hidden-looking ID columns.
-                if matches!(var, "$LTARGETLIST" | "$LPRODUCTLISTS") {
-                    let needed = SendMessageW(
-                        hwnd,
-                        0x1057, /* LVM_GETSTRINGWIDTHW */
-                        0,
-                        text.as_ptr() as isize,
-                    ) + 12;
-                    if needed > SendMessageW(hwnd, 0x101D /* LVM_GETCOLUMNWIDTH */, column, 0) {
-                        SendMessageW(hwnd, LVM_SETCOLUMNWIDTH, column, needed);
-                    }
+                if !cell.is_empty() {
+                    widen_column(hwnd, column, &text);
                 }
             }
         }
