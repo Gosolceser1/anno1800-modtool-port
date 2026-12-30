@@ -168,14 +168,13 @@ pub struct NewMenuPart<'a> {
 ///   <Asset><Template>ConstructionCategory</Template>
 ///     <Values><Standard><GUID>…</GUID><Name>clean</Name><IconFilename>…</IconFilename></Standard>
 ///       <ConstructionCategory><BuildingList><Item><Building>…</Building></Item>…</BuildingList></ConstructionCategory>
-///       <Text><LocaText><English><Text>original name</Text><Status>Exported</Status><ExportCount>1</ExportCount></English></LocaText><LineID>45755</LineID></Text>
+///       <Text><LocaText><English><Text>clean</Text><Status>Exported</Status><ExportCount>1</ExportCount></English></LocaText><LineID>45755</LineID></Text>
 ///     </Values></Asset>
 /// </ModOp>
 /// ```
 ///
-/// `Standard/Name` and the icon filename use the cleaned values; the
-/// `LocaText` text and the language-file entry use the original `name`
-/// (like `$TEXT` in the AutoIt function).
+/// `Standard/Name` and `LocaText` use the cleaned name, the language files the
+/// name as it was typed (`$TEXT`).
 pub fn append_new_menu_xml_part(
     layout: &BuildMenuLayout,
     doc: &mut Document,
@@ -212,7 +211,7 @@ pub fn append_new_menu_xml_part(
         let item = append_el(doc, building_list, "Item")?;
         append_el_text(doc, item, "Building", item_guid)?;
     }
-    append_text_block(doc, values, part.name, "45755")?;
+    append_text_block(doc, values, &cleaned, "45755")?;
     append_insert_menu_modop(
         doc,
         root,
@@ -250,11 +249,8 @@ pub struct NewProdChainPart<'a> {
 ///
 /// Appends the `ProductionChain` asset ModOp and optional menu insertion
 /// ModOp, then adds the localized text through [`add_gui_text`].  Slot mapping
-/// is documented on [`TierSlots`].  Fixed deviations from the AutoIt output:
-/// `<Building>` precedes `<Tier1>` (matching real chain assets and
-/// `res/chain_*.xml`), and tier containers are emitted only when they have at
-/// least one non-empty child (the empty `<Tier1>` container in the original
-/// was an artefact of creating it before filling).  `LineID` is `14911`.
+/// is documented on [`TierSlots`].  `Tier1` comes first and is there even when
+/// it is empty (75448).
 pub fn append_new_prodchain_xml_part(
     layout: &BuildMenuLayout,
     doc: &mut Document,
@@ -282,25 +278,17 @@ pub fn append_new_prodchain_xml_part(
     append_el_text(doc, standard, "Name", &cleaned)?;
     append_el_text(doc, standard, "IconFilename", &icon)?;
     let chain = append_el(doc, values, "ProductionChain")?;
+    let tier1_node = append_el(doc, chain, "Tier1")?;
     let tier0 = slots.tier0.trim();
     if !tier0.is_empty() {
         validate_token(tier0, "output building GUID")?;
         append_el_text(doc, chain, "Building", tier0)?;
     }
-    let mut tier1_node: Option<NodeId> = None;
     for x in 0..slots.mode.tier1_len() {
         let tier1_guid = slots.tier1[x].trim();
         if tier1_guid.is_empty() {
             continue;
         }
-        let tier1_node = match tier1_node {
-            Some(node) => node,
-            None => {
-                let node = append_el(doc, chain, "Tier1")?;
-                tier1_node = Some(node);
-                node
-            }
-        };
         validate_token(tier1_guid, "tier 1 building GUID")?;
         let item = append_el(doc, tier1_node, "Item")?;
         append_el_text(doc, item, "Building", tier1_guid)?;
@@ -364,7 +352,7 @@ pub fn append_new_prodchain_xml_part(
             }
         }
     }
-    append_text_block(doc, values, part.name, "14911")?;
+    append_text_block(doc, values, &cleaned, "14911")?;
     append_insert_menu_modop(
         doc,
         root,

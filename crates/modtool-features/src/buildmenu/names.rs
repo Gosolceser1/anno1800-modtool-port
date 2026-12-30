@@ -212,7 +212,7 @@ pub(super) fn validate_safe_relative(icon_relative: &str) -> Result<PathBuf, Bui
 }
 
 /// Strip `@ScriptDir & "\modgraphics\"` from an icon dictionary entry and
-/// normalize separators to `/` for Anno's `IconFilename` (44532 area).
+/// write `/` like the game's own `IconFilename` (the original leaves `\`).
 pub fn strip_modgraphics_prefix(layout: &BuildMenuLayout, raw: &str) -> String {
     let normalized = raw.replace('\\', "/");
     let prefix = layout

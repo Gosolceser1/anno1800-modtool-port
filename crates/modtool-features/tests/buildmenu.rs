@@ -605,6 +605,14 @@ fn delete_custom_asset_removes_modops_and_gui_text() {
     let english = layout
         .custom_text_dir(CustomAssetKind::Menu)
         .join("texts_english.xml");
+    // The layout MSXML gives the file in the original.
+    assert_eq!(
+        std::fs::read_to_string(&english).unwrap(),
+        "<?xml version=\"1.0\"?><ModOps>\r\n\
+         <ModOp Type=\"add\" Path=\"/TextExport/Texts\">\r\n\r\n\
+         <Text>\r\n<GUID>1400000001</GUID>\r\n<Text>Custom Menu</Text>\r\n</Text>\r\n\
+         </ModOp>\r\n</ModOps>"
+    );
     let doc = parse_file(&english);
     assert_eq!(std_guids(&doc), Vec::<String>::new());
     assert_eq!(
@@ -906,7 +914,7 @@ fn append_new_menu_xml_part_builds_legacy_structure() {
             &["Asset", "Values", "Text", "LocaText", "English", "Text"]
         )
         .as_deref(),
-        Some("Test Menu 1.0")
+        Some("test_menu_1_0")
     );
     assert_eq!(
         text_of(&doc, asset_op, &["Asset", "Values", "Text", "LineID"]).as_deref(),
@@ -1027,7 +1035,7 @@ fn append_new_prodchain_xml_part_maps_binary_and_ternary_slots() {
         .filter(|child| doc.name(*child).is_some())
         .map(|child| doc.name(child).unwrap().to_owned())
         .collect();
-    assert_eq!(child_names, ["Building", "Tier1"]);
+    assert_eq!(child_names, ["Tier1", "Building"]);
     assert_eq!(text_of(&doc, chain, &["Building"]).as_deref(), Some("500"));
     let tier1 = doc.find_path(chain, &["Tier1"]).unwrap();
     let t1_items = child_elements(&doc, tier1, "Item");
@@ -1091,7 +1099,7 @@ fn append_new_prodchain_xml_part_maps_binary_and_ternary_slots() {
             &["Asset", "Values", "Text", "LocaText", "English", "Text"]
         )
         .as_deref(),
-        Some("Tier Chain")
+        Some("tier_chain")
     );
     assert_eq!(
         text_of(&doc, op, &["Asset", "Values", "Text", "LineID"]).as_deref(),
@@ -1377,7 +1385,7 @@ fn new_prodchain_write_file_merges_triggers_and_replaces_old_entries() {
             &["Asset", "Values", "Text", "LocaText", "English", "Text"]
         )
         .as_deref(),
-        Some("My Chain 1.0")
+        Some("my_chain_1_0")
     );
     let listing = custom_assets(&layout, CustomAssetKind::Chain).unwrap();
     assert_eq!(listing.len(), 2);

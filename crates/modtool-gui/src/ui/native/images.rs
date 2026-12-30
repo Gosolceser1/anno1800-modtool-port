@@ -16,8 +16,9 @@ impl NativeForm {
 
     /// `GUICtrlSetImage` with a file of the `res` folder.
     pub fn set_image(&self, var: &str, resources: &Resources, file: &str) {
-        if let Some(path) = resources.res_file(file) {
-            self.set_image_path(var, &path);
+        let kind = self.active_control(var).map(|(spec, _)| spec.kind);
+        if let Some(image) = kind.and_then(|kind| table_image(resources, file, kind)) {
+            self.set_image_rgba(var, &image);
         }
     }
 

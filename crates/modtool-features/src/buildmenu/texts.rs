@@ -1,8 +1,10 @@
 //! Texts of a mod in every language (ADDGUITEXT 53852, REMOVEGUITEXT 53838).
 
-use modtool_core::asset_xml::NodeKind;
-
 use super::*;
+
+/// A new language file (53860-53864).
+const EMPTY_TEXTS: &str = "<?xml version=\"1.0\"?><ModOps>\r\n\
+    <ModOp Type=\"add\" Path=\"/TextExport/Texts\">\r\n\r\n</ModOp>\r\n</ModOps>";
 
 /// `ADDGUITEXT($MODNAME, $GUID, $TEXT, $ROOT)` (53852–53874).
 ///
@@ -36,21 +38,9 @@ pub fn add_gui_text(
         let mut doc = if path.exists() {
             parse_document(&path)?
         } else {
-            document_from_modops()?
+            parse_text(EMPTY_TEXTS)?
         };
         let root = root_modops(&doc)?;
-        let has_modop = doc
-            .children(root)
-            .any(|child| doc.node_kind(child) == Some(NodeKind::Element));
-        if !has_modop {
-            let modop = append_el_attr(
-                &mut doc,
-                root,
-                "ModOp",
-                &[("Type", "add"), ("Path", "/TextExport/Texts")],
-            )?;
-            let _ = modop;
-        }
         // Remove older Text entries with the same GUID anywhere below ModOps.
         let mut stale = Vec::new();
         for modop in doc.descendants_named(doc.root(), "ModOp") {
@@ -63,15 +53,23 @@ pub fn add_gui_text(
         for text_node in stale {
             doc.remove(text_node)?;
         }
-        let first_modop = doc.children(root).find(|child| {
-            doc.node_kind(*child) == Some(NodeKind::Element) && doc.name(*child) == Some("ModOp")
-        });
-        let Some(first_modop) = first_modop else {
-            continue;
+        let modop = match child_elements_named(&doc, root, "ModOp").first() {
+            Some(modop) => *modop,
+            None => append_el_attr(
+                &mut doc,
+                root,
+                "ModOp",
+                &[("Type", "add"), ("Path", "/TextExport/Texts")],
+            )?,
         };
-        let text_node = append_el(&mut doc, first_modop, "Text")?;
-        append_el_text(&mut doc, text_node, "GUID", guid)?;
-        append_el_text(&mut doc, text_node, "Text", text)?;
+        // _XMLCREATECHILDNODE puts a line break behind every new element.
+        let entry = append_el(&mut doc, modop, "Text")?;
+        doc.append_text(modop, "\r\n")?;
+        doc.append_text(entry, "\r\n")?;
+        for (name, value) in [("GUID", guid), ("Text", text)] {
+            append_el_text(&mut doc, entry, name, value)?;
+            doc.append_text(entry, "\r\n")?;
+        }
         write_document(&path, &doc)?;
         touched += 1;
     }

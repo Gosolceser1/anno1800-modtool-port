@@ -44,6 +44,8 @@ use crate::windows::popups::{
 };
 use crate::windows::quickload::{QuickRequest, quick_load};
 
+/// Four rows of twelve (75736).
+const MENU_BUTTONS: usize = 48;
 const LIST: &str = "$LNEWMENUS";
 const NM_CLICK: u32 = (-2i32) as u32;
 /// `$COL_MODCOLOR`, `$COL_BACKCOLOR`, `$COL_GREEN`, `$COL_BLUE`
@@ -424,8 +426,10 @@ impl<'a> CustomWindow<'a> {
 
     /// `NEWMENUUPDATE` (75206)
     fn draw_tiles(&self) {
-        for (index, guid) in self.tiles.iter().enumerate() {
-            self.draw_object(&tile_button(index + 1), guid);
+        // There are more buttons (48) than places (36).
+        for number in 1..=MENU_BUTTONS {
+            let guid = self.tiles.get(number - 1).map_or("", String::as_str);
+            self.draw_object(&tile_button(number), guid);
         }
     }
 
