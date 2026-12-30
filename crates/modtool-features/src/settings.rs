@@ -379,10 +379,6 @@ use crate::translation::{
 /// `$G_VERSION` (38452) in ModTool 5.5.
 pub const APP_VERSION: &str = "24.10.2022";
 
-/// `$G_VERSION` in the 5.55 delta (`5.55.delta.diff` line 38452). Exposed for
-/// migration/evidence; [`APP_VERSION`] is the 5.5 source of truth.
-pub const APP_VERSION_5_55: &str = "12.11.2022";
-
 /// `$G_BASEGUIDLOWEST` (38958) and `$G_GUID_MIN` (38600).
 pub const BASE_GUID_LOWEST: u32 = 1_400_000_000;
 /// `$G_BASEGUIDHIGHEST` (38959) and `$G_GUID_MAX` (38601).
@@ -401,8 +397,6 @@ pub const DEFAULT_GAME_PATH: &str = r"C:\Games\Anno 1800";
 pub const DEFAULT_EDITOR: &str = "notepad.exe";
 /// `$G_LVFONT` default (38671).
 pub const DEFAULT_LIST_FONT: &str = "Bookman Old Style";
-/// `$G_GAME_LANGUAGE` default (38955, INILOAD 55121).
-pub const DEFAULT_GAME_LANGUAGE: &str = "german";
 /// `$G_LATEST_DATAFILE` default (INILOAD 55124).
 pub const DEFAULT_LATEST_DATAFILE: &str = "data22.rda";
 /// `$G_XMLLINT` effective default (INILOAD 55133; legacy read/write only).
@@ -423,22 +417,6 @@ pub const DEFAULT_LAST_PUBLIC: &str = "1010362";
 pub const MAIN_WINDOW_WIDTH: i32 = 1600;
 /// `$G_GUI_H` (INILOAD 55253).
 pub const MAIN_WINDOW_HEIGHT: i32 = 692;
-/// First-run dialog size (INILOAD 55259–55260).
-pub const FIRST_RUN_WINDOW_WIDTH: i32 = 940;
-/// First-run dialog height (INILOAD 55259–55260).
-pub const FIRST_RUN_WINDOW_HEIGHT: i32 = 348;
-/// `CREATEGLOBALGUI` window width (65048).
-pub const GLOBAL_WINDOW_WIDTH: i32 = 640;
-/// `CREATEGLOBALGUI` window height (65049).
-pub const GLOBAL_WINDOW_HEIGHT: i32 = 460;
-/// `CREATEABOUTGUI` window width (65476).
-pub const ABOUT_WINDOW_WIDTH: i32 = 720;
-/// `CREATEABOUTGUI` window height (65477).
-pub const ABOUT_WINDOW_HEIGHT: i32 = 750;
-/// `INITHTML` effective window width (68346–68349: 800×470 is overwritten).
-pub const HELP_WINDOW_WIDTH: i32 = 640;
-/// `INITHTML` effective window height.
-pub const HELP_WINDOW_HEIGHT: i32 = 590;
 
 /// Registry key `RegRead` uses on first run (55274).
 pub const ANNO_REGISTRY_KEY: &str = r"HKEY_LOCAL_MACHINE\Software\WOW6432Node\Ubisoft\Anno 1800";
@@ -451,9 +429,6 @@ pub const APP_ROOT_ENV: &str = "MODTOOL_APP_ROOT";
 /// `$WEBURL` (38450), used by `SHOWVIDEO($WEBURL)` (65733) and
 /// `$IDBUTTON_VIDEOS` (68334).
 pub const WEBSITE_URL: &str = "https://annomodtool.wixsite.com/main";
-/// `$G_ONLINE_BUILDMENU` (38332); recorded for the build-menu help action.
-pub const ONLINE_BUILD_MENU_HELP_URL: &str =
-    "https://annomodtool.wixsite.com/main/kopie-von-baumen%C3%BC-probleme";
 /// Config file name inside the application root (55056, 55126).
 pub const CONFIG_FILE_NAME: &str = "AssetEditor.ini";
 /// Version/first-run marker file (39552).
@@ -863,24 +838,6 @@ fn guid_text(guid: u32) -> String {
 // Application paths (the `INILOAD` prologue and `_STARTUP` directory map)
 // ---------------------------------------------------------------------------
 
-/// Resolve the application root (`@ScriptDir`) portably.
-///
-/// Order: `MODTOOL_APP_ROOT` environment override, then the directory of the
-/// running executable. The AutoIt code used `@ScriptDir` and broke whenever
-/// the working directory differed; the Rust port never depends on the
-/// process working directory.
-pub fn discover_app_root(env: &dyn Fn(&str) -> Option<String>) -> Option<PathBuf> {
-    if let Some(raw) = env(APP_ROOT_ENV) {
-        let trimmed = raw.trim();
-        if !trimmed.is_empty() {
-            return Some(PathBuf::from(trimmed));
-        }
-    }
-    std::env::current_exe()
-        .ok()
-        .and_then(|exe| exe.parent().map(Path::to_path_buf))
-}
-
 /// The ModTool directory layout relative to the application root.
 ///
 /// Mirrors `@ScriptDir` paths from `_STARTUP` (38542–38551), `INILOAD`
@@ -1051,17 +1008,6 @@ where
     }
 }
 
-/// Portable no-op registry reader: every lookup misses, so discovery falls
-/// back to the environment or [`DEFAULT_GAME_PATH`].
-#[derive(Debug, Clone, Copy, Default)]
-pub struct NoRegistry;
-
-impl RegistryLookup for NoRegistry {
-    fn read_string(&self, _key: &str, _value_name: &str) -> Option<String> {
-        None
-    }
-}
-
 /// Where a resolved game path came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum GamePathSource {
@@ -1092,16 +1038,6 @@ fn normalize_windows_path(raw: &str) -> Option<PathBuf> {
         return None;
     }
     Some(PathBuf::from(trimmed.replace('/', "\\")))
-}
-
-/// Read `InstallDir` from the Anno 1800 registry key.
-///
-/// The old code did `StringReplace(RegRead(...), "/", "\")` unconditionally;
-/// a missing value became an empty `gamepath` (55274). Here a missing or
-/// empty value returns `None`, so the caller keeps its fallback.
-pub fn registry_install_dir(lookup: &dyn RegistryLookup) -> Option<PathBuf> {
-    let raw = lookup.read_string(ANNO_REGISTRY_KEY, ANNO_REGISTRY_VALUE)?;
-    normalize_windows_path(&raw)
 }
 
 /// Resolve the first-run default game folder.
@@ -2582,14 +2518,6 @@ pub fn lang_valid_first_run(game_path: &Path, base_guid_input: &str) -> FirstRun
     }
 }
 
-/// `LANGVALID($CTRL)` with the About-dialog base-GUID field (55037–55053).
-///
-/// The GUI enables its Close/Set-User buttons when [`BaseGuidValidation::valid`]
-/// is true; the normalized value should be written back when truncated.
-pub fn lang_valid_settings(base_guid_input: &str) -> BaseGuidValidation {
-    validate_base_guid_input(base_guid_input)
-}
-
 /// `INILOAD` 55258: show the first-run setup dialog when the config file was
 /// missing (`$FILE = -1`) or Ctrl was held at startup (`ISPRESSED(11)`).
 pub fn should_show_setup(config_existed: bool, ctrl_held: bool) -> bool {
@@ -2615,26 +2543,6 @@ impl AnnoPathSelection {
             AnnoPathSelection::InvalidFolder => 0,
             AnnoPathSelection::Cancelled => -1,
         }
-    }
-}
-
-/// `SELECTANNOPATH` without the folder dialog: the GUI supplies the chosen
-/// folder, and this updates `settings.game_path` only when it is valid.
-pub fn apply_selected_anno_path(
-    settings: &mut Settings,
-    selected: Option<&Path>,
-) -> AnnoPathSelection {
-    let Some(path) = selected else {
-        return AnnoPathSelection::Cancelled;
-    };
-    if path.as_os_str().is_empty() {
-        return AnnoPathSelection::Cancelled;
-    }
-    if is_valid_game_folder(path) {
-        settings.game_path = path.to_path_buf();
-        AnnoPathSelection::Accepted
-    } else {
-        AnnoPathSelection::InvalidFolder
     }
 }
 
@@ -2896,206 +2804,6 @@ pub fn show_first_run(
 // ---------------------------------------------------------------------------
 // GETUSERGUID backend
 // ---------------------------------------------------------------------------
-
-/// Why a user-entered GUID was rejected (`GETUSERGUID`, 55926–55937).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum UserGuidInputError {
-    /// No input (or whitespace only).
-    Empty,
-    /// The input contains non-digit characters.
-    NotDecimal,
-    /// The decimal value is outside [`GUID_MIN`]`..=`[`GUID_MAX`].
-    OutOfRange,
-}
-
-impl fmt::Display for UserGuidInputError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(match self {
-            UserGuidInputError::Empty => "empty",
-            UserGuidInputError::NotDecimal => "not a decimal number",
-            UserGuidInputError::OutOfRange => "outside 1400000000..=2100000000",
-        })
-    }
-}
-
-/// Validate a GUID typed into the `GETUSERGUID` dialog.
-///
-/// The dialog accepted anything `Number()` could convert and only checked
-/// the numeric range, so `"1400000000.5"` or `"1.4e9"` could pass; the port
-/// requires decimal digits and a value in [`GUID_MIN`]`..=`[`GUID_MAX`].
-pub fn validate_user_guid_input(input: &str) -> Result<u32, UserGuidInputError> {
-    let trimmed = input.trim();
-    if trimmed.is_empty() {
-        return Err(UserGuidInputError::Empty);
-    }
-    if !trimmed.bytes().all(|byte| byte.is_ascii_digit()) {
-        return Err(UserGuidInputError::NotDecimal);
-    }
-    match trimmed.parse::<u64>() {
-        Ok(number) if (u64::from(GUID_MIN)..=u64::from(GUID_MAX)).contains(&number) => {
-            Ok(number as u32)
-        }
-        _ => Err(UserGuidInputError::OutOfRange),
-    }
-}
-
-/// `GETFREEGUID` (57401–57410): first unused GUID from `base` upward.
-///
-/// The search starts at `max(base, GUID_MIN)` so the default offered to the
-/// user is always acceptable, and stops at [`GUID_MAX`] (the original had no
-/// upper bound and could offer a value the dialog then rejected).
-pub fn next_free_guid(base: u32, is_used: impl Fn(u32) -> bool) -> Option<u32> {
-    let mut candidate = base.max(GUID_MIN);
-    loop {
-        if candidate > GUID_MAX {
-            return None;
-        }
-        if !is_used(candidate) {
-            return Some(candidate);
-        }
-        candidate = candidate.checked_add(1)?;
-    }
-}
-
-/// Result of [`UserGuidPrompt::submit`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum UserGuidSubmit {
-    /// The dialog accepts the value and closes with this GUID.
-    Accepted(u32),
-    /// The dialog stays open and shows the "invalid" hint (55933–55935).
-    Invalid(UserGuidInputError),
-}
-
-/// Result of [`UserGuidPrompt::cancel`].
-///
-/// The prompt never reserves the auto-allocated default, so nothing needs to
-/// be popped; if a caller pre-reserved [`Self::released_candidate`] it must
-/// release it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct UserGuidCancel {
-    /// The auto-allocated default that was shown and is not accepted.
-    pub released_candidate: Option<u32>,
-}
-
-/// Backend state of the `GETUSERGUID` input dialog (55898–55943).
-///
-/// * Opening with an empty default input allocates the first free GUID from
-///   `base` (`GETFREEGUID($G_BASEGUID)`, 55915) as the initial value, without
-///   mutating the caller's used-GUID registry.
-/// * Opening with a non-empty default (`$DEF`) shows that value and does not
-///   allocate anything.
-/// * `submit` validates the input; invalid input keeps the dialog open and
-///   increments [`Self::invalid_attempts`] (the GUI shows "invalid" for
-///   750 ms).
-/// * `cancel` reports the unused auto candidate; the caller reserves only
-///   the GUID returned by an accepted `submit`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct UserGuidPrompt {
-    base_guid: u32,
-    auto_candidate: Option<u32>,
-    input: String,
-    accepted: Option<u32>,
-    cancelled: bool,
-    invalid_attempts: usize,
-}
-
-impl UserGuidPrompt {
-    /// Open the dialog.
-    ///
-    /// `is_used` must reflect the current used-GUID set (the same predicate
-    /// that `GETFREEGUID` uses). `default_input` mirrors `$DEF`: `None` or
-    /// `Some("")` triggers auto-allocation; a non-empty value is shown as-is.
-    pub fn open(
-        base_guid: u32,
-        is_used: impl Fn(u32) -> bool,
-        default_input: Option<&str>,
-    ) -> Self {
-        let explicit = default_input.filter(|value| !value.is_empty());
-        let auto_candidate = match explicit {
-            Some(_) => None,
-            None => next_free_guid(base_guid, is_used),
-        };
-        let input = match explicit {
-            Some(value) => value.to_owned(),
-            None => auto_candidate.map(guid_text).unwrap_or_default(),
-        };
-        Self {
-            base_guid,
-            auto_candidate,
-            input,
-            accepted: None,
-            cancelled: false,
-            invalid_attempts: 0,
-        }
-    }
-
-    /// `$G_BASEGUID` the dialog was opened with.
-    pub fn base_guid(&self) -> u32 {
-        self.base_guid
-    }
-
-    /// The free GUID allocated for the default input (`GETFREEGUID` result).
-    pub fn auto_candidate(&self) -> Option<u32> {
-        self.auto_candidate
-    }
-
-    /// Current text of the input field.
-    pub fn input(&self) -> &str {
-        &self.input
-    }
-
-    /// Update the input field (ignored after accept/cancel).
-    pub fn set_input(&mut self, input: impl Into<String>) {
-        if self.is_open() {
-            self.input = input.into();
-        }
-    }
-
-    /// Whether the dialog is still waiting for input.
-    pub fn is_open(&self) -> bool {
-        self.accepted.is_none() && !self.cancelled
-    }
-
-    /// Number of rejected `submit` attempts (for "invalid" hint tests).
-    pub fn invalid_attempts(&self) -> usize {
-        self.invalid_attempts
-    }
-
-    /// GUID returned when the dialog was accepted.
-    pub fn accepted_guid(&self) -> Option<u32> {
-        self.accepted
-    }
-
-    /// OK button (`$_OK`): validate and accept.
-    pub fn submit(&mut self) -> UserGuidSubmit {
-        if let Some(accepted) = self.accepted {
-            return UserGuidSubmit::Accepted(accepted);
-        }
-        if self.cancelled {
-            return UserGuidSubmit::Invalid(UserGuidInputError::Empty);
-        }
-        match validate_user_guid_input(&self.input) {
-            Ok(guid) => {
-                self.accepted = Some(guid);
-                self.input = guid_text(guid);
-                UserGuidSubmit::Accepted(guid)
-            }
-            Err(error) => {
-                self.invalid_attempts += 1;
-                UserGuidSubmit::Invalid(error)
-            }
-        }
-    }
-
-    /// Cancel / secondary click (55923–55925). The auto-allocated default is
-    /// not reserved by this API; the caller only reserves an accepted GUID.
-    pub fn cancel(&mut self) -> UserGuidCancel {
-        self.cancelled = true;
-        UserGuidCancel {
-            released_candidate: self.auto_candidate,
-        }
-    }
-}
 
 // ---------------------------------------------------------------------------
 // ASKAUTOINSTALL
@@ -3577,454 +3285,6 @@ pub fn help_target(app_dir: &Path, language: Language, anchor: HelpAnchor) -> He
     }
 }
 
-/// Resolve an arbitrary `SHOWHTML` tag (with or without `#`); unknown tags
-/// are kept verbatim and `anchor` is `None`.
-pub fn help_target_tag(app_dir: &Path, language: Language, tag: &str) -> HelpTarget {
-    let trimmed = tag.trim();
-    let bare = trimmed.strip_prefix('#').unwrap_or(trimmed);
-    let file = resolve_help_file(app_dir, language).path;
-    if bare.is_empty() {
-        return HelpTarget {
-            uri: file_url(&file),
-            file,
-            anchor: None,
-            tag: String::new(),
-        };
-    }
-    let anchor = HelpAnchor::from_tag(bare);
-    let tag = match anchor {
-        Some(anchor) => anchor.as_str().to_owned(),
-        None => bare.to_owned(),
-    };
-    let uri = format!("{}#{}", file_url(&file), tag);
-    HelpTarget {
-        file,
-        anchor,
-        tag,
-        uri,
-    }
-}
-
-/// State of the help window (`$HTMLGUI`, `$G_HELP_ON`, position).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct HelpWindow {
-    /// Left edge after centering or the last `INFOBOX` move.
-    pub x: i32,
-    /// Top edge.
-    pub y: i32,
-    /// Window width (640, 68346–68349).
-    pub width: i32,
-    /// Window height (590).
-    pub height: i32,
-    /// Whether `INITHTML` has created the window.
-    pub open: bool,
-    /// Whether the window is visible (`$G_HELP_ON`).
-    pub visible: bool,
-    /// Whether the window is on top (`$EXCLUSIVE`).
-    pub exclusive: bool,
-}
-
-impl HelpWindow {
-    fn closed() -> Self {
-        Self {
-            x: 0,
-            y: 0,
-            width: HELP_WINDOW_WIDTH,
-            height: HELP_WINDOW_HEIGHT,
-            open: false,
-            visible: false,
-            exclusive: true,
-        }
-    }
-}
-
-/// Toolbar control of the help window (INITHTML 68364–68416, CHECKHTML
-/// 68279–68340).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum HelpControl {
-    /// `$IDBUTTON_CONTENT` → `#content`.
-    Content,
-    /// `$IDBUTTON_HOME` → `#title`.
-    Home,
-    /// `$IDBUTTON_BACK` → IE back.
-    Back,
-    /// `$IDBUTTON_FORWARD` → IE forward.
-    Forward,
-    /// `$IDBUTTON_STOP` → IE stop.
-    Stop,
-    /// `$IDBUTTON_EXIT` → hide the window.
-    Exit,
-    /// `$IDBUTTON_PRODUCT` → `#producteditor`.
-    Product,
-    /// `$IDBUTTON_FARM` → `#farmeditor`.
-    Farm,
-    /// `$IDBUTTON_FACTORY` → `#factoryeditor`.
-    Factory,
-    /// `$IDBUTTON_ITEM` → `#itemeditor`.
-    Item,
-    /// `$IDBUTTON_SHIP` → `#shipeditor`.
-    Ship,
-    /// `$IDBUTTON_PUBLIC` → `#publiceditor`.
-    Public,
-    /// `$IDBUTTON_DOCKLANDS` → `#docklands`.
-    Docklands,
-    /// `$IDBUTTON_RESEARCH` → `#research`.
-    Research,
-    /// `$IDBUTTON_VIDEOS` → open [`WEBSITE_URL`] (`SHOWVIDEO`).
-    Videos,
-    /// `$IDBUTTON_VIDEOSCLOSE` → close the video window and re-show help.
-    VideosClose,
-}
-
-impl HelpControl {
-    /// Every toolbar control handled by `CHECKHTML`.
-    pub const ALL: [HelpControl; 16] = [
-        HelpControl::Content,
-        HelpControl::Home,
-        HelpControl::Back,
-        HelpControl::Forward,
-        HelpControl::Stop,
-        HelpControl::Exit,
-        HelpControl::Product,
-        HelpControl::Farm,
-        HelpControl::Factory,
-        HelpControl::Item,
-        HelpControl::Ship,
-        HelpControl::Public,
-        HelpControl::Docklands,
-        HelpControl::Research,
-        HelpControl::Videos,
-        HelpControl::VideosClose,
-    ];
-
-    /// AutoIt control variable name (without `$`).
-    pub const fn source_name(self) -> &'static str {
-        match self {
-            HelpControl::Content => "IDBUTTON_CONTENT",
-            HelpControl::Home => "IDBUTTON_HOME",
-            HelpControl::Back => "IDBUTTON_BACK",
-            HelpControl::Forward => "IDBUTTON_FORWARD",
-            HelpControl::Stop => "IDBUTTON_STOP",
-            HelpControl::Exit => "IDBUTTON_EXIT",
-            HelpControl::Product => "IDBUTTON_PRODUCT",
-            HelpControl::Farm => "IDBUTTON_FARM",
-            HelpControl::Factory => "IDBUTTON_FACTORY",
-            HelpControl::Item => "IDBUTTON_ITEM",
-            HelpControl::Ship => "IDBUTTON_SHIP",
-            HelpControl::Public => "IDBUTTON_PUBLIC",
-            HelpControl::Docklands => "IDBUTTON_DOCKLANDS",
-            HelpControl::Research => "IDBUTTON_RESEARCH",
-            HelpControl::Videos => "IDBUTTON_VIDEOS",
-            HelpControl::VideosClose => "IDBUTTON_VIDEOSCLOSE",
-        }
-    }
-
-    /// Visible label in `INITHTML` (68366–68416). `Stop` is a legacy global
-    /// that the 5.5 toolbar does not create; its label is recorded for
-    /// completeness.
-    pub const fn label(self) -> &'static str {
-        match self {
-            HelpControl::Content => "Content",
-            HelpControl::Home => "Home",
-            HelpControl::Back => "<<",
-            HelpControl::Forward => ">>",
-            HelpControl::Stop => "Stop",
-            HelpControl::Exit => "Close",
-            HelpControl::Product => "Products",
-            HelpControl::Farm => "Farms",
-            HelpControl::Factory => "Factories",
-            HelpControl::Item => "Items",
-            HelpControl::Ship => "Ships",
-            HelpControl::Public => "Public",
-            HelpControl::Docklands => "Docklands",
-            HelpControl::Research => "Research",
-            HelpControl::Videos => "Website",
-            HelpControl::VideosClose => "Close",
-        }
-    }
-
-    /// Look up a control by its AutoIt variable name (with or without `$`),
-    /// case-insensitively.
-    pub fn from_source_name(name: &str) -> Option<HelpControl> {
-        let trimmed = name.trim().trim_start_matches('$');
-        HelpControl::ALL
-            .into_iter()
-            .find(|control| control.source_name().eq_ignore_ascii_case(trimmed))
-    }
-
-    /// Translate a click into the action `CHECKHTML` performs.
-    pub const fn command(self) -> HelpCommand {
-        match self {
-            HelpControl::Content => HelpCommand::Navigate {
-                anchor: HelpAnchor::Content,
-                refresh: true,
-            },
-            HelpControl::Home => HelpCommand::Navigate {
-                anchor: HelpAnchor::Title,
-                refresh: true,
-            },
-            HelpControl::Back => HelpCommand::Back,
-            HelpControl::Forward => HelpCommand::Forward,
-            HelpControl::Stop => HelpCommand::Stop,
-            HelpControl::Exit => HelpCommand::Hide,
-            HelpControl::Product => HelpCommand::Navigate {
-                anchor: HelpAnchor::ProductEditor,
-                refresh: true,
-            },
-            HelpControl::Farm => HelpCommand::Navigate {
-                anchor: HelpAnchor::FarmEditor,
-                refresh: true,
-            },
-            HelpControl::Factory => HelpCommand::Navigate {
-                anchor: HelpAnchor::FactoryEditor,
-                refresh: true,
-            },
-            HelpControl::Item => HelpCommand::Navigate {
-                anchor: HelpAnchor::ItemEditor,
-                refresh: true,
-            },
-            HelpControl::Ship => HelpCommand::Navigate {
-                anchor: HelpAnchor::ShipEditor,
-                refresh: true,
-            },
-            HelpControl::Public => HelpCommand::Navigate {
-                anchor: HelpAnchor::PublicEditor,
-                refresh: true,
-            },
-            HelpControl::Docklands => HelpCommand::Navigate {
-                anchor: HelpAnchor::Docklands,
-                refresh: true,
-            },
-            HelpControl::Research => HelpCommand::Navigate {
-                anchor: HelpAnchor::Research,
-                refresh: true,
-            },
-            HelpControl::Videos => HelpCommand::OpenUrl(WEBSITE_URL),
-            HelpControl::VideosClose => HelpCommand::Show,
-        }
-    }
-}
-
-/// Action resulting from a help toolbar click (`CHECKHTML`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HelpCommand {
-    /// Navigate to a local anchor (and refresh, as the old code did after
-    /// every `_IENavigate`).
-    Navigate {
-        /// Destination anchor.
-        anchor: HelpAnchor,
-        /// Whether `_IEAction("refresh")` followed (true for every
-        /// `CHECKHTML` navigation).
-        refresh: bool,
-    },
-    /// Browser back (`_IEAction("back")`).
-    Back,
-    /// Browser forward (`_IEAction("forward")`).
-    Forward,
-    /// Stop loading (`_IEAction("stop")`).
-    Stop,
-    /// Hide the help window (`HIDEHTML`, 68275–68278).
-    Hide,
-    /// Re-show the help window (`$IDBUTTON_VIDEOSCLOSE`, 68335–68337).
-    Show,
-    /// Open an external URL in the default browser (`SHOWVIDEO`, 68341–68344).
-    OpenUrl(&'static str),
-}
-
-/// Metadata for the toolbar buttons created in `INITHTML`, in the original
-/// left-to-right tab order (68366–68416).
-pub const HELP_NAV_ITEMS: [HelpControl; 14] = [
-    HelpControl::Product,
-    HelpControl::Farm,
-    HelpControl::Factory,
-    HelpControl::Item,
-    HelpControl::Ship,
-    HelpControl::Public,
-    HelpControl::Docklands,
-    HelpControl::Research,
-    HelpControl::Back,
-    HelpControl::Forward,
-    HelpControl::Home,
-    HelpControl::Content,
-    HelpControl::Videos,
-    HelpControl::Exit,
-];
-
-/// Local help window backend (`INITHTML` 68345–68422, `SHOWHTML`
-/// 68423–68441, `INFOBOX` 68268–68274, `HIDEHTML` 68275–68278).
-///
-/// The original embedded a `Shell.Explorer` IE COM object and called
-/// `_IENavigate`/`_IEAction`. This type keeps the observable state (open,
-/// visible, on-top, position, current target) and resolves targets; the GUI
-/// hosts a WebView or the system browser instead.
-#[derive(Debug, Clone)]
-pub struct HelpViewer {
-    /// Application root (`@ScriptDir`).
-    pub app_dir: PathBuf,
-    /// UI language (`$G_LANG`); `INFOBOX` falls back to German if its HTML
-    /// is missing.
-    pub language: Language,
-    /// Origin of the main 1600×692 window (`$G_GUI_X`, `$G_GUI_Y`).
-    pub main_origin: (i32, i32),
-    /// Help window state.
-    pub window: HelpWindow,
-    /// Last target navigated to.
-    pub current: Option<HelpTarget>,
-}
-
-impl HelpViewer {
-    /// Create the backend. The window is not open until [`Self::init`] or a
-    /// `show`/`inbox` call (the original called `INITHTML` eagerly at
-    /// startup 42938 and lazily from `SHOWHTML` 68424).
-    pub fn new(app_dir: impl Into<PathBuf>, language: Language, main_origin: (i32, i32)) -> Self {
-        Self {
-            app_dir: app_dir.into(),
-            language,
-            main_origin,
-            window: HelpWindow::closed(),
-            current: None,
-        }
-    }
-
-    /// `INITHTML` (68345–68422): centre the 640×590 window over the main
-    /// window and mark it open but hidden. Returns the window geometry for
-    /// the GUI. The original first assigned 800×470 and immediately
-    /// overwrote it with 640×590 (68346–68349); only the final size matters.
-    pub fn init(&mut self) -> HelpWindow {
-        let (main_x, main_y) = self.main_origin;
-        self.window = HelpWindow {
-            x: main_x + (MAIN_WINDOW_WIDTH - HELP_WINDOW_WIDTH) / 2,
-            y: main_y + (MAIN_WINDOW_HEIGHT - HELP_WINDOW_HEIGHT) / 2,
-            width: HELP_WINDOW_WIDTH,
-            height: HELP_WINDOW_HEIGHT,
-            open: true,
-            visible: false,
-            exclusive: true,
-        };
-        self.window.clone()
-    }
-
-    /// Resolved local help file for the current language.
-    pub fn resolve_file(&self) -> HelpFile {
-        resolve_help_file(&self.app_dir, self.language)
-    }
-
-    /// Resolve `anchor` against the current help file.
-    pub fn target(&self, anchor: HelpAnchor) -> HelpTarget {
-        help_target(&self.app_dir, self.language, anchor)
-    }
-
-    /// Resolve an arbitrary tag against the current help file.
-    pub fn target_tag(&self, tag: &str) -> HelpTarget {
-        help_target_tag(&self.app_dir, self.language, tag)
-    }
-
-    /// `SHOWHTML` (68423–68441) with a known anchor: create the window if
-    /// needed, move it when a position is supplied, make it visible and
-    /// on-top if `exclusive`.
-    pub fn show(
-        &mut self,
-        anchor: HelpAnchor,
-        exclusive: bool,
-        position: Option<(i32, i32)>,
-    ) -> HelpTarget {
-        if !self.window.open {
-            self.init();
-        }
-        if let Some((x, y)) = position {
-            self.window.x = x;
-            self.window.y = y;
-        }
-        let target = self.target(anchor);
-        self.window.visible = true;
-        self.window.exclusive = exclusive;
-        self.current = Some(target.clone());
-        target
-    }
-
-    /// `SHOWHTML($ADDRESS, $TAG, ...)` with an arbitrary tag (or none):
-    /// resolves the current language page and the supplied fragment.
-    pub fn show_tag(
-        &mut self,
-        tag: &str,
-        exclusive: bool,
-        position: Option<(i32, i32)>,
-    ) -> HelpTarget {
-        if !self.window.open {
-            self.init();
-        }
-        if let Some((x, y)) = position {
-            self.window.x = x;
-            self.window.y = y;
-        }
-        let target = self.target_tag(tag);
-        self.window.visible = true;
-        self.window.exclusive = exclusive;
-        self.current = Some(target.clone());
-        target
-    }
-
-    /// `INFOBOX($TAG, $_X, $_Y)` (68268–68274): exclusive help at an optional
-    /// position, with the German fallback. The About dialog passes
-    /// [`inbox_position`].
-    pub fn inbox(&mut self, anchor: HelpAnchor, position: Option<(i32, i32)>) -> HelpTarget {
-        self.show(anchor, true, position)
-    }
-
-    /// `HIDEHTML` (68275–68278): hide but keep the window and current page.
-    pub fn hide(&mut self) {
-        self.window.visible = false;
-    }
-
-    /// Destroy the help window: open/visible flags and current page reset.
-    /// The next `show` initialises a fresh window.
-    pub fn close(&mut self) {
-        self.window = HelpWindow::closed();
-        self.current = None;
-    }
-
-    /// Handle a toolbar click (`CHECKHTML`, 68279–68340). Local navigation
-    /// updates [`Self::current`]; [`HelpCommand::Hide`] hides the window and
-    /// [`HelpCommand::Show`] re-shows it. `Back`/`Forward`/`Stop`/`OpenUrl`
-    /// are returned for the host to perform.
-    pub fn handle_control(&mut self, control: HelpControl) -> HelpCommand {
-        let command = control.command();
-        match command {
-            HelpCommand::Navigate { anchor, .. } => {
-                self.current = Some(self.target(anchor));
-            }
-            HelpCommand::Hide => self.hide(),
-            HelpCommand::Show => {
-                if self.window.open {
-                    self.window.visible = true;
-                }
-            }
-            HelpCommand::Back
-            | HelpCommand::Forward
-            | HelpCommand::Stop
-            | HelpCommand::OpenUrl(_) => {}
-        }
-        command
-    }
-}
-
-/// Position `INFOBOX("#settings", ...)` uses for the About dialog's help
-/// button (`$GUIX + $GUIW`, `$GUIY - 80`, 65662).
-pub fn inbox_position(main_origin: (i32, i32)) -> (i32, i32) {
-    (main_origin.0 + MAIN_WINDOW_WIDTH, main_origin.1 - 80)
-}
-
-/// `$IDBUTTON_VIDEOS` / `SHOWVIDEO` (68341–68344, 68334, 65733): the only
-/// external URL opened by these dialogs. No shell call is made.
-pub fn website_url() -> &'static str {
-    WEBSITE_URL
-}
-
-/// `CHECKERROR` (68442–68443): an empty IE error-handler stub. Kept as a
-/// no-op so callers can mirror the event hook; a WebView host should log
-/// navigation errors instead of silently ignoring them.
-pub fn check_error(_message: &str, _error: i32, _extended: i32) {}
-
 // ---------------------------------------------------------------------------
 // Intro mod (INSTALLINTRO / UNINSTALLINTRO)
 // ---------------------------------------------------------------------------
@@ -4090,14 +3350,6 @@ pub struct IntroOutcome {
     pub removed: Vec<PathBuf>,
     /// True when `<game>\data\ui\video\intro_vid.bik` was removed.
     pub video_removed: bool,
-}
-
-/// Whether both the intro mod assets and its video are installed
-/// (`<game>\mods\ModToolLogo`).
-pub fn intro_installed(game_dir: &Path) -> bool {
-    let installed = game_dir.join("mods").join(INTRO_MOD_NAME);
-    installed.join(ASSET_XML_RELATIVE_PATH).is_file()
-        && installed.join(INTRO_VIDEO_RELATIVE_PATH).is_file()
 }
 
 /// `INSTALLINTRO` (74484–74489): remove `mods\_ModToolLogo` and copy
@@ -4363,29 +3615,10 @@ impl TAllAssets {
 // UPDATEGLOBALLV, UPDATEMAINTENANCE)
 // ---------------------------------------------------------------------------
 
-/// User-facing labels of the global start-options window, used by the GUI to
-/// recreate `CREATEGLOBALGUI` (65044–65471). The original used `GT(...)` for
-/// these strings; the GUI can translate them through `GuiTranslations`.
-pub const GLOBAL_TITLE: &str = "Start options";
-/// Group label for the three starting-funds fields (65074).
-pub const GLOBAL_FUNDS_GROUP_LABEL: &str = "Starting funds";
 /// Group label for the Old/New World island removal checkboxes (65078).
 pub const GLOBAL_REMOVE_RIVERS_GROUP_LABEL: &str = "Remove rivers";
 /// Group label for the region unlock checkboxes (65081).
 pub const GLOBAL_ENABLE_REGIONS_GROUP_LABEL: &str = "Enable regions";
-/// Cargo column label (65151).
-pub const GLOBAL_CARGO_LABEL: &str = "Cargo";
-/// Fleet-maintenance label (65169).
-pub const GLOBAL_MAINTENANCE_LABEL: &str = "Fleet maintenance";
-/// Bottom button labels in order (65068–65072).
-pub const GLOBAL_BUTTON_LABELS: [&str; 3] = ["Reset", "Save", "Close"];
-/// Ship toolbar tooltips in order: add, delete, clone, toggle (65118–65130).
-pub const GLOBAL_SHIP_BUTTON_TOOLTIPS: [&str; 4] = [
-    "Add ship",
-    "Delete selected",
-    "Double selected",
-    "Toggle fleet",
-];
 /// Confirmation text for `$BTRESET` (65320).
 pub const GLOBAL_RESET_CONFIRM: &str = "Are you sure?";
 /// Status text used while saving the start-options mod (65347–65348).
@@ -4403,38 +3636,6 @@ pub enum FundKind {
     /// Hard / `Spare` (`$FUNDS_HARD`).
     Hard,
 }
-
-/// Static metadata for one starting-funds input (label + default).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct GlobalFundField {
-    /// Which field.
-    pub kind: FundKind,
-    /// UI label (`Easy`, `Medium`, `Hard`; 65085–65108).
-    pub label: &'static str,
-    /// Default value shown by `CREATEGLOBALGUI` and restored by
-    /// `RESETGLOBAL`.
-    pub default_value: u32,
-}
-
-/// Starting-funds fields in UI order with their labels and defaults
-/// (65085–65109).
-pub const GLOBAL_FUND_FIELDS: [GlobalFundField; 3] = [
-    GlobalFundField {
-        kind: FundKind::Easy,
-        label: "Easy",
-        default_value: GLOBAL_FUNDS_EASY_DEFAULT,
-    },
-    GlobalFundField {
-        kind: FundKind::Medium,
-        label: "Medium",
-        default_value: GLOBAL_FUNDS_MEDIUM_DEFAULT,
-    },
-    GlobalFundField {
-        kind: FundKind::Hard,
-        label: "Hard",
-        default_value: GLOBAL_FUNDS_HARD_DEFAULT,
-    },
-];
 
 /// The six region toggles of `CREATEGLOBALGUI` (65090–65104).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -4866,10 +4067,6 @@ pub struct GlobalSwitchState {
     /// Flagship list.
     pub one_ship: FleetList,
 }
-
-/// Planning-doc alias for [`GlobalSwitchState`] (the global start-options
-/// configuration edited by `CREATEGLOBALGUI`).
-pub type GlobalConfig = GlobalSwitchState;
 
 impl Default for GlobalSwitchState {
     fn default() -> Self {
@@ -5657,27 +4854,6 @@ fn fleet_modop(kind: FleetKind, fleet: &FleetList) -> XmlNode {
 // About dialog backend (CREATEABOUTGUI 65472–65743)
 // ---------------------------------------------------------------------------
 
-/// Window title/heading of the About dialog (65491).
-pub const ABOUT_TITLE: &str = "Configuration";
-/// Cleanup section heading (65549).
-pub const ABOUT_CLEANUP_TITLE: &str = "Cleaning up";
-/// Label of the user-name combo (65495).
-pub const ABOUT_USER_LABEL: &str = "User Name";
-/// Label of the base-GUID spinner (65499).
-pub const ABOUT_BASE_GUID_LABEL: &str = "Base GUID";
-/// Label above the valid GUID range (65508).
-pub const ABOUT_VALID_GUID_RANGE_LABEL: &str = "Valid GUID range";
-/// `$BTCHOOSEEDITOR` label (65537).
-pub const ABOUT_CHOOSE_EDITOR_LABEL: &str = "Choose your text editor";
-/// `$BTWEBSITE` label (65568).
-pub const ABOUT_WEBSITE_LABEL: &str = "Website";
-/// `$BTSETTINGSCLOSE` label (65569).
-pub const ABOUT_CLOSE_LABEL: &str = "Close";
-/// Help button tooltip used by the other help buttons (no explicit tooltip
-/// on `$BTHELPABOUT`, 65486–65487).
-pub const ABOUT_HELP_LABEL: &str = "Help";
-/// `$BTWEBSITE` opens this URL via `SHOWVIDEO($WEBURL)` (65733).
-pub const ABOUT_WEBSITE_URL: &str = WEBSITE_URL;
 /// Confirmation for "Clear cache" / "Clear cache + models" (65718, 65725).
 pub const ABOUT_EMPTY_CACHE_CONFIRM: &str = "Empty cache, needs restart";
 /// Confirmation for "Re-extract data" (65625).
@@ -5777,231 +4953,6 @@ impl AboutToggle {
             AboutToggle::ManualGuid => settings.manual_guid = checked,
             AboutToggle::AutoInstallModels => settings.auto_install_models = checked,
             AboutToggle::UseFKeys => settings.use_f_keys = checked,
-        }
-    }
-}
-
-/// Checkbox state as the GUI should render it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct AboutToggleState {
-    /// Which switch.
-    pub toggle: AboutToggle,
-    /// Label text.
-    pub label: &'static str,
-    /// Checked state.
-    pub checked: bool,
-}
-
-/// Everything `CREATEABOUTGUI` reads from the configuration before entering
-/// its message loop (65490–65611).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AboutInfo {
-    /// Version label (65570), [`APP_VERSION`].
-    pub version: &'static str,
-    /// Current author (`$G_MOD_AUTHOR`).
-    pub user_name: String,
-    /// Current base GUID (`$G_BASEGUID`).
-    pub base_guid: u32,
-    /// Whether the base GUID is inside the valid range.
-    pub base_guid_valid: bool,
-    /// Lowest valid base GUID (`$G_BASEGUIDLOWEST`, 65510).
-    pub base_guid_lowest: u32,
-    /// Highest valid base GUID (`$G_BASEGUIDHIGHEST`, 65510).
-    pub base_guid_highest: u32,
-    /// User combo entries (`$ODICTUSERS`, 65514–65522).
-    pub users: Vec<UserBaseGuid>,
-    /// Editor path (`$G_EDITOR`).
-    pub editor: String,
-    /// `_PATHSPLIT` file-name label shown under the editor button
-    /// (65541–65543).
-    pub editor_display_name: String,
-    /// Checkbox states in UI order.
-    pub toggles: Vec<AboutToggleState>,
-}
-
-impl AboutInfo {
-    /// Build the About-dialog snapshot from the current settings.
-    pub fn from_settings(settings: &Settings) -> Self {
-        let base_guid_valid = validate_base_guid_input(&settings.base_guid_text()).valid;
-        Self {
-            version: APP_VERSION,
-            user_name: settings.user_name.clone(),
-            base_guid: settings.base_guid,
-            base_guid_valid,
-            base_guid_lowest: BASE_GUID_LOWEST,
-            base_guid_highest: BASE_GUID_HIGHEST,
-            users: settings.effective_users(),
-            editor: settings.editor.clone(),
-            editor_display_name: settings.editor_display_name(),
-            toggles: AboutToggle::ALL
-                .into_iter()
-                .map(|toggle| AboutToggleState {
-                    toggle,
-                    label: toggle.label(),
-                    checked: toggle.get(settings),
-                })
-                .collect(),
-        }
-    }
-
-    /// Current state of one toggle.
-    pub fn toggle_state(&self, toggle: AboutToggle) -> Option<bool> {
-        self.toggles
-            .iter()
-            .find(|state| state.toggle == toggle)
-            .map(|state| state.checked)
-    }
-
-    /// User names for the combo box, in `<users>` order.
-    pub fn user_names(&self) -> Vec<&str> {
-        self.users.iter().map(|user| user.name.as_str()).collect()
-    }
-}
-
-/// Buttons/actions of the About dialog (65486–65741) for GUI metadata.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum AboutAction {
-    /// `$BTRELEASEGUIDS` (65643–65644) — delegated to the GUID-manager
-    /// backend (`crate::guid::release_unused_guids`) through
-    /// [`execute_release_unused_guids`].
-    ReleaseUnusedGuids,
-    /// `$BTPURGECACHE` (65717–65723) — [`MaintenanceAction::ClearCache`].
-    ClearCache,
-    /// `$BTPURGECACHE2` (65724–65731) —
-    /// [`MaintenanceAction::ClearCacheAndModels`].
-    ClearCacheAndModels,
-    /// `$BTREEXTRACT` (65624–65642) —
-    /// [`MaintenanceAction::ReextractData`].
-    ReextractData,
-    /// `$BTCHOOSEEDITOR` (65619–65623) — GUI file dialog, then
-    /// [`Settings::set_editor_if_exists`].
-    ChooseEditor,
-    /// `$BTWEBSITE` (65732–65733) — open [`WEBSITE_URL`].
-    Website,
-    /// `$BTHELPABOUT` (65661–65662) — help at [`ABOUT_HELP_ANCHOR`] with
-    /// [`inbox_position`].
-    Help,
-    /// `$BTSETTINGSCLOSE` (65734–65740) — commit with
-    /// [`Settings::update_current_user`].
-    Close,
-}
-
-/// Who executes an About action.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum AboutExecution {
-    /// Implemented in this module (file operations via
-    /// [`execute_maintenance`]).
-    Backend,
-    /// GUI presentation (file dialog, message box, browser, help viewer).
-    Gui,
-    /// Owned by another backend area (GUID manager).
-    Delegated,
-}
-
-/// Static metadata for one About action.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct AboutActionInfo {
-    /// Action identifier.
-    pub action: AboutAction,
-    /// Button label (the image help button uses [`ABOUT_HELP_LABEL`]).
-    pub label: &'static str,
-    /// Hint text beside the button (65555–65567); empty when none.
-    pub description: &'static str,
-    /// Confirmation prompt the GUI must show before running
-    /// ([`GLOBAL_RESET_CONFIRM`]-style YES/NO).
-    pub confirmation: Option<&'static str>,
-    /// Whether the action restarts the application on success.
-    pub needs_restart: bool,
-    /// Where the action is implemented.
-    pub execution: AboutExecution,
-}
-
-/// All About-dialog actions in UI order with labels, hints, confirmations and
-/// implementation ownership (65486–65741).
-pub const ABOUT_ACTIONS: [AboutActionInfo; 8] = [
-    AboutActionInfo {
-        action: AboutAction::ReleaseUnusedGuids,
-        label: "Release unused GUIDs",
-        description: "Releasing unused GUIDs happens at program start, but you can force it here at any time.",
-        confirmation: None,
-        needs_restart: false,
-        execution: AboutExecution::Delegated,
-    },
-    AboutActionInfo {
-        action: AboutAction::ClearCache,
-        label: "Clear cache",
-        description: "Forces ModTool to rescan your mod collection and re-integrate found mods into the internal library.",
-        confirmation: Some(ABOUT_EMPTY_CACHE_CONFIRM),
-        needs_restart: true,
-        execution: AboutExecution::Backend,
-    },
-    AboutActionInfo {
-        action: AboutAction::ClearCacheAndModels,
-        label: "Clear cache + models",
-        description: "Same as above, but here model data is re-imported as well.",
-        confirmation: Some(ABOUT_EMPTY_CACHE_CONFIRM),
-        needs_restart: true,
-        execution: AboutExecution::Backend,
-    },
-    AboutActionInfo {
-        action: AboutAction::ReextractData,
-        label: "Re-extract data",
-        description: "Re-extract game data. Useful after game updates. All objects are freshly extracted from the game RDAs.",
-        confirmation: Some(ABOUT_REEXTRACT_CONFIRM),
-        needs_restart: true,
-        execution: AboutExecution::Backend,
-    },
-    AboutActionInfo {
-        action: AboutAction::ChooseEditor,
-        label: ABOUT_CHOOSE_EDITOR_LABEL,
-        description: "",
-        confirmation: None,
-        needs_restart: false,
-        execution: AboutExecution::Gui,
-    },
-    AboutActionInfo {
-        action: AboutAction::Website,
-        label: ABOUT_WEBSITE_LABEL,
-        description: "",
-        confirmation: None,
-        needs_restart: false,
-        execution: AboutExecution::Gui,
-    },
-    AboutActionInfo {
-        action: AboutAction::Help,
-        label: ABOUT_HELP_LABEL,
-        description: "",
-        confirmation: None,
-        needs_restart: false,
-        execution: AboutExecution::Gui,
-    },
-    AboutActionInfo {
-        action: AboutAction::Close,
-        label: ABOUT_CLOSE_LABEL,
-        description: "",
-        confirmation: None,
-        needs_restart: false,
-        execution: AboutExecution::Gui,
-    },
-];
-
-/// Look up the static metadata of an About action.
-pub fn about_action_info(action: AboutAction) -> &'static AboutActionInfo {
-    ABOUT_ACTIONS
-        .iter()
-        .find(|info| info.action == action)
-        .expect("every AboutAction has metadata")
-}
-
-impl AboutAction {
-    /// The maintenance operation behind this action, if it is one of the
-    /// file-operation actions implemented by [`execute_maintenance`].
-    pub const fn maintenance(self) -> Option<MaintenanceAction> {
-        match self {
-            AboutAction::ClearCache => Some(MaintenanceAction::ClearCache),
-            AboutAction::ClearCacheAndModels => Some(MaintenanceAction::ClearCacheAndModels),
-            AboutAction::ReextractData => Some(MaintenanceAction::ReextractData),
-            _ => None,
         }
     }
 }
