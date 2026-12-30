@@ -1,121 +1,9 @@
 //! Native info message overlay (`SHOWINFOMSG`, form `F17`) and the progress
 //! overlays (`_PROGRESSON` form `F38`, `_PROGRESSONSTART` form `F39`).
 //!
-//! Source of truth: `_research/autoit/AssetEditor.decoded.au3` (ModTool 5.5).
-//! Everything is built with [`crate::native::NativeForm`] — real Win32
-//! controls, no AutoIt/.NET/GDI+ helper process, non-blocking.
-//!
-//! | AutoIt function | Lines | Form | Rust entry points |
-//! |---|---|---|---|
-//! | `HIDEINFOMSG` | 55398–55404 | F17 | [`InfoOverlay::hide`], [`hide_info_msg`] |
-//! | `SHOWINFO` | 55405–55412 | F17 | [`InfoMsgOptions::show_info`] |
-//! | `SHOWDEBUGMSG` | 55413–55414 | F17 | [`InfoMsgOptions::show_debug`] |
-//! | `SHOWINFOMSG` | 55416–55522 | F17 `$INFODLG` | [`InfoMsg`], [`InfoOverlay`], [`show_info_msg`] |
-//! | `_PROGRESSON` | 63160–63186 | F38 `$PROGRESSGUI` | [`ProgressOverlay::open`], [`ProgressKind::Main`] |
-//! | `_PROGRESSONSTART` | 63187–63206 | F39 `$PROGRESSGUI` | [`ProgressOverlay::open`], [`ProgressKind::Start`] |
-//! | `_PROGRESSSETSTART` | 63207–63216 | F39 | [`ProgressOverlay::set_progress_start`] |
-//! | `_PROGRESSSET` | 63217–63236 | F38 | [`ProgressOverlay::set_progress`] |
-//! | `_PROGRESSOFF` | 63237–63245 | — | [`ProgressOverlay::close`] |
-//! | `CREATEFRAME` / `CREATEWINDOW` | 67733–67739 / 67710–67732 | F17/F38/F39 | frame/header pictures built dynamically |
-//! | `_STRINGSIZE` | 37168–37328 | F17 | local [`strings_size`] (`$BOX[2]`/`$BOX[3]`) |
-//!
-//! # F17 `SHOWINFOMSG` (55416–55522)
-//!
-//! * Geometry: `$FONT_SIZE = 12` (18 pt when `StringLen($TEXT) < 24`, measured
-//!   before the empty-text substitution), `_STRINGSIZE($TEXT, …, 384, 0)`,
-//!   window width `max(box_w + 32, 400)`, height `box_h + 80` (+60 when
-//!   `$CLOSE = 0 And $FORGET = 0`, −40 and no header block when `$HEADER = ""`).
-//!   Window centred on the 1600×692 editor origin (`$G_GUI_X/Y`); the centre
-//!   is computed **before** the header-less height cut (55451–55456), so the
-//!   header-less window sits 20 px higher than a centred final height — kept.
-//!   The window is created with `WS_EX_TOPMOST` (`WinSetOnTop`, 55494).
-//! * Empty `$TEXT` shows `"Something went wrong"` (raw literal, 55433).
-//! * `$HEADER <> ""` uses `CREATEWINDOW` (8 chrome pictures, top_clear 40 px
-//!   high) and a yellow 20 pt weight-600 Bookman header at (16, 4, width−16,
-//!   36); `$HEADER = ""` uses `CREATEFRAME` (4 pictures).
-//! * Text labels: shadow label at (+2,+2) in `$COLOR`, main label black on a
-//!   transparent background (`SS_CENTER`, `$GUI_WS_EX_PARENTDRAG`), font
-//!   `$FONT_SIZE` weight **400** (the measured weight 600 only feeds
-//!   `_STRINGSIZE`, 55477/55481).
-//! * `$CLOSE = 0 And $FORGET = 0` adds the `$_CANCEL` "OK" button at
-//!   `(width/2−40, height−40, 80, 24)`; `$COLOR` colours the shadow label,
-//!   the OK background and the window background.
-//! * Modes: `$CLOSE > 0` auto-hides after `$CLOSE` ms; `$FORGET = 1` leaves
-//!   the window open for a later `HIDEINFOMSG`; otherwise the source enters a
-//!   modal loop until Esc (`1B`), right-click (`$GUI_EVENT_SECONDARYUP`) or
-//!   `$_CANCEL`. Blocking `Sleep($CLOSE)` / `Sleep(100)` are not used; the
-//!   non-blocking overlay exposes [`InfoMsg::tick_at`] and
-//!   [`InfoMsg::handle_event`].
-//! * `$SHIFTED <> 0` suppresses the overlay while Shift is not held (55432).
-//! * `WINAPI_SETLAYEREDWINDOWATTRIBUTES($INFODLG, 16711935)` → native
-//!   `WS_EX_LAYERED` magenta colour key. `WinSetOnTop(…, 1)` → `WS_EX_TOPMOST`.
-//!
-//! Deliberate deviations / fixed defects:
-//!
-//! 1. **`$BOX[2] > 396` debug branch**: the source calls `MsgBox(1, "", "BIG")`
-//!    and switches to a read-only right-aligned input. With `_STRINGSIZE`'s
-//!    max width of 384 the branch is unreachable (the returned width never
-//!    exceeds 384); the port implements the input branch honestly for
-//!    completeness but never shows the debug `"BIG"` message box.
-//! 2. **`$_CANCEL` default style**: the source creates the OK button with
-//!    `$BS_BITMAP` but no bitmap, so Windows painted an empty button. The
-//!    port uses `BS_DEFPUSHBUTTON` so the "OK" caption is visible.
-//! 3. **Single-word measurement**: `_STRINGSIZE` fails on a word wider than
-//!    the limit and returns a zeroed box; [`strings_size`] hard-breaks long
-//!    words (same fix as `dialogs.rs`).
-//! 4. **`SHOWINFOMSG` is non-blocking**: no `Sleep(100)` after `HIDEINFOMSG`
-//!    and no modal `While` loop; other modules can drive [`InfoOverlay`] /
-//!    [`InfoMsg`] from their own message pump. `HIDEINFOMSG` destroys the
-//!    previous overlay (slot drop).
-//! 5. **Existing overlay replacement**: `SHOWINFOMSG` always hides the
-//!    previous `$INFODLG` first (55417) — [`InfoOverlay::show`] does that.
-//! 6. **Tooltips**: labels/buttons get the source tooltips ("OK"; the main/sub
-//!    labels of F38 via `_GUICTRLCREATELABELTIP`). The shadow/main text labels
-//!    use `$GUI_WS_EX_PARENTDRAG`; the native runtime only installs its drag
-//!    subclass for pictures, so dragging by the label is not active.
-//! 7. **Update API**: `SHOWINFOMSG` itself only creates/destroys; the
-//!    reusable [`InfoMsg::update_text`] / [`InfoMsg::set_color`] helpers are
-//!    port additions (text is written into both labels/input; the shadow text
-//!    colour keeps the creation colour because the native runtime has no
-//!    per-control text-colour update, while the OK background follows).
-//! 8. **Dead oversize branch** as noted above; the input control spec
-//!    `F17-I0016` (style 2178, bg `$COL_BACKCOLOR`) is emitted when
-//!    `box_w > 396`.
-//!
-//! # F38 `_PROGRESSON` (63160–63186) / F39 `_PROGRESSONSTART` (63187–63206)
-//!
-//! * F38: 460×87 layered popup centred on the editor origin, shifted up by
-//!   46 px (`(1600−460)/2`, `(692−87)/2 − 46`, `XPOS`/`YPOS` override), owned
-//!   by `$PARENT` (default active window); disabled `progress.bmp` picture
-//!   (0,0,460,87), `$PROGMAINTEXT` (16,12,428,18, 12 pt bold Bookman, colour
-//!   128) and `$PROGSUBTEXT` (16,32,428,14, 9 pt Bookman, colour 128), both
-//!   with label tooltips; `WinSetOnTop(…, 1)`.
-//! * F39: 430×8 layered popup at `(1600−430)/2`, `(692−8)/2 − 46`, disabled
-//!   `progressstart.bmp` picture (0,0,430,8); no labels, no topmost call.
-//! * Both disable `$PARENT` (`GUISetState(@SW_DISABLE, $PARENT)`) until
-//!   `_PROGRESSOFF` re-enables and re-activates it.
-//! * `_PROGRESSSET($PERCENT, …)`: progress bar at x=13, y=60, height 12,
-//!   width `$PERCENT*(window_width−26)/100`, remaining background width
-//!   `window_width−26−progress`; non-empty main/sub texts update the labels;
-//!   returns 0 when no progress window exists.
-//! * `_PROGRESSSETSTART($PERCENT)`: bar at x=1, y=1, height 6, width
-//!   `$PERCENT*(window_width−2)/100`.
-//! * Deliberate deviations:
-//!   1. **No GDI+ Graphics object**: the bar is painted with GDI
-//!      `FillRect` on the picture control DC using the same ARGB colours
-//!      (`−9202600` = `0xFF738F58`, background `0xFF000000 | $COL_BACKCOLOR`).
-//!   2. **Percent clamped to 0..=100**: the legacy divided with raw values
-//!      and could paint outside the bar.
-//!   3. **Start-bar remainder**: `_PROGRESSSETSTART` filled the remainder
-//!      with hard-coded `428 − $PROGW` even though the F39 window is 430 px
-//!      wide; the port uses `window_width − 2 − progress`.
-//!   4. **Singleton guard**: the source keeps a single `$PROGRESSGUI` global
-//!      and returns early when it exists; the port exposes [`ProgressOverlay`]
-//!      as an owned value (callers keep it in an `Option` and decide whether
-//!      to reuse it), avoiding hidden process-wide state.
-//!   5. **Double buffering / flicker**: GDI+ drawing in the original did not
-//!      invalidate; the port paints once per `set_*` call on the picture DC.
-//!   6. `Sleep`/cursor-wait calls are not modelled.
+//! AutoIt: `HIDEINFOMSG` 55398, `SHOWINFO` 55405, `SHOWDEBUGMSG` 55413,
+//! `SHOWINFOMSG` 55416, `_PROGRESSON` 63160, `_PROGRESSONSTART` 63187,
+//! `_PROGRESSSETSTART` 63207, `_PROGRESSSET` 63217
 
 use std::time::{Duration, Instant};
 
@@ -123,12 +11,13 @@ use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
     CreateSolidBrush, DeleteObject, FillRect, GetDC, HDC, ReleaseDC,
 };
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, GetAsyncKeyState, VK_SHIFT};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GWL_EXSTYLE, GetWindowLongPtrW, HWND_TOPMOST, IsWindow, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
     SendMessageW, SetForegroundWindow, SetWindowPos, WM_SETTEXT, WS_EX_TOPMOST,
 };
 
+use crate::editor_tools::shift_pressed;
 use crate::form::{ControlSpec, FontSpec, Lang, Rect, WindowSpec};
 use crate::form_data_extra::form as extra_form;
 use crate::native::{CreateOptions, NativeForm, UiEvent, editor_origin, wide};
@@ -194,10 +83,6 @@ fn set_topmost(hwnd: HWND, topmost: bool) {
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
         );
     }
-}
-
-fn shift_down() -> bool {
-    unsafe { GetAsyncKeyState(VK_SHIFT as i32) < 0 }
 }
 
 fn live_parent(parent: Option<HWND>) -> Option<HWND> {
@@ -532,7 +417,7 @@ impl InfoMsg {
     /// (`55432`). No blocking `Sleep` is performed; `close_ms` is honoured by
     /// [`Self::tick_at`].
     pub fn open(options: &InfoMsgOptions, resources: &Resources) -> Result<Option<Self>, String> {
-        if options.shifted && !shift_down() {
+        if options.shifted && !shift_pressed() {
             return Ok(None);
         }
         let layout = layout_info_msg(options);

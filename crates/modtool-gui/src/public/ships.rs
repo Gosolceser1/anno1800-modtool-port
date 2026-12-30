@@ -75,7 +75,7 @@ pub(super) fn add_installed_ships(asset_xml: &str, guid: &str, game_dir: &Path) 
     for name in get_anno_mods(game_dir, AnnoModsFilter::WithModToolTag) {
         let folder = mods.join(name);
         // MODGETALLBYTYPE (60249): the second line of modtool.tag
-        let ship = fs::read_to_string(folder.join("modtool.tag")).is_ok_and(|tag| {
+        let ship = modtool_core::autoit::read_text(folder.join("modtool.tag")).is_ok_and(|tag| {
             tag.lines()
                 .nth(1)
                 .is_some_and(|line| line.trim() == "Vehicle")

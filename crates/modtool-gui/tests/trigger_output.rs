@@ -1177,7 +1177,7 @@ fn find_and_resolve_triggers_cache_definitions_and_pools() {
         &editor_files.join("_tAll/1600000999 [Pool].xml"),
         &pool_xml(1_600_000_999, 601_470),
     );
-    let pools = load_asset_pools(&editor_files, AssetPoolScope::Default).unwrap();
+    let pools = load_asset_pools(&editor_files, AssetPoolScope::Default, &mut |_, _| {}).unwrap();
     assert_eq!(pools.pools().len(), 1);
     assert!(pools.warnings().is_empty(), "{:?}", pools.warnings());
     let reachable = pools.find_in_asset_pool(target_guid);
@@ -1194,7 +1194,7 @@ fn find_and_resolve_triggers_cache_definitions_and_pools() {
     // Missing legacy pool cache is an honest error.
     let missing_editor_files = dir.path().join("NoPools");
     fs::create_dir_all(&missing_editor_files).unwrap();
-    let err = load_asset_pools(&missing_editor_files, AssetPoolScope::Default).unwrap_err();
+    let err = load_asset_pools(&missing_editor_files, AssetPoolScope::Default, &mut |_, _| {}).unwrap_err();
     assert!(err.contains("asset pool cache"), "{err}");
 
     // --- Cache rows ---

@@ -1604,7 +1604,7 @@ pub fn load_quick(
             continue;
         }
         let sidecar = quick_listview_path(&path, control.instance);
-        let sidecar_text = fs::read_to_string(&sidecar).map_err(|error| {
+        let sidecar_text = modtool_core::autoit::read_text(&sidecar).map_err(|error| {
             format!(
                 "cannot read list-view sidecar {} for {}: {error}",
                 sidecar.display(),

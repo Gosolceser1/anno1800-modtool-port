@@ -258,7 +258,7 @@ pub fn write_trigger_mod(template: &Path, target: &Path, guids: &[String]) -> Re
     let file = target.join(ASSETS);
     crate::paths::copy_tree(template, target)
         .map_err(|error| format!("cannot write {}: {error}", target.display()))?;
-    let xml = fs::read_to_string(&file)
+    let xml = modtool_core::autoit::read_text(&file)
         .map_err(|error| format!("cannot read {}: {error}", file.display()))?;
     if !xml.contains(END) {
         return Err(format!("{} has no UnlockAssets.", file.display()));

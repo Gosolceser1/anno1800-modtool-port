@@ -388,9 +388,9 @@ fn trigger_chooser_dialog_select_cancel_double_click_and_mapping() {
         );
     }
     assert_eq!(chooser.entries(), entries.as_slice());
-    // Rows are sorted ascending by the formatted label (Alpha, Beta, Zeta).
-    let sorted_first = chooser.form().listview_cell("$QPICKLIST2", 0, 1);
-    assert_eq!(sorted_first, entries[1], "Alpha label sorts first");
+    // `$LVS_SORTASCENDING`
+    let first = chooser.form().listview_cell("$QPICKLIST2", 0, 1);
+    assert_eq!(Some(&first), entries.iter().min());
     let done = accept_chooser_entry(&mut chooser, &entries[1]);
     assert!(done);
     assert!(chooser.is_finished());
@@ -787,8 +787,8 @@ fn chooser_closure_with_resolve_triggers_and_adapter() {
     )
     .unwrap();
     let state = report.state.unwrap();
-    // First unlock candidate (Unlock A, 750) binds both halves; unhide 250.
-    assert_eq!(state.unhide_population, target(15_000_002, Some(250)));
+    // The first unlock trigger (Unlock A, 750) counts for both conditions.
+    assert_eq!(state.unhide_population, target(15_000_002, Some(750)));
     assert_eq!(state.unlock_population, target(15_000_002, Some(750)));
 
     // --- Out-of-range closure result also falls back to candidate 0 ---

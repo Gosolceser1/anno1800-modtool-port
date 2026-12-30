@@ -1,287 +1,7 @@
 //! Native Win32 configuration / start-options / first-run dialogs.
 //!
-//! Direct port of the AutoIt settings forms of ModTool 5.5
-//! (`_research/autoit/AssetEditor.decoded.au3`):
-//!
-//! | Form | AutoIt function | Lines | Rust |
-//! |---|---|---|---|
-//! | F44 | `CREATEABOUTGUI` | 65472–65743 | [`AboutDialog`], [`open_about`], [`AboutOptions`], [`AboutOutcome`] |
-//! | F43 | `CREATEGLOBALGUI` | 65044–65471 | [`GlobalSettingsDialog`], [`open_global_settings`], [`GlobalDialogParams`], [`GlobalOutcome`] |
-//! | F16 | `INILOAD` first-run dialog | 55108–55397 (dialog 55258–55388) | [`IniLoadDialog`], [`open_ini_load`], [`IniLoadOptions`], [`IniLoadOutcome`] |
-//! | — | `INILOAD` prologue | 55109–55257 | [`startup_config`] |
-//! | — | `INISAVE` | 55055–55107 | [`ini_save`] |
-//! | — | `SHOWFIRSTRUN` | 54998–55007 | [`welcome_if_due`] |
-//! | — | `LANGVALID` | 55008–55054 | [`IniLoadDialog::validate_first_run`] (backend `lang_valid_first_run` / `validate_base_guid_input`) |
-//! | — | `SELECTANNOPATH` | 64903–64914 | [`IniLoadDialog::apply_anno_path_choice`] + native folder picker |
-//! | F43 helpers | `UPDATEGLOBALLV` 64923–64935, `RESETGLOBAL` 64936–64956, `UPDATEGLOBAL` 64957–65027, `UPDATEMAINTENANCE` 65028–65043 | | backend `modtool_features::settings` (`GlobalSwitchState`, `load_global_start`, `update_global_lv`, `update_maintenance`) |
-//! | F44 helpers | `RELOADAPP` 65744–65749 | | `execute_maintenance` + `restart_requested` outcome + [`take_restart_request`] (the caller re-execs the engine) |
-//! | F44 `UNDERSCOREMODS` | 47997–48002 / 65669–65675 | | [`AboutDialog::execute_underscore_mods`] → backend [`execute_underscore_mods`] |
-//! | F44 `RELEASEUNUSEDGUIDS` | 47921–47996 / 65643–65644 | | [`AboutDialog::release_unused_guids`] → backend [`execute_release_unused_guids`] |
-//! | `CREATETEMPMENU` / `UPDATEBUILDMENUS` / `UPDATEMENUPREVIEW` | 67457–67471 / 74393–74476 / 67215–67414 | | [`create_temp_menu`] (re-exported backend; closes the `_STARTUP` 43079 action) |
-//! | chrome | `CREATEFRAME` / `CREATEWINDOW` | 67713–67720 | generated form tables (`form_data_extra::form("F44"|"F43"|"F16")`) |
-//!
-//! Every control is a real Win32 window created by [`crate::native::NativeForm`]
-//! from the generated inventory tables; nothing is custom drawn. The three
-//! dialogs keep the AutoIt window geometry (F44 720×750, F43 640×460,
-//! F16 940×348), `$WS_POPUP` + `$WS_EX_LAYERED` (F43 additionally keeps the
-//! legacy `$WS_TABSTOP` ex-style bit 0x0001_0000 = `WS_EX_CONTROLPARENT`), the
-//! magenta colour key and `$COL_BACKCOLOR` background.
-//!
-//! # Public API
-//!
-//! * Blocking modal helpers (disable the owner, pump messages, re-enable the
-//!   owner, return the outcome): [`open_about`], [`open_global_settings`],
-//!   [`open_ini_load`]. Each takes an options struct with a `new(..)`
-//!   constructor and optional hooks; `auto_close_ms` is a test/evidence helper
-//!   modelled after `LaunchOptions::auto_close_ms`.
-//! * Non-blocking cores for tests/embedding and for wiring external pickers:
-//!   [`AboutDialog`], [`GlobalSettingsDialog`], [`IniLoadDialog`] with
-//!   `open(..)`, `handle_event(UiEvent)` and request queues
-//!   ([`AboutRequest`], [`GlobalRequest`], [`IniLoadRequest`]).
-//! * `app_dir` is the writable `@ScriptDir` equivalent (`AssetEditor.ini`,
-//!   `Temp`, `EditorFiles`, `modgraphics`, `source_xml`). Never pass the
-//!   read-only `ModTool_5.5/ModTool` distribution tree; use
-//!   [`settings_app_root`] for a safe default. Help pages resolve against
-//!   `app_dir\html` first and fall back to `resources.modtool_dir\html`.
-//! * All configuration persistence goes through `modtool_features::settings`
-//!   (`Settings::load`, `Settings::save`, `execute_maintenance`,
-//!   `GlobalSwitchState::write_mod`, `FirstRunSetup::apply`, ...).
-//!
-//! # Deviations / fixed legacy defects
-//!
-//! 1. **F16 generation gaps patched at creation** ([`ini_load_specs`]): the
-//!    generated F16 table dropped the creation-time properties that sit inside
-//!    the `If $FILE = -1 Or ISPRESSED(11)` block. The port restores the
-//!    AutoIt creation state: `$LBTOP` (yellow, transparent, 20 pt Bookman
-//!    bold), Bookman fonts for the 12 pt default block (`GUISetFont(12,
-//!    $FW_NORMAL, 0, $G_LVFONT)`, 55273), `$LBMODELTITLE1` 20/800,
-//!    `$LBMODELTITLE2` 12/200, `$RB0..$RB5` 10/200, the green `$BTSTART_LANG`
-//!    background (`GUICtrlSetBkColor(..., $COL_GREEN)` 55283) and the initial
-//!    flag bitmaps `bt_ger_big_sel.jpg` / `bt_eng_big.jpg` (55311–55312).
-//! 2. **F16 `$LBTOP` variable**: the source label at 55266 has no assignment
-//!    even though `GUICtrlSetData($LBTOP, ...)` updates it in `$BTGER`/
-//!    `$BTENG` (55355/55372). The patched spec names it `$LBTOP`.
-//! 3. **F16 creation language**: the original always opens with hard-coded
-//!    German captions/flags; the port initialises captions and flags from the
-//!    loaded UI language (German stays identical to the source; English or any
-//!    other configured language starts with the English captions until the
-//!    language buttons are used). The configured language itself is not
-//!    changed until `$BTGER`/`$BTENG` is clicked.
-//! 4. **F16 `$BTSTART_LANG` enable state**: the original enabled Start
-//!    unconditionally after a successful folder pick (55326) and never
-//!    re-checked the base GUID; the port recomputes both fields
-//!    (`LANGVALID`, 55008–55036) so Start reflects the actual validity.
-//!    `LANGVALID` is triggered by every `EN_CHANGE` in the dialog
-//!    (`LANGWATCHDOG`, 45364–45368), like the source.
-//! 5. **F16 invalid folder selection**: `SELECTANNOPATH` returns 0 and the
-//!    original clears the edit field (55328–55331) while `$GGANNOPATH` keeps
-//!    the old value; the port mirrors the field/colour change through the
-//!    shared validation (the effective path becomes empty until a valid folder
-//!    is chosen, which is what the original's next `LANGVALID` would read).
-//! 6. **F16 `$BTEXIT`**: the original calls `Exit` (terminates the process,
-//!    55321). The port closes the dialog and returns
-//!    [`IniLoadOutcome::Exit`]; the caller decides whether to exit.
-//! 7. **F16 Start save failure**: `INISAVE` ignored `FileOpen` errors; the
-//!    port reports the error as an honest notice and keeps the dialog open.
-//! 8. **F44 combo height**: AutoIt's `GUICtrlCreateCombo(..., 200, 24)`
-//!    automatically reserves dropdown space; the native combo is enlarged by
-//!    the user-list height so the dropdown is usable.
-//! 9. **F44 initial state**: checkbox states, combo contents, base GUID
-//!    validation colour/Close-enabled state and the editor-name label are
-//!    bound from the loaded [`Settings`] at creation (source 65497–65611,
-//!    65514–65522, 65541–65543). The dynamic editor label/tooltip slot is
-//!    patched as `$LBEDITOR` so `$BTCHOOSEEDITOR` updates both.
-//! 10. **F44 GUID spinner**: uses `Settings::adjust_base_guid`, clamping to
-//!     `1400000000..=2100000000` (the backend fixes the legacy cap at
-//!     `HIGHEST - 1000` that could move down, 65655) and re-runs validation.
-//! 11. **F44 `$IUSER`**: selecting a user calls `Settings::select_user`
-//!     (known user → stored GUID, unknown user → mapped to current GUID);
-//!     the base GUID input and validation follow immediately. Closing commits
-//!     with `Settings::update_current_user` (reconciles stale mappings).
-//! 12. **F44 intro toggle**: `set_intro` only persists `intro` when the copy /
-//!     removal succeeded; on error the checkbox is reverted and an honest
-//!     notice is recorded (the original set `$G_INTRO` first and called
-//!     `INSTALLINTRO`/`UNINSTALLINTRO` silently, 65677–65684).
-//! 13. **F44 `$CMODTOOLFIRST`**: the flag is persisted and the folder
-//!     renaming (`UNDERSCOREMODS`, 65669–65675) runs synchronously like the
-//!     source through [`AboutDialog::execute_underscore_mods`] →
-//!     [`execute_underscore_mods`] (`modmanager::underscore_mods` over
-//!     `<game>\mods` and `<app>\new_mods`). The report is recorded in
-//!     [`AboutDialog::underscore`] / [`AboutOutcome::underscore`]; failures
-//!     are shown as honest notices. The source is silent on success.
-//! 14. **F44 `$BTRELEASEGUIDS`**: `RELEASEUNUSEDGUIDS(2)` (65643–65644) runs
-//!     through [`AboutDialog::release_unused_guids`] →
-//!     [`execute_release_unused_guids`] (GUID-manager rescan + atomic rewrite
-//!     of `<app>\Temp\guids.cache`) and shows the source notice
-//!     `"<n> GUIDs released."` (translated by `GUID_RELEASED_SUFFIX` unless
-//!     the optional `release_guids` override hook replaces the backend). The
-//!     result is recorded in [`AboutDialog::released_guids`] /
-//!     [`AboutOutcome::released_guids`].
-//! 15. **F44 maintenance/restart**: `$BTPURGECACHE`, `$BTPURGECACHE2` and
-//!     `$BTREEXTRACT` ask for YES/NO confirmation, run
-//!     `execute_maintenance(app_dir, ..)` and end the dialog with
-//!     `restart_requested = true` (`RELOADAPP` writes INISAVE, deletes
-//!     `Temp\app_running` and restarts the exe; [`take_restart_request`]
-//!     performs the backend `prepare_restart` so the caller only re-execs the
-//!     Rust engine, never the legacy exe). The transient
-//!     `SHOWINFOMSG("Cleaning up...")` / `STATUS` overlays are not ported (no
-//!     overlay form yet).
-//! 16. **F44 persistence**: the original keeps changes in AutoIt globals and
-//!     writes `AssetEditor.ini` on `EXITAPP`/`RELOADAPP`; [`open_about`] saves
-//!     the returned configuration on close (`save_on_close`, default true).
-//!     The parent editor's `$MAINFACTORYCHECK` enable state (65685–65692) is
-//!     applied by the caller from `outcome.main_factory_check_enabled()`.
-//! 17. **F44 `$BTWEBSITE` / `$BTHELPABOUT`**: the website stays the documented
-//!     external `ShellExecuteW` URL call; the help button (`INFOBOX("#settings")`,
-//!     65661–65662) opens the in-process native F49 `HtmlPanel`
-//!     (`html_ui::show_info_box`) owned by the dialog, with honest notices
-//!     when the HTML file is missing (no browser fallback). `open_help_target`
-//!     remains a legacy external-browser helper for non-dialog callers
-//!     (`menu_ui`), keeping `HelpTarget`/`help_target` pure APIs intact.
-//!     `DESATURATEGUI_ON/OFF` dimming of the parent is a separate overlay and
-//!     is not applied.
-//! 18. **F43 initial load**: `RESETGLOBAL` + `UPDATEGLOBAL` are performed by
-//!     `load_global_start(game_dir, modtool_first)` (also reads `0Global`'s
-//!     `MaxGoodTransferAmount`); the default ship rows are populated with
-//!     `TEXTFORID` names from the supplied [`GameTexts`].
-//! 19. **F43 cargo editor**: single click on a fleet row (`NM_CLICK` →
-//!     `$IDDBLCLK = 2`, 65249–65282) clears and disables the eight cargo
-//!     slots, enables `ItemContainer\SlotCount` slots (clamped to 8) and loads
-//!     the row's cargo pairs. `$BTRESET` now clears the cargo slots and
-//!     disables them (the backend-fixed stale-slot defect, deviation 17 in
-//!     `settings.rs`), and an empty fleet list clears/disables the slots.
-//! 20. **F43 pickers**: `$BTADDSHIP` (`QUICKLOAD #_sShips`), `$CARGOSLOTS`
-//!     (`QUICKLOAD` product/item lists) and `$CARGOAMOUNTS` (`GETUSERVALUE`)
-//!     emit [`GlobalRequest`]s; the non-blocking core exposes
-//!     [`GlobalSettingsDialog::add_ship`],
-//!     [`GlobalSettingsDialog::apply_cargo_pick`] and
-//!     [`GlobalSettingsDialog::set_cargo_amount`] for the caller's picker
-//!     wiring. The standalone blocking wrapper shows honest notices
-//!     ([`global_request_notice`]). There is no icon cache in the port, so
-//!     cargo buttons keep `bt_empty_default.bmp`.
-//! 21. **F43 item vs. product**: the original used
-//!     `EDITORFROMTEMPLATE(MODGETTEMPLATE($ID)) = $APPMODE_ITEM`; the port
-//!     classifies an asset as item when its `EditorFiles\_tAll` XML contains
-//!     `Values/Item/MaxStackSize` (the same lookup as
-//!     `TAllAssets::item_max_stack_size`), otherwise as product (`MAXSLOT`).
-//!     Cargo amounts are sanitised (non-numeric/negative rejected, positive
-//!     values clamped to the item stack size or `MAXSLOT`); `0` clears the
-//!     amount like the original's `Int($AMOUNT) <> 0` check in
-//!     `UPDATEGLOBALLV`.
-//! 22. **F43 `$BTPATH` equivalent**: right-click on a cargo slot clears it
-//!     (`ContextMenu` event with the slot as target); standard Win32 buttons
-//!     do not always forward `WM_CONTEXTMENU` to the owner, so the core method
-//!     [`GlobalSettingsDialog::clear_cargo_slot`] stays available to callers.
-//! 23. **F43 save**: `$BTSAVE` validates the three fund fields (invalid →
-//!     0 with a notice), rebuilds a typed [`GlobalSwitchState`] from the live
-//!     controls (ListView rows are the source of truth for fleets, like
-//!     65426–65462) and writes the mod with `write_mod` (atomic, beautified
-//!     `<ModOps>` XML, duplicate cargo merged, clear fleets persisted). The
-//!     `"Saving..."` / `"Success."` status strings are recorded in
-//!     `last_status`; the transient `SHOWINFOMSG` overlay is not ported.
-//! 24. **F43 `$BTHELPGLOBAL`**: created at 65059 but never handled in the
-//!     source; the port opens the local help at `#startoptions`
-//!     (`GLOBAL_HELP_ANCHOR`) in the in-process native F49 `HtmlPanel`
-//!     (`html_ui::show_info_box`), with an honest notice when missing.
-//! 25. **F43 reset confirmation**: `$BTRESET` emits
-//!     [`GlobalRequest::ConfirmReset`]; the blocking wrapper asks YES/NO
-//!     (`Are you sure?`) and calls
-//!     [`GlobalSettingsDialog::confirm_reset`].
-//! 26. **Esc closes** all three dialogs (standard Win32 convenience; the
-//!     frameless AutoIt popups ignored it). Enter activates the F16 `Start`
-//!     default button (`$BS_DEFPUSHBUTTON`) when enabled.
-//! 27. **Missing resource**: `bt_clone_d.bmp` (disabled clone icon) is not in
-//!     the shipped `res/` folder; the enabled clone bitmap stays visible when
-//!     the button is disabled (the button is still disabled).
-//! 28. **`$BTGER`/`$BTENG` image reload**: flag bitmaps are loaded through
-//!     `NativeForm::set_image` from `res/`, no GDI+ PNG/BMP conversion.
-//! 29. **Registry**: `Win32Registry` reads the exact key/value
-//!     `HKLM\Software\WOW6432Node\Ubisoft\Anno 1800\InstallDir`
-//!     (`ANNO_REGISTRY_KEY`/`ANNO_REGISTRY_VALUE`, 55274) via `advapi32`
-//!     (`RegOpenKeyExW`/`RegQueryValueExW`; the crate does not enable the
-//!     windows-sys registry feature). `MODTOOL_GAME_PATH` still wins.
-//!
-//! # Host outcome API / `RELOADAPP` hook (`app::run`, editors)
-//!
-//! [`open_about`] returns [`AboutOutcome`] with every F44 effect surfaced
-//! instead of swallowed:
-//!
-//! * `restart_requested` / [`AboutOutcome::needs_restart`],
-//!   `maintenance: Option<MaintenanceOutcome>` (action, removed paths/cache
-//!   files, `models` flag, `needs_restart`) and `close_reason:
-//!   AboutClose::Restart` when `$BTPURGECACHE`, `$BTPURGECACHE2` or
-//!   `$BTREEXTRACT` ran;
-//! * `underscore: Option<UnderscoreModsOutcome>` plus
-//!   `settings.modtool_first` for `$CMODTOOLFIRST` → `UNDERSCOREMODS`;
-//! * `released_guids: Option<ReleaseUnusedGuidsOutcome>` for
-//!   `$BTRELEASEGUIDS` → `RELEASEUNUSEDGUIDS(2)`;
-//! * `settings` (final configuration), `saved: Option<SaveOutcome>` (result
-//!   of `INISAVE` on close; `None` when `save_on_close` is false),
-//!   `notices` (every notice shown), `handled_requests` (every
-//!   [`AboutRequest`] processed by the modal loop, in order) and `requests`
-//!   (unconsumed requests for custom modal loops; empty for [`open_about`]).
-//!
-//! `$CMODTOOLFIRST` is a plain toggle + `UNDERSCOREMODS`; `$CINSTALLINTRO`
-//! runs `set_intro` (`install_intro`/`uninstall_intro`) and persists
-//! `settings.intro`. The startup-tail hook `apply_intro_setting`
-//! (`_STARTUP` 43048–43052) remains owned by the startup orchestrator.
-//!
-//! **How `app::run` / editors should honor `restart_requested` in-process:**
-//!
-//! 1. Call [`take_restart_request`] (or
-//!    [`AboutOutcome::take_restart_request`]) with the writable `app_dir`.
-//!    It runs `modtool_features::settings::prepare_restart` (`INISAVE`,
-//!    `FileDelete(Temp\app_running)`, `use_cache` decision) and returns
-//!    `Some(AboutRestartRequest { plan, settings })` only when a restart was
-//!    requested; `None` means the dialog closed normally. Errors are
-//!    reported as an honest notice and the app stays open.
-//! 2. If `plan.write_caches` is set, perform the cache write in-process
-//!    before leaving the current loop (the original `RELOADAPP` skipped it;
-//!    the backend keeps `use_cache` semantics consistent).
-//! 3. Tear down the current editor windows / timers and re-enter the editor
-//!    loop in the same process with the saved `settings`, re-running the
-//!    needed refresh steps (`startup`/cache/caches intact path,
-//!    [`create_temp_menu_for_settings`] when the build-menu database must be
-//!    refreshed). No `std::process::Command` is used; if a fresh OS process
-//!    is ever required, use Win32 `CreateProcessW` on the Rust engine, never
-//!    the legacy `AssetEditor.exe`.
-//!
-//! # F44 audit (AutoIt `CREATEABOUTGUI` 65472–65743)
-//!
-//! Every button/toggle of F44 has a real handler: `$BTHELPABOUT` (65661–65662,
-//! in-process F49 `HtmlPanel`), `$BTCHOOSEEDITOR` (65619–65623), `$BTWEBSITE`
-//! (65732–65733), `$BTSETTINGSCLOSE` (65734–65740), `$BTREEXTRACT`
-//! (65624–65642), `$BTRELEASEGUIDS` (65643–65644), `$CMODTOOLFIRST`
-//! (65669–65675), `$CINSTALLINTRO` (65677–65684), `$BTPURGECACHE`
-//! (65717–65723), `$BTPURGECACHE2` (65724–65731) and the remaining toggles
-//! (65663–65716). F44 has **no** buttons for `FIXMODTAGS` (43360, zero call
-//! sites), `FIXBUILDMENUS` (54502, zero call sites), `RESTOREGLOBALMENUS`
-//! (absent from the source) or `CLEANUP` (43318, called from `_STARTUP` 42994
-//! and ported in `quicksave::cleanup_editor_files`). `CREATETEMPMENU`
-//! (67457–67471) is not a button either: `_STARTUP` calls it at 43079; the
-//! backend orchestration is re-exported here as [`create_temp_menu`].
-//!
-//! # Remaining gaps
-//!
-//! * `QREFRESHLIST`/`QUICKLOAD` pickers, `GETUSERVALUE` prompt, `YESNO` form,
-//!   `SHOWINFOMSG`/`STATUS` overlays, `DESATURATEGUI` are not wired in this
-//!   module (requests/hooks/honest notices instead).
-//! * **Restart hook adoption**: [`open_about`] returns `restart_requested`
-//!   and [`take_restart_request`] provides the `RELOADAPP` backend plan, but
-//!   the production editors' `open_about_dialog` / `$BTDONATE` call sites
-//!   (`app.rs`, `building_app.rs`, `item_app.rs`, `public/`,
-//!   `research_app.rs`, `vehicle_app.rs`, `worldmap_app.rs`, `menu_ui.rs`)
-//!   currently discard the outcome; they must call
-//!   [`take_restart_request`] and re-exec the Rust engine when it returns
-//!   `Some`.
-//! * `CREATETEMPMENU`'s GUI preview painting and its startup call
-//!   (`_STARTUP` 43079) remain with the startup/editor owners; the backend
-//!   helper [`create_temp_menu`] is ready for them (`startup.rs` currently
-//!   lists 43076–43079 as not repeated there).
-//! * RDA extraction after first-run Start (`RDAEXTRACTFILE`) and the title
-//!   splashes remain in the startup orchestrator; [`IniLoadOutcome::Started`]
-//!   carries `texture_quality` and `needs_extraction`.
-//! * Item icons in F43 cargo buttons need the icon library (`_ODICTICONS`).
+//! AutoIt: `CREATETEMPMENU` 67457, `UPDATEBUILDMENUS` 67471,
+//! `UPDATEMENUPREVIEW` 74393
 
 use std::collections::VecDeque;
 use std::ffi::c_void;
@@ -315,10 +35,14 @@ use windows_sys::Win32::UI::Controls::Dialogs::{
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::GetWindowRect;
 
-use crate::form::{ControlSpec, FontSpec, Kind, Lang, translate};
+use crate::editor_tools::{ask_value, shift_pressed};
+use crate::form::{COL_BACKCOLOR, ControlSpec, FontSpec, Kind, Lang, translate};
 use crate::form_data_extra;
+use crate::loader::LoadedCatalog;
 use crate::messages::Messages;
 use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages};
+use crate::object_icon::IconContext;
+use crate::quickload::{QuickRequest, quick_load};
 use crate::resources::Resources;
 use crate::texts::GameTexts;
 
@@ -790,7 +514,7 @@ trait ModalDialog {
 /// `show_notice` (a native message box by default; tests/embedding can pass
 /// [`AboutOptions::on_notice`]). `help_panel` holds an optional native F49
 /// `INFOBOX` panel whose events are routed through
-/// `html_ui::dispatch_info_box`. Returns all shown notices.
+/// the help window. Returns all shown notices.
 fn run_modal<D: ModalDialog>(
     dialog: &mut D,
     parent: HWND,
@@ -1718,26 +1442,11 @@ pub enum GlobalRequest {
     ShowHelp(HelpTarget),
 }
 
-/// Honest notice for the `QUICKLOAD #_sShips` ship picker (`$BTADDSHIP`).
-pub const PICK_SHIP_NOTICE: &str =
-    "Ship picker (QUICKLOAD #_sShips) is not wired to this standalone dialog yet.";
-/// Honest notice for the `QUICKLOAD` product/item picker (`$CARGOSLOTS`).
-pub const PICK_CARGO_NOTICE: &str =
-    "Cargo item picker (QUICKLOAD product/item lists) is not wired to this standalone dialog yet.";
-/// Honest notice for the `GETUSERVALUE` prompt (`$CARGOAMOUNTS`).
-pub const EDIT_CARGO_AMOUNT_NOTICE: &str =
-    "Value prompt (GETUSERVALUE) is not wired to this standalone dialog yet.";
+/// Picture of a cargo slot without cargo.
+const EMPTY_CARGO: &str = "bt_empty_default.bmp";
 
-/// Honest notice for an F43 request the standalone wrapper cannot execute;
-/// `None` for requests the wrapper handles (reset confirmation, help).
-pub fn global_request_notice(request: &GlobalRequest) -> Option<String> {
-    match request {
-        GlobalRequest::PickShip => Some(PICK_SHIP_NOTICE.to_owned()),
-        GlobalRequest::PickCargo { .. } => Some(PICK_CARGO_NOTICE.to_owned()),
-        GlobalRequest::EditCargoAmount { .. } => Some(EDIT_CARGO_AMOUNT_NOTICE.to_owned()),
-        _ => None,
-    }
-}
+/// Folders of the cargo picker (65201).
+const CARGO_FILTER: &str = "_pProductsAll;_pProductsBasics;_pProductsLuxury;_pProductsConstruction;_pProductsMODs;_iItemsGuildHouse;_iItemsHarborOffice;_iItemsTownHall;_iItemsMODs";
 
 /// Fleet lists in UI order with their `$LIST` variables (65167–65168).
 const FLEET_LISTS: [(FleetKind, &str); 3] = [
@@ -1795,10 +1504,14 @@ pub struct GlobalDialogParams<'a> {
     pub modtool_first: bool,
     /// `TEXTFORID` dictionary for ship names in the fleet lists.
     pub texts: &'a GameTexts,
+    /// The editor's objects (pictures of the cargo).
+    pub loaded: Option<&'a LoadedCatalog>,
 }
 
 /// Non-blocking core of `CREATEGLOBALGUI` (F43, 65044–65471).
-pub struct GlobalSettingsDialog {
+pub struct GlobalSettingsDialog<'a> {
+    catalog: Option<&'a LoadedCatalog>,
+    messages: Messages,
     pub form: NativeForm,
     pub lang: Lang,
     resources: Resources,
@@ -1830,11 +1543,11 @@ pub struct GlobalSettingsDialog {
     notices: Vec<String>,
 }
 
-impl GlobalSettingsDialog {
+impl<'a> GlobalSettingsDialog<'a> {
     /// Build the F43 window, load `0GlobalStart`/`0Global` and bind the
     /// control state (`RESETGLOBAL` 65173 + `UPDATEGLOBAL` 65174 +
     /// `UPDATEMAINTENANCE` 65175 + the initial row click 65180).
-    pub fn open(params: GlobalDialogParams<'_>) -> Result<Self, String> {
+    pub fn open(params: GlobalDialogParams<'a>) -> Result<Self, String> {
         let spec = form_data_extra::form("F43")
             .ok_or_else(|| "generated F43 (CREATEGLOBALGUI) form spec is missing".to_owned())?;
         let form = NativeForm::create(
@@ -1859,14 +1572,12 @@ impl GlobalSettingsDialog {
             form.listview_set_column_width(list_var, 2, 0);
         }
         for slot in 0..GLOBAL_CARGO_SLOTS {
-            form.set_image(
-                &cargo_slot_var(slot),
-                params.resources,
-                "bt_empty_default.bmp",
-            );
+            form.set_image(&cargo_slot_var(slot), params.resources, EMPTY_CARGO);
         }
         let load = load_global_start(&params.game_dir, params.modtool_first);
         let mut dialog = Self {
+            catalog: params.loaded,
+            messages: Messages::new(params.resources, params.lang, false),
             form,
             lang: params.lang,
             resources: params.resources.clone(),
@@ -1963,15 +1674,27 @@ impl GlobalSettingsDialog {
         self.update_maintenance();
     }
 
+    /// `CONTROLSETIMAGE($CARGOSLOTS[$NUM], $ODICTICONS.Item($CARGOID))`: the
+    /// picture of the slot's cargo.
+    fn draw_cargo(&self, slot: usize) {
+        let var = cargo_slot_var(slot);
+        let texts = GameTexts::default();
+        let icon = IconContext {
+            loaded: self.catalog,
+            resources: &self.resources,
+            texts: &texts,
+            lang: self.lang,
+        };
+        if !icon.set_plain(&self.form, &var, &self.form.text(&var), EMPTY_CARGO) {
+            self.form.set_image(&var, &self.resources, EMPTY_CARGO);
+        }
+    }
+
     fn clear_cargo_controls(&mut self) {
         for slot in 0..GLOBAL_CARGO_SLOTS {
             self.form.set_text(&cargo_slot_var(slot), "");
             self.form.set_text(&cargo_amount_var(slot), "");
-            self.form.set_image(
-                &cargo_slot_var(slot),
-                &self.resources,
-                "bt_empty_default.bmp",
-            );
+            self.draw_cargo(slot);
             self.form.set_enabled_var(&cargo_slot_var(slot), false);
             self.form.set_enabled_var(&cargo_amount_var(slot), false);
         }
@@ -2062,6 +1785,7 @@ impl GlobalSettingsDialog {
             }
             self.form.set_text(&cargo_slot_var(slot), product);
             self.form.set_text(&cargo_amount_var(slot), amount);
+            self.draw_cargo(slot);
             slot += 1;
         }
     }
@@ -2101,11 +1825,7 @@ impl GlobalSettingsDialog {
         }
         self.form.set_text(&cargo_slot_var(slot), "");
         self.form.set_text(&cargo_amount_var(slot), "");
-        self.form.set_image(
-            &cargo_slot_var(slot),
-            &self.resources,
-            "bt_empty_default.bmp",
-        );
+        self.draw_cargo(slot);
         self.update_selected_row_cargo();
         true
     }
@@ -2156,11 +1876,7 @@ impl GlobalSettingsDialog {
         for target in slot..=last {
             self.form.set_text(&cargo_slot_var(target), guid);
             self.form.set_text(&cargo_amount_var(target), &amount_text);
-            self.form.set_image(
-                &cargo_slot_var(target),
-                &self.resources,
-                "bt_empty_default.bmp",
-            );
+            self.draw_cargo(target);
         }
         self.update_selected_row_cargo();
         true
@@ -2333,6 +2049,8 @@ impl GlobalSettingsDialog {
     pub fn save(&mut self) -> Result<GlobalSaveOutcome, SettingsError> {
         let saving = translate(self.lang, GLOBAL_SAVING_STATUS);
         crate::native::status(&saving, 0);
+        self.messages
+            .busy(self.form.hwnd, GLOBAL_SAVING_STATUS, COL_BACKCOLOR);
         self.last_status = Some(saving);
         for (var, label) in [
             ("$FUNDS_EASY", "Easy"),
@@ -2347,11 +2065,15 @@ impl GlobalSettingsDialog {
             }
         }
         let state = self.current_state();
-        let outcome = state.write_mod(&self.game_dir, self.modtool_first)?;
+        let outcome = state.write_mod(&self.game_dir, self.modtool_first);
+        self.messages.hide();
+        let outcome = outcome?;
         self.saved_xml = Some(state.to_modops_xml());
         self.save_outcome = Some(outcome.clone());
         let success = translate(self.lang, GLOBAL_SUCCESS_STATUS);
         crate::native::status(&success, 2000);
+        self.messages
+            .info(self.form.hwnd, GLOBAL_SUCCESS_STATUS, 500, COL_BACKCOLOR);
         self.last_status = Some(success);
         Ok(outcome)
     }
@@ -2462,7 +2184,7 @@ impl GlobalSettingsDialog {
     }
 }
 
-impl ModalDialog for GlobalSettingsDialog {
+impl ModalDialog for GlobalSettingsDialog<'_> {
     type Request = GlobalRequest;
 
     fn form(&self) -> &NativeForm {
@@ -2507,6 +2229,8 @@ pub struct GlobalSettingsOptions<'a> {
     /// `TEXTFORID` dictionary; `None` loads from `resources` for `lang`
     /// (empty dictionary when no game texts are found).
     pub texts: Option<&'a GameTexts>,
+    /// The editor's objects, for the pickers and the pictures of the cargo.
+    pub loaded: Option<&'a LoadedCatalog>,
     /// Optional confirmation hook for `$BTRESET` (default: native
     /// `MessageBoxW` YES/NO).
     pub confirm: Option<&'a dyn Fn(&str) -> bool>,
@@ -2531,6 +2255,7 @@ impl<'a> GlobalSettingsOptions<'a> {
             game_dir: game_dir.into(),
             modtool_first: true,
             texts: None,
+            loaded: None,
             confirm: None,
             auto_close_ms: None,
         }
@@ -2563,6 +2288,7 @@ pub fn open_global_settings(options: GlobalSettingsOptions<'_>) -> Result<Global
         game_dir,
         modtool_first,
         texts,
+        loaded,
         confirm,
         auto_close_ms,
     } = options;
@@ -2582,7 +2308,13 @@ pub fn open_global_settings(options: GlobalSettingsOptions<'_>) -> Result<Global
         game_dir,
         modtool_first,
         texts,
+        loaded,
     })?;
+    let quick_load = |parent: HWND, filter: &str, tag: i32| {
+        let mut request = QuickRequest::new(filter, tag);
+        request.show_icon = true;
+        quick_load(parent, lang, resources, loaded, texts, &request).pop()
+    };
     let dialog_hwnd = dialog.form.hwnd;
     let mut show_notice = |notice: &str| {
         message_box(dialog_hwnd, notice, MESSAGE_TITLE, 0x40);
@@ -2606,7 +2338,33 @@ pub fn open_global_settings(options: GlobalSettingsOptions<'_>) -> Result<Global
                 crate::help::show(&target.tag, lang, resources);
                 None
             }
-            other => global_request_notice(&other),
+            GlobalRequest::PickShip => {
+                if let Some(ship) = quick_load(dialog_hwnd, "#_sShips", -2) {
+                    dialog.add_ship(&ship, texts);
+                }
+                None
+            }
+            GlobalRequest::PickCargo { slot } => {
+                if let Some(cargo) = quick_load(dialog_hwnd, CARGO_FILTER, -4) {
+                    dialog.apply_cargo_pick(slot, &cargo, shift_pressed());
+                }
+                None
+            }
+            GlobalRequest::EditCargoAmount { slot } => {
+                let amount = ask_value(
+                    &mut Default::default(),
+                    dialog_hwnd,
+                    lang,
+                    resources,
+                    &translate(lang, "Enter value:"),
+                    &dialog.form.text(&cargo_amount_var(slot)),
+                    false,
+                );
+                if let Some(amount) = amount {
+                    dialog.set_cargo_amount(slot, &amount);
+                }
+                None
+            }
         },
     );
     let state = dialog.current_state();

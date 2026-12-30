@@ -1,141 +1,7 @@
 //! Native clone-farm-field dialog (`CLONEFARMFIELD`, form `F25`).
 //!
-//! Source of truth: `_research/autoit/AssetEditor.decoded.au3` (ModTool 5.5,
-//! `CLONEFARMFIELD` 57950–58022). The data logic is delegated to
-//! [`modtool_features::editors::clone_farm_field_wrapper`] (the `MODCLONE`
-//! asset transform + the `AssociatedRegions` / `RequiresIrrigation` field
-//! patches, 57907–57949 and 58002–58009); this module owns the F25 window,
-//! the farm-field list, the name prompt and the mod-folder files.
-//!
-//! | AutoIt | Lines | Rust |
-//! |---|---|---|
-//! | `CLONEFARMFIELD` dialog | 57950–58022 | [`CloneFarmFieldDialog`], [`open_clone_farm_field`] |
-//! | `$LFARMFIELDLIST` fill from `_tFarmfieldsAll/xml.List` | 57971–57977 | [`build_farm_field_entries`], [`load_farm_field_entries`] |
-//! | `$BTCLONE` → `GETUSERVALUE("Enter Farm Field name", …)` | 57994–57996 | `request_clone` + name-prompt hook (`build_prompt` in the blocking helper) |
-//! | `CLEANSTRING($NAME)` + `"field_" & $MODNAME` | 57997–58001 | `editors::farm_field_clone_folder` via `clone_farm_field_wrapper` |
-//! | `MODCLONE($ID, …)` | 57907–57949 | `clone_farm_field_wrapper` + local folder/files writer |
-//! | `_XMLREPLACE("//Values/Building", "AssociatedRegions", …)` and `RequiresIrrigation = 0` unless Africa | 58002–58009 | `clone_farm_field_wrapper` (`RegionSet`) |
-//! | `PICKUPMODS("field_" & $MODNAME)` | 58010 → 47788–47870 | [`pickup_layout`] + `modtool_features::modmanager::pickup_mods`; report in [`CloneFarmFieldResult::pickup`] / `pickup_error`, warnings in `notes` |
-//! | `SHOWINFOMSG("", GUI_TRANSLATE("Success."), 800, $COL_GREEN)` | 58012 → 55416–55522 | `infomsg_ui::show_info_msg` (F17 overlay, `close_ms: 800`, `COL_GREEN`, non-blocking via [`CloneFarmFieldDialog::info_overlay`]; blocking helper pumps it until auto-hide) |
-//! | `GUICtrlSetData($BTMODULE / $IMODULEGUID)` | 58013–58014 | caller applies [`CloneFarmFieldResult::new_guid`] / `display_name` (done by `building_app`) |
-//! | `SHOWINFOMSG` error/status overlays | 58005, 47767, 47845 | error notices / `message_box` (clone/write errors); `PickupReport.warnings` → `notes` (backend deviation) |
-//! | `DESATURATEGUI_ON/OFF($FARMGUI, -50)` | 57955, 57991, 58016 | `overlay_ui::Desaturation::on(parent, -50)` / `off()` (captures the parent client area, applies the cumulative HSL desaturation overlay and disables/restores the parent; off-screen/blank parents yield an unpainted guard) |
-//! | loop: `$BTCLOSE`, `$IDDBLCLK = 69001` → `$BTCLONE` | 57983–58021 | `handle_event` (Close/Esc, Clone/double-click/Enter) |
-//! | `CREATEMODROOT` | 69417–69427 | folder reset + `data/config/export/main/asset`, `data/config/gui`, `data/modgraphics/icons`, `data/modgraphics/models` |
-//! | `CREATEMODTAG` | 69447–69461 | `modtool.tag` (`Farm Field` + GUID list) |
-//! | `SAVELANGUAGES` | 53899–53958 | 11 `data/config/gui/texts_<lang>.xml` with `<new GUID> -> <display name>` |
-//!
-//! # Form `F25`
-//!
-//! 300×400 layered popup centred on the 1600×692 editor origin (`(650, 146)`
-//! offset) and owned by `$PARENT`: 8 `CREATEWINDOW` chrome pictures, the
-//! yellow 20 pt bold Bookman title "Clone" (16, 4, 192, 36), the
-//! `$LFARMFIELDLIST` ListView ("Farm Field|GUID", 8, 52, 284, 300,
-//! `LVS_REPORT|LVS_SHOWSELALWAYS`, background `$C_BACKCOLOR`, column 0 width
-//! 284), and the two bottom buttons `$BTCLONE` "Clone" (60, 360, 80, 24) /
-//! `$BTCLOSE` "Close" (160, 360, 80, 24), both 10 pt bold Bookman on
-//! `$C_BACKCOLOR`.
-//!
-//! Deliberate deviations / fixed defects:
-//!
-//! 1. **`$BTCLOSE` style from the F25 inventory table**: the generated
-//!    `F25-I0012` spec carries the simulator's `GUICtrlSetFont(+ -1, 10, 600)`
-//!    / `GUICtrlSetColor(+ -1, 16384)` calls from 57978–57980 on `$BTCLOSE`
-//!    (they run after the row-creation loop and only hit `$BTCLOSE` when the
-//!    list file is missing). The source created `$BTCLOSE` exactly like
-//!    `$BTCLONE` (10 pt weight 800 Bookman, `$C_BACKCOLOR`, default colour);
-//!    the port restores that. The source has no per-row ListView colour: the
-//!    `GUICtrlSetColor(..., 16384)` call at 57980 targets `$BTCLOSE` (handled
-//!    above), not the list rows.
-//! 2. **Modal parent**: `DESATURATEGUI_ON($FARMGUI, -50)` / `_OFF` (57955,
-//!    57991, 58016) use `overlay_ui::Desaturation::on(parent, -50)` / `off()`:
-//!    the parent is disabled while the dialog is open, its client area is
-//!    captured and painted desaturated in a non-focusable child overlay
-//!    (`overlay_ui::Desaturation`: saturation `-50`, default step `-20`),
-//!    and the overlay is destroyed and the parent re-enabled and foregrounded
-//!    on close. A blank/off-screen capture leaves the guard unpainted
-//!    (`painted() == false`) while still disabling/restoring the parent.
-//! 3. **`GETUSERVALUE` name prompt**: the non-blocking core uses a
-//!    `set_name_prompt` callback (the blocking helper runs the native F53
-//!    prompt with `build_prompt`). An empty name cancels the clone without
-//!    closing the dialog (57996); a whitespace-only name is rejected by the
-//!    backend instead of creating `field____` (fix).
-//! 4. **`CREATEMODTAG` wrong folder**: 57932 passes `$MODNAME` without
-//!    `SORTER()` to `CREATEMODTAG`, which always writes
-//!    `@ScriptDir\new_mods\<package>\modtool.tag`; with the default sorter
-//!    `_` the tag landed in a stray `new_mods/field_x` folder (or failed)
-//!    and read GUIDs from the wrong assets path. The port writes
-//!    `modtool.tag` into the actual `<sorter>field_<clean>` folder with the
-//!    real `GUIDs used` line.
-//! 5. **`PICKUPMODS` sandbox + report**: after writing the mod folder the
-//!    dialog runs `pickup_mods` (47788–47791 / 47792–47870) with a
-//!    [`PickupLayout`] built by [`pickup_layout`] from the same
-//!    [`ExportLayout`] (`app_dir` + `new_mods_dir`, i.e. the writable sandbox
-//!    already guarded by `ensure_writable_target`; never `ModTool_5.5/`).
-//!    `pickup_mods` receives a [`GameTextDictionary`] carrying only the new
-//!    GUID → display name, so the `Farm Field` wrapper is written as
-//!    `<new GUID> [<CLEANSTRING(name)>_MOD].xml` into the sandbox
-//!    `EditorFiles/_tFarmfieldsMODs/` and `EditorFiles/_tAll/`. The full
-//!    [`PickupReport`] is kept in [`CloneFarmFieldResult::pickup`]; pickup
-//!    warnings/skips are appended to `notes`, and a pickup `Err` is recorded
-//!    in `pickup_error` + `notes` without discarding the cloned folder.
-//!    Merging `PickupReport::production_chains` into the Farm editor's live
-//!    in-memory dictionaries remains the caller's job (the editor reloads its
-//!    sandbox `/EditorFiles` or merges the report).
-//!
-//! **Success overlay**: `SHOWINFOMSG("", GUI_TRANSLATE("Success."), 800,
-//!    $COL_GREEN)` (58012) creates the native F17 overlay through
-//!    `infomsg_ui::show_info_msg` (`close_ms: 800`, `COL_GREEN`, headerless,
-//!    translated text). The non-blocking core keeps it in
-//!    [`CloneFarmFieldDialog::info_overlay`] (caller ticks it or it is closed
-//!    on drop); the blocking helper pumps it until its 800 ms auto-hide, like
-//!    the source `Sleep($CLOSE)` (55496–55497). The source resolves
-//!    `SHOWINFOMSG`'s default parent via `GETPARENTGUI()` = active window
-//!    (the F25 dialog at that point); the port parents the overlay to the
-//!    restored Farm editor (or the F25 dialog when no parent is live) so it
-//!    stays visible after `finish_window()` hides F25. The source also keeps
-//!    F25 open while the overlay is shown; the port hides F25 first.
-//! 6. **GUID allocation**: `GETFREEGUID()` starts at `$G_BASEGUID`
-//!    (`1400000000`) and increments past `$G_USEDGUIDS`; the port scans all
-//!    existing `new_mods/*/…/assets.xml` `Standard/GUID` values plus an
-//!    optional caller list ([`next_free_guid`], [`collect_used_guids`]),
-//!    and allows a fixed `new_guid` override.
-//! 7. **Esc / Enter / window close**: the legacy `While` loop has no Esc
-//!    handling; Esc and `WM_CLOSE` close (cancel), Enter and ListView
-//!    double-click trigger Clone like `$BTCLONE`.
-//! 8. **Existing target folder**: like `CREATEMODROOT` (69418) the target
-//!    `<new_mods>/<sorter>field_<clean>` folder is removed and recreated.
-//! 9. **Hidden input commit**: no `$IDDBLCLK`/`GUIListViewEx` dependency;
-//!    the native `NM_DBLCLK` notification is handled directly.
-//! 10. **Language**: the dialog has no language switch in the source; pass
-//!     the desired `Lang` to `open` (the F25 table carries EN/DE captions).
-//!
-//! # Remaining gaps / honest notes
-//!
-//! * Updating the Farm editor's `$BTMODULE`/`$IMODULEGUID` controls
-//!   (58013–58014) — the dialog returns [`CloneFarmFieldResult::new_guid`]
-//!   and [`CloneFarmFieldResult::display_name`]; `building_app` applies them
-//!   after `open_clone_farm_field` returns (the blocking helper no longer
-//!   shows a modal success message box).
-//! * `PICKUPMODS` in-memory cache merge: `pickup_mods` writes the wrapper into
-//!   the sandbox `EditorFiles`, copies icons for content types that need them
-//!   (`Farm Field` does not), and returns `PickupReport` (including
-//!   `production_chains`); merging that report into the Farm editor's live
-//!   dictionaries is left to the caller/editor reload. `$STATUS` / `$ISTATUS`
-//!   progress texts (47792 / 47812–47816) are not painted because the pickup
-//!   runs synchronously for the one cloned folder (`verbose` = false, 58010).
-//! * Error/status overlays: `SHOWINFOMSG("", "error: " & assets path)` (58005)
-//!   and `PICKUPMODS` internal error overlays (47677, 47753, 47845, 47867) are
-//!   replaced by error notices / `message_box` (write errors) and
-//!   `PickupReport.warnings` / `notes` (pickup problems).
-//! * `DESATURATEGUI` uses the real `overlay_ui::Desaturation` capture/HSL
-//!   overlay; a blank or off-screen parent capture paints no overlay
-//!   (`painted() == false`), while the guard still disables/restores the
-//!   parent.
-//! * `PICKUPMODS` runs against `ExportLayout::app_dir()`/`new_mods_dir`
-//!   (the sandbox layout supplied by the caller); the dialog itself never
-//!   redirects a shipped-tree layout (open refuses it via
-//!   `ensure_writable_target`).
+//! AutoIt: `CLONEFARMFIELD` 57950, `SHOWINFOMSG` 58005, `CREATEMODROOT` 69417,
+//! `CREATEMODTAG` 69447, `SAVELANGUAGES` 53899
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -226,7 +92,7 @@ pub fn collect_used_guids(new_mods_dir: &Path) -> BTreeSet<u32> {
         let assets = entry
             .path()
             .join(ASSETS_XML_RELATIVE_PATH.replace('/', std::path::MAIN_SEPARATOR_STR));
-        let Ok(text) = fs::read_to_string(&assets) else {
+        let Ok(text) = modtool_core::autoit::read_text(&assets) else {
             continue;
         };
         let Ok(document) = ModOpsDocument::parse(&text) else {

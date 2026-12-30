@@ -3047,20 +3047,32 @@ impl AssetPoolIndex {
         editor_files_root: &Path,
         scope: AssetPoolScope,
     ) -> Result<Self, TriggerError> {
+        Self::from_legacy_cache_with(editor_files_root, scope, &mut |_, _| {})
+    }
+
+    /// Like [`Self::from_legacy_cache`]; `progress` gets the percentage and the
+    /// name of every file (`_PROGRESSSET` in 63131).
+    pub fn from_legacy_cache_with(
+        editor_files_root: &Path,
+        scope: AssetPoolScope,
+        progress: &mut dyn FnMut(usize, &str),
+    ) -> Result<Self, TriggerError> {
         let directory = editor_files_root.join(scope.directory());
         let list_path = find_cache_list(&directory)?;
         let list_bytes = fs::read(&list_path).map_err(|source| TriggerError::Read {
             path: list_path.clone(),
             source,
         })?;
-        let list_text = decode_legacy_text(&list_bytes);
+        let list_text = modtool_core::autoit::decode_text(&list_bytes);
         let all_dir = editor_files_root.join("_tAll");
         let mut index = Self::default();
-        for line in list_text.lines() {
+        let count = list_text.lines().count().max(1);
+        for (line_index, line) in list_text.lines().enumerate() {
             let name = line.trim();
             if name.is_empty() {
                 continue;
             }
+            progress(100 * (line_index + 1) / count, name);
             if name.contains('/') || name.contains('\\') || name == "." || name == ".." {
                 index
                     .warnings
@@ -4048,31 +4060,6 @@ fn parse_u32_text(raw: &str) -> Option<u32> {
         return None;
     }
     trimmed.parse::<u32>().ok()
-}
-
-/// Decode legacy text files (asset pool lists): UTF-8 when valid, otherwise
-/// Windows-1252/ISO-8859-1 byte mapping so non-ASCII file names survive.
-fn decode_legacy_text(bytes: &[u8]) -> String {
-    let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF][..]).unwrap_or(bytes);
-    match std::str::from_utf8(bytes) {
-        Ok(text) => text.to_owned(),
-        Err(_) => bytes.iter().map(|&byte| cp1252_char(byte)).collect(),
-    }
-}
-
-fn cp1252_char(byte: u8) -> char {
-    const HIGH: [char; 32] = [
-        '\u{20AC}', '\u{0081}', '\u{201A}', '\u{0192}', '\u{201E}', '\u{2026}', '\u{2020}',
-        '\u{2021}', '\u{02C6}', '\u{2030}', '\u{0160}', '\u{2039}', '\u{0152}', '\u{008D}',
-        '\u{017D}', '\u{008F}', '\u{0090}', '\u{2018}', '\u{2019}', '\u{201C}', '\u{201D}',
-        '\u{2022}', '\u{2013}', '\u{2014}', '\u{02DC}', '\u{2122}', '\u{0161}', '\u{203A}',
-        '\u{0153}', '\u{009D}', '\u{017E}', '\u{0178}',
-    ];
-    if (0x80..=0x9F).contains(&byte) {
-        HIGH[(byte - 0x80) as usize]
-    } else {
-        char::from(byte)
-    }
 }
 
 /// Parse UTF-8 text while ignoring a legacy `encoding="…"` declaration (the

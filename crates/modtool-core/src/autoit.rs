@@ -1,4 +1,4 @@
-//! AutoIt's own number rules. The expected values in the tests come from the
+//! AutoIt's own rules for numbers and text files. The expected values in the tests come from the
 //! AutoIt interpreter of the original program.
 
 /// `Int(text)`: the whole number at the start of a text, 0 without one.
@@ -27,6 +27,36 @@ pub fn autoit_int(text: &str) -> i64 {
 /// `Round(value)`: halves go away from zero.
 pub fn autoit_round(value: f64) -> i64 {
     value.round() as i64
+}
+
+/// [`decode_text`] of a file.
+pub fn read_text(path: impl AsRef<std::path::Path>) -> std::io::Result<String> {
+    std::fs::read(path).map(|bytes| decode_text(&bytes))
+}
+
+/// Text of a file of ModTool: UTF-8, or the old Windows character set (many
+/// `xml.List` files have a single "Ä" in it).
+pub fn decode_text(bytes: &[u8]) -> String {
+    let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF][..]).unwrap_or(bytes);
+    match std::str::from_utf8(bytes) {
+        Ok(text) => text.to_owned(),
+        Err(_) => bytes.iter().map(|&byte| cp1252_char(byte)).collect(),
+    }
+}
+
+fn cp1252_char(byte: u8) -> char {
+    const HIGH: [char; 32] = [
+        '\u{20AC}', '\u{0081}', '\u{201A}', '\u{0192}', '\u{201E}', '\u{2026}', '\u{2020}',
+        '\u{2021}', '\u{02C6}', '\u{2030}', '\u{0160}', '\u{2039}', '\u{0152}', '\u{008D}',
+        '\u{017D}', '\u{008F}', '\u{0090}', '\u{2018}', '\u{2019}', '\u{201C}', '\u{201D}',
+        '\u{2022}', '\u{2013}', '\u{2014}', '\u{02DC}', '\u{2122}', '\u{0161}', '\u{203A}',
+        '\u{0153}', '\u{009D}', '\u{017E}', '\u{0178}',
+    ];
+    if (0x80..=0x9F).contains(&byte) {
+        HIGH[(byte - 0x80) as usize]
+    } else {
+        char::from(byte)
+    }
 }
 
 #[cfg(test)]
@@ -68,5 +98,11 @@ mod tests {
         ] {
             assert_eq!(autoit_round(value), expected, "{value}");
         }
+    }
+
+    #[test]
+    fn text_in_the_old_character_set_is_kept() {
+        assert_eq!(decode_text(b"114330 [\xC4lteste].xml"), "114330 [Älteste].xml");
+        assert_eq!(decode_text("\u{feff}Älteste".as_bytes()), "Älteste");
     }
 }

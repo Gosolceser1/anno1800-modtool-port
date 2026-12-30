@@ -352,7 +352,6 @@ fn factory_request(temp: &tempfile::TempDir) -> ExportRequest {
                 emergency_position: 1,
             }],
         }),
-        cursor_position: 2,
         triggers: Some(TriggerExportRequest {
             state: begin_trigger_state(),
             options: TriggerOutputOptions::default(),
@@ -1064,7 +1063,7 @@ fn fix_model_variants_and_missing_inputs() {
 fn modtool_xml_covers_editor_modes() {
     let data = ModToolData {
         version: Some("24.10.2022".to_owned()),
-        menu_string: Some("prev;112790;1010207;2".to_owned()),
+        menu_string: Some("prev;112790;1010207;1".to_owned()),
         trigger_state: Some(begin_trigger_state()),
         regions: Some("Moderate;Arctic".to_owned()),
         author: Some("Test Author".to_owned()),
@@ -1080,7 +1079,7 @@ fn modtool_xml_covers_editor_modes() {
     assert!(product.starts_with("<ModTool>\n"));
     assert!(product.ends_with("</ModTool>"));
     assert!(product.contains("<ModToolVersion>24.10.2022</ModToolVersion>"));
-    assert!(product.contains("<ModToolMenu>prev;112790;1010207;2</ModToolMenu>"));
+    assert!(product.contains("<ModToolMenu>prev;112790;1010207;1</ModToolMenu>"));
     assert!(product.contains("<ModToolTrigger>1;1010266;1;1010266;1;;;;</ModToolTrigger>"));
     assert!(product.contains("<ModToolRegions>Moderate;Arctic</ModToolRegions>"));
     assert!(product.contains("<ModToolAuthor>Test Author</ModToolAuthor>"));
@@ -1106,7 +1105,7 @@ fn modtool_xml_covers_editor_modes() {
     assert!(item.contains("<ModToolItemCraftable>1;0</ModToolItemCraftable>"));
 
     let vehicle = modtool_xml(LegacyEditor::Vehicle, &data, "Fallback");
-    assert!(vehicle.contains("<ModToolMenu>prev;112790;1010207;2</ModToolMenu>"));
+    assert!(vehicle.contains("<ModToolMenu>prev;112790;1010207;1</ModToolMenu>"));
     assert!(!vehicle.contains("ModToolEffectList"));
 
     // Defaults: 14 zero tiers for a factory, 0;0 craftable for an item, author
@@ -2275,7 +2274,7 @@ fn build_mod_factory_full_pipeline_creates_complete_folder() {
     );
     assert_eq!(
         path_text_of(&assets, modtool, &["ModToolMenu"]).as_deref(),
-        Some("prev;112790;1010207;2")
+        Some("prev;112790;1010207;1")
     );
     assert_eq!(
         path_text_of(&assets, modtool, &["ModToolTrigger"]).as_deref(),
@@ -2376,7 +2375,7 @@ fn build_mod_factory_full_pipeline_creates_complete_folder() {
     let menu_path = assets.attr(ops[3], "Path").unwrap().into_owned();
     assert!(
         menu_path.starts_with(
-            "/Values/ConstructionCategory/BuildingList/Item[Building=1010207 or (position()=1 "
+            "/Values/ConstructionCategory/BuildingList/Item[Building='1010207' or (position()=1 "
         ),
         "{menu_path}"
     );
@@ -2485,7 +2484,7 @@ fn build_mod_factory_full_pipeline_creates_complete_folder() {
         .expect("trigger generation");
     assert_eq!(generation.triggers.len(), 2);
     let menu = result.build_menu().expect("build-menu output");
-    assert_eq!(menu.menu_string, "prev;112790;1010207;2");
+    assert_eq!(menu.menu_string, "prev;112790;1010207;1");
     assert!(menu.xml.contains("addPrevSibling"));
     assert_eq!(result.rendered.registry.len(), factory_registry().len() + 3);
     assert!(
@@ -3274,7 +3273,6 @@ fn real_retail_item_build_mod_end_to_end() {
                 emergency_position: 1,
             }],
         }),
-        cursor_position: 1,
         triggers: Some(TriggerExportRequest {
             state: TriggerState::default(),
             options: TriggerOutputOptions::default(),
@@ -3468,12 +3466,11 @@ fn export_module_reexports_buildmenu_output_builders() {
         },
         "1400000001",
         None,
-        3,
         &layout,
     )
     .unwrap();
     assert!(menu.xml.contains("addPrevSibling"));
-    assert_eq!(menu.menu_string, "prev;112790;1010207;3");
+    assert_eq!(menu.menu_string, "prev;112790;1010207;1");
     assert!(
         modtool_features::buildmenu::output_pool_lists(
             &[PoolListRow {

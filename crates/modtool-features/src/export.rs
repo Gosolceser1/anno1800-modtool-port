@@ -3026,8 +3026,6 @@ pub struct ExportOutputs {
     /// `OUTPUTBUILDMENU` rows (`LBUILDMENULIST`); its `$MENUSTRING` feeds
     /// `ModToolMenu` unless [`ModToolData::menu_string`] is set.
     pub build_menu: Option<BuildMenuList>,
-    /// `$LASTBUTTONPRESSED + $G_MENUBUTTONSTART` stored in `$MENUSTRING`.
-    pub cursor_position: i64,
     /// `OUTPUTTRIGGERS` request; `None` when the editor did not configure
     /// triggers (the original always called it; a state-less request still
     /// emits the always-true trigger).
@@ -3839,7 +3837,6 @@ pub fn render_export_outputs(request: &ExportRequest) -> Result<RenderedExport, 
                 list,
                 &request.object_guid,
                 chain_guid.as_deref(),
-                request.outputs.cursor_position,
                 &request.layout.build,
             )?;
             if !output.xml.trim().is_empty() {

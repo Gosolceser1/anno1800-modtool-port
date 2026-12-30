@@ -2,151 +2,10 @@
 //! [`crate::trigger_output`], [`crate::choice::QuickChoice`],
 //! [`crate::pickers::FileDlgDialog`] and the shared dialogs.
 //!
-//! Source: `_research/autoit/AssetEditor.decoded.au3` 5.5.
-//!
-//! | AutoIt function / case | Lines | Rust entry points |
-//! |---|---|---|
-//! | `FINDTRIGGERS` multiple-candidate dialogs | 63446–63469 | [`TriggerChooser`], [`choose_trigger_match`], [`choose_trigger_match_for_role`], [`trigger_choice_entries`] |
-//! | `QUICKCHOICE` (F09) | 45681–45827 | `crate::choice::QuickChoice` via [`TriggerPickList`] |
-//! | `$BTFINDTRIGGER` (`CHECKTRIGGERRADIO`) | 52201–52209 | [`resolve_triggers_with_picker`], [`TriggerChoiceAdapter`] |
-//! | `$BTIMPORTTRIGGER` (`CHECKTRIGGERRADIO`) | 52255–52258 | [`pick_trigger_import`], [`TriggerImportPicker`], [`trigger_import_candidates`] |
-//! | `IMPORTTRIGGERS` / `FILENAMEWILD` | 63483–63519 / 48414–48445 | [`import_from_candidate`], `trigger_output::import_triggers_by_id` |
-//! | `SAVETRIGGERS` cache restore | 63261–63312 / 63336–63392 | cache candidates in [`trigger_import_candidates`] / [`import_from_candidate`] |
-//! | `FILEDLG` (F08) | 45616–45680 | [`pick_trigger_import_file`] via `crate::pickers::FileDlgDialog` |
-//! | `HANDLETRIGGERRADIO` UI sync | 57322–57387 | [`apply_import_outcome`], [`apply_find_report`], [`trigger_ui_update`] |
-//! | `$BTTRIGGERUNHIDEOBJECT` / `$BTTRIGGERUNLOCKOBJECT` (`CHECKTRIGGERRADIO`) | 52262–52297 | [`trigger_target_filter`], [`trigger_target_entries`], [`pick_trigger_target`] |
-//! | `$BTTRIGGERUNHIDEPOPULATION` / `$BTTRIGGERUNLOCKPOPULATION` (`CHECKTRIGGERRADIO`) | 52298–52321 | [`trigger_target_filter`], [`trigger_target_entries`], [`pick_trigger_target`] |
-//! | `$FLTALLBUILDINGS` / `QREFRESHLIST` target lists | 39320 / 46973–47169 | [`TRIGGER_OBJECT_FILTER`], [`TRIGGER_POPULATION_FILTER`], `picker_support::list_filter_entries` |
-//! | `TEXTFORID` target button labels | 44854–44868 | [`trigger_target_label`] |
-//! | `$CPARTICIPANTSQUICK` / `UPDATEPARTICIPANT` | 48264–48304 | participant quick-edit is `trigger_output::participant_quick_update` (not a list picker) |
-//!
-//! # What the helpers do
-//!
-//! * **[`choose_trigger_match`]** shows one of the multiple-candidate
-//!   `QUICKCHOICE` dialogs of `FINDTRIGGERS` (63446–63455 "Select unlock
-//!   trigger" / 63458–63469 "Select unhide trigger", both titled "Multiple
-//!   triggers found", `$NUMSEL=1`, `$CHECKBOXES=0`, `$SORT=1`). Rows are
-//!   formatted by [`trigger_choice_entries`] as
-//!   `name — GUID (source, roles)`; returns the chosen **match index** or
-//!   `None` on cancel. Empty matches → `None` without opening a dialog; one
-//!   match → `Some(0)` without a dialog (AutoIt only opens `QUICKCHOICE` when
-//!   `$TRARR[0] > 1`).
-//! * **[`TriggerChoiceAdapter`]** wraps a
-//!   `FnMut(&[TriggerMatch]) -> Option<usize>` closure as the
-//!   `TriggerChoiceResolver` expected by
-//!   `trigger_output::resolve_triggers`, so an editor can pass
-//!   `choose_trigger_match` (or its own picker) directly to the backend
-//!   workflow. A `None` (cancel) lets the backend fall back to the first
-//!   candidate, reproducing the legacy `If $RES = "" Then ... $TRARR[1]`
-//!   branch (63449–63454, 63465–63468).
-//! * **[`resolve_triggers_with_picker`]** runs the full `$BTFINDTRIGGER`
-//!   flow (`resolve_triggers(..., force = true)` + native choosers per role).
-//! * **[`trigger_import_candidates`]** lists importable sources without
-//!   loading the retail catalog: trigger definitions in
-//!   `EditorFiles/Trigger/*.xml` (`TriggerCacheStore::trigger_definition_files`,
-//!   parsed through `import_triggers`) and `_tTriggers/<guid>.xml` cache rows
-//!   (restorable states). Callers may also pass their own
-//!   [`TriggerImportCandidate`] list (parsed IDs / mod trigger assets).
-//! * **[`pick_trigger_import`]** shows [`TriggerImportPicker`] (a
-//!   `QUICKCHOICE` list of candidate triggers) plus an optional manual XML
-//!   file entry handled by [`pick_trigger_import_file`] (`FILEDLG`, folder
-//!   `EditorFiles/Trigger`, filter `*.xml`); returns the resulting
-//!   `ImportTriggerOutcome`. Definition candidates import via
-//!   `import_triggers(path)` / `import_triggers_by_id` (`FILENAMEWILD` incl.
-//!   `_tAll` fallback); cache candidates restore the saved state.
-//! * **[`apply_import_outcome`]** / **[`apply_find_report`]** /
-//!   **[`trigger_ui_update`]** convert an import/find result into the
-//!   [`TriggerUiSnapshot`] editors apply to their trigger panel (checked
-//!   radio, `HANDLETRIGGERRADIO` layout variable updates via
-//!   `trigger_control_var`, target texts via `trigger_target_vars`).
-//! * **[`trigger_target_filter`]** returns the exact `QUICKLOAD` filters of
-//!   the four target buttons in `CHECKTRIGGERRADIO`: populations use
-//!   `"_lPopulation"` (52299/52311), objects use
-//!   `"_tFarmsAll;_tFactoriesAll;_tPublicAll;_bMonument;_sShipsAll;`
-//!   `_tFarmsMods;_tFactoriesMods;_sShipsMods;_tPublicMods"` (52263/52281 with
-//!   `$FLTALLBUILDINGS = "_tPublicAll;_bMonument"` at 39320).
-//!   [`trigger_target_entries`] expands that filter through
-//!   `TEXTFORID`; [`pick_trigger_target`] opens the blocking 400×300 F07
-//!   `QUICKFROMDICT` picker via `picker_support::pick_entries` over those
-//!   entries and returns the chosen GUID (`None` on cancel or an empty list).
-//!   [`trigger_target_label`] mirrors `TEXTFORID` (44854–44868): `""` for
-//!   empty input/`"0"`, the translated name, else the raw GUID.
-//!
-//! All dialogs are real native Win32 windows owned by `parent`; blocking
-//! helpers disable the parent while open and re-enable/focus it afterwards.
-//! Nothing is written to disk by this module (imports only read; cache
-//! restores only read).
-//!
-//! # Deviations / gaps
-//!
-//! 1. **Chooser geometry.** `FINDTRIGGERS` uses `QUICKCHOICE(..., 300, 200)`;
-//!    the port widens the dialog to 460×220 so the formatted
-//!    name/GUID/source rows are readable. `$NUMSEL=1`, `$CHECKBOXES=0` and
-//!    ascending sort are unchanged; the dialog is the F09 `QuickChoice`.
-//! 2. **Row text.** `QuickChoice` renders `TEXTFORID(entry)` in column 0 and
-//!    the raw entry in column 1; formatted labels are unknown to the game
-//!    text dictionary, so both columns show the formatted row.
-//!    [`trigger_choice_entries`] makes duplicate labels unique with a
-//!    ` (#N)` suffix so the selected label maps back to the exact match
-//!    index even with sorting. Source `QUICKCHOICE` rows were the file names
-//!    (`$RET_UNLOCK` / `$RET_UNHIDE` "|"-lists).
-//! 3. **Cancel semantics.** [`choose_trigger_match`] returns `None` on cancel
-//!    (requirement) instead of silently selecting the first candidate;
-//!    through [`TriggerChoiceAdapter`] the backend still applies the legacy
-//!    first-candidate fallback for `None`.
-//! 4. **`$BTIMPORTTRIGGER` source.** AutoIt 52255–52258 opened `QUICKLOAD`
-//!    with the asset-browser filter
-//!    `_tFarmsAll;_tFactoriesAll;_iItemsAll;_pProductsAll;_sShipsAll` and then
-//!    ran `FINDTRIGGERS($RES)`. No lightweight catalog view exists in the
-//!    GUI crate, so the port lists trigger definitions and cache rows
-//!    directly (or accepts caller candidates) in `QUICKCHOICE` instead of
-//!    loading the 289 MB catalog. The search-then-pick workflow remains
-//!    available through [`resolve_triggers_with_picker`].
-//! 5. **Manual XML file.** `FILEDLG` only lists the immediate files of one
-//!    folder (`EditorFiles/Trigger`, filter `*.xml`); it does not browse
-//!    arbitrary folders. The edit field still accepts any file name inside
-//!    that folder.
-//! 6. **Cache candidates.** `_tTriggers/<guid>.xml` stores a saved trigger
-//!    state, not a trigger asset XML file. Selecting one returns a synthetic
-//!    `ImportTriggerOutcome` (`file` = cache path, `state` = restored state,
-//!    `mode` = restored mode, `asset_guids = [target GUID]`, no
-//!    `template`/`update`/`trigger_guids`); the unlock/unhide role binding is
-//!    not applied because the cache is already a complete state.
-//! 7. **Role-specific titles in [`resolve_triggers_with_picker`].** The
-//!    backend resolver callback carries only the candidate list, so the role
-//!    is inferred from the match flags (`unlock && !unhide` → "Select unlock
-//!    trigger", `unhide && !unlock` → "Select unhide trigger", mixed → generic
-//!    "Select unlock trigger"). Editors needing different titles build a
-//!    [`TriggerChoiceAdapter`] with their own closure.
-//! 8. **Error reporting.** Dialog creation errors, import failures and
-//!    missing definition files show a native `message_box` (warning/error)
-//!    and return `None`; nothing panics.
-//! 9. **Trigger target picker dialog.** AutoIt opens the 780×640 `QUICKLOAD`
-//!    dialog (F09) with `$TAG = 1` for objects (initially `_tFarmsAll`, with
-//!    tag buttons for the other object folders/All) and `$TAG = 0` for
-//!    `_lPopulation`, always mode 0 (return GUID). The port uses the already
-//!    ported F07 `QUICKFROMDICT` 400×300 picker through
-//!    `picker_support::pick_entries` (instead of `pick_from_filter`, whose
-//!    strict UTF-8 cache reader would drop the Latin-1 `_lPopulation` list;
-//!    see below); the multi-folder object filter is
-//!    shown as one flattened sorted list instead of starting on tag 1 with
-//!    tag tabs (empty shipped MOD folders contribute no rows). The shipped
-//!    `_lPopulation/xml.list` is Latin-1 (`Ä` byte in `114330
-//!    [Älteste].xml`), which the strict UTF-8 reader in `picker_support`
-//!    rejects; [`trigger_target_entries`] retries such a folder with a lossy
-//!    read-only decode so all 13 shipped population targets appear (a fixed
-//!    defect/workaround; `picker_support` itself is unchanged). `initial` is
-//!    accepted for call-site symmetry but F07 has no initial-row parameter;
-//!    the user picks a row explicitly. No clear row exists in the source
-//!    handlers (52262–52321 only update when `StringLen($RES)`): cancel or
-//!    close returns `None`; clearing controls (`GUICtrlSetData(..., "")`,
-//!    52482–52500), `$G_BIND_TRIGGERS` paired-button copies and the default
-//!    `"1"` amount are editor-side.
-//! 10. **Participant quick edit.** `$CPARTICIPANTSQUICK` (48264–48304) is a
-//!     checkbox applied when a participant is selected in the existing
-//!     `CBPARTICIPANTS` combo, not a `QUICKLOAD` list; the participant table is
-//!     handled by `trigger_output::participant_quick_update` and no extra
-//!     participant picker helper is added here.
+//! AutoIt: `FINDTRIGGERS` 63446, `QUICKCHOICE` 45681,
+//! `CHECKTRIGGERRADIO` 52201, `CHECKTRIGGERRADIO` 52255,
+//! `IMPORTTRIGGERS` 63483, `FILENAMEWILD` 63519, `SAVETRIGGERS` 63261,
+//! `FILEDLG` 45616
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -162,10 +21,9 @@ use crate::choice::{QuickChoice, QuickChoiceParams};
 use crate::form::{Lang, translate};
 use crate::native::{NativeForm, UiEvent, drain_events, message_box, pump_messages};
 use crate::picker_support::{
-    PickerEntry, apply_texts, filter_folders, list_cache_entries, pick_entries, resolve_folder,
+    PickerEntry, apply_texts, filter_folders, list_cache_entries, pick_entries,
 };
 use crate::pickers::{FileDlgDialog, FileDlgOptions};
-use crate::product::parse_list_file_name;
 use crate::resources::Resources;
 use crate::texts::GameTexts;
 use crate::trigger_output::{
@@ -175,11 +33,10 @@ use crate::trigger_output::{
     import_triggers_by_id, resolve_triggers, trigger_ui_snapshot,
 };
 
-/// `QUICKCHOICE` width used by the trigger match chooser (source 300, widened
-/// so formatted rows read `name — GUID (source, roles)`).
-pub const TRIGGER_CHOICE_WIDTH: i32 = 460;
+/// `QUICKCHOICE` width used by the trigger match chooser (63446).
+pub const TRIGGER_CHOICE_WIDTH: i32 = 300;
 /// `QUICKCHOICE` height used by the trigger match chooser.
-pub const TRIGGER_CHOICE_HEIGHT: i32 = 220;
+pub const TRIGGER_CHOICE_HEIGHT: i32 = 200;
 /// `QUICKCHOICE` width used by the trigger import picker.
 pub const TRIGGER_IMPORT_WIDTH: i32 = 500;
 /// `QUICKCHOICE` height used by the trigger import picker.
@@ -1502,51 +1359,10 @@ pub fn trigger_target_filter(kind: TriggerTargetKind) -> &'static str {
     }
 }
 
-/// Read one cache list with a lossy UTF-8 decode when `picker_support`'s
-/// strict reader rejects the file. The shipped `_lPopulation/xml.list`
-/// contains a Latin-1 `Ä` byte (`114330 [Älteste].xml`), which makes the
-/// strict `read_to_string` path return no rows; this fallback keeps the
-/// shipped population targets visible and is read-only.
-fn lossy_cache_entries(editor_files: &Path, folder: &str) -> Vec<PickerEntry> {
-    let Some(dir) = resolve_folder(editor_files, folder) else {
-        return Vec::new();
-    };
-    let Ok(bytes) = fs::read(dir.join("xml.list")) else {
-        return Vec::new();
-    };
-    let text = String::from_utf8_lossy(&bytes);
-    let mut out: Vec<PickerEntry> = Vec::new();
-    for line in text.lines() {
-        let line = line.trim().trim_start_matches('\u{feff}').trim();
-        if line.is_empty() {
-            continue;
-        }
-        let Some((guid, fallback)) = parse_list_file_name(line) else {
-            continue;
-        };
-        if out.iter().any(|entry| entry.guid == guid) {
-            continue;
-        }
-        out.push(PickerEntry {
-            name: fallback.clone(),
-            fallback,
-            guid,
-        });
-    }
-    out
-}
-
 fn target_filter_entries(resources: &Resources, filter: &str) -> Vec<PickerEntry> {
-    let Some(editor_files) = resources.editor_files.as_deref() else {
-        return Vec::new();
-    };
     let mut out: Vec<PickerEntry> = Vec::new();
     for folder in filter_folders(resources, filter) {
-        let mut folder_entries = list_cache_entries(resources, &folder);
-        if folder_entries.is_empty() {
-            folder_entries = lossy_cache_entries(editor_files, &folder);
-        }
-        for entry in folder_entries {
+        for entry in list_cache_entries(resources, &folder) {
             if !out.iter().any(|existing| existing.guid == entry.guid) {
                 out.push(entry);
             }

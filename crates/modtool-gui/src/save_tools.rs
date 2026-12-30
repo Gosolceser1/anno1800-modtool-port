@@ -31,7 +31,7 @@ use crate::form::{Lang, translate};
 use crate::infomsg_ui::{ProgressOptions, ProgressOverlay};
 use crate::loader::LoadedCatalog;
 use crate::messages::Messages;
-use crate::native::{NativeForm, status};
+use crate::native::{NativeForm, pump_messages, status};
 use crate::product::{TriggerMode, TriggerState, TriggerTarget};
 use crate::quicksave::ModToolBlock;
 use crate::resources::Resources;
@@ -256,12 +256,13 @@ pub(crate) fn find_triggers(
         // FINDINASSETPOOL (63131) shows a progress window.
         let mut options = ProgressOptions::main(translate(lang, "Searching..."), "");
         options.parent = Some(parent);
-        let progress = ProgressOverlay::open(&options, resources).ok();
-        let pools = trigger_asset_pools(resources, scope);
-        if let Some(mut progress) = progress {
-            progress.close();
-        }
-        pools
+        let mut window = ProgressOverlay::open(&options, resources).ok();
+        trigger_asset_pools(resources, scope, &mut |percent, file| {
+            if let Some(window) = &mut window {
+                window.set_progress(percent as i32, "", file);
+                pump_messages(0);
+            }
+        })
     };
     for warning in warnings {
         eprintln!("warning: {warning}");

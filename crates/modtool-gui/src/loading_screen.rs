@@ -2,6 +2,7 @@
 //! loaded its object (`SHOWEMPTYGUI` 65987, `HIDEEMPTYGUI` 66000).
 
 use std::cell::RefCell;
+use std::mem::ManuallyDrop;
 use std::collections::HashMap;
 
 use windows_sys::Win32::Foundation::HWND;
@@ -23,7 +24,8 @@ struct LoadingScreen {
 
 thread_local! {
     /// `$EMPTYGUI`
-    static SHOWN: RefCell<Option<LoadingScreen>> = const { RefCell::new(None) };
+    /// Not dropped with the thread: the window needs data that may be gone by then.
+    static SHOWN: ManuallyDrop<RefCell<Option<LoadingScreen>>> = const { ManuallyDrop::new(RefCell::new(None)) };
 }
 
 /// Where the picture of the next editor is drawn (65983).
@@ -53,11 +55,12 @@ pub fn show(editor: EditorKind, old_editor: HWND, lang: Lang, resources: &Resour
     let _cursor = WaitCursor::over(form.hwnd);
     // The program is busy from now on, so paint it here.
     pump_messages(0);
-    SHOWN.set(Some(LoadingScreen {
+    let screen = LoadingScreen {
         _old_editor: old_editor,
         _cursor,
         form,
-    }));
+    };
+    drop(SHOWN.with(|kept| kept.replace(Some(screen))));
 }
 
 /// Shows an editor that has loaded its object and takes the loading window
@@ -71,12 +74,12 @@ pub fn reveal(editor: &NativeForm, welcome: bool, lang: Lang, resources: &Resour
 }
 
 pub fn hide() {
-    SHOWN.set(None);
+    drop(SHOWN.with(|kept| kept.take()));
 }
 
 /// The window, while it is open.
 pub fn window() -> Option<HWND> {
-    SHOWN.with_borrow(|shown| shown.as_ref().map(|screen| screen.form.hwnd))
+    SHOWN.with(|kept| kept.borrow().as_ref().map(|screen| screen.form.hwnd))
 }
 
 /// `DISPLAYWINDOW` (65929)
