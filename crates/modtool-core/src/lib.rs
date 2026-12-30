@@ -10,6 +10,7 @@ pub mod autoit;
 pub mod files;
 pub mod hash;
 pub mod manifest;
+pub mod parse;
 pub mod path;
 pub mod xml;
 

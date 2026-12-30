@@ -86,7 +86,7 @@ fn replace_feature_quality_fields(
     quality: Quality,
     cost: &CraftingCost,
 ) -> Result<usize, ResearchError> {
-    let name = quality.config_name();
+    let name = quality.as_str();
     let parent_xpath = format!("//ItemCraftingConfig/{name}");
     let parents = xpath_nodes(document, &parent_xpath)?;
     if parents.is_empty() {
@@ -242,7 +242,7 @@ pub fn save_research_data(
         if written == 0 {
             report.warnings.push(format!(
                 "ItemCraftingConfig/{} missing in {}; quality not updated",
-                quality.config_name(),
+                quality.as_str(),
                 feature_file.display()
             ));
         } else {

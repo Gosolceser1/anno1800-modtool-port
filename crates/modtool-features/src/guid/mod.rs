@@ -85,10 +85,3 @@ pub fn add_used_guid(guid: u32, registry: &mut GuidRegistry) -> bool {
     }
     registry.insert(Guid::new(guid), "used")
 }
-
-fn parse_decimal(raw: &str) -> Option<u32> {
-    if raw.is_empty() || !raw.bytes().all(|byte| byte.is_ascii_digit()) {
-        return None;
-    }
-    raw.parse::<u32>().ok()
-}

@@ -8,9 +8,10 @@
 //! zero-length attributes with an explicit `modtool-empty-attribute="true"`
 //! marker; the reader accepts that marker. Mixed content remains unsupported
 //! and is reported as an explicit error rather than silently corrupted.
-
 // Keep to the declared MSRV; `slice::as_chunks` is newer than Rust 1.88.
 #![allow(clippy::chunks_exact_to_as_chunks)]
+
+use modtool_core::parse::hex_nibble;
 
 use std::collections::HashMap;
 
@@ -185,7 +186,7 @@ fn element_name(bytes: &[u8]) -> Result<String, FileDbError> {
     let name = std::str::from_utf8(bytes)
         .map_err(|_| xml_error("element name is not valid UTF-8"))?
         .to_owned();
-    if !is_valid_xml_name(&name) {
+    if !is_xml_name(&name) {
         return Err(xml_error(format!("invalid XML element name {name:?}")));
     }
     Ok(name)
@@ -349,7 +350,7 @@ fn write_xml_node(node: &FileDbNode, depth: usize, out: &mut String) -> Result<(
     let indent = "  ".repeat(depth);
     match node {
         FileDbNode::Tag(tag) => {
-            if !is_valid_xml_name(&tag.name) {
+            if !is_xml_name(&tag.name) {
                 return Err(xml_error(format!(
                     "FileDB tag name {:?} is not a valid XML element name",
                     tag.name
@@ -375,7 +376,7 @@ fn write_xml_node(node: &FileDbNode, depth: usize, out: &mut String) -> Result<(
             }
         }
         FileDbNode::Attribute(attribute) => {
-            if !is_valid_xml_name(&attribute.name) {
+            if !is_xml_name(&attribute.name) {
                 return Err(xml_error(format!(
                     "FileDB attribute name {:?} is not a valid XML element name",
                     attribute.name
@@ -420,7 +421,8 @@ fn has_empty_attribute_marker(
     Ok(false)
 }
 
-fn is_valid_xml_name(name: &str) -> bool {
+/// ASCII XML element-name check used when writing FileDB XML.
+pub(crate) fn is_xml_name(name: &str) -> bool {
     let mut chars = name.chars();
     let Some(first) = chars.next() else {
         return false;
@@ -444,13 +446,4 @@ fn trim_ascii_whitespace(bytes: &[u8]) -> &[u8] {
 
 fn whitespace_only(bytes: &[u8]) -> bool {
     bytes.iter().all(u8::is_ascii_whitespace)
-}
-
-fn hex_nibble(byte: u8) -> Option<u8> {
-    match byte {
-        b'0'..=b'9' => Some(byte - b'0'),
-        b'a'..=b'f' => Some(byte - b'a' + 10),
-        b'A'..=b'F' => Some(byte - b'A' + 10),
-        _ => None,
-    }
 }

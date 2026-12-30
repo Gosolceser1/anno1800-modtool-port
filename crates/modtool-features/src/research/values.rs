@@ -64,77 +64,8 @@ impl TimeValue {
     }
 }
 
-/// A research quality (`$SQUALITY` index 0–4).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Quality {
-    /// `Common`.
-    Common,
-    /// `Uncommon`.
-    Uncommon,
-    /// `Rare`.
-    Rare,
-    /// `Epic`.
-    Epic,
-    /// `Legendary`.
-    Legendary,
-}
-
-impl Quality {
-    /// All qualities in file order.
-    pub const ALL: [Quality; 5] = [
-        Self::Common,
-        Self::Uncommon,
-        Self::Rare,
-        Self::Epic,
-        Self::Legendary,
-    ];
-
-    /// `$SQUALITY[$Q]` (the XML element name).
-    pub const fn config_name(self) -> &'static str {
-        match self {
-            Self::Common => "Common",
-            Self::Uncommon => "Uncommon",
-            Self::Rare => "Rare",
-            Self::Epic => "Epic",
-            Self::Legendary => "Legendary",
-        }
-    }
-
-    /// `GUI_TRANSLATE($SQUALITY[$Q])` used by `UPDATEONERESEARCH` (English).
-    pub const fn label(self) -> &'static str {
-        self.config_name()
-    }
-
-    /// `back_<quality>.bmp` (the legacy capitalised name is lower-cased here so
-    /// the path also resolves on case-sensitive filesystems; the bundled files
-    /// are `back_common.bmp`, `back_uncommon.bmp`, ...).
-    pub fn backdrop_file(self) -> String {
-        format!("back_{}.bmp", self.config_name().to_ascii_lowercase())
-    }
-
-    /// Index in `$SQUALITY` / the header list GUID `"0"`–`"4"`.
-    pub const fn index(self) -> usize {
-        match self {
-            Self::Common => 0,
-            Self::Uncommon => 1,
-            Self::Rare => 2,
-            Self::Epic => 3,
-            Self::Legendary => 4,
-        }
-    }
-
-    /// Parse an index `0..=4`.
-    pub const fn from_index(index: usize) -> Option<Self> {
-        match index {
-            0 => Some(Self::Common),
-            1 => Some(Self::Uncommon),
-            2 => Some(Self::Rare),
-            3 => Some(Self::Epic),
-            4 => Some(Self::Legendary),
-            _ => None,
-        }
-    }
-}
+/// A research quality (`$SQUALITY` index 0–4); the five rarities are shared.
+pub use crate::docklands::TradeRarity as Quality;
 
 /// A row target in the Godlike list: quality header rows use GUIDs `"0"`–`"4"`;
 /// every other GUID is a Godlike item.
@@ -171,7 +102,7 @@ impl GodlikeTarget {
     /// Stable key for logs/tests.
     pub fn key(&self) -> String {
         match self {
-            Self::Quality(quality) => format!("quality:{}", quality.config_name()),
+            Self::Quality(quality) => format!("quality:{}", quality.as_str()),
             Self::Item(guid) => format!("godlike:{guid}"),
         }
     }

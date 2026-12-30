@@ -8,6 +8,8 @@
 // Keep to the declared MSRV; `slice::as_chunks` is newer than Rust 1.88.
 #![allow(clippy::chunks_exact_to_as_chunks)]
 
+use modtool_core::parse::hex_nibble;
+
 use super::{ConversionFailure, InterpreterError};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -398,15 +400,6 @@ pub(super) fn decode_hex(text: &str) -> Result<Vec<u8>, String> {
         bytes.push((high << 4) | low);
     }
     Ok(bytes)
-}
-
-fn hex_nibble(byte: u8) -> Option<u8> {
-    match byte {
-        b'0'..=b'9' => Some(byte - b'0'),
-        b'a'..=b'f' => Some(byte - b'a' + 10),
-        b'A'..=b'F' => Some(byte - b'A' + 10),
-        _ => None,
-    }
 }
 
 pub(super) fn hex_upper(bytes: &[u8]) -> String {

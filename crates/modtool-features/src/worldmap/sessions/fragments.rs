@@ -44,7 +44,7 @@ pub(super) fn modop_session_switch(peer: &SessionPeer) -> String {
          </Item>\n\
          </ModOp>\n",
         comment_text(&peer.name),
-        xml_escape_text(&peer.guid)
+        escape_xml_text(&peer.guid)
     )
 }
 
@@ -91,7 +91,7 @@ fn transfer_item(peer_guid: &str, comment: &str, duration: i64, direction: &str)
          <Direction>{direction}</Direction>\n\
          </Item>\n",
         comment_text(comment),
-        xml_escape_text(peer_guid)
+        escape_xml_text(peer_guid)
     )
 }
 
@@ -109,9 +109,9 @@ fn icon_asset_fragment(anchor: &str, guid: &str, name: &str, icon_filename: &str
          </Values>\n\
          </Asset>\n\
          </ModOp>\n",
-        xml_escape_text(guid),
-        xml_escape_text(name),
-        xml_escape_text(icon_filename)
+        escape_xml_text(guid),
+        escape_xml_text(name),
+        escape_xml_text(icon_filename)
     )
 }
 
@@ -204,11 +204,11 @@ pub(super) fn build_session_fragments(
          </Asset>\n\
          </ModOp>\n",
         region.template_name(),
-        xml_escape_text(session_guid),
-        xml_escape_text(clean_name),
-        xml_escape_text(guid_template),
-        xml_escape_text(region.world_map_asset()),
-        xml_escape_text(clean_name),
+        escape_xml_text(session_guid),
+        escape_xml_text(clean_name),
+        escape_xml_text(guid_template),
+        escape_xml_text(region.world_map_asset()),
+        escape_xml_text(clean_name),
     );
     fragments.push_str(&session_asset);
 
@@ -220,8 +220,8 @@ pub(super) fn build_session_fragments(
          <Icon>data/ui/2kimages/main/icons/icon_session_{}.png</Icon>\n\
          </Item>\n\
          </ModOp>\n",
-        xml_escape_text(session_guid),
-        xml_escape_text(clean_name)
+        escape_xml_text(session_guid),
+        escape_xml_text(clean_name)
     ));
 
     // 5–7. The three icon assets.
@@ -254,7 +254,7 @@ pub(super) fn build_session_fragments(
          <Background>{guid_trading_background}</Background>\n\
          </Item>\n\
          </ModOp>\n",
-        xml_escape_text(session_guid)
+        escape_xml_text(session_guid)
     ));
 
     // 9. World-map release list.
@@ -264,7 +264,7 @@ pub(super) fn build_session_fragments(
          <Session>{}</Session>\n\
          </Item>\n\
          </ModOp>\n",
-        xml_escape_text(session_guid)
+        escape_xml_text(session_guid)
     ));
 
     // 10. TransferData item in every other known session (direction to the new
@@ -276,7 +276,7 @@ pub(super) fn build_session_fragments(
         fragments.push_str(&format!(
             "<ModOp Type=\"add\" GUID=\"{}\" Path=\"/Values/Session/TransferData\">\n\
              {}</ModOp>\n",
-            xml_escape_text(&peer.guid),
+            escape_xml_text(&peer.guid),
             transfer_item(session_guid, session_name, *duration, direction)
         ));
     }
@@ -312,11 +312,11 @@ pub(super) fn build_session_fragments(
          </Values>\n\
          </Asset>\n\
          </ModOp>\n",
-        xml_escape_text(guid_template),
-        xml_escape_text(clean_name),
-        xml_escape_text(clean_name),
-        xml_escape_text(clean_name),
-        xml_escape_text(region.dir_name()),
+        escape_xml_text(guid_template),
+        escape_xml_text(clean_name),
+        escape_xml_text(clean_name),
+        escape_xml_text(clean_name),
+        escape_xml_text(region.dir_name()),
     ));
 
     // 12. Key binding.
@@ -330,9 +330,9 @@ pub(super) fn build_session_fragments(
          <Identifier>{}</Identifier>\n\
          </Item>\n\
          </ModOp>\n",
-        xml_escape_text(request.keyboard_shortcut),
-        xml_escape_text(session_guid),
-        xml_escape_text(session_guid)
+        escape_xml_text(request.keyboard_shortcut),
+        escape_xml_text(session_guid),
+        escape_xml_text(session_guid)
     ));
     fragments
 }

@@ -10,15 +10,6 @@ fn hex_encode(bytes: &[u8], out: &mut Vec<u8>) {
     }
 }
 
-fn hex_value(byte: u8) -> Option<u8> {
-    match byte {
-        b'0'..=b'9' => Some(byte - b'0'),
-        b'a'..=b'f' => Some(byte - b'a' + 10),
-        b'A'..=b'F' => Some(byte - b'A' + 10),
-        _ => None,
-    }
-}
-
 /// Replace `</>` short closing tags with the corresponding closing tag.
 ///
 /// FileDBReader's `CorrectEmptyClosingTag` pushes every open tag but only pops
@@ -215,12 +206,12 @@ pub fn xml_to_fc_bytes(xml: &[u8]) -> Result<Vec<u8>, WorldMapError> {
             let mut data = Vec::with_capacity(hex.len() / 2);
             let mut cursor = 0usize;
             while cursor < hex.len() {
-                let high = hex_value(hex[cursor]).ok_or_else(|| {
+                let high = modtool_core::parse::hex_nibble(hex[cursor]).ok_or_else(|| {
                     WorldMapError::MalformedFc(format!(
                         "invalid hex digit in CDATA block at offset {index}"
                     ))
                 })?;
-                let low = hex_value(hex[cursor + 1]).ok_or_else(|| {
+                let low = modtool_core::parse::hex_nibble(hex[cursor + 1]).ok_or_else(|| {
                     WorldMapError::MalformedFc(format!(
                         "invalid hex digit in CDATA block at offset {index}"
                     ))

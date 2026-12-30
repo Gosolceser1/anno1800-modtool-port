@@ -528,6 +528,43 @@ impl TradeRarity {
             .position(|rarity| *rarity == self)
             .unwrap_or(0)
     }
+
+    /// The five rarities in XML order.
+    pub const ALL: [TradeRarity; 5] = [
+        Self::Common,
+        Self::Uncommon,
+        Self::Rare,
+        Self::Epic,
+        Self::Legendary,
+    ];
+
+    /// `back_<quality>.bmp`.
+    pub fn backdrop_file(self) -> String {
+        format!("back_{}.bmp", self.as_str().to_ascii_lowercase())
+    }
+
+    /// Index in XML order `0..=4`.
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Common => 0,
+            Self::Uncommon => 1,
+            Self::Rare => 2,
+            Self::Epic => 3,
+            Self::Legendary => 4,
+        }
+    }
+
+    /// Parse an index `0..=4`.
+    pub const fn from_index(index: usize) -> Option<Self> {
+        match index {
+            0 => Some(Self::Common),
+            1 => Some(Self::Uncommon),
+            2 => Some(Self::Rare),
+            3 => Some(Self::Epic),
+            4 => Some(Self::Legendary),
+            _ => None,
+        }
+    }
 }
 
 /// One trade-upgrade rarity row.

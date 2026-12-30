@@ -31,7 +31,7 @@ pub(super) fn standard_occurrences(doc: &Document) -> Vec<(u32, GuidField, NodeI
             let Some(text) = doc.text_content(child) else {
                 continue;
             };
-            let Some(value) = parse_decimal(text.trim()) else {
+            let Some(value) = modtool_core::parse::parse_decimal_u32(text.trim()) else {
                 continue;
             };
             if (GUID_MIN..=GUID_MAX).contains(&value) {
@@ -56,7 +56,7 @@ pub(super) fn values_standard_guids(doc: &Document) -> Vec<u32> {
                     continue;
                 }
                 if let Some(text) = doc.text_content(child)
-                    && let Some(value) = parse_decimal(text.trim())
+                    && let Some(value) = modtool_core::parse::parse_decimal_u32(text.trim())
                 {
                     out.push(value);
                 }
@@ -88,7 +88,7 @@ pub(super) fn release_guids(doc: &Document) -> Vec<u32> {
                     continue;
                 }
                 if let Some(text) = doc.text_content(child)
-                    && let Some(value) = parse_decimal(text.trim())
+                    && let Some(value) = modtool_core::parse::parse_decimal_u32(text.trim())
                 {
                     out.push(value);
                 }

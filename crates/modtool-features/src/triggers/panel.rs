@@ -187,32 +187,8 @@ pub fn trigger_guid_for_find(parent: TriggerParent, current_guid: Option<Guid>) 
 // ---------------------------------------------------------------------------
 
 /// Region radio selected by the participant quick-list row (`UPDATEPARTICIPANT`
-/// lines 48289–48302). The strings match the AutoIt region names passed to the
-/// region radio handling.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ParticipantRegion {
-    /// `$CMODERATE` / `"Moderate"`.
-    Moderate,
-    /// `$CCOLONY01` / `"Colony01"`.
-    Colony01,
-    /// `$CARCTIC` / `"Arctic"`.
-    Arctic,
-    /// `$CAFRICA` / `"Africa"`.
-    Africa,
-}
-
-impl ParticipantRegion {
-    /// AutoIt region name.
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Moderate => "Moderate",
-            Self::Colony01 => "Colony01",
-            Self::Arctic => "Arctic",
-            Self::Africa => "Africa",
-        }
-    }
-}
+/// lines 48289–48302); the four regions are shared with the session editor.
+pub use crate::worldmap::SessionRegion as ParticipantRegion;
 
 /// One row of the legacy participant tables (`$ARRPARTICIPANTS*` lines
 /// 39253–39258, plus the `UPDATEPARTICIPANT` quick-list constants at lines

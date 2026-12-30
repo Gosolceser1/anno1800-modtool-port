@@ -3,7 +3,8 @@
 use super::*;
 
 /// The four session regions supported by the editor (radio buttons 0–3).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum SessionRegion {
     /// Old World / `Moderate`.
     Moderate,

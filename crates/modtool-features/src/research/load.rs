@@ -208,7 +208,7 @@ pub fn update_research_state(
     }
 
     for quality in Quality::ALL {
-        let name = quality.config_name();
+        let name = quality.as_str();
         let cost = data.quality_mut(quality);
         let min_amount = xml_select_value(
             &feature,

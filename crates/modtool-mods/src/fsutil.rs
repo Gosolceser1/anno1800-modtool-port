@@ -66,7 +66,7 @@ pub(crate) fn remove_path(path: &Path) -> io::Result<()> {
 pub(crate) fn sha256_bytes(bytes: &[u8]) -> String {
     let mut hasher = Sha256::new();
     hasher.update(bytes);
-    hex_digest(&hasher.finalize())
+    modtool_core::hash::hex_lower(&hasher.finalize())
 }
 
 /// SHA-256 and size of a file, lowercase hex.
@@ -83,17 +83,7 @@ pub(crate) fn sha256_file(path: &Path) -> io::Result<(u64, String)> {
         total += read as u64;
         hasher.update(&buffer[..read]);
     }
-    Ok((total, hex_digest(&hasher.finalize())))
-}
-
-fn hex_digest(digest: &[u8]) -> String {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut out = String::with_capacity(digest.len() * 2);
-    for &byte in digest {
-        out.push(HEX[(byte >> 4) as usize] as char);
-        out.push(HEX[(byte & 0x0f) as usize] as char);
-    }
-    out
+    Ok((total, modtool_core::hash::hex_lower(&hasher.finalize())))
 }
 
 /// A fresh, unguessable-enough child name under `parent`. The path is not
