@@ -330,12 +330,8 @@ fn modal_pump_filters_owner_input_and_routes_active_dialog() {
     // The dialog that opened, not its owner, gets the keyboard.
     assert!(pump_messages_for(dialog.hwnd, 0));
     assert_eq!(unsafe { GetFocus() }, dialog_edit);
-    for event in drain_events() {
-        let UiEvent::Command { window, .. } = event else {
-            panic!("{event:?}")
-        };
-        assert_eq!(window, dialog.hwnd as isize, "{event:?}");
-    }
+    let events = drain_events();
+    assert!(events.is_empty(), "keyboard reported: {events:?}");
     // While the dialog is the active modal scope, a key posted to the owner's
     // EDIT is dropped: no UiEvent::Key and no forwarded WM_CHAR (text stays
     // empty), even though the owner has not been disabled yet.
@@ -790,4 +786,49 @@ fn close_window_guards_stale_and_live_handles() {
     assert_eq!(unsafe { IsWindow(live) }, 0);
     close_window(live);
     close_window(std::ptr::null_mut());
+}
+
+/// Like AutoIt: only an input that was changed reports that it was left.
+#[test]
+fn only_a_changed_input_reports_the_end_of_its_focus() {
+    let form = shown_owner(vec![
+        control(
+            "I0001",
+            Kind::Input,
+            "$A",
+            "",
+            -1,
+            -1,
+            Rect::new(8, 8, 80, 24),
+        ),
+        control(
+            "I0002",
+            Kind::Input,
+            "$B",
+            "",
+            -1,
+            -1,
+            Rect::new(100, 8, 80, 24),
+        ),
+    ]);
+    let (a, b) = (
+        form.hwnd_by_var("$A").unwrap(),
+        form.hwnd_by_var("$B").unwrap(),
+    );
+    let focus = |hwnd| unsafe { SetFocus(hwnd) };
+    focus(a);
+    focus(b);
+    pump_messages(20);
+    let events = drain_events();
+    assert!(events.is_empty(), "{events:?}");
+
+    focus(a);
+    form.set_text("$A", "5");
+    let _ = drain_events(); // EN_CHANGE
+    focus(b);
+    let events = drain_events();
+    assert!(
+        matches!(events[..], [UiEvent::Command { code: 0x0200, .. }]),
+        "{events:?}"
+    );
 }

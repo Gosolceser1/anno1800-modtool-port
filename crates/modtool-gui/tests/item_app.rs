@@ -614,9 +614,8 @@ fn residents_and_automatic_calculation() {
     // 100 * 2 goods * 3 / 20
     check_texts(&app, &[("$IRESIDENTSMAX", "30")]);
     // Leaving the changed supply calculates, too.
-    app.test_focus("$ISUPPLYAMOUNT", true);
     app.test_commit("$ISUPPLYAMOUNT", "5");
-    app.test_focus("$ISUPPLYAMOUNT", false);
+    app.test_leave("$ISUPPLYAMOUNT");
     check_texts(&app, &[("$IRESIDENTSMAX", "50")]);
 
     app.test_set_picker_result("1010343");

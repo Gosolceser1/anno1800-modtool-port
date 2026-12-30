@@ -63,11 +63,13 @@ pub(super) unsafe extern "system" fn wnd_proc(
                         // EN_UPDATE
                         fit_amount_font(lparam as HWND);
                     }
-                    push_event(UiEvent::Command {
-                        window: hwnd as isize,
-                        id,
-                        code,
-                    });
+                    if !is_focus_change(lparam as HWND, code) {
+                        push_event(UiEvent::Command {
+                            window: hwnd as isize,
+                            id,
+                            code,
+                        });
+                    }
                 }
                 0
             }
@@ -204,6 +206,30 @@ pub(super) unsafe extern "system" fn wnd_proc(
             }
             _ => DefWindowProcW(hwnd, msg, wparam, lparam),
         }
+    }
+}
+
+thread_local! {
+    /// The input with the keyboard and its text at that moment.
+    static FIELD_TEXT: RefCell<(isize, String)> = RefCell::default();
+}
+
+/// AutoIt reports nothing when a control gets or loses the keyboard, except an
+/// input that is left with another text (EN_KILLFOCUS here).
+fn is_focus_change(control: HWND, code: u16) -> bool {
+    match code {
+        0x0100 => {
+            let text = unsafe { window_text(control) };
+            FIELD_TEXT.set((control as isize, text));
+            true
+        }
+        0x0200 => {
+            let (field, before) = FIELD_TEXT.take();
+            field != control as isize || before == unsafe { window_text(control) }
+        }
+        // CBN_SETFOCUS, CBN_KILLFOCUS, BN_SETFOCUS, BN_KILLFOCUS
+        3 | 4 | 6 | 7 => true,
+        _ => false,
     }
 }
 

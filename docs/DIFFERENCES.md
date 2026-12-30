@@ -43,6 +43,8 @@ original that would lose work or show something wrong. Numbers are lines of
 - Icon paths of menus and chains use `/`, as in the game files.
 - Menu window: inserting on an empty tile adds at the end; dragging an empty tile does nothing.
 - Menu and chain window: after "unhook" or "delete" nothing is selected, so Delete, Unhook and Export are grey; in the original they stay clickable without effect.
+- Menu and chain window: without a chosen menu Delete, Unhook and Export are grey from the start. The original greys them only after the first click (75799-75823).
+- Chain window: the arrows end at the tiles. In the original their tips lie one pixel over the frames of the tiles (76189).
 - Construction menu list: "before" the first entry can be added also while the object is not shown in the preview; "after" on slot 15 does not crash; a menu with exactly 14 entries is not shifted; adding a row keeps rows that contain the GUID of the menu only as a position; a submenu of a building keeps the building.
 - Construction menu preview: a right click on the tile that shows the building itself keeps the chosen entry. The original then names the building as the entry to replace, so it would replace itself (52415). A right click on an empty tile names the chosen entry too, the original names none. The tile that shows the building does not carry the small symbol of the entry below it.
 - Clone farm field: no `Locked` inside actions (57932); `modtool.tag` names the type; the window stays open when nothing is selected.
@@ -73,6 +75,7 @@ original that would lose work or show something wrong. Numbers are lines of
 - World Map: saving without a route does nothing (the original says "Success.", 77405); "Show other" keeps the chosen session (77064).
 - World Map: a route that is thinned keeps its first and last point; the original can lose them, so the route ends before its goal (77155).
 - Docklands: Cancel in "Add new trader" keeps the chosen trader (69179); "Restore trigger" without a selection does nothing, the original copies an unrelated file into the mod (69903); a good without its trigger selects none, the original selects a wrong one that Delete then removes (69312); Good and Amount are grey while "AlwaysTrue" is chosen.
+- Docklands: the pictures of the goods are there when the window opens. The original draws them before the window is shown and so finds no size for them (69066).
 - GUID Manager: a double click on a GUID works (dead in the original, 67916).
 - MOD Composer: the archive button works (dead in the original); Save appears when there is something to save.
 - MOD Manager: the description of the mod chosen before does not stay, so it cannot be saved into another mod; it asks before it replaces an inactive copy, the original leaves it out without a word.

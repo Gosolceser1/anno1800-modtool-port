@@ -7,6 +7,7 @@ use modtool_features::worldmap::{
 };
 use windows_sys::Win32::Foundation::HWND;
 
+use crate::editors::object_icon::show_picture;
 use crate::program::resources::Resources;
 use crate::ui::control_table::{Table, bookman, popup};
 use crate::ui::desaturate::ModalDesaturation;
@@ -133,6 +134,7 @@ impl<'a> SessionWindow<'a> {
             result: None,
         };
         window.show_region();
+        window.form.set_focus_var("$INPUT"); // 78074
         Ok(window)
     }
 
@@ -160,16 +162,9 @@ impl<'a> SessionWindow<'a> {
             return;
         };
         self.form.set_text("$INPUT", &name);
-        if let (true, Some(folder), Some(file)) = (
-            preview.png.is_file(),
-            preview.png.parent(),
-            preview.png.file_name().and_then(|name| name.to_str()),
-        ) {
-            let pictures = Resources::discover(None, Some(folder), None, None, None);
-            self.form.set_image(PICTURE, &pictures, file);
-        } else {
-            self.form.set_image(PICTURE, self.resources, "bt_empty.bmp");
-        }
+        // CONTROLSETIMAGE on `bt_empty.bmp` (78085)
+        let picture = preview.png.is_file().then_some(preview.png.as_path());
+        show_picture(self.resources, &self.form, PICTURE, picture, "bt_empty.bmp");
     }
 
     fn click(&mut self, var: &str) -> bool {
