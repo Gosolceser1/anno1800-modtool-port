@@ -36,8 +36,6 @@
 pub mod app;
 pub mod browser;
 pub mod building;
-pub mod building_app;
-pub mod building_export;
 pub mod buildmenu_ui;
 pub mod catalog_query;
 pub mod choice;
@@ -93,7 +91,7 @@ pub mod pictures;
 pub mod pretty_xml;
 pub mod product;
 pub mod product_demand;
-pub mod public_app;
+pub mod public;
 pub mod quickload;
 pub mod quicksave;
 pub(crate) mod related;

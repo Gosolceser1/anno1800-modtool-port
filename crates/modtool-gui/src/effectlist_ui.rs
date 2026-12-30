@@ -143,7 +143,7 @@
 //! skipped), and input rows are trimmed with empty entries skipped. Once the
 //! Item/Public `$BTPEEK` arms call [`peek_list_rows`], their `not_ported`
 //! notices ("List contents (QUICKCHOICE)" in `item_app.rs`, "Effect-list
-//! content viewer (TRACELISTFROMLV/QUICKCHOICE)" in `public_app.rs`) can be
+//! content viewer (TRACELISTFROMLV/QUICKCHOICE)" in `public/`) can be
 //! removed.
 //!
 //! # Standalone peek helpers

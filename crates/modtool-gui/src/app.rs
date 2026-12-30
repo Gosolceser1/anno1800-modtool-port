@@ -1640,7 +1640,7 @@ fn run_editor(options: LaunchOptions) -> Result<Left, String> {
         let next = run_loop(&mut editor);
         (Box::new(editor), next)
     }
-    use crate::building_app::BuildingApp;
+    use crate::building::BuildingApp;
     let kind = options.editor;
     Ok(match kind {
         EditorKind::Product => run(App::new(options)?, App::run_loop),
@@ -1660,7 +1660,7 @@ fn run_editor(options: LaunchOptions) -> Result<Left, String> {
             run(Editor::new(options)?, Editor::run_loop)
         }
         EditorKind::Public => {
-            use crate::public_app::PublicApp as Editor;
+            use crate::public::PublicApp as Editor;
             run(Editor::new(options)?, Editor::run_loop)
         }
         EditorKind::Docklands => {

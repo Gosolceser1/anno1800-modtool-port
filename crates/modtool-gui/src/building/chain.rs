@@ -1,0 +1,191 @@
+//! Production chain, participants and region conversion.
+
+use super::*;
+
+impl BuildingApp {
+    pub(super) fn chain_index(&mut self) -> Option<&FactoryIndex> {
+        if self.chain_index.is_none() {
+            let loaded = self.loaded.as_ref()?;
+            self.chain_index = Some(FactoryIndex::from_document(&loaded.document));
+        }
+        self.chain_index.as_ref()
+    }
+
+    /// `CREATETIERS` (49040): find the buildings again.
+    pub(super) fn create_tiers(&mut self) {
+        if !self.is_factory() {
+            return;
+        }
+        self.chain_index();
+        if let (Some(index), Some(model)) = (self.chain_index.as_ref(), self.model.as_mut()) {
+            let inputs = [model.inputs[0].guid.trim(), model.inputs[1].guid.trim()];
+            model.tiers = chain_tiers(index, inputs, &chain_selection(model));
+        }
+    }
+
+    pub(super) fn draw_tiers(&self) {
+        let Some(model) = self.model.as_ref().filter(|_| self.is_factory()) else {
+            return;
+        };
+        for (position, (var, building)) in TIER_VARS.iter().zip(&model.tiers).enumerate() {
+            let backdrop = match (position % 7, building.is_empty()) {
+                (0, true) => DEFAULT_BACKDROP,
+                (0, false) => "back_uncommon.bmp",
+                (1 | 4, false) => DEFAULT_BACKDROP,
+                _ => "back_factory_d.bmp",
+            };
+            if !building.is_empty() {
+                self.icons().set_png(&self.form, var, building, backdrop);
+                continue;
+            }
+            // Nobody makes it: tier 1 shows the good, which is no building.
+            let good = match position % 7 {
+                0 => model.inputs[position / 7].guid.as_str(),
+                _ => "",
+            };
+            self.icons().set_png(&self.form, var, good, backdrop);
+            self.form.set_text(var, "");
+            self.form.update_tip(var, "");
+        }
+    }
+
+    /// `PC_CHOOSE_DOUBLE` (72262) and the buttons behind it (72509): another
+    /// building that makes the same good.
+    pub(super) fn choose_producer(&mut self, var: &str) {
+        let building = self.form.text(var).trim().to_owned();
+        let producers = self
+            .chain_index()
+            .and_then(|index| {
+                index
+                    .outputs
+                    .values()
+                    .find(|producers| producers.contains(&building))
+            })
+            .filter(|producers| producers.len() > 1)
+            .cloned();
+        let Some(producers) = producers else {
+            return;
+        };
+        let mut picked = self.picker_seam.picked.take();
+        if picked.is_none() {
+            // QUICKLOAD "#_tChoose" shows two folders with the same buildings.
+            let root = crate::paths::home(&self.resources).join("EditorFiles");
+            let list: String = producers
+                .iter()
+                .map(|guid| format!("{guid} [{}].xml\r\n", self.texts.text_for_id(guid)))
+                .collect();
+            for folder in ["_tChooseOriginal", "_tChooseMODs"] {
+                let folder = root.join(folder);
+                if let Err(error) = std::fs::create_dir_all(&folder)
+                    .and_then(|()| std::fs::write(folder.join("xml.List"), &list))
+                {
+                    self.warn(&format!("{}: {error}", folder.display()));
+                    return;
+                }
+            }
+            let mut request = QuickRequest::new("#_tChoose", 1);
+            request.editor_files = Some(&root);
+            picked = self.quick_load(&request).into_iter().next();
+        }
+        if let Some(picked) = picked {
+            self.icons()
+                .set_png(&self.form, var, &picked, DEFAULT_BACKDROP);
+        }
+    }
+
+    /// `FIXMAINFACTORY` (49303)
+    pub(super) fn fix_main_factory(&mut self) {
+        let handle = self.handles_main_factory();
+        self.chain_index();
+        let (Some(index), Some(model)) = (self.chain_index.as_ref(), self.model.as_mut()) else {
+            return;
+        };
+        if let Some(main) = fix_main_factory(&model.output.guid, &model.guid, index, handle) {
+            model.main_factory = main;
+            self.form.set_checked("$MAINFACTORYCHECK", main);
+        }
+    }
+
+    /// `UPDATEPARTICIPANT` (48264) with `$CPARTICIPANTSQUICK`: triggers,
+    /// workforce, menu and region of the participant. Changes the model only.
+    pub(super) fn quick_edit(&mut self, index: usize) {
+        if !self.form.is_checked("$CPARTICIPANTSQUICK") {
+            return;
+        }
+        let participant = PARTICIPANT_ARCHETYPES
+            .get(index)
+            .and_then(|name| participant_for_key(name));
+        let (Some(model), Some(participant)) = (self.model.as_mut(), participant) else {
+            return;
+        };
+        let residents = participant.residents.to_string();
+        let target = TriggerTarget {
+            label: self.texts.text_for_id(&residents),
+            amount: "1".to_owned(),
+            guid: residents,
+        };
+        model.trigger.mode = TriggerMode::Population;
+        model.trigger.unhide_population = target.clone();
+        model.trigger.unlock_population = target;
+        model.maintenance[1].guid = participant.workforce.to_string();
+        model.build_menu_rows = vec![menu_panel::row(
+            &participant.quick_build_menu.to_string(),
+            &participant.quick_product.to_string(),
+            InsertMode::Before,
+            1,
+            &self.texts,
+            self.lang,
+        )];
+        model.regions = [false; 4];
+        model.regions[participant.quick_region as usize] = true;
+    }
+
+    /// `CONVERTREGION` (57765): workforce and goods of the ticked region. The
+    /// button does nothing in the original Farm editor, because an empty case
+    /// stands before it (71889).
+    pub(super) fn convert_region(&mut self) {
+        let workforce: Vec<String> = self
+            .resources
+            .editor_files
+            .as_deref()
+            .map(|files| crate::picker_support::list_cache_entries_in(files, "_lWorkforce"))
+            .unwrap_or_default()
+            .into_iter()
+            .map(|entry| entry.guid)
+            .collect();
+        let Some(model) = self.model.as_mut() else {
+            return;
+        };
+        let region = model.region_string();
+        if self.kind == BuildingKind::Farm {
+            model.convert_farm_buildings(&region);
+        }
+        let old = [0, 1].map(|slot: usize| model.maintenance[slot].guid.clone());
+        let mut shown = None;
+        for (slot, old) in old.iter().enumerate() {
+            let (guid, participant) = workforce_for_region(old, &region, &workforce);
+            if let Some(index) = participant {
+                self.quick_edit(index);
+                shown = Some(index);
+            }
+            let Some(model) = self.model.as_mut() else {
+                return;
+            };
+            if participant.is_some() && guid != *old {
+                model.participant_index = participant;
+            }
+            if guid.is_empty() {
+                model.maintenance[slot].amount.clear();
+            }
+            model.maintenance[slot].guid = guid;
+        }
+        if let Some(model) = self.model.as_mut() {
+            model.convert_materials();
+        }
+        self.create_tiers();
+        self.sync_form_from_model();
+        if let Some(index) = shown {
+            self.show_participant(index);
+        }
+    }
+}

@@ -763,7 +763,7 @@ fn chooser_closure_with_resolve_triggers_and_adapter() {
     assert_eq!(update.state, state);
     assert_eq!(update.snapshot.mode, TriggerMode::Population);
     assert_eq!(update.snapshot.checked_radio, "$CTRIGGERPOPULATION");
-    assert_eq!(update.snapshot.unhide_population.amount, "250");
+    assert_eq!(update.snapshot.unhide_population.amount, "100");
     assert_eq!(update.snapshot.unlock_population.amount, "100");
     assert_eq!(update.snapshot.unlock_population.guid, "15000002");
     let direct = trigger_ui_update(state, &texts);

@@ -17,7 +17,7 @@
 //! | `_XMLREPLACE("//Values/Building", "AssociatedRegions", …)` and `RequiresIrrigation = 0` unless Africa | 58002–58009 | `clone_farm_field_wrapper` (`RegionSet`) |
 //! | `PICKUPMODS("field_" & $MODNAME)` | 58010 → 47788–47870 | [`pickup_layout`] + `modtool_features::modmanager::pickup_mods`; report in [`CloneFarmFieldResult::pickup`] / `pickup_error`, warnings in `notes` |
 //! | `SHOWINFOMSG("", GUI_TRANSLATE("Success."), 800, $COL_GREEN)` | 58012 → 55416–55522 | `infomsg_ui::show_info_msg` (F17 overlay, `close_ms: 800`, `COL_GREEN`, non-blocking via [`CloneFarmFieldDialog::info_overlay`]; blocking helper pumps it until auto-hide) |
-//! | `GUICtrlSetData($BTMODULE / $IMODULEGUID)` | 58013–58014 | caller applies [`CloneFarmFieldResult::new_guid`] / `display_name` (done by `building_app`) |
+//! | `GUICtrlSetData($BTMODULE / $IMODULEGUID)` | 58013–58014 | caller applies [`CloneFarmFieldResult::new_guid`] / `display_name` (done by the editor) |
 //! | `SHOWINFOMSG` error/status overlays | 58005, 47767, 47845 | error notices / `message_box` (clone/write errors); `PickupReport.warnings` → `notes` (backend deviation) |
 //! | `DESATURATEGUI_ON/OFF($FARMGUI, -50)` | 57955, 57991, 58016 | `overlay_ui::Desaturation::on(parent, -50)` / `off()` (captures the parent client area, applies the cumulative HSL desaturation overlay and disables/restores the parent; off-screen/blank parents yield an unpainted guard) |
 //! | loop: `$BTCLOSE`, `$IDDBLCLK = 69001` → `$BTCLONE` | 57983–58021 | `handle_event` (Close/Esc, Clone/double-click/Enter) |
@@ -114,7 +114,7 @@
 //!
 //! * Updating the Farm editor's `$BTMODULE`/`$IMODULEGUID` controls
 //!   (58013–58014) — the dialog returns [`CloneFarmFieldResult::new_guid`]
-//!   and [`CloneFarmFieldResult::display_name`]; `building_app` applies them
+//!   and [`CloneFarmFieldResult::display_name`]; the editor applies them
 //!   after `open_clone_farm_field` returns (the blocking helper no longer
 //!   shows a modal success message box).
 //! * `PICKUPMODS` in-memory cache merge: `pickup_mods` writes the wrapper into

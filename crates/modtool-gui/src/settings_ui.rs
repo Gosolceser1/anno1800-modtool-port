@@ -269,7 +269,7 @@
 //! * **Restart hook adoption**: [`open_about`] returns `restart_requested`
 //!   and [`take_restart_request`] provides the `RELOADAPP` backend plan, but
 //!   the production editors' `open_about_dialog` / `$BTDONATE` call sites
-//!   (`app.rs`, `building_app.rs`, `item_app.rs`, `public_app.rs`,
+//!   (`app.rs`, `building/`, `item_app.rs`, `public/`,
 //!   `research_app.rs`, `vehicle_app.rs`, `worldmap_app.rs`, `menu_ui.rs`)
 //!   currently discard the outcome; they must call
 //!   [`take_restart_request`] and re-exec the Rust engine when it returns
