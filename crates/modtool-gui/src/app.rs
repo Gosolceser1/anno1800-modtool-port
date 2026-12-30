@@ -1297,6 +1297,8 @@ struct StartupExitGuard {
     lang: Lang,
     editor: EditorKind,
     window_origin: Option<(i32, i32)>,
+    /// `RELOADAPP` (65744) starts again without writing the caches.
+    restart: bool,
     armed: bool,
 }
 
@@ -1308,6 +1310,7 @@ impl StartupExitGuard {
             lang,
             editor,
             window_origin: None,
+            restart: false,
             armed: true,
         }
     }
@@ -1324,6 +1327,24 @@ impl StartupExitGuard {
     fn set_editor(&mut self, editor: EditorKind) {
         self.editor = editor;
     }
+
+    /// `CACHEFILES` (61324), called by `EXITAPP` after the editor is gone.
+    fn write_caches(&self) {
+        let options = crate::infomsg_ui::InfoMsgOptions {
+            text: translate(self.lang, "Writing cache..."),
+            color: crate::infomsg_ui::COL_BLUE,
+            forget: true,
+            editor_origin: self.window_origin,
+            ..Default::default()
+        };
+        let _message = crate::infomsg_ui::show_info_msg(&options, &self.resources);
+        let _ = pump_messages(0);
+        crate::history_side::store(&self.app_dir);
+        let report = crate::startup::cache_files_at_exit(&self.app_dir, &self.resources);
+        for warning in &report.warnings {
+            eprintln!("warning: {warning}");
+        }
+    }
 }
 
 impl Drop for StartupExitGuard {
@@ -1332,14 +1353,16 @@ impl Drop for StartupExitGuard {
             return;
         }
         self.armed = false;
-        if let Err(error) = finish_startup_session(
+        match finish_startup_session(
             &self.app_dir,
             &self.resources,
             self.lang,
             self.editor,
             self.window_origin,
         ) {
-            eprintln!("warning: {error}");
+            Ok(plan) if plan.write_caches && !self.restart => self.write_caches(),
+            Ok(_) => {}
+            Err(error) => eprintln!("warning: {error}"),
         }
     }
 }
@@ -1533,6 +1556,7 @@ pub fn run(options: LaunchOptions) -> Result<(), String> {
                         return Ok(());
                     }
                     crate::startup::apply_startup_language(&mut options, &outcome);
+                    crate::history_side::restore(&app_dir);
                     if first_editor && outcome.welcome_due {
                         options.welcome_help = true;
                     }
@@ -1626,15 +1650,28 @@ pub fn run(options: LaunchOptions) -> Result<(), String> {
             if let Some(guard) = exit_guard.as_mut() {
                 guard.observe_session();
             }
+            if app_mode_for_editor(options.editor).is_some() {
+                main_editor = Some(options.editor);
+            }
+            if take_in_process_restart() {
+                // `RELOADAPP` (65744): the start-up runs again and opens the
+                // last main editor (`$APPMODE`).
+                let _ = take_pending_load_guid();
+                options.editor = main_editor.unwrap_or(options.editor);
+                options.guid = None;
+                options.welcome_help = false;
+                if let Some(mut guard) = exit_guard.take() {
+                    guard.restart = true;
+                }
+                crate::history_side::close();
+                continue 'run;
+            }
             let next = next.or_else(|| {
                 let test_launch = options.exit_after_bind || options.auto_close_ms.is_some();
                 (!test_launch)
                     .then(|| editor_after_close(options.editor, main_editor))
                     .flatten()
             });
-            if app_mode_for_editor(options.editor).is_some() {
-                main_editor = Some(options.editor);
-            }
             match next {
                 Some(editor) => {
                     if let Some(guard) = exit_guard.as_mut() {
@@ -1645,16 +1682,6 @@ pub fn run(options: LaunchOptions) -> Result<(), String> {
                 }
                 None => {
                     let _ = take_pending_load_guid();
-                    if take_in_process_restart() {
-                        // `RELOADAPP` (65744–65749) requested from F44: drop the
-                        // old exit guard, re-run startup/cache logic as needed
-                        // and rebuild the same editor fresh in-process (no
-                        // external process/Command).
-                        options.welcome_help = false;
-                        exit_guard = None;
-                        crate::history_side::close();
-                        continue 'run;
-                    }
                     return Ok(());
                 }
             }
@@ -3587,90 +3614,15 @@ impl App {
         }
     }
 
+    /// `$BTSWITCHLANG` (72187): ModTool starts again in the chosen language.
     fn switch_language(&mut self) {
-        // The help panel holds translated chrome/content; close it so the
-        // next `INFOBOX` reopens it in the new language (source SETLANG).
-        if let Some(panel) = self.help_panel.take() {
-            panel.close();
+        let chosen =
+            crate::language_ui::choose_language(self.form.hwnd, self.lang, &self.resources);
+        if let Some(lang) = chosen {
+            self.lang = lang;
+            self.next_editor = None;
+            self.quit = true;
         }
-        // GUISWITCHLANG: the original recreates the GUI in the other language
-        // after DEFSAVE. Edits are preserved in the in-memory model and
-        // re-applied after the form is rebuilt.
-        let new_lang = match self.lang {
-            Lang::English => Lang::German,
-            _ => Lang::English,
-        };
-        let new_texts = self.resources.load_texts(new_lang).unwrap_or_default();
-        let new_form = match create_product_form(
-            &self.resources,
-            new_lang,
-            self.opts.manual_guid,
-            self.opts.x,
-            self.opts.y,
-        ) {
-            Ok(form) => form,
-            Err(error) => {
-                message_box(
-                    self.form.hwnd,
-                    &format!("Language switch failed: {error}"),
-                    APP_TITLE,
-                    0x30,
-                );
-                return;
-            }
-        };
-        let old = std::mem::replace(&mut self.form, new_form);
-        self.lang = new_lang;
-        self.texts = new_texts;
-        drop(old);
-        self.form.show();
-        self.initialise_product_controls();
-        let Some(snapshot) = self.model.clone() else {
-            return;
-        };
-        let Some(loaded) = self.loaded.as_ref() else {
-            return;
-        };
-        // Re-resolve localized texts for the new language without discarding
-        // the user's unsaved edits: load a fresh model from the DOM, then
-        // overlay the editable fields of the snapshot.
-        let overlay = snapshot.clone();
-        let guid = snapshot.guid.clone();
-        let Some(index) = loaded
-            .catalog
-            .assets
-            .iter()
-            .position(|asset| asset.guid == guid)
-        else {
-            return;
-        };
-        if let Some(model) = self.model.as_mut() {
-            // Keep the old model until load_product_record replaces it.
-            let _ = model;
-        }
-        self.load_product_record(index, &guid, true);
-        if let Some(model) = self.model.as_mut() {
-            model.name = overlay.name;
-            model.description = overlay.description;
-            model.price = overlay.price;
-            model.category_guid = overlay.category_guid;
-            model.civ_level = overlay.civ_level;
-            model.storage_level = overlay.storage_level;
-            model.regions = overlay.regions;
-            model.production_regions = overlay.production_regions;
-            model.rail = overlay.rail;
-            model.street = overlay.street;
-            model.strategic = overlay.strategic;
-            model.abstract_good = overlay.abstract_good;
-            model.morale = overlay.morale;
-            model.expedition = overlay.expedition;
-            model.object_id = overlay.object_id;
-            model.trigger = overlay.trigger;
-            model.guid = overlay.guid;
-            model.warehouse_rows = overlay.warehouse_rows;
-        }
-        self.sync_form_from_model();
-        self.refresh_demand_panel();
     }
 
     /// `SAVEPRODUCT` (55985–56218) with the `CREATEMOD` window.

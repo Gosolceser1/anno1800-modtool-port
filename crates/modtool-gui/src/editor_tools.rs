@@ -388,11 +388,7 @@ pub(crate) fn right_click(
         return Vec::new();
     };
     if var == "$BTFINDER" {
-        if let Err(error) =
-            crate::settings_ui::choose_text_editor(form.hwnd, icons.lang, icons.resources)
-        {
-            message_box(form.hwnd, &error.to_string(), APP_TITLE, 0x30);
-        }
+        crate::settings_ui::choose_text_editor(form.hwnd, icons.lang, icons.resources);
         return Vec::new();
     }
     let cleared = crate::mouse::cleared_by_right_click(appmode, var, shift_pressed());

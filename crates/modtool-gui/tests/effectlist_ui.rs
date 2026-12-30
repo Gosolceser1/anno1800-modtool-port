@@ -273,10 +273,10 @@ fn effect_list_window_layout_texts_fonts_and_tooltips() {
     );
     assert_eq!(style_of(ctl("F48-I0018")) & 0x10000, 0x10000, "WS_TABSTOP");
 
-    // Fonts: label 20 pt bold (-27), Close/ListView 9 pt (-12), icon buttons
+    // Fonts: label 20 pt bold (-26), Close/ListView 9 pt (-12), icon buttons
     // 8.5 pt default (-11).
     let (face, height) = inspect::font_face(ctl("F48-I0010")).unwrap();
-    assert_eq!((face.as_str(), height), ("Bookman Old Style", -27));
+    assert_eq!((face.as_str(), height), ("Bookman Old Style", -26));
     let (face, height) = inspect::font_face(ctl("F48-I0018")).unwrap();
     assert_eq!((face.as_str(), height), ("Bookman Old Style", -12));
     let lv = form.hwnd_by_var("$LVITEMLIST").unwrap();

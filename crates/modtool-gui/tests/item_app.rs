@@ -604,30 +604,12 @@ fn item_editor_real_retail_bind_edit_export_clone() {
         assert!(!panel.content_text().trim().is_empty());
     }
 
-    // ---- 8. Language switch rebuilds the form and re-syncs the model ----
+    // ---- 8. The model shows the exported texts ----
     // Re-binding after the export reads the working DOM: the asset now carries
     // the new text GUID 1400000000 (the description text itself is not part of
     // assets.xml; language files are not exported).
     assert_eq!(app.test_form().text("$IGUID_D"), "1400000000");
     assert_eq!(app.test_form().text("$IDESC"), "1400000000");
-    app.test_switch_language();
-    assert!(
-        app.test_help_panel().is_none(),
-        "language switch closes the help panel"
-    );
-    assert_eq!(app.test_form().text("$LBTOP"), "Items");
-    assert_eq!(app.test_form().text("$IGUID"), "110936");
-    assert_eq!(app.test_form().text("$INAME"), "Writing Machine");
-    assert_eq!(app.test_form().text("$IDESC"), "1400000000");
-    assert_eq!(app.test_form().text("$IPRICE"), "23456");
-    assert_eq!(
-        app.test_model().expect("model").item.trade_price.as_deref(),
-        Some("23456")
-    );
-    app.test_switch_language();
-    assert_eq!(app.test_form().text("$LBTOP"), "Item Editor");
-    assert_eq!(app.test_form().text("$INAME"), "Writing Machine");
-    assert_eq!(app.test_form().text("$IPRICE"), "23456");
     assert!(app.test_form().is_checked("$CTRIGGERTRUE"));
 
     // ---- 9. Wave 7a QUICKLOAD / GETOBJECTPERCENT / GETOBJECTREPLACE arms ----

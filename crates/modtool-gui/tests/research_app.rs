@@ -635,61 +635,6 @@ fn research_binds_real_editor_data_edits_and_language_switch() {
             .is_empty()
     );
 
-    // --- Language switch: form rebuilt in German, pending edits preserved.
-    app.test_select_row(1);
-    assert_eq!(app.test_form().text("$SELGODLIKE"), "Uncommon");
-    app.test_edit_text("$IMINWORKFORCE", "123");
-    app.test_switch_language();
-    {
-        let form = app.test_form();
-        assert_eq!(form.text("$SELGODLIKE"), "Ungewöhnlich");
-        assert_eq!(form.text("$IMINWORKFORCE"), "123", "pending edit survives");
-        assert_eq!(form.text("$IMINWORKFORCETIME"), "30:00");
-        assert_eq!(form.listview_cell("$LGODLIKELIST", 0, 0), "Gewöhnlich");
-        assert_eq!(form.listview_cell("$LGODLIKELIST", 1, 0), "Ungewöhnlich");
-        assert_eq!(
-            form.listview_cell("$LGODLIKELIST", 5, 0),
-            "Lehmvorkommen verschieben"
-        );
-        assert_eq!(form.listview_count("$LGODLIKELIST"), 17);
-        assert_eq!(form.listview_selected("$LGODLIKELIST"), Some(1));
-        assert!(form.is_checked("$CBBONUSMODS"));
-        assert!(form.is_checked("$CTRIGGERPOPULATION"));
-        assert_eq!(form.text("$IRESEARCHPOPULATION"), "114330");
-        assert_eq!(form.text("$BTRESEARCHPOPULATION"), "Älteste");
-        assert_eq!(form.text("$COST_AMOUNTS[0]"), "120000");
-        assert_eq!(form.text("$BTLOADRESEARCH"), "MOD importieren");
-        assert_eq!(form.text("$BTSAVERESEARCH"), "Speichern");
-        assert_eq!(form.text("$BTCLOSERESEARCH"), "Schließen");
-        assert_eq!(form.text("$BTRESTORERESEARCH"), "Wiederherstellen");
-        assert_eq!(form.text("$BTEXPORTRESEARCH"), "MOD exportieren");
-        assert!(form.is_visible_var("$BTTRIGGERUNHIDEPOPULATION"));
-        assert!(!form.is_visible_var("$BTTRIGGERUNHIDEOBJECT"));
-    }
-    // Pending edit on row 5 + F7 back to English keeps the value and labels.
-    app.test_select_row(5);
-    assert_eq!(
-        app.test_form().text("$SELGODLIKE"),
-        "Lehmvorkommen verschieben"
-    );
-    assert_eq!(app.test_form().text("$IMINWORKFORCE"), "1000");
-    assert_eq!(app.test_form().text("$IMAXPOINTS"), "250000");
-    app.test_edit_text("$IMAXPOINTS", "777");
-    app.test_click("$BTSWITCHLANG");
-    {
-        let form = app.test_form();
-        assert_eq!(form.text("$SELGODLIKE"), "Move Clay Deposit");
-        assert_eq!(form.text("$IMAXPOINTS"), "777");
-        assert_eq!(form.text("$IMINWORKFORCE"), "1000");
-        assert_eq!(form.text("$BTCLOSERESEARCH"), "Close Research");
-        assert_eq!(form.text("$BTLOADRESEARCH"), "Import MOD");
-        assert_eq!(form.text("$BTSAVERESEARCH"), "Save Research");
-        assert_eq!(form.listview_cell("$LGODLIKELIST", 1, 0), "Uncommon");
-        assert_eq!(
-            form.listview_cell("$LGODLIKELIST", 5, 0),
-            "Move Clay Deposit"
-        );
-    }
     // The original distribution's trigger cache was never touched.
     let shipped_cache_after =
         fs::read(shipped_modtool().join("EditorFiles/_tTriggers/118940.xml")).ok();
@@ -1187,19 +1132,10 @@ fn research_help_panel_finder_catalog_and_pickers() {
     });
     assert!(app.test_help_panel().is_none());
     assert_eq!(unsafe { IsWindow(panel_hwnd) }, 0);
-    // Reopen, F7 switches language and closes the panel; the next help click
-    // opens a fresh German panel, and its Exit button hides/drops it.
-    app.test_click("$BTHELPRESEARCH");
-    assert!(app.test_help_panel().is_some());
-    app.test_switch_language();
-    assert!(app.test_help_panel().is_none());
+    // Reopen it, and close it with its own button.
     app.test_click("$BTHELPRESEARCH");
     let (panel_hwnd, exit_id) = {
-        let panel = app
-            .test_help_panel()
-            .expect("help panel reopened after language switch");
-        assert_eq!(panel.lang, Lang::German);
-        assert_eq!(panel.form.text("$LBHTMLTOP"), "Hilfe");
+        let panel = app.test_help_panel().expect("help panel reopened");
         assert_eq!(panel.current_tag(), "#research");
         (
             panel.hwnd(),

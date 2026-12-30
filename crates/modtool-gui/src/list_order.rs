@@ -73,8 +73,10 @@ pub(crate) fn row_at(list: HWND, position: usize) -> usize {
     })
 }
 
-/// A row was added; a list that sorts itself shows it at `position`. Returns
-/// `false` for a list without own numbering: there the later rows move down.
+/// A new row, shown at `position` (Windows puts it in the middle of a list
+/// with `LVS_SORTASCENDING`); in a sorted list it gets the next free number.
+/// Returns `false` for a list without own numbers: there the later rows move
+/// down.
 pub(crate) fn added(list: HWND, position: usize) -> bool {
     SHOWN.with(|shown| {
         let mut shown = shown.borrow_mut();
@@ -134,7 +136,8 @@ unsafe extern "system" fn by_target(first: LPARAM, second: LPARAM, _: LPARAM) ->
     first.cmp(&second) as i32
 }
 
-fn text(list: HWND, position: usize, column: usize) -> String {
+/// Text of a cell, by the position the row is shown at.
+pub(crate) fn text(list: HWND, position: usize, column: usize) -> String {
     let mut buffer = [0u16; 4096];
     let mut item: LVITEMW = unsafe { std::mem::zeroed() };
     item.iSubItem = column as i32;
