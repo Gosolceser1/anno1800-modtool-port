@@ -204,8 +204,6 @@ impl DocklandsController {
         let path = trigger_path_for_guid(&self.config.workspace_dir, guid)?;
         fs::remove_file(&path).map_err(|error| io_error(&path, error))?;
         self.update_trigger_list()?;
-        self.state.trigger_editor = TradeTriggerEditor::default();
-        self.refresh_trigger_button_state();
         Ok(())
     }
 }

@@ -2747,6 +2747,7 @@ fn delete_and_restore_triggers_resolve_by_exact_guid_and_never_touch_other_files
     assert_eq!(controller.state().triggers.len(), 12);
 
     // Deleting by exact GUID removes only the exact file.
+    let editor = controller.state().trigger_editor.clone();
     controller.delete_trigger(first_trader(131849)).unwrap();
     assert!(!target.exists());
     assert!(
@@ -2756,10 +2757,8 @@ fn delete_and_restore_triggers_resolve_by_exact_guid_and_never_touch_other_files
     );
     assert_eq!(controller.state().triggers.len(), 11);
     assert_eq!(controller.state().selected_trigger, None);
-    assert_eq!(
-        controller.state().trigger_editor,
-        TradeTriggerEditor::default()
-    );
+    // The fields keep the values, like in the original (69909).
+    assert_eq!(controller.state().trigger_editor, editor);
     assert!(matches!(
         controller.delete_trigger(first_trader(131849)),
         Err(DocklandsError::TriggerNotFound { .. })
