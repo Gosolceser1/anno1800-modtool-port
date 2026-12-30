@@ -190,7 +190,6 @@ use crate::finder_ui::{FinderCatalog, FinderOptions};
 use crate::form::{Kind, Lang, translate};
 use crate::form_data_item::{ITEM_CONTROLS, ITEM_MENUS, ITEM_WINDOW};
 use crate::history_side::HistoryHost;
-use crate::html_ui::{HtmlCommand, HtmlPanel, HtmlPanelOptions};
 use crate::loader::{CatalogLoader, LoadTarget, LoadedCatalog, LoaderEvent, load_object};
 use crate::native::{
     CONTROL_ID_BASE, CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages,
@@ -411,8 +410,6 @@ pub struct ItemApp {
     random_ratio: bool,
     prompt: Option<Prompt>,
     prompt_action: Option<PromptAction>,
-    /// In-process native help panel (`INFOBOX` → `HtmlPanel`, F49).
-    help_panel: Option<HtmlPanel>,
     /// One-shot test seam for the modal picker helpers.
     picker_seam: PickerSeam,
     /// Test/evidence override for the writable quicksave workspace root.
@@ -773,7 +770,6 @@ impl ItemApp {
             random_ratio: false,
             prompt: None,
             prompt_action: None,
-            help_panel: None,
             picker_seam: PickerSeam::default(),
             quick_root_override: None,
             export_root_override: None,
@@ -788,13 +784,10 @@ impl ItemApp {
             export_status: None,
         };
         app.initialise_controls();
-        app.form.show();
-        if app.opts.welcome_help
-            && let Some(anchor) = crate::app::welcome_anchor_if_due(&app.resources, app.lang)
-        {
-            app.open_help(&anchor);
-        }
         app.start_loading();
+        if !app.loader.is_loading() {
+            app.reveal();
+        }
         Ok(app)
     }
 
@@ -898,12 +891,15 @@ impl ItemApp {
             drop(prompt);
         }
         self.close_item_preview();
-        if let Some(panel) = self.help_panel.take() {
-            panel.close();
-        }
         self.write_report();
         crate::app::remember_editor_session(self.form.hwnd, self.lang);
         self.next_editor
+    }
+
+    /// Shows the editor once it has its object (`HIDEEMPTYGUI` 66000).
+    fn reveal(&mut self) {
+        let welcome = std::mem::take(&mut self.opts.welcome_help);
+        crate::loading_screen::reveal(&self.form, welcome, self.lang, &self.resources);
     }
 
     fn poll_loader(&mut self) {
@@ -924,9 +920,11 @@ impl ItemApp {
                         self.texts = self.resources.load_texts(self.lang).unwrap_or_default();
                         self.bind_default();
                         self.form.set_text("$LBAPPTITLE", "");
+                        self.reveal();
                     }
                     Err(error) => {
                         self.form.set_text("$LBAPPTITLE", "");
+                        self.reveal();
                         if !self.load_error_reported {
                             self.load_error_reported = true;
                             message_box(
@@ -2231,44 +2229,6 @@ impl ItemApp {
         }
     }
 
-    /// Route events for the in-process help panel (`INFOBOX` → `HtmlPanel`):
-    /// panel button clicks/close go through `HtmlPanel::handle_event`; `Esc`
-    /// while the panel is visible closes it; the panel is dropped when hidden.
-    /// Returns `true` when the event was consumed by the panel.
-    fn dispatch_help(&mut self, event: UiEvent) -> bool {
-        let Some(panel) = self.help_panel.as_mut() else {
-            return false;
-        };
-        let panel_hwnd = panel.hwnd() as isize;
-        let belongs = matches!(
-            event,
-            UiEvent::Command { window, .. }
-                | UiEvent::Close { window }
-                | UiEvent::Destroyed { window }
-                if window == panel_hwnd
-        );
-        if belongs {
-            let command = panel.handle_event(event);
-            let website = matches!(command, Some(HtmlCommand::Website));
-            let hide = matches!(command, Some(HtmlCommand::Hide))
-                || matches!(event, UiEvent::Destroyed { .. });
-            if website {
-                let _ = panel.open_website();
-            }
-            if hide && let Some(panel) = self.help_panel.take() {
-                panel.close();
-            }
-            return true;
-        }
-        if panel.is_visible() && matches!(event, UiEvent::Key { vk, .. } if vk == 0x1B) {
-            if let Some(panel) = self.help_panel.take() {
-                panel.close();
-            }
-            return true;
-        }
-        false
-    }
-
     fn dispatch_main(&mut self, event: UiEvent) {
         if self.history_event(&event) {
             return;
@@ -2286,9 +2246,6 @@ impl ItemApp {
                 }
                 return;
             }
-        }
-        if self.dispatch_help(event) {
-            return;
         }
         match event {
             UiEvent::Close { window } if window == self.form.hwnd as isize => self.quit = true,
@@ -2708,7 +2665,7 @@ impl ItemApp {
             }
             "$M_DEFFERTILITY" => self.tools().open_fertility_dialog(),
             "$M_DEFGLOBAL" => self.tools().open_global_settings_dialog(),
-            "$M_DEFWORLDMAPPER" => self.request_editor(EditorKind::WorldMap),
+            "$M_DEFWORLDMAPPER" => crate::worldmap_app::open(self.form.hwnd, &self.opts),
             "$M_DEFGUIDMGR" => self.tools().open_guid_manager_dialog(),
             "$M_DEFEMERGENCY" => self.tools().open_emergency_dialog(),
             "$M_IGNOREMODS" => drop(self.tools().open_ignore_mods()),
@@ -4019,33 +3976,9 @@ impl ItemApp {
         self.quit = true;
     }
 
-    /// `INFOBOX($TAG, $_X, $_Y)` (68268–68274): in-process native `HtmlPanel`
-    /// (F49 `html_ui`), opened lazily and reused for later anchors. The panel
-    /// renders the shipped `html/<lang>/modtool.htm` (German fallback) as plain
-    /// text and keeps its own honest fallback message when the file is missing;
-    /// no external browser is launched.
-    fn open_help(&mut self, anchor: &str) {
-        if self.help_panel.is_none() {
-            let options = HtmlPanelOptions {
-                lang: self.lang,
-                ..HtmlPanelOptions::default()
-            };
-            match HtmlPanel::open(options, &self.resources) {
-                Ok(panel) => self.help_panel = Some(panel),
-                Err(error) => {
-                    message_box(
-                        self.form.hwnd,
-                        &format!("Could not open the help viewer (INFOBOX): {error}"),
-                        APP_TITLE,
-                        0x30,
-                    );
-                    return;
-                }
-            }
-        }
-        if let Some(panel) = self.help_panel.as_mut() {
-            panel.info_box(anchor);
-        }
+    /// `INFOBOX` (68268)
+    fn open_help(&self, chapter: &str) {
+        crate::help::show(chapter, self.lang, &self.resources);
     }
 
     // -----------------------------------------------------------------
@@ -4847,12 +4780,6 @@ impl ItemApp {
             self.base_residents.clone(),
             self.need_amount.clone(),
         )
-    }
-
-    /// Test/evidence instrumentation: the in-process help panel, if open.
-    #[doc(hidden)]
-    pub fn test_help_panel(&self) -> Option<&HtmlPanel> {
-        self.help_panel.as_ref()
     }
 
     /// Test/evidence instrumentation: the `GLOBALFINDER` catalog built from

@@ -597,12 +597,7 @@ fn item_editor_real_retail_bind_edit_export_clone() {
         "{hits:?}"
     );
     app.test_click("$BTHELP");
-    {
-        let panel = app.test_help_panel().expect("INFOBOX help panel opened");
-        assert!(panel.is_visible());
-        assert_eq!(panel.current_tag(), "#itemeditor");
-        assert!(!panel.content_text().trim().is_empty());
-    }
+    assert!(modtool_gui::help::window().is_some());
 
     // ---- 8. The model shows the exported texts ----
     // Re-binding after the export reads the working DOM: the asset now carries

@@ -18,7 +18,6 @@ use modtool_features::triggers::{TriggerMode, TriggerTarget};
 use modtool_gui::app::{EditorKind, LaunchOptions};
 use modtool_gui::icon_ui::decode_image;
 use modtool_gui::infomsg_ui::{COL_BLUE, COL_GREEN};
-use modtool_gui::native::UiEvent;
 use modtool_gui::research_app::ResearchApp;
 use windows_sys::Win32::Foundation::{HWND, LPARAM};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
@@ -1106,48 +1105,13 @@ fn research_dump_report_contains_form_and_bound_state() {
 }
 
 #[test]
-fn research_help_panel_finder_catalog_and_pickers() {
+fn research_help_finder_catalog_and_pickers() {
     let temp = tempfile::tempdir().expect("tempdir");
     let app_root = temp_app(temp.path());
     let mut app = open_app(&app_root, None);
 
-    // Help buttons open the in-process native help panel (INFOBOX) at the
-    // original anchors (#research, #trigger).
     app.test_click("$BTHELPRESEARCH");
-    {
-        let panel = app.test_help_panel().expect("help panel opened");
-        assert!(panel.is_visible());
-        assert_eq!(panel.current_tag(), "#research");
-        assert!(!panel.content_text().is_empty());
-    }
-    app.test_click("$BTHELPTRIGGER");
-    assert_eq!(app.test_help_panel().unwrap().current_tag(), "#trigger");
-    // Esc closes/drops the panel and consumes the key.
-    let panel_hwnd = app.test_help_panel().unwrap().hwnd();
-    app.test_dispatch(UiEvent::Key {
-        vk: 0x1B,
-        ctrl: false,
-        window: 0,
-    });
-    assert!(app.test_help_panel().is_none());
-    assert_eq!(unsafe { IsWindow(panel_hwnd) }, 0);
-    // Reopen it, and close it with its own button.
-    app.test_click("$BTHELPRESEARCH");
-    let (panel_hwnd, exit_id) = {
-        let panel = app.test_help_panel().expect("help panel reopened");
-        assert_eq!(panel.current_tag(), "#research");
-        (
-            panel.hwnd(),
-            panel.form.control_id_for_var("$IDBUTTON_EXIT").unwrap(),
-        )
-    };
-    app.test_dispatch(UiEvent::Command {
-        window: panel_hwnd as isize,
-        id: exit_id,
-        code: 0,
-    });
-    assert!(app.test_help_panel().is_none());
-    assert_eq!(unsafe { IsWindow(panel_hwnd) }, 0);
+    assert!(modtool_gui::help::window().is_some());
 
     // GLOBALFINDER catalog: Research rows plus EditorFiles xml.list entries.
     let catalog = app.test_finder_catalog();
@@ -1278,7 +1242,6 @@ fn research_help_panel_finder_catalog_and_pickers() {
     app.test_key(0x77, false);
     handle.join().unwrap();
     assert!(find_owned_dialog(parent as HWND).is_none());
-    assert!(app.test_help_panel().is_none());
 }
 
 #[test]

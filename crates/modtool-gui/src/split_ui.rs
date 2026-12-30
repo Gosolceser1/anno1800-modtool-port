@@ -152,7 +152,7 @@ use modtool_features::export::{
 use modtool_features::translation::GameTextDictionary;
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetFocus;
-use windows_sys::Win32::UI::Shell::{CSIDL_DESKTOPDIRECTORY, SHGetFolderPathW, ShellExecuteW};
+use windows_sys::Win32::UI::Shell::{CSIDL_DESKTOPDIRECTORY, SHGetFolderPathW};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetWindowRect, IsChild, IsWindow, PostMessageW, PostQuitMessage, SendMessageW, WM_CLOSE,
 };
@@ -161,7 +161,6 @@ use crate::app::APP_TITLE;
 use crate::desaturate::ModalDesaturation;
 use crate::form::{Kind, Lang, translate};
 use crate::form_data_extra::{self, ExtraFormSpec};
-use crate::html_ui::{HtmlCommand, HtmlPanel, HtmlPanelOptions, help_file_path};
 use crate::infomsg_ui::{ProgressKind, ProgressOptions, ProgressOverlay};
 use crate::native::{
     CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages, wide,
@@ -647,8 +646,6 @@ pub struct SplitAssetsDialog {
     last_progress: Option<SplitProgress>,
     progress: Vec<SplitProgress>,
     busy: bool,
-    help_panel: Option<HtmlPanel>,
-    last_help_command: Option<HtmlCommand>,
 }
 
 impl SplitAssetsDialog {
@@ -729,8 +726,6 @@ impl SplitAssetsDialog {
             last_progress: None,
             progress: Vec::new(),
             busy: false,
-            help_panel: None,
-            last_help_command: None,
         })
     }
 
@@ -745,63 +740,9 @@ impl SplitAssetsDialog {
         unsafe { IsWindow(hwnd) != 0 && IsChild(self.form.hwnd, hwnd) != 0 }
     }
 
-    /// Route events for the in-process help panel (`$BTHELPSPLIT` →
-    /// `INFOBOX("#splitter")` → F49 [`HtmlPanel`]), mirroring `CHECKHTML($NMSG)`
-    /// in the source loop (68647): panel button clicks/close go through
-    /// `HtmlPanel::handle_event`; `Website` opens the URL like `SHOWVIDEO`;
-    /// panel Close / `WM_CLOSE` destroy the panel; `Esc` while the panel is
-    /// visible closes the panel and is consumed. Returns `true` when the event
-    /// was consumed by the panel (the dialog stays open).
-    fn dispatch_help(&mut self, event: UiEvent) -> bool {
-        let Some(panel) = self.help_panel.as_mut() else {
-            return false;
-        };
-        let panel_hwnd = panel.hwnd() as isize;
-        let belongs = matches!(
-            event,
-            UiEvent::Command { window, .. }
-                | UiEvent::Close { window }
-                | UiEvent::Destroyed { window }
-                if window == panel_hwnd
-        );
-        if belongs {
-            let command = panel.handle_event(event);
-            let website = matches!(command, Some(HtmlCommand::Website));
-            let hide = matches!(command, Some(HtmlCommand::Hide))
-                || matches!(event, UiEvent::Destroyed { .. });
-            if website {
-                let _ = panel.open_website();
-            }
-            if let Some(command) = command {
-                self.last_help_command = Some(command);
-            }
-            if hide && let Some(panel) = self.help_panel.take() {
-                panel.close();
-            }
-            return true;
-        }
-        if panel.is_visible() && matches!(event, UiEvent::Key { vk, .. } if vk == 0x1B) {
-            if let Some(panel) = self.help_panel.take() {
-                panel.close();
-            }
-            self.last_help_command = Some(HtmlCommand::Hide);
-            return true;
-        }
-        false
-    }
-
-    fn close_help_panel(&mut self) {
-        if let Some(panel) = self.help_panel.take() {
-            panel.close();
-        }
-    }
-
     /// Process one UI event directed at the dialog or its help panel. Returns
     /// `true` when the dialog finished (`$BTEXIT`, Esc, `WM_CLOSE`, destroyed).
     pub fn handle_event(&mut self, event: UiEvent) -> bool {
-        if self.dispatch_help(event) {
-            return false;
-        }
         let hwnd = self.form.hwnd as isize;
         match event {
             UiEvent::Close { window } if window == hwnd => {
@@ -809,7 +750,6 @@ impl SplitAssetsDialog {
                 true
             }
             UiEvent::Destroyed { window } if window == hwnd => {
-                self.close_help_panel();
                 self.done = true;
                 true
             }
@@ -891,7 +831,6 @@ impl SplitAssetsDialog {
 
     fn finish(&mut self) {
         self.done = true;
-        self.close_help_panel();
         if self.form.is_alive() {
             self.form.hide();
         }
@@ -1004,20 +943,7 @@ impl SplitAssetsDialog {
     fn open_path(&self, path: &Path) {
         match &self.shell_open {
             Some(open) => open(path),
-            None => {
-                let verb = wide("open");
-                let target = wide(&path.to_string_lossy());
-                unsafe {
-                    ShellExecuteW(
-                        self.form.hwnd,
-                        verb.as_ptr(),
-                        target.as_ptr(),
-                        std::ptr::null(),
-                        std::ptr::null(),
-                        1,
-                    );
-                }
-            }
+            None => crate::shell::open(&path.to_string_lossy()),
         }
     }
 
@@ -1058,40 +984,9 @@ impl SplitAssetsDialog {
         }
     }
 
-    fn click_help(&mut self) {
-        // $BTHELPSPLIT → INFOBOX("#splitter") (68662-68663, 68268-68274):
-        // in-process F49 HtmlPanel instead of handing the help URL to the
-        // default browser. A missing help file (both language and `ger`
-        // fallback) is reported honestly and no panel is opened.
-        if help_file_path(&self.resources, self.lang).is_none() {
-            self.last_help_command = None;
-            self.show_notice(
-                NoticeKind::Error,
-                "Help page not found (html/<lang>/modtool.htm).".to_owned(),
-            );
-            return;
-        }
-        if self.help_panel.is_none() {
-            let options = HtmlPanelOptions {
-                lang: self.lang,
-                ..HtmlPanelOptions::default()
-            };
-            match HtmlPanel::open(options, &self.resources) {
-                Ok(panel) => self.help_panel = Some(panel),
-                Err(error) => {
-                    self.last_help_command = None;
-                    self.show_notice(
-                        NoticeKind::Error,
-                        format!("Could not open the help viewer (INFOBOX): {error}"),
-                    );
-                    return;
-                }
-            }
-        }
-        if let Some(panel) = self.help_panel.as_mut() {
-            let command = panel.info_box(HELP_ANCHOR);
-            self.last_help_command = Some(command);
-        }
+    /// `INFOBOX("#splitter")` (68663)
+    fn click_help(&self) {
+        crate::help::show(HELP_ANCHOR, self.lang, &self.resources);
     }
 
     fn maybe_show_target_folder(&mut self, folder: &Path) {
@@ -1255,8 +1150,6 @@ impl SplitAssetsDialog {
         }
         // SETLANG destroys $HTMLGUI (52970-52972); the next help click opens a
         // fresh panel in the new language.
-        self.close_help_panel();
-        self.last_help_command = None;
         let target = self.form.text("$ITARGETDIR");
         let subfolders = self.form.is_checked("$CSUBFOLDERS");
         let translate_comments = self.form.is_checked("$CTRANSLATE");
@@ -1384,30 +1277,6 @@ impl SplitAssetsDialog {
     /// when creation succeeded or the overlay is disabled).
     pub fn progress_overlay_error(&self) -> Option<&str> {
         self.progress_overlay_error.as_deref()
-    }
-
-    /// Live in-process F49 help panel created by `$BTHELPSPLIT`
-    /// (`INFOBOX("#splitter")`); `None` before the first help click or after
-    /// the panel was hidden/closed or the dialog finished.
-    pub fn help_panel(&self) -> Option<&HtmlPanel> {
-        self.help_panel.as_ref()
-    }
-
-    /// Window handle of the in-process help panel, while it exists.
-    pub fn help_panel_hwnd(&self) -> Option<HWND> {
-        self.help_panel.as_ref().map(HtmlPanel::hwnd)
-    }
-
-    /// Whether the help panel currently exists and is visible (`$G_HELP_ON`).
-    pub fn is_help_visible(&self) -> bool {
-        self.help_panel.as_ref().is_some_and(HtmlPanel::is_visible)
-    }
-
-    /// Last [`HtmlCommand`] produced by `INFOBOX("#splitter")`
-    /// (`Navigate { tag: "#splitter", .. }`) or forwarded `CHECKHTML` panel
-    /// events (`Navigate`, `Back`, `Forward`, `Website`, `Hide`, …).
-    pub fn last_help_command(&self) -> Option<&HtmlCommand> {
-        self.last_help_command.as_ref()
     }
 
     /// Snapshot of the dialog outcome for [`open_split_assets`].

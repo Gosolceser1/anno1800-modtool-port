@@ -32,7 +32,7 @@ use windows_sys::Win32::Foundation::{HWND, LPARAM};
 use windows_sys::Win32::UI::Controls::UDM_GETBUDDY;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GW_OWNER, GetClassNameW, GetWindow, IsWindow, PostMessageW, SendMessageW, WM_CLOSE,
+    EnumWindows, GW_OWNER, GetClassNameW, GetWindow, PostMessageW, SendMessageW, WM_CLOSE,
 };
 
 fn find_owned_dialog(parent: HWND) -> Option<HWND> {
@@ -305,45 +305,10 @@ fn docklands_keyboard_and_sidebar_request_editors() {
         assert!(app.test_prompt_active(), "vk 0x{vk:02X} export prompt");
         assert!(app.test_prompt_cancel());
     }
-    // Help buttons use the original anchors (#docklands, #trigger) and open
-    // the in-process native help panel (`html_ui::HtmlPanel`, INFOBOX).
     let mut app = make();
     app.test_suppress_dialogs();
     app.test_click("$BTHELPDOCKLANDS");
-    {
-        let panel = app.test_help_panel().expect("help panel opened");
-        assert!(panel.is_visible());
-        assert_eq!(panel.current_tag(), "#docklands");
-        assert!(!panel.content_text().is_empty());
-    }
-    app.test_click("$BTHELPTRIGGER");
-    {
-        let panel = app.test_help_panel().expect("help panel reused");
-        assert_eq!(panel.current_tag(), "#trigger");
-    }
-    // Esc closes the panel (event consumed) and destroys its window.
-    let panel_hwnd = app.test_help_panel().unwrap().hwnd();
-    app.test_dispatch(UiEvent::Key {
-        vk: 0x1B,
-        ctrl: false,
-        window: 0,
-    });
-    assert!(app.test_help_panel().is_none());
-    assert_eq!(unsafe { IsWindow(panel_hwnd) }, 0);
-    // Reopen it, and close it with its own button.
-    app.test_click("$BTHELPDOCKLANDS");
-    let exit_id = {
-        let panel = app.test_help_panel().expect("help panel reopened");
-        assert_eq!(panel.current_tag(), "#docklands");
-        panel.form.control_id_for_var("$IDBUTTON_EXIT").unwrap()
-    };
-    let panel_hwnd = app.test_help_panel().unwrap().hwnd() as isize;
-    app.test_dispatch(UiEvent::Command {
-        window: panel_hwnd,
-        id: exit_id,
-        code: 0,
-    });
-    assert!(app.test_help_panel().is_none());
+    assert!(modtool_gui::help::window().is_some());
     assert_eq!(app.run_loop(), None);
 }
 

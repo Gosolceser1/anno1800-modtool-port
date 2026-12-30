@@ -1261,7 +1261,8 @@ fn find_and_resolve_triggers_cache_definitions_and_pools() {
         Some(TriggerMode::Population)
     );
     let state = resolved.state.unwrap();
-    assert_eq!(state.unhide_population, target(15_000_002, Some(250)));
+    // Two unlock triggers: the chosen one counts for both conditions (63456).
+    assert_eq!(state.unhide_population, target(15_000_002, Some(750)));
     assert_eq!(state.unlock_population, target(15_000_002, Some(750)));
     assert!(
         resolved

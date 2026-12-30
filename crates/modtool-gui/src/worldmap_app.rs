@@ -29,10 +29,10 @@ use modtool_mods::{ANNO_1800, GuidRangeRegistry, GuidRegistry};
 use crate::app::{EditorKind, LaunchOptions, guid_allocator_from_options};
 use crate::form::{COL_BACKCOLOR, COL_GREEN, COL_YELLOW, ControlSpec, Lang, translate};
 use crate::form_data_extra;
-use crate::html_ui::{HtmlPanel, close_info_box, dispatch_info_box, show_info_box};
 use crate::messages::Messages;
 use crate::native::{
-    CreateOptions, NativeForm, UiEvent, drain_events, pump_messages,
+    CreateOptions, ModalScope, NativeForm, UiEvent, drain_events, editor_origin, message_box,
+    pump_messages,
 };
 use crate::packaging::{zip_pack, zip_unpack};
 use crate::pickers::{FileDlgOptions, SessionNameOptions, file_dlg, get_session_name};
@@ -104,7 +104,6 @@ pub struct WorldMapApp {
     layout: WorldMapLayout,
     editor: Option<WorldMapEditor>,
     messages: Messages,
-    help: Option<HtmlPanel>,
     /// Rows of `$CONNECTS`.
     connections: Vec<ConnectionRow>,
     /// Where the context menu was opened (`$ADDX`, `$ADDY`).
@@ -228,8 +227,31 @@ fn marker_position(row: &SessionRow) -> Option<(i32, i32)> {
     ))
 }
 
+/// `WORLDMAPPER`: the window over the editor `parent`, which waits for it.
+pub fn open(parent: HWND, opts: &LaunchOptions) {
+    let (x, y) = editor_origin();
+    let opts = LaunchOptions {
+        x: Some(x + 3),
+        y: Some(y - 83),
+        ..opts.clone()
+    };
+    match WorldMapApp::new_over(parent, opts) {
+        Ok(mut map) => {
+            let _open = ModalScope::enter(map.form.hwnd);
+            map.run_loop();
+        }
+        Err(error) => {
+            message_box(parent, &error, crate::app::APP_TITLE, 0x30);
+        }
+    }
+}
+
 impl WorldMapApp {
     pub fn new(opts: LaunchOptions) -> Result<Self, String> {
+        Self::new_over(std::ptr::null_mut(), opts)
+    }
+
+    fn new_over(parent: HWND, opts: LaunchOptions) -> Result<Self, String> {
         let resources = Self::resources(&opts);
         let shipped = resources
             .modtool_dir
@@ -240,7 +262,7 @@ impl WorldMapApp {
             })
             .unwrap_or_default();
         let layout = WorldMapLayout::new(paths::game_dir(&resources), shipped);
-        Self::new_with_layout(opts, layout)
+        Self::create(parent, opts, layout)
     }
 
     fn resources(opts: &LaunchOptions) -> Resources {
@@ -255,6 +277,10 @@ impl WorldMapApp {
 
     /// Open the editor for the game folder of `layout`.
     pub fn new_with_layout(opts: LaunchOptions, layout: WorldMapLayout) -> Result<Self, String> {
+        Self::create(std::ptr::null_mut(), opts, layout)
+    }
+
+    fn create(parent: HWND, opts: LaunchOptions, layout: WorldMapLayout) -> Result<Self, String> {
         let resources = Self::resources(&opts);
         let lang = opts.lang;
         let spec = form_data_extra::form(FORM_ID).ok_or("form F60 is missing")?;
@@ -267,6 +293,7 @@ impl WorldMapApp {
             CreateOptions {
                 position: opts.x.zip(opts.y),
                 hidden: true,
+                owner: (!parent.is_null()).then_some(parent),
                 ..CreateOptions::default()
             },
         )?;
@@ -291,7 +318,6 @@ impl WorldMapApp {
             form,
             layout,
             editor: None,
-            help: None,
             connections: Vec::new(),
             add_at: MapPixel::new(-1, -1),
             map,
@@ -989,13 +1015,7 @@ impl WorldMapApp {
             "$BTFLAGSTOGGLE" => self.toggle_other(),
             "$WMREPLACETRELAWNEY" => self.replace_trelawney(),
             "$BTHELPREPLACETRELAWNEY" => {
-                let _ = show_info_box(
-                    &mut self.help,
-                    &self.resources,
-                    self.lang,
-                    "#trelawney",
-                    self.form.hwnd,
-                );
+                crate::help::show("#trelawney", self.lang, &self.resources);
             }
             "$BTSAVE" => self.save_route(false),
             "$BTDELETE" => self.delete_waypoints(),
@@ -1030,9 +1050,6 @@ impl WorldMapApp {
     }
 
     fn dispatch(&mut self, event: UiEvent) {
-        if dispatch_info_box(&mut self.help, event) {
-            return;
-        }
         let main = self.form.hwnd as isize;
         match event {
             UiEvent::Close { window } if window == main => self.close(false),
@@ -1075,7 +1092,6 @@ impl WorldMapApp {
                 }
             }
         }
-        close_info_box(&mut self.help);
         self.write_report();
         if let Some(mut editor) = self.editor.take() {
             let _ = editor.close(false);

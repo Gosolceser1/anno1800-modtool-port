@@ -21,6 +21,7 @@ use windows_sys::Win32::Graphics::Gdi::{
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GWL_EXSTYLE, GetClientRect, GetWindowLongPtrW, GetWindowRect, GetWindowTextW, IsWindow,
+    IsWindowVisible,
     SendMessageW, WM_SETCURSOR, WS_EX_TOPMOST,
 };
 
@@ -211,5 +212,13 @@ fn the_loading_window_covers_the_editor() {
 
     loading_screen::show(EditorKind::Item, null_mut(), Lang::German, &resources);
     assert_ne!(shot(loading_screen::window().unwrap()), farm);
-    loading_screen::hide();
+    // The next editor appears together with its object.
+    editor.hide();
+    loading_screen::reveal(&editor, false, Lang::German, &resources);
+    assert_eq!(loading_screen::window(), None);
+    assert_ne!(unsafe { IsWindowVisible(editor.hwnd) }, 0);
+
+    // The world map opens over the editor instead.
+    loading_screen::show(EditorKind::WorldMap, editor.hwnd, Lang::German, &resources);
+    assert_eq!(loading_screen::window(), None);
 }

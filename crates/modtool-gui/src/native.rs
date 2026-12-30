@@ -270,6 +270,8 @@ thread_local! {
     static FONTS: RefCell<HashMap<(u32, u16, String), isize>> = RefCell::new(HashMap::new());
     /// The last created editor window.
     static EDITOR_WINDOW: Cell<isize> = const { Cell::new(0) };
+    /// Windows that take care of their own events.
+    static HANDLERS: RefCell<HashMap<isize, fn(UiEvent)>> = RefCell::new(HashMap::new());
     /// `$G_GUI_X` / `$G_GUI_Y`
     static EDITOR_ORIGIN: Cell<Option<(i32, i32)>> = const { Cell::new(None) };
     /// Window with the busy cursor, or 0.
@@ -290,7 +292,26 @@ fn push_event(event: UiEvent) {
 
 /// Drain all native notifications received since the last call.
 pub fn drain_events() -> Vec<UiEvent> {
-    EVENTS.with(|queue| std::mem::take(&mut *queue.borrow_mut()))
+    let mut events = EVENTS.take();
+    events.retain(|event| {
+        let handler = handler_of(event.window() as HWND);
+        if let Some(handler) = handler {
+            handler(*event);
+        }
+        handler.is_none()
+    });
+    events
+}
+
+/// From now on `handler` gets the events of `window` and nobody else, whichever
+/// dialog is open.
+pub fn handle_events(window: HWND, handler: fn(UiEvent)) {
+    HANDLERS.with_borrow_mut(|handlers| handlers.insert(window as isize, handler));
+}
+
+fn handler_of(window: HWND) -> Option<fn(UiEvent)> {
+    let window = unsafe { GetAncestor(window, GA_ROOT) } as isize;
+    HANDLERS.with_borrow(|handlers| handlers.get(&window).copied())
 }
 
 fn rgb_to_colorref(rgb: u32) -> COLORREF {
@@ -805,6 +826,7 @@ unsafe extern "system" fn wnd_proc(
                 // control is destroyed individually).
                 let form = hwnd as isize;
                 BACKGROUNDS.with_borrow_mut(|colors| colors.remove(&form));
+                HANDLERS.with_borrow_mut(|handlers| handlers.remove(&form));
                 LISTVIEW_COLORS.with(|colors| {
                     colors.borrow_mut().retain(|_, state| state.form != form);
                 });
@@ -3432,6 +3454,11 @@ impl NativeForm {
         }
     }
 
+    pub fn move_to(&self, x: i32, y: i32) {
+        let flags = SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE;
+        unsafe { SetWindowPos(self.hwnd, std::ptr::null_mut(), x, y, 0, 0, flags) };
+    }
+
     /// Whether the form currently has `WS_EX_TOPMOST` set (after
     /// [`Self::set_topmost`](Self::set_topmost)).
     pub fn is_topmost(&self) -> bool {
@@ -3878,6 +3905,7 @@ pub fn should_drop_pump_message(active_modal: Option<HWND>, target: HWND, messag
     }
     if let Some(active) = active_modal
         && !window_belongs_to(active, target)
+        && handler_of(target).is_none()
     {
         return true;
     }

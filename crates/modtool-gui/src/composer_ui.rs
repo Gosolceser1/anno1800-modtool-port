@@ -14,7 +14,6 @@ use windows_sys::Win32::Foundation::HWND;
 use crate::app::APP_TITLE;
 use crate::dialogs::last_user_input;
 use crate::form::{COL_BACKCOLOR, COL_BLUE, COL_GREEN, COL_RED, Lang, translate};
-use crate::html_ui::{HtmlPanel, close_info_box, dispatch_info_box, show_info_box};
 use crate::messages::Messages;
 use crate::native::{NativeForm, UiEvent, message_box};
 use crate::packaging::{zip_pack, zip_unpack};
@@ -60,7 +59,6 @@ pub struct ComposerDialog {
     shown_mod: Option<PathBuf>,
     shown_package: Option<PathBuf>,
     drag: RowDrag,
-    help: Option<HtmlPanel>,
 }
 
 impl ComposerDialog {
@@ -96,7 +94,6 @@ impl ComposerDialog {
             shown_mod: None,
             shown_package: None,
             drag: RowDrag::default(),
-            help: None,
         };
         dialog.fill_mods();
         dialog.close_package();
@@ -537,23 +534,13 @@ impl ComposerDialog {
         self.close_package();
         let row = |list| self.form.listview_selected(list).unwrap_or(0);
         LAST_ROWS.set((row(MODS), row(PACKAGES)));
-        close_info_box(&mut self.help);
         true
     }
 
     fn click(&mut self, var: &str) -> bool {
         match var {
             "$BTHELPJOIN" => {
-                let hwnd = self.form.hwnd;
-                if let Err(error) = show_info_box(
-                    &mut self.help,
-                    &self.resources,
-                    self.lang,
-                    "#modcomposer",
-                    hwnd,
-                ) {
-                    self.messages.error(hwnd, &error);
-                }
+                crate::help::show("#modcomposer", self.lang, &self.resources);
             }
             // The original shows this button but never connected it.
             "$BTTOGGLEARCHIVE" => {
@@ -603,7 +590,7 @@ impl ToolDialog for ComposerDialog {
     }
 
     fn handle_event(&mut self, event: UiEvent) -> bool {
-        if dispatch_info_box(&mut self.help, event) || event.window() != self.form.hwnd as isize {
+        if event.window() != self.form.hwnd as isize {
             return false;
         }
         match event {
