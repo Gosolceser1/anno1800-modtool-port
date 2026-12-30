@@ -205,12 +205,7 @@ pub enum ParticipantRegion {
 impl ParticipantRegion {
     /// AutoIt region name.
     pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Moderate => "Moderate",
-            Self::Colony01 => "Colony01",
-            Self::Arctic => "Arctic",
-            Self::Africa => "Africa",
-        }
+        region_name!(self)
     }
 }
 

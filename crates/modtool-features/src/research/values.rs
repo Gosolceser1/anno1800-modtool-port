@@ -91,13 +91,7 @@ impl Quality {
 
     /// `$SQUALITY[$Q]` (the XML element name).
     pub const fn config_name(self) -> &'static str {
-        match self {
-            Self::Common => "Common",
-            Self::Uncommon => "Uncommon",
-            Self::Rare => "Rare",
-            Self::Epic => "Epic",
-            Self::Legendary => "Legendary",
-        }
+        rarity_name!(self)
     }
 
     /// `GUI_TRANSLATE($SQUALITY[$Q])` used by `UPDATEONERESEARCH` (English).

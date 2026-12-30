@@ -512,13 +512,7 @@ impl TradeRarity {
 
     /// XML element name.
     pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Common => "Common",
-            Self::Uncommon => "Uncommon",
-            Self::Rare => "Rare",
-            Self::Epic => "Epic",
-            Self::Legendary => "Legendary",
-        }
+        rarity_name!(self)
     }
 
     /// Index in [`TradeRarity::UI_ORDER`].

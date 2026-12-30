@@ -24,12 +24,7 @@ impl SessionRegion {
     /// `GETSESSIONNAME` return string (`"Moderate"`, `"Colony01"`, `"Arctic"`,
     /// `"Africa"`).
     pub const fn dir_name(self) -> &'static str {
-        match self {
-            Self::Moderate => "Moderate",
-            Self::Colony01 => "Colony01",
-            Self::Arctic => "Arctic",
-            Self::Africa => "Africa",
-        }
+        region_name!(self)
     }
 
     /// Lower-case key used by `GETSESSIONREGION` callers.
