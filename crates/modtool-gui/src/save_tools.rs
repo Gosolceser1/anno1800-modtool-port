@@ -396,10 +396,11 @@ pub(crate) fn load_modtool_block(editor_files: Option<&Path>, guid: &str) -> Opt
     if !file.to_string_lossy().contains("_MOD].xml") {
         return None;
     }
-    crate::quicksave::load_modtool_data(&file)
+    let block = crate::quicksave::load_modtool_data(&file)
         .map_err(|error| eprintln!("warning: {error}"))
-        .ok()
-        .flatten()
+        .ok()?;
+    // 48867: a mod without the block counts as made in 2020.
+    Some(block.unwrap_or_else(|| ModToolBlock::without_data(guid)))
 }
 
 /// `$_XMLWORKINGFILE` (50405): a copy of the loaded object for `$BTFINDER`,

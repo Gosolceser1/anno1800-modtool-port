@@ -67,6 +67,7 @@ use std::path::{Path, PathBuf};
 use modtool_core::asset_xml::{Document, NodeId};
 
 use crate::form::Lang;
+use crate::load_helpers::usage_lists;
 use crate::loader::LoadedCatalog;
 use crate::texts::GameTexts;
 
@@ -83,9 +84,6 @@ pub const TRIGGER_TYPE_ALWAYS: &str = "0";
 pub const TRIGGER_TYPE_POPULATION: &str = "1";
 pub const TRIGGER_TYPE_OBJECTS: &str = "2";
 pub const TRIGGER_TYPE_UNLOCK: &str = "3";
-
-/// Destination asset for the warehouse-list cache scan (`EditorFiles/_lProductlists`).
-const PRODUCT_LIST_CACHE_DIR: &str = "_lProductlists";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CategoryOption {
@@ -313,7 +311,9 @@ impl ProductModel {
                 regions[2] = true;
             } else {
                 for (index, region) in REGION_NAMES.iter().enumerate() {
-                    regions[index] = region_string.contains(region);
+                    regions[index] = region_string
+                        .to_lowercase()
+                        .contains(&region.to_lowercase());
                 }
             }
         }
@@ -873,132 +873,34 @@ pub fn expedition_attribute_for_guid(editor_files: Option<&Path>, guid: &str) ->
 // Warehouse usage lists
 // ---------------------------------------------------------------------------
 
-/// `UPDATEPRODUCTUSAGELIST` / `GETUSAGELISTS` (50560 / 47483): the product
-/// lists that contain this product. `Pos` starts empty and is set by clicking
-/// a cell in the Product editor (`CHECKWAREHOUSE`).
+/// `UPDATEPRODUCTUSAGELIST` (50560): the product lists that contain this
+/// product. `Pos` starts empty and is set by clicking a cell in the Product
+/// editor (`CHECKWAREHOUSE`).
 pub fn collect_warehouse_rows(
     loaded: &LoadedCatalog,
     product_guid: &str,
     editor_files: Option<&Path>,
     texts: &GameTexts,
 ) -> Vec<WarehouseRow> {
-    let mut rows = Vec::new();
-    if product_guid.is_empty() {
-        return rows;
-    }
-    let document = &loaded.document;
-    // GETUSAGELISTS (47483) only looks at the lists named in `xml.list`.
-    let listed: Vec<String> = editor_files
-        .and_then(|dir| fs::read_to_string(dir.join(PRODUCT_LIST_CACHE_DIR).join("xml.list")).ok())
-        .map(|text| {
-            text.lines()
-                .filter_map(|line| parse_list_file_name(line.trim()))
-                .map(|(guid, _)| guid)
-                .collect()
-        })
-        .unwrap_or_default();
-    for (record_index, asset) in loaded.catalog.assets.iter().enumerate() {
-        if asset.template != "ProductList" || !listed.is_empty() && !listed.contains(&asset.guid) {
-            continue;
-        }
-        let Some(node) = loaded.index.node_for_record(record_index, asset) else {
-            continue;
-        };
-        let Some(list) = document.find_path(node, &["Values", "ProductList", "List"]) else {
-            continue;
-        };
-        let contains = document.children_named(list, "Item").any(|item| {
-            document
-                .child_text(item, "Product")
-                .is_some_and(|product| product.trim() == product_guid)
-        });
-        if contains {
-            let label = if texts.contains(&asset.guid) {
-                texts.text_for_id(&asset.guid)
-            } else if !asset.name.trim().is_empty() {
-                asset.name.clone()
-            } else {
-                asset.guid.clone()
-            };
-            rows.push(WarehouseRow {
-                list: label,
-                id: asset.guid.clone(),
-                pos: String::new(),
-            });
-        }
-    }
-    rows.sort_by_key(|row| listed.iter().position(|guid| *guid == row.id));
-    if rows.is_empty()
-        && let Some(editor_files) = editor_files
-    {
-        rows = legacy_warehouse_rows(editor_files, product_guid, texts);
-    }
-    rows
-}
-
-fn legacy_warehouse_rows(
-    editor_files: &Path,
-    product_guid: &str,
-    texts: &GameTexts,
-) -> Vec<WarehouseRow> {
-    let cache_dir = editor_files.join(PRODUCT_LIST_CACHE_DIR);
-    let Ok(xml_list) = fs::read_to_string(cache_dir.join("xml.list")) else {
+    let Some(editor_files) = editor_files else {
         return Vec::new();
     };
-    let needle = format!("<Product>{product_guid}</Product>");
-    let mut rows = Vec::new();
-    for line in xml_list.lines() {
-        let file_name = line.trim();
-        if file_name.is_empty() {
-            continue;
-        }
-        let Some(contents) = find_list_cache_file(editor_files, file_name) else {
-            continue;
-        };
-        if !contents.contains(&needle) {
-            continue;
-        }
-        let Some((list_guid, fallback_name)) = parse_list_file_name(file_name) else {
-            continue;
-        };
-        let label = if texts.contains(&list_guid) {
-            texts.text_for_id(&list_guid)
-        } else {
-            fallback_name
-        };
-        rows.push(WarehouseRow {
-            list: label,
-            id: list_guid,
-            pos: String::new(),
-        });
-    }
-    rows
-}
-
-fn find_list_cache_file(editor_files: &Path, file_name: &str) -> Option<String> {
-    let mut directories = vec![
-        editor_files.join(PRODUCT_LIST_CACHE_DIR),
-        editor_files.join("_tAll"),
-    ];
-    if let Ok(entries) = fs::read_dir(editor_files) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_dir()
-                && let Some(name) = path.file_name().and_then(|name| name.to_str())
-                && name.starts_with("_lList")
-                && !directories.contains(&path)
-            {
-                directories.push(path);
-            }
-        }
-    }
-    for directory in directories {
-        let path = directory.join(file_name);
-        if let Ok(contents) = fs::read_to_string(&path) {
-            return Some(contents);
-        }
-    }
-    None
+    usage_lists(
+        loaded,
+        editor_files,
+        texts,
+        product_guid,
+        "_lProductLists",
+        "Product",
+        None,
+    )
+    .into_iter()
+    .map(|list| WarehouseRow {
+        list: list.name,
+        id: list.guid,
+        pos: String::new(),
+    })
+    .collect()
 }
 
 /// Split `501994 [HeatGoods].xml` into `("501994", "HeatGoods")`.
