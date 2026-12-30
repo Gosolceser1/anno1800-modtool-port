@@ -209,7 +209,10 @@ pub fn vehicle_skin_language_entries(
             continue;
         };
         let bytes = read_bytes(&wrapper)?;
-        let document = parse_document_bytes(&wrapper, &bytes)?;
+        let document = Document::parse_bytes(&bytes).map_err(|source| ExportError::Xml {
+            path: wrapper.to_path_buf(),
+            source,
+        })?;
         let Some(name_guid) = skin_field(&document, "SkinName") else {
             continue;
         };

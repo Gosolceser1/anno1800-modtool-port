@@ -94,7 +94,7 @@ pub fn release_unused_guids(previous: &GuidRegistry, roots: &ReleaseRoots) -> Re
                         continue;
                     }
                     report.scanned_files += 1;
-                    match parse_document(&path) {
+                    match modtool_core::xml::read_xml_document(&path) {
                         Ok(doc) if doc.is_well_formed() => {
                             collect_release_guids(&doc, &mut report.registry, base, &path)
                         }
@@ -119,7 +119,7 @@ pub fn release_unused_guids(previous: &GuidRegistry, roots: &ReleaseRoots) -> Re
                         continue;
                     }
                     report.scanned_files += 1;
-                    match parse_document(&assets) {
+                    match modtool_core::xml::read_xml_document(&assets) {
                         Ok(doc) if doc.is_well_formed() => {
                             collect_release_guids(&doc, &mut report.registry, base, &assets)
                         }
@@ -161,7 +161,7 @@ pub fn release_unused_guids(previous: &GuidRegistry, roots: &ReleaseRoots) -> Re
                         continue;
                     }
                     report.scanned_files += 1;
-                    match parse_document(&assets) {
+                    match modtool_core::xml::read_xml_document(&assets) {
                         Ok(doc) if doc.is_well_formed() => {
                             collect_release_guids(&doc, &mut report.registry, base, &assets)
                         }

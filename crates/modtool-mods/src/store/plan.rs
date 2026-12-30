@@ -300,30 +300,6 @@ fn check_overlap(source: &Path, root: &Path, name: &str) -> Result<(), StoreErro
     Ok(())
 }
 
-fn read_sorted_entries(dir: &Path) -> Result<Vec<(String, PathBuf)>, StoreError> {
-    let mut entries = Vec::new();
-    let read = fs::read_dir(dir).map_err(|source| StoreError::Io {
-        path: dir.to_path_buf(),
-        source,
-    })?;
-    for entry in read {
-        let entry = entry.map_err(|source| StoreError::Io {
-            path: dir.to_path_buf(),
-            source,
-        })?;
-        let file_name = entry.file_name();
-        let Some(name) = file_name.to_str() else {
-            return Err(StoreError::UnsafeEntry {
-                path: format!("{}/{}", dir.display(), file_name.to_string_lossy()),
-                reason: "file name is not valid UTF-8".to_owned(),
-            });
-        };
-        entries.push((name.to_owned(), entry.path()));
-    }
-    entries.sort_by(|a, b| a.0.cmp(&b.0));
-    Ok(entries)
-}
-
 pub(super) fn walk_source(root: &Path) -> Result<SourceTree, StoreError> {
     let mut files = Vec::new();
     let mut dirs = Vec::new();
@@ -339,7 +315,7 @@ fn walk_source_dir(
     files: &mut Vec<SourceFile>,
     dirs: &mut Vec<String>,
 ) -> Result<(), StoreError> {
-    for (name, path) in read_sorted_entries(dir)? {
+    for (name, path) in modtool_core::files::sorted_entries(dir)? {
         let rel = if prefix.is_empty() {
             name.clone()
         } else {

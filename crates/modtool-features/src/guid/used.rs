@@ -184,7 +184,7 @@ pub fn add_guids_from_texts_file(
     path: &Path,
     min: u32,
 ) -> Result<usize, GuidManagerError> {
-    let doc = parse_document(path)?;
+    let doc = modtool_core::xml::read_xml_document(path)?;
     let mut added = 0usize;
     let guids = text_guids(&doc);
     for value in guids {

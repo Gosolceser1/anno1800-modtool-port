@@ -93,7 +93,10 @@ pub fn export_templates(
     options: &ExportTemplatesOptions<'_>,
 ) -> Result<ExportTemplatesReport, ExportError> {
     let bytes = read_bytes(&options.templates_xml)?;
-    let document = parse_document_bytes(&options.templates_xml, &bytes)?;
+    let document = Document::parse_bytes(&bytes).map_err(|source| ExportError::Xml {
+        path: options.templates_xml.to_path_buf(),
+        source,
+    })?;
     let source = document.source().to_owned();
     let lines: Vec<&str> = source.lines().collect();
     let templates_dir = options.target_dir.join("Templates");

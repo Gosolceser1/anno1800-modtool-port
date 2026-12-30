@@ -2,17 +2,6 @@
 
 use super::*;
 
-pub(super) fn parse_document(path: &Path) -> Result<Document, GuidManagerError> {
-    let bytes = fs::read(path).map_err(|source| GuidManagerError::Io {
-        path: path.to_path_buf(),
-        source,
-    })?;
-    Document::parse_bytes(&bytes).map_err(|source| GuidManagerError::Xml {
-        path: path.to_path_buf(),
-        source,
-    })
-}
-
 /// `//Standard/GUID` and `//Standard/InfoDescription` under any `Standard`
 /// element, in document order.
 pub(super) fn standard_occurrences(doc: &Document) -> Vec<(u32, GuidField, NodeId)> {

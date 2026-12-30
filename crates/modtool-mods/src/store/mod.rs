@@ -337,6 +337,18 @@ pub enum StoreError {
     InjectedFailure(u8),
 }
 
+impl From<modtool_core::files::SortedDirError> for StoreError {
+    fn from(error: modtool_core::files::SortedDirError) -> Self {
+        match error {
+            modtool_core::files::SortedDirError::Io { path, source } => Self::Io { path, source },
+            modtool_core::files::SortedDirError::InvalidName { path } => Self::UnsafeEntry {
+                path,
+                reason: "file name is not valid UTF-8".to_owned(),
+            },
+        }
+    }
+}
+
 /// A destination root (`<game>/mods` or any explicit directory) that installs
 /// legacy mod folders safely.
 #[derive(Debug, Clone, PartialEq, Eq)]

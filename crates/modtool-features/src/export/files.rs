@@ -47,13 +47,6 @@ pub(super) fn read_bytes(path: &Path) -> Result<Vec<u8>, ExportError> {
     })
 }
 
-pub(super) fn parse_document_bytes(path: &Path, bytes: &[u8]) -> Result<Document, ExportError> {
-    Document::parse_bytes(bytes).map_err(|source| ExportError::Xml {
-        path: path.to_path_buf(),
-        source,
-    })
-}
-
 pub(super) fn safe_relative(raw: &str, what: &str) -> Result<SafeRelativePath, ExportError> {
     SafeRelativePath::parse(raw).map_err(|source| ExportError::UnsafePath {
         path: what.to_owned(),

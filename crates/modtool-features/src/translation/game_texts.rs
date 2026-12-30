@@ -71,7 +71,10 @@ impl GameTextDictionary {
         path: &Path,
     ) -> Result<GameTextXmlRead, TranslationError> {
         let bytes = read_required_bytes(path)?;
-        let document = parse_document_bytes(path, &bytes)?;
+        let document = Document::parse_bytes(&bytes).map_err(|source| TranslationError::Xml {
+            path: path.to_path_buf(),
+            source,
+        })?;
         let mut containers = Vec::new();
         if let Some(root) = document.root_element()
             && document.name(root) == Some("Texts")
@@ -136,7 +139,10 @@ impl GameTextDictionary {
             }
             Err(source) => return Err(io_error(path, source)),
         };
-        let document = parse_document_bytes(path, &bytes)?;
+        let document = Document::parse_bytes(&bytes).map_err(|source| TranslationError::Xml {
+            path: path.to_path_buf(),
+            source,
+        })?;
         let mut candidates = Vec::new();
         if let Some(root) = document.root_element()
             && document.name(root) == Some("Text")
@@ -407,7 +413,11 @@ impl GameTextDictionary {
         guid: &str,
         text: &str,
     ) -> Result<(Document, usize, usize), TranslationError> {
-        let mut document = parse_document_bytes(path, bytes)?;
+        let mut document =
+            Document::parse_bytes(bytes).map_err(|source| TranslationError::Xml {
+                path: path.to_path_buf(),
+                source,
+            })?;
         let modops = ensure_modops(&mut document, path)?;
         let removed_entries = remove_any_text_entries(&mut document, guid, path)?;
         let entries_written = modops.len();
@@ -809,7 +819,11 @@ pub fn add_gui_text(
         let path = gui_dir.join(language.text_file_name());
         let bytes = if path.exists() {
             let bytes = fs::read(&path).map_err(|source| io_error(&path, source))?;
-            let mut document = parse_document_bytes(&path, &bytes)?;
+            let mut document =
+                Document::parse_bytes(&bytes).map_err(|source| TranslationError::Xml {
+                    path: path.to_path_buf(),
+                    source,
+                })?;
             let modops = ensure_modops(&mut document, &path)?;
             replaced_entries += remove_modop_text_entries(&mut document, guid, &path)?;
             for modop in modops {
@@ -853,7 +867,11 @@ pub fn remove_gui_text(
             continue;
         }
         let bytes = fs::read(&path).map_err(|source| io_error(&path, source))?;
-        let mut document = parse_document_bytes(&path, &bytes)?;
+        let mut document =
+            Document::parse_bytes(&bytes).map_err(|source| TranslationError::Xml {
+                path: path.to_path_buf(),
+                source,
+            })?;
         let removed = remove_modop_text_entries(&mut document, guid, &path)?;
         if removed > 0 {
             report.removed_entries += removed;

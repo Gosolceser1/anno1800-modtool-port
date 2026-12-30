@@ -141,14 +141,6 @@ pub fn translate_text(translator: &HashMap<String, String>, guid: &str) -> Strin
     translator.get(guid).cloned().unwrap_or_default()
 }
 
-/// Parse bytes with the tolerant DOM and attach `path` to errors.
-pub fn parse_document_bytes(path: &Path, bytes: &[u8]) -> Result<Document, ToolsError> {
-    Document::parse_bytes(bytes).map_err(|source| ToolsError::XmlFile {
-        path: path.to_path_buf(),
-        source,
-    })
-}
-
 /// Reject a document that the tolerant parser could only recover with
 /// diagnostics. Operations whose C# implementation treated a load failure as a
 /// control-flow outcome (`AddModToPck` ERR1, Compose's language-file catch,

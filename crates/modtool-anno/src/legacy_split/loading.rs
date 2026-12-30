@@ -2,15 +2,13 @@
 
 use super::*;
 
-pub(super) fn load_document(path: &Path) -> Result<Document, LegacySplitError> {
-    let bytes = fs::read(path).map_err(|source| LegacySplitError::Io {
-        path: path.to_path_buf(),
-        source,
-    })?;
-    Document::parse_bytes(&bytes).map_err(|source| LegacySplitError::XmlFile {
-        path: path.to_path_buf(),
-        source,
-    })
+impl From<modtool_core::xml::XmlFileError> for LegacySplitError {
+    fn from(error: modtool_core::xml::XmlFileError) -> Self {
+        match error {
+            modtool_core::xml::XmlFileError::Io { path, source } => Self::Io { path, source },
+            modtool_core::xml::XmlFileError::Xml { path, source } => Self::XmlFile { path, source },
+        }
+    }
 }
 
 /// Port of `ReadDictionary` (lines 583-594): `//Texts/Text/GUID` ->

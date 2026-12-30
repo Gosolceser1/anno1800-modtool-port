@@ -2,7 +2,7 @@
 
 use std::fs;
 use std::io::{self, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Writes a file through a temporary neighbour, so a crash or a full disk leaves the old one.
@@ -27,6 +27,39 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
         let _ = fs::remove_file(&temporary);
     }
     result
+}
+
+/// Error from [`sorted_entries`].
+#[derive(Debug)]
+pub enum SortedDirError {
+    /// Reading the directory or one of its entries failed.
+    Io { path: PathBuf, source: io::Error },
+    /// An entry name is not valid UTF-8.
+    InvalidName { path: String },
+}
+
+/// Read a directory as `(file name, path)` pairs sorted by name.
+pub fn sorted_entries(dir: &Path) -> Result<Vec<(String, PathBuf)>, SortedDirError> {
+    let mut entries = Vec::new();
+    let read = fs::read_dir(dir).map_err(|source| SortedDirError::Io {
+        path: dir.to_path_buf(),
+        source,
+    })?;
+    for entry in read {
+        let entry = entry.map_err(|source| SortedDirError::Io {
+            path: dir.to_path_buf(),
+            source,
+        })?;
+        let file_name = entry.file_name();
+        let Some(name) = file_name.to_str() else {
+            return Err(SortedDirError::InvalidName {
+                path: format!("{}/{}", dir.display(), file_name.to_string_lossy()),
+            });
+        };
+        entries.push((name.to_owned(), entry.path()));
+    }
+    entries.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(entries)
 }
 
 /// Whether an entry of a folder is a file, links followed like `Path::is_file`. Windows tells it
@@ -75,6 +108,19 @@ mod tests {
         copy_tree(&from, &to).unwrap();
         copy_tree(&from, &to).unwrap();
         assert_eq!(fs::read(to.join("a/b.txt")).unwrap(), b"two");
+    }
+
+    #[test]
+    fn sorted_entries_reads_names_in_order() {
+        let folder = tempfile::tempdir().unwrap();
+        fs::write(folder.path().join("b"), b"").unwrap();
+        fs::write(folder.path().join("a"), b"").unwrap();
+        let names: Vec<String> = sorted_entries(folder.path())
+            .unwrap()
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect();
+        assert_eq!(names, ["a", "b"]);
     }
 
     #[test]

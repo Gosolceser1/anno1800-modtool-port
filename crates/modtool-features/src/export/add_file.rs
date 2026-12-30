@@ -294,7 +294,11 @@ pub(super) fn add_effect_lists(
         let Some(file) = find_t_all_wrapper(&folder, &guid, true) else {
             continue;
         };
-        let patch = parse_document_bytes(&file, &read_bytes(&file)?)?;
+        let patch_bytes = read_bytes(&file)?;
+        let patch = Document::parse_bytes(&patch_bytes).map_err(|source| ExportError::Xml {
+            path: file.to_path_buf(),
+            source,
+        })?;
         let name = patch
             .descendants_named(patch.root(), "Standard")
             .find_map(|standard| patch.child_text(standard, "Name"));
