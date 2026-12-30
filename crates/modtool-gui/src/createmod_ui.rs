@@ -1548,7 +1548,7 @@ impl CreateModDialog {
             VK_F7 => {
                 let next = match self.lang {
                     Lang::English => Lang::German,
-                    Lang::German => Lang::English,
+                    _ => Lang::English,
                 };
                 if let Err(error) = self.set_language(next) {
                     self.push_notice(NoticeLevel::Error, error);
@@ -1902,7 +1902,7 @@ impl CreateModDialog {
     pub fn switch_language(&mut self) -> Result<(), String> {
         let next = match self.lang {
             Lang::English => Lang::German,
-            Lang::German => Lang::English,
+            _ => Lang::English,
         };
         self.set_language(next)
     }

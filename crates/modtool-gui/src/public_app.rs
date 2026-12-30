@@ -162,9 +162,8 @@
 //!     from Finder, related items and import; first-run `#welcome` help
 //!     (`settings_ui::welcome_if_due`); `$BTFINDER` opens the configured
 //!     external editor on `Temp/export/current/assets.xml` via `ShellExecuteW`
-//!     (honest notice when missing); `$BTFINDERCUR` opens
-//!     `history_ui::open_history` over the persistent `History` stack (modal
-//!     deviation); F44 `RELOADAPP` outcomes re-enter `app::run` in-process.
+//!     (honest notice when missing); `$BTFINDERCUR` toggles
+//!   the shared history window (`history_side`); F44 `RELOADAPP` outcomes re-enter `app::run` in-process.
 //!
 //! # Not ported (honest notices on click)
 //!
@@ -208,6 +207,7 @@ use crate::loader::{CatalogLoader, LoadedCatalog, LoaderEvent};
 use crate::model_viewer::{
     ModelViewer, ModelViewerOptions, model_viewer_button_image, open_model_viewer,
 };
+use crate::history_side::HistoryHost;
 use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages};
 use crate::product::{
     GuidAllocator, TriggerMode, TriggerState, TriggerTarget, find_text_element,
@@ -902,8 +902,6 @@ pub struct PublicApp {
     picker_seam: PickerSeam,
     /// Test/evidence override for the writable quicksave workspace root.
     quick_root_override: Option<PathBuf>,
-    /// Persistent `$G_HISTORY` stack (`HISTADDTHIS` on every load).
-    history: modtool_features::history::History,
     /// Test seam: writable `@ScriptDir` for F14 exports.
     export_root_override: Option<PathBuf>,
     /// Last F14 `CREATEMOD` request built by an export (test seam).
@@ -926,6 +924,23 @@ pub struct PublicApp {
     report_written: bool,
     load_error_reported: bool,
     export_status: Option<String>,
+}
+
+impl crate::history_side::HistoryHost for PublicApp {
+    fn history_context(&self) -> crate::history_side::HistoryContext<'_> {
+        crate::history_side::HistoryContext {
+            window: self.form.hwnd,
+            lang: self.lang,
+            resources: &self.resources,
+            loaded: self.loaded.as_ref(),
+            texts: &self.texts,
+            guid: self.state.as_ref().map(|m| m.editor.model.guid.clone()).unwrap_or_default(),
+        }
+    }
+
+    fn load_from_history(&mut self, guid: &str) {
+        self.load_search_result_guid(guid);
+    }
 }
 
 impl PublicApp {
@@ -987,7 +1002,6 @@ impl PublicApp {
             model_viewer: None,
             picker_seam: PickerSeam::default(),
             quick_root_override: None,
-            history: modtool_features::history::History::new(),
             export_root_override: None,
             last_create_request: None,
             used_new_guids: Vec::new(),
@@ -1334,7 +1348,7 @@ impl PublicApp {
             icon_filename,
         };
         self.current_icon = None;
-        let _ = self.history.add(&state.last_guid);
+        self.add_to_history(&state.last_guid);
         self.state = Some(state);
         self.bound_once = true;
         self.sync_form_from_model();
@@ -2369,6 +2383,9 @@ impl PublicApp {
     }
 
     fn dispatch_main(&mut self, event: UiEvent) {
+        if self.history_event(&event) {
+            return;
+        }
         match event {
             UiEvent::Close { window } if window == self.form.hwnd as isize => self.quit = true,
             UiEvent::Destroyed { window } if window == self.form.hwnd as isize => {
@@ -2809,8 +2826,7 @@ impl PublicApp {
         let _ = drain_events();
     }
 
-    /// `$BTSHOWMYITEMS` (`SHOWRELATEDITEMS`, 43780–43793): related items via
-    /// `catalog_query::find_related_items` → native picker → `LOADOBJECT`.
+    /// `$BTSHOWMYITEMS` → `SHOWRELATEDITEMS` (52051, 43757-43779).
     fn show_related_items(&mut self) {
         let Some(guid) = self
             .state
@@ -2819,35 +2835,21 @@ impl PublicApp {
         else {
             return;
         };
-        let guids = {
-            let Some(loaded) = self.loaded.as_ref() else {
-                message_box(
-                    self.form.hwnd,
-                    "Load an assets.xml first (the related-items query needs the catalog).",
-                    APP_TITLE,
-                    0x30,
-                );
-                return;
-            };
-            crate::catalog_query::find_related_items(loaded, &[guid]).merged_guids()
+        let Some(loaded) = self.loaded.as_ref() else {
+            return;
         };
-        let title1 = translate(self.lang, "Choose");
-        let Some(chosen) = crate::app::pick_guids(
+        if let Some(chosen) = crate::related::choose(
             &mut self.picker_seam,
             self.form.hwnd,
             self.lang,
             &self.resources,
+            loaded,
             &self.texts,
-            "",
-            &title1,
-            &guids,
-            400,
-            300,
-            true,
-        ) else {
-            return;
-        };
-        self.load_search_result_guid(&chosen);
+            &guid,
+            crate::related::Relation::Items,
+        ) {
+            self.load_search_result_guid(&chosen);
+        }
     }
 
     /// Tools menu `$M_IGNOREMODS` / `$BTSHOWIGNORE`: native `CREATEIGNOREGUI`
@@ -3301,45 +3303,13 @@ impl PublicApp {
         }
     }
 
-    /// `$M_HIST_DEL` / `$M_HIST_SHOW` (58571–58606) and `$BTFINDERCUR`
-    /// (58590–58595): native history panel (`open_history`, F28) over this
-    /// editor's persistent `$G_HISTORY` stack (every loaded GUID is recorded
-    /// via `History::add`; delete/clear/load mutations are kept from
-    /// `HistoryResult::history`). Deviation: `open_history` is modal (Close
-    /// hides it), whereas the AutoIt panel toggles as a non-modal side window.
-    fn open_history_dialog(&mut self) {
-        let guid = self
-            .state
-            .as_ref()
-            .map(|state| state.editor.model.guid.clone())
-            .unwrap_or_default();
-        if !guid.trim().is_empty() {
-            let _ = self.history.add(guid.trim());
-        }
-        let lookup = history_lookup_for(self.loaded.as_ref(), &self.texts, &guid);
-        let workspace = self.tools().tool_sandbox_root().join("history").join("Workspace");
-        let options = crate::history_ui::HistoryOptions::new()
-            .with_workspace_dir(workspace)
-            .with_current_guid(guid.clone())
-            .with_history(self.history.clone())
-            .with_lookup(Box::new(lookup));
-        if let Some(result) =
-            crate::history_ui::open_history(self.form.hwnd, self.lang, &self.resources, options)
-        {
-            self.history = result.history.clone();
-            let load_guid = result.load_guid.trim().to_owned();
-            if !load_guid.is_empty() && load_guid != guid {
-                self.load_search_result_guid(&load_guid);
-            }
-        }
-    }
-
     fn handle_menu_command(&mut self, id: u32) {
         let Some(var) = self.form.menu_var_by_id(id) else {
             return;
         };
         match var {
-            "$M_HIST_DEL" | "$M_HIST_SHOW" => self.open_history_dialog(),
+            "$M_HIST_DEL" => self.clear_history(),
+            "$M_HIST_SHOW" => self.choose_from_history(),
             "$M_DEFCOMPOSE" => self.tools().open_mod_tools_dialog(false),
             "$M_DEFMODMAN" => self.tools().open_mod_tools_dialog(true),
             "$M_DEFFERTILITY" => self.tools().open_fertility_dialog(),
@@ -3484,7 +3454,7 @@ impl PublicApp {
                     self.notice_status(&error);
                 }
             }
-            "$BTFINDERCUR" => self.open_history_dialog(),
+            "$BTFINDERCUR" => self.toggle_history(),
             "$BTEXTRAS" | "$MAINFACTORYCHECK" | "$CBTERRAINTYPE" | "$CBREGION" | "$IGUID" => {}
             "$BTGETFRESHGUID" => self.open_clone_prompt(),
             "$BTICON" => self.open_icon_chooser_dialog(),
@@ -4750,7 +4720,7 @@ impl PublicApp {
         // in the other language and reloads.  Edits are preserved in state.
         let new_lang = match self.lang {
             Lang::English => Lang::German,
-            Lang::German => Lang::English,
+            _ => Lang::English,
         };
         let new_texts = self.resources.load_texts(new_lang).unwrap_or_default();
         let mut window = PUBLIC_WINDOW;

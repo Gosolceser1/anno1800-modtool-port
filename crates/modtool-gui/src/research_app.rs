@@ -1271,8 +1271,8 @@ impl ResearchApp {
     /// `2000006004`), then the GUID fallback.
     fn build_names(&self, layout: &ResearchLayout) -> NameTable {
         let gui_dir = layout.work_dir().join("data").join("config").join("gui");
-        let localized = read_mod_texts(&gui_dir.join(self.lang.game_text_file()));
-        let english = read_mod_texts(&gui_dir.join(Lang::English.game_text_file()));
+        let localized = read_mod_texts(&gui_dir.join(self.lang.text_file_name()));
+        let english = read_mod_texts(&gui_dir.join(Lang::English.text_file_name()));
         let mut names = NameTable::new();
         for guid in GODLIKE_GUIDS {
             let text = if self.texts.contains(guid) {
@@ -3334,7 +3334,7 @@ impl ResearchApp {
         self.hide_info();
         let new_lang = match self.lang {
             Lang::English => Lang::German,
-            Lang::German => Lang::English,
+            _ => Lang::English,
         };
         let new_texts = self.resources.load_texts(new_lang).unwrap_or_default();
         let Some(spec) = extra_form(FORM_ID) else {

@@ -2279,8 +2279,8 @@ impl NativeForm {
             }
             for item in menu.items {
                 let text = match lang {
-                    Lang::English => item.text_en,
                     Lang::German => item.text_de,
+                    _ => item.text_en,
                 };
                 if item.separator || text.is_empty() {
                     unsafe {

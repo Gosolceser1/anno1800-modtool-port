@@ -125,8 +125,8 @@
 //!     controls only, the typed vehicle state is not refreshed); first-run
 //!     `#welcome` help; `$BTFINDER` opens the configured external editor on
 //!     `Temp/export/current/assets.xml` via `ShellExecuteW` (honest notice
-//!     when missing); `$BTFINDERCUR` opens `history_ui::open_history` over the
-//!     persistent `History` stack (modal deviation); F44 `RELOADAPP` outcomes
+//!     when missing); `$BTFINDERCUR` toggles
+//!   the shared history window (`history_side`); F44 `RELOADAPP` outcomes
 //!     re-enter `app::run` in-process. `$DEFEXPORT` (SAVEVEHICLE 59566 →
 //!     `CREATEMOD`) opens the native F14 dialog (`createmod_ui::open_create_mod`)
 //!     with a `CreateModRequest` built by `build_create_mod_request` (name,
@@ -183,6 +183,7 @@ use crate::loader::{CatalogLoader, LoadedCatalog, LoaderEvent};
 use crate::model_viewer::{
     ModelViewer, ModelViewerOptions, model_viewer_button_image, open_model_viewer,
 };
+use crate::history_side::HistoryHost;
 use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages};
 use crate::product::{GuidAllocator, TriggerMode, free_guid_with_extra};
 use crate::resources::Resources;
@@ -268,8 +269,6 @@ pub struct VehicleApp {
     picker_seam: PickerSeam,
     /// Test/evidence override for the writable quicksave workspace root.
     quick_root_override: Option<PathBuf>,
-    /// Persistent `$G_HISTORY` stack (`HISTADDTHIS` on every load).
-    history: modtool_features::history::History,
     /// Test seam: writable `@ScriptDir` for F14 exports.
     export_root_override: Option<PathBuf>,
     /// Last F14 `CREATEMOD` request built by an export (test seam).
@@ -563,6 +562,23 @@ fn build_export(
     })
 }
 
+impl crate::history_side::HistoryHost for VehicleApp {
+    fn history_context(&self) -> crate::history_side::HistoryContext<'_> {
+        crate::history_side::HistoryContext {
+            window: self.form.hwnd,
+            lang: self.lang,
+            resources: &self.resources,
+            loaded: self.loaded.as_ref(),
+            texts: &self.texts,
+            guid: self.state.as_ref().map(|m| m.guid().to_owned()).unwrap_or_default(),
+        }
+    }
+
+    fn load_from_history(&mut self, guid: &str) {
+        self.load_search_result_guid(guid);
+    }
+}
+
 impl VehicleApp {
     /// Tool windows shared by all editors.
     fn tools(&self) -> crate::editor_tools::Tools<'_> {
@@ -627,7 +643,6 @@ impl VehicleApp {
             model_viewer: None,
             picker_seam: PickerSeam::default(),
             quick_root_override: None,
-            history: modtool_features::history::History::new(),
             export_root_override: None,
             last_create_request: None,
             quit: false,
@@ -896,7 +911,7 @@ impl VehicleApp {
             Ok(mut state) => {
                 // Trade settings are UI-global (`$G_*`/`TRADEROUTEPROPERTIES`).
                 state.trade = self.trade.clone();
-                let _ = self.history.add(state.guid());
+                self.add_to_history(state.guid());
                 self.current_icon = None;
                 self.state = Some(state);
                 self.sync_form_from_model();
@@ -1344,6 +1359,9 @@ impl VehicleApp {
     }
 
     fn dispatch_main(&mut self, event: UiEvent) {
+        if self.history_event(&event) {
+            return;
+        }
         match event {
             UiEvent::Close { window } | UiEvent::Destroyed { window }
                 if window == self.form.hwnd as isize =>
@@ -1731,45 +1749,13 @@ impl VehicleApp {
         }
     }
 
-    /// `$M_HIST_DEL` / `$M_HIST_SHOW` (58571–58606) and `$BTFINDERCUR`
-    /// (58590–58595): native history panel (`open_history`, F28) over this
-    /// editor's persistent `$G_HISTORY` stack (every loaded GUID is recorded
-    /// via `History::add`; delete/clear/load mutations are kept from
-    /// `HistoryResult::history`). Deviation: `open_history` is modal (Close
-    /// hides it), whereas the AutoIt panel toggles as a non-modal side window.
-    fn open_history_dialog(&mut self) {
-        let guid = self
-            .state
-            .as_ref()
-            .map(|state| state.guid().to_owned())
-            .unwrap_or_default();
-        if !guid.trim().is_empty() {
-            let _ = self.history.add(guid.trim());
-        }
-        let lookup = history_lookup_for(self.loaded.as_ref(), &self.texts, &guid);
-        let workspace = self.tools().tool_sandbox_root().join("history").join("Workspace");
-        let options = crate::history_ui::HistoryOptions::new()
-            .with_workspace_dir(workspace)
-            .with_current_guid(guid.clone())
-            .with_history(self.history.clone())
-            .with_lookup(Box::new(lookup));
-        if let Some(result) =
-            crate::history_ui::open_history(self.form.hwnd, self.lang, &self.resources, options)
-        {
-            self.history = result.history.clone();
-            let load_guid = result.load_guid.trim().to_owned();
-            if !load_guid.is_empty() && load_guid != guid {
-                self.load_search_result_guid(&load_guid);
-            }
-        }
-    }
-
     fn handle_menu_command(&mut self, id: u32) {
         let Some(var) = self.form.menu_var_by_id(id) else {
             return;
         };
         match var {
-            "$M_HIST_DEL" | "$M_HIST_SHOW" => self.open_history_dialog(),
+            "$M_HIST_DEL" => self.clear_history(),
+            "$M_HIST_SHOW" => self.choose_from_history(),
             "$M_DEFCOMPOSE" => self.tools().open_mod_tools_dialog(false),
             "$M_DEFMODMAN" => self.tools().open_mod_tools_dialog(true),
             "$M_DEFFERTILITY" => self.tools().open_fertility_dialog(),
@@ -2004,7 +1990,7 @@ impl VehicleApp {
                     self.notice_status(&error);
                 }
             }
-            "$BTFINDERCUR" => self.open_history_dialog(),
+            "$BTFINDERCUR" => self.toggle_history(),
             // Sidebar editor switches.
             "$DEFPRODUCT" => self.request_editor(EditorKind::Product),
             "$DEFFARM" => self.request_editor(EditorKind::Farm),
@@ -2967,7 +2953,7 @@ impl VehicleApp {
         }
         let new_lang = match self.lang {
             Lang::English => Lang::German,
-            Lang::German => Lang::English,
+            _ => Lang::English,
         };
         let new_texts = self.resources.load_texts(new_lang).unwrap_or_default();
         let mut window = VEHICLE_WINDOW;

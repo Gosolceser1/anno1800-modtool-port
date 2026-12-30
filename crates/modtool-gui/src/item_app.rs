@@ -53,9 +53,8 @@
 //! (`GETOBJECTPERCENT`, default `$ICRAFTAMOUNT` 15), `$BTADDRESBONUS`,
 //! `$BTNEEDPROVIDEADD`, `$BTPROVIDEBUILDING`/`$BTPROVIDEPRODUCT`,
 //! `$BTEXP1..6` (`SETEXPEDITION`, `$ODICTEXP` mapping, Perk amount 1 else 15),
-//! `$BTACTIONBUFF` (`#_tBuff` + `PROPSPREVIEW`), the four trigger-target
-//! buttons and `$BTSHOWMYITEMS` (`catalog_query::find_related_items` → native
-//! picker → `LOADOBJECT`) use the native pickers / shared helpers
+//! `$BTACTIONBUFF` (`#_tBuff` + `PROPSPREVIEW`) and the four trigger-target
+//! buttons use the native pickers / shared helpers
 //! (`PickerSeam`); `$BTICON` uses the native icon chooser.  `GENICONLIB` runs
 //! the native icon-library dialog and shows an explicit message when the
 //! ModTool directory is missing.  `PROPSPREVIEW` is also wired through
@@ -82,9 +81,8 @@
 //! * First-run `#welcome` help (`settings_ui::welcome_if_due`).
 //! * `$BTFINDER` opens the configured external editor on
 //!   `Temp/export/current/assets.xml` via `ShellExecuteW` (honest notice when
-//!   missing); `$BTFINDERCUR` opens `history_ui::open_history` over the
-//!   persistent `History` stack (`History::add` on each load, returned
-//!   mutations kept; modal deviation). F44 About outcomes that request
+//!   missing); `$BTFINDERCUR` toggles
+//!   the shared history window (`history_side`). F44 About outcomes that request
 //!   `RELOADAPP` prepare the restart and re-enter `app::run` in-process.
 //! * `$DEFEXPORT` (SAVEITEM 57219 → `CREATEMOD`) opens the native F14 dialog
 //!   (`createmod_ui::open_create_mod`) with a `CreateModRequest` built by
@@ -193,6 +191,7 @@ use crate::form::{Kind, Lang, translate};
 use crate::form_data_item::{ITEM_CONTROLS, ITEM_MENUS, ITEM_WINDOW};
 use crate::html_ui::{HtmlCommand, HtmlPanel, HtmlPanelOptions};
 use crate::loader::{CatalogLoader, LoadedCatalog, LoaderEvent};
+use crate::history_side::HistoryHost;
 use crate::native::{
     CONTROL_ID_BASE, CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages,
 };
@@ -418,8 +417,6 @@ pub struct ItemApp {
     picker_seam: PickerSeam,
     /// Test/evidence override for the writable quicksave workspace root.
     quick_root_override: Option<PathBuf>,
-    /// Persistent `$G_HISTORY` stack (`HISTADDTHIS` on every load).
-    history: modtool_features::history::History,
     /// Test seam: writable `@ScriptDir` for F14 exports.
     export_root_override: Option<PathBuf>,
     /// Last F14 `CREATEMOD` request built by an export (test seam).
@@ -678,6 +675,23 @@ fn option_field<'a>(model: &'a mut ItemModel, var: &str) -> Option<&'a mut Optio
     })
 }
 
+impl crate::history_side::HistoryHost for ItemApp {
+    fn history_context(&self) -> crate::history_side::HistoryContext<'_> {
+        crate::history_side::HistoryContext {
+            window: self.form.hwnd,
+            lang: self.lang,
+            resources: &self.resources,
+            loaded: self.loaded.as_ref(),
+            texts: &self.texts,
+            guid: self.editor.as_ref().map(|m| m.model.guid.clone()).unwrap_or_default(),
+        }
+    }
+
+    fn load_from_history(&mut self, guid: &str) {
+        self.load_search_result_guid(guid);
+    }
+}
+
 impl ItemApp {
     /// Tool windows shared by all editors.
     fn tools(&self) -> crate::editor_tools::Tools<'_> {
@@ -762,7 +776,6 @@ impl ItemApp {
             help_panel: None,
             picker_seam: PickerSeam::default(),
             quick_root_override: None,
-            history: modtool_features::history::History::new(),
             export_root_override: None,
             last_create_request: None,
             allocator,
@@ -1155,7 +1168,7 @@ impl ItemApp {
             load_trigger_state(self.resources.editor_files.as_deref(), &guid, &self.texts);
         self.close_item_preview();
         self.current_icon = None;
-        let _ = self.history.add(&guid);
+        self.add_to_history(&guid);
         self.editor = Some(editor);
         self.record_index = Some(record_index);
         self.node = node;
@@ -2255,6 +2268,9 @@ impl ItemApp {
     }
 
     fn dispatch_main(&mut self, event: UiEvent) {
+        if self.history_event(&event) {
+            return;
+        }
         // `PROPSPREVIEW` panel events: route its own window events and Esc
         // (the panel closes on Esc / WM_CLOSE; `ItemPreview::handle_event`).
         if let Some(preview) = self.item_preview.as_mut() {
@@ -2588,39 +2604,6 @@ impl ItemApp {
         }
     }
 
-    /// `$M_HIST_DEL` / `$M_HIST_SHOW` (58571–58606) and `$BTFINDERCUR`
-    /// (58590–58595): native history panel (`open_history`, F28) over this
-    /// editor's persistent `$G_HISTORY` stack (every loaded GUID is recorded
-    /// via `History::add`; delete/clear/load mutations are kept from
-    /// `HistoryResult::history`). Deviation: `open_history` is modal (Close
-    /// hides it), whereas the AutoIt panel toggles as a non-modal side window.
-    fn open_history_dialog(&mut self) {
-        let guid = self
-            .editor
-            .as_ref()
-            .map(|editor| editor.model.guid.clone())
-            .unwrap_or_default();
-        if !guid.trim().is_empty() {
-            let _ = self.history.add(guid.trim());
-        }
-        let lookup = history_lookup_for(self.loaded.as_ref(), &self.texts, &guid);
-        let workspace = self.tools().tool_sandbox_root().join("history").join("Workspace");
-        let options = crate::history_ui::HistoryOptions::new()
-            .with_workspace_dir(workspace)
-            .with_current_guid(guid.clone())
-            .with_history(self.history.clone())
-            .with_lookup(Box::new(lookup));
-        if let Some(result) =
-            crate::history_ui::open_history(self.form.hwnd, self.lang, &self.resources, options)
-        {
-            self.history = result.history.clone();
-            let load_guid = result.load_guid.trim().to_owned();
-            if !load_guid.is_empty() && load_guid != guid {
-                self.load_search_result_guid(&load_guid);
-            }
-        }
-    }
-
     /// Close the `PROPSPREVIEW` panel if one is open (`_GUIDELETE($PROPSGUI)`,
     /// 72692–72694).
     fn close_item_preview(&mut self) {
@@ -2759,7 +2742,8 @@ impl ItemApp {
             return;
         };
         match var {
-            "$M_HIST_DEL" | "$M_HIST_SHOW" => self.open_history_dialog(),
+            "$M_HIST_DEL" => self.clear_history(),
+            "$M_HIST_SHOW" => self.choose_from_history(),
             "$M_DEFCOMPOSE" => self.tools().open_mod_tools_dialog(false),
             "$M_DEFMODMAN" => self.tools().open_mod_tools_dialog(true),
             "$M_DEFFERTILITY" => self.tools().open_fertility_dialog(),
@@ -2868,8 +2852,7 @@ impl ItemApp {
                     self.notice_status(&error);
                 }
             }
-            "$BTFINDERCUR" => self.open_history_dialog(),
-            "$BTSHOWMYITEMS" => self.show_related_items(),
+            "$BTFINDERCUR" => self.toggle_history(),
             "$BTICON" => self.open_icon_chooser_dialog(),
             "$BTTEMPLATE" => {
                 // ITEM_EDITOR has no handler for the template button.
@@ -3375,43 +3358,6 @@ impl ItemApp {
         };
         self.trigger = apply_trigger_target_pick(&self.trigger, kind, &guid, &self.texts);
         self.sync_trigger_values();
-    }
-
-    /// `$BTSHOWMYITEMS` (`SHOWRELATEDITEMS`, 43780–43793): related items via
-    /// `catalog_query::find_related_items` → native picker → `LOADOBJECT`.
-    fn show_related_items(&mut self) {
-        let Some(guid) = self.editor.as_ref().map(|editor| editor.model.guid.clone()) else {
-            return;
-        };
-        let guids = {
-            let Some(loaded) = self.loaded.as_ref() else {
-                message_box(
-                    self.form.hwnd,
-                    "Load an assets.xml first (the related-items query needs the catalog).",
-                    APP_TITLE,
-                    0x30,
-                );
-                return;
-            };
-            crate::catalog_query::find_related_items(loaded, &[guid]).merged_guids()
-        };
-        let title1 = translate(self.lang, "Choose");
-        let Some(chosen) = crate::app::pick_guids(
-            &mut self.picker_seam,
-            self.form.hwnd,
-            self.lang,
-            &self.resources,
-            &self.texts,
-            "",
-            &title1,
-            &guids,
-            400,
-            300,
-            true,
-        ) else {
-            return;
-        };
-        self.load_search_result_guid(&chosen);
     }
 
     fn toggle_item_link(&mut self) {
@@ -4238,7 +4184,7 @@ impl ItemApp {
         }
         let new_lang = match self.lang {
             Lang::English => Lang::German,
-            Lang::German => Lang::English,
+            _ => Lang::English,
         };
         let new_texts = self.resources.load_texts(new_lang).unwrap_or_default();
         let mut window = ITEM_WINDOW;
