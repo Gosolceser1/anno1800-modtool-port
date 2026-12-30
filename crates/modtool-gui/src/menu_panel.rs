@@ -812,7 +812,9 @@ impl MenuPanel {
         let set = |var: &str, text: &str, enabled: bool| {
             form.set_menu_item("$MBUILDMENUCONTEXT", var, text, enabled);
         };
-        form.set_menu_pictures(host.resources, &INSERT_PICTURES);
+        for (item, file) in INSERT_PICTURES {
+            form.set_menu_picture(item, host.resources.res_file(file).as_deref());
+        }
         if is_menu {
             let text = format!("{}\"{selected_name}\"", gt("Clone and edit menu object "));
             set("$M_BM_EDITMENU", &text, true);

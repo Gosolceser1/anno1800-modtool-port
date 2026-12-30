@@ -1200,7 +1200,7 @@ pub struct NativeForm {
     pub background: u32,
     /// What the picture controls and buttons show, by control.
     pictures: RefCell<HashMap<isize, Picture>>,
-    /// Pictures of the menu items, by command.
+    /// Pictures of menu items by command id.
     menu_pictures: RefCell<HashMap<u32, Picture>>,
 }
 
@@ -1295,7 +1295,7 @@ impl NativeForm {
             hinstance,
             background: window.background,
             pictures: RefCell::new(HashMap::new()),
-            menu_pictures: RefCell::new(HashMap::new()),
+            menu_pictures: RefCell::default(),
         };
 
         // Image files that several controls show are read once.
@@ -2056,33 +2056,24 @@ impl NativeForm {
         self.show_menu_handle(menu, anchor, at_cursor)
     }
 
-    /// `_GUICTRLMENU_SETITEMBMP`: 32x32 pictures in front of menu items,
-    /// given as item variable and file in the `res` folder.
-    pub fn set_menu_pictures(&self, resources: &Resources, items: &[(&str, &str)]) {
-        for (var, file) in items {
-            if let Some(path) = resources.res_file(file) {
-                self.set_menu_picture(var, Some(&path));
-            }
-        }
-    }
-
-    /// Another picture for a menu item, or none.
-    pub fn set_menu_picture(&self, item_var: &str, file: Option<&Path>) {
-        let Some(&item) = self.menu_items.get(item_var) else {
+    /// `_GUICTRLMENU_SETITEMBMP`: the picture in front of a menu item, in
+    /// 32x32. `None` takes it away.
+    pub fn set_menu_picture(&self, item: &str, file: Option<&Path>) {
+        let Some(&id) = self.menu_items.get(item) else {
             return;
         };
-        let picture = file.and_then(|path| Picture::from_file(path, 32, 32));
+        let picture = file.and_then(|file| Picture::from_file(file, 32, 32));
         let mut info: MENUITEMINFOW = unsafe { std::mem::zeroed() };
         info.cbSize = size_of::<MENUITEMINFOW>() as u32;
         info.fMask = MIIM_BITMAP;
         info.hbmpItem = picture.as_ref().map_or(std::ptr::null_mut(), Picture::handle);
         for &menu in &self.menu_handles {
-            unsafe { SetMenuItemInfoW(menu as HMENU, item, 0 /* by command */, &info) };
+            unsafe { SetMenuItemInfoW(menu as HMENU, id, 0 /* by command */, &info) };
         }
         let mut pictures = self.menu_pictures.borrow_mut();
         match picture {
-            Some(picture) => pictures.insert(item, picture),
-            None => pictures.remove(&item),
+            Some(picture) => pictures.insert(id, picture),
+            None => pictures.remove(&id),
         };
     }
 
