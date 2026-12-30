@@ -172,10 +172,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use windows_sys::Win32::Foundation::{HWND, POINT, RECT};
-use windows_sys::Win32::Graphics::Gdi::{
-    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateDIBSection, DIB_RGB_COLORS, DeleteObject, GetDC,
-    HBITMAP, ReleaseDC, ScreenToClient,
-};
+use windows_sys::Win32::Graphics::Gdi::ScreenToClient;
 use windows_sys::Win32::UI::Controls::Dialogs::{
     GetOpenFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_HIDEREADONLY, OFN_NOCHANGEDIR,
     OFN_PATHMUSTEXIST, OPENFILENAMEW,
@@ -185,8 +182,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     EnableWindow, GetAsyncKeyState, VK_ESCAPE, VK_RBUTTON, VK_RETURN, VK_SHIFT,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    BM_SETIMAGE, GetCursorPos, GetWindowRect, PostMessageW, STM_SETIMAGE, SendMessageW,
-    SetForegroundWindow, WM_CLOSE,
+    GetCursorPos, GetWindowRect, PostMessageW, SendMessageW, SetForegroundWindow, WM_CLOSE,
 };
 
 use image::{Rgba, RgbaImage};
@@ -782,55 +778,6 @@ fn write_png(image: &RgbaImage, destination: &Path) -> Result<(), String> {
         .map_err(|error| format!("cannot write {}: {error}", destination.display()))
 }
 
-/// Create a 32-bit top-down DIB section from an RGBA image (same layout as the
-/// native form's private bitmap loader).
-fn create_hbitmap(image: &RgbaImage) -> Option<HBITMAP> {
-    let (width, height) = image.dimensions();
-    if width == 0 || height == 0 || width > 8192 || height > 8192 {
-        return None;
-    }
-    unsafe {
-        let screen = GetDC(std::ptr::null_mut());
-        let mut info: BITMAPINFO = std::mem::zeroed();
-        info.bmiHeader = BITMAPINFOHEADER {
-            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-            biWidth: width as i32,
-            biHeight: -(height as i32),
-            biPlanes: 1,
-            biBitCount: 32,
-            biCompression: BI_RGB,
-            biSizeImage: 0,
-            biXPelsPerMeter: 0,
-            biYPelsPerMeter: 0,
-            biClrUsed: 0,
-            biClrImportant: 0,
-        };
-        let mut bits: *mut c_void = std::ptr::null_mut();
-        let bitmap = CreateDIBSection(
-            screen,
-            &info,
-            DIB_RGB_COLORS,
-            &mut bits,
-            std::ptr::null_mut(),
-            0,
-        );
-        if bitmap.is_null() || bits.is_null() {
-            ReleaseDC(std::ptr::null_mut(), screen);
-            return None;
-        }
-        let dst = std::slice::from_raw_parts_mut(bits as *mut u8, (width * height * 4) as usize);
-        for (index, pixel) in image.pixels().enumerate() {
-            let [r, g, b, a] = pixel.0;
-            dst[index * 4] = b;
-            dst[index * 4 + 1] = g;
-            dst[index * 4 + 2] = r;
-            dst[index * 4 + 3] = a;
-        }
-        ReleaseDC(std::ptr::null_mut(), screen);
-        Some(bitmap)
-    }
-}
-
 fn screen_cursor() -> Option<POINT> {
     let mut point: POINT = unsafe { std::mem::zeroed() };
     let ok = unsafe { GetCursorPos(&mut point) };
@@ -994,7 +941,6 @@ pub struct ImportImageDialog {
     key_active: bool,
     /// Last composed 128×128 preview (`$HDRAWIMG` scratch concept).
     preview: RgbaImage,
-    preview_bitmap: isize,
     last_sample: Option<u32>,
     cursor_pixel: Option<(u32, u32)>,
     painting: bool,
@@ -1073,7 +1019,6 @@ impl ImportImageDialog {
             restore_mode: false,
             key_active: false,
             preview: RgbaImage::new(IMPORT_IMAGE_PIXELS, IMPORT_IMAGE_PIXELS),
-            preview_bitmap: 0,
             last_sample: None,
             cursor_pixel: None,
             painting: false,
@@ -1213,19 +1158,7 @@ impl ImportImageDialog {
             IMPORT_IMAGE_SIZE,
             image::imageops::FilterType::Nearest,
         );
-        let Some(hwnd) = self.form.hwnd_by_var("$IPIC") else {
-            return;
-        };
-        let Some(bitmap) = create_hbitmap(&display) else {
-            return;
-        };
-        let old = unsafe { SendMessageW(hwnd, STM_SETIMAGE, 0, bitmap as isize) };
-        if old != 0 && old != bitmap as isize {
-            unsafe {
-                DeleteObject(old as *mut c_void);
-            }
-        }
-        self.preview_bitmap = bitmap as isize;
+        self.form.set_image_rgba("$IPIC", &display);
     }
 
     /// `$SAMPLE` background (`GUICtrlSetBkColor($SAMPLE, $SCOLOR)`, 43512).
@@ -1574,17 +1507,6 @@ impl ModalCore for ImportImageDialog {
 
     fn take_error(&mut self) -> Option<String> {
         self.error.take()
-    }
-}
-
-impl Drop for ImportImageDialog {
-    fn drop(&mut self) {
-        if self.preview_bitmap != 0 {
-            unsafe {
-                DeleteObject(self.preview_bitmap as *mut c_void);
-            }
-            self.preview_bitmap = 0;
-        }
     }
 }
 
@@ -2025,7 +1947,6 @@ pub struct IconChooserState {
     background: RgbaImage,
     image_cache: HashMap<PathBuf, RgbaImage>,
     cell_vars: Vec<&'static str>,
-    cell_bitmaps: Vec<isize>,
     cell_tooltips: Vec<String>,
     /// Chosen full path (clicked file) or `None`.
     pub result: Option<String>,
@@ -2098,7 +2019,6 @@ impl IconChooserState {
             background,
             image_cache: HashMap::new(),
             cell_vars,
-            cell_bitmaps: vec![0; ICON_CHOOSER_CELLS],
             cell_tooltips: vec![String::new(); ICON_CHOOSER_CELLS],
             result: None,
             done: false,
@@ -2161,23 +2081,7 @@ impl IconChooserState {
         let Some(var) = self.cell_vars.get(cell).copied() else {
             return;
         };
-        if let Some(hwnd) = self.form.hwnd_by_var(var) {
-            if let Some(hbmp) = create_hbitmap(bitmap) {
-                let old = unsafe { SendMessageW(hwnd, BM_SETIMAGE, 0, hbmp as isize) };
-                if old != 0 && old != hbmp as isize {
-                    unsafe {
-                        DeleteObject(old as *mut c_void);
-                    }
-                }
-                if let Some(slot) = self.cell_bitmaps.get_mut(cell) {
-                    *slot = hbmp as isize;
-                } else {
-                    unsafe {
-                        DeleteObject(hbmp);
-                    }
-                }
-            }
-        }
+        self.form.set_image_rgba(var, bitmap);
         self.form.set_text(var, text);
         self.form.update_tip(var, tooltip);
         if let Some(slot) = self.cell_tooltips.get_mut(cell) {
@@ -2322,19 +2226,6 @@ impl ModalCore for IconChooserState {
 
     fn take_result(&mut self) -> Option<String> {
         self.result.take()
-    }
-}
-
-impl Drop for IconChooserState {
-    fn drop(&mut self) {
-        for handle in &mut self.cell_bitmaps {
-            if *handle != 0 {
-                unsafe {
-                    DeleteObject(*handle as *mut c_void);
-                }
-                *handle = 0;
-            }
-        }
     }
 }
 

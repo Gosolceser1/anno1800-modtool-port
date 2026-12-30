@@ -238,12 +238,11 @@ pub(crate) fn run(args: &FeaturesArgs) -> Result<()> {
                 println!("{}", serde_json::to_string_pretty(&value)?);
             } else {
                 println!(
-                    "split-assets: {} assets scanned, {} matched, {} extracted ({} base chain), {} dependency base(s), {} fixed",
+                    "split-assets: {} assets scanned, {} matched, {} extracted ({} base chain), {} fixed",
                     report.summary.assets_scanned,
                     report.summary.assets_matched,
                     report.summary.extracted_top_level,
                     report.summary.extracted_base_asset,
-                    report.summary.dependency_bases_extracted,
                     report.summary.fixed_dependencies
                 );
                 println!(

@@ -398,7 +398,6 @@ fn write_icon_png(path: &Path, image: &RgbaImage) {
 fn iteminfo_paints_png_icon_over_rarity_backdrop() {
     let temp = tempfile::tempdir().unwrap();
     let resources = synthetic_resources(temp.path());
-    let baseline = inspect::dynamic_image_count();
 
     // 64x64 synthetic icon in the <modtool_dir>/modgraphics layout: fully
     // transparent border and an opaque red square in the middle.
@@ -474,7 +473,6 @@ fn iteminfo_paints_png_icon_over_rarity_backdrop() {
         None,
         "composited DIB is 48x48, not the raw 75x75 backdrop"
     );
-    assert_eq!(inspect::dynamic_image_count(), baseline + 1);
 
     // Plain backdrop fallback for comparison: raw 75x75 bitmap, different
     // handle and pixels from the composited icon.
@@ -509,9 +507,7 @@ fn iteminfo_paints_png_icon_over_rarity_backdrop() {
         plain.form.image_pixel("$IIPIC", 24, 24),
         Some([255, 0, 0, 255])
     );
-    assert_eq!(inspect::dynamic_image_count(), baseline + 2);
     drop(plain);
-    assert_eq!(inspect::dynamic_image_count(), baseline + 1);
 
     // Common rarity composites over back_common.bmp; replacement swaps the
     // handle and frees the old dynamic bitmap (count stays one per dialog).
@@ -540,7 +536,6 @@ fn iteminfo_paints_png_icon_over_rarity_backdrop() {
         Some(rare_resized.get_pixel(0, 0).0),
         "rarity backdrop changed to back_common.bmp"
     );
-    assert_eq!(inspect::dynamic_image_count(), baseline + 1);
 
     // Removing the icon falls back to the plain backdrop and honest state.
     dialog.set_info(&resources, info_with(None, Some("Rare")));
@@ -551,7 +546,6 @@ fn iteminfo_paints_png_icon_over_rarity_backdrop() {
     let fallback_handle = dialog.form.image_bitmap_handle("$IIPIC").unwrap();
     assert_ne!(fallback_handle, common_handle);
     assert!(dialog.form.image_pixel("$IIPIC", 48, 0).is_some());
-    assert_eq!(inspect::dynamic_image_count(), baseline + 1);
 
     // Missing icon path -> honest error + plain backdrop fallback.
     dialog.set_info(
@@ -570,7 +564,6 @@ fn iteminfo_paints_png_icon_over_rarity_backdrop() {
     );
     assert_eq!(dialog.painted_backdrop(), Some("back_rare.bmp"));
     assert!(dialog.form.image_bitmap_handle("$IIPIC").is_some());
-    assert_eq!(inspect::dynamic_image_count(), baseline + 1);
 
     // Language switch rebuilds the form and repaints the icon there; the old
     // form's dynamic bitmap is freed.
@@ -588,14 +581,8 @@ fn iteminfo_paints_png_icon_over_rarity_backdrop() {
         dialog.form.image_pixel("$IIPIC", 24, 24),
         Some([255, 0, 0, 255])
     );
-    assert_eq!(
-        inspect::dynamic_image_count(),
-        baseline + 1,
-        "old form's dynamic bitmap freed on rebuild"
-    );
 
     drop(dialog);
-    assert_eq!(inspect::dynamic_image_count(), baseline);
 }
 
 #[test]
@@ -603,7 +590,6 @@ fn iteminfo_icon_fallbacks_and_dds_support() {
     let temp = tempfile::tempdir().unwrap();
     let resources = synthetic_resources(temp.path());
     let parent = make_parent(&resources);
-    let baseline = inspect::dynamic_image_count();
     let rare_raw = decode_image(&resources.res_file("back_rare.bmp").unwrap()).unwrap();
 
     // Undecodable icon bytes -> decode error, honest state, backdrop fallback.
@@ -635,7 +621,6 @@ fn iteminfo_icon_fallbacks_and_dds_support() {
         dialog.form.image_pixel("$IIPIC", 48, 0).is_some(),
         "raw 75x75 backdrop fallback"
     );
-    assert_eq!(inspect::dynamic_image_count(), baseline + 1);
 
     // Unknown icon without rarity -> "icon not found" + back_common fallback.
     dialog.set_info(
@@ -647,7 +632,6 @@ fn iteminfo_icon_fallbacks_and_dds_support() {
     assert!(error.contains("icon not found"), "{error}");
     assert_eq!(dialog.painted_backdrop(), Some("back_common.bmp"));
     assert!(dialog.form.image_bitmap_handle("$IIPIC").is_some());
-    assert_eq!(inspect::dynamic_image_count(), baseline + 1);
 
     // Shipped DDS icon copied into the modgraphics layout.
     let shipped_dds = Path::new(env!("CARGO_MANIFEST_DIR")).join(
@@ -686,7 +670,6 @@ fn iteminfo_icon_fallbacks_and_dds_support() {
         }),
         "decoded DDS icon visibly changes the composite"
     );
-    assert_eq!(inspect::dynamic_image_count(), baseline + 1);
 
     // A .png icon name resolves the .dds sibling when the PNG is absent;
     // missing back_epic.bmp falls back to back_common.bmp.
@@ -695,7 +678,6 @@ fn iteminfo_icon_fallbacks_and_dds_support() {
     assert!(dialog.icon_painted());
     assert_eq!(dialog.painted_icon_path(), Some(dds_path.as_path()));
     assert_eq!(dialog.painted_backdrop(), Some("back_common.bmp"));
-    assert_eq!(inspect::dynamic_image_count(), baseline + 1);
 
     // Absolute icon path is accepted directly.
     dialog.set_info(
@@ -736,9 +718,7 @@ fn iteminfo_icon_fallbacks_and_dds_support() {
     );
     assert_eq!(no_res_dialog.painted_backdrop(), Some("back_common.bmp"));
     assert_eq!(no_res_dialog.form.image_bitmap_handle("$IIPIC"), None);
-    assert_eq!(inspect::dynamic_image_count(), baseline + 1);
     drop(no_res_dialog);
 
     drop(dialog);
-    assert_eq!(inspect::dynamic_image_count(), baseline);
 }

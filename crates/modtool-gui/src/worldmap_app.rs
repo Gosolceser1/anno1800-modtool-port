@@ -32,8 +32,7 @@ use crate::form_data_extra;
 use crate::html_ui::{HtmlPanel, close_info_box, dispatch_info_box, show_info_box};
 use crate::messages::Messages;
 use crate::native::{
-    CreateOptions, NativeForm, SESSION_MENU_BITMAP_FILES, UiEvent, drain_events,
-    global_menu_bitmap_pairs, pump_messages,
+    CreateOptions, NativeForm, UiEvent, drain_events, pump_messages,
 };
 use crate::packaging::{zip_pack, zip_unpack};
 use crate::pickers::{FileDlgOptions, SessionNameOptions, file_dlg, get_session_name};
@@ -43,6 +42,13 @@ use crate::{guids, paths};
 const FORM_ID: &str = "F60";
 /// Size of `$FLAGS`, `$FLAGLABELS` and `$WMEXPEDITIONS` in the original.
 const MAX_SESSIONS: usize = 128;
+/// Region flags in front of the "Add session" menu items (76775-76781).
+const SESSION_FLAGS: [(&str, &str); 4] = [
+    ("$M_BM_ADDMODERATE", "flag_moderate.bmp"),
+    ("$M_BM_ADDCOLONY", "flag_colony01.bmp"),
+    ("$M_BM_ADDARCTIC", "flag_arctic.bmp"),
+    ("$M_BM_ADDAFRICA", "flag_africa.bmp"),
+];
 /// "Hold CTRL and click to create selected route", drawn on the map.
 const HINT_LABEL: &str = "F60-I0046";
 const WHITE: u32 = 0xFF_FFFF;
@@ -271,6 +277,7 @@ impl WorldMapApp {
                 ..CreateOptions::default()
             },
         )?;
+        form.set_menu_pictures(&resources, &SESSION_FLAGS);
         let silent = opts.auto_close_ms.is_some() || opts.exit_after_bind;
         let map = resources
             .res_file(MAP_PICTURE_FILE)
@@ -964,16 +971,7 @@ impl WorldMapApp {
         if !self.prepare_menu(x, y) {
             return;
         }
-        let flags = global_menu_bitmap_pairs(
-            &self.resources,
-            &self.form,
-            &SESSION_MENU_BITMAP_FILES,
-            32,
-            32,
-        );
-        let command = self
-            .form
-            .show_menu_var_with_bitmaps("$MSESSIONCONTEXT", true, &flags);
+        let command = self.form.show_menu_var("$MSESSIONCONTEXT", true);
         if let Some(var) = command.and_then(|id| self.form.menu_var_by_id(id)) {
             self.click(var);
         }

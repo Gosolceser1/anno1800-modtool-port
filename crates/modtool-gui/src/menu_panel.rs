@@ -35,6 +35,12 @@ const LIST: &str = "$LBUILDMENULIST";
 pub(crate) const HOST_MENU_FILTER: &str =
     "_lMenuAll;_lMenuConsumable;_lMenuGoods;_lMenuResidents;_lMenuTown";
 
+/// Pictures of the two insert commands (66127-66129).
+const INSERT_PICTURES: [(&str, &str); 2] = [
+    ("$M_BM_ADDSUBMENU", "bt_newmenu_cm.png"),
+    ("$M_BM_ADDPRODCHAIN", "bt_newmenu_cp.png"),
+];
+
 thread_local! {
     /// `$G_MENUMODE`: "Preview currently imported object" stays as chosen
     /// until the program ends.
@@ -806,25 +812,15 @@ impl MenuPanel {
         let set = |var: &str, text: &str, enabled: bool| {
             form.set_menu_item("$MBUILDMENUCONTEXT", var, text, enabled);
         };
-        let mut pictures = crate::native::global_menu_bitmap_pairs(
-            host.resources,
-            form,
-            &crate::native::BUILD_MENU_BITMAP_FILES,
-            32,
-            32,
-        );
+        form.set_menu_pictures(host.resources, &INSERT_PICTURES);
         if is_menu {
             let text = format!("{}\"{selected_name}\"", gt("Clone and edit menu object "));
             set("$M_BM_EDITMENU", &text, true);
-            let icon = icons
-                .icon_file(selected)
-                .and_then(|path| crate::native::scale_file_to_hbitmap(&path, 32, 32));
-            if let (Some(icon), Some(id)) = (icon, form.menu_items.get("$M_BM_EDITMENU")) {
-                pictures.push((*id, icon));
-            }
+            form.set_menu_picture("$M_BM_EDITMENU", icons.icon_file(selected).as_deref());
         } else {
             let text = gt("Cloning is available for menu entries only");
             set("$M_BM_EDITMENU", &text, false);
+            form.set_menu_picture("$M_BM_EDITMENU", None);
         }
         if is_menu && buildmenu::is_custom_menu(&layout, selected).unwrap_or(false) {
             let text = format!("{} \"{selected_name}\"", gt("Unhook custom menu:"));
@@ -866,7 +862,7 @@ impl MenuPanel {
             };
             set(var, &text, true);
         }
-        form.show_menu_var_with_bitmaps("$MBUILDMENUCONTEXT", true, &pictures)
+        form.show_menu_var("$MBUILDMENUCONTEXT", true)
     }
 
     /// `CHECKCUSTOMMENU` (71764): run a command of that menu. Afterwards the

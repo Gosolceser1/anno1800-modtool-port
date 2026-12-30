@@ -923,6 +923,20 @@ pub(crate) fn app_mode_for_editor(kind: EditorKind) -> Option<modtool_features::
     }
 }
 
+/// The editor to open for the saved `appmode` (`_MAINLOOP` 43284).
+fn editor_for_app_mode(mode: modtool_features::settings::AppMode) -> EditorKind {
+    [
+        EditorKind::Farm,
+        EditorKind::Factory,
+        EditorKind::Item,
+        EditorKind::Vehicle,
+        EditorKind::Public,
+    ]
+    .into_iter()
+    .find(|&editor| app_mode_for_editor(editor) == Some(mode))
+    .unwrap_or(EditorKind::Product)
+}
+
 fn path_is_within(path: &Path, base: &Path) -> bool {
     let absolute_path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
     let absolute_base = std::path::absolute(base).unwrap_or_else(|_| base.to_path_buf());
@@ -1261,8 +1275,11 @@ struct SessionObservation {
 
 static SESSION_OBSERVATION: Mutex<Option<SessionObservation>> = Mutex::new(None);
 
+/// Position of a window, unless it is minimized.
 fn hwnd_origin(hwnd: HWND) -> Option<(i32, i32)> {
-    if hwnd.is_null() {
+    if hwnd.is_null()
+        || unsafe { windows_sys::Win32::UI::WindowsAndMessaging::IsIconic(hwnd) } != 0
+    {
         return None;
     }
     let mut rect: windows_sys::Win32::Foundation::RECT = unsafe { std::mem::zeroed() };
@@ -1319,13 +1336,9 @@ impl StartupExitGuard {
         }
     }
 
-    fn observe_session(&mut self) {
-        if let Some(observation) = take_editor_session() {
-            self.lang = observation.lang;
-            if observation.window_origin.is_some() {
-                self.window_origin = observation.window_origin;
-            }
-        }
+    fn observe_session(&mut self, session: SessionObservation) {
+        self.lang = session.lang;
+        self.window_origin = session.window_origin.or(self.window_origin);
     }
 
     fn set_editor(&mut self, editor: EditorKind) {
@@ -1344,10 +1357,7 @@ impl StartupExitGuard {
         let _message = crate::infomsg_ui::show_info_msg(&options, &self.resources);
         let _ = pump_messages(0);
         crate::history_side::store(&self.app_dir);
-        let report = crate::startup::cache_files_at_exit(&self.app_dir, &self.resources);
-        for warning in &report.warnings {
-            eprintln!("warning: {warning}");
-        }
+        crate::startup::write_exit_caches(&self.app_dir);
     }
 }
 
@@ -1376,6 +1386,8 @@ impl Drop for StartupExitGuard {
 pub struct LaunchOptions {
     /// Editor selected on the command line (`--editor product|farm|factory`).
     pub editor: EditorKind,
+    /// Open the editor of the last session instead of `editor`.
+    pub last_editor: bool,
     pub assets: Option<PathBuf>,
     pub res: Option<PathBuf>,
     pub editor_files: Option<PathBuf>,
@@ -1529,7 +1541,8 @@ pub fn run(options: LaunchOptions) -> Result<(), String> {
     let _history = crate::history_side::CloseOnExit;
     let mut exit_guard: Option<StartupExitGuard> = None;
     let mut first_editor = true;
-    if crate::paths::uses_home() {
+    let mut main_editor: Option<EditorKind> = None;
+    'run: loop {
         let resources = Resources::discover(
             options.assets.as_deref(),
             options.res.as_deref(),
@@ -1537,42 +1550,13 @@ pub fn run(options: LaunchOptions) -> Result<(), String> {
             options.texts.as_deref(),
             options.modtool_dir.as_deref(),
         );
-        crate::paths::prepare_home(&resources)?;
-        crate::form::load_user_translations(&crate::paths::home(&resources));
-    }
-    let mut main_editor: Option<EditorKind> = None;
-    'run: loop {
+        let home = crate::paths::home(&resources);
+        let mut started = None;
         if startup_due(&options) {
-            let resources = Resources::discover(
-                options.assets.as_deref(),
-                options.res.as_deref(),
-                options.editor_files.as_deref(),
-                options.texts.as_deref(),
-                options.modtool_dir.as_deref(),
-            );
-            let app_dir = crate::settings_ui::settings_app_root(&resources);
-            let startup_options =
-                crate::startup::StartupOptions::new(std::ptr::null_mut(), &resources)
-                    .with_app_dir(&app_dir);
-            match crate::startup::run_startup(std::ptr::null_mut(), &startup_options) {
-                Ok(outcome) => {
-                    if outcome.cancelled {
-                        return Ok(());
-                    }
-                    crate::startup::apply_startup_language(&mut options, &outcome);
-                    crate::history_side::restore(&app_dir);
-                    if first_editor && outcome.welcome_due {
-                        options.welcome_help = true;
-                    }
-                    // Startup wrote Temp/app_running (42987–42989): every exit
-                    // path below must save the exit INI and remove the marker.
-                    exit_guard = Some(StartupExitGuard::new(
-                        app_dir,
-                        resources,
-                        options.lang,
-                        options.editor,
-                    ));
-                }
+            let keys = crate::startup::StartupKeys::pressed();
+            started = match crate::startup::run_startup(&home, &resources, options.lang, keys) {
+                Ok(Some(started)) => Some(started),
+                Ok(None) => return Ok(()),
                 Err(error) => {
                     message_box(
                         std::ptr::null_mut(),
@@ -1582,31 +1566,42 @@ pub fn run(options: LaunchOptions) -> Result<(), String> {
                     );
                     return Err(error);
                 }
+            };
+        } else if crate::paths::uses_home() {
+            crate::paths::prepare_home(&home, &resources, |_| {})?;
+            crate::form::load_user_translations(&home);
+        }
+        if let Some(started) = &started {
+            options.lang = started.settings.language;
+            if std::mem::take(&mut options.last_editor) {
+                options.editor = editor_for_app_mode(started.settings.app_mode);
             }
+            if options.x.is_none() || options.y.is_none() {
+                (options.x, options.y) =
+                    crate::startup::saved_origin(&started.settings).unzip();
+            }
+            options.welcome_help |= first_editor && started.welcome;
+            crate::history_side::restore(&home);
+            // Start-up wrote Temp/app_running (42987): every exit path below
+            // must save the settings and remove it.
+            exit_guard = Some(StartupExitGuard::new(
+                home,
+                resources.clone(),
+                options.lang,
+                options.editor,
+            ));
         } else if !first_editor {
-            // In-process restart without startup (evidence/test launches):
-            // re-read the saved settings and apply the UI language.
-            let resources = Resources::discover(
-                options.assets.as_deref(),
-                options.res.as_deref(),
-                options.editor_files.as_deref(),
-                options.texts.as_deref(),
-                options.modtool_dir.as_deref(),
-            );
-            let app_dir = crate::settings_ui::settings_app_root(&resources);
-            if let Ok(load) = modtool_features::settings::Settings::load(&app_dir) {
+            // Restart without start-up (test launches): the language may have
+            // changed.
+            if let Ok(load) = modtool_features::settings::Settings::load(&home) {
                 options.lang = load.settings.language;
             }
         }
         if crate::paths::uses_home() {
-            crate::save_tools::start_session(&Resources::discover(
-                options.assets.as_deref(),
-                options.res.as_deref(),
-                options.editor_files.as_deref(),
-                options.texts.as_deref(),
-                options.modtool_dir.as_deref(),
-            ));
+            crate::save_tools::start_session(&resources);
         }
+        // Closes the title splash.
+        drop(started);
         loop {
             if options.guid.is_some()
                 && crate::paths::uses_home()
@@ -1651,8 +1646,14 @@ pub fn run(options: LaunchOptions) -> Result<(), String> {
                     crate::worldmap_app::WorldMapApp::new(editor_options)?.run_loop()
                 }
             };
-            if let Some(guard) = exit_guard.as_mut() {
-                guard.observe_session();
+            if let Some(session) = take_editor_session() {
+                // `WM_MOVE` (66033): the next editor opens at the same place.
+                if let Some((x, y)) = session.window_origin {
+                    (options.x, options.y) = (Some(x), Some(y));
+                }
+                if let Some(guard) = exit_guard.as_mut() {
+                    guard.observe_session(session);
+                }
             }
             if app_mode_for_editor(options.editor).is_some() {
                 main_editor = Some(options.editor);

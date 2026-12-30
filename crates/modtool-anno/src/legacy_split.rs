@@ -85,14 +85,10 @@
 //!   run such as `---` still left `--`; `CreateComment` then threw (and the
 //!   stale `newChild` could be inserted elsewhere). The sanitizer now collapses
 //!   hyphen runs until none remain, so the comment is emitted legally.
-//! * **Normal-mode `-f` silently failed for unselected bases** (lines 410-443
-//!   and 690-718): C# only recursed into `BaseAssetGUID` chains in the `-g`
-//!   branch, and its single pass depended on directory order. This port now
-//!   extracts any missing base chain needed by a `BaseAssetGUID` file before
-//!   the merge/fix stages (counted in
-//!   [`LegacySplitSummary::dependency_bases_extracted`]) and runs the `-f` pass
-//!   to a fixpoint, so chains resolve regardless of filename order.
-//! * **Silent missing dependencies**: unresolved base assets/base files, a
+//! * **The `-f` pass depended on directory order** (lines 410-443): it now runs
+//!   to a fixpoint, so chains resolve regardless of filename order. As in C#,
+//!   a derived asset whose base was not exported gets no output file.
+//! * **Silent missing dependencies**: unresolved base files, a
 //!   missing `-g` GUID, and a missing `BaseAssetGUID` on a derived file now
 //!   produce summary warnings instead of silently producing no output. The
 //!   explicit `PaMSy` skip remains a documented compatibility exception.
@@ -225,6 +221,8 @@ use modtool_core::asset_xml::{Document, NodeId, NodeKind, XmlError};
 use modtool_core::path::SafeRelativePath;
 use serde::Serialize;
 use thiserror::Error;
+
+use crate::progress;
 
 // ---------------------------------------------------------------------------
 // Legacy constants (Program.cs lines 140-167, 832-833, 724-790)
@@ -609,8 +607,8 @@ pub struct ModToolTargets {
     /// the parent of `<out>`).
     pub sibling_root: PathBuf,
     /// Destination of the accumulated `collection.xml` (legacy:
-    /// `<cwd>/collection.xml`).
-    pub collection_path: PathBuf,
+    /// `<cwd>/collection.xml`). `None` when the cache step writes it anyway.
+    pub collection_path: Option<PathBuf>,
 }
 
 /// Parsed legacy command line (`Main` lines 227-274).
@@ -761,10 +759,6 @@ pub struct LegacySplitSummary {
     pub extracted_top_level: usize,
     /// Files written to `<out>/BaseAssetGUID/`.
     pub extracted_base_asset: usize,
-    /// Base-chain assets extracted only because `-f` needed them while
-    /// completing dependencies. C# extracted such bases only in `-g` mode and
-    /// silently left derived assets unfixed when the base was not selected.
-    pub dependency_bases_extracted: usize,
     /// Fixlist assets rebuilt from templates, properties and scalar values.
     pub merged_template_assets: usize,
     /// Derived assets written to `<out>/` by `-f` dependency fixing.
@@ -1090,7 +1084,7 @@ fn run_pipeline(
     };
     let replaced = prepare_output_root(&out, options.overwrite)?;
     let (sibling_root, collection_path) = match targets {
-        Some((sibling, collection)) => (Some(sibling), Some(collection)),
+        Some((sibling, collection)) => (Some(sibling), collection),
         None => (None, None),
     };
 
@@ -1135,6 +1129,23 @@ struct Pipeline<'a> {
     base_level: BTreeSet<String>,
 }
 
+/// An asset chosen by the template list.
+struct Selected {
+    asset: NodeId,
+    guid: String,
+    file_name: String,
+    /// It has a `BaseAssetGUID`.
+    derived: bool,
+    /// Additional folders beside `<out>`.
+    folders: Vec<&'static str>,
+}
+
+/// [`progress::parallel`] that reports `message` for the progress window.
+fn parallel<T: Sync, R: Send>(items: &[T], message: &str, work: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let status = |done| progress::report("", message, done, items.len());
+    progress::parallel(items, status, work)
+}
+
 impl Pipeline<'_> {
     fn warn(&mut self, message: impl Into<String>) {
         self.summary.warnings.push(message.into());
@@ -1142,9 +1153,6 @@ impl Pipeline<'_> {
 
     fn run(&mut self, assets: &Document) -> Result<(), LegacySplitError> {
         self.extract(assets)?;
-        if self.options.fix {
-            self.ensure_fix_bases(assets)?;
-        }
         self.merge_templates()?;
         if self.options.fix {
             self.fix_dependencies()?;
@@ -1177,6 +1185,7 @@ impl Pipeline<'_> {
             return Ok(());
         }
 
+        let mut selected: Vec<Selected> = Vec::new();
         for asset in asset_definitions(assets) {
             self.summary.assets_scanned += 1;
             let template = self.asset_text(assets, asset, &["Template"]);
@@ -1197,17 +1206,57 @@ impl Pipeline<'_> {
                 continue;
             }
             let file_name = make_file_name(&guid, &name, Some(self.translator));
-            let wrapper = build_asset_wrapper(assets, asset, &guid)?;
-            let bytes = serialize_legacy_document(&wrapper).into_bytes();
-            if !base_guid.is_empty() {
-                self.save_base_wrapper(&file_name, &bytes)?;
+            // xmlSaveToFolders is called for top-level saves in normal mode
+            // only (extract_assets lines 714-715).
+            let folders = if self.sibling_root.is_some() && base_guid.is_empty() {
+                modtool_folders_for_template(&template)
             } else {
-                // xmlSaveToFolders is called for top-level saves in normal
-                // mode only (extract_assets lines 714-715).
-                self.save_top_level_wrapper(&file_name, &bytes, &template, true)?;
+                Vec::new()
+            };
+            let new = if base_guid.is_empty() {
+                self.summary.extracted_top_level += 1;
+                self.top_level.insert(file_name.clone())
+            } else {
+                self.summary.extracted_base_asset += 1;
+                self.base_level.insert(file_name.clone())
+            };
+            if !new {
+                self.warn(format!(
+                    "duplicate output file name {file_name:?}; the later asset overwrote the earlier one"
+                ));
+                selected.retain(|earlier| {
+                    earlier.file_name != file_name || earlier.derived == base_guid.is_empty()
+                });
             }
+            self.summary.sibling_folder_writes += folders.len();
+            selected.push(Selected {
+                asset,
+                guid,
+                file_name,
+                derived: !base_guid.is_empty(),
+                folders,
+            });
         }
-        Ok(())
+        let written = parallel(&selected, "Extracting...", |item| {
+            let wrapper = build_asset_wrapper(assets, item.asset, &item.guid)?;
+            let bytes = serialize_legacy_document(&wrapper).into_bytes();
+            let name = &item.file_name;
+            if item.derived {
+                return write_relative_file(
+                    self.out,
+                    &format!("{BASE_ASSET_FOLDER}/{name}"),
+                    &bytes,
+                );
+            }
+            write_relative_file(self.out, name, &bytes)?;
+            for folder in &item.folders {
+                if let Some(root) = &self.sibling_root {
+                    write_relative_file(root, &format!("{folder}/{name}"), &bytes)?;
+                }
+            }
+            Ok(())
+        });
+        written.into_iter().collect()
     }
 
     /// C# `extract_assets(xmlSourceFile, guidonly)` recursion (lines 633-668).
@@ -1231,7 +1280,6 @@ impl Pipeline<'_> {
             return Ok(());
         }
         self.summary.assets_matched += 1;
-        let template = self.asset_text(assets, asset, &["Template"]);
         let base_guid = self.asset_text(assets, asset, &["BaseAssetGUID"]);
         let mut name = self.asset_text(assets, asset, &["Values", "Standard", "Name"]);
         let asset_guid = self.asset_text(assets, asset, &["Values", "Standard", "GUID"]);
@@ -1253,7 +1301,7 @@ impl Pipeline<'_> {
                 self.extract_guid_only(assets, &base_guid, visited)?;
             }
         } else {
-            self.save_top_level_wrapper(&file_name, &bytes, &template, false)?;
+            self.save_top_level_wrapper(&file_name, &bytes)?;
         }
         Ok(())
     }
@@ -1269,34 +1317,16 @@ impl Pipeline<'_> {
         &mut self,
         file_name: &str,
         bytes: &[u8],
-        template: &str,
-        allow_sibling_copies: bool,
     ) -> Result<(), LegacySplitError> {
-        if !self.top_level.insert(file_name.to_owned()) {
-            self.warn(format!(
-                "duplicate output file name {file_name:?}; the later asset overwrote the earlier one"
-            ));
-        }
+        self.top_level.insert(file_name.to_owned());
         write_relative_file(self.out, file_name, bytes)?;
         self.summary.extracted_top_level += 1;
-        if allow_sibling_copies && let Some(sibling_root) = self.sibling_root.clone() {
-            for folder in modtool_folders_for_template(template) {
-                let relative = format!("{folder}/{file_name}");
-                write_relative_file(&sibling_root, &relative, bytes)?;
-                self.summary.sibling_folder_writes += 1;
-            }
-        }
         Ok(())
     }
 
     fn save_base_wrapper(&mut self, file_name: &str, bytes: &[u8]) -> Result<(), LegacySplitError> {
-        let relative = format!("{BASE_ASSET_FOLDER}/{file_name}");
-        if !self.base_level.insert(file_name.to_owned()) {
-            self.warn(format!(
-                "duplicate BaseAssetGUID output file name {file_name:?}; the later asset overwrote the earlier one"
-            ));
-        }
-        write_relative_file(self.out, &relative, bytes)?;
+        self.base_level.insert(file_name.to_owned());
+        write_relative_file(self.out, &format!("{BASE_ASSET_FOLDER}/{file_name}"), bytes)?;
         self.summary.extracted_base_asset += 1;
         Ok(())
     }
@@ -1306,80 +1336,96 @@ impl Pipeline<'_> {
     fn merge_templates(&mut self) -> Result<(), LegacySplitError> {
         // C# `FileList(modtool_out)` at line 343: top-level *.xml only, so
         // BaseAssetGUID files are not rebuilt here.
-        let file_names: Vec<String> = self.top_level.iter().cloned().collect();
-        for file_name in file_names {
-            let path = self.out.join(&file_name);
-            let document = load_document(&path)?;
-            let Some(root) = document.root_element() else {
-                self.warn(format!(
-                    "{file_name}: has no root element; template merge skipped"
-                ));
-                continue;
-            };
-            // C# lines 367-368 dereference both nodes without checks.
-            let template = find_path_from_root(&document, root, &["Asset", "Template"])
-                .map(|node| csharp_inner_text(&document, node));
-            let guid =
-                find_path_from_root(&document, root, &["Asset", "Values", "Standard", "GUID"])
-                    .map(|node| csharp_inner_text(&document, node));
-            let (Some(template), Some(guid)) = (template, guid) else {
-                self.warn(format!(
-                    "{file_name}: missing //Asset/Template or //Asset/Values/Standard/GUID; template merge skipped"
-                ));
-                continue;
-            };
-            // C# `fixlist.Contains(innerText)` is an exact comparison.
-            if !FIXLIST.contains(&template.as_str()) {
-                continue;
-            }
-
-            let mut base = build_merge_base(&guid, &template)?;
-            let values = find_path_anywhere(&base, &["Asset", "Values"]).ok_or_else(|| {
-                XmlError::InvalidOperation("merge base has no Asset/Values".to_owned())
-            })?;
-
-            // C#: XElement properties = //Template[Name='...']/Properties;
-            // Values.Add(properties.Nodes()).
-            match find_template_properties(self.templates_doc, &template) {
-                Some(properties) => {
-                    import_children(&mut base, self.templates_doc, properties, values)?;
-                }
-                None => {
-                    self.warn(format!(
-                        "{file_name}: template {template:?} not found in templates.xml (missing Properties); rebuilding from defaults and asset values only"
-                    ));
-                }
-            }
-
-            // C# lines 385-407: fill missing children of every top-level
-            // Values property from properties.xml DefaultValues/<Name>.
-            self.fill_property_defaults(&mut base, values)?;
-
-            let report = fix_file(&mut base, &document)?;
-            for warning in report.warnings {
-                self.warn(format!("{file_name}: {warning}"));
-            }
-            save_legacy_document(&base, &path)?;
-            self.summary.merged_template_assets += 1;
+        let names: Vec<String> = self.top_level.iter().cloned().collect();
+        let templates = template_properties(self.templates_doc);
+        let defaults = property_defaults(self.properties_doc);
+        let merged = parallel(&names, "Merging...", |name| {
+            self.merge_template(name, &templates, &defaults)
+        });
+        for result in merged {
+            let (merged, warnings) = result?;
+            self.summary.merged_template_assets += usize::from(merged);
+            self.summary.warnings.extend(warnings);
         }
         Ok(())
+    }
+
+    /// Rebuild one asset of the fixlist from its template, the property
+    /// defaults and its own values. Returns whether it was one, and warnings.
+    fn merge_template(
+        &self,
+        file_name: &str,
+        templates: &HashMap<String, NodeId>,
+        defaults: &HashMap<String, NodeId>,
+    ) -> Result<(bool, Vec<String>), LegacySplitError> {
+        let path = self.out.join(file_name);
+        let document = load_document(&path)?;
+        let skipped = |reason: &str| {
+            let warning = format!("{file_name}: {reason}; template merge skipped");
+            Ok((false, vec![warning]))
+        };
+        let Some(root) = document.root_element() else {
+            return skipped("has no root element");
+        };
+        // C# lines 367-368 dereference both nodes without checks.
+        let text = |path: &[&str]| {
+            find_path_from_root(&document, root, path)
+                .map(|node| csharp_inner_text(&document, node))
+        };
+        let (Some(template), Some(guid)) = (
+            text(&["Asset", "Template"]),
+            text(&["Asset", "Values", "Standard", "GUID"]),
+        ) else {
+            return skipped("missing //Asset/Template or //Asset/Values/Standard/GUID");
+        };
+        // C# `fixlist.Contains(innerText)` is an exact comparison.
+        if !FIXLIST.contains(&template.as_str()) {
+            return Ok((false, Vec::new()));
+        }
+
+        let mut warnings = Vec::new();
+        let mut base = build_merge_base(&guid, &template)?;
+        let values = find_path_anywhere(&base, &["Asset", "Values"]).ok_or_else(|| {
+            XmlError::InvalidOperation("merge base has no Asset/Values".to_owned())
+        })?;
+        // C#: XElement properties = //Template[Name='...']/Properties;
+        // Values.Add(properties.Nodes()).
+        match templates.get(&template) {
+            Some(&properties) => import_children(&mut base, self.templates_doc, properties, values)?,
+            None => warnings.push(format!(
+                "{file_name}: template {template:?} not found in templates.xml (missing Properties); rebuilding from defaults and asset values only"
+            )),
+        }
+        // C# lines 385-407: fill missing children of every top-level Values
+        // property from properties.xml DefaultValues/<Name>.
+        self.fill_property_defaults(&mut base, values, defaults)?;
+        let report = fix_file(&mut base, &document)?;
+        warnings.extend(
+            report
+                .warnings
+                .into_iter()
+                .map(|warning| format!("{file_name}: {warning}")),
+        );
+        save_legacy_document(&base, &path)?;
+        Ok((true, warnings))
     }
 
     /// C# lines 385-407. Iterates the template properties that now sit under
     /// `Values`; the C# loop ran on `Values.ChildNodes` after an XDocument
     /// round-trip, so only element children were seen.
-    fn fill_property_defaults(&self, base: &mut Document, values: NodeId) -> Result<(), XmlError> {
+    fn fill_property_defaults(
+        &self,
+        base: &mut Document,
+        values: NodeId,
+        defaults: &HashMap<String, NodeId>,
+    ) -> Result<(), XmlError> {
         let properties = self.properties_doc;
         let property_children: Vec<NodeId> = base.child_elements(values).collect();
         for property in property_children {
             let Some(property_name) = base.name(property).map(str::to_owned) else {
                 continue;
             };
-            // C# `//DefaultValues/<property name>`: first DefaultValues child
-            // of that name anywhere in properties.xml.
-            let Some(defaults) =
-                find_path_anywhere(properties, &["DefaultValues", property_name.as_str()])
-            else {
+            let Some(&defaults) = defaults.get(&property_name) else {
                 continue;
             };
             // C# checks each default child against the *original* children of
@@ -1406,114 +1452,6 @@ impl Pipeline<'_> {
     }
 
     // -- Main lines 410-443: -f dependency fixing ---------------------------
-
-    /// Deliberate fix for C#'s `-f` handling. C# recursed into `BaseAssetGUID`
-    /// chains only in the `-g` branch (lines 658-661); in normal mode a derived
-    /// asset whose base template was not selected by the template list was
-    /// silently left unfixed. Before the merge stage, materialize every missing
-    /// base chain needed by a `BaseAssetGUID/` file (files that `-f` skips for
-    /// `PaMSy` are also skipped here).
-    fn ensure_fix_bases(&mut self, assets: &Document) -> Result<(), LegacySplitError> {
-        let derived_files: Vec<String> = self.base_level.iter().cloned().collect();
-        for file_name in derived_files {
-            if file_name.contains("PaMSy") {
-                continue;
-            }
-            let path = self.out.join(BASE_ASSET_FOLDER).join(&file_name);
-            let document = load_document(&path)?;
-            let Some(root) = document.root_element() else {
-                self.warn(format!(
-                    "{file_name}: raw BaseAssetGUID file has no root element; cannot complete its base chain"
-                ));
-                continue;
-            };
-            let Some(base_guid) = find_path_from_root(&document, root, &["Asset", "BaseAssetGUID"])
-                .map(|node| csharp_inner_text(&document, node))
-            else {
-                self.warn(format!(
-                    "{file_name}: no Asset/BaseAssetGUID element; cannot complete its base chain"
-                ));
-                continue;
-            };
-            if base_guid.is_empty() {
-                continue;
-            }
-            let mut visited = HashSet::new();
-            self.ensure_dependency(assets, &base_guid, &mut visited)?;
-        }
-        Ok(())
-    }
-
-    /// Make `guid` available as a top-level base file for `-f`, extracting it
-    /// (and any missing base chain beneath it) only when not already present.
-    ///
-    /// * A base with no `BaseAssetGUID` is extracted to the top level and
-    ///   counted in `dependency_bases_extracted`; the merge stage then rebuilds
-    ///   it if its template is in the fixlist.
-    /// * A base that is itself derived has its own base ensured first and its
-    ///   raw extraction placed in `BaseAssetGUID/` (if selected normally it is
-    ///   already there); the `-f` fixpoint later materializes its top-level
-    ///   fixed copy.
-    fn ensure_dependency(
-        &mut self,
-        assets: &Document,
-        guid: &str,
-        visited: &mut HashSet<String>,
-    ) -> Result<bool, LegacySplitError> {
-        let prefix = format!("{guid} [");
-        if self
-            .top_level
-            .iter()
-            .any(|name| name.starts_with(&prefix) && name.to_ascii_lowercase().ends_with(".xml"))
-        {
-            return Ok(true);
-        }
-        if !visited.insert(guid.to_owned()) {
-            self.warn(format!(
-                "BaseAssetGUID cycle detected while completing -f bases at GUID {guid}"
-            ));
-            return Ok(false);
-        }
-        let Some(asset) = find_asset_by_guid(assets, guid) else {
-            self.warn(format!(
-                "base asset GUID {guid} (needed by -f) was not found in assets.xml"
-            ));
-            return Ok(false);
-        };
-        let template = self.asset_text(assets, asset, &["Template"]);
-        let base_guid = self.asset_text(assets, asset, &["BaseAssetGUID"]);
-        let asset_guid = self.asset_text(assets, asset, &["Values", "Standard", "GUID"]);
-        if asset_guid.is_empty() {
-            self.warn(format!(
-                "base asset GUID {guid} has no Values/Standard/GUID; cannot extract it for -f"
-            ));
-            return Ok(false);
-        }
-        let mut name = self.asset_text(assets, asset, &["Values", "Standard", "Name"]);
-        if name.is_empty() {
-            name = asset_guid.clone();
-        }
-        let file_name = make_file_name(&asset_guid, &name, Some(self.translator));
-        let wrapper = build_asset_wrapper(assets, asset, &asset_guid)?;
-        let bytes = serialize_legacy_document(&wrapper).into_bytes();
-        if base_guid.is_empty() {
-            // Leaf base missing from the normal selection: a top-level file is
-            // needed for the merge/fix stages. It was not selected by the
-            // template list, so no sibling-folder copies apply.
-            self.save_top_level_wrapper(&file_name, &bytes, &template, false)?;
-            self.summary.dependency_bases_extracted += 1;
-            Ok(true)
-        } else {
-            if !self.ensure_dependency(assets, &base_guid, visited)? {
-                return Ok(false);
-            }
-            if !self.base_level.contains(&file_name) {
-                self.save_base_wrapper(&file_name, &bytes)?;
-                self.summary.dependency_bases_extracted += 1;
-            }
-            Ok(true)
-        }
-    }
 
     fn fix_dependencies(&mut self) -> Result<(), LegacySplitError> {
         let mut pending: Vec<(String, String)> = Vec::new();
@@ -1554,6 +1492,8 @@ impl Pipeline<'_> {
         // base becomes available so multi-hop chains resolve regardless of
         // filename order. A cycle or truly missing base ends the loop with
         // warnings instead of silently dropping the derived asset.
+        let total = pending.len();
+        let mut done = 0;
         loop {
             let mut progress = false;
             let mut remaining: Vec<(String, String)> = Vec::new();
@@ -1572,6 +1512,8 @@ impl Pipeline<'_> {
                     remaining.push((file_name, base_guid));
                     continue;
                 };
+                done += 1;
+                progress::report("", &file_name, done, total);
                 let derived_path = self.out.join(BASE_ASSET_FOLDER).join(&file_name);
                 let derived = load_document(&derived_path)?;
                 let base_path = self.out.join(&base_file);
@@ -1606,15 +1548,12 @@ impl Pipeline<'_> {
     // -- formatXML (+ -m collection, -t move) --------------------------------
 
     fn format_top_level(&mut self) -> Result<(), LegacySplitError> {
-        let mut collection: Option<Document> = match self.options.modtool {
-            Some(_) => Some(Document::parse("<ModOps></ModOps>")?),
-            None => None,
-        };
         // C# `array = FileList(modtool_out)` after -f: every top-level xml
         // file, including the fixed derived ones, but not BaseAssetGUID files.
-        let file_names: Vec<String> = self.top_level.iter().cloned().collect();
-        for file_name in file_names {
-            let path = self.out.join(&file_name);
+        let names: Vec<String> = self.top_level.iter().cloned().collect();
+        let collect = self.collection_path.is_some();
+        let formatted = parallel(&names, "Formatting...", |name| {
+            let path = self.out.join(name);
             let mut document = load_document(&path)?;
             let report = format_document(
                 &mut document,
@@ -1622,43 +1561,45 @@ impl Pipeline<'_> {
                 self.property_names,
                 self.translator,
             )?;
-            let template = report.template.clone();
+            save_legacy_document(&document, &path)?;
+            Ok::<_, LegacySplitError>((report, collect.then_some(document)))
+        });
+
+        let mut collection = match collect {
+            true => Some(Document::parse("<ModOps></ModOps>")?),
+            false => None,
+        };
+        for (file_name, result) in names.iter().zip(formatted) {
+            let (report, document) = result?;
             self.summary.comments_inserted += report.comments_inserted;
             self.summary.vector_elements_removed += report.vector_elements_removed;
             self.summary.ingredients_added += report.ingredients_added;
-            save_legacy_document(&document, &path)?;
             self.summary.formatted_files += 1;
-
             // C# lines 942-948: append the formatted //ModOp to collection.
-            if let Some(collection_doc) = collection.as_mut() {
+            if let (Some(collection), Some(document)) = (collection.as_mut(), document) {
                 match find_path_anywhere(&document, &["ModOp"]) {
                     Some(modop) => {
-                        if let Some(cloned) = import_node(collection_doc, &document, modop)? {
-                            let root = collection_doc.root_element().ok_or_else(|| {
+                        if let Some(cloned) = import_node(collection, &document, modop)? {
+                            let root = collection.root_element().ok_or_else(|| {
                                 XmlError::InvalidOperation(
                                     "collection document has no ModOps root".to_owned(),
                                 )
                             })?;
-                            collection_doc.append_child(root, cloned)?;
+                            collection.append_child(root, cloned)?;
                             self.summary.collection_modops += 1;
                         }
                     }
-                    None => {
-                        self.warn(format!("{file_name}: no //ModOp to add to collection.xml"));
-                    }
+                    None => self.warn(format!("{file_name}: no //ModOp to add to collection.xml")),
                 }
             }
-
             // C# lines 949-953: after saving and collecting, move into the
             // template folder.
             if self.options.template_folders {
-                self.move_to_template_folder(&file_name, template.as_deref())?;
+                self.move_to_template_folder(file_name, report.template.as_deref())?;
             }
         }
-        if let Some(collection_doc) = collection
-            && let Some(collection_path) = self.collection_path.clone()
-        {
-            if let Some(parent) = collection_path.parent()
+        if let (Some(collection), Some(path)) = (collection, self.collection_path.clone()) {
+            if let Some(parent) = path.parent()
                 && !parent.as_os_str().is_empty()
             {
                 fs::create_dir_all(parent).map_err(|source| LegacySplitError::Io {
@@ -1666,7 +1607,7 @@ impl Pipeline<'_> {
                     source,
                 })?;
             }
-            save_legacy_document(&collection_doc, &collection_path)?;
+            save_legacy_document(&collection, &path)?;
         }
         Ok(())
     }
@@ -2439,24 +2380,37 @@ fn direct_asset_text(document: &Document, asset: NodeId, path: &[&str]) -> Strin
         .unwrap_or_default()
 }
 
-/// C# `//Template[Name='x']/Properties`: first matching Template that has a
-/// direct Properties child (XPath skips a matching Template without one).
-fn find_template_properties(document: &Document, template: &str) -> Option<NodeId> {
-    for candidate in element_ids(document) {
-        if document.name(candidate) != Some("Template") {
-            continue;
-        }
-        let Some(name) = document.child(candidate, "Name") else {
-            continue;
-        };
-        if csharp_inner_text(document, name) != template {
-            continue;
-        }
-        if let Some(properties) = document.child(candidate, "Properties") {
-            return Some(properties);
+/// C# `//Template[Name='x']/Properties` by name: the first matching Template
+/// that has a direct Properties child (XPath skips one without it).
+fn template_properties(document: &Document) -> HashMap<String, NodeId> {
+    let mut found = HashMap::new();
+    for template in element_ids(document) {
+        if document.name(template) == Some("Template")
+            && let Some(name) = document.child(template, "Name")
+            && let Some(properties) = document.child(template, "Properties")
+        {
+            found
+                .entry(csharp_inner_text(document, name))
+                .or_insert(properties);
         }
     }
-    None
+    found
+}
+
+/// C# `//DefaultValues/<property name>`: the first child of that name in any
+/// `DefaultValues` of properties.xml.
+fn property_defaults(document: &Document) -> HashMap<String, NodeId> {
+    let mut found = HashMap::new();
+    for defaults in element_ids(document) {
+        if document.name(defaults) == Some("DefaultValues") {
+            for property in document.child_elements(defaults) {
+                if let Some(name) = document.name(property) {
+                    found.entry(name.to_owned()).or_insert(property);
+                }
+            }
+        }
+    }
+    found
 }
 
 /// C# `//Asset[Values/Standard/GUID=<guid>]`: first `<Asset>` (anywhere) with
@@ -2954,7 +2908,7 @@ fn prepare_output_root(out: &Path, policy: OverwritePolicy) -> Result<bool, Lega
 /// Validate explicit modtool targets and return them lexically absolute.
 fn validate_modtool_targets(
     targets: &ModToolTargets,
-) -> Result<(PathBuf, PathBuf), LegacySplitError> {
+) -> Result<(PathBuf, Option<PathBuf>), LegacySplitError> {
     let sibling = absolute_lexical(&targets.sibling_root).ok_or_else(|| {
         LegacySplitError::UnsafeOutputRoot(format!(
             "invalid modtool sibling root {:?}",
@@ -2973,11 +2927,11 @@ fn validate_modtool_targets(
             sibling.display()
         )));
     }
-    let collection = absolute_lexical(&targets.collection_path).ok_or_else(|| {
-        LegacySplitError::UnsafePath(format!(
-            "invalid collection.xml path {:?}",
-            targets.collection_path
-        ))
+    let Some(collection_path) = &targets.collection_path else {
+        return Ok((sibling, None));
+    };
+    let collection = absolute_lexical(collection_path).ok_or_else(|| {
+        LegacySplitError::UnsafePath(format!("invalid collection.xml path {collection_path:?}"))
     })?;
     if is_filesystem_root(&collection) || collection.file_name().is_none() {
         return Err(LegacySplitError::UnsafePath(format!(
@@ -2991,7 +2945,7 @@ fn validate_modtool_targets(
             collection.display()
         )));
     }
-    Ok((sibling, collection))
+    Ok((sibling, Some(collection)))
 }
 
 /// Write `bytes` to `root/relative`, validating `relative` as a safe relative

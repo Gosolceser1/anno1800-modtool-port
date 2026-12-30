@@ -121,8 +121,7 @@ use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
-    CreateFontW, CreateSolidBrush, DeleteObject, FillRect, GetDC, GetDeviceCaps,
-    GetTextExtentPoint32W, HDC, HGDIOBJ, LOGPIXELSY, ReleaseDC, SelectObject,
+    CreateSolidBrush, DeleteObject, FillRect, GetDC, HDC, ReleaseDC,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, GetAsyncKeyState, VK_SHIFT};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -135,6 +134,7 @@ use crate::form::{ControlSpec, FontSpec, Lang, Rect, WindowSpec};
 use crate::form_data_extra::form as extra_form;
 use crate::native::{CreateOptions, NativeForm, UiEvent, wide};
 use crate::resources::Resources;
+use crate::text_size::string_size;
 
 /// Form id of F17 (`SHOWINFOMSG`).
 pub const INFOMSG_FORM_ID: &str = "F17";
@@ -235,179 +235,6 @@ fn form_window(form_id: &str) -> WindowSpec {
     extra_form(form_id)
         .map(|table| table.window)
         .unwrap_or_else(|| panic!("{form_id} window missing"))
-}
-
-// ---------------------------------------------------------------------------
-// `_STRINGSIZE` (37168–37328): width and height
-// ---------------------------------------------------------------------------
-
-/// Normalize lone `\r`/`\n` to CRLF (`_STRINGSIZE` 37253).
-fn normalize_crlf(text: &str) -> String {
-    let mut out = String::with_capacity(text.len() + 8);
-    let mut chars = text.chars().peekable();
-    while let Some(ch) = chars.next() {
-        match ch {
-            '\r' => {
-                if chars.peek() == Some(&'\n') {
-                    chars.next();
-                }
-                out.push_str("\r\n");
-            }
-            '\n' => out.push_str("\r\n"),
-            other => out.push(other),
-        }
-    }
-    out
-}
-
-unsafe fn text_extent(dc: HDC, text: &str) -> (i32, i32) {
-    if text.is_empty() {
-        return (0, 0);
-    }
-    let units: Vec<u16> = text.encode_utf16().collect();
-    let mut size: windows_sys::Win32::Foundation::SIZE = unsafe { std::mem::zeroed() };
-    let ok = unsafe { GetTextExtentPoint32W(dc, units.as_ptr(), units.len() as i32, &mut size) };
-    if ok == 0 { (0, 0) } else { (size.cx, size.cy) }
-}
-
-fn fallback_strings_size(text: &str, size_pt: f32, max_width: i32) -> (i32, i32) {
-    let line_height = ((size_pt * 96.0 / 72.0).round() as i32).max(1);
-    let char_width = (size_pt * 0.65).max(1.0);
-    let normalized = normalize_crlf(text);
-    let lines: Vec<&str> = normalized.split("\r\n").collect();
-    let measured = lines
-        .iter()
-        .map(|line| (line.chars().count() as f32 * char_width).ceil() as i32)
-        .max()
-        .unwrap_or(0);
-    if max_width > 0 && measured > max_width {
-        let mut count = 0i32;
-        for line in &lines {
-            let width = (line.chars().count() as f32 * char_width).ceil() as i32;
-            count += (width.max(1) + max_width - 1) / max_width;
-        }
-        return (max_width, count.max(1) * line_height + 4);
-    }
-    (measured, lines.len() as i32 * line_height + 4)
-}
-
-/// Port of `_STRINGSIZE` (`$BOX[2]` width, `$BOX[3]` height; lines
-/// 37168–37328). `max_width = 0` measures unwrapped lines; a positive
-/// `max_width` wraps long text at spaces and returns the limit as width.
-/// Fixed: a single word wider than `max_width` is hard-broken instead of
-/// returning a zeroed box.
-pub fn strings_size(
-    text: &str,
-    size_pt: f32,
-    weight: u16,
-    face: &str,
-    max_width: i32,
-) -> (i32, i32) {
-    unsafe {
-        let screen = GetDC(std::ptr::null_mut());
-        if screen.is_null() {
-            return fallback_strings_size(text, size_pt, max_width);
-        }
-        let dpi = {
-            let value = GetDeviceCaps(screen, LOGPIXELSY as i32);
-            if value <= 0 { 96 } else { value }
-        };
-        let height = -(((size_pt * dpi as f32) / 72.0).round() as i32);
-        let face_wide = wide(face);
-        let font = CreateFontW(
-            height,
-            0,
-            0,
-            0,
-            weight as i32,
-            0,
-            0,
-            0,
-            1,
-            0,
-            0,
-            5,
-            0,
-            face_wide.as_ptr(),
-        );
-        if font.is_null() {
-            ReleaseDC(std::ptr::null_mut(), screen);
-            return fallback_strings_size(text, size_pt, max_width);
-        }
-        let old = SelectObject(screen, font as HGDIOBJ);
-        let result = measure_string_size(screen, text, max_width, (-height).max(1));
-        SelectObject(screen, old);
-        let _ = DeleteObject(font as HGDIOBJ);
-        ReleaseDC(std::ptr::null_mut(), screen);
-        result
-    }
-}
-
-unsafe fn measure_string_size(dc: HDC, text: &str, max_width: i32, font_height: i32) -> (i32, i32) {
-    let normalized = normalize_crlf(text);
-    let mut lines: Vec<String> = normalized.split("\r\n").map(str::to_owned).collect();
-    let mut line_height = 0i32;
-    let mut line_width = 0i32;
-    for line in &lines {
-        let (w, h) = unsafe { text_extent(dc, line) };
-        line_width = line_width.max(w);
-        line_height = line_height.max(h);
-    }
-    if line_height == 0 {
-        line_height = font_height;
-    }
-    if max_width == 0 || line_width <= max_width {
-        return (line_width, lines.len() as i32 * line_height + 4);
-    }
-    let mut line_count = 0i32;
-    for line in &mut lines {
-        let (w, _) = unsafe { text_extent(dc, line) };
-        if w < max_width - 4 {
-            line_count += 1;
-            continue;
-        }
-        let mut rest: Vec<char> = line.chars().collect();
-        while !rest.is_empty() {
-            let mut last_word = 0usize;
-            let mut break_at: Option<usize> = None;
-            for i in 1..=rest.len() {
-                if rest[i - 1] == ' ' {
-                    last_word = i;
-                }
-                let prefix: String = rest[..i].iter().collect();
-                if unsafe { text_extent(dc, &prefix) }.0 >= max_width - 4 {
-                    break_at = Some(i);
-                    break;
-                }
-            }
-            line_count += 1;
-            let Some(_) = break_at else {
-                break;
-            };
-            let keep = if last_word > 0 {
-                last_word
-            } else {
-                // Original `_STRINGSIZE` errors out (no space to wrap at);
-                // fixed: hard-break the overlong word.
-                let mut take = 1usize;
-                for k in 1..=rest.len() {
-                    let prefix: String = rest[..k].iter().collect();
-                    if unsafe { text_extent(dc, &prefix) }.0 >= max_width - 4 {
-                        break;
-                    }
-                    take = k;
-                }
-                take
-            };
-            let next: String = rest[keep..].iter().collect();
-            let trimmed = next.trim_start();
-            if trimmed.is_empty() {
-                break;
-            }
-            rest = trimmed.chars().collect();
-        }
-    }
-    (max_width, line_count.max(1) * line_height + 4)
 }
 
 // ---------------------------------------------------------------------------
@@ -528,7 +355,7 @@ pub fn layout_info_msg(options: &InfoMsgOptions) -> InfoMsgLayout {
     let header = (!options.header.is_empty()).then(|| options.header.clone());
     let tlen = text.encode_utf16().count();
     let (font_pt, measure_weight) = if tlen < 24 { (18.0, 600) } else { (12.0, 200) };
-    let (box_width, box_height) = strings_size(&text, font_pt, measure_weight, BOOKMAN, 384);
+    let (box_width, box_height) = string_size(&text, font_pt, measure_weight, BOOKMAN, 384);
     let oversize = box_width > 396;
     let width = (box_width + 32).max(400);
     let mut height = box_height + 80;
