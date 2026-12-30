@@ -14,13 +14,14 @@ use crate::editors::editor_tools::asset_copy;
 /// Anchor asset of new skins (57928).
 const SKIN_ANCHOR: &str = "130248";
 
-/// GUIDs of every skin, for `$BTADDSKIN` (73653: templates with "Skin").
+/// GUIDs of every skin, for `$BTADDSKIN` (73653). It asks for templates with
+/// "Skin", but WatchDog only knows this one (`g_allSkins`).
 pub fn all_skins(loaded: &LoadedCatalog) -> Vec<String> {
     loaded
         .catalog
         .assets
         .iter()
-        .filter(|asset| !asset.guid.is_empty() && asset.template.to_lowercase().contains("skin"))
+        .filter(|asset| !asset.guid.is_empty() && asset.template == "Skin")
         .map(|asset| asset.guid.clone())
         .collect()
 }
