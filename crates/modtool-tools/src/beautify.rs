@@ -82,7 +82,7 @@ use crate::common::{
     ToolsError, all_comment_nodes, ensure_output_not_input, insert_localized_comments,
     read_dictionary_file, read_document, read_properties_file,
 };
-use crate::pretty::serialize_pretty_bytes;
+use crate::pretty::{serialize_pretty, serialize_pretty_bytes};
 
 /// Banner/help text from C# `Main` (lines 38-48), returned by
 /// [`BeautifyXml::run_cli`] when no arguments are supplied.
@@ -284,6 +284,28 @@ impl BeautifyXml {
         let comments = args.iter().any(|arg| arg == "-c");
         self.run_to(&source, &dest, comments)
     }
+}
+
+/// `BEAUTIFYXML` (44109) of the main program for a ModOps document: what stands
+/// before `<ModOps>` (the author comment) moves into it, the XML declaration
+/// goes, then `BeautifyXML.exe` formats the file.
+pub fn beautify_modops(xml: &str) -> Result<String, ToolsError> {
+    // The text is decoded already, so a declared encoding must not count.
+    let xml = xml.trim_start_matches('\u{feff}').trim_start();
+    let body = match xml.strip_prefix("<?xml") {
+        Some(rest) => rest.split_once("?>").map_or(xml, |(_, body)| body),
+        None => xml,
+    };
+    let text = serialize_pretty(&Document::parse(body)?);
+    let is_frame = |line: &&str| {
+        let line = line.to_ascii_lowercase();
+        ["<modops>", "</modops>", "<?xml "]
+            .iter()
+            .any(|tag| line.contains(tag))
+    };
+    let lines: Vec<&str> = text.lines().filter(|line| !is_frame(line)).collect();
+    let framed = format!("<ModOps>\n{}\n</ModOps>", lines.join("\n"));
+    Ok(serialize_pretty(&Document::parse(&framed)?))
 }
 
 /// Remove every comment that does not contain `Author:` or `Autor:`.

@@ -610,6 +610,19 @@ pub(crate) fn remove_children_named(
     Ok(had)
 }
 
+/// `_XMLREPLACE` (54366): the new element stands last in its parent.
+pub(crate) fn replace_child_text(
+    doc: &mut Document,
+    parent: NodeId,
+    name: &str,
+    value: &str,
+) -> Result<(), EditorError> {
+    remove_children_named(doc, parent, name)?;
+    let node = ensure_child(doc, parent, name)?;
+    doc.set_text_content(node, value)?;
+    Ok(())
+}
+
 pub(crate) fn set_child_text(
     doc: &mut Document,
     parent: NodeId,

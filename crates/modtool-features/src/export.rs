@@ -251,6 +251,7 @@ use modtool_mods::modops::{ModOpsDocument, ModOpsError, summarize_issues};
 use modtool_mods::store::{
     CollisionPolicy, InstallOutcome, InstallRequest, ModStore, StoreError, validate_mod_name,
 };
+use modtool_tools::beautify::beautify_modops;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -689,7 +690,7 @@ fn asset_guids_in_document(document: &Document) -> Vec<String> {
 
 /// Collect every `Standard/GUID` descendant (the original `//Standard/GUID`
 /// XPath), in document order.
-fn standard_guids_in_document(document: &Document) -> Vec<String> {
+pub fn standard_guids_in_document(document: &Document) -> Vec<String> {
     let mut guids = Vec::new();
     for standard in document.descendants_named(document.root(), "Standard") {
         for guid in document.children_named(standard, "GUID") {
@@ -1326,12 +1327,51 @@ pub struct ModInfo {
 }
 
 impl ModInfo {
-    /// Pretty-printed JSON with a trailing newline, in the struct's field
-    /// order (the original wrote one field per line).
+    /// The text `MAKEJSON` writes (68480-68536).
     pub fn to_json(&self) -> Result<String, ExportError> {
-        let mut json = serde_json::to_string_pretty(self)?;
-        json.push('\n');
-        Ok(json)
+        fn map<T: Clone + Serialize>(
+            name: &str,
+            values: &ModInfoLanguageMap<T>,
+        ) -> Result<String, ExportError> {
+            let mut lines = Vec::new();
+            for (language, value) in values.entries() {
+                lines.push(format!(
+                    "\t\"{language}\": {}",
+                    serde_json::to_string(value)?
+                ));
+            }
+            Ok(format!("\t\"{name}\": {{\n{}\n\t}}", lines.join(",\n")))
+        }
+        let ids: Vec<String> = self
+            .incompatible_ids
+            .iter()
+            .map(serde_json::to_string)
+            .collect::<Result<_, _>>()?;
+        let field = |name: &str, value: String| format!("\t\"{name}\": {value}");
+        let fields = [
+            field("Version", serde_json::to_string(&self.version)?),
+            field("ModID", serde_json::to_string(&self.mod_id)?),
+            format!("\t\"IncompatibleIds\": [\n  {}]", ids.join(",")),
+            field(
+                "ModDependencies",
+                serde_json::to_string(&self.mod_dependencies)?,
+            ),
+            map("Category", &self.category)?,
+            map("ModName", &self.mod_name)?,
+            map("Description", &self.description)?,
+            field("KnownIssues", serde_json::to_string(&self.known_issues)?),
+            field(
+                "DLCDependencies",
+                serde_json::to_string(&self.dlc_dependencies)?,
+            ),
+            field("CreatorName", serde_json::to_string(&self.creator_name)?),
+            field(
+                "CreatorContact",
+                serde_json::to_string(&self.creator_contact)?,
+            ),
+            field("Image", serde_json::to_string(&self.image)?),
+        ];
+        Ok(format!("{{\n{}\n}}\n", fields.join(",\n")).replace('\n', "\r\n"))
     }
 
     /// Parse a `modinfo.Json` document (used by tests and by the mod manager).
@@ -3905,9 +3945,9 @@ pub fn render_export_outputs(request: &ExportRequest) -> Result<RenderedExport, 
     )?;
 
     // 7. Validate and collect GUIDs.
-    // The rendered document is UTF-8 text; normalize a legacy declaration so
-    // the bytes written by `build_mod` are self-consistent.
-    let assets_xml = normalize_xml_declaration_utf8(&document.to_string());
+    // BEAUTIFYXML (48850)
+    let assets_xml = beautify_modops(&document.to_string())
+        .map_err(|error| ExportError::InvalidInput(error.to_string()))?;
     let validated = ModOpsDocument::parse(&assets_xml)?;
     if validated.has_errors() {
         return Err(ExportError::InvalidSaveXml(summarize_issues(

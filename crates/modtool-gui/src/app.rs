@@ -22,8 +22,8 @@ use crate::loader::{CatalogLoader, LoadTarget, LoaderEvent, load_object};
 use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages};
 use crate::picker_support;
 use crate::product::{
-    CIV_LEVELS, GuidAllocator, MOD_GUID_BASE, PRODUCT_CATEGORIES, ProductField, ProductModel,
-    REGION_NAMES, TriggerState, WarehouseRow, expedition_attribute_for_guid, free_guid_with,
+    CIV_LEVELS, GuidAllocator, MOD_GUID_BASE, PRODUCT_CATEGORIES, ProductModel, REGION_NAMES,
+    TriggerState, WarehouseRow, expedition_attribute_for_guid, free_guid_with,
 };
 use crate::quickload::QuickRequest;
 use crate::related::Relation;
@@ -1137,7 +1137,7 @@ pub(crate) fn open_external_xml_editor(owner: HWND, resources: &Resources) -> Re
 /// Status lines recorded after the F14 dialog closes with a result.
 pub(crate) fn create_mod_export_status(result: &crate::createmod_ui::CreateModResult) -> String {
     format!(
-        "createmod_ok: true\nexport_ok: true\nexport_path: {}\nexport_mod_name: {}\nexport_folder_name: {}\nexport_files: {}\nexport_texts_files: {}\nexport_replaced: {}\nexport_overwritten_guid: {}\nexport_removed_wrappers: {}\nexport_auto_install_models: {}\nexport_warnings: {:?}\nexport_notes: {:?}\n",
+        "createmod_ok: true\nexport_ok: true\nexport_path: {}\nexport_mod_name: {}\nexport_folder_name: {}\nexport_files: {}\nexport_texts_files: {}\nexport_replaced: {}\nexport_overwritten_guid: {}\nexport_removed_wrappers: {}\nexport_auto_install_models: {}\nexport_warnings: {:?}\n",
         result.mod_dir.display(),
         result.mod_name,
         result.folder_name,
@@ -1147,8 +1147,7 @@ pub(crate) fn create_mod_export_status(result: &crate::createmod_ui::CreateModRe
         result.overwritten_guid.as_deref().unwrap_or(""),
         result.removed_wrappers,
         result.auto_install_models,
-        result.warnings,
-        result.notes
+        result.warnings
     )
 }
 
@@ -3669,9 +3668,8 @@ impl App {
         self.save_demand_values(); // 71753
         self.allocate_changed_description_guid();
         let model = self.model.clone()?;
-        // SAVEPRODUCT 56062: the asset points at the icon CREATEMOD copies. When
-        // no icon file is available the loaded path is kept (it is still valid).
-        let exported_icon = self
+        // 56062: the icon CREATEMOD copies. Without a file the old path stays.
+        let icon = self
             .current_icon_path()
             .filter(|path| Path::new(path).is_file())
             .map(|_| modtool_features::export::product_icon_filename(&model.name));
@@ -3692,30 +3690,8 @@ impl App {
             node,
             ..model.clone()
         };
-        for field in [
-            ProductField::Guid,
-            ProductField::Name,
-            ProductField::Price,
-            ProductField::Category,
-            ProductField::CivLevel,
-            ProductField::StorageLevel,
-            ProductField::Regions,
-            ProductField::ProductionRegions,
-            ProductField::Rail,
-            ProductField::Street,
-            ProductField::Strategic,
-            ProductField::Abstract,
-            ProductField::Morale,
-            ProductField::Expedition,
-        ] {
-            if let Err(error) = copy.write_field(&mut document, field) {
-                notes.push(format!("field {field:?} not written: {error}"));
-            }
-        }
-        // The description text itself goes to `texts_*.xml`; the asset only
-        // stores its GUID (56063).
-        if let Err(error) = copy.write_export_references(&mut document, exported_icon.as_deref()) {
-            notes.push(format!("icon/description reference not written: {error}"));
+        if let Err(error) = copy.write_export(&mut document, icon.as_deref()) {
+            notes.push(format!("asset not complete: {error}"));
         }
         let asset_xml = match modtool_anno::splitter::serialize_asset_xml(&document, node) {
             Ok(xml) => xml,
@@ -4504,7 +4480,7 @@ fn product_list_modops(
             ));
         } else {
             out.push_str(&format!(
-                "<ModOp Type=\"addPrevSibling\" GUID=\"{list}\" Path=\"{path}/Item[Product='{position}']\">\n{item}"
+                "<ModOp Type=\"addprevsibling\" GUID=\"{list}\" Path=\"{path}/Item[Product='{position}']\">\n{item}"
             ));
         }
     };
@@ -5345,8 +5321,59 @@ mod tests {
             exported_xml.contains("<GUID>1010253</GUID>"),
             "{exported_xml}"
         );
+        // Byte for byte what SAVEPRODUCT, SAVEMODTOOLDATA and BEAUTIFYXML
+        // (56048-56200) leave; the ModOps of the populations follow.
+        let author = &request.export.layout.author;
+        let expected = format!(
+            r#"<ModOps>
+  <!-- Author: {author} -->
+  <ModOp GUID="1010253" Type="Replace" Path="/">
+    <Asset>
+      <Values>
+        <Standard>
+          <GUID>1010253</GUID>
+          <Name>Cotton</Name>
+          <IconFilename>data/modgraphics/icons/icon_cotton.png</IconFilename>
+          <InfoDescription>11787</InfoDescription>
+        </Standard>
+        <Product>
+          <BasePrice>5</BasePrice>
+          <ProductCategory>11702</ProductCategory>
+          <CivLevel>2</CivLevel>
+          <AssociatedRegion>Moderate</AssociatedRegion>
+        </Product>
+        <ExpeditionAttribute>
+          <BaseMorale />
+          <ExpeditionAttributes />
+        </ExpeditionAttribute>
+      </Values>
+      <Template>Product</Template>
+      <ModTool>
+        <ModToolVersion>24.10.2022</ModToolVersion>
+        <ModToolTrigger>3;;;;;;;;</ModToolTrigger>
+        <ModToolRegions>Moderate</ModToolRegions>
+        <ModToolAuthor>{author}</ModToolAuthor>
+      </ModTool>
+    </Asset>
+  </ModOp>
+  <ModOp Type="add" GUID="120055" Path="/Values/ProductStorageList/ProductList">
+    <Item>
+      <Product>1010253</Product>
+    </Item>
+  </ModOp>
+  <ModOp Type="remove" GUID="120055" Path="/Values/ProductStorageList/ProductList/Item[Product=1010253]" />
+  <ModOp Type="add" GUID="120055" Path="/Values/ProductStorageList/ProductList">
+    <Item>
+      <Product>1010253</Product>
+    </Item>
+  </ModOp>
+"#
+        )
+        .replace('\n', "\r\n");
+        assert!(exported_xml.starts_with(&expected), "{exported_xml}");
+        assert!(exported_xml.ends_with(" />\r\n</ModOps>"), "{exported_xml}");
         let tag = fs::read_to_string(first_folder.join("modtool.tag")).expect("read modtool.tag");
-        assert!(tag.contains("Product"), "{tag}");
+        assert_eq!(tag, "[ModTool]\r\nProduct\r\n");
         assert!(
             first_folder
                 .join("data/config/gui/texts_english.xml")
@@ -5425,14 +5452,6 @@ mod tests {
         assert!(replaced.replaced_existing);
         assert_eq!(replaced.overwritten_guid.as_deref(), Some("1010253"));
         assert_eq!(replaced.removed_wrappers, 2);
-        assert!(
-            replaced
-                .notes
-                .iter()
-                .any(|note| note.contains("1010253") && note.contains("wrapper")),
-            "{:?}",
-            replaced.notes
-        );
         assert!(!marker.exists(), "old folder contents were replaced");
         assert!(
             !old_wrapper.exists(),

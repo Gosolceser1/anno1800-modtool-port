@@ -2505,7 +2505,7 @@ fn build_mod_factory_full_pipeline_creates_complete_folder() {
     let reset = ops[6];
     assert_eq!(
         assets.attr(reset, "Type").as_deref(),
-        Some("addnextSibling")
+        Some("addNextSibling")
     );
     assert_eq!(assets.attr(reset, "GUID").as_deref(), Some("130248"));
     assert_eq!(
@@ -3703,12 +3703,12 @@ fn build_mod_normalizes_legacy_encoding_to_utf8() {
     assert_eq!(result.folder_name, "_baeckerei");
     let output = fs::read(result.assets_xml_path()).unwrap();
     let text = String::from_utf8(output).expect("generated assets.xml must be UTF-8");
-    // The declaration is normalized so UTF-8 bytes are self-consistent.
+    // BEAUTIFYXML drops the declaration, so the file is read as UTF-8.
     assert!(
-        text.starts_with("<?xml version=\"1.0\" encoding=\"utf-8\"?>"),
-        "{}",
-        &text[..60.min(text.len())]
+        text.starts_with("<ModOps>\r\n  <!-- Author: Test Author -->\r\n  <ModOp "),
+        "{text}"
     );
+    assert!(text.contains("<Name>B\u{e4}ckerei</Name>"), "{text}");
     let document = parse_file(&result.assets_xml_path());
     let ops = modops_of(&document);
     assert_eq!(

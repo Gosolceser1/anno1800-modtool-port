@@ -1,187 +1,10 @@
-//! Native Win32 port of the `CREATEEFFECTLISTGUI` effect-list dialog (F48).
+//! The effect list window (`CREATEEFFECTLISTGUI` 68123): collects objects and
+//! effect lists and saves them as an effect target pool in a mod of its own
+//! (`EFFECTLISTTOARRAY` 68054). Also the "Contents" windows of the target
+//! lists (`TRACELISTFROMLV` 53011).
 //!
-//! Source of truth: `_research/autoit/AssetEditor.decoded.au3` (ModTool 5.5,
-//! unchanged in 5.55). Line ranges below refer to that file.
-//!
-//! | AutoIt function | Lines | Rust |
-//! |---|---|---|
-//! | `CREATEEFFECTLISTGUI` | 68123–68267 | [`EffectListDialog`], [`EffectListOptions`], [`effect_list_dialog`] |
-//! | `$BTADDTOLIST` | 68170–68185 | [`EffectListDialog::add_objects`] |
-//! | `$BTPEEKLIST` | 68186–68188 | [`EffectListDialog::peek`], [`EffectListDialog::peek_guids`] (shared [`peek_guids_choice`]) |
-//! | `$BTDELFROMLIST` / `$BTCLEARLIST` | 68189–68192 | ListView delete-selected / clear |
-//! | `$BTADDLIST` | 68193–68214 | [`EffectListDialog::add_effect_lists`] |
-//! | `$BTLOADLIST` | 68215–68240 | [`EffectListDialog::load_effect_list`] |
-//! | `$BTSAVELIST` | 68241–68259 | [`EffectListDialog::save_list`], [`EffectListDialog::create_effect_list`] |
-//! | `$BTCLOSELIST` | 68260–68264 | Close / `Esc` / window close → `None` |
-//! | `EFFECTLISTTOARRAY` | 68054–68122 | [`EffectListDialog::create_effect_list`] (`effect_list_asset`, `validate_export_modops`, `package_mod`) |
-//! | `GETOBJ` (row columns) | 47188–47264 | [`EffectListDialog::add_object_row`] (TEXTFORID, region, rarity) |
-//! | `TRACELISTFROMLV` / `TRACELISTRECURSE` | 53011–53033 / 52996–53010 | [`trace_guid_rows`], [`EffectListDialog::peek_guids`] |
-//! | Item `$BTPEEK` | 73012–73014 | [`peek_guids_choice`], [`peek_list_rows`] |
-//! | `CHECKINGREDIENTS` `$BTPEEK` (Farm/Factory/Public) | 66897–66899 | [`peek_guids_choice`], [`peek_list_rows`] |
-//! | Item `$BTBOOSTER`/`$TABREFRESH` trace (no dialog) | 73061 | [`trace_guid_rows`] over all rows |
-//! | `QUICKCHOICE` read-only contents dialog | 45681–45827 | [`peek_guids_choice`] (via `QuickChoice`) |
-//! | `CREATEWINDOW` chrome | 67711–67732 | generated F48 table (`form_data_extra::form("F48")`) |
-//!
-//! The dialog is the 362×362 frameless layered popup at the main-shell centre
-//! (`(1600-362)/2 = 619`, `(692-362)/2 = 165`): `CREATEWINDOW` chrome plus the
-//! extra `top_clear` picture (68130), the yellow 20 pt "New Effect List"
-//! label, eight tooltip icon buttons (`$BTADDTOLIST` 16, `$BTADDLIST` 46,
-//! `$BTLOADLIST` 76, `$BTSAVELIST` 106, `$BTPEEKLIST` 160, `$BTDELFROMLIST`
-//! 212, `$BTCLEARLIST` 242, all at y = 322, 24×24), `$BTCLOSELIST` "Close"
-//! (270, 322, 76, 25) and the `$LVITEMLIST` ListView "Name|Type|GUID"
-//! (16, 56, 330, 264; `LVS_REPORT|LVS_SHOWSELALWAYS|LVS_SORTASCENDING`,
-//! column 0 = 200, 9 pt Bookman, `$COL_BACKCOLOR`).
-//!
-//! # Behaviour
-//!
-//! * `$BTADDTOLIST` — `QUICKLOAD("", "_tFarmsAll;_tFarmsMODs;_tFactoriesAll;
-//!   _tFactoriesMODs;_tPublicAll;_tPublicMODs;_sShipsAll;_sShipsMODs", 1, 1,
-//!   $PARENT, 1, 1)`: each `name->guid` result becomes a row
-//!   `TEXTFORID(guid) | region (or "LIST") | guid` (68171–68184).
-//! * `$BTADDLIST` — `QUICKLOAD("", "#_lEffects", 1, 1, $PARENT)`: effect-list
-//!   files in `EditorFiles/_lEffects/<guid> *.xml` (else `_lEffectsMODs/`)
-//!   are added as rows with `TEXTFORID(guid)` / filename fallback and region
-//!   (or "LIST") (68194–68214).
-//! * `$BTLOADLIST` — `QUICKLOAD("", "#_lEffects", -1, 0, $PARENT)`: one
-//!   effect-list file is loaded and every `//EffectTargetGUIDs/Item/GUID`
-//!   becomes a row `TEXTFORID(target) | rarity (or "LIST") | target`
-//!   (68216–68240).
-//! * `$BTPEEKLIST` — traces the selected rows (or all rows when nothing is
-//!   selected) through `_lEffects` recursively and shows the leaf GUIDs in
-//!   the read-only `QUICKCHOICE("Target list", "Contents", …)` dialog
-//!   (68187–68188, 52996–53033). The trace and the dialog are also exposed as
-//!   standalone helpers ([`trace_guid_rows`], [`peek_guids_choice`],
-//!   [`peek_list_rows`]) for the editor `$BTPEEK` arms — see
-//!   [Standalone peek helpers](#standalone-peek-helpers).
-//! * `$BTDELFROMLIST` / `$BTCLEARLIST` delete selected rows / clear the list.
-//! * `$BTSAVELIST` — collects the GUID column, asks `GETUSERVALUE("List
-//!   Name")`, writes a new `lst_<clean>` mod folder (`EFFECTLISTTOARRAY`):
-//!   `assets.xml` with `<ModOp GUID="6000018" Type="AddNextSibling">` and the
-//!   `ItemEffectTargetPool` asset (`effect_list_asset`), validated by
-//!   `validate_export_modops` and packaged by `package_mod` (`modtool.tag`
-//!   content type `Effect list`, `SAVELANGUAGES` texts for the new GUID),
-//!   closes the dialog and returns the new GUID.
-//! * `$BTCLOSELIST` closes the dialog and returns 0 (`None`).
-//!
-//! # Fixed legacy defects / deviations
-//!
-//! 1. **`$BS_BITMAP` on the text button `$BTCLOSELIST`** (68159): the source
-//!    passes `$BS_BITMAP` to a caption-only button, which hides "Close";
-//!    the port uses `BS_PUSHBUTTON` so the translated caption is visible
-//!    (same fix as the other wave dialogs). The icon buttons keep
-//!    `BS_BITMAP` and their `bt_*.bmp` images.
-//! 2. **Save target / mod packaging**: `$GGTARGET` is an explicit
-//!    [`EffectListOptions::mods_root`] (tests use temp dirs; the shipped
-//!    `ModTool_5.5` tree is never written). `EFFECTLISTTOARRAY`'s raw file
-//!    copies into `EditorFiles/_lEffectsMODs`, `_tAll`, `_lEffects` and the
-//!    in-memory `$G_EFFECTSARRAY` are replaced by the engine's
-//!    `package_mod` output (assets.xml + modtool.tag + texts_<lang>.xml);
-//!    the cache copies are intentionally not written. The new GUID comes
-//!    from [`EffectListOptions::free_guid`] or the legacy `$G_BASEGUID`
-//!    sequence (`dialogs::used_guids`, 1400000000+).
-//! 3. **`GETUSERVALUE` multi-value prompt** (68056): the ported single-input
-//!    GETUSERVALUE prompt (`app::build_prompt`, "List Name") is used;
-//!    [`EffectListOptions::name_prompt`] is an injection hook.
-//! 4. **`TRACELISTRECURSE` cycles** (52996–53010): a self-referencing or
-//!    cyclic effect list recursed forever in the original; the port carries
-//!    a visiting set and skips cycles. Unreadable list files act as leaves.
-//! 5. **`GETOBJ` lookups** (47188–47264) use the loaded Rust catalog DOM
-//!    (`TEXTFORID`, `Values/Building/AssociatedRegions` /
-//!    `Values/Product/AssociatedRegion`, `_arc` template → "Arctic",
-//!    `Values/Item/Rarity`). The `_iItemsAll` icon check (`Common` rarity
-//!    fallback) and `_tAll` text cache are not replicated; without a loaded
-//!    catalog the region/rarity column falls back to "LIST" like an unknown
-//!    object.
-//! 6. **`QUICKLOAD` / `QUICKCHOICE` / info overlays**: the pickers default
-//!    to the ported `QuickLoad` / `QuickChoice` / `GETUSERVALUE` dialogs;
-//!    [`EffectListOptions`] lets tests and editors inject deterministic
-//!    replacements. `SHOWINFOMSG`/`HIDETOOLTIP` are visual-only overlays and
-//!    not part of the standalone dialog.
-//! 7. **Keyboard/close**: the source has no `$GUI_EVENT_CLOSE`, `Esc` or
-//!    `Enter` handling; the port treats window close and `Esc` as
-//!    `$BTCLOSELIST` (returns `None`). Save failures are reported as a notice
-//!    / message box instead of the original `YESNO("", "Illegal name: " & path,
-//!    2)` (which was also used for any file-open failure).
-//! 8. **`StringSplit($entry, "->")`** takes the text after the *last* `->`
-//!    as the GUID (names containing `->` no longer break the split).
-//! 9. **Hidden `$LVITEMLIST` sort order**: rows are read back from the live
-//!    ListView after every change so [`EffectListDialog::rows`] matches the
-//!    `LVS_SORTASCENDING` display order.
-//! 10. **`DESATURATEGUI_ON/OFF`** (68127, 68254/68261): adopted in the
-//!     blocking [`EffectListDialog::run`] loop through
-//!     `dialogs::ModalDesaturation::fixed(parent, resources, -50, -25)` —
-//!     `DESATURATEGUI_ON($PARENT, -50, -25)` (fixed saturation `-50`, step
-//!     `-25`, still gated by `$G_DESATURATE_VALUE == 0 → no-op`, 74560; the
-//!     value is read from `AssetEditor.ini` `desaturate_value` / the
-//!     thread-local test override). The guard covers the whole modal loop and
-//!     is released on every exit (save, Close/Esc/window close, `WM_QUIT`,
-//!     drop) before the parent is explicitly re-enabled; guard-only fallback
-//!     when capture fails/blank (`painted() == false`, parent still
-//!     disabled/restored). Deviation: the source re-issues
-//!     `DESATURATEGUI_ON($PARENT, -50, -25)` after each `QUICKLOAD` call
-//!     (68172/68195/68217) because `ENDQUICKLOAD` (46967) turns the shared
-//!     effect off while the nested picker is open when `$G_SET_NO_DESAT = 0`.
-//!     In the port the single-slot guard stays held by the outer dialog, so
-//!     the parent remains desaturated under nested QuickLoad/QuickChoice (the
-//!     nested picker's own `Desaturation::on` sees the busy slot and falls
-//!     back to plain parent disable) and no re-on calls are needed. The
-//!     non-blocking [`EffectListDialog::open`] core creates no guard.
-//!
-//! **Standalone peek helpers**: [`trace_guid_rows`], [`peek_guids_choice`] and
-//! [`peek_list_rows`] expose the `$BTPEEK`/`$BTPEEKLIST` trace plus the
-//! read-only `QUICKCHOICE("Target list", "Contents", …)` dialog without owning
-//! an [`EffectListDialog`]. AutoIt passes `$NUMSEL = 0, $CHECKBOXES = -1` for
-//! the Item / `CHECKINGREDIENTS` `$BTPEEK` calls (66899, 73014) and
-//! `$NUMSEL = -1` (checkboxes default) for the F48 `$BTPEEKLIST` call (68188);
-//! all of them take `QUICKCHOICE`'s `$NUMSEL <= 0` read-only branch
-//! (45719–45727), mapped to `numsel: -1, checkboxes: 0`. The parameters
-//! already used by [`EffectListDialog::peek`] are kept unchanged
-//! (`sort: false`, 400×300, `single: 0`, caller window as parent), so rows stay
-//! in insertion order even though the source default `$SORT = 1` would set
-//! `LVS_SORTASCENDING` (45681, 45702–45706). Leaf GUIDs keep trace order and
-//! duplicates (the source appends every leaf via `_ARRAYADD`; only cycles are
-//! skipped), and input rows are trimmed with empty entries skipped. Once the
-//! Item/Public `$BTPEEK` arms call [`peek_list_rows`], their `not_ported`
-//! notices ("List contents (QUICKCHOICE)" in `item_app.rs`, "Effect-list
-//! content viewer (TRACELISTFROMLV/QUICKCHOICE)" in `public/`) can be
-//! removed.
-//!
-//! # Standalone peek helpers
-//!
-//! The Item editor `$BTPEEK` handler (73012–73014) and the shared
-//! `CHECKINGREDIENTS` `$BTPEEK` branch (Farm/Factory/Public when
-//! `$MAX_ING >= 6`, 66897–66899) run
-//! `TRACELISTFROMLV($LTARGETLIST, 0)` and, when the `|`-joined trace is
-//! non-empty, `QUICKCHOICE("Target list", "Contents", $STR, <editor>, 0, -1)`.
-//! `$LTARGETLIST` is the `List|ID` ListView (GUID column 1; created at 62516
-//! for the Item editor and 66182 in `FARMCREATEEFFECTSLIST` for Farm/Factory/
-//! Public), with `$ALL = 0` meaning "selected rows if any, otherwise all
-//! rows". The F48 `$BTPEEKLIST` button (68187–68188) does the same on its own
-//! `Name|Type|GUID` ListView (column 2); the Item `$BTBOOSTER`/`$TABREFRESH`
-//! code (73061) traces **all** rows (`$ALL = 1`) for resident-target checks
-//! without opening a dialog.
-//!
-//! ```ignore
-//! // Editor side (e.g. Item/Public $BTPEEK): collect the GUID cells from the
-//! // ListView (selected rows when $ALL = 0 and a selection exists, else all
-//! // rows) and hand them to the standalone helper.
-//! let rows: Vec<String> = /* GUID column cells */;
-//! let opened = effectlist_ui::peek_list_rows(
-//!     self.form.hwnd,
-//!     self.lang,
-//!     &self.resources,
-//!     &self.texts,
-//!     &rows,
-//!     self.resources.editor_files.as_deref(),
-//! ); // blocking read-only QUICKCHOICE; false = empty trace / no dialog
-//! ```
-//!
-//! * [`trace_guid_rows`] — cycle-guarded `TRACELISTFROMLV` +
-//!   `TRACELISTRECURSE` on any GUID list (`_lEffects` / `_lEffectsMODs`).
-//! * [`peek_guids_choice`] — opens the read-only `QUICKCHOICE` with explicit
-//!   title keys and leaf GUIDs.
-//! * [`peek_list_rows`] — trace + dialog with the default `"Target list"` /
-//!   `"Contents"` titles (Item/Public/`CHECKINGREDIENTS` `$BTPEEK`).
+//! Unlike the original, an effect list that contains itself does not loop
+//! forever, and Esc closes the window.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -192,17 +15,21 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{IsWindow, SetForegroundWindow}
 
 use modtool_core::asset_xml::Document;
 use modtool_features::editors_objects::effect_list_asset;
+use modtool_features::export::sorter_prefix;
 use modtool_features::translation::{CleanStringMode, clean_string};
 use modtool_mods::guid::Guid;
+use modtool_tools::beautify::beautify_modops;
 
 use crate::choice::{QuickChoice, QuickChoiceParams};
 use crate::desaturate::ModalDesaturation;
 use crate::dialogs::{LEGACY_GUID_BASE, set_used_guids, used_guids};
+use crate::editor_tools::write_object_mod;
 use crate::form::{Lang, translate};
 use crate::form_data_extra;
 use crate::loader::LoadedCatalog;
 use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, message_box};
-use crate::packaging::{ModPackageRequest, TextEntry, package_mod, validate_export_modops};
+use crate::packaging::{MODTOOL_TAG_FILE, sanitize_mod_folder_name, validate_export_modops};
+use crate::paths::home;
 use crate::quickload::{QuickLoad, QuickLoadEnv};
 use crate::resources::Resources;
 use crate::texts::GameTexts;
@@ -987,20 +814,14 @@ impl<'a> EffectListDialog<'a> {
         )
     }
 
-    /// `EFFECTLISTTOARRAY($ARRLIST)` (68054–68122) writer: builds the
-    /// `ItemEffectTargetPool` asset (`effect_list_asset`), wraps it in
-    /// `<ModOp GUID="6000018" Type="AddNextSibling">`, validates with
-    /// `validate_export_modops` and packages `lst_<clean>` through
-    /// `package_mod` (`modtool.tag` content type `Effect list`,
-    /// `SAVELANGUAGES` text for the new GUID). Returns the new GUID.
+    /// `EFFECTLISTTOARRAY` (68054): the mod `lst_<name>` with an effect target
+    /// pool of `guids`, and its entries in `EditorFiles`. Returns the new GUID.
     pub fn create_effect_list(&self, name: &str, guids: &[String]) -> Result<String, String> {
         let Some(mods_root) = self.options.mods_root else {
             return Err(
                 "Effect list save target (mods folder, $GGTARGET) is not configured".to_owned(),
             );
         };
-        let clean = clean_string(name, CleanStringMode::Lower);
-        let folder_name = format!("lst_{clean}");
         let targets: Vec<String> = guids
             .iter()
             .map(|guid| guid.trim().to_owned())
@@ -1009,27 +830,53 @@ impl<'a> EffectListDialog<'a> {
         if targets.is_empty() {
             return Err("effect list has no target GUIDs".to_owned());
         }
+        let clean = clean_string(name, CleanStringMode::Lower);
+        let sorter =
+            sorter_prefix(crate::save_tools::settings(&home(self.resources)).modtool_first);
+        let folder_name = format!("{sorter}lst_{clean}");
+        sanitize_mod_folder_name(&folder_name)?;
         let guid = match self.options.free_guid {
             Some(allocate) => allocate(),
             None => legacy_free_guid(),
         };
         let asset = effect_list_asset(&guid, name, &targets).map_err(|error| error.to_string())?;
-        let modops = format!(
-            "<ModOps>\n<ModOp GUID=\"{EFFECT_LIST_MODOP_GUID}\" Type=\"AddNextSibling\">\n{asset}\n</ModOp>\n</ModOps>\n"
-        );
-        // Authoritative ModOps validation before anything is written.
-        validate_export_modops(&modops)?;
-        let texts = [TextEntry::new(guid.clone(), name.to_owned())];
-        package_mod(&ModPackageRequest {
-            target_root: mods_root,
-            folder_name: &folder_name,
-            content_type: EFFECT_LIST_CONTENT_TYPE,
-            description: None,
-            assets_xml: &modops,
-            texts: &texts,
-            modinfo: None,
-            overwrite: true,
-        })?;
+        let xml = beautify_modops(&format!(
+            "<ModOps><ModOp GUID=\"{EFFECT_LIST_MODOP_GUID}\" Type=\"AddNextSibling\">{asset}</ModOp></ModOps>"
+        ))
+        .map_err(|error| error.to_string())?;
+        validate_export_modops(&xml)?;
+        let mod_dir = mods_root.join(&folder_name);
+        write_object_mod(
+            &mod_dir,
+            EFFECT_LIST_CONTENT_TYPE,
+            xml.as_bytes(),
+            &guid,
+            name,
+            &[],
+        )?;
+        let write = |path: PathBuf, text: &str| {
+            fs::write(&path, text)
+                .map_err(|error| format!("cannot write {}: {error}", path.display()))
+        };
+        // 68115: no empty line at the end, unlike CREATEMODROOT.
+        write(
+            mod_dir.join(MODTOOL_TAG_FILE),
+            &format!("[ModTool]\r\n{EFFECT_LIST_CONTENT_TYPE}\r\n"),
+        )?;
+        // 68108-68114: the pickers find the list at once.
+        if let Some(editor_files) = self
+            .options
+            .editor_files
+            .or(self.resources.editor_files.as_deref())
+        {
+            for folder in ["_lEffectsMODs", "_lEffects", "_tAll"] {
+                let folder = editor_files.join(folder);
+                fs::create_dir_all(&folder)
+                    .map_err(|error| format!("cannot create {}: {error}", folder.display()))?;
+                write(folder.join(format!("{guid} [{clean}_MOD].xml")), &xml)?;
+            }
+        }
+        self.options.texts.insert(&guid, name);
         Ok(guid)
     }
 
