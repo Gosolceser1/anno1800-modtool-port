@@ -346,7 +346,7 @@ fn other_session_mods_are_disabled_only_with_consent() {
             std::fs::create_dir_all(&map).unwrap();
             std::fs::write(map.join("one.a7t"), "").unwrap();
         }
-        let app = setup.open();
+        let mut app = setup.open();
         let question = format!("{} other sessions were found", names.len());
         assert!(app.messages().history()[0].starts_with(&question));
         for name in names {
