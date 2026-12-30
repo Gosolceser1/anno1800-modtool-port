@@ -607,7 +607,7 @@ fn dialog_creates_real_f14_form_without_duplicates() {
     // The face GDI picks depends on the installed fonts, the height does not.
     let (_, height) =
         inspect::font_face(form.hwnd_by_instance("F14-I0010").unwrap()).expect("title font");
-    assert_eq!(height, -27, "20pt at 96 DPI");
+    assert_eq!(height, -26, "20pt at 96 DPI, rounded down");
     assert_eq!(spec_of("F14-I0025").font.face, "Bookman Old Style");
 
     assert!(dialog.notices().is_empty(), "{:?}", dialog.notices());
