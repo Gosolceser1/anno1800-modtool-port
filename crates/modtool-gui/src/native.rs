@@ -4805,7 +4805,7 @@ pub fn editor_origin() -> Option<(i32, i32)> {
 
 /// Close every message by itself after this many milliseconds, so tests that
 /// run on screen do not wait for a click (`MODTOOL_TEST_POPUP_MS`).
-fn test_popup_ms() -> Option<u32> {
+pub(crate) fn test_popup_ms() -> Option<u32> {
     std::env::var("MODTOOL_TEST_POPUP_MS").ok()?.parse().ok()
 }
 

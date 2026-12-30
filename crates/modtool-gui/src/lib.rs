@@ -72,6 +72,7 @@ pub mod itempreview_ui;
 pub mod loader;
 pub mod menu_panel;
 pub mod menu_ui;
+pub mod messages;
 pub mod model_viewer;
 pub mod modman_ui;
 pub mod native;
