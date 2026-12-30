@@ -38,6 +38,7 @@ original that would lose work or show something wrong. Numbers are lines of
 - New menu: an object that is no menu stays on the first tile. The original clears the tile and saves an empty `BuildingList` (75315).
 - Icon paths of menus and chains use `/`, as in the game files.
 - Menu window: inserting on an empty tile adds at the end; dragging an empty tile does nothing.
+- Menu and chain window: after "unhook" or "delete" nothing is selected, so Delete, Unhook and Export are grey; in the original they stay clickable without effect.
 - Construction menu list: "before" the first entry can be added also while the object is not shown in the preview; "after" on slot 15 does not crash; a menu with exactly 14 entries is not shifted; adding a row keeps rows that contain the GUID of the menu only as a position; a submenu of a building keeps the building.
 - Clone farm field: no `Locked` inside actions (57932); `modtool.tag` names the type; the window stays open when nothing is selected.
 - Fertility: saving stops with a message when the file of a region is missing or broken. The original reports it and saves the rest (58058).
