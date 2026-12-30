@@ -129,13 +129,9 @@ impl ItemApp {
             .choose(&Choice {
                 title: &self.text_for(NEED_POPULATION_GUIDS[kind]),
                 subtitle: &subtitle,
-                entries: goods,
                 numsel: count.map_or(1000, |count| count as i32),
-                checkboxes: 1,
-                width: 400,
-                height: 300,
-                sort: true,
-                regions: false,
+                checkboxes: true,
+                ..Choice::new(goods)
             })
             .filter(|chosen| !chosen.is_empty())
     }
@@ -158,13 +154,9 @@ impl ItemApp {
         self.tools().choose(&Choice {
             title: &self.text_for(NEED_POPULATION_GUIDS[kind]),
             subtitle: &translate(self.lang, "Basic demand"),
-            entries: &needs,
             numsel: -1,
-            checkboxes: 1,
-            width: 400,
-            height: 300,
-            sort: true,
-            regions: false,
+            checkboxes: true,
+            ..Choice::new(&needs)
         });
     }
 }

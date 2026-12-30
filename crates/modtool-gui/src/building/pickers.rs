@@ -84,18 +84,8 @@ impl BuildingApp {
     }
 
     pub(super) fn pick_from_cache(&mut self, var: &str, title: &str, file: &str) {
-        let picked = pick_id_cache(
-            &mut self.picker_seam,
-            self.form.hwnd,
-            self.lang,
-            &self.resources,
-            &self.texts,
-            title,
-            &translate(self.lang, "Choose"),
-            file,
-            0,
-            0,
-        );
+        let picked = self.picker_seam.picked.take();
+        let picked = picked.or_else(|| self.tools().choose_from_cache(title, file));
         if let Some(value) = picked {
             self.form.set_text(var, &value);
         }
@@ -109,11 +99,10 @@ impl BuildingApp {
                     subtitle: "",
                     entries: &INFLUENCE_COST_TYPES.map(str::to_owned),
                     numsel: 1,
-                    checkboxes: 0,
-                    width: 200,
-                    height: 500,
+                    checkboxes: false,
+                    size: (200, 500),
                     sort: false,
-                    regions: false,
+                    rows: Rows::Names,
                 })?
                 .into_iter()
                 .next()
@@ -130,7 +119,7 @@ impl BuildingApp {
             (None, Some(model)) => &model.icon_filename,
             (None, None) => return None,
         };
-        crate::iteminfo_ui::resolve_icon_path(&self.resources, icon)
+        crate::object_icon::resolve_icon_path(&self.resources, icon)
             .map(|path| path.to_string_lossy().into_owned())
     }
 
@@ -187,7 +176,7 @@ impl BuildingApp {
         let (Some(model), Some(guid)) = (&self.model, self.free_guid(&[])) else {
             return Ok(());
         };
-        let prefer_mods = crate::quickload::quickload_memory().prefer_mods;
+        let prefer_mods = crate::quickload::memory().prefer_mods;
         let source = object_file(editor_files, id, prefer_mods)
             .ok_or_else(|| format!("{id}: not found in _tAll"))?;
         let bytes = fs::read(&source).map_err(|error| format!("{}: {error}", source.display()))?;
@@ -221,18 +210,11 @@ impl BuildingApp {
         Ok(())
     }
 
-    /// `$APPMODE` for the model viewer.
-    pub(super) fn viewer_mode(&self) -> usize {
-        match self.kind {
-            BuildingKind::Farm => 2,
-            BuildingKind::Factory => 3,
-        }
-    }
-
     /// `MODELVIEWER(…, 1)`: open or close the viewer for the GUID in `var`.
     pub(super) fn toggle_model_viewer(&self, var: &str) {
         let guid = self.form.text(var);
-        model_viewer::toggle(self.lang, &self.resources, &self.texts, &guid, self.viewer_mode());
+        let mode = self.appmode() as usize;
+        crate::model_viewer::toggle(self.lang, &self.resources, &self.texts, &guid, mode);
     }
 
     pub(super) fn with_panel<R>(

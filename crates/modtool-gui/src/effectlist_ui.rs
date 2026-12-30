@@ -8,450 +8,284 @@ use std::fs;
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 
-use windows_sys::Win32::Foundation::HWND;
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
-use windows_sys::Win32::UI::WindowsAndMessaging::{IsWindow, SetForegroundWindow};
-
 use modtool_core::asset_xml::Document;
 use modtool_features::editors_objects::effect_list_asset;
 use modtool_features::settings::Settings;
 use modtool_features::translation::{CleanStringMode, clean_string};
 use modtool_tools::beautify::beautify_modops;
+use windows_sys::Win32::Foundation::HWND;
 
-use crate::app::PickerSeam;
-use crate::choice::{QuickChoice, QuickChoiceParams};
 use crate::desaturate::ModalDesaturation;
-use crate::dialogs::{LEGACY_GUID_BASE, YesNoOptions, set_used_guids, used_guids, yes_no};
-use crate::editor_tools::{ask_value, write_object_mod};
-use crate::form::{Lang, translate};
-use crate::form_data_extra;
-use crate::loader::LoadedCatalog;
-use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events};
+use crate::editor_tools::write_object_mod;
+use crate::form::{COL_GREEN, translate};
+use crate::messages::Messages;
+use crate::native::{NativeForm, UiEvent};
+use crate::object_icon::IconContext;
 use crate::packaging::{MODTOOL_TAG_FILE, validate_export_modops};
-use crate::quickload::{QuickLoad, QuickLoadEnv};
+use crate::popups::{Choice, choose};
+use crate::quickload::{QuickRequest, quick_load};
 use crate::quicksave::sorted_mod_folder_name;
-use crate::resources::Resources;
-use crate::texts::GameTexts;
+use crate::tool_dialog::{ToolDialog, create_form_with, run_blocking};
 
-/// `$GUIW` (68125).
-pub const EFFECTLIST_WIDTH: i32 = 362;
-/// `$GUIH` (68126).
-pub const EFFECTLIST_HEIGHT: i32 = 362;
-/// `$BTADDTOLIST` `QUICKLOAD` filter (68171).
-pub const ADD_OBJECTS_FILTER: &str = "_tFarmsAll;_tFarmsMODs;_tFactoriesAll;_tFactoriesMODs;_tPublicAll;_tPublicMODs;_sShipsAll;_sShipsMODs";
-/// `$BTADDLIST` / `$BTLOADLIST` `QUICKLOAD` filter (68194, 68216).
-pub const EFFECT_LISTS_FILTER: &str = "#_lEffects";
+const LIST: &str = "$LVITEMLIST";
+/// 68171
+const OBJECTS: &str = "_tFarmsAll;_tFarmsMODs;_tFactoriesAll;_tFactoriesMODs;_tPublicAll;_tPublicMODs;_sShipsAll;_sShipsMODs";
+const EFFECT_LISTS: &str = "#_lEffects";
 /// New lists are put behind this one (68075).
-const EFFECT_LIST_ANCHOR: &str = "6000018";
-/// `GUI_TRANSLATE("Target list")` title of the read-only contents
-/// `QUICKCHOICE` (66899, 68188, 73014).
-pub const PEEK_TITLE_KEY: &str = "Target list";
-/// `GUI_TRANSLATE("Contents")` subtitle of the read-only contents
-/// `QUICKCHOICE` (66899, 68188, 73014).
-pub const PEEK_LIST_TITLE_KEY: &str = "Contents";
-/// `$G_GUI_W` / `$G_GUI_H` of the 1600×692 main shell.
-const MAIN_W: i32 = 1600;
-const MAIN_H: i32 = 692;
-const VK_ESCAPE: u32 = 0x1B;
-const VK_RETURN: u32 = 0x0D;
+const ANCHOR: &str = "6000018";
 
-fn live_parent(parent: HWND) -> Option<HWND> {
-    if !parent.is_null() && unsafe { IsWindow(parent) != 0 } {
-        Some(parent)
-    } else {
-        None
-    }
-}
-
-/// `QUICKLOAD("", filter, tag, mode, $PARENT)` replacement callback.
-pub type QuickLoadPickerFn<'a> = &'a dyn Fn(&str, i32, i32) -> Option<String>;
-/// `GETUSERVALUE("List Name", …)` replacement callback.
-pub type NamePromptFn<'a> = &'a dyn Fn() -> Option<String>;
-/// `GETFREEGUID($G_BASEGUID)` replacement callback.
-pub type FreeGuidFn<'a> = &'a dyn Fn() -> String;
-/// `$BTPEEKLIST` contents-dialog replacement: receives the traced leaf GUIDs.
-pub type PeekFn<'a> = &'a dyn Fn(&[String]);
-
-/// Inputs of [`EffectListDialog::open`] / [`effect_list_dialog`].
-pub struct EffectListOptions<'a> {
-    /// `TEXTFORID` / rarity lookup.
-    pub texts: &'a GameTexts,
-    /// Loaded asset catalog for `GETOBJ` region/rarity lookups.
-    pub loaded: Option<&'a LoadedCatalog>,
-    /// `EditorFiles` root for `_lEffects` / `_lEffectsMODs`; defaults to
-    /// `resources.editor_files`.
-    pub editor_files: Option<&'a Path>,
-    /// `$GGTARGET`: mods folder that receives `lst_<clean>` on SAVE LIST.
-    pub mods_root: Option<&'a Path>,
-    /// Replacement for `QUICKLOAD("", filter, tag, mode, $PARENT)`.
-    pub quickload: Option<QuickLoadPickerFn<'a>>,
-    /// Replacement for `GETUSERVALUE("List Name", …)`.
-    pub name_prompt: Option<NamePromptFn<'a>>,
-    /// Replacement for `GETFREEGUID($G_BASEGUID)`.
-    pub free_guid: Option<FreeGuidFn<'a>>,
-    /// Replacement for the `$BTPEEKLIST` read-only contents dialog.
-    pub on_peek: Option<PeekFn<'a>>,
-}
-
-impl<'a> EffectListOptions<'a> {
-    /// Options with defaults for the optional hooks (texts required).
-    pub fn new(texts: &'a GameTexts) -> Self {
-        Self {
-            texts,
-            loaded: None,
-            editor_files: None,
-            mods_root: None,
-            quickload: None,
-            name_prompt: None,
-            free_guid: None,
-            on_peek: None,
-        }
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Filesystem / catalog helpers (GETOBJ, FILENAMEWILD, effect target lists)
-// ---------------------------------------------------------------------------
-
-/// `FILENAMEWILD(dir & "\<guid> ")`: first sorted file whose name starts with
-/// `"<guid> "` and ends with `.xml`.
+/// `FILENAMEWILD(<folder>\<guid> )`
 pub(crate) fn find_guid_xml_in_dir(dir: &Path, guid: &str) -> Option<PathBuf> {
-    let guid = guid.trim();
-    if guid.is_empty() {
-        return None;
-    }
-    let prefix = format!("{guid} ");
-    let mut names: Vec<String> = fs::read_dir(dir)
-        .ok()?
-        .flatten()
-        .filter_map(|entry| entry.file_name().to_str().map(str::to_owned))
-        .collect();
-    names.sort();
-    names
-        .into_iter()
-        .find(|name| name.starts_with(&prefix) && name.ends_with(".xml"))
-        .map(|name| dir.join(name))
+    let start = format!("{} ", guid.trim());
+    let names = fs::read_dir(dir).ok()?.flatten();
+    let name = names
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter(|name| name.starts_with(&start) && name.to_lowercase().ends_with(".xml"))
+        .min()?;
+    Some(dir.join(name))
 }
 
-/// `$FNAME = FILENAMEWILD($G_APPDIR & "\_lEffects\" & $ID & " ")`, falling
-/// back to `_lEffectsMODs` (68201–68202, 68220–68221).
-fn find_effect_list_file(editor_files: &Path, guid: &str) -> Option<PathBuf> {
-    find_guid_xml_in_dir(&editor_files.join("_lEffects"), guid)
-        .or_else(|| find_guid_xml_in_dir(&editor_files.join("_lEffectsMODs"), guid))
+fn effect_list_file(editor_files: &Path, guid: &str) -> Option<PathBuf> {
+    ["_lEffects", "_lEffectsMODs"]
+        .iter()
+        .find_map(|folder| find_guid_xml_in_dir(&editor_files.join(folder), guid))
 }
 
-/// `_XMLGETVALUE("//EffectTargetGUIDs/Item/GUID")` of an effect list file.
-pub fn read_effect_targets(path: &Path) -> Result<Vec<String>, String> {
-    let bytes =
-        fs::read(path).map_err(|error| format!("cannot read {}: {error}", path.display()))?;
-    let document = Document::parse_bytes(&bytes)
-        .map_err(|error| format!("cannot parse {}: {error}", path.display()))?;
+/// `//EffectTargetGUIDs/Item/GUID` of an effect list.
+fn read_effect_targets(path: &Path) -> Result<Vec<String>, String> {
+    let error = |error: &dyn std::fmt::Display| format!("{}: {error}", path.display());
+    let bytes = fs::read(path).map_err(|problem| error(&problem))?;
+    let document = Document::parse_bytes(&bytes).map_err(|problem| error(&problem))?;
     let Some(root) = document.root_element() else {
         return Ok(Vec::new());
     };
-    let mut out = Vec::new();
-    for pool in document.descendants_named(root, "EffectTargetGUIDs") {
-        for item in document.children_named(pool, "Item") {
-            if let Some(guid) = document.child_text(item, "GUID") {
-                let text = guid.trim().to_owned();
-                if !text.is_empty() {
-                    out.push(text);
-                }
-            }
-        }
-    }
-    Ok(out)
-}
-
-// ---------------------------------------------------------------------------
-// Standalone peek helpers (Item/Public $BTPEEK, F48 $BTPEEKLIST)
-// ---------------------------------------------------------------------------
-
-/// `TRACELISTRECURSE($ID, ByRef $IDLIST)` (52996–53010) with the cycle guard
-/// documented above: an existing effect-list file is expanded recursively; a
-/// missing or unreadable file is a leaf; an empty `EffectTargetGUIDs` list
-/// traces nothing (`_XMLGETVALUE` returned -1).
-fn trace_guid_into(
-    editor_files: Option<&Path>,
-    guid: &str,
-    out: &mut Vec<String>,
-    visiting: &mut Vec<String>,
-) {
-    if visiting.iter().any(|active| active == guid) {
-        return; // fixed: cyclic list reference
-    }
-    let file = editor_files.and_then(|root| find_effect_list_file(root, guid));
-    let Some(file) = file else {
-        out.push(guid.to_owned());
-        return;
-    };
-    match read_effect_targets(&file) {
-        Ok(targets) => {
-            if targets.is_empty() {
-                return; // `_XMLGETVALUE` returned -1: nothing traced
-            }
-            visiting.push(guid.to_owned());
-            for target in targets {
-                trace_guid_into(editor_files, target.trim(), out, visiting);
-            }
-            visiting.pop();
-        }
-        Err(_) => out.push(guid.to_owned()),
-    }
-}
-
-/// `TRACELISTFROMLV($LISTVIEW, …)` (53011–53033) over an arbitrary GUID list:
-/// traces every row through `TRACELISTRECURSE` (`_lEffects` / `_lEffectsMODs`)
-/// and returns the leaf GUIDs in trace order. Entries are trimmed and empty
-/// rows are skipped (like the empty `$LVITEMLIST` GUID cells skipped by
-/// [`EffectListDialog::peek_guids`]); a row without an effect-list file is a
-/// leaf, an existing file with no targets traces nothing, a missing or
-/// unreadable file is a leaf, and cycles are skipped (a self-referencing list
-/// therefore emits nothing). Duplicates are preserved exactly as the source
-/// appends every leaf (`_ARRAYADD`); each top-level row starts with a fresh
-/// recursion stack.
-pub fn trace_guid_rows(rows: &[String], editor_files: Option<&Path>) -> Vec<String> {
-    let mut out = Vec::new();
-    for row in rows {
-        let guid = row.trim();
-        if guid.is_empty() {
-            continue;
-        }
-        let mut visiting = Vec::new();
-        trace_guid_into(editor_files, guid, &mut out, &mut visiting);
-    }
-    out
-}
-
-/// Runs the modal loop of an already-open contents [`QuickChoice`]: `owner`
-/// is disabled while the dialog is up, `VK_RETURN`/`VK_ESCAPE` are
-/// intercepted as [`UiEvent::Key`], every other message is dispatched, and
-/// `owner` is re-enabled + foregrounded after the dialog is dropped. Returns
-/// when the dialog is done (OK/Close button, `Esc`, double-click, `WM_CLOSE`
-/// or `WM_QUIT`) with the accepted rows.
-pub(crate) fn run_choice_until_done(mut choice: QuickChoice, owner: HWND) -> Option<String> {
-    let owner = live_parent(owner);
-    if let Some(owner) = owner {
-        unsafe {
-            EnableWindow(owner, 0);
-        }
-    }
-    while !choice.done {
-        let (quit, events) = crate::native::pump_shortcuts(&[VK_RETURN, VK_ESCAPE], 10);
-        if quit {
-            break;
-        }
-        for event in events {
-            if choice.handle_event(event) {
-                break;
-            }
-        }
-    }
-    let result = choice.result.take().filter(|_| choice.accepted);
-    drop(choice);
-    if let Some(owner) = owner {
-        unsafe {
-            EnableWindow(owner, 1);
-            SetForegroundWindow(owner);
-        }
-    }
-    result
-}
-
-/// Opens the read-only `QUICKCHOICE` contents viewer (45681–45827) for
-/// already traced leaf GUIDs: `QUICKCHOICE(GUI_TRANSLATE(title),
-/// GUI_TRANSLATE(list_title), $GUIDS, parent, 0/-1, -1)` — the
-/// `$NUMSEL <= 0` read-only branch (45719–45727) with the visible "OK"
-/// (`$CANCEL` in the legacy naming) button, no checkboxes, 400×300,
-/// `single: 0`, `sort: false` and `show_regions: false`: exactly the
-/// [`QuickChoiceParams`] used by [`EffectListDialog::peek`]. `title` and
-/// `list_title` are source keys translated with [`translate`] for `lang`
-/// (Item/Public `$BTPEEK`: `"Target list"` / `"Contents"`, 66899, 73014; F48
-/// `$BTPEEKLIST`: 68188). The call is modal: `parent` is disabled while the
-/// dialog is open and re-enabled afterwards. Returns `false` without opening a
-/// dialog when `guids` is empty (or only empty strings) or
-/// [`QuickChoice::open`] fails; `true` once the dialog was opened (whatever
-/// closes it).
-pub fn peek_guids_choice(
-    parent: HWND,
-    lang: Lang,
-    resources: &Resources,
-    texts: &GameTexts,
-    title: &str,
-    list_title: &str,
-    guids: &[String],
-) -> bool {
-    let choices: Vec<String> = guids
-        .iter()
+    Ok(document
+        .descendants_named(root, "EffectTargetGUIDs")
+        .flat_map(|pool| document.children_named(pool, "Item"))
+        .filter_map(|item| document.child_text(item, "GUID"))
         .map(|guid| guid.trim().to_owned())
         .filter(|guid| !guid.is_empty())
-        .collect();
-    if choices.is_empty() {
-        return false;
-    }
-    let title0 = translate(lang, title);
-    let title1 = translate(lang, list_title);
-    let Ok(choice) = QuickChoice::open(
-        QuickChoiceParams {
-            parent,
-            lang,
-            title0: &title0,
-            title1: &title1,
-            choices: &choices,
-            numsel: -1,
-            checkboxes: 0,
-            width: 400,
-            height: 300,
-            sort: false,
-            single: 0,
-            show_regions: false,
-            region_of: None,
-            texts,
-        },
-        resources,
-    ) else {
-        return false;
-    };
-    run_choice_until_done(choice, parent);
-    true
+        .collect())
 }
 
-/// Trace + read-only contents dialog for editor `$BTPEEK` arms:
-/// `TRACELISTFROMLV` (53011–53033) over `rows` — the GUID column of the
-/// active ListView (Item/Public/`CHECKINGREDIENTS` `$LTARGETLIST`, column 1 of
-/// the `List|ID` ListView created at 62516/66182) — followed, when the trace
-/// is non-empty, by `QUICKCHOICE("Target list", "Contents", $STR, parent, 0,
-/// -1)` (66899, 73014). Returns `false` without a dialog for an empty or
-/// cycle-only trace. The caller decides whether `rows` are all rows or only
-/// selected rows (`TRACELISTFROMLV(..., 0)` traces selected rows when a
-/// selection exists and all rows otherwise; `$ALL = 1` at 73061 always traces
-/// all rows and opens no dialog).
-pub fn peek_list_rows(
-    parent: HWND,
-    lang: Lang,
-    resources: &Resources,
-    texts: &GameTexts,
-    rows: &[String],
-    editor_files: Option<&Path>,
-) -> bool {
-    let traced = trace_guid_rows(rows, editor_files);
-    peek_guids_choice(
-        parent,
-        lang,
-        resources,
-        texts,
-        PEEK_TITLE_KEY,
-        PEEK_LIST_TITLE_KEY,
-        &traced,
-    )
-}
-
-fn stripped_xml_path(path: &Path) -> String {
-    path.to_string_lossy().replace(".xml", "")
-}
-
-/// `GETOBJ` name column: `TEXTFORID($GUID)` (47191).
-fn object_name(texts: &GameTexts, guid: &str) -> String {
-    texts.text_for_id(guid)
-}
-
-/// `GETOBJ` region column (47233–47248): `Values/Building/AssociatedRegions`,
-/// else `Values/Product/AssociatedRegion`, else `Arctic` for `_arc`
-/// templates; parts are `GUI_TRANSLATE`d and joined with ", ".
-pub(crate) fn object_region(lang: Lang, loaded: Option<&LoadedCatalog>, guid: &str) -> String {
-    let Some(loaded) = loaded else {
-        return String::new();
-    };
-    let Some(index) = loaded
-        .catalog
-        .assets
-        .iter()
-        .position(|asset| asset.guid == guid)
-    else {
-        return String::new();
-    };
-    let asset = &loaded.catalog.assets[index];
-    let Some(node) = loaded.index.node_for_record(index, asset) else {
-        return String::new();
-    };
-    let document = &loaded.document;
-    let text_at = |path: &[&str]| -> String {
-        document
-            .find_path(node, path)
-            .and_then(|value| document.text_content(value))
-            .map(|text| text.trim().to_owned())
-            .unwrap_or_default()
-    };
-    let mut region = text_at(&["Values", "Building", "AssociatedRegions"]);
-    if region.is_empty() {
-        region = text_at(&["Values", "Product", "AssociatedRegion"]);
-    }
-    if region.is_empty() && asset.template.contains("_arc") {
-        region = "Arctic".to_owned();
-    }
-    if region.is_empty() {
-        return String::new();
-    }
-    region
-        .split(';')
-        .filter(|part| !part.is_empty())
-        .map(|part| translate(lang, part))
-        .collect::<Vec<_>>()
-        .join(", ")
-}
-
-/// `GETOBJ` rarity column (47250–47257): `Values/Item/Rarity` translated via
-/// `TEXTFORID($RARITY)`.
-fn object_rarity(texts: &GameTexts, loaded: Option<&LoadedCatalog>, guid: &str) -> String {
-    let Some(loaded) = loaded else {
-        return String::new();
-    };
-    let Some(index) = loaded
-        .catalog
-        .assets
-        .iter()
-        .position(|asset| asset.guid == guid)
-    else {
-        return String::new();
-    };
-    let asset = &loaded.catalog.assets[index];
-    let Some(node) = loaded.index.node_for_record(index, asset) else {
-        return String::new();
-    };
-    let rarity = loaded
-        .document
-        .find_path(node, &["Values", "Item", "Rarity"])
-        .and_then(|value| loaded.document.text_content(value))
-        .map(|text| text.trim().to_owned())
-        .unwrap_or_default();
-    if rarity.is_empty() {
-        return String::new();
-    }
-    texts.text_for_id(&rarity)
-}
-
-/// GUIDs of a `QUICKLOAD` result (`name->guid;name->guid` for mode 1 or a
-/// single GUID for mode 0). Text after the last `->` is the GUID (fix for
-/// names containing `->`).
-fn quickload_result_guids(result: &str) -> Vec<String> {
-    let mut guids = Vec::new();
-    for entry in result.split(';') {
-        let entry = entry.trim();
-        if entry.is_empty() {
-            continue;
+/// `TRACELISTFROMLV` (53011): the objects that are meant by `guids`, with the
+/// contents of effect lists in place of the lists.
+pub fn trace_guid_rows(guids: &[String], editor_files: Option<&Path>) -> Vec<String> {
+    /// `TRACELISTRECURSE` (52996); `open` are the lists around this one.
+    fn trace(files: Option<&Path>, guid: &str, found: &mut Vec<String>, open: &mut Vec<String>) {
+        if guid.is_empty() || open.iter().any(|list| list == guid) {
+            return;
         }
-        let guid = match entry.rsplit_once("->") {
-            Some((_, guid)) => guid.trim(),
-            None => entry,
+        let list = files.and_then(|files| effect_list_file(files, guid));
+        let Some(targets) = list.and_then(|list| read_effect_targets(&list).ok()) else {
+            found.push(guid.to_owned());
+            return;
         };
-        if !guid.is_empty() {
-            guids.push(guid.to_owned());
+        open.push(guid.to_owned());
+        for target in targets {
+            trace(files, &target, found, open);
         }
+        open.pop();
     }
-    guids
+    let mut found = Vec::new();
+    for guid in guids {
+        trace(editor_files, guid.trim(), &mut found, &mut Vec::new());
+    }
+    found
 }
 
-/// Write `text` as `folder\\file` and add it to the list of the folder.
+/// `$BTPEEK` (66897): show what target lists contain.
+pub(crate) fn show_contents(parent: HWND, context: &IconContext<'_>, guids: &[String]) {
+    let found = trace_guid_rows(guids, context.resources.editor_files.as_deref());
+    if found.is_empty() {
+        return;
+    }
+    let choice = Choice {
+        title: &translate(context.lang, "Target list"),
+        subtitle: &translate(context.lang, "Contents"),
+        numsel: -1,
+        ..Choice::new(&found)
+    };
+    choose(parent, context, &choice);
+}
+
+pub struct EffectListDialog<'a> {
+    pub form: NativeForm,
+    pub messages: Messages,
+    context: IconContext<'a>,
+    /// `$GGTARGET`
+    new_mods: PathBuf,
+    /// `GETFREEGUID`
+    free_guid: &'a dyn Fn() -> String,
+    /// The GUID of the saved list.
+    pub saved: Option<String>,
+}
+
+/// Put a list of objects together and save it as a mod; returns its GUID.
+pub fn new_effect_list(
+    parent: HWND,
+    context: &IconContext<'_>,
+    free_guid: &dyn Fn() -> String,
+) -> Option<String> {
+    match EffectListDialog::open(parent, context, free_guid) {
+        Ok(dialog) => {
+            let blocked = ModalDesaturation::fixed(parent, context.resources, -50, -25);
+            run_blocking(dialog, parent, blocked).saved
+        }
+        Err(error) => {
+            eprintln!("warning: CREATEEFFECTLISTGUI: {error}");
+            None
+        }
+    }
+}
+
+impl<'a> EffectListDialog<'a> {
+    pub fn open(
+        parent: HWND,
+        context: &IconContext<'a>,
+        free_guid: &'a dyn Fn() -> String,
+    ) -> Result<Self, String> {
+        let mut controls = crate::form_data_extra::form("F48")
+            .ok_or("form F48 is not defined")?
+            .controls
+            .to_vec();
+        for control in &mut controls {
+            if control.var == "$BTCLOSELIST" {
+                // With BS_BITMAP its text would be invisible.
+                control.style_value = 0;
+            }
+        }
+        let controls = Some(&*controls.leak());
+        let (resources, lang) = (context.resources, context.lang);
+        let form = create_form_with("F48", controls, parent, lang, resources)?;
+        form.listview_set_column_width(LIST, 0, 200);
+        Ok(Self {
+            form,
+            messages: Messages::new(resources, lang, false),
+            context: *context,
+            new_mods: crate::paths::new_mods_dir(resources),
+            free_guid,
+            saved: None,
+        })
+    }
+
+    fn pick(&self, filter: &str, tag: i32, multi: bool) -> Vec<String> {
+        let request = QuickRequest {
+            multi,
+            ..QuickRequest::new(filter, tag)
+        };
+        quick_load(self.form.hwnd, &self.context, &request)
+    }
+
+    /// `kind` is "LIST" when the object has none.
+    fn add_row(&self, guid: &str, kind: &str) {
+        let name = self.context.texts.text_for_id(guid);
+        let kind = if kind.is_empty() { "LIST" } else { kind };
+        let row = [name, kind.to_owned(), guid.to_owned()];
+        self.form.listview_add_row(LIST, &row);
+    }
+
+    /// `$BTADDTOLIST` and `$BTADDLIST`: objects or other lists.
+    pub fn add_objects(&self, guids: &[String]) {
+        for guid in guids {
+            self.add_row(guid, &self.context.region_of(guid));
+        }
+    }
+
+    /// `$BTLOADLIST`: what another list contains.
+    pub fn add_contents(&mut self, list: &str) {
+        let files = self.context.resources.editor_files.as_deref();
+        let Some(file) = files.and_then(|files| effect_list_file(files, list)) else {
+            return;
+        };
+        match read_effect_targets(&file) {
+            Ok(targets) => {
+                for guid in targets {
+                    self.add_row(&guid, &self.context.item_rarity(&guid));
+                }
+            }
+            Err(error) => self.messages.error(self.form.hwnd, &error),
+        }
+    }
+
+    fn guids(&self, rows: impl IntoIterator<Item = usize>) -> Vec<String> {
+        rows.into_iter()
+            .map(|row| self.form.listview_cell(LIST, row, 2))
+            .collect()
+    }
+
+    /// The selected rows, or all.
+    fn show_contents(&self) {
+        let mut rows = self.form.listview_selected_rows(LIST);
+        if rows.is_empty() {
+            rows = (0..self.form.listview_count(LIST)).collect();
+        }
+        show_contents(self.form.hwnd, &self.context, &self.guids(rows));
+    }
+
+    /// `$BTSAVELIST`; returns whether the window is finished.
+    fn save(&mut self) -> bool {
+        let guids = self.guids(0..self.form.listview_count(LIST));
+        if guids.is_empty() {
+            return false;
+        }
+        let window = self.form.hwnd;
+        let Some(name) = self.messages.prompt(window, "List Name", "", false) else {
+            return false;
+        };
+        self.messages.busy(window, "Saving...", COL_GREEN);
+        match self.create_mod(&name, &guids) {
+            Ok(guid) => {
+                self.messages.info(window, "Success.", 800, COL_GREEN);
+                self.saved = Some(guid);
+                true
+            }
+            Err(error) => {
+                let text = format!("{}: {error}", translate(self.context.lang, "Illegal name"));
+                self.messages.error(window, &text);
+                false
+            }
+        }
+    }
+
+    /// `EFFECTLISTTOARRAY` (68054): the mod `lst_<name>` with the list, and its
+    /// file in `EditorFiles`, where the object picker finds it.
+    fn create_mod(&self, name: &str, guids: &[String]) -> Result<String, String> {
+        let IconContext {
+            resources, texts, ..
+        } = self.context;
+        let clean = clean_string(name, CleanStringMode::Lower);
+        let guid = (self.free_guid)();
+        let asset = effect_list_asset(&guid, name, guids).map_err(|error| error.to_string())?;
+        let modops = beautify_modops(&format!(
+            "<ModOps><ModOp GUID=\"{ANCHOR}\" Type=\"AddNextSibling\">{asset}</ModOp></ModOps>"
+        ))
+        .map_err(|error| error.to_string())?;
+        validate_export_modops(&modops)?;
+        let settings = Settings::load(&crate::paths::home(resources));
+        let first = settings.is_ok_and(|load| load.settings.modtool_first);
+        let folder = sorted_mod_folder_name(first, &format!("lst_{clean}"));
+        let folder = self.new_mods.join(folder);
+        write_object_mod(&folder, "Effect list", modops.as_bytes(), &guid, name, &[])?;
+        // 68115: no empty line at the end, unlike CREATEMODROOT.
+        fs::write(
+            folder.join(MODTOOL_TAG_FILE),
+            "[ModTool]\r\nEffect list\r\n",
+        )
+        .map_err(|error| format!("{MODTOOL_TAG_FILE}: {error}"))?;
+        if let Some(files) = &resources.editor_files {
+            let file = format!("{guid} [{clean}_MOD].xml");
+            for folder in ["_tAll", "_lEffectsMODs", "_lEffects"] {
+                add_object_file(&files.join(folder), &file, &modops)
+                    .map_err(|error| format!("{folder}\\{file}: {error}"))?;
+            }
+        }
+        texts.insert(&guid, name);
+        Ok(guid)
+    }
+}
+
+/// Write `text` as `folder\file` and add it to the list of the folder.
 fn add_object_file(folder: &Path, file: &str, text: &str) -> io::Result<()> {
     fs::create_dir_all(folder)?;
     fs::write(folder.join(file), text)?;
@@ -469,517 +303,126 @@ fn add_object_file(folder: &Path, file: &str, text: &str) -> io::Result<()> {
     Ok(())
 }
 
-fn legacy_free_guid() -> String {
-    let mut candidate = crate::dialogs::guid_session_base()
-        .unwrap_or_else(|| LEGACY_GUID_BASE.parse().unwrap_or(1_400_000_000));
-    let mut used = used_guids();
-    while used.contains(&candidate) {
-        candidate += 1;
+impl ToolDialog for EffectListDialog<'_> {
+    fn form(&self) -> &NativeForm {
+        &self.form
     }
-    used.push(candidate);
-    set_used_guids(&used);
-    candidate.to_string()
-}
 
-// ---------------------------------------------------------------------------
-// Dialog
-// ---------------------------------------------------------------------------
-
-/// Non-blocking `CREATEEFFECTLISTGUI` dialog core.
-pub struct EffectListDialog<'a> {
-    pub form: NativeForm,
-    pub parent: HWND,
-    pub lang: Lang,
-    resources: &'a Resources,
-    options: &'a EffectListOptions<'a>,
-    /// `Some(new GUID)` after a successful `$BTSAVELIST`; `None` on close.
-    pub result: Option<String>,
-    pub done: bool,
-    /// Mirror of `$LVITEMLIST` rows in current display order.
-    pub rows: Vec<(String, String, String)>,
-    notice: Option<String>,
-}
-
-impl<'a> EffectListDialog<'a> {
-    /// Create the dialog: generated F48 inventory table (with the
-    /// `$BTCLOSELIST` `BS_BITMAP` caption fix), column 0 = 200 (68164).
-    pub fn open(
-        parent: HWND,
-        lang: Lang,
-        resources: &'a Resources,
-        options: &'a EffectListOptions<'a>,
-    ) -> Result<Self, String> {
-        let spec = form_data_extra::form("F48").ok_or("F48 CREATEEFFECTLISTGUI spec missing")?;
-        let mut controls = spec.controls.to_vec();
-        for control in &mut controls {
-            if control.var == "$BTCLOSELIST" {
-                // Fixed: BS_BITMAP on a text-only button hides the caption.
-                control.style_value = 0; // BS_PUSHBUTTON
-            }
-        }
-        let specs: &'static [crate::form::ControlSpec] = Box::leak(controls.into_boxed_slice());
-        let owner = live_parent(parent);
-        let form = NativeForm::create(
-            &spec.window,
-            specs,
-            spec.menus,
-            resources,
-            lang,
-            CreateOptions {
-                position: None,
-                owner,
-                manual_guid: false,
-                hidden: true,
-                initial_text: &[],
-                owner_offset: owner.map(|_| {
-                    (
-                        (MAIN_W - EFFECTLIST_WIDTH) / 2,
-                        (MAIN_H - EFFECTLIST_HEIGHT) / 2,
-                    )
-                }),
-            },
-        )?;
-        // `_GUICtrlListView_SetColumnWidth($LVITEMLIST, 0, 200)` (68164).
-        form.listview_set_column_width("$LVITEMLIST", 0, 200);
-        let dialog = Self {
-            form,
-            parent,
-            lang,
-            resources,
-            options,
-            result: None,
-            done: false,
-            rows: Vec::new(),
-            notice: None,
+    fn handle_event(&mut self, event: UiEvent) -> bool {
+        let var = match event {
+            UiEvent::Close { .. } | UiEvent::Key { vk: 0x1B, .. } => return true,
+            UiEvent::Command { id, code: 0, .. } => self.form.var_by_control_id(id),
+            _ => None,
         };
-        dialog.form.show();
-        dialog.form.foreground();
-        Ok(dialog)
-    }
-
-    /// Pending user-facing notice (save errors), shown by [`Self::run`] and
-    /// inspectable by non-blocking callers/tests.
-    pub fn take_notice(&mut self) -> Option<String> {
-        self.notice.take()
-    }
-
-    fn editor_files(&self) -> Option<&Path> {
-        self.options
-            .editor_files
-            .or(self.resources.editor_files.as_deref())
-    }
-
-    /// Read `$LVITEMLIST` back into [`Self::rows`] (keeps the sorted display
-    /// order of `LVS_SORTASCENDING`).
-    pub fn sync_rows(&mut self) {
-        let count = self.form.listview_count("$LVITEMLIST");
-        self.rows = (0..count)
-            .map(|row| {
-                (
-                    self.form.listview_cell("$LVITEMLIST", row, 0),
-                    self.form.listview_cell("$LVITEMLIST", row, 1),
-                    self.form.listview_cell("$LVITEMLIST", row, 2),
-                )
-            })
-            .collect();
-    }
-
-    fn push_row(&mut self, name: &str, kind: &str, guid: &str) {
-        self.form.listview_add_row(
-            "$LVITEMLIST",
-            &[name.to_owned(), kind.to_owned(), guid.to_owned()],
-        );
-        self.sync_rows();
-    }
-
-    /// `$BTADDTOLIST` row (68181–68183): `TEXTFORID | region (or "LIST") | guid`.
-    pub fn add_object_row(&mut self, guid: &str) {
-        let guid = guid.trim();
-        if guid.is_empty() {
-            return;
-        }
-        let name = object_name(self.options.texts, guid);
-        let mut kind = object_region(self.lang, self.options.loaded, guid);
-        if kind.is_empty() {
-            kind = "LIST".to_owned();
-        }
-        self.push_row(&name, &kind, guid);
-    }
-
-    /// `$BTADDLIST` row (68208–68211): the effect-list file must exist.
-    /// `TEXTFORID` (filename fallback) | region (or "LIST") | guid.
-    pub fn add_effect_list_row(&mut self, guid: &str) {
-        let guid = guid.trim();
-        let Some(file) = self
-            .editor_files()
-            .and_then(|editor_files| find_effect_list_file(editor_files, guid))
-        else {
-            return;
-        };
-        let mut name = object_name(self.options.texts, guid);
-        if name.is_empty() {
-            name = stripped_xml_path(&file); // 68209 (source keeps the path)
-        }
-        let mut kind = object_region(self.lang, self.options.loaded, guid);
-        if kind.is_empty() {
-            kind = "LIST".to_owned();
-        }
-        self.push_row(&name, &kind, guid);
-    }
-
-    /// `$BTLOADLIST` row (68231–68234): `TEXTFORID` (filename fallback) |
-    /// rarity (or "LIST") | target GUID.
-    pub fn add_loaded_target_row(&mut self, file: &Path, target: &str) {
-        let target = target.trim();
-        if target.is_empty() {
-            return;
-        }
-        let mut name = object_name(self.options.texts, target);
-        if name.is_empty() {
-            name = stripped_xml_path(file); // 68233
-        }
-        let mut kind = object_rarity(self.options.texts, self.options.loaded, target);
-        if kind.is_empty() {
-            kind = "LIST".to_owned();
-        }
-        self.push_row(&name, &kind, target);
-    }
-
-    fn run_quickload(&self, filter: &str, tag: i32, mode: i32) -> Option<String> {
-        if let Some(callback) = self.options.quickload {
-            return callback(filter, tag, mode);
-        }
-        // Default: the ported QUICKLOAD dialog.
-        let mut quickload = QuickLoad::open(
-            self.form.hwnd,
-            self.lang,
-            filter,
-            tag,
-            mode,
-            "",
-            self.resources,
-            self.editor_files(),
-            self.options.loaded,
-            self.options.texts,
-        )
-        .ok()?;
-        let env = QuickLoadEnv {
-            resources: self.resources,
-            loaded: self.options.loaded,
-            texts: self.options.texts,
-        };
-        let owner = self.form.hwnd;
-        unsafe {
-            EnableWindow(owner, 0);
-        }
-        let mut quit = false;
-        while !quickload.done {
-            let (q, events) = crate::native::pump_shortcuts(&[VK_RETURN, VK_ESCAPE], 10);
-            if q {
-                quit = true;
-                break;
-            }
-            for event in events {
-                if quickload.handle_event(event, &env) {
-                    break;
+        match var {
+            Some("$BTADDTOLIST") => self.add_objects(&self.pick(OBJECTS, 1, true)),
+            Some("$BTADDLIST") => self.add_objects(&self.pick(EFFECT_LISTS, 1, false)),
+            Some("$BTLOADLIST") => {
+                if let Some(list) = self.pick(EFFECT_LISTS, -1, false).pop() {
+                    self.add_contents(&list);
                 }
             }
+            Some("$BTPEEKLIST") => self.show_contents(),
+            Some("$BTDELFROMLIST") => self.form.listview_delete_selected(LIST),
+            Some("$BTCLEARLIST") => self.form.listview_clear(LIST),
+            Some("$BTSAVELIST") => return self.save(),
+            Some("$BTCLOSELIST") => return true,
+            _ => {}
         }
-        let result = if quit { None } else { quickload.result.clone() };
-        drop(quickload);
-        unsafe {
-            EnableWindow(owner, 1);
-            SetForegroundWindow(owner);
-        }
-        result.map(|result| result.text)
-    }
-
-    /// `$BTADDTOLIST` (68170–68185).
-    pub fn add_objects(&mut self) -> bool {
-        let Some(result) = self.run_quickload(ADD_OBJECTS_FILTER, 1, 1) else {
-            return false;
-        };
-        let guids = quickload_result_guids(&result);
-        for guid in &guids {
-            self.add_object_row(guid);
-        }
-        !guids.is_empty()
-    }
-
-    /// `$BTADDLIST` (68193–68214).
-    pub fn add_effect_lists(&mut self) -> bool {
-        let Some(result) = self.run_quickload(EFFECT_LISTS_FILTER, 1, 1) else {
-            return false;
-        };
-        let guids = quickload_result_guids(&result);
-        for guid in &guids {
-            self.add_effect_list_row(guid);
-        }
-        !guids.is_empty()
-    }
-
-    /// `$BTLOADLIST` (68215–68240): load one effect-list file.
-    pub fn load_effect_list(&mut self) -> bool {
-        let Some(result) = self.run_quickload(EFFECT_LISTS_FILTER, -1, 0) else {
-            return false;
-        };
-        let Some(guid) = quickload_result_guids(&result).into_iter().next() else {
-            return false;
-        };
-        let Some(file) = self
-            .editor_files()
-            .and_then(|editor_files| find_effect_list_file(editor_files, &guid))
-        else {
-            return false;
-        };
-        match read_effect_targets(&file) {
-            Ok(targets) => {
-                let before = self.rows.len();
-                for target in &targets {
-                    self.add_loaded_target_row(&file, target);
-                }
-                self.rows.len() > before || !targets.is_empty()
-            }
-            Err(error) => {
-                self.notice = Some(error);
-                false
-            }
-        }
-    }
-
-    /// `TRACELISTFROMLV($LVITEMLIST, 0, 0, 0, 2)` (53011–53033, 68187):
-    /// selected rows, or all rows when nothing is selected, GUID column 2,
-    /// traced through [`trace_guid_rows`] (`TRACELISTRECURSE`, cycle-guarded).
-    pub fn peek_guids(&self) -> Vec<String> {
-        let selected = self.form.listview_selected_rows("$LVITEMLIST");
-        let rows: Vec<usize> = if selected.is_empty() {
-            (0..self.form.listview_count("$LVITEMLIST")).collect()
-        } else {
-            selected
-        };
-        let guids: Vec<String> = rows
-            .into_iter()
-            .map(|row| self.form.listview_cell("$LVITEMLIST", row, 2))
-            .collect();
-        trace_guid_rows(&guids, self.editor_files())
-    }
-
-    /// `$BTPEEKLIST` (68186–68188): `QUICKCHOICE("Target list", "Contents",
-    /// $STR, $PARENT, -1)` read-only contents dialog through the shared
-    /// [`peek_guids_choice`] helper (the `on_peek` test hook still receives
-    /// the traced GUIDs instead of opening the dialog).
-    pub fn peek(&mut self) -> bool {
-        let traced = self.peek_guids();
-        if traced.is_empty() {
-            return false;
-        }
-        if let Some(callback) = self.options.on_peek {
-            callback(&traced);
-            return true;
-        }
-        peek_guids_choice(
-            self.form.hwnd,
-            self.lang,
-            self.resources,
-            self.options.texts,
-            PEEK_TITLE_KEY,
-            PEEK_LIST_TITLE_KEY,
-            &traced,
-        )
-    }
-
-    /// `EFFECTLISTTOARRAY` (68054): the mod `lst_<name>` with the list, and its
-    /// file in `EditorFiles`, where the pickers find it. Returns the new GUID.
-    pub fn create_effect_list(&self, name: &str, guids: &[String]) -> Result<String, String> {
-        let mods_root = self.options.mods_root.ok_or("no folder for new mods")?;
-        let clean = clean_string(name, CleanStringMode::Lower);
-        let guid = match self.options.free_guid {
-            Some(allocate) => allocate(),
-            None => legacy_free_guid(),
-        };
-        let asset = effect_list_asset(&guid, name, guids).map_err(|error| error.to_string())?;
-        let modops = beautify_modops(&format!(
-            "<ModOps><ModOp GUID=\"{EFFECT_LIST_ANCHOR}\" Type=\"AddNextSibling\">{asset}</ModOp></ModOps>"
-        ))
-        .map_err(|error| error.to_string())?;
-        validate_export_modops(&modops)?;
-        let settings = Settings::load(&crate::paths::home(self.resources));
-        let modtool_first = settings.is_ok_and(|load| load.settings.modtool_first);
-        let folder = sorted_mod_folder_name(modtool_first, &format!("lst_{clean}"));
-        let folder = mods_root.join(folder);
-        write_object_mod(&folder, "Effect list", modops.as_bytes(), &guid, name, &[])?;
-        // 68115: no empty line at the end, unlike CREATEMODROOT.
-        fs::write(folder.join(MODTOOL_TAG_FILE), "[ModTool]\r\nEffect list\r\n")
-            .map_err(|error| format!("{MODTOOL_TAG_FILE}: {error}"))?;
-        if let Some(files) = self.options.editor_files {
-            let file = format!("{guid} [{clean}_MOD].xml");
-            for folder in ["_tAll", "_lEffectsMODs", "_lEffects"] {
-                add_object_file(&files.join(folder), &file, &modops)
-                    .map_err(|error| format!("{folder}\\{file}: {error}"))?;
-            }
-        }
-        self.options.texts.insert(&guid, name);
-        Ok(guid)
-    }
-
-    /// `$BTSAVELIST` (68241–68259): ask for the list name and save.
-    pub fn save_list(&mut self) -> bool {
-        let count = self.form.listview_count("$LVITEMLIST");
-        if count == 0 {
-            return false;
-        }
-        let guids: Vec<String> = (0..count)
-            .map(|row| self.form.listview_cell("$LVITEMLIST", row, 2))
-            .filter(|guid| !guid.is_empty())
-            .collect();
-        if guids.is_empty() {
-            return false;
-        }
-        let name = match self.options.name_prompt {
-            Some(prompt) => prompt(),
-            None => ask_value(
-                &mut PickerSeam::default(),
-                self.form.hwnd,
-                self.lang,
-                self.resources,
-                "List Name",
-                "",
-                false,
-            ),
-        };
-        let Some(name) = name else {
-            return false;
-        };
-        if name.is_empty() {
-            return false;
-        }
-        match self.create_effect_list(&name, &guids) {
-            Ok(guid) => {
-                self.result = Some(guid);
-                self.done = true;
-                true
-            }
-            Err(error) => {
-                self.notice = Some(format!("{}: {error}", translate(self.lang, "Illegal name")));
-                false
-            }
-        }
-    }
-
-    /// Process one UI event; returns `true` when the dialog is finished.
-    pub fn handle_event(&mut self, event: UiEvent) -> bool {
-        if self.done {
-            return true;
-        }
-        let hwnd = self.form.hwnd as isize;
-        match event {
-            UiEvent::Close { window } if window == hwnd => {
-                self.done = true;
-                true
-            }
-            UiEvent::Key { vk, .. } => {
-                if vk == VK_ESCAPE {
-                    self.done = true;
-                }
-                self.done
-            }
-            UiEvent::Command { window, id, code } if window == hwnd && code == 0 => {
-                match self.form.var_by_control_id(id) {
-                    Some("$BTADDTOLIST") => {
-                        self.add_objects();
-                        false
-                    }
-                    Some("$BTADDLIST") => {
-                        self.add_effect_lists();
-                        false
-                    }
-                    Some("$BTLOADLIST") => {
-                        self.load_effect_list();
-                        false
-                    }
-                    Some("$BTPEEKLIST") => {
-                        self.peek();
-                        false
-                    }
-                    Some("$BTDELFROMLIST") => {
-                        self.form.listview_delete_selected("$LVITEMLIST");
-                        self.sync_rows();
-                        false
-                    }
-                    Some("$BTCLEARLIST") => {
-                        self.form.listview_clear("$LVITEMLIST");
-                        self.sync_rows();
-                        false
-                    }
-                    Some("$BTSAVELIST") => self.save_list(),
-                    Some("$BTCLOSELIST") => {
-                        self.done = true;
-                        true
-                    }
-                    _ => false,
-                }
-            }
-            _ => false,
-        }
-    }
-
-    /// Blocking modal loop; returns the same value as [`effect_list_dialog`].
-    pub fn run(mut self) -> Option<String> {
-        let parent = self.parent;
-        let _ = drain_events();
-        // 68127
-        let desaturation = ModalDesaturation::fixed(parent, self.resources, -50, -25);
-        self.form.show();
-        self.form.foreground();
-        let mut quit = false;
-        while !self.done {
-            let (q, events) = crate::native::pump_shortcuts(&[VK_ESCAPE], 10);
-            if q {
-                quit = true;
-                break;
-            }
-            for event in events {
-                self.handle_event(event);
-                if let Some(notice) = self.take_notice() {
-                    let options = YesNoOptions {
-                        text: &notice,
-                        mode: 2,
-                        ..Default::default()
-                    };
-                    yes_no(self.form.hwnd, self.lang, self.resources, &options);
-                }
-                if self.done {
-                    break;
-                }
-            }
-        }
-        if quit && !self.done {
-            self.done = true;
-        }
-        let result = self.result.take();
-        drop(desaturation);
-        drop(self);
-        result
+        false
     }
 }
 
-/// Blocking `CREATEEFFECTLISTGUI($TARGETLIST = 0)` (68123–68267): opens the
-/// effect-list dialog owned by `parent`; returns the GUID of the saved
-/// `ItemEffectTargetPool` asset (`$BTSAVELIST`), or `None` when closed.
-///
-/// The `$TARGETLIST` fill (`SCOLONSTRINGTOLISTVIEW`, 68252) is the caller's
-/// job: editors append the returned GUID to their target list.
-pub fn effect_list_dialog(
-    parent: HWND,
-    lang: Lang,
-    resources: &Resources,
-    options: &EffectListOptions<'_>,
-) -> Option<String> {
-    match EffectListDialog::open(parent, lang, resources, options) {
-        Ok(dialog) => dialog.run(),
-        Err(error) => {
-            eprintln!("warning: CREATEEFFECTLISTGUI dialog could not be created: {error}");
-            None
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::form::Lang;
+    use crate::resources::Resources;
+    use crate::texts::GameTexts;
+
+    fn write_list(files: &Path, file: &str, targets: &[&str]) {
+        let items: String = targets
+            .iter()
+            .map(|guid| format!("<Item><GUID>{guid}</GUID></Item>"))
+            .collect();
+        let path = files.join(file);
+        fs::create_dir_all(path.parent().expect("folder")).expect("folder");
+        let xml = format!("<Asset><EffectTargetGUIDs>{items}</EffectTargetGUIDs></Asset>");
+        fs::write(path, xml).expect("list");
+    }
+
+    fn guids(list: &[&str]) -> Vec<String> {
+        list.iter().map(|guid| (*guid).to_owned()).collect()
+    }
+
+    #[test]
+    fn lists_are_replaced_by_their_contents() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let files = dir.path();
+        write_list(files, r"_lEffects\500 [Farms].xml", &["101", "202"]);
+        write_list(files, r"_lEffectsMODs\600 [Mod].xml", &["101"]);
+        write_list(files, r"_lEffects\800 [Outer].xml", &["500", "101"]);
+        write_list(files, r"_lEffects\910 [A].xml", &["911", "101"]);
+        write_list(files, r"_lEffects\911 [B].xml", &["910", "202"]);
+        write_list(files, r"_lEffects\920 [Empty].xml", &[]);
+        for (rows, expected) in [
+            (guids(&["500"]), guids(&["101", "202"])),
+            (guids(&["800", "202"]), guids(&["101", "202", "101", "202"])),
+            (guids(&["600", "", "7"]), guids(&["101", "7"])),
+            (guids(&["910"]), guids(&["202", "101"])),
+            (guids(&["920"]), guids(&[])),
+        ] {
+            assert_eq!(trace_guid_rows(&rows, Some(files)), expected, "{rows:?}");
         }
+        assert_eq!(trace_guid_rows(&guids(&["500"]), None), ["500"]);
+    }
+
+    #[test]
+    fn a_saved_list_is_a_mod_and_can_be_chosen() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let files = dir.path().join("EditorFiles");
+        write_list(&files, r"_lEffects\500 [Farms].xml", &["101", "202"]);
+        fs::write(files.join(r"_lEffects\xml.List"), "500 [Farms].xml").expect("list");
+        let mut resources = Resources::discover(None, None, None, None, None);
+        resources.editor_files = Some(files.clone());
+        let texts = GameTexts::default();
+        let context = IconContext {
+            loaded: None,
+            resources: &resources,
+            texts: &texts,
+            lang: Lang::English,
+        };
+        let free_guid = || "1400000077".to_owned();
+        let mut dialog =
+            EffectListDialog::open(std::ptr::null_mut(), &context, &free_guid).expect("window");
+        dialog.messages = Messages::new(&resources, Lang::English, true);
+        dialog.new_mods = dir.path().join("new_mods");
+        assert!(!dialog.save(), "there is nothing to save");
+        dialog.add_contents("500");
+        dialog.add_objects(&guids(&["500"]));
+        assert_eq!(dialog.form.listview_count(LIST), 3);
+        assert_eq!(dialog.form.listview_cell(LIST, 0, 1), "LIST");
+        dialog.messages.answer(Some("My List"));
+        assert!(dialog.save());
+        assert_eq!(dialog.saved.as_deref(), Some("1400000077"));
+        assert_eq!(texts.text_for_id("1400000077"), "My List");
+
+        let folder = fs::read_dir(&dialog.new_mods).expect("mods").next();
+        let folder = folder.expect("mod").expect("mod").path();
+        assert!(folder.to_string_lossy().ends_with("lst_my_list"));
+        let assets = folder.join("data/config/export/main/asset/assets.xml");
+        let assets = fs::read_to_string(assets).expect("assets");
+        assert!(assets.contains("<Name>my_list</Name>"), "{assets}");
+        let tag = fs::read_to_string(folder.join("modtool.tag")).expect("tag");
+        assert_eq!(tag, "[ModTool]\r\nEffect list\r\n");
+        for folder in ["_lEffectsMODs", "_lEffects", "_tAll"] {
+            let copy = files.join(folder).join("1400000077 [my_list_MOD].xml");
+            assert_eq!(fs::read_to_string(&copy).expect("copy"), assets, "{folder}");
+            let mut targets = read_effect_targets(&copy).expect("targets");
+            targets.sort();
+            assert_eq!(targets, ["101", "202", "500"]);
+        }
+        let list = fs::read_to_string(files.join(r"_lEffects\xml.List")).expect("list");
+        assert_eq!(list, "500 [Farms].xml\r\n1400000077 [my_list_MOD].xml\r\n");
     }
 }

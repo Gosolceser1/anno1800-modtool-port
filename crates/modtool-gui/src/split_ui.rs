@@ -27,10 +27,10 @@ use crate::app::APP_TITLE;
 use crate::desaturate::ModalDesaturation;
 use crate::form::{Kind, Lang, translate};
 use crate::form_data_extra::{self, ExtraFormSpec};
-use crate::infomsg_ui::{ProgressKind, ProgressOptions, ProgressOverlay};
 use crate::native::{
     CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages, wide,
 };
+use crate::popups::{ProgressOptions, ProgressOverlay};
 use crate::resources::Resources;
 
 /// Inventory id of the splitter dialog (`CREATESPLITASSETSGUI`).
@@ -196,15 +196,12 @@ pub enum SplitProgressStage {
     Opened,
     /// `_PROGRESSSET` (63217-63236): percentage and/or phase texts updated.
     Updated,
-    /// `_PROGRESSOFF` (63237-63245): the overlay was hidden and the splitter
-    /// dialog re-enabled (`ProgressOverlay::is_closed()` is `true`).
-    Closed,
 }
 
 /// Observer of the real F38 [`ProgressOverlay`] (tests/embedding): called
 /// synchronously at every [`SplitProgressStage`] while the overlay is alive.
 /// Inspect the overlay fields (`form.text("$PROGMAINTEXT")`, `percent`,
-/// `progress_rect`, `hwnd()`, `is_topmost()`, `is_closed()`, …) in the hook;
+/// `hwnd()`, …) in the hook;
 /// after the command returns the window has been destroyed.
 pub type SplitProgressHook = Box<dyn FnMut(&ProgressOverlay, SplitProgressStage)>;
 
@@ -733,7 +730,7 @@ impl SplitAssetsDialog {
         if !self.show_progress {
             return None;
         }
-        let (overlay_w, overlay_h) = ProgressKind::Main.size();
+        const SIZE: (i32, i32) = (460, 85);
         let mut options = ProgressOptions::main(main_text, sub_text);
         options.parent = Some(self.form.hwnd);
         if center_on_dialog {
@@ -744,8 +741,8 @@ impl SplitAssetsDialog {
             let width = rect.right - rect.left;
             let height = rect.bottom - rect.top;
             options.position = Some((
-                rect.left + (width - overlay_w) / 2,
-                rect.top + (height - overlay_h) / 2,
+                rect.left + (width - SIZE.0) / 2,
+                rect.top + (height - SIZE.1) / 2,
             ));
         }
         match ProgressOverlay::open(&options, &self.resources) {
@@ -773,18 +770,6 @@ impl SplitAssetsDialog {
             overlay.set_progress(percent, main_text, sub_text);
             self.notify_progress(overlay, SplitProgressStage::Updated);
         }
-    }
-
-    /// `_PROGRESSOFF($PARENT)` (63237-63245): hide the overlay and re-enable
-    /// the splitter dialog, then notify [`SplitProgressStage::Closed`] and
-    /// destroy the window. Called on success and failure paths.
-    fn close_progress_overlay(&mut self, overlay: Option<ProgressOverlay>) {
-        let Some(mut overlay) = overlay else {
-            return;
-        };
-        overlay.close();
-        self.notify_progress(&overlay, SplitProgressStage::Closed);
-        drop(overlay);
     }
 
     fn show_notice(&mut self, kind: NoticeKind, text: impl Into<String>) {
@@ -897,7 +882,7 @@ impl SplitAssetsDialog {
         };
         self.busy = false;
         // _PROGRESSOFF($SPLITASSETSGUI) (68669), also on failure.
-        self.close_progress_overlay(overlay);
+        drop(overlay);
         match outcome {
             Ok(report) => {
                 let templates_dir = report.templates_dir.clone();
@@ -987,7 +972,7 @@ impl SplitAssetsDialog {
         let outcome = split_assets(&options);
         self.busy = false;
         // _PROGRESSOFF($PARENT) (68742), also on failure.
-        self.close_progress_overlay(overlay);
+        drop(overlay);
         match outcome {
             Ok(report) => {
                 let assets_dir = report.assets_dir.clone();

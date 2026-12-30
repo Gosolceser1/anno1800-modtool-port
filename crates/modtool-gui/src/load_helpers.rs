@@ -3,12 +3,12 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::resources::Resources;
 use modtool_core::autoit::autoit_int;
 
 use crate::form::COL_YELLOW;
 use crate::loader::LoadedCatalog;
 use crate::native::NativeForm;
-use crate::picker_support::list_cache_entries_in;
 use crate::texts::GameTexts;
 
 const BASE_GUID: i64 = 1_400_000_000;
@@ -56,6 +56,25 @@ pub fn object_file(editor_files: &Path, id: &str, prefer_mods: bool) -> Option<P
     candidates.into_iter().next()
 }
 
+/// The workforce of all population groups (`FOLDERTOARRAY` 57722).
+pub(crate) fn workforce(resources: &Resources) -> Vec<String> {
+    let files = resources.editor_files.as_deref();
+    files
+        .map(|files| list_entries(files, "_lWorkforce"))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(guid, _)| guid)
+        .collect()
+}
+
+/// The objects named in the list of an `EditorFiles` folder: `(GUID, name)`.
+pub(crate) fn list_entries(editor_files: &Path, folder: &str) -> Vec<(String, String)> {
+    crate::editor_tools::listed_files(&editor_files.join(folder))
+        .iter()
+        .filter_map(|file| crate::product::parse_list_file_name(file))
+        .collect()
+}
+
 /// A list that contains an object.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UsageList {
@@ -82,9 +101,9 @@ pub fn usage_lists(
     if guid.is_empty() {
         return lists;
     }
-    for entry in list_cache_entries_in(editor_files, folder) {
+    for (guid_of_list, name) in list_entries(editor_files, folder) {
         let Some(root) = loaded
-            .find_object(&entry.guid)
+            .find_object(&guid_of_list)
             .and_then(|record| loaded.node_of(record))
         else {
             continue;
@@ -109,19 +128,15 @@ pub fn usage_lists(
                 && inside(node)
         });
         let Some(hit) = hit else { continue };
-        let text = texts.text_for_id(&entry.guid);
+        let text = texts.text_for_id(&guid_of_list);
         lists.push(UsageList {
             // 47511: without a text the name of the file.
-            name: if autoit_int(&text) > 0 {
-                entry.fallback
-            } else {
-                text
-            },
+            name: if autoit_int(&text) > 0 { name } else { text },
             weight: (tag == "ItemLink")
                 .then(|| document.child_text(document.parent(hit)?, "Weight"))
                 .flatten()
                 .map(|weight| weight.trim().to_owned()),
-            guid: entry.guid,
+            guid: guid_of_list,
         });
     }
     lists

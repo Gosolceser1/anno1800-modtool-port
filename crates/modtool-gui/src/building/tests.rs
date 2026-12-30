@@ -452,11 +452,11 @@ fn farm_picker_arms_update_model_lists_and_trigger_state() {
 
     // Persistent $G_HISTORY recorded every loaded Farm GUID.
     assert!(
-        crate::history_side::entries().contains(&"1010262".to_owned()),
+        crate::history::entries().contains(&"1010262".to_owned()),
         "initial bind recorded"
     );
     assert!(
-        crate::history_side::entries().contains(&"1010268".to_owned()),
+        crate::history::entries().contains(&"1010268".to_owned()),
         "import/load recorded"
     );
 

@@ -26,27 +26,26 @@ use windows_sys::Win32::UI::WindowsAndMessaging::ChildWindowFromPoint;
 use crate::app::{
     APP_TITLE, EditorKind, LaunchOptions, PickerSeam, apply_about_outcome,
     apply_export_modtool_block, base_modtool_data, modtool_author, open_external_xml_editor,
-    parse_import_guid, pick_id_cache, pick_import_object_seam, pick_model, pick_quick,
-    restore_quick, save_form_quick_compat,
+    pick_quick, restore_quick, save_form_quick_compat,
 };
 use crate::editor_tools::*;
-use crate::finder_ui::FinderCatalog;
-use crate::form::{Lang, MenuItemSpec, MenuSpec, translate};
+use crate::form::{COL_BACKCOLOR, Lang, MenuItemSpec, MenuSpec, translate};
 use crate::form_data_public::{PUBLIC_CONTROLS, PUBLIC_MENUS, PUBLIC_WINDOW};
-use crate::history_side::HistoryHost;
-use crate::infomsg_ui::COL_BACK;
+use crate::history::HistoryHost;
 use crate::load_helpers::show_guid;
 use crate::loader::{CatalogLoader, LoadTarget, LoadedCatalog, LoaderEvent, load_object};
 use crate::menu_panel::{self, MenuPanel, PanelHost, PanelObject, menu_use, set_rows_mode};
-use crate::model_viewer;
 use crate::native::{
     CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages, status,
 };
 use crate::object_icon::{DEFAULT_BACKDROP, MOD_BACKDROP};
+use crate::popups::{Choice, Rows};
 use crate::product::{GuidAllocator, TriggerState, free_guid_with_extra, parse_list_file_name};
 use crate::quickload::QuickRequest;
+use crate::related::Relation;
 use crate::resources::Resources;
 use crate::save_tools::{self, ExportTriggers, SavedMod};
+use crate::search::{FilterXmlResult, find_by_xml};
 use crate::texts::GameTexts;
 use crate::trigger_output::AssetPoolScope;
 use crate::vehicle::modops_wrapper;
@@ -137,13 +136,10 @@ pub struct PublicApp {
 }
 
 impl HistoryHost for PublicApp {
-    fn history_context(&self) -> crate::history_side::HistoryContext<'_> {
-        crate::history_side::HistoryContext {
+    fn history_context(&self) -> crate::history::HistoryContext<'_> {
+        crate::history::HistoryContext {
             window: self.form.hwnd,
-            lang: self.lang,
-            resources: &self.resources,
-            loaded: self.loaded.as_ref(),
-            texts: &self.texts,
+            objects: self.icons(),
             guid: self.guid(),
         }
     }
@@ -234,9 +230,9 @@ impl PublicApp {
         self.form.listview_set_column_width("$LTARGETLIST", 0, 290);
         self.form.fit_amount_fonts();
         self.form.set_text("$LBAPPTITLE", "");
-        model_viewer::bind_button(&self.form, "$BTMODELVIEW", &self.resources);
         crate::trigger_panel::show(&self.form, &self.resources, &self.trigger);
         self.show_family("");
+        crate::model_viewer::bind_button(&self.form, "$BTMODELVIEW", &self.resources);
         self.with_panel(|panel, host| panel.reload(host));
         let _ = drain_events();
     }
@@ -260,6 +256,12 @@ impl PublicApp {
             texts: &self.texts,
             lang: self.lang,
         }
+    }
+
+    /// An object that `SHOWRELATEDITEMS` and its like offer for `guid`.
+    fn related_object(&mut self, guid: &str, relation: Relation) -> Option<String> {
+        let picked = self.picker_seam.picked.take();
+        picked.or_else(|| crate::related::choose(self.form.hwnd, &self.icons(), guid, relation))
     }
 
     /// `QUICKLOAD` with this editor's data.
@@ -601,14 +603,8 @@ impl PublicApp {
             "$IPICKINGASSETLOAD" => self.load_named("$IPICKINGASSETGUID"),
             "$IWAREHOUSENEXT" => self.load_named("$IWAREHOUSEUPGRADEGUID"),
             "$BTMODEL" => {
-                if let Some(guid) = pick_model(
-                    &mut self.picker_seam,
-                    self.form.hwnd,
-                    self.lang,
-                    &self.resources,
-                    self.loaded.as_ref(),
-                    &self.texts,
-                ) {
+                let picked = self.quick_load(&QuickRequest::models());
+                if let Some(guid) = picked.into_iter().next() {
                     self.set_model_guid(&guid);
                 }
             }
@@ -629,7 +625,7 @@ impl PublicApp {
                 };
                 if menu_panel::is_mod(&guid) {
                     let text = translate(self.lang, "Not available with exported objects");
-                    self.tools().info(&text, 2000, COL_BACK);
+                    self.tools().info(&text, 2000, COL_BACKCOLOR);
                 } else {
                     self.set_sound(&guid);
                 }

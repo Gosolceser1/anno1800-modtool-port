@@ -13,9 +13,9 @@ use modtool_gui::translator_ui::{TranslatorOptions, TranslatorUi, gui_translator
 use windows_sys::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    BM_CLICK, CreateWindowExW, EnumWindows, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetDlgItem,
-    GetSystemMetrics, GetWindow, GetWindowLongPtrW, GetWindowRect, PostMessageW, SendMessageW,
-    WM_CLOSE, WS_CHILD, WS_VISIBLE,
+    BM_CLICK, CreateWindowExW, EnumWindows, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetClassNameW,
+    GetDlgItem, GetSystemMetrics, GetWindow, GetWindowLongPtrW, GetWindowRect, PostMessageW,
+    SendMessageW, WM_CLOSE, WS_CHILD, WS_VISIBLE,
 };
 
 const WS_POPUP: u32 = 0x8000_0000;

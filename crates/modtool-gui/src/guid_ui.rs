@@ -10,11 +10,11 @@ use modtool_features::modmanager::{list_child_dirs, mod_read_tag};
 use windows_sys::Win32::Foundation::HWND;
 
 use crate::app::APP_TITLE;
-use crate::dialogs::{GetUserGuidOptions, get_user_guid};
 use crate::form::{COL_BACKCOLOR, Lang, translate};
 use crate::guids;
 use crate::messages::Messages;
 use crate::native::{NativeForm, UiEvent, message_box};
+use crate::popups::ask_guid;
 use crate::resources::Resources;
 use crate::tool_dialog::{
     LVN_ITEMCHANGED, ListRow, NM_DBLCLK, ToolDialog, create_form, fill_list, run, select_name,
@@ -134,7 +134,7 @@ impl GuidManagerDialog {
             return;
         };
         match change_mod_guid(&self.new_mods.join(&self.shown), old_guid, new) {
-            Ok(_) => crate::dialogs::add_used_guid(u64::from(new)),
+            Ok(_) => crate::guids::add_used_guid(u64::from(new)),
             Err(error) => self.messages.error(self.form.hwnd, &error.to_string()),
         }
         self.show_guids();
@@ -146,13 +146,17 @@ impl GuidManagerDialog {
         if selected_names(&self.form, GUIDS).is_empty() {
             return;
         }
-        let options = GetUserGuidOptions {
-            text: &translate(self.lang, "New GUID:"),
-            default: "",
-        };
-        let guid = get_user_guid(self.form.hwnd, self.lang, &self.resources, &options);
-        if let Some(guid) = guid.and_then(|guid| guid.parse().ok()) {
-            self.change_guid(guid);
+        let free = guids::free_guid(&self.resources).unwrap_or_default();
+        let owner = self.form.hwnd;
+        match ask_guid(
+            owner,
+            self.lang,
+            &self.resources,
+            "New GUID:",
+            &free.to_string(),
+        ) {
+            Some(guid) => self.change_guid(guid),
+            None => guids::release_last_guid(),
         }
     }
 

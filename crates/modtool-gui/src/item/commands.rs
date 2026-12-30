@@ -8,10 +8,10 @@ impl ItemApp {
             return;
         }
         if let Some(preview) = self.preview.as_mut()
-            && (event.window() == preview.hwnd() as isize
+            && (event.window() == preview.form.hwnd as isize
                 || matches!(event, UiEvent::Key { vk: 0x1B, .. }))
         {
-            if preview.handle_event(event) || preview.is_closed() {
+            if preview.handle_event(event) {
                 self.preview = None;
             }
             return;
@@ -182,7 +182,7 @@ impl ItemApp {
                 }
             }
             "$BTSWITCHLANG" => self.switch_language(),
-            "$BTRELOAD" => self.reload_current(),
+            "$BTRELOAD" => self.reload(),
             "$BTHELP" => self.open_help("#itemeditor"),
             "$BTHELPTRIGGER" => self.open_help("#trigger"),
             "$BTHELPTARGETLIST" => self.open_help("#targetlist"),
@@ -226,7 +226,7 @@ impl ItemApp {
             "$BTZEROALL" => {
                 if self.yes_no("OK to reset all properties?", 1) == YesNoResult::Yes {
                     form::clear(&self.form, &self.resources);
-                    self.close_preview();
+                    self.preview = None;
                 }
             }
 
@@ -277,7 +277,6 @@ impl ItemApp {
             "$BTADDORIGINGROUP" => {
                 let filter = format!("_sResearch;{};RewardItemPool;RewardPool", TRADERS.join(";"));
                 let request = QuickRequest {
-                    mode: 1,
                     ..QuickRequest::new(&filter, -1).multi()
                 };
                 let picked = self.quick_load(&request);

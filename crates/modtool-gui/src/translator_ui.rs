@@ -6,11 +6,10 @@
 use std::path::{Path, PathBuf};
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, GetAsyncKeyState, VK_LBUTTON};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     EnumChildWindows, GetCursorPos, GetForegroundWindow, GetSystemMetrics, GetWindowRect,
-    GetWindowTextW, GetWindowThreadProcessId, IsWindow, IsWindowVisible, SetForegroundWindow,
-    SetWindowTextW,
+    GetWindowTextW, GetWindowThreadProcessId, IsWindow, IsWindowVisible, SetWindowTextW,
 };
 use windows_sys::core::BOOL;
 
@@ -20,7 +19,7 @@ use modtool_features::translation::{
 };
 
 use crate::desaturate::ModalDesaturation;
-use crate::form::{Lang, translate};
+use crate::form::Lang;
 use crate::form_data_extra;
 use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, message_box};
 use crate::resources::Resources;
@@ -32,11 +31,8 @@ pub const TRANSLATOR_HEIGHT: i32 = 692;
 /// `$G_GUI_W` of the main shell used for `$GX = $G_GUI_X + $G_GUI_W` (74597).
 const MAIN_W: i32 = 1600;
 const VK_ESCAPE: u32 = 0x1B;
-const VK_RETURN: u32 = 0x0D;
 /// `NM_DBLCLK` (`commctrl.h`: `NM_FIRST - 3`).
 const NM_DBLCLK: i32 = -3;
-/// `GETUSERVALUE` prompt title (74638, 74677, 74684, 74694).
-const ENTER_TRANSLATION: &str = "Enter translation";
 
 fn language_for(lang: Lang) -> Language {
     lang
@@ -68,53 +64,6 @@ fn panel_position(parent: Option<HWND>) -> (i32, i32) {
         gx -= 1;
     }
     (gx, base_y)
-}
-
-/// `GETUSERVALUE("Enter translation", GETPARENTGUI(), $OLD, 0)` (74638,
-/// 74677, 74684, 74694): the ported single-input prompt from `app.rs`, with
-/// the translator window disabled while the prompt is open.
-fn run_translation_prompt(
-    resources: &Resources,
-    lang: Lang,
-    owner: HWND,
-    old: &str,
-) -> Option<String> {
-    let message = translate(lang, ENTER_TRANSLATION);
-    let mut prompt = crate::app::build_prompt(resources, lang, owner, &message, old).ok()?;
-    let owner_alive = !owner.is_null() && unsafe { IsWindow(owner) != 0 };
-    if owner_alive {
-        unsafe {
-            EnableWindow(owner, 0);
-        }
-    }
-    let mut quit = false;
-    while !prompt.done {
-        let (q, events) = crate::native::pump_shortcuts(&[VK_RETURN, VK_ESCAPE], 10);
-        if q {
-            quit = true;
-            break;
-        }
-        for event in events {
-            prompt.handle_event(event);
-            if prompt.done {
-                break;
-            }
-        }
-    }
-    if quit && !prompt.done {
-        prompt.done = true;
-        prompt.accepted = false;
-    }
-    let accepted = prompt.accepted;
-    let value = prompt.value.clone();
-    drop(prompt);
-    if owner_alive {
-        unsafe {
-            EnableWindow(owner, 1);
-            SetForegroundWindow(owner);
-        }
-    }
-    if accepted { Some(value) } else { None }
 }
 
 /// Test/embedding hook replacing `GETUSERVALUE("Enter translation", …)`:
@@ -333,7 +282,10 @@ impl<'a> TranslatorUi<'a> {
     fn prompt_for(&self, old: &str) -> Option<String> {
         match self.edit_prompt {
             Some(prompt) => prompt(old),
-            None => run_translation_prompt(self.resources, self.lang, self.form.hwnd, old),
+            None => {
+                let (owner, info) = (self.form.hwnd, "Enter translation");
+                crate::popups::ask_value(owner, self.lang, self.resources, info, old, false, false)
+            }
         }
     }
 

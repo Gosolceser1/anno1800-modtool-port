@@ -38,27 +38,26 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, SendMessa
 use crate::app::{
     APP_TITLE, EditorKind, LaunchOptions, PickerSeam, apply_about_outcome,
     apply_export_modtool_block, base_modtool_data, modtool_author, open_external_xml_editor,
-    parse_import_guid, pick_import_object_seam, pick_object_percent, pick_object_replace,
     pick_quick, restore_quick, save_form_quick_compat,
 };
-use crate::dialogs::{YesNoOptions, YesNoResult, yes_no};
 use crate::editor_tools::*;
-use crate::finder_ui::FinderCatalog;
-use crate::form::{COL_GREEN, Kind, Lang, translate};
+use crate::form::{COL_BACKCOLOR, Kind, Lang, translate};
 use crate::form_data_item::{ITEM_CONTROLS, ITEM_MENUS, ITEM_WINDOW};
-use crate::history_side::HistoryHost;
-use crate::infomsg_ui::COL_BACK;
-use crate::itempreview_ui::{ItemPreview, ItemPreviewOptions};
+use crate::history::HistoryHost;
+use crate::item_preview::ItemPreview;
 use crate::load_helpers::{UsageList, show_guid, usage_lists};
 use crate::loader::{CatalogLoader, LoadTarget, LoadedCatalog, LoaderEvent, load_object};
 use crate::native::{
     CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages, status,
 };
+use crate::popups::Choice;
+use crate::popups::{YesNoOptions, YesNoResult, yes_no};
 use crate::product::{GuidAllocator, TriggerState, free_guid_with_extra};
 use crate::product_demand::{NEED_POPULATION_GUIDS, needs_for_index};
 use crate::quickload::QuickRequest;
 use crate::resources::Resources;
 use crate::save_tools::{self, ExportTriggers, SavedMod};
+use crate::search::{FilterXmlResult, find_by_xml};
 use crate::texts::GameTexts;
 use crate::trigger_output::AssetPoolScope;
 use crate::vehicle::{is_mod_guid, modops_wrapper_after};
@@ -157,13 +156,10 @@ pub struct ItemApp {
 }
 
 impl HistoryHost for ItemApp {
-    fn history_context(&self) -> crate::history_side::HistoryContext<'_> {
-        crate::history_side::HistoryContext {
+    fn history_context(&self) -> crate::history::HistoryContext<'_> {
+        crate::history::HistoryContext {
             window: self.form.hwnd,
-            lang: self.lang,
-            resources: &self.resources,
-            loaded: self.loaded.as_ref(),
-            texts: &self.texts,
+            objects: self.icons(),
             guid: self.guid(),
         }
     }
@@ -360,7 +356,7 @@ impl ItemApp {
             }
         }
         self.quit = true;
-        self.close_preview();
+        self.preview = None;
         self.write_report();
         crate::app::remember_editor_session(self.form.hwnd, self.lang);
         self.next_editor
@@ -438,7 +434,7 @@ impl ItemApp {
     fn yes_no(&self, text: &str, mode: i32) -> YesNoResult {
         let options = YesNoOptions {
             text: &translate(self.lang, text),
-            mode,
+            cancel: mode == 0,
             ..Default::default()
         };
         yes_no(self.form.hwnd, self.lang, &self.resources, &options)

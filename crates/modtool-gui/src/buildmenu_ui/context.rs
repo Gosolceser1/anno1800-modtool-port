@@ -123,14 +123,7 @@ impl Answers {
                 .flat_map(|guids| guids.split(';'))
                 .map(str::to_owned)
                 .collect(),
-            None => quick_load(
-                parent,
-                objects.lang,
-                objects.resources,
-                objects.loaded,
-                objects.texts,
-                request,
-            ),
+            None => quick_load(parent, objects, request),
         }
     }
 }

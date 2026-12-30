@@ -4,12 +4,12 @@
 
 use std::path::{Path, PathBuf};
 
+use image::{Rgba, RgbaImage};
 use modtool_core::asset_xml::NodeId;
-use modtool_features::icons::{IconCategory, icon_category};
+use modtool_features::icons::{IconCategory, icon_category, safe_icon_relative};
 
 use crate::form::{Lang, translate};
 use crate::icon_ui::decode_image;
-use crate::iteminfo_ui::{alpha_blend_over, resize_bicubic, resolve_icon_path};
 use crate::loader::LoadedCatalog;
 use crate::native::NativeForm;
 use crate::product::{warehouse_region_backdrop, warehouse_region_label};
@@ -78,7 +78,7 @@ impl IconContext<'_> {
     /// `MODGETTEMPLATE($ID)` (66930)
     fn template(&self, guid: &str) -> Option<String> {
         let loaded = self.loaded?;
-        let prefer_mods = crate::quickload::quickload_memory().prefer_mods;
+        let prefer_mods = crate::quickload::memory().prefer_mods;
         let record = &loaded.catalog.assets[loaded.record_of(guid.trim(), prefer_mods)?];
         Some(record.effective_template.clone())
     }
@@ -94,7 +94,7 @@ impl IconContext<'_> {
     }
 
     /// `GETREGION_INTERNAL($ID, 0)` (47290).
-    fn region(&self, guid: &str) -> String {
+    pub(crate) fn region(&self, guid: &str) -> String {
         self.loaded
             .and_then(|loaded| {
                 value(loaded, guid, &["Values", "Product", "AssociatedRegion"])
@@ -103,26 +103,36 @@ impl IconContext<'_> {
             .unwrap_or_default()
     }
 
-    /// `_GDIBLENDIMAGES`: blend `icon` over `backdrop` and put it on `var`.
-    fn blend(&self, form: &NativeForm, var: &str, icon: Option<&Path>, backdrop: &str) -> bool {
-        let Some((width, height)) = form.control_size(var) else {
-            return false;
-        };
+    /// `_GDIBLENDIMAGESGETBITMAP`: `icon` over `backdrop` in the given size.
+    pub(crate) fn blended(
+        &self,
+        icon: Option<&Path>,
+        backdrop: &str,
+        (width, height): (u32, u32),
+    ) -> Option<RgbaImage> {
         let back = self
             .resources
             .res_file(backdrop)
             .or_else(|| self.resources.res_file(DEFAULT_BACKDROP))
-            .and_then(|path| decode_image(&path).ok());
-        let front = icon.and_then(|path| decode_image(path).ok());
-        let mut image = match (&back, &front) {
-            (Some(back), _) => resize_bicubic(back, width, height),
-            (None, Some(front)) => return form.set_image_rgba(var, front),
-            (None, None) => return false,
-        };
-        if let Some(front) = front {
-            alpha_blend_over(&mut image, &resize_bicubic(&front, width, height));
+            .and_then(|path| decode_image(&path).ok())
+            .map(|back| resize_bicubic(&back, width, height));
+        let front = icon
+            .and_then(|path| decode_image(path).ok())
+            .map(|front| resize_bicubic(&front, width, height));
+        match (back, front) {
+            (Some(mut back), Some(front)) => {
+                alpha_blend_over(&mut back, &front);
+                Some(back)
+            }
+            (back, front) => back.or(front),
         }
-        form.set_image_rgba(var, &image)
+    }
+
+    /// `_GDIBLENDIMAGES`: blend `icon` over `backdrop` and put it on `var`.
+    fn blend(&self, form: &NativeForm, var: &str, icon: Option<&Path>, backdrop: &str) -> bool {
+        form.control_size(var)
+            .and_then(|size| self.blended(icon, backdrop, size))
+            .is_some_and(|image| form.set_image_rgba(var, &image))
     }
 
     /// `GUICTRLSETPNG($CONTROL, $APPRES & file)`: a `res` picture on the
@@ -176,10 +186,13 @@ impl IconContext<'_> {
         form.update_tip(var, &format!("{tip}\r\nGUID: {guid}"));
     }
 
-    /// `GUICTRLPUREPNG($CONTROL, $ID, $HILIGHT_BK)`: no region colour. The
-    /// caller sets the tooltip.
-    pub fn set_pure_png(&self, form: &NativeForm, var: &str, guid: &str, backdrop: &str) {
-        self.blend(form, var, self.icon_file(guid).as_deref(), backdrop);
+    /// `GUICTRLPUREPNG($CONTROL, $ID, $HILIGHT_BK)`: no region colour, and
+    /// `false` for an object without an icon.
+    pub fn set_pure_png(&self, form: &NativeForm, var: &str, guid: &str, backdrop: &str) -> bool {
+        let icon = self.icon_file(guid);
+        let name = self.texts.text_for_id(guid);
+        form.update_tip(var, &format!("Name: {name}\r\nGUID: {guid}"));
+        self.blend(form, var, icon.as_deref(), backdrop) && icon.is_some()
     }
 
     /// `GUICTRLPUREPNGIMAGE($CONTROL, $PNG_FILE, $HILIGHT_BK)`.
@@ -194,5 +207,111 @@ impl IconContext<'_> {
         let file = resolve_icon_path(self.resources, icon);
         self.blend(form, "$BTICON", file.as_deref(), backdrop);
         form.update_tip("$BTICON", &icon.replace('/', "\\"));
+    }
+}
+
+/// Existing file at `path`, or the `.dds` sibling when `path` names a
+/// missing `.png` (`icon_copy`/`topng` convention for shipped DDS icons).
+fn existing_icon_file(path: PathBuf) -> Option<PathBuf> {
+    if path.is_file() {
+        return Some(path);
+    }
+    if path
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("png"))
+    {
+        let dds = path.with_extension("dds");
+        if dds.is_file() {
+            return Some(dds);
+        }
+    }
+    None
+}
+
+/// The file of an icon: a full path, or a name below the own `modgraphics`,
+/// the ModTool folder, `EditorFiles` or `res`.
+pub(crate) fn resolve_icon_path(resources: &Resources, icon: &str) -> Option<PathBuf> {
+    let raw = icon.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    if let Some(found) = existing_icon_file(PathBuf::from(raw)) {
+        return Some(found);
+    }
+    if let Some(relative) = safe_icon_relative(raw) {
+        // Icons of own mods (53272).
+        let own = crate::paths::home(resources).join("modgraphics");
+        if let Some(found) = existing_icon_file(own.join(&relative)) {
+            return Some(found);
+        }
+        if let Some(modtool_dir) = &resources.modtool_dir {
+            for base in [modtool_dir.join("modgraphics"), modtool_dir.clone()] {
+                if let Some(found) = existing_icon_file(base.join(&relative)) {
+                    return Some(found);
+                }
+            }
+        }
+        if let Some(editor_files) = &resources.editor_files
+            && let Some(found) = existing_icon_file(editor_files.join(&relative))
+        {
+            return Some(found);
+        }
+        if let Some(res_dir) = &resources.res_dir
+            && let Some(found) = existing_icon_file(res_dir.join(&relative))
+        {
+            return Some(found);
+        }
+    }
+    resources.res_file(raw)
+}
+
+/// High-quality bicubic resize (`_GDIPlus_ImageResize` default
+/// `$GDIP_INTERPOLATIONMODE_HIGHQUALITYBICUBIC`, 43667–43673).
+pub(crate) fn resize_bicubic(image: &RgbaImage, width: u32, height: u32) -> RgbaImage {
+    if image.width() == width && image.height() == height {
+        return image.clone();
+    }
+    image::imageops::resize(
+        image,
+        width,
+        height,
+        image::imageops::FilterType::CatmullRom,
+    )
+}
+
+/// GDI+ `DrawImageRect` SourceOver composite of `src` over `dst` in place
+/// (43675); opaque backdrops yield an opaque result.
+pub(crate) fn alpha_blend_over(dst: &mut RgbaImage, src: &RgbaImage) {
+    let (width, height) = dst.dimensions();
+    for y in 0..height.min(src.height()) {
+        for x in 0..width.min(src.width()) {
+            let top = src.get_pixel(x, y).0;
+            let sa = u32::from(top[3]);
+            if sa == 0 {
+                continue;
+            }
+            let bottom = dst.get_pixel(x, y).0;
+            if sa == 255 {
+                dst.put_pixel(x, y, Rgba([top[0], top[1], top[2], 255]));
+                continue;
+            }
+            let da = u32::from(bottom[3]);
+            let out_a = sa + (da * (255 - sa) + 127) / 255;
+            let blend = |s: u8, d: u8| -> u8 {
+                let value = (u32::from(s) * sa + u32::from(d) * da * (255 - sa) / 255 + out_a / 2)
+                    / out_a.max(1);
+                value.min(255) as u8
+            };
+            dst.put_pixel(
+                x,
+                y,
+                Rgba([
+                    blend(top[0], bottom[0]),
+                    blend(top[1], bottom[1]),
+                    blend(top[2], bottom[2]),
+                    out_a.min(255) as u8,
+                ]),
+            );
+        }
     }
 }

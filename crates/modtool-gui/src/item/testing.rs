@@ -79,10 +79,6 @@ impl ItemApp {
         (self.residents.count(), self.residents.valid())
     }
 
-    pub fn test_finder_catalog(&self) -> FinderCatalog {
-        self.tools().finder_catalog()
-    }
-
     pub fn test_load_finder_result(&mut self, guid: &str) {
         self.load_search_result_guid(guid);
     }
@@ -97,10 +93,6 @@ impl ItemApp {
 
     pub fn test_set_picker_replace(&mut self, source: &str, target: &str) {
         self.picker_seam.replace = Some((source.to_owned(), target.to_owned()));
-    }
-
-    pub fn test_set_import_result(&mut self, outcome: Option<&str>) {
-        self.picker_seam.import = Some(Ok(outcome.map(str::to_owned)));
     }
 
     pub fn test_capture_peek(&mut self) {
