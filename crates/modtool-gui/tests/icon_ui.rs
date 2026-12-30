@@ -1,10 +1,8 @@
-//! Real Win32 tests for the icon dialogs (wave 4B): F06 IMPORTIMAGE
-//! (Simple Icon Editor), F26 GUILAYERED, GETITEMIMAGE conversion/edit
-//! planning, the Icon Chooser grid and the GENICONLIB UI wiring.
+//! The icon editor, the change of a picture and the icon library.
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use image::{Rgba, RgbaImage};
 use windows_sys::Win32::Foundation::{HWND, RECT};
@@ -15,11 +13,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 use modtool_features::icons::IconLibrary;
 use modtool_gui::form::Lang;
-use modtool_gui::icon_ui::{
-    IMPORT_IMAGE_HEIGHT, IMPORT_IMAGE_WIDTH, IconChooserOptions, ImportImageDialog,
-    ImportImageOptions, ItemImageAction, apply_key_transparency, create_icon_library,
-    get_item_image, import_image, import_image_specs, import_image_static, plan_item_image,
-};
+use modtool_gui::icon_ui::{IconEditor, create_icon_library, icon_destination, import_picture};
 use modtool_gui::native::{CONTROL_ID_BASE, CreateOptions, NativeForm, UiEvent, inspect};
 use modtool_gui::resources::Resources;
 use modtool_gui::tables;
@@ -120,7 +114,28 @@ fn relative_rect_instance(
     )
 }
 
-fn click(dialog: &mut ImportImageDialog, var: &str) -> bool {
+fn open(lang: Lang, source: &Path, destination: &Path) -> Result<IconEditor, String> {
+    IconEditor::open(
+        std::ptr::null_mut(),
+        lang,
+        &resources(),
+        source,
+        destination,
+    )
+}
+
+fn type_number(dialog: &mut IconEditor, var: &str, text: &str) {
+    dialog.form.set_text(var, text);
+    let id = dialog.form.control_id_for_var(var).unwrap();
+    let window = dialog.form.hwnd as isize;
+    dialog.handle_event(UiEvent::Command {
+        window,
+        id,
+        code: EN_CHANGE,
+    });
+}
+
+fn click(dialog: &mut IconEditor, var: &str) -> bool {
     let id = dialog.form.control_id_for_var(var).expect("control exists");
     let window = dialog.form.hwnd as isize;
     dialog.handle_event(UiEvent::Command {
@@ -139,45 +154,23 @@ fn class_counts(form: &modtool_gui::native::NativeForm) -> (BTreeMap<String, usi
     (by_class, children.len())
 }
 
-// ===========================================================================
-// F06 IMPORTIMAGE
-// ===========================================================================
-
 #[test]
 fn f06_inventory_and_real_controls() {
     let extra = tables::form("F06").expect("F06 inventory");
     assert_eq!(extra.function, "IMPORTIMAGE");
     assert_eq!(extra.controls.len(), 22);
-    assert_eq!(extra.window.width, IMPORT_IMAGE_WIDTH);
-    assert_eq!(extra.window.height, IMPORT_IMAGE_HEIGHT);
+    assert_eq!(extra.window.width, 732);
+    assert_eq!(extra.window.height, 520);
     assert_eq!(extra.window.style, 0x8000_0000);
     assert_eq!(extra.window.exstyle, 0);
     assert_eq!(extra.window.color_key, 0);
     assert_eq!(extra.window.source_line, 43442);
 
-    let specs = import_image_specs();
-    assert_eq!(specs.len(), 22);
-    let by_var = |var: &str| specs.iter().find(|spec| spec.var == var).unwrap();
-    assert_eq!(by_var("$TB1").image, "mb_left.png");
-    assert_eq!(by_var("$TB2").image, "mb_right.png");
-    assert_eq!(
-        by_var("$IPIC").rect,
-        modtool_gui::form::Rect::new(4, 4, 512, 512)
-    );
-    assert!(by_var("$RICLEAR").checked);
-
     let temp = tempfile::tempdir().unwrap();
     let source = temp.path().join("source.png");
     write_png(&source, &red_blue_source(128, 128));
     let dest = temp.path().join("dest.png");
-    let res = resources();
-    let mut dialog = ImportImageDialog::open(
-        std::ptr::null_mut(),
-        Lang::English,
-        &res,
-        &ImportImageOptions::editor(&source, &dest),
-    )
-    .expect("F06 dialog opens");
+    let dialog = open(Lang::English, &source, &dest).expect("F06 dialog opens");
 
     assert!(dialog.form.is_visible());
     let (style, _) = unsafe {
@@ -189,10 +182,7 @@ fn f06_inventory_and_real_controls() {
     assert_eq!(style & 0x8000_0000, 0x8000_0000, "WS_POPUP");
     let exstyle = unsafe { GetWindowLongPtrW(dialog.form.hwnd, GWL_EXSTYLE) as u32 };
     assert_eq!(exstyle & 0x0008_0000, 0, "F06 is not a layered window");
-    assert_eq!(
-        window_size(dialog.form.hwnd),
-        (IMPORT_IMAGE_WIDTH, IMPORT_IMAGE_HEIGHT)
-    );
+    assert_eq!(window_size(dialog.form.hwnd), (732, 520));
 
     let (by_class, total) = class_counts(&dialog.form);
     assert_eq!(total, 22, "{by_class:?}");
@@ -322,80 +312,45 @@ fn f06_inventory_and_real_controls() {
     assert_ne!(preview, 0, "$IPIC shows the composed preview");
 
     // Preview and editable image start as the resized source.
-    assert_eq!(dialog.current_image().dimensions(), (128, 128));
-    assert_eq!(dialog.current_image().get_pixel(10, 10).0, [255, 0, 0, 255]);
-    assert_eq!(
-        dialog.current_image().get_pixel(100, 100).0,
-        [0, 0, 255, 255]
-    );
-    assert_eq!(dialog.preview_pixel(10, 10), [255, 0, 0, 255]);
+    assert_eq!(dialog.image.dimensions(), (128, 128));
+    assert_eq!(dialog.image.get_pixel(10, 10).0, [255, 0, 0, 255]);
+    assert_eq!(dialog.image.get_pixel(100, 100).0, [0, 0, 255, 255]);
+    assert_eq!(dialog.preview.get_pixel(10, 10).0, [255, 0, 0, 255]);
 
     // German translation (trans_ger.xml via translate table).
-    let mut german = ImportImageDialog::open(
-        std::ptr::null_mut(),
-        Lang::German,
-        &resources(),
-        &ImportImageOptions::editor(&source, &dest),
-    )
-    .expect("F06 dialog opens (de)");
+    let german = open(Lang::German, &source, &dest).expect("F06 dialog opens (de)");
     assert_eq!(german.form.text("$RIRESTORE"), "Wiederherstellen");
     assert_eq!(german.form.text("$RICLEAR"), "Löschen");
     assert_eq!(german.form.text("$BTICLOSE"), "Abbruch");
     assert_eq!(german.form.text("$BTISAVE"), "Speichern");
     assert_eq!(german.form.text("$TITLE"), "Simple Icon Editor");
-    german.done = true;
-    dialog.done = true;
 }
 
 #[test]
-fn import_image_mode0_resizes_and_converts() {
+fn a_picture_becomes_an_icon() {
     let temp = tempfile::tempdir().unwrap();
-    let source = temp.path().join("source.png");
+    let source = temp.path().join("pic.jpeg.png");
     write_png(&source, &red_blue_source(200, 100));
-    let dest = temp.path().join("out/icon.png");
-    let result = import_image_static(&source, &dest).unwrap();
-    assert_eq!(result.destination, dest);
-    assert!(!result.edited);
-    assert_eq!((result.width, result.height), (128, 128));
-    let decoded = read_png(&dest);
-    assert_eq!(decoded.dimensions(), (128, 128));
-    let left = decoded.get_pixel(10, 64).0;
-    let right = decoded.get_pixel(118, 64).0;
+    let icon = icon_destination(temp.path(), &source);
+    let folder = temp.path().join("data/modgraphics/icons");
+    assert_eq!(icon, folder.join("pic.jpeg.png"));
+    import_picture(&source, &icon).unwrap();
+    let written = read_png(&icon);
+    assert_eq!(written.dimensions(), (128, 128));
+    let (left, right) = (written.get_pixel(10, 64).0, written.get_pixel(118, 64).0);
     assert!(left[0] > 200 && left[2] < 40, "left is red: {left:?}");
     assert!(right[2] > 200 && right[0] < 40, "right is blue: {right:?}");
 
-    // Blocking wrapper with $MODE = 0 (no window): same conversion.
-    let dest2 = temp.path().join("out/icon2.png");
-    let res = resources();
-    let via_wrapper = import_image(
-        std::ptr::null_mut(),
-        Lang::English,
-        &res,
-        &ImportImageOptions::new(&source, &dest2),
-    )
-    .expect("mode 0 returns a result");
-    assert!(!via_wrapper.edited);
-    assert_eq!(via_wrapper.destination, dest2);
-    assert!(dest2.is_file());
-
-    // Invalid source is a structured error, not a panic.
-    assert!(import_image_static(&temp.path().join("missing.png"), &dest).is_err());
+    assert!(import_picture(&temp.path().join("missing.png"), &icon).is_err());
     let broken = temp.path().join("broken.png");
     fs::write(&broken, b"not an image").unwrap();
-    assert!(import_image_static(&broken, &dest).is_err());
+    assert!(import_picture(&broken, &icon).is_err());
 
-    // Real shipped DDS decodes through the pure-Rust icons backend.
-    let shipped_dds = Path::new(env!("CARGO_MANIFEST_DIR"))
+    let dds = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../ModTool_5.5/ModTool/EditorFiles/ResearchFeature/data/modgraphics/icons/icon_chocolate_0.dds");
-    if shipped_dds.is_file() {
-        let dds = temp.path().join("chocolate_0.dds");
-        fs::copy(&shipped_dds, &dds).unwrap();
-        let dest_dds = temp.path().join("out/chocolate.png");
-        let result = import_image_static(&dds, &dest_dds).unwrap();
-        assert!(!result.edited);
-        assert_eq!(read_png(&dest_dds).dimensions(), (128, 128));
-        assert!(!dest_dds.with_extension("dds").exists());
-    }
+    let icon = icon_destination(temp.path(), &dds);
+    import_picture(&dds, &icon).unwrap();
+    assert_eq!(read_png(&icon).dimensions(), (128, 128));
 }
 
 #[test]
@@ -403,75 +358,63 @@ fn import_image_editor_pick_key_paint_save_cancel() {
     let temp = tempfile::tempdir().unwrap();
     let source = temp.path().join("source.png");
     write_png(&source, &red_blue_source(128, 128));
-    let res = resources();
     let bg_pixel = {
         // Read the expected background pixel from a probe dialog.
         let probe_dest = temp.path().join("probe.png");
-        let probe = ImportImageDialog::open(
-            std::ptr::null_mut(),
-            Lang::English,
-            &res,
-            &ImportImageOptions::editor(&source, &probe_dest),
-        )
-        .unwrap();
-        probe.background_image().get_pixel(10, 10).0
+        let probe = open(Lang::English, &source, &probe_dest).unwrap();
+        probe.background.get_pixel(10, 10).0
     };
 
     let dest = temp.path().join("edited.png");
-    let mut dialog = ImportImageDialog::open(
-        std::ptr::null_mut(),
-        Lang::English,
-        &res,
-        &ImportImageOptions::editor(&source, &dest),
-    )
-    .unwrap();
-    assert!(!dialog.is_solid_background());
-    assert!(!dialog.is_restore_mode());
-    assert_eq!(dialog.tolerance(), 8);
-    assert_eq!(dialog.pen_size(), 4);
+    let mut dialog = open(Lang::English, &source, &dest).unwrap();
+    assert!(!dialog.solid_background);
+    assert!(!dialog.restore_mode);
+    assert_eq!(dialog.tolerance, 8);
+    assert_eq!(dialog.pen_size, 4);
 
     // Left click on red: color picked, tolerance 8 range, preview keyed.
-    dialog.pick_color_at_image_pixel(10, 10, false);
-    assert_eq!(dialog.color_rgb(), [255, 0, 0]);
-    assert_eq!(dialog.key_range(), ([247, 0, 0], [255, 8, 8]));
+    dialog.pick_color(10, 10, false);
+    assert_eq!(dialog.color, [255, 0, 0]);
     assert_eq!(
-        dialog.preview_pixel(10, 10),
+        (dialog.min_color, dialog.max_color),
+        ([247, 0, 0], [255, 8, 8])
+    );
+    assert_eq!(
+        dialog.preview.get_pixel(10, 10).0,
         bg_pixel,
         "keyed red shows background"
     );
-    assert_eq!(dialog.preview_pixel(100, 100), [0, 0, 255, 255]);
-    assert_eq!(dialog.current_image().get_pixel(10, 10).0, [255, 0, 0, 255]);
+    assert_eq!(dialog.preview.get_pixel(100, 100).0, [0, 0, 255, 255]);
+    assert_eq!(dialog.image.get_pixel(10, 10).0, [255, 0, 0, 255]);
 
     // Tolerance 0: exact color key.
-    dialog.set_tolerance(0, false);
-    assert_eq!(dialog.key_range(), ([255, 0, 0], [255, 0, 0]));
-    assert_eq!(dialog.preview_pixel(10, 10), bg_pixel);
+    type_number(&mut dialog, "$BTCHOOSETRANPARENT", "0");
+    assert_eq!(
+        (dialog.min_color, dialog.max_color),
+        ([255, 0, 0], [255, 0, 0])
+    );
+    assert_eq!(dialog.preview.get_pixel(10, 10).0, bg_pixel);
 
     // Solid background -> keyed red shows magenta.
-    dialog.set_solid_background(true);
-    assert!(dialog.is_solid_background());
-    assert_eq!(dialog.preview_pixel(10, 10), [255, 0, 255, 255]);
-    assert_eq!(dialog.preview_pixel(100, 100), [0, 0, 255, 255]);
+    dialog.form.set_checked("$CBIUSEMAGENTA", true);
+    click(&mut dialog, "$CBIUSEMAGENTA");
+    assert!(dialog.solid_background);
+    assert_eq!(dialog.preview.get_pixel(10, 10).0, [255, 0, 255, 255]);
+    assert_eq!(dialog.preview.get_pixel(100, 100).0, [0, 0, 255, 255]);
 
     // Delete brush paints the picked color; the preview keys it to magenta.
-    dialog.paint_at_image_pixel(100, 100);
-    assert_eq!(
-        dialog.current_image().get_pixel(100, 100).0,
-        [255, 0, 0, 255]
-    );
-    assert_eq!(dialog.preview_pixel(100, 100), [255, 0, 255, 255]);
-    assert_eq!(dialog.preview_pixel(70, 100), [0, 0, 255, 255]);
+    dialog.paint(100, 100);
+    assert_eq!(dialog.image.get_pixel(100, 100).0, [255, 0, 0, 255]);
+    assert_eq!(dialog.preview.get_pixel(100, 100).0, [255, 0, 255, 255]);
+    assert_eq!(dialog.preview.get_pixel(70, 100).0, [0, 0, 255, 255]);
 
     // Restore radio copies the original pixels back.
-    dialog.set_restore_mode(true);
+    click(&mut dialog, "$RIRESTORE");
     assert!(dialog.form.is_checked("$RIRESTORE"));
     assert!(!dialog.form.is_checked("$RICLEAR"));
-    dialog.paint_at_image_pixel(100, 100);
-    assert_eq!(
-        dialog.current_image().get_pixel(100, 100).0,
-        [0, 0, 255, 255]
-    );
-    assert_eq!(dialog.preview_pixel(100, 100), [0, 0, 255, 255]);
+    dialog.paint(100, 100);
+    assert_eq!(dialog.image.get_pixel(100, 100).0, [0, 0, 255, 255]);
+    assert_eq!(dialog.preview.get_pixel(100, 100).0, [0, 0, 255, 255]);
 
     // Radio click event toggles the mode.
     let hwnd = dialog.form.hwnd as isize;
@@ -481,22 +424,15 @@ fn import_image_editor_pick_key_paint_save_cancel() {
         id: clear_id,
         code: 0,
     }));
-    assert!(!dialog.is_restore_mode());
+    assert!(!dialog.restore_mode);
     assert!(dialog.form.is_checked("$RICLEAR"));
     assert!(!dialog.form.is_checked("$RIRESTORE"));
 
     // Delete over blue again, then Save.
-    dialog.paint_at_image_pixel(100, 100);
-    assert_eq!(
-        dialog.current_image().get_pixel(100, 100).0,
-        [255, 0, 0, 255]
-    );
+    dialog.paint(100, 100);
+    assert_eq!(dialog.image.get_pixel(100, 100).0, [255, 0, 0, 255]);
     assert!(click(&mut dialog, "$BTISAVE"));
-    assert!(dialog.done && dialog.accepted);
-    let result = dialog.result().unwrap();
-    assert_eq!(result.destination, dest);
-    assert!(result.edited);
-    assert_eq!((result.width, result.height), (128, 128));
+    assert!(dialog.written);
     let saved = read_png(&dest);
     assert_eq!(saved.dimensions(), (128, 128));
     assert_eq!(
@@ -513,53 +449,31 @@ fn import_image_editor_pick_key_paint_save_cancel() {
 
     // Cancel ($BTICLOSE): writes the untouched resized original.
     let cancel_dest = temp.path().join("cancelled.png");
-    let mut cancel = ImportImageDialog::open(
-        std::ptr::null_mut(),
-        Lang::English,
-        &res,
-        &ImportImageOptions::editor(&source, &cancel_dest),
-    )
-    .unwrap();
-    cancel.pick_color_at_image_pixel(10, 10, false);
-    cancel.paint_at_image_pixel(100, 100);
+    let mut cancel = open(Lang::English, &source, &cancel_dest).unwrap();
+    cancel.pick_color(10, 10, false);
+    cancel.paint(100, 100);
     assert!(click(&mut cancel, "$BTICLOSE"));
-    let result = cancel.result().unwrap();
-    assert_eq!(result.destination, cancel_dest);
-    assert!(!result.edited);
-    assert!(cancel.done && !cancel.accepted);
+    assert!(cancel.written);
     let saved = read_png(&cancel_dest);
     assert_eq!(saved.get_pixel(10, 10).0, [255, 0, 0, 255]);
     assert_eq!(saved.get_pixel(100, 100).0, [0, 0, 255, 255]);
 
     let close_dest = temp.path().join("closed.png");
-    let mut closed = ImportImageDialog::open(
-        std::ptr::null_mut(),
-        Lang::English,
-        &res,
-        &ImportImageOptions::editor(&source, &close_dest),
-    )
-    .unwrap();
+    let mut closed = open(Lang::English, &source, &close_dest).unwrap();
     let window = closed.form.hwnd as isize;
     assert!(closed.handle_event(UiEvent::Close { window }));
-    assert!(closed.done && !closed.accepted);
-    assert!(closed.result().is_none());
+    assert!(!closed.written);
     assert!(!close_dest.exists());
 
     // Enter and Esc do nothing in the original.
     let key_dest = temp.path().join("key.png");
-    let mut dialog = ImportImageDialog::open(
-        std::ptr::null_mut(),
-        Lang::English,
-        &res,
-        &ImportImageOptions::editor(&source, &key_dest),
-    )
-    .unwrap();
+    let mut dialog = open(Lang::English, &source, &key_dest).unwrap();
     let window = dialog.form.hwnd as isize;
     for vk in [VK_RETURN, VK_ESCAPE] {
         let ctrl = false;
         assert!(!dialog.handle_event(UiEvent::Key { vk, ctrl, window }));
     }
-    assert!(!dialog.done && !key_dest.exists());
+    assert!(!dialog.written && !key_dest.exists());
 }
 
 #[test]
@@ -567,34 +481,31 @@ fn import_image_editor_shift_adds_colors_and_input_events() {
     let temp = tempfile::tempdir().unwrap();
     let source = temp.path().join("source.png");
     write_png(&source, &red_blue_source(128, 128));
-    let res = resources();
 
     // Shift while picking bakes the previous key range permanently.
     let dest = temp.path().join("shift.png");
-    let mut dialog = ImportImageDialog::open(
-        std::ptr::null_mut(),
-        Lang::English,
-        &res,
-        &ImportImageOptions::editor(&source, &dest),
-    )
-    .unwrap();
-    dialog.pick_color_at_image_pixel(10, 10, false);
-    dialog.set_tolerance(0, false);
-    assert_eq!(dialog.current_image().get_pixel(10, 10).0, [255, 0, 0, 255]);
-    dialog.pick_color_at_image_pixel(100, 10, true);
-    assert_eq!(dialog.color_rgb(), [0, 0, 255]);
+    let mut dialog = open(Lang::English, &source, &dest).unwrap();
+    dialog.pick_color(10, 10, false);
+    type_number(&mut dialog, "$BTCHOOSETRANPARENT", "0");
+    assert_eq!(dialog.image.get_pixel(10, 10).0, [255, 0, 0, 255]);
+    dialog.pick_color(100, 10, true);
+    assert_eq!(dialog.color, [0, 0, 255]);
     assert_eq!(
-        dialog.current_image().get_pixel(10, 10).0,
+        dialog.image.get_pixel(10, 10).0,
         [0, 0, 0, 0],
         "shift baked the red range"
     );
     assert_eq!(
-        dialog.current_image().get_pixel(100, 10).0,
-        [0, 0, 255, 255],
-        "current blue range is only previewed, not baked"
+        dialog.image.get_pixel(100, 10).0,
+        [0, 0, 0, 0],
+        "shift baked the blue range too"
     );
-    dialog.set_picked_color([0, 255, 0], false);
-    assert_eq!(dialog.key_range(), ([0, 255, 0], [0, 255, 0]));
+    dialog.preview.put_pixel(5, 5, Rgba([0, 255, 0, 255]));
+    dialog.pick_color(5, 5, false);
+    assert_eq!(
+        (dialog.min_color, dialog.max_color),
+        ([0, 255, 0], [0, 255, 0])
+    );
 
     // Input EN_CHANGE events: tolerance clamped to 0..255, pen clamped >= 1.
     let hwnd = dialog.form.hwnd as isize;
@@ -608,7 +519,7 @@ fn import_image_editor_shift_adds_colors_and_input_events() {
         id: tol_id,
         code: EN_CHANGE,
     }));
-    assert_eq!(dialog.tolerance(), 255);
+    assert_eq!(dialog.tolerance, 255);
     assert_eq!(dialog.form.text("$BTCHOOSETRANPARENT"), "255");
 
     dialog.form.set_text("$BTCHOOSETRANPARENT", "-5");
@@ -617,7 +528,7 @@ fn import_image_editor_shift_adds_colors_and_input_events() {
         id: tol_id,
         code: EN_CHANGE,
     });
-    assert_eq!(dialog.tolerance(), 0);
+    assert_eq!(dialog.tolerance, 0);
     assert_eq!(dialog.form.text("$BTCHOOSETRANPARENT"), "0");
 
     dialog.form.set_text("$BTCHOOSEPENSIZE", "0");
@@ -627,7 +538,7 @@ fn import_image_editor_shift_adds_colors_and_input_events() {
         id: pen_id,
         code: EN_CHANGE,
     });
-    assert_eq!(dialog.pen_size(), 1);
+    assert_eq!(dialog.pen_size, 1);
     assert_eq!(dialog.form.text("$BTCHOOSEPENSIZE"), "1");
 
     // UpDown notifications read the buddy fields (instances F06-I0017 / I0020).
@@ -646,7 +557,7 @@ fn import_image_editor_shift_adds_colors_and_input_events() {
         id: tol_updown_id,
         code: (-722i32) as u32, // UDN_DELTAPOS
     }));
-    assert_eq!(dialog.tolerance(), 12);
+    assert_eq!(dialog.tolerance, 12);
     dialog.form.set_text("$BTCHOOSEPENSIZE", "6");
     let pen_updown_id = CONTROL_ID_BASE + instance_index("F06-I0017") as u32;
     dialog.handle_event(UiEvent::Notify {
@@ -654,7 +565,7 @@ fn import_image_editor_shift_adds_colors_and_input_events() {
         id: pen_updown_id,
         code: (-722i32) as u32,
     });
-    assert_eq!(dialog.pen_size(), 6);
+    assert_eq!(dialog.pen_size, 6);
 
     // Checkbox click event reads the real BM_GETCHECK state.
     dialog.form.set_checked("$CBIUSEMAGENTA", true);
@@ -664,31 +575,35 @@ fn import_image_editor_shift_adds_colors_and_input_events() {
         id: cb_id,
         code: 0,
     });
-    assert!(dialog.is_solid_background());
+    assert!(dialog.solid_background);
 
     // Delete brush with pen 6 fills the cross shape.
-    dialog.set_picked_color([10, 20, 30], false);
-    dialog.paint_at_image_pixel(64, 64);
-    assert_eq!(
-        dialog.current_image().get_pixel(64, 64).0,
-        [10, 20, 30, 255]
-    );
-    assert_eq!(
-        dialog.current_image().get_pixel(61, 64).0,
-        [10, 20, 30, 255]
-    );
-    assert_eq!(
-        dialog.current_image().get_pixel(64, 61).0,
-        [10, 20, 30, 255]
-    );
-    dialog.done = true;
+    dialog.preview.put_pixel(5, 5, Rgba([10, 20, 30, 255]));
+    dialog.pick_color(5, 5, false);
+    dialog.paint(64, 64);
+    assert_eq!(dialog.image.get_pixel(64, 64).0, [10, 20, 30, 255]);
+    assert_eq!(dialog.image.get_pixel(61, 64).0, [10, 20, 30, 255]);
+    assert_eq!(dialog.image.get_pixel(64, 61).0, [10, 20, 30, 255]);
+}
 
-    // apply_key_transparency directly (UPDATETRANSPARENCY).
-    let mut probe = RgbaImage::from_pixel(2, 1, Rgba([100, 100, 100, 255]));
-    probe.put_pixel(1, 0, Rgba([200, 0, 0, 255]));
-    apply_key_transparency(&mut probe, [90, 90, 90], [110, 110, 110]);
-    assert_eq!(probe.get_pixel(0, 0).0, [0, 0, 0, 0]);
-    assert_eq!(probe.get_pixel(1, 0).0, [200, 0, 0, 255]);
+/// Deleted pixels stay transparent when another colour is chosen.
+#[test]
+fn a_finished_stroke_stays_transparent() {
+    let temp = tempfile::tempdir().unwrap();
+    let source = temp.path().join("source.png");
+    write_png(&source, &red_blue_source(128, 128));
+    let icon = temp.path().join("icon.png");
+    let mut dialog = open(Lang::English, &source, &icon).unwrap();
+    dialog.pick_color(10, 10, false);
+    dialog.paint(100, 100);
+    dialog.end_stroke();
+    dialog.preview.put_pixel(5, 5, Rgba([0, 255, 0, 255]));
+    dialog.pick_color(5, 5, false);
+    assert!(click(&mut dialog, "$BTISAVE"));
+    let saved = read_png(&icon);
+    assert_eq!(saved.get_pixel(100, 100).0, [0, 0, 0, 0]);
+    assert_eq!(saved.get_pixel(60, 100).0, [0, 0, 0, 0]);
+    assert_eq!(saved.get_pixel(80, 60).0, [0, 0, 255, 255]);
 }
 
 #[test]
@@ -699,148 +614,17 @@ fn import_image_unwritable_destination_keeps_dialog_open() {
     // Destination is an existing directory -> write_png fails.
     let dest = temp.path().join("blocked");
     fs::create_dir_all(&dest).unwrap();
-    let res = resources();
-    let mut dialog = ImportImageDialog::open(
-        std::ptr::null_mut(),
-        Lang::English,
-        &res,
-        &ImportImageOptions::editor(&source, &dest),
-    )
-    .unwrap();
+    let mut dialog = open(Lang::English, &source, &dest).unwrap();
     assert!(
         !click(&mut dialog, "$BTISAVE"),
         "failed save does not finish the dialog"
     );
-    assert!(!dialog.done, "save error keeps the dialog open");
-    assert!(dialog.result().is_none());
-    let error = dialog.take_error().expect("error recorded");
+    assert!(!dialog.written);
+    let error = dialog.error.take().expect("error recorded");
     assert!(
         error.contains("cannot write") || error.contains("blocked"),
         "{error}"
     );
-}
-
-// ===========================================================================
-// F26 GUILAYERED
-// ===========================================================================
-
-// ===========================================================================
-// Icon chooser (CREATEICONCHOOSERGUI / ICONCHOOSERLOOP / ICUPDATEARR)
-// ===========================================================================
-
-// ===========================================================================
-// GETITEMIMAGE / UPDATEICON / GENICONLIB UI wiring
-// ===========================================================================
-
-#[test]
-fn get_item_image_plan_and_conversion() {
-    let temp = tempfile::tempdir().unwrap();
-    let modgraphics = temp.path().join("modgraphics");
-    let source_dir = temp.path().join("src");
-    let source = source_dir.join("pic.png");
-    write_png(&source, &red_blue_source(64, 32));
-    let res = resources();
-
-    // Plan: non-Ctrl asks the injected picker (or FileOpenDialog).
-    let picked = source.clone();
-    let picker = move || -> Option<PathBuf> { Some(picked.clone()) };
-    let options = IconChooserOptions {
-        current_icon: None,
-        ctrl_pressed: false,
-        modgraphics_dir: Some(&modgraphics),
-        pick_file: Some(&picker),
-        background: None,
-    };
-    let destination = modgraphics
-        .join("data")
-        .join("modgraphics")
-        .join("icons")
-        .join("pic.png");
-    assert_eq!(
-        plan_item_image(std::ptr::null_mut(), Lang::English, &res, &options),
-        Some(ItemImageAction::Convert {
-            source: source.clone(),
-            destination: destination.clone(),
-        })
-    );
-
-    // get_item_image converts $MODE = 0 into the modgraphics icons folder.
-    let chosen = get_item_image(std::ptr::null_mut(), Lang::English, &res, &options)
-        .expect("image converted");
-    assert_eq!(chosen, destination.to_string_lossy());
-    assert!(destination.is_file());
-    let decoded = read_png(&destination);
-    assert_eq!(decoded.dimensions(), (128, 128));
-    assert!(decoded.get_pixel(10, 10).0[0] > 200);
-    assert!(decoded.get_pixel(100, 100).0[2] > 200);
-
-    // Picker cancel -> None, nothing written.
-    let cancel = || -> Option<PathBuf> { None };
-    let cancel_options = IconChooserOptions {
-        current_icon: None,
-        ctrl_pressed: false,
-        modgraphics_dir: Some(&modgraphics),
-        pick_file: Some(&cancel),
-        background: None,
-    };
-    assert_eq!(
-        plan_item_image(std::ptr::null_mut(), Lang::English, &res, &cancel_options),
-        None
-    );
-    assert_eq!(
-        get_item_image(std::ptr::null_mut(), Lang::English, &res, &cancel_options),
-        None
-    );
-
-    // Ctrl branch plans an edit of $CURRENTICON in the Simple Icon Editor.
-    let current = modgraphics.join("data/modgraphics/icons/old_icon.png");
-    let current_text = current.to_string_lossy().into_owned();
-    let edit_options = IconChooserOptions {
-        current_icon: Some(&current_text),
-        ctrl_pressed: true,
-        modgraphics_dir: Some(&modgraphics),
-        pick_file: None,
-        background: None,
-    };
-    assert_eq!(
-        plan_item_image(std::ptr::null_mut(), Lang::English, &res, &edit_options),
-        Some(ItemImageAction::Edit {
-            source: current.clone(),
-            destination: current.clone(),
-        })
-    );
-    let no_current = IconChooserOptions {
-        current_icon: None,
-        ctrl_pressed: true,
-        modgraphics_dir: Some(&modgraphics),
-        pick_file: None,
-        background: None,
-    };
-    assert_eq!(
-        plan_item_image(std::ptr::null_mut(), Lang::English, &res, &no_current),
-        None
-    );
-
-    // DDS source converts through the pure-Rust path.
-    let shipped_dds = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../ModTool_5.5/ModTool/EditorFiles/ResearchFeature/data/modgraphics/icons/icon_chocolate_0.dds");
-    if shipped_dds.is_file() {
-        let dds = source_dir.join("icon_chocolate_0.dds");
-        fs::copy(&shipped_dds, &dds).unwrap();
-        let dds_picker = move || -> Option<PathBuf> { Some(dds.clone()) };
-        let dds_options = IconChooserOptions {
-            current_icon: None,
-            ctrl_pressed: false,
-            modgraphics_dir: Some(&modgraphics),
-            pick_file: Some(&dds_picker),
-            background: None,
-        };
-        let chosen = get_item_image(std::ptr::null_mut(), Lang::English, &res, &dds_options)
-            .expect("DDS converted");
-        assert!(chosen.ends_with("icon_chocolate_0.png"));
-        let converted = read_png(Path::new(&chosen));
-        assert_eq!(converted.dimensions(), (128, 128));
-    }
 }
 
 #[test]

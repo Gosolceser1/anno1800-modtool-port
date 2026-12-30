@@ -380,6 +380,11 @@ impl ItemApp {
                     self.form.set_text("$LBAPPTITLE", "");
                     match *result {
                         Ok(loaded) => {
+                            // 44955: reward pools among the origins are bold.
+                            let pools = loaded.catalog.assets.iter();
+                            let pools = pools.filter(|asset| asset.template == WEIGHTED_POOL);
+                            let pools = pools.map(|asset| asset.guid.clone()).collect();
+                            self.form.listview_strong_rows("$LORIGINSLIST", 1, pools);
                             self.loaded = Some(loaded);
                             self.texts = self.resources.load_texts(self.lang).unwrap_or_default();
                             self.bind_default();

@@ -589,6 +589,16 @@ impl NativeForm {
         }
     }
 
+    /// Draw the rows with one of `values` in `column` bold and dark blue.
+    pub fn listview_strong_rows(&self, var: &str, column: usize, values: HashSet<String>) {
+        if let Some(list) = self.hwnd_by_var(var) {
+            strong_rows::set(list, column, values);
+            unsafe {
+                InvalidateRect(list, std::ptr::null(), 0);
+            }
+        }
+    }
+
     /// Clear the stored background colour of one ListView row (the row is
     /// drawn with the default background again).
     pub fn listview_clear_row_color(&self, var: &str, row: usize) {

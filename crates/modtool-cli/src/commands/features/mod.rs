@@ -27,8 +27,7 @@
 //! | `features costs` | `costs::{FarmFactoryCosts, StandaloneCosts, CostEditor, resolve_default_template, write_modop_costs}` | `XMLGETCOSTSFARMSFACTORIES` 51196–51256, `XML_GET_COSTS` 68856–68880, `CHECKCOSTS` 68826–68855 |
 //!
 //! Every path is explicit: no game install folders or ModTool directories are
-//! guessed. Commands write only to explicit `--out` targets (plus the
-//! `icons-scan --out <file>` JSON report), refuse outputs that contain an
+//! guessed. Commands write only to explicit `--out` targets, refuse outputs that contain an
 //! input or lie inside the explicit `--app-dir` tree, and refuse to replace a
 //! non-empty folder or existing file without `--overwrite`. Read-only previews
 //! (`triggers-render` without `--out`, `costs --preview`,
