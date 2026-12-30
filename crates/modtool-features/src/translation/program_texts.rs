@@ -153,7 +153,7 @@ impl GuiTranslations {
         }
         let matching_items: Vec<NodeId> = {
             let document = &self.document;
-            translation_items(document)
+            elements_with_root_named(document, "Item")
                 .into_iter()
                 .filter(|&item| {
                     document
@@ -205,7 +205,7 @@ impl GuiTranslations {
         let matching: Vec<NodeId> = {
             let document = &self.document;
             let mut nodes = Vec::new();
-            for item in translation_items(document) {
+            for item in elements_with_root_named(document, "Item") {
                 for trans in document.children_named(item, "trans") {
                     if text_of(document, trans) == old_translation {
                         nodes.push(trans);
@@ -237,11 +237,13 @@ impl GuiTranslations {
         }
         let existing = {
             let document = &self.document;
-            translation_items(document).into_iter().any(|item| {
-                document
-                    .children_named(item, "gui")
-                    .any(|node| text_of(document, node) == gui)
-            })
+            elements_with_root_named(document, "Item")
+                .into_iter()
+                .any(|item| {
+                    document
+                        .children_named(item, "gui")
+                        .any(|node| text_of(document, node) == gui)
+                })
         };
         if existing {
             let count = self.update_translation_by_gui(gui, new_translation)?;
@@ -249,8 +251,15 @@ impl GuiTranslations {
         }
         let path = self.path.clone();
         let root = require_root(&self.document, &path, "Translations")?;
-        let item = build_translation_item(&mut self.document, gui, new_translation)
-            .map_err(|source| xml_edit(&path, source))?;
+        let item = build_two_child_element(
+            &mut self.document,
+            "Item",
+            "gui",
+            gui,
+            "trans",
+            new_translation,
+        )
+        .map_err(|source| xml_edit(&path, source))?;
         append_pretty_child(&mut self.document, root, item, TRANSLATION_INDENT_UNIT)
             .map_err(|source| xml_edit(&path, source))?;
         // 74699; BEAUTIFYXML of the original frames the file with <ModOps> and
@@ -371,7 +380,7 @@ pub fn create_language_xml(
         .collect();
     let added = missing.len();
     for gui in missing {
-        let item = build_translation_item(&mut document, &gui, &gui)
+        let item = build_two_child_element(&mut document, "Item", "gui", &gui, "trans", &gui)
             .map_err(|source| xml_edit(target, source))?;
         append_pretty_child(&mut document, root, item, TRANSLATION_INDENT_UNIT)
             .map_err(|source| xml_edit(target, source))?;

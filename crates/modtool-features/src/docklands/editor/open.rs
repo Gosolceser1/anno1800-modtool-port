@@ -184,7 +184,7 @@ impl DocklandsController {
 
         let trade_path = self.config.trade_contract_path();
         let trade_document = read_xml_file(&trade_path)?;
-        let feature = trade_feature_node(&trade_document, &trade_path)?;
+        let feature = required_descendant(&trade_document, &trade_path, "TradeContractFeature")?;
         let (transfer_time_text, transfer_warnings) = read_transfer_time(&trade_document, feature);
         warnings.extend(transfer_warnings);
         let (trade_upgrades, upgrade_warnings) = read_trade_upgrades(&trade_document, feature);

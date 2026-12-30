@@ -4,6 +4,22 @@ use modtool_tools::beautify::beautify_modops;
 
 use super::*;
 
+/// First descendant named `name` under the ModOps root of `path`.
+pub(super) fn required_descendant(
+    document: &Document,
+    path: &Path,
+    name: &str,
+) -> Result<NodeId, DocklandsError> {
+    let root = modops_root(document, path)?;
+    document
+        .descendants_named(root, name)
+        .next()
+        .ok_or_else(|| DocklandsError::MissingNode {
+            element: name.to_owned(),
+            context: path.display().to_string(),
+        })
+}
+
 /// `MINTOSEC` (69376): minutes and seconds may be separated by any of
 /// `: . - , ;` or a blank, a single number means minutes. 0 when there is no
 /// number.

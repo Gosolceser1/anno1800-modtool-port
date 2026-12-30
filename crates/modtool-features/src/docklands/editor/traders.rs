@@ -92,7 +92,7 @@ impl DocklandsController {
 
         let path = self.config.trade_contract_path();
         let mut document = read_xml_file(&path)?;
-        let feature = trade_feature_node(&document, &path)?;
+        let feature = required_descendant(&document, &path, "TradeContractFeature")?;
         let traders =
             document
                 .child(feature, "Traders")
@@ -264,7 +264,7 @@ impl DocklandsController {
         // Validate both XML documents before allocating or writing anything.
         let trade_path = self.config.trade_contract_path();
         let mut trade_document = read_xml_file(&trade_path)?;
-        let feature = trade_feature_node(&trade_document, &trade_path)?;
+        let feature = required_descendant(&trade_document, &trade_path, "TradeContractFeature")?;
         let text_path = self.config.workspace_texts_path();
         let mut text_document = if text_path.is_file() {
             read_xml_file(&text_path)?
@@ -409,7 +409,7 @@ impl DocklandsController {
     pub fn delete_trader(&mut self, guid: Guid) -> Result<TraderDeletion, DocklandsError> {
         let trade_path = self.config.trade_contract_path();
         let mut trade_document = read_xml_file(&trade_path)?;
-        let feature = trade_feature_node(&trade_document, &trade_path)?;
+        let feature = required_descendant(&trade_document, &trade_path, "TradeContractFeature")?;
         let traders = trade_document.child(feature, "Traders").ok_or_else(|| {
             DocklandsError::MissingNode {
                 element: "Traders".to_owned(),

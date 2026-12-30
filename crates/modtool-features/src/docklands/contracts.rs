@@ -2,20 +2,6 @@
 
 use super::*;
 
-pub(super) fn trade_feature_node(
-    document: &Document,
-    path: &Path,
-) -> Result<NodeId, DocklandsError> {
-    let root = modops_root(document, path)?;
-    document
-        .descendants_named(root, "TradeContractFeature")
-        .next()
-        .ok_or_else(|| DocklandsError::MissingNode {
-            element: "TradeContractFeature".to_owned(),
-            context: path.display().to_string(),
-        })
-}
-
 pub(super) struct RawTraderRow {
     pub(super) guid: Guid,
     pub(super) desc: String,
@@ -37,7 +23,7 @@ pub(super) fn scan_trader_list(
     document: &Document,
     path: &Path,
 ) -> Result<TraderListScan, DocklandsError> {
-    let feature = trade_feature_node(document, path)?;
+    let feature = required_descendant(document, path, "TradeContractFeature")?;
     let mut scan = TraderListScan {
         rows: Vec::new(),
         warnings: Vec::new(),
@@ -89,7 +75,7 @@ pub(super) fn read_trader_record(
     path: &Path,
     guid: Guid,
 ) -> Result<(TraderRecord, Vec<String>), DocklandsError> {
-    let feature = trade_feature_node(document, path)?;
+    let feature = required_descendant(document, path, "TradeContractFeature")?;
     let traders =
         document
             .child(feature, "Traders")
@@ -334,7 +320,7 @@ pub(super) fn apply_trade_upgrades(
         };
         normalized.push((row.rarity, [factor, needed, maximum]));
     }
-    let feature = trade_feature_node(document, path)?;
+    let feature = required_descendant(document, path, "TradeContractFeature")?;
     let any_value = normalized
         .iter()
         .any(|(_, values)| values.iter().any(Option::is_some));
