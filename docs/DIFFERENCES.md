@@ -29,7 +29,7 @@ original that would lose work or show something wrong. Numbers are lines of
 - A trigger that is reset has its `Template` inside its `Asset`.
 - Public: power plants write only the chosen output; harbour warehouses get no `PathLayers` or `TransporterCountMax`; "none" removes `SocketScopeRadiusOverlapCategory`; `modinfo.json` also goes to a mod folder that starts with `_`.
 - Public: `CultureBuildingColony`, `HarborWarehouseSlot7` and the range of the oil power plant show their own values; the original shows only 50 and 100, or old ones (60368-60440).
-- Product: resetting the demands keeps the menus of mods; adding a consumer that is already listed does nothing.
+- Product: resetting the demands keeps the menus of mods; adding a consumer that is already listed does nothing. Cancelling "add" keeps the amount of the selected population; the original shows the one of the last population and saves it for the selected one (71673).
 - Public: numbers that are empty are left out; upgrade costs go with their own goods.
 
 ## Menus, chains, fertility and farm fields
