@@ -280,6 +280,10 @@ pub struct BuildingModel {
     pub name: String,
     pub description: String,
     pub description_guid: String,
+    /// Description as loaded; a different text needs its own text GUID.
+    pub baseline_description: String,
+    /// An export already allocated `description_guid` for the changed text.
+    pub description_guid_allocated: bool,
     pub template: String,
     pub object_id: String,
     pub icon_filename: String,
@@ -703,6 +707,8 @@ impl BuildingModel {
             description_node,
             guid,
             name,
+            baseline_description: description.clone(),
+            description_guid_allocated: false,
             description,
             description_guid,
             template,

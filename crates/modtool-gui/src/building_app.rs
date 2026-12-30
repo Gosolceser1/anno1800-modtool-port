@@ -3592,7 +3592,42 @@ impl BuildingApp {
         self.last_create_request.as_ref()
     }
 
+    /// GUIDs an export needs besides the object GUID: a text GUID for a changed
+    /// description (54020–54025) and a production-chain GUID (53481, 54451).
+    /// They are stored in the model, so exporting again reuses them.
+    fn allocate_export_guids(&mut self) {
+        let (Some(loaded), Some(model)) = (self.loaded.as_ref(), self.model.as_mut()) else {
+            return;
+        };
+        let number = |guid: &str| guid.trim().parse::<u32>().ok();
+        if crate::building_export::needs_production_chain(self.kind, model) {
+            let chain = number(&model.chain_guid).unwrap_or(0);
+            if chain == 0 || Some(chain) == number(&model.guid) {
+                let used: Vec<u32> = [&model.guid, &model.description_guid]
+                    .into_iter()
+                    .filter_map(|guid| number(guid))
+                    .collect();
+                model.chain_guid =
+                    crate::app::free_text_guid(loaded, self.allocator.as_ref(), &used);
+                self.form.set_text("$LBFRESHPRODCHAIN", &model.chain_guid);
+            }
+        }
+        if model.description != model.baseline_description && !model.description_guid_allocated {
+            let used: Vec<u32> = [&model.guid, &model.chain_guid]
+                .into_iter()
+                .filter_map(|guid| number(guid))
+                .collect();
+            model.description_guid =
+                crate::app::free_text_guid(loaded, self.allocator.as_ref(), &used);
+            model.description_guid_allocated = true;
+            // The old text node belongs to the source object; leave it alone.
+            model.description_node = None;
+            self.form.set_text("$IGUID_D", &model.description_guid);
+        }
+    }
+
     fn build_export_bundle(&mut self) -> Result<BuildingExportBundle, String> {
+        self.allocate_export_guids();
         let Some(model) = self.model.clone() else {
             return Err("No building is bound.".to_owned());
         };
@@ -3606,6 +3641,20 @@ impl BuildingApp {
         let Some(loaded) = self.loaded.as_mut() else {
             return Err("assets.xml is not loaded".to_owned());
         };
+        // Indexed before `write_all` changes the document in place.
+        let index = if crate::building_export::needs_production_chain(self.kind, &model) {
+            modtool_features::editors::FactoryIndex::from_document(&loaded.document)
+        } else {
+            Default::default()
+        };
+        let outputs = crate::building_export::building_outputs(
+            self.kind,
+            &model,
+            &index,
+            self.resources.res_dir.as_deref(),
+            &self.texts,
+        )
+        .map_err(|error| format!("Export failed: {error}"))?;
         let mut notes = model
             .write_all(&mut loaded.document)
             .map_err(|error| format!("Export failed while updating the asset XML: {error}"))?;
@@ -3617,6 +3666,16 @@ impl BuildingApp {
             .parse::<u64>()
             .is_ok_and(|value| value >= 1_400_000_000);
         let mut output = crate::building::modops_wrapper(self.kind, &model.guid, &asset_xml);
+        notes.extend(outputs.notes.iter().cloned());
+        let append_outputs = |output: &mut String| {
+            if let Some(close) = output.rfind("</ModOps>") {
+                output.insert_str(close, &outputs.xml);
+            }
+        };
+        // Factory: chain, pool lists, build menu, then triggers (53478–53495).
+        if self.kind == BuildingKind::Factory {
+            append_outputs(&mut output);
+        }
         // 53493 (Factory) / 54074 (Farm): OUTPUTTRIGGERS($OUTFILE, $GUID, "").
         match append_export_triggers(
             &output,
@@ -3625,6 +3684,7 @@ impl BuildingApp {
             &model.trigger,
             &self.texts,
             self.loaded.as_ref(),
+            outputs.chain_guid.as_deref(),
         ) {
             Ok((xml, lint, collector)) => {
                 output = xml;
@@ -3634,6 +3694,10 @@ impl BuildingApp {
                 }
             }
             Err(error) => notes.push(format!("trigger output not written: {error}")),
+        }
+        // Farm: triggers, then pool lists and build menu (54073–54077).
+        if self.kind == BuildingKind::Farm {
+            append_outputs(&mut output);
         }
         let author = modtool_author(&self.resources);
         let editor_tag = match self.kind {
@@ -3653,18 +3717,14 @@ impl BuildingApp {
                 .map(|row| row[1].trim().to_owned())
                 .filter(|value| !value.is_empty())
                 .collect(),
+            menu_string: outputs.menu_string.clone(),
+            tiers: outputs.tiers.clone(),
             ..base_modtool_data(&author, trigger_output_state_from_ui(&model.trigger))
         };
         if self.kind == BuildingKind::Factory {
-            // `$G_CURCHAIN` (set by OUTPUTPRODUCTIONCHAIN, not run here) falls
-            // back to the panel chain GUID / `$IGUID`. `$BTTIER*` values are
-            // not tracked (tier editing unported); `None` writes the original
-            // fourteen-zero default of the empty controls.
-            modtool_data.production_chain = Some(if model.chain_guid.trim().is_empty() {
-                model.guid.clone()
-            } else {
-                model.chain_guid.clone()
-            });
+            // `$G_CURCHAIN`, or `$IGUID` when no chain was written (48802).
+            modtool_data.production_chain =
+                Some(outputs.chain_guid.clone().unwrap_or_else(|| model.guid.clone()));
         }
         apply_export_modtool_block(&mut output, editor_tag, &modtool_data, &author, &mut notes);
         // Self-check the generated ModOps XML before writing it.
@@ -4276,19 +4336,27 @@ fn append_export_triggers(
     ui_state: &crate::product::TriggerState,
     texts: &GameTexts,
     loaded: Option<&crate::loader::LoadedCatalog>,
+    chain_guid: Option<&str>,
 ) -> Result<(String, Vec<String>, String), String> {
     let Ok(number) = object_guid.trim().parse::<u32>() else {
         return Ok((output.to_owned(), Vec::new(), String::new()));
     };
     let asset = modtool_mods::Guid::new(number);
-    if !crate::trigger_output::should_output_triggers(
-        asset,
-        modtool_features::export::BASE_GUID_LOWEST,
-    ) {
+    let chain = chain_guid
+        .and_then(|guid| guid.trim().parse::<u32>().ok())
+        .map(modtool_mods::Guid::new);
+    // 53492: a new chain needs its triggers even when the building is original.
+    if ![Some(asset), chain].into_iter().flatten().any(|guid| {
+        crate::trigger_output::should_output_triggers(
+            guid,
+            modtool_features::export::BASE_GUID_LOWEST,
+        )
+    }) {
         return Ok((output.to_owned(), Vec::new(), String::new()));
     }
     let state = trigger_output_state_from_ui(ui_state);
-    let options = crate::trigger_output::OutputTriggersOptions::new();
+    let mut options = crate::trigger_output::OutputTriggersOptions::new();
+    options.output.chain_guid = chain;
     let names = crate::trigger_output::trigger_names_for(asset, &state, &options.output, texts);
     let mut registry = modtool_mods::GuidRegistry::new();
     if let Some(loaded) = loaded {

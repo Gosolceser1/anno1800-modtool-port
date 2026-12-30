@@ -1461,6 +1461,9 @@ pub struct App {
     export_root_override: Option<PathBuf>,
     /// Last F14 `CREATEMOD` request built by an export (test seam).
     last_create_request: Option<crate::createmod_ui::CreateModRequest>,
+    /// `(GUID, text)` allocated for a changed description by the last export
+    /// (`ADDTHISTEXT`), so exporting again does not allocate another GUID.
+    exported_description: Option<(String, String)>,
     quit: bool,
     started: Instant,
     bound_once: bool,
@@ -1653,6 +1656,7 @@ impl App {
             quick_root_override: None,
             export_root_override: None,
             last_create_request: None,
+            exported_description: None,
             quit: false,
             bound_once: false,
             report_written: false,
@@ -4477,14 +4481,43 @@ impl App {
         self.last_create_request.as_ref()
     }
 
+    /// `SAVEPRODUCT` 56011–56015: a changed description gets its own text GUID,
+    /// so the shared text of the source product is never overwritten.
+    fn allocate_changed_description_guid(&mut self) {
+        let (Some(loaded), Some(model)) = (self.loaded.as_ref(), self.model.as_mut()) else {
+            return;
+        };
+        if model.description == model.baseline_description {
+            return;
+        }
+        let guid = match &self.exported_description {
+            // Same new text as the last export, or an edit of it: keep the GUID.
+            Some((guid, _)) if *guid == model.description_guid => guid.clone(),
+            _ => {
+                let used: Vec<u32> = model.guid.parse().into_iter().collect();
+                free_text_guid(loaded, self.allocator.as_ref(), &used)
+            }
+        };
+        model.description_guid = guid.clone();
+        self.exported_description = Some((guid.clone(), model.description.clone()));
+        self.form.set_text("$IGUID_D", &guid);
+    }
+
     /// `SAVEPRODUCT` 55985–56199 XML assembly (no file written).
     fn prepare_product_export(&mut self) -> Option<ProductExportBundle> {
         // 71753: SAVEDEMANDVALUES(0) before SAVEPRODUCT.
         self.demand_set_current();
         self.save_demand_values(true);
+        self.allocate_changed_description_guid();
         let Some(model) = self.model.clone() else {
             return None;
         };
+        // SAVEPRODUCT 56062: the asset points at the icon CREATEMOD copies. When
+        // no icon file is available the loaded path is kept (it is still valid).
+        let exported_icon = self
+            .current_icon_path()
+            .filter(|path| Path::new(path).is_file())
+            .map(|_| product_icon_filename(&model.name));
         let loaded = self.loaded.as_mut()?;
         let mut notes: Vec<String> = Vec::new();
         // Apply all fields to the working DOM (SAVEPRODUCT field writes).
@@ -4508,12 +4541,11 @@ impl App {
                 notes.push(format!("field {field:?} not written: {error}"));
             }
         }
-        match model.write_field(&mut loaded.document, ProductField::Description) {
-            Ok(()) => {}
-            Err(_) => notes.push(
-                "description kept in the editor only (no Text asset node; new description Text assets are not generated)"
-                    .to_owned(),
-            ),
+        // The description text itself goes to `texts_*.xml`; the asset only
+        // stores its GUID (56063).
+        if let Err(error) = model.write_export_references(&mut loaded.document, exported_icon.as_deref())
+        {
+            notes.push(format!("icon/description reference not written: {error}"));
         }
         let asset_xml =
             match modtool_anno::splitter::serialize_asset_xml(&loaded.document, model.node) {
@@ -4561,6 +4593,23 @@ impl App {
                 }
             }
             Err(error) => notes.push(format!("trigger output not written: {error}")),
+        }
+        // 56129–56175: warehouse lists and the global storage list.
+        match product_list_modops(&model.guid, &model.warehouse_rows) {
+            Ok(fragment) => {
+                if let Some(close) = output.rfind("</ModOps>") {
+                    output.insert_str(close, &fragment);
+                }
+            }
+            Err(error) => {
+                message_box(
+                    self.form.hwnd,
+                    &format!("Export failed: {error}"),
+                    APP_TITLE,
+                    0x30,
+                );
+                return None;
+            }
         }
         // 71753 → SAVEPRODUCT 56176 → SAVEDEMANDDATA($FNAME1, ""): the
         // population demand ModOps follow the trigger fragments (56238–56309).
@@ -5487,6 +5536,83 @@ fn history_lookup_for(
 /// companion GUIDs so allocated trigger GUIDs never collide. Returns the final
 /// XML, the lint findings and the `$GGUIDCOLLECTOR` segment; non-mod GUIDs
 /// return the input unchanged.
+/// `data/modgraphics/icons/icon_<CLEANSTRING(name)>.png` (SAVEPRODUCT 56062),
+/// the path `CREATEMOD` copies the icon to.
+fn product_icon_filename(name: &str) -> String {
+    format!(
+        "data/modgraphics/icons/icon_{}.png",
+        modtool_features::buildmenu::clean_string(name)
+    )
+}
+
+/// First free GUID that is neither in the catalog nor in `used`.
+pub(crate) fn free_text_guid(
+    loaded: &crate::loader::LoadedCatalog,
+    allocator: Option<&GuidAllocator>,
+    used: &[u32],
+) -> String {
+    let guid = crate::product::free_guid_with_extra(loaded, allocator, used);
+    let Ok(mut value) = guid.parse::<u32>() else {
+        return guid;
+    };
+    // The legacy base allocation ignores `used`.
+    while used.contains(&value) || loaded.catalog.assets.iter().any(|a| a.guid == value.to_string())
+    {
+        value += 1;
+    }
+    value.to_string()
+}
+
+/// `SAVEPRODUCT` 56129–56175: put the product into every selected warehouse
+/// list and into the global storage list `120055`.
+///
+/// Each list gets the original add / remove / add sequence, which moves an
+/// existing entry instead of duplicating it. A row with a position inserts
+/// before that product.
+fn product_list_modops(
+    guid: &str,
+    rows: &[crate::product::WarehouseRow],
+) -> Result<String, String> {
+    fn numeric<'a>(value: &'a str, what: &str) -> Result<&'a str, String> {
+        let value = value.trim();
+        if !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit()) {
+            Ok(value)
+        } else {
+            Err(format!("invalid {what} {value:?}"))
+        }
+    }
+    let guid = numeric(guid, "product GUID")?;
+    let mut out = String::new();
+    let mut entry = |list: &str, path: &str, position: &str| {
+        let item = format!("<Item>\n<Product>{guid}</Product>\n</Item>\n</ModOp>\n");
+        out.push_str(&format!(
+            "<ModOp Type=\"add\" GUID=\"{list}\" Path=\"{path}\">\n{item}"
+        ));
+        out.push_str(&format!(
+            "<ModOp Type=\"remove\" GUID=\"{list}\" Path=\"{path}/Item[Product={guid}]\" />\n"
+        ));
+        if position.is_empty() {
+            out.push_str(&format!(
+                "<ModOp Type=\"add\" GUID=\"{list}\" Path=\"{path}\">\n{item}"
+            ));
+        } else {
+            out.push_str(&format!(
+                "<ModOp Type=\"addPrevSibling\" GUID=\"{list}\" Path=\"{path}/Item[Product='{position}']\">\n{item}"
+            ));
+        }
+    };
+    for row in rows {
+        let list = numeric(&row.id, "warehouse list GUID")?;
+        let position = match row.pos.trim() {
+            "" => "",
+            position => numeric(position, "warehouse list position")?,
+        };
+        entry(list, "/Values/ProductList/List", position);
+    }
+    entry("120055", "/Values/ProductStorageList/ProductList", "");
+    Ok(out)
+}
+
 fn append_export_triggers(
     output: &str,
     object_guid: &str,

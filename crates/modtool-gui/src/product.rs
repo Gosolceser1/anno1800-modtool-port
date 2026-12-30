@@ -127,6 +127,9 @@ pub struct ProductModel {
     pub name: String,
     pub description: String,
     pub description_guid: String,
+    /// Description text as loaded; an export compares against it to decide
+    /// whether a new text GUID is needed (`$DESC <> TEXTFORID($GUID_D)`).
+    pub baseline_description: String,
     pub template: String,
     pub object_id: String,
     pub icon_filename: String,
@@ -322,6 +325,7 @@ impl ProductModel {
             description_node,
             guid,
             name,
+            baseline_description: description.clone(),
             description,
             description_guid,
             template,
@@ -577,6 +581,27 @@ impl ProductModel {
         // Description: best effort when the Text asset exists.
         if self.description_node.is_some() {
             self.write_field(document, ProductField::Description)?;
+        }
+        Ok(())
+    }
+
+    /// Export-only references of `SAVEPRODUCT` (56062–56063): the exported icon
+    /// path (when an icon is packaged) and the description text GUID.
+    pub fn write_export_references(
+        &self,
+        document: &mut Document,
+        icon_filename: Option<&str>,
+    ) -> Result<(), String> {
+        if let Some(icon) = icon_filename {
+            set_path_text(document, self.node, &["Values", "Standard", "IconFilename"], icon)?;
+        }
+        if !self.description_guid.trim().is_empty() {
+            set_path_text(
+                document,
+                self.node,
+                &["Values", "Standard", "InfoDescription"],
+                &self.description_guid,
+            )?;
         }
         Ok(())
     }
