@@ -93,7 +93,6 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     GWL_STYLE, GetClientRect, GetWindowLongPtrW, GetWindowRect,
 };
 
-use crate::editor_tools::*;
 use crate::app::{
     APP_TITLE, EditorKind, LaunchOptions, PickerSeam, Prompt, apply_export_modtool_block,
     apply_trigger_target_pick, base_modtool_data, build_prompt, modtool_author, pick_filter,
@@ -105,6 +104,7 @@ use crate::building::{
     fertility_combo_items, participant_combo_items, participant_image, terrain_combo_items,
     work_area_combo_items,
 };
+use crate::editor_tools::*;
 use crate::finder_ui::{FinderCatalog, FinderOptions};
 use crate::form::{Kind, Lang, translate};
 use crate::form_data_buildings::{
@@ -112,13 +112,13 @@ use crate::form_data_buildings::{
     FACTORY_WINDOW, FARM_CONTROLS, FARM_EXTRAS_CONTROLS, FARM_EXTRAS_WINDOW, FARM_MENUS,
     FARM_WINDOW,
 };
+use crate::history_side::HistoryHost;
 use crate::html_ui::{HtmlCommand, HtmlPanel, HtmlPanelOptions};
-use crate::loader::{CatalogLoader, LoadedCatalog, LoaderEvent};
+use crate::loader::{CatalogLoader, LoadTarget, LoadedCatalog, LoaderEvent, load_object};
 use crate::menu_panel::{CurrentObject, HOST_MENU_FILTER, MenuPanel, menu_use, set_rows_mode};
 use crate::model_viewer::{
     ModelViewer, ModelViewerOptions, model_viewer_button_image, open_model_viewer,
 };
-use crate::history_side::HistoryHost;
 use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages};
 use crate::product::{GuidAllocator, TriggerMode, TriggerState, free_guid_with};
 use crate::resources::Resources;
@@ -251,7 +251,11 @@ impl crate::history_side::HistoryHost for BuildingApp {
             resources: &self.resources,
             loaded: self.loaded.as_ref(),
             texts: &self.texts,
-            guid: self.model.as_ref().map(|m| m.guid.clone()).unwrap_or_default(),
+            guid: self
+                .model
+                .as_ref()
+                .map(|m| m.guid.clone())
+                .unwrap_or_default(),
         }
     }
 
@@ -530,11 +534,7 @@ impl BuildingApp {
             return;
         };
         let requested = self.requested_guid();
-        let mut record_index = loaded
-            .catalog
-            .assets
-            .iter()
-            .position(|asset| asset.guid == requested);
+        let mut record_index = loaded.find_object(&requested);
         if record_index.is_none() {
             record_index = loaded
                 .catalog
@@ -573,6 +573,9 @@ impl BuildingApp {
     }
 
     fn load_record(&mut self, record_index: usize) {
+        if let Some(loaded) = self.loaded.as_mut() {
+            loaded.restore_record(record_index);
+        }
         let Some(loaded) = self.loaded.as_ref() else {
             return;
         };
@@ -2283,53 +2286,23 @@ impl BuildingApp {
         }
     }
 
-    /// `LOADOBJECT($RES)` for a chosen GUID (72105–72174): hand off to the
-    /// owning main editor when the template belongs elsewhere, otherwise clear
-    /// this editor's quick files and load the record.
+    /// `LOADOBJECT` (72105) for a chosen GUID.
     fn load_search_result_guid(&mut self, guid: &str) {
-        let guid = guid.trim();
-        if guid.is_empty() {
-            return;
-        }
         let current = match self.kind {
             BuildingKind::Farm => EditorKind::Farm,
             BuildingKind::Factory => EditorKind::Factory,
         };
-        if let Some(kind) = crate::app::cross_editor_kind_for_guid(
-            self.loaded.as_ref(),
-            self.resources.editor_files.as_deref(),
+        let workspace = self.quick_workspace();
+        match load_object(
+            self.loaded.as_mut(),
+            &self.resources,
+            &workspace,
             guid,
             current,
         ) {
-            let workspace = self.quick_workspace();
-            if let Some(quick_kind) = crate::app::quick_kind_for_editor(kind) {
-                let _ = crate::app::clear_quick_kind(&workspace, quick_kind);
-            }
-            crate::app::request_load_guid(guid);
-            self.request_editor(kind);
-            return;
-        }
-        let workspace = self.quick_workspace();
-        if let Some(quick_kind) = crate::app::quick_kind_for_editor(current) {
-            let _ = crate::app::clear_quick_kind(&workspace, quick_kind);
-        }
-        let index = self.loaded.as_ref().and_then(|loaded| {
-            loaded
-                .catalog
-                .assets
-                .iter()
-                .position(|asset| asset.guid == guid)
-        });
-        match index {
-            Some(index) => self.load_record(index),
-            None => {
-                message_box(
-                    self.form.hwnd,
-                    &format!("Asset {guid} is not in the loaded catalog."),
-                    APP_TITLE,
-                    0x40,
-                );
-            }
+            LoadTarget::Here(index) => self.load_record(index),
+            LoadTarget::Editor(kind) => self.request_editor(kind),
+            LoadTarget::Nowhere => {}
         }
     }
 
@@ -4715,8 +4688,14 @@ mod tests {
         assert_eq!(app.test_model().expect("model").name, "Second Farm");
 
         // Persistent $G_HISTORY recorded every loaded Farm GUID.
-        assert!(crate::history_side::entries().contains(&"1010262".to_owned()), "initial bind recorded");
-        assert!(crate::history_side::entries().contains(&"1010268".to_owned()), "import/load recorded");
+        assert!(
+            crate::history_side::entries().contains(&"1010262".to_owned()),
+            "initial bind recorded"
+        );
+        assert!(
+            crate::history_side::entries().contains(&"1010268".to_owned()),
+            "import/load recorded"
+        );
 
         // Cross-editor handoff: an Item GUID from the Farm editor queues the
         // GUID and requests the Item editor.

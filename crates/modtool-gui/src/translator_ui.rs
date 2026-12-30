@@ -94,11 +94,9 @@
 use std::path::{Path, PathBuf};
 
 use windows_sys::Win32::Foundation::{HWND, RECT};
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, GetKeyState, VK_CONTROL};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, GetSystemMetrics, GetWindowRect, IsWindow, MSG, MsgWaitForMultipleObjects,
-    PM_REMOVE, PeekMessageW, QS_ALLINPUT, SetForegroundWindow, TranslateMessage, WM_KEYDOWN,
-    WM_QUIT,
+    GetSystemMetrics, GetWindowRect, IsWindow, SetForegroundWindow,
 };
 
 use modtool_features::translation::{
@@ -157,42 +155,6 @@ fn panel_position(parent: Option<HWND>) -> (i32, i32) {
     (gx, base_y)
 }
 
-/// Local modal message pump: only the shortcut keys in `intercept` become
-/// [`UiEvent::Key`]; all other keys are translated/dispatched normally so
-/// focused EDIT controls stay typable (`native::pump_messages` drops every
-/// `WM_KEYDOWN`).
-fn pump_ui(intercept: &[u32], timeout_ms: u32) -> (bool, Vec<UiEvent>) {
-    unsafe {
-        MsgWaitForMultipleObjects(0, std::ptr::null(), 0, timeout_ms, QS_ALLINPUT);
-    }
-    let mut keys = Vec::new();
-    let mut quit = false;
-    unsafe {
-        let mut message: MSG = std::mem::zeroed();
-        while PeekMessageW(&mut message, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
-            if message.message == WM_QUIT {
-                quit = true;
-                break;
-            }
-            let vk = message.wParam as u32;
-            if message.message == WM_KEYDOWN && intercept.contains(&vk) {
-                let ctrl = GetKeyState(VK_CONTROL as i32) < 0;
-                keys.push(UiEvent::Key {
-                    vk,
-                    ctrl,
-                    window: message.hwnd as isize,
-                });
-                continue;
-            }
-            TranslateMessage(&message);
-            DispatchMessageW(&message);
-        }
-    }
-    let mut events = drain_events();
-    events.extend(keys);
-    (quit, events)
-}
-
 /// `GETUSERVALUE("Enter translation", GETPARENTGUI(), $OLD, 0)` (74638,
 /// 74677, 74684, 74694): the ported single-input prompt from `app.rs`, with
 /// the translator window disabled while the prompt is open.
@@ -212,7 +174,7 @@ fn run_translation_prompt(
     }
     let mut quit = false;
     while !prompt.done {
-        let (q, events) = pump_ui(&[VK_RETURN, VK_ESCAPE], 10);
+        let (q, events) = crate::native::pump_shortcuts(&[VK_RETURN, VK_ESCAPE], 10);
         if q {
             quit = true;
             break;
@@ -578,7 +540,7 @@ impl<'a> TranslatorUi<'a> {
         self.form.foreground();
         let mut quit = false;
         while !self.done {
-            let (q, events) = pump_ui(&[VK_ESCAPE], 10);
+            let (q, events) = crate::native::pump_shortcuts(&[VK_ESCAPE], 10);
             if q {
                 quit = true;
                 break;

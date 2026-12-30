@@ -70,8 +70,7 @@ impl Tools<'_> {
                 options = options.with_source(source);
             }
         }
-        let _ =
-            crate::split_ui::open_split_assets(self.hwnd, self.lang, self.resources, options);
+        let _ = crate::split_ui::open_split_assets(self.hwnd, self.lang, self.resources, options);
     }
 
     /// MOD Manager (`$M_DEFMODMAN`) and MOD Composer (`$M_DEFCOMPOSE`); each has
@@ -153,12 +152,7 @@ impl Tools<'_> {
         if let Some(editor_files) = &self.resources.editor_files {
             options = options.with_editor_files_dir(editor_files);
         }
-        let _ = crate::emergency_ui::open_emergency(
-            self.hwnd,
-            self.lang,
-            self.resources,
-            options,
-        );
+        let _ = crate::emergency_ui::open_emergency(self.hwnd, self.lang, self.resources, options);
     }
 
     /// Tools menu/button `$BTTRANS`: native `GUITRANSLATOR` (F56, 74582–74710).
@@ -170,12 +164,7 @@ impl Tools<'_> {
     pub(crate) fn open_translator_dialog(&self) -> bool {
         let app_dir = self.tool_sandbox_root();
         let options = crate::translator_ui::TranslatorOptions::new(&app_dir);
-        match crate::translator_ui::gui_translator(
-            self.hwnd,
-            self.lang,
-            self.resources,
-            &options,
-        ) {
+        match crate::translator_ui::gui_translator(self.hwnd, self.lang, self.resources, &options) {
             Ok(outcome) => {
                 if outcome.changed {
                     crate::form::load_user_translations(&app_dir);
@@ -536,7 +525,10 @@ pub(crate) fn fertility_options(
 
 /// Recursive copy used to seed the writable tool sandbox from read-only
 /// shipped resources. Never overwrites existing sandbox files.
-pub(crate) fn copy_sandbox_tree(source: &std::path::Path, target: &std::path::Path) -> std::io::Result<()> {
+pub(crate) fn copy_sandbox_tree(
+    source: &std::path::Path,
+    target: &std::path::Path,
+) -> std::io::Result<()> {
     std::fs::create_dir_all(target)?;
     for entry in std::fs::read_dir(source)? {
         let entry = entry?;
@@ -558,8 +550,7 @@ pub(crate) fn copy_sandbox_tree(source: &std::path::Path, target: &std::path::Pa
 /// in the sandbox, never in `ModTool_5.5/`.
 pub(crate) fn trigger_editor_files(resources: &Resources) -> Option<std::path::PathBuf> {
     let shipped = resources.editor_files.as_ref()?;
-    let root = crate::paths::home(resources)
-        .join("EditorFiles");
+    let root = crate::paths::home(resources).join("EditorFiles");
     for relative in ["Trigger", "_tTriggers", "_lAssets", "_lAssets_Items"] {
         let source = shipped.join(relative);
         if source.is_dir() {
@@ -688,8 +679,6 @@ pub(crate) fn trigger_output_state_from_ui(
 /// `BTRELOAD` (72197–72201): `FileDelete($APPTEMP & "*.quick")` in the
 /// writable quick-save sandbox (never the shipped `Temp/`).
 pub(crate) fn clear_quick_sandbox(resources: &Resources) {
-    let workspace = crate::quicksave::QuickSaveWorkspace::new(
-        crate::paths::home(resources),
-    );
+    let workspace = crate::quicksave::QuickSaveWorkspace::new(crate::paths::home(resources));
     let _ = crate::quicksave::clear_quick_files(&workspace);
 }

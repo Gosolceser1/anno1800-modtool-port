@@ -275,9 +275,8 @@ fn region(loaded: &LoadedCatalog, index: usize) -> String {
 
 /// Game objects that have a `<GUID> …_MOD].xml` file (`ASSETTYPE` 67514).
 fn edited_originals(resources: &Resources, wanted: &HashSet<&str>) -> HashSet<String> {
-    let is_original = |guid: &&str| {
-        asset_origin(guid, true) == modtool_features::history::AssetOrigin::Edited
-    };
+    let is_original =
+        |guid: &&str| asset_origin(guid, true) == modtool_features::history::AssetOrigin::Edited;
     if !wanted.iter().any(is_original) {
         return HashSet::new();
     }

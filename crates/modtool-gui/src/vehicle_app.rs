@@ -168,30 +168,30 @@ use modtool_features::editors_objects::{
     VehicleSaveOptions, asset_guid_value, autoit_int, find_asset,
 };
 
-use crate::editor_tools::*;
 use crate::app::{
     APP_TITLE, EditorKind, LaunchOptions, PickerSeam, Prompt, apply_export_modtool_block,
     apply_trigger_target_pick, base_modtool_data, build_prompt, modtool_author, pick_filter,
     pick_model, pick_trigger_target, sanitize_file_name, save_file_dialog,
     trigger_target_kind_for_var, trigger_target_var_names,
 };
+use crate::editor_tools::*;
 use crate::finder_ui::{FinderCatalog, FinderOptions};
 use crate::form::{Lang, translate};
 use crate::form_data_vehicle::{VEHICLE_CONTROLS, VEHICLE_MENUS, VEHICLE_WINDOW};
+use crate::history_side::HistoryHost;
 use crate::html_ui::{HtmlCommand, HtmlPanel, HtmlPanelOptions};
-use crate::loader::{CatalogLoader, LoadedCatalog, LoaderEvent};
+use crate::loader::{CatalogLoader, LoadTarget, LoadedCatalog, LoaderEvent, load_object};
 use crate::model_viewer::{
     ModelViewer, ModelViewerOptions, model_viewer_button_image, open_model_viewer,
 };
-use crate::history_side::HistoryHost;
 use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages};
 use crate::product::{GuidAllocator, TriggerMode, free_guid_with_extra};
 use crate::resources::Resources;
 use crate::texts::GameTexts;
 use crate::vehicle::{
-    DEFAULT_VEHICLE_GUID, ProjectileEntry, VehicleState, is_mod_guid,
-    mesh_placement_index, mesh_placement_items, mesh_placement_value, modops_wrapper,
-    path_planner_index, path_planner_items, path_planner_value, projectile_entries,
+    DEFAULT_VEHICLE_GUID, ProjectileEntry, VehicleState, is_mod_guid, mesh_placement_index,
+    mesh_placement_items, mesh_placement_value, modops_wrapper, path_planner_index,
+    path_planner_items, path_planner_value, projectile_entries,
 };
 use crate::vehicle_skins::{self, NewSkin};
 
@@ -544,7 +544,11 @@ impl crate::history_side::HistoryHost for VehicleApp {
             resources: &self.resources,
             loaded: self.loaded.as_ref(),
             texts: &self.texts,
-            guid: self.state.as_ref().map(|m| m.guid().to_owned()).unwrap_or_default(),
+            guid: self
+                .state
+                .as_ref()
+                .map(|m| m.guid().to_owned())
+                .unwrap_or_default(),
         }
     }
 
@@ -835,11 +839,7 @@ impl VehicleApp {
             return;
         };
         let requested = self.requested_guid();
-        let mut record_index = loaded
-            .catalog
-            .assets
-            .iter()
-            .position(|asset| asset.guid == requested);
+        let mut record_index = loaded.find_object(&requested);
         if record_index.is_none() {
             record_index = loaded
                 .catalog
@@ -872,6 +872,9 @@ impl VehicleApp {
     }
 
     fn load_record(&mut self, record_index: usize) {
+        if let Some(loaded) = self.loaded.as_mut() {
+            loaded.restore_record(record_index);
+        }
         let Some(loaded) = self.loaded.as_ref() else {
             return;
         };
@@ -1465,47 +1468,19 @@ impl VehicleApp {
         }
     }
 
-    /// `LOADOBJECT($RES)` for a chosen GUID (72105–72174): hand off to the
-    /// owning main editor when the template belongs elsewhere, otherwise clear
-    /// this editor's quick files and load the Vehicle record.
+    /// `LOADOBJECT` (72105) for a chosen GUID.
     fn load_search_result_guid(&mut self, guid: &str) {
-        let guid = guid.trim();
-        if guid.is_empty() {
-            return;
-        }
-        if let Some(kind) = crate::app::cross_editor_kind_for_guid(
-            self.loaded.as_ref(),
-            self.resources.editor_files.as_deref(),
+        let workspace = self.quick_workspace();
+        match load_object(
+            self.loaded.as_mut(),
+            &self.resources,
+            &workspace,
             guid,
             EditorKind::Vehicle,
         ) {
-            let workspace = self.quick_workspace();
-            if let Some(quick_kind) = crate::app::quick_kind_for_editor(kind) {
-                let _ = crate::app::clear_quick_kind(&workspace, quick_kind);
-            }
-            crate::app::request_load_guid(guid);
-            self.request_editor(kind);
-            return;
-        }
-        let workspace = self.quick_workspace();
-        let _ = crate::app::clear_quick_kind(&workspace, crate::quicksave::QuickSaveKind::Vehicle);
-        let index = self.loaded.as_ref().and_then(|loaded| {
-            loaded
-                .catalog
-                .assets
-                .iter()
-                .position(|asset| asset.guid == guid)
-        });
-        match index {
-            Some(index) => self.load_record(index),
-            None => {
-                message_box(
-                    self.form.hwnd,
-                    &format!("Asset {guid} is not in the loaded catalog."),
-                    APP_TITLE,
-                    0x40,
-                );
-            }
+            LoadTarget::Here(index) => self.load_record(index),
+            LoadTarget::Editor(kind) => self.request_editor(kind),
+            LoadTarget::Nowhere => {}
         }
     }
 

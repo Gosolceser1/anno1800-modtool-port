@@ -405,16 +405,15 @@ fn every_product_control_spec_matches_the_autoit_inventory() {
             Kind::Pic => {
                 // Forced SS_BITMAP; SS_NOTIFY is the default
                 // (kept when style = -1, replaced by an explicit style like $BS_BITMAP).
-                assert_eq!(
-                    native & 0x20E,
-                    0xE,
-                    "{id} SS_BITMAP forced, not centred"
-                );
+                assert_eq!(native & 0x20E, 0xE, "{id} SS_BITMAP forced, not centred");
                 if spec.style_value < 0 {
                     assert_eq!(native & 0x100, 0x100, "{id} SS_NOTIFY default");
                 }
             }
-            Kind::Updown => assert!(native & 0x2 != 0 && native & 0xC != 0, "{id} UDS_ALIGNLEFT|UDS_SETBUDDYINT"),
+            Kind::Updown => assert!(
+                native & 0x2 != 0 && native & 0xC != 0,
+                "{id} UDS_ALIGNLEFT|UDS_SETBUDDYINT"
+            ),
             // Not present in the Product form; covered by the Farm/Factory and
             // pending-form parity tests.
             Kind::Tab | Kind::TabItem | Kind::Dummy | Kind::ComboBoxEx | Kind::Group => {

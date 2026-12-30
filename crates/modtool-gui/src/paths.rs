@@ -19,6 +19,24 @@ pub fn is_test_run() -> bool {
     cfg!(test)
         || std::env::var_os("MODTOOL_OFFSCREEN_UI").is_some()
         || std::env::var_os("CARGO_MANIFEST_DIR").is_some()
+        || is_test_program()
+}
+
+/// Whether this program is a test (not the application, also under `cargo run`).
+pub(crate) fn is_test_program() -> bool {
+    std::env::current_exe().is_ok_and(|program| is_test_name(&program))
+}
+
+/// Cargo names test programs `<test>-<16 hex digits>`, also when they are
+/// started without Cargo.
+fn is_test_name(program: &Path) -> bool {
+    program
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .and_then(|stem| stem.rsplit_once('-'))
+        .is_some_and(|(_, hash)| {
+            hash.len() == 16 && hash.bytes().all(|byte| byte.is_ascii_hexdigit())
+        })
 }
 
 /// Whether this run works in a home folder of its own: the installed program,
@@ -98,11 +116,7 @@ pub(crate) fn home_editor_files(resources: &Resources) -> Option<PathBuf> {
 pub fn prepare_home(resources: &Resources) -> Result<(), String> {
     let home = home(resources);
     let marker = home.join(HOME_READY);
-    let Some(shipped) = resources
-        .modtool_dir
-        .as_ref()
-        .filter(|_| !marker.is_file())
-    else {
+    let Some(shipped) = resources.modtool_dir.as_ref().filter(|_| !marker.is_file()) else {
         return Ok(());
     };
     let copy = |relative: &str| {
@@ -214,6 +228,13 @@ mod tests {
         )
         .unwrap();
         game
+    }
+
+    #[test]
+    fn test_programs_are_recognised_without_cargo() {
+        assert!(is_test_name(Path::new("x/quickload-96f27910d3abf973.exe")));
+        assert!(!is_test_name(Path::new("x/modtool-gui.exe")));
+        assert!(!is_test_name(Path::new("x/ModTool-5.5.exe")));
     }
 
     #[test]

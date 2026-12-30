@@ -179,19 +179,19 @@ use modtool_features::editors_objects::{
     item_origin_modops, read_reward_pool_items, reward_pool_xml,
 };
 
-use crate::editor_tools::*;
 use crate::app::{
     APP_TITLE, EditorKind, LaunchOptions, PickerSeam, Prompt, apply_export_modtool_block,
     apply_trigger_target_pick, base_modtool_data, build_prompt, modtool_author, pick_filter,
     pick_object_percent, pick_object_replace, pick_trigger_target, sanitize_file_name,
     trigger_target_kind_for_var, trigger_target_var_names,
 };
+use crate::editor_tools::*;
 use crate::finder_ui::{FinderCatalog, FinderOptions};
 use crate::form::{Kind, Lang, translate};
 use crate::form_data_item::{ITEM_CONTROLS, ITEM_MENUS, ITEM_WINDOW};
-use crate::html_ui::{HtmlCommand, HtmlPanel, HtmlPanelOptions};
-use crate::loader::{CatalogLoader, LoadedCatalog, LoaderEvent};
 use crate::history_side::HistoryHost;
+use crate::html_ui::{HtmlCommand, HtmlPanel, HtmlPanelOptions};
+use crate::loader::{CatalogLoader, LoadTarget, LoadedCatalog, LoaderEvent, load_object};
 use crate::native::{
     CONTROL_ID_BASE, CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages,
 };
@@ -679,7 +679,11 @@ impl crate::history_side::HistoryHost for ItemApp {
             resources: &self.resources,
             loaded: self.loaded.as_ref(),
             texts: &self.texts,
-            guid: self.editor.as_ref().map(|m| m.model.guid.clone()).unwrap_or_default(),
+            guid: self
+                .editor
+                .as_ref()
+                .map(|m| m.model.guid.clone())
+                .unwrap_or_default(),
         }
     }
 
@@ -947,11 +951,7 @@ impl ItemApp {
             return;
         };
         let requested = self.requested_guid();
-        let mut record_index = loaded
-            .catalog
-            .assets
-            .iter()
-            .position(|asset| asset.guid == requested);
+        let mut record_index = loaded.find_object(&requested);
         if record_index.is_none() {
             record_index = loaded
                 .catalog
@@ -1082,6 +1082,9 @@ impl ItemApp {
     }
 
     fn load_record(&mut self, record_index: usize) {
+        if let Some(loaded) = self.loaded.as_mut() {
+            loaded.restore_record(record_index);
+        }
         let Some(loaded) = self.loaded.as_ref() else {
             return;
         };
@@ -1089,11 +1092,10 @@ impl ItemApp {
             return;
         };
         let guid = record.guid.clone();
-        let node = loaded
-            .index
-            .node_for_record(record_index, record)
-            .or_else(|| loaded.index.first_node_for_guid(&guid));
-        let mut editor = match ItemEditor::load(&loaded.document, &guid) {
+        let Some(node) = loaded.index.node_for_record(record_index, record) else {
+            return;
+        };
+        let mut editor = match ItemEditor::load_node(&loaded.document, node) {
             Ok(editor) => editor,
             Err(error) => {
                 message_box(
@@ -1167,7 +1169,7 @@ impl ItemApp {
         self.add_to_history(&guid);
         self.editor = Some(editor);
         self.record_index = Some(record_index);
-        self.node = node;
+        self.node = Some(node);
         self.display_name = display_name;
         self.description = description.clone();
         self.description_source_text = description;
@@ -2452,47 +2454,19 @@ impl ItemApp {
         }
     }
 
-    /// `LOADOBJECT($RES)` for a chosen GUID (72105–72174): hand off to the
-    /// owning main editor when the template belongs elsewhere, otherwise clear
-    /// this editor's quick files and load the Item record.
+    /// `LOADOBJECT` (72105) for a chosen GUID.
     fn load_search_result_guid(&mut self, guid: &str) {
-        let guid = guid.trim();
-        if guid.is_empty() {
-            return;
-        }
-        if let Some(kind) = crate::app::cross_editor_kind_for_guid(
-            self.loaded.as_ref(),
-            self.resources.editor_files.as_deref(),
+        let workspace = self.quick_workspace();
+        match load_object(
+            self.loaded.as_mut(),
+            &self.resources,
+            &workspace,
             guid,
             EditorKind::Item,
         ) {
-            let workspace = self.quick_workspace();
-            if let Some(quick_kind) = crate::app::quick_kind_for_editor(kind) {
-                let _ = crate::app::clear_quick_kind(&workspace, quick_kind);
-            }
-            crate::app::request_load_guid(guid);
-            self.request_editor(kind);
-            return;
-        }
-        let workspace = self.quick_workspace();
-        let _ = crate::app::clear_quick_kind(&workspace, crate::quicksave::QuickSaveKind::Item);
-        let index = self.loaded.as_ref().and_then(|loaded| {
-            loaded
-                .catalog
-                .assets
-                .iter()
-                .position(|asset| asset.guid == guid)
-        });
-        match index {
-            Some(index) => self.load_record(index),
-            None => {
-                message_box(
-                    self.form.hwnd,
-                    &format!("Asset {guid} is not in the loaded catalog."),
-                    APP_TITLE,
-                    0x40,
-                );
-            }
+            LoadTarget::Here(index) => self.load_record(index),
+            LoadTarget::Editor(kind) => self.request_editor(kind),
+            LoadTarget::Nowhere => {}
         }
     }
 

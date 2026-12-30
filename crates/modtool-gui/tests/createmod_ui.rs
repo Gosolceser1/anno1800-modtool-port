@@ -1278,7 +1278,10 @@ fn auto_install_copies_to_mods_dir_and_respects_model_checkbox() {
     assert!(cfg.contains("<ADJUST_TO_TERRAIN_HEIGHT>0</ADJUST_TO_TERRAIN_HEIGHT>"));
     let ifo = fs::read_to_string(result.mod_dir.join("data/graphics/test/model.ifo")).unwrap();
     assert!(ifo.contains("<BuildBlocker>"));
-    assert!(ifo.contains("<xf>2.5</xf>") && ifo.contains("<zf>-4</zf>"), "{ifo}");
+    assert!(
+        ifo.contains("<xf>2.5</xf>") && ifo.contains("<zf>-4</zf>"),
+        "{ifo}"
+    );
     let installed = result.installed.as_ref().expect("install outcome");
     assert_eq!(installed.target, fixture.mods_dir.join("_test_factory_aw"));
     assert!(installed.target.join("modinfo.json").is_file());

@@ -139,9 +139,7 @@ use std::path::{Path, PathBuf};
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, IsWindow, MSG, MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW,
-    PostMessageW, QS_ALLINPUT, SetForegroundWindow, TranslateMessage, WM_CLOSE, WM_KEYDOWN,
-    WM_QUIT,
+    IsWindow, PostMessageW, SetForegroundWindow, WM_CLOSE,
 };
 
 use modtool_core::asset_xml::Document;
@@ -694,40 +692,6 @@ pub fn unpack_fertility_mod(
     Ok(report)
 }
 
-/// Modal message pump that forwards all non-shortcut keys to the focused
-/// control (so a prompt's EDIT receives typed text) and converts only
-/// `intercept` key-downs into [`UiEvent::Key`]. Window/control notifications
-/// still go through the native window procedure into [`drain_events`].
-fn pump_with_text_input(intercept: &[u32], timeout_ms: u32) -> (bool, Vec<UiEvent>) {
-    unsafe {
-        MsgWaitForMultipleObjects(0, std::ptr::null(), 0, timeout_ms, QS_ALLINPUT);
-    }
-    let mut events = Vec::new();
-    loop {
-        let mut message: MSG = unsafe { std::mem::zeroed() };
-        let got = unsafe { PeekMessageW(&mut message, std::ptr::null_mut(), 0, 0, PM_REMOVE) };
-        if got == 0 {
-            break;
-        }
-        if message.message == WM_QUIT {
-            return (true, events);
-        }
-        if message.message == WM_KEYDOWN && intercept.contains(&(message.wParam as u32)) {
-            events.push(UiEvent::Key {
-                vk: message.wParam as u32,
-                ctrl: false,
-                window: message.hwnd as isize,
-            });
-            continue;
-        }
-        unsafe {
-            TranslateMessage(&message);
-            DispatchMessageW(&message);
-        }
-    }
-    (false, events)
-}
-
 /// The four working region documents, the optional farm-fix document and the
 /// region file paths they were read from (`FERTUPDATE` inputs).
 struct WorkDocuments {
@@ -1075,7 +1039,7 @@ impl FertilityDialog {
         prompt.form.foreground();
         let mut quit = false;
         while !prompt.done {
-            let (q, events) = pump_with_text_input(&[0x0D, 0x1B], 15);
+            let (q, events) = crate::native::pump_shortcuts(&[0x0D, 0x1B], 15);
             if q {
                 quit = true;
                 break;

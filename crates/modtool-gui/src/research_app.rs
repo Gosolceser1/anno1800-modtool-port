@@ -240,9 +240,9 @@ use modtool_features::triggers::{
 };
 use modtool_mods::{Guid, GuidRegistry};
 
-use crate::editor_tools::*;
 use crate::app::{APP_TITLE, EditorKind, LaunchOptions, Prompt, build_prompt};
 use crate::choice::{QuickChoice, QuickChoiceParams};
+use crate::editor_tools::*;
 use crate::finder_ui::{FinderCatalog, FinderEntry, FinderOptions};
 use crate::form::{Lang, translate};
 use crate::form_data_extra::{ExtraFormSpec, form as extra_form};
@@ -485,7 +485,9 @@ fn has_picker_lists(editor_files: &Path) -> bool {
 /// ModTool `Temp` caches and `modgraphics` placeholder paths from the
 /// discovered app directory, falling back to its parent (`EditorFiles`/`res`)
 /// or `IconLibrary::new` when no app directory is known.
-pub(crate) fn icon_library_from_resources(resources: &Resources) -> modtool_features::icons::IconLibrary {
+pub(crate) fn icon_library_from_resources(
+    resources: &Resources,
+) -> modtool_features::icons::IconLibrary {
     let compatibility = modtool_features::modmanager::CompatibilityList::default();
     let app_dir = resources
         .modtool_dir
