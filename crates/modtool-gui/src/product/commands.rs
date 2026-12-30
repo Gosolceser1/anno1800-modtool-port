@@ -172,9 +172,10 @@ impl ProductApp {
             | "$CLOGSTRATEGIC" | "$CISABSTRACT" => {
                 if code == 0 {
                     self.commit_var(var);
+                    // The amount field follows when a population is chosen
+                    // (REFRESHDEMANDVALUES 50238).
                     if var == "$CISABSTRACT" {
                         self.demand_set_current();
-                        self.render_demand_values();
                     }
                 }
                 return;

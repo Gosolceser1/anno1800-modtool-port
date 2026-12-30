@@ -322,7 +322,11 @@ mod tests {
         save(&form, folder.path(), EditorKind::Product, Some("a/b.png"));
         assert_eq!(
             files(folder.path()),
-            ["products.quick", "products_SysListView32_1.quick"]
+            [
+                "products.quick",
+                "products_SysListView32_1.quick",
+                "products_SysListView32_2.quick"
+            ]
         );
 
         let other = window();

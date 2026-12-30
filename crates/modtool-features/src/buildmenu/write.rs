@@ -511,9 +511,8 @@ pub struct NewMenuWrite<'a> {
 /// 4. `ADDGUITEXT` runs from both XML part calls, so the language files are
 ///    created/updated in `mods/<sorter>0Menus/data/config/gui/`.
 ///
-/// `BEAUTIFYXML` is not invoked; see the module documentation for the
-/// formatting difference.  File names use [`clean_string`] with a non-empty
-/// fallback (fix for unbounded names).
+/// Both files get the layout of `BEAUTIFYXML`. File names use [`clean_string`];
+/// without a usable name the GUID stands in.
 pub fn new_menu_write_file(
     layout: &BuildMenuLayout,
     write: &NewMenuWrite<'_>,

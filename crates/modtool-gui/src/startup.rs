@@ -438,7 +438,6 @@ impl<'a> Stage<'a> {
             .language(settings.effective_game_language(home).as_str())
             .options(CacheOptions {
                 force_model_copy,
-                ..CacheOptions::default()
             });
         self.run_cache_builder(&builder)
     }
@@ -477,7 +476,6 @@ impl<'a> Stage<'a> {
         let mut layout = CacheLayout::from_app_root(home);
         if let Some(res) = &self.resources.res_dir {
             layout.res_dir = res.clone();
-            layout.used_templates_path = Some(res.join("used_templates.txt"));
         }
         if let Some(shipped) = &self.resources.modtool_dir {
             layout.include_texts_path = Some(shipped.join("bin").join("include_texts.txt"));

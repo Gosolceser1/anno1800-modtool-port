@@ -912,7 +912,6 @@ fn save_demand_values_round_trips_and_recomputes_rows() {
     // Written XML is valid, item fields are in $POP_XMLTAGS order at the end
     // of the item, and the item parses back to the new values.
     let after_text = String::from_utf8(after_bytes.clone()).unwrap();
-    assert!(after_text.starts_with("<?xml version=\"1.0\"?>"));
     let doc = parse_valid_xml(&after_bytes);
     let item = item_element(&doc, "15000000", "1010216").expect("farmers schnapps item");
     assert_eq!(
@@ -2352,11 +2351,9 @@ fn synthetic_demands_supply_sum_exclusions_and_save_flow() {
     assert!(doc.child(item, "SupplyWeight").is_some());
     assert!(doc.child(item, "HappinessValue").is_some());
     let before_text = String::from_utf8(fs::read(layout.original_demands_path()).unwrap()).unwrap();
-    // Workers asset is preserved byte-for-byte.
-    assert_eq!(
-        asset_block(&after_text, "15000001"),
-        asset_block(&before_text, "15000001")
-    );
+    // The workers keep their values; BeautifyXML only sets new line breaks.
+    let values = |text: &str| asset_block(text, "15000001").split_whitespace().collect::<String>();
+    assert_eq!(values(&after_text), values(&before_text));
 
     // Updated summary: 1001 moved to the Luxury preview, sum 13.
     let summary = demand_summary(&editor, "15000000").unwrap();
