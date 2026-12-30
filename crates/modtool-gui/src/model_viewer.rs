@@ -138,8 +138,8 @@ fn leak(text: String) -> &'static str {
 
 fn localized(lang: Lang, en: &'static str, de: &'static str) -> &'static str {
     match lang {
-        Lang::English => en,
         Lang::German => de,
+        _ => en,
     }
 }
 
@@ -1311,8 +1311,8 @@ impl ModelViewer {
                     .map(|name| name.to_string_lossy().into_owned())
                     .unwrap_or_default();
                 match self.lang {
-                    Lang::English => format!("2D preview: {name}"),
                     Lang::German => format!("2D-Vorschau: {name}"),
+                    _ => format!("2D preview: {name}"),
                 }
             }
         } else {

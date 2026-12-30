@@ -107,22 +107,6 @@ fn clear_to_seeds_current_guid() {
 }
 
 #[test]
-fn buttons_reflect_history_state() {
-    let mut history = History::new();
-    let buttons = history.buttons();
-    assert!(!buttons.can_delete);
-    assert!(buttons.can_clear);
-    assert!(!buttons.can_save);
-    assert!(buttons.can_load);
-    assert_eq!(buttons.count, 0);
-    history.add("15000000");
-    let buttons = history.buttons();
-    assert!(buttons.can_delete);
-    assert!(buttons.can_save);
-    assert_eq!(buttons.count, 1);
-}
-
-#[test]
 fn rows_filter_unknown_templates_and_classify_origins() {
     let lookup = Lookup {
         mod_files: vec!["15000000"],

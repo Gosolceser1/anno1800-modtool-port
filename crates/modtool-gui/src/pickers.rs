@@ -68,9 +68,9 @@
 //!    original concatenated `$FOLDER & name` blindly and relied on callers
 //!    passing `$APPWSP`/`$APPSETS` with a trailing `\`). Delete uses
 //!    `Path::join` (the original produced `folder\\name`) and does nothing
-//!    when no row is selected (the original passed an empty name to
-//!    `FileDelete`). Enter = OK and Esc = Cancel were added (the original had
-//!    no keyboard handling).
+//!    when no row is selected: the original passes the bare folder to
+//!    `FileDelete`, which deletes every file in it. As in the original, Esc
+//!    does nothing and there is no default button for Enter.
 //! 7. **`GETOBJECTPERCENT` / `GETOBJECTREPLACE`**: the original
 //!    `DESATURATEGUI_ON($PARENT, -50)` / `_OFF` calls (55653/55707 and
 //!    55721/55781) are ported in the blocking wrappers through
@@ -1211,15 +1211,6 @@ impl FileDlgDialog {
                 self.cancel();
                 true
             }
-            UiEvent::Key { vk, .. } => match vk {
-                // Added keyboard handling (deviation 6): Enter = OK, Esc = Cancel.
-                VK_RETURN => self.ok_action(),
-                VK_ESCAPE => {
-                    self.cancel();
-                    true
-                }
-                _ => false,
-            },
             UiEvent::Command { window, id, .. } if window == hwnd => {
                 match self.form.var_by_control_id(id) {
                     Some("$BT_OK") => self.ok_action(),
@@ -1279,8 +1270,8 @@ impl ModalCore for FileDlgDialog {
     }
 }
 
-/// Blocking `FILEDLG` helper: `Some(folder + name)` on OK/Enter/double-click,
-/// `None` on Cancel/Esc/close.
+/// Blocking `FILEDLG` helper: `Some(folder + name)` on OK or a double click,
+/// `None` on Cancel.
 pub fn file_dlg(
     parent: HWND,
     lang: Lang,

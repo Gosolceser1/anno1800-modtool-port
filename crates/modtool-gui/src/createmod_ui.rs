@@ -114,13 +114,6 @@ const BN_CLICKED: u16 = 0;
 /// `EM_SETSEL`.
 const EM_SETSEL: u32 = 0x00B1;
 
-/// Steps of the legacy workflow that are intentionally not executed or drawn
-/// (reported honestly by [`CreateModResult::report`] and in notices).
-pub const UNPORTED_STEPS: &[&str] = &[
-    "external WatchDog cache tool, 7-Zip packager (7zg.exe) and installers are never started by CREATEMOD",
-    "legacy MAKEJSON modinfo.Json (Version \"1\", modtool_<guid> ModID) is superseded by the validated modinfo.json",
-];
-
 /// Whether the model's `.ifo` has no `<BuildBlocker>`, so `FIXMODEL` has to
 /// ask for the size.
 fn model_needs_size(layout: &ExportLayout, model: &str) -> bool {
@@ -723,132 +716,6 @@ impl CreateModResult {
             .cloned()
             .collect()
     }
-
-    /// `--dump-report`-style key/value report of the export, including the
-    /// honest `not_ported:` lines.
-    pub fn report(&self) -> String {
-        let mut out = String::new();
-        out.push_str("createmod_ok: true\n");
-        out.push_str(&format!("createmod_mod_name: {}\n", self.mod_name));
-        out.push_str(&format!("createmod_folder_name: {}\n", self.folder_name));
-        out.push_str(&format!("createmod_folder: {}\n", self.mod_dir.display()));
-        out.push_str(&format!("createmod_tag_type: {}\n", self.tag_type));
-        out.push_str(&format!("createmod_icon_name: {}\n", self.icon_name));
-        out.push_str(&format!("createmod_icon_copied: {}\n", self.icon_copied));
-        out.push_str(&format!(
-            "createmod_icon_mirrored: {}\n",
-            self.icon_mirrored
-        ));
-        out.push_str(&format!("createmod_files: {:?}\n", self.files));
-        out.push_str(&format!(
-            "createmod_language_files: {:?}\n",
-            self.language_files()
-        ));
-        out.push_str(&format!("createmod_texts_files: {}\n", self.texts_files));
-        out.push_str(&format!(
-            "createmod_texts_entries: {}\n",
-            self.texts_entries
-        ));
-        out.push_str("createmod_modinfo_json: modinfo.json\n");
-        out.push_str(&format!("createmod_mod_id: {}\n", self.modinfo.mod_id));
-        out.push_str(&format!(
-            "createmod_modinfo_version: {}\n",
-            self.modinfo.version
-        ));
-        out.push_str(&format!("createmod_install_flag: {}\n", self.install_flag));
-        out.push_str(&format!(
-            "createmod_auto_install_models: {}\n",
-            self.auto_install_models
-        ));
-        out.push_str(&format!(
-            "createmod_installed: {}\n",
-            self.installed.is_some()
-        ));
-        out.push_str(&format!(
-            "createmod_install_dir: {}\n",
-            self.installed
-                .as_ref()
-                .map(|outcome| outcome.target.display().to_string())
-                .unwrap_or_else(|| "none".to_owned())
-        ));
-        if let Some(outcome) = &self.installed {
-            out.push_str(&format!("createmod_install_action: {:?}\n", outcome.action));
-            out.push_str(&format!(
-                "createmod_install_files: {}\n",
-                outcome.files.len()
-            ));
-            if let Some(backup) = &outcome.backup_path {
-                out.push_str(&format!("createmod_install_backup: {}\n", backup.display()));
-            }
-        }
-        out.push_str(&format!(
-            "createmod_install_error: {}\n",
-            self.install_error.as_deref().unwrap_or("none")
-        ));
-        out.push_str(&format!(
-            "createmod_replaced_existing: {}\n",
-            self.replaced_existing
-        ));
-        out.push_str(&format!(
-            "createmod_overwritten_guid: {}\n",
-            self.overwritten_guid.as_deref().unwrap_or("none")
-        ));
-        out.push_str(&format!(
-            "createmod_removed_wrappers: {}\n",
-            self.removed_wrappers
-        ));
-        out.push_str(&format!(
-            "createmod_leftover_paths: {:?}\n",
-            self.leftover_paths
-        ));
-        out.push_str(&format!(
-            "createmod_duplicate_guids: {:?}\n",
-            self.duplicate_guids
-        ));
-        out.push_str(&format!(
-            "createmod_allocated_guids: {:?}\n",
-            self.allocated_guids
-        ));
-        out.push_str(&format!("createmod_notes: {:?}\n", self.notes));
-        out.push_str(&format!("createmod_warnings: {:?}\n", self.warnings));
-        if let Some(model) = &self.model {
-            out.push_str(&format!(
-                "createmod_model_cfg: {}\n",
-                model
-                    .cfg_destination
-                    .as_ref()
-                    .map(|path| path.display().to_string())
-                    .unwrap_or_else(|| "none".to_owned())
-            ));
-            out.push_str(&format!(
-                "createmod_model_copied_cfg: {}\n",
-                model.copied_cfg
-            ));
-            out.push_str(&format!(
-                "createmod_model_copied_ifo: {}\n",
-                model.copied_ifo
-            ));
-            out.push_str(&format!(
-                "createmod_model_copied_graphics_folder: {}\n",
-                model.copied_graphics_folder
-            ));
-            out.push_str(&format!(
-                "createmod_model_graphics_files: {}\n",
-                model.graphics_files_copied
-            ));
-            out.push_str(&format!(
-                "createmod_model_build_blocker_added: {}\n",
-                model.build_blocker_added
-            ));
-        } else {
-            out.push_str("createmod_model: none\n");
-        }
-        out.push_str("createmod_legacy_modinfo_json: superseded by validated modinfo.json (same Windows file name)\n");
-        for step in UNPORTED_STEPS {
-            out.push_str(&format!("not_ported: {step}\n"));
-        }
-        out
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -995,6 +862,8 @@ fn current_state_valid(request: &CreateModRequest, raw_name: &str) -> bool {
 
 /// Overwrite confirmation callback (`$MODNAME`, current language) -> yes/no.
 type OverwriteConfirm = Box<dyn FnMut(&str, Lang) -> bool>;
+/// Question for the size of a model (`GET2VAL`), `None` keeps the default.
+type SizeQuestion = Box<dyn FnMut() -> Option<ModelDimensions>>;
 
 /// Non-blocking core of the native `CREATEMOD` (`F14`) dialog.
 ///
@@ -1012,6 +881,7 @@ pub struct CreateModDialog {
     removed_duplicates: Vec<String>,
     notices: Vec<CreateModNotice>,
     overwrite_confirm: Option<OverwriteConfirm>,
+    size_question: Option<SizeQuestion>,
     /// The dialog finished (saved or cancelled).
     pub done: bool,
     /// The dialog was cancelled (Cancel/Esc/Close/overwrite declined).
@@ -1061,6 +931,7 @@ impl CreateModDialog {
             removed_duplicates: Vec::new(),
             notices: Vec::new(),
             overwrite_confirm: None,
+            size_question: None,
             done: false,
             cancelled: false,
             result: None,
@@ -1218,6 +1089,14 @@ impl CreateModDialog {
         F: FnMut(&str, Lang) -> bool + 'static,
     {
         self.overwrite_confirm = Some(Box::new(confirm));
+    }
+
+    /// How `FIXMODEL` asks for the size of a model that does not say it.
+    pub fn set_size_question<F>(&mut self, question: F)
+    where
+        F: FnMut() -> Option<ModelDimensions> + 'static,
+    {
+        self.size_question = Some(Box::new(question));
     }
 
     /// Validate the current `$IMODNAME_SAVE` text and build the modern
@@ -1475,6 +1354,8 @@ impl CreateModDialog {
                 return false;
             }
         };
+        // 53241: the window goes away before the questions.
+        self.form.hide();
         let overwrite = if plan.exists {
             let accepted = match self.overwrite_confirm.as_mut() {
                 Some(confirm) => confirm(&plan.folder_name, self.lang),
@@ -1504,17 +1385,8 @@ impl CreateModDialog {
             && model_needs_size(&export.layout, &model.model_path)
         {
             // FIXMODEL: the model does not say how big it is.
-            let size = crate::dialogs::get2val(
-                self.form.hwnd,
-                self.lang,
-                &self.resources,
-                &crate::dialogs::Get2ValOptions::default(),
-            );
-            if let Some((width, height)) = size {
-                let number = |text: String| text.trim().replace(',', ".").parse::<f64>().ok();
-                if let (Some(width), Some(height)) = (number(width), number(height)) {
-                    model.dimensions = ModelDimensions { width, height };
-                }
+            if let Some(size) = self.size_question.as_mut().and_then(|ask| ask()) {
+                model.dimensions = size;
             }
         }
         self.show_info_overlay("Saving...", 0, COL_BLUE, true);
@@ -1555,6 +1427,7 @@ impl CreateModDialog {
                 // CREATEMOD returns "" and the caller hides the overlay
                 // (53702 / 54338 / ...); the port keeps the dialog open.
                 self.hide_info_overlay();
+                self.form.show();
                 status(&translate(self.lang, "Error!"), 2000);
                 let message = format!("Export MOD failed: {error}");
                 self.last_error = Some(message.clone());
@@ -2324,6 +2197,16 @@ pub fn open_create_mod(
     dialog.set_overwrite_confirm(move |_folder, dialog_lang| {
         let text = translate(dialog_lang, "Mod exists. Overwrite?");
         message_box(parent, &text, APP_TITLE, MB_YES_NO_QUESTION) == IDYES
+    });
+    let texts = resources.clone();
+    dialog.set_size_question(move || {
+        let options = crate::dialogs::Get2ValOptions::default();
+        let (width, height) = crate::dialogs::get2val(parent, lang, &texts, &options)?;
+        let number = |text: String| text.trim().replace(',', ".").parse::<f64>().ok();
+        Some(ModelDimensions {
+            width: number(width)?,
+            height: number(height)?,
+        })
     });
     // DESATURATEGUI_ON($PARENT, $G_DESATURATE_VALUE) (53065); gated by the
     // INI `desaturate_value` setting (74560).

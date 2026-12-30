@@ -223,7 +223,7 @@ impl Resources {
 
     /// Path to the game text file for the UI language.
     pub fn texts_path(&self, lang: Lang) -> Option<PathBuf> {
-        let file = lang.game_text_file();
+        let file = lang.text_file_name();
         if let Some(override_path) = &self.texts_override {
             if override_path.is_file() {
                 return Some(override_path.clone());
@@ -262,13 +262,16 @@ impl Resources {
         None
     }
 
-    /// Load the `TEXTFORID` dictionary for the UI language.
+    /// Load the `TEXTFORID` dictionary for the UI language, English when its
+    /// text file was not extracted.
     pub fn load_texts(&self, lang: Lang) -> Option<GameTexts> {
-        let path = self.texts_path(lang)?;
+        let path = self
+            .texts_path(lang)
+            .or_else(|| self.texts_path(Lang::English))?;
         match GameTexts::load(&path) {
             Ok(mut texts) => {
                 if crate::paths::uses_home() {
-                    let file = lang.game_text_file();
+                    let file = lang.text_file_name();
                     texts.overlay_mods(&crate::paths::game_mods_dir(self), file);
                     texts.overlay_mods(&crate::paths::new_mods_dir(self), file);
                 }
@@ -407,5 +410,26 @@ mod tests {
         names.sort();
         assert_eq!(names, vec!["MixedCase.BMP", "second.png"]);
         assert!(scanned.res_file("second.png").is_some());
+    }
+
+    #[test]
+    fn texts_follow_the_language_and_fall_back_to_english() {
+        let dir = tempfile::tempdir().unwrap();
+        for (name, text) in [("english", "Grain"), ("polish", "Zboze")] {
+            fs::write(
+                dir.path().join(format!("texts_{name}.xml")),
+                format!(
+                    "<TextExport><Texts><Text><GUID>1</GUID><Text>{text}</Text></Text></Texts></TextExport>"
+                ),
+            )
+            .unwrap();
+        }
+        let res = Resources {
+            texts_override: Some(dir.path().to_path_buf()),
+            ..Resources::default()
+        };
+        let text = |lang| res.load_texts(lang).unwrap().text_for_id("1");
+        assert_eq!(text(Lang::Polish), "Zboze");
+        assert_eq!(text(Lang::Korean), "Grain");
     }
 }
