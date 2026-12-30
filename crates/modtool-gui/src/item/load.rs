@@ -281,7 +281,9 @@ impl ItemApp {
     /// `DEFSAVE` (72056)
     pub(super) fn save_quick_state(&mut self) {
         ACTIVE_PAGE.set(self.form.tab_selected("$TAB1").unwrap_or(0));
-        if quick_files::enabled(&self.opts, self.quick_root_override.as_deref()) && self.item.is_some() {
+        if quick_files::enabled(&self.opts, self.quick_root_override.as_deref())
+            && self.item.is_some()
+        {
             let icon = self.current_icon.as_deref();
             quick_files::save(&self.form, &self.quick_folder(), EditorKind::Item, icon);
         }
@@ -292,7 +294,8 @@ impl ItemApp {
         if !quick_files::enabled(&self.opts, self.quick_root_override.as_deref()) {
             return;
         }
-        let Some(icon) = quick_files::restore(&self.form, &self.quick_folder(), EditorKind::Item) else {
+        let Some(icon) = quick_files::restore(&self.form, &self.quick_folder(), EditorKind::Item)
+        else {
             return;
         };
         if !icon.is_empty() {

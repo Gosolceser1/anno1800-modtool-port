@@ -33,13 +33,7 @@ impl BuildingApp {
     pub(super) fn load_search_result_guid(&mut self, guid: &str) {
         let current = self.editor_kind();
         let temp = self.quick_folder();
-        match load_object(
-            self.loaded.as_mut(),
-            &self.resources,
-            &temp,
-            guid,
-            current,
-        ) {
+        match load_object(self.loaded.as_mut(), &self.resources, &temp, guid, current) {
             LoadTarget::Here(index) => self.load_record(index, false),
             LoadTarget::Editor(kind) => self.request_editor(kind),
             LoadTarget::Nowhere => {}
@@ -136,7 +130,8 @@ impl BuildingApp {
         if !quick_files::enabled(&self.opts, self.quick_root_override.as_deref()) {
             return;
         }
-        let Some(icon) = quick_files::restore(&self.form, &self.quick_folder(), self.editor_kind()) else {
+        let Some(icon) = quick_files::restore(&self.form, &self.quick_folder(), self.editor_kind())
+        else {
             return;
         };
         if !icon.is_empty() {

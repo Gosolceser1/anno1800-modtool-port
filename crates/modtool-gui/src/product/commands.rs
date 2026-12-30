@@ -87,8 +87,9 @@ impl ProductApp {
 
     /// `GUIHANDLERCLICK` (52394), and the menu of the history button.
     pub(super) fn right_click(&mut self, target: isize) {
-        if self.form.var_by_hwnd(target as HWND) == Some("$BTFINDERCUR") {
-            if let Some(command) = self.form.show_menu_at("$BTFINDERCUR", true) {
+        let var = self.form.var_by_hwnd(target as HWND);
+        if let Some(var @ ("$BTFINDERCUR" | "$DEFTOOLS")) = var {
+            if let Some(command) = self.form.show_menu_at(var, true) {
                 self.handle_menu_command(command);
             }
         } else if !right_click(&self.form, &self.icons(), crate::mouse::PRODUCT, target).is_empty()

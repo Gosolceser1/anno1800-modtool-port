@@ -208,7 +208,9 @@ impl ProductApp {
         if !quick_files::enabled(&self.opts, self.quick_root_override.as_deref()) {
             return false;
         }
-        let Some(icon) = quick_files::restore(&self.form, &self.quick_folder(), EditorKind::Product) else {
+        let Some(icon) =
+            quick_files::restore(&self.form, &self.quick_folder(), EditorKind::Product)
+        else {
             return false;
         };
         if !icon.is_empty() {
