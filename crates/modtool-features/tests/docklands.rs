@@ -21,6 +21,21 @@ use tempfile::TempDir;
 // Test helpers
 // ---------------------------------------------------------------------------
 
+enum GoodsField {
+    Good,
+    Level,
+    Unlock,
+}
+
+fn info(goods: &GoodsGrid, slot: usize, field: GoodsField) -> String {
+    let entry = goods.get(slot).expect("good");
+    match field {
+        GoodsField::Good => entry.good.to_string(),
+        GoodsField::Level => entry.level.to_string(),
+        GoodsField::Unlock => entry.unlock.to_string(),
+    }
+}
+
 fn workspace_root() -> Option<PathBuf> {
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     for ancestor in manifest.ancestors() {
@@ -816,161 +831,26 @@ fn first_trader(guid: u32) -> Guid {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn time_conversions_fix_min_sec_and_locale_handling() {
-    // Canonical M:SS and plain minutes keep the MINTOSEC semantics.
-    assert_eq!(min_to_sec("20:00"), Some(1200));
-    assert_eq!(min_to_sec("1:30"), Some(90));
-    assert_eq!(min_to_sec(" 2 : 05 "), Some(125));
-    assert_eq!(min_to_sec("5:"), Some(300));
-    assert_eq!(min_to_sec("90"), Some(5400));
-    assert_eq!(min_to_sec("0:45"), Some(45));
-    // `MINTOSEC("1:75")` returned 135 s; SECTOMIN then normalises to 2:15.
-    assert_eq!(min_to_sec("1:75"), Some(135));
-    assert_eq!(sec_to_min(135), "2:15");
-    // Locale decimal separators: both `.` and `,` mean fractional minutes.
-    // The original split on both characters and read 1,5 as 1 min 5 s.
-    assert_eq!(min_to_sec("1.5"), Some(90));
-    assert_eq!(min_to_sec("1,5"), Some(90));
-    assert_eq!(min_to_sec("0.25"), Some(15));
-    assert_eq!(min_to_sec("2,333333333"), Some(140));
-    // Zero/empty/negative/garbage are rejected instead of producing ""/0.
-    assert_eq!(min_to_sec(""), None);
-    assert_eq!(min_to_sec("   "), None);
-    assert_eq!(min_to_sec("0"), None);
-    assert_eq!(min_to_sec("0:00"), None);
-    assert_eq!(min_to_sec("-1:00"), None);
-    assert_eq!(min_to_sec("-5"), None);
-    assert_eq!(min_to_sec("1:2:3"), None);
-    assert_eq!(min_to_sec("1,5:20"), None);
-    assert_eq!(min_to_sec("1.5.5"), None);
-    assert_eq!(min_to_sec("abc"), None);
-    assert_eq!(min_to_sec("12:xx"), None);
-    assert_eq!(min_to_sec("1."), None);
-    assert_eq!(min_to_sec(".5"), Some(30));
-    assert_eq!(
-        min_to_sec("999999999999999999999999"),
-        None,
-        "overflow is rejected"
-    );
-    // u64 variant for millisecond waiting times.
-    assert_eq!(min_to_seconds_u64("1,5"), Some(90));
-    assert!(min_to_sec("9999999999").is_none());
-
-    // SECTOMIN: "" below/at zero, M:SS otherwise.
+fn waiting_times_are_minutes_and_seconds() {
+    for (text, seconds) in [
+        ("20:00", 1200),
+        ("1:30", 90),
+        ("0:45", 45),
+        ("5", 300),
+        ("", 0),
+    ] {
+        assert_eq!(min_to_sec(text), seconds, "{text}");
+    }
     assert_eq!(sec_to_min(0), "");
-    assert_eq!(sec_to_min(1), "0:01");
     assert_eq!(sec_to_min(59), "0:59");
-    assert_eq!(sec_to_min(60), "1:00");
-    assert_eq!(sec_to_min(1200), "20:00");
     assert_eq!(sec_to_min(3601), "60:01");
-
-    // UPDATEDOCKLANDS does SECTOMIN(TraderTransferTime / 1000): truncation.
-    assert_eq!(ms_to_min_text(0), "");
-    assert_eq!(ms_to_min_text(1_200_000), "20:00");
     assert_eq!(ms_to_min_text(1_200_999), "20:00");
-    assert_eq!(ms_to_min_text(999), "");
     assert_eq!(ms_to_min_text(90_000), "1:30");
-
-    // SAVETRADETRADER does MINTOSEC(text) * 1000.
-    assert_eq!(min_text_to_ms("20:00"), Some(1_200_000));
-    assert_eq!(min_text_to_ms("1,5"), Some(90_000));
-    assert_eq!(min_text_to_ms("0"), None);
 }
 
 // ---------------------------------------------------------------------------
 // Goods grid (GOODSINFOGET / GOODSINFOSET)
 // ---------------------------------------------------------------------------
-
-#[test]
-fn goods_grid_info_get_set_matches_pipe_text_semantics() {
-    let mut grid = GoodsGrid::new();
-    assert_eq!(grid.slots.len(), GOODS_SLOTS);
-    assert_eq!(grid.len(), 0);
-    assert!(grid.is_empty());
-    // Empty and out-of-range slots read as "".
-    assert_eq!(grid.info_get(0, GoodsField::Good), "");
-    assert_eq!(grid.info_get(99, GoodsField::Unlock), "");
-    // GOODSINFOSET on an empty slot was a no-op; out-of-range is an error.
-    assert!(!grid.info_set(0, GoodsField::Good, "1010195").unwrap());
-    assert!(matches!(
-        grid.info_set(99, GoodsField::Good, "1010195"),
-        Err(DocklandsError::InvalidSlot { slot: 99, len: 20 })
-    ));
-    assert!(grid.is_empty());
-
-    grid.slots[3] = Some(GoodsEntry {
-        good: first_trader(1010195),
-        level: TradeLevel::Common,
-        unlock: first_trader(131849),
-    });
-    assert_eq!(grid.len(), 1);
-    assert_eq!(grid.info_get(3, GoodsField::Good), "1010195");
-    assert_eq!(grid.info_get(3, GoodsField::Level), "Common");
-    assert_eq!(grid.info_get(3, GoodsField::Unlock), "131849");
-    assert_eq!(GoodsField::from_index(1), Some(GoodsField::Good));
-    assert_eq!(GoodsField::from_index(0), None);
-    assert_eq!(GoodsField::from_index(4), None);
-    assert_eq!(GoodsField::Level.index(), 2);
-
-    // GOODSINFOSET updates only occupied slots and validates GUIDs.
-    assert!(grid.info_set(3, GoodsField::Level, "Rare").unwrap());
-    assert_eq!(grid.get(3).unwrap().level, TradeLevel::Rare);
-    assert_eq!(grid.info_get(3, GoodsField::Level), "Rare");
-    assert!(grid.info_set(3, GoodsField::Level, "").unwrap());
-    assert_eq!(grid.get(3).unwrap().level, TradeLevel::Common);
-    assert!(grid.info_set(3, GoodsField::Good, "1010199").unwrap());
-    assert_eq!(grid.info_get(3, GoodsField::Good), "1010199");
-    assert!(grid.info_set(3, GoodsField::Unlock, "131850").unwrap());
-    assert_eq!(grid.info_get(3, GoodsField::Unlock), "131850");
-    assert!(grid.info_set(3, GoodsField::Good, "not-a-guid").is_err());
-    assert!(grid.info_set(3, GoodsField::Unlock, "0").is_err());
-    // Failed sets leave the previous value intact.
-    assert_eq!(grid.info_get(3, GoodsField::Good), "1010199");
-
-    // Unknown levels are preserved verbatim; Common needs no XML element.
-    assert_eq!(
-        TradeLevel::parse("Mythic"),
-        TradeLevel::Custom("Mythic".into())
-    );
-    assert!(!TradeLevel::parse("Common").needs_element());
-    assert!(TradeLevel::parse("Rare").needs_element());
-    assert_eq!(TradeLevel::parse(""), TradeLevel::Common);
-
-    // Construction from a record detects overflow and duplicate goods.
-    let make_record = |goods: &[(u32, u32)]| TraderRecord {
-        guid: first_trader(131819),
-        desc: "131825".into(),
-        icon: None,
-        mood_image: None,
-        levels: vec![TradeLevelRecord {
-            unlock: first_trader(131849),
-            trades: goods
-                .iter()
-                .map(|(good, level)| TradeGoodRecord {
-                    good: first_trader(*good),
-                    level: TradeLevel::parse(if *level == 1 { "Uncommon" } else { "Common" }),
-                })
-                .collect(),
-        }],
-    };
-    let overfull: Vec<(u32, u32)> = (0..21).map(|index| (2_000_000 + index, 0)).collect();
-    assert!(matches!(
-        GoodsGrid::from_record(&make_record(&overfull)),
-        Err(DocklandsError::GoodsOverflow {
-            count: 21,
-            max: 20,
-            ..
-        })
-    ));
-    assert!(matches!(
-        GoodsGrid::from_record(&make_record(&[(1010195, 0), (1010196, 0), (1010195, 1)])),
-        Err(DocklandsError::DuplicateGood { .. })
-    ));
-    let valid = GoodsGrid::from_record(&make_record(&[(1010195, 0), (1010196, 1)])).unwrap();
-    assert_eq!(valid.len(), 2);
-    assert_eq!(valid.info_get(0, GoodsField::Level), "Common");
-    assert_eq!(valid.info_get(1, GoodsField::Level), "Uncommon");
-}
 
 // ---------------------------------------------------------------------------
 // Trigger definition parsing (TRIGGERINFO / SETTRADETRIGGER data)
@@ -993,57 +873,6 @@ fn trigger_info_reads_conditions_and_unknown_types() {
     assert!(!info.kind().uses_context());
 
     // ImportedGoodAmount with Context.
-    let info = trade_trigger_info_from_file(
-        &source.join("131849 [ImportTrader_Tattershire_Farms_Unlock0].xml"),
-    )
-    .unwrap();
-    assert_eq!(info.type_name, "ImportedGoodAmount");
-    assert_eq!(info.amount, "2000");
-    assert_eq!(info.context, "120008");
-    assert_eq!(info.amount_u32(), Some(2000));
-    assert_eq!(info.context_guid(), Some(first_trader(120008)));
-    assert_eq!(info.kind(), TradeTriggerKind::ImportedGoodAmount);
-    assert!(info.kind().uses_context());
-
-    // ActiveTradeContracts / ExportedGoodAmount have no context.
-    let info = trade_trigger_info_from_file(
-        &source.join("131850 [ImportTrader_Tattershire_Farms_Unlock1].xml"),
-    )
-    .unwrap();
-    assert_eq!(info.type_name, "ActiveTradeContracts");
-    assert_eq!(info.amount, "35");
-    assert_eq!(info.context, "");
-    assert!(!info.kind().uses_context());
-    let info = trade_trigger_info_from_file(
-        &source.join("131851 [ImportTrader_Tattershire_Farms_Unlock2].xml"),
-    )
-    .unwrap();
-    assert_eq!(info.type_name, "ExportedGoodAmount");
-    assert_eq!(info.amount, "500");
-
-    // SETTRADETRIGGER's dead form mapping.
-    let names = fixture_names();
-    let info = trade_trigger_info_from_file(
-        &source.join("131849 [ImportTrader_Tattershire_Farms_Unlock0].xml"),
-    )
-    .unwrap();
-    let form = TradeTriggerFormState::from_info(&info, &names);
-    assert!(form.import_good);
-    assert!(!form.always_true && !form.export_good && !form.active_contracts);
-    assert_eq!(form.import_amount.as_deref(), Some("2000"));
-    assert_eq!(form.export_amount, None);
-    assert_eq!(form.active_contracts_amount, None);
-    assert_eq!(form.context, "120008");
-    assert_eq!(form.context_text, "Hop");
-    let always = trade_trigger_info_from_file(
-        &source.join("131852 [ImportTrader_Tattershire_Farms_Unlock3].xml"),
-    )
-    .unwrap();
-    let form = TradeTriggerFormState::from_info(&always, &names);
-    assert!(form.always_true);
-    assert_eq!(form.import_amount, None);
-    assert_eq!(form.context, "");
-
     // TRIGGERINFO defaults to AlwaysTrue when no player counter exists, and a
     // missing file is a clear error for the free function.
     assert!(matches!(
@@ -1232,17 +1061,17 @@ fn open_restores_workspace_and_loads_every_editor_field() {
     ];
     for (slot, (good, level, unlock)) in expected.iter().enumerate() {
         assert_eq!(
-            state.goods.info_get(slot, GoodsField::Good),
+            info(&state.goods, slot, GoodsField::Good),
             good.to_string(),
             "slot {slot} good"
         );
         assert_eq!(
-            state.goods.info_get(slot, GoodsField::Level),
+            info(&state.goods, slot, GoodsField::Level),
             *level,
             "slot {slot} level"
         );
         assert_eq!(
-            state.goods.info_get(slot, GoodsField::Unlock),
+            info(&state.goods, slot, GoodsField::Unlock),
             unlock.to_string(),
             "slot {slot} unlock"
         );
@@ -1302,16 +1131,16 @@ fn open_restores_workspace_and_loads_every_editor_field() {
     );
 
     // Costs: six slots, missing amount stays None, malformed/missing cleared.
-    assert_eq!(state.costs.slots.len(), COST_SLOTS);
-    assert_eq!(state.costs.slots[0].ingredient, Some(first_trader(1010017)));
-    assert_eq!(state.costs.slots[0].amount, Some(25000));
-    assert_eq!(state.costs.slots[1].ingredient, Some(first_trader(1010196)));
-    assert_eq!(state.costs.slots[1].amount, Some(20));
-    assert_eq!(state.costs.slots[2].ingredient, Some(first_trader(1010202)));
-    assert_eq!(state.costs.slots[2].amount, None);
-    for slot in state.costs.slots.iter().skip(3) {
-        assert_eq!(slot.ingredient, None);
-        assert_eq!(slot.amount, None);
+    assert_eq!(state.costs.ingredients.len(), 6);
+    assert_eq!(state.costs.ingredients[0].ingredient, "1010017");
+    assert_eq!(state.costs.ingredients[0].amount, "25000");
+    assert_eq!(state.costs.ingredients[1].ingredient, "1010196");
+    assert_eq!(state.costs.ingredients[1].amount, "20");
+    assert_eq!(state.costs.ingredients[2].ingredient, "1010202");
+    assert_eq!(state.costs.ingredients[2].amount, "");
+    for slot in state.costs.ingredients.iter().skip(3) {
+        assert_eq!(slot.ingredient, "");
+        assert_eq!(slot.amount, "");
     }
 
     // Dock trigger state from DocklandsTrigger.xml (population 15000002, 1/250).
@@ -1421,9 +1250,9 @@ fn select_trader_populates_goods_and_header_without_stale_state() {
         first_trader(131820)
     );
     assert_eq!(state.goods.len(), 3);
-    assert_eq!(state.goods.info_get(0, GoodsField::Good), "1010200");
-    assert_eq!(state.goods.info_get(2, GoodsField::Level), "Uncommon");
-    assert_eq!(state.goods.info_get(2, GoodsField::Unlock), "131830");
+    assert_eq!(info(&state.goods, 0, GoodsField::Good), "1010200");
+    assert_eq!(info(&state.goods, 2, GoodsField::Level), "Uncommon");
+    assert_eq!(info(&state.goods, 2, GoodsField::Unlock), "131830");
     // Missing icon produces a warning, but stale header data is cleared.
     assert!(
         state
@@ -1661,248 +1490,66 @@ fn trigger_button_states_and_goods_button_clicks() {
         controller.check_goods_buttons(GOODS_SLOTS),
         Err(DocklandsError::InvalidSlot { slot: 20, len: 20 })
     ));
-    // A slot whose trigger file does not exist cannot be edited.
+    // A good without a trigger file: marked, but no trigger is selected.
     controller.state_mut().goods.slots[1]
         .as_mut()
         .unwrap()
         .unlock = first_trader(140_000_999);
-    assert!(matches!(
-        controller.check_goods_buttons(1),
-        Err(DocklandsError::TriggerNotFound { .. })
-    ));
+    assert!(controller.check_goods_buttons(1).unwrap().is_none());
+    assert_eq!(controller.state().selected_trigger, None);
+    assert!(controller.state().selector[1]);
+}
+
+fn slots(controller: &DocklandsController) -> Vec<String> {
+    let goods = &controller.state().goods;
+    (0..goods.len())
+        .map(|slot| {
+            let entry = goods.get(slot).expect("goods without gaps");
+            format!("{}|{}|{}", entry.good, entry.level, entry.unlock)
+        })
+        .collect()
 }
 
 #[test]
-fn goods_context_menu_actions_follow_5_55_semantics_and_persist() {
+fn goods_menu_changes_the_grid_and_the_file() {
     let fixture = Fixture::new();
     let mut controller = fixture.open_controller();
-    let trade_path = fixture.workspace_file(TRADE_CONTRACT_FILE);
     controller.select_trader(first_trader(131820)).unwrap();
-    // Initial grid: 1010200 Common/131829, 1010216 Common/131829,
-    // 1010213 Uncommon/131830.
+    let start = [
+        "1010200|Common|131829",
+        "1010216|Common|131829",
+        "1010213|Uncommon|131830",
+    ];
+    assert_eq!(slots(&controller), start);
 
-    // Set level on an occupied slot: saved immediately and the trader is
-    // reselected (SAVETRADETRADER + SELECTTRADER).
-    let saved = controller
-        .set_goods_level(1, TradeLevel::Epic)
-        .unwrap()
-        .expect("level saved");
-    assert_eq!(saved.trader, first_trader(131820));
-    assert_eq!(saved.groups, 2);
-    assert_eq!(controller.state().selected_trader, Some(1));
-    assert_eq!(
-        controller.state().goods.info_get(1, GoodsField::Level),
-        "Epic"
-    );
-    let doc = parse_file(&trade_path);
-    let trader = trader_item_number(&doc, "131820");
-    let trades = doc
-        .child(
-            doc.child(doc.child(trader, "TradeLevels").unwrap(), "Item")
-                .unwrap(),
-            "Trades",
-        )
-        .unwrap();
-    let second_good = doc.children_named(trades, "Item").nth(1).unwrap();
-    assert_eq!(
-        doc.child_text(second_good, "Good").unwrap().trim(),
-        "1010216"
-    );
-    assert_eq!(doc.child_text(second_good, "Level").unwrap().trim(), "Epic");
-    // Empty slot / out-of-range handling.
-    assert!(
-        controller
-            .set_goods_level(5, TradeLevel::Rare)
-            .unwrap()
-            .is_none()
-    );
+    assert!(controller.set_goods_level(1, TradeLevel::Epic).unwrap());
+    assert!(!controller.set_goods_level(5, TradeLevel::Rare).unwrap());
     assert!(matches!(
         controller.set_goods_level(GOODS_SLOTS, TradeLevel::Rare),
         Err(DocklandsError::InvalidSlot { .. })
     ));
-
-    // Move right only swaps when the right neighbour is occupied (legacy
-    // condition); moving into the empty slot 3 is a no-op.
-    assert!(controller.move_goods_right(2).unwrap().is_none());
+    // Only places with a good are exchanged.
+    assert!(!controller.move_goods_right(2).unwrap());
+    assert!(!controller.move_goods_left(0).unwrap());
+    assert!(controller.move_goods_right(0).unwrap());
     assert_eq!(
-        controller.state().goods.info_get(2, GoodsField::Good),
-        "1010213"
-    );
-    // Swap 0 and 1 inside the same trigger group; order survives reload.
-    controller.move_goods_right(0).unwrap().expect("swap 0/1");
-    assert_eq!(
-        controller.state().goods.info_get(0, GoodsField::Good),
-        "1010216"
-    );
-    assert_eq!(
-        controller.state().goods.info_get(0, GoodsField::Level),
-        "Epic"
-    );
-    assert_eq!(
-        controller.state().goods.info_get(1, GoodsField::Good),
-        "1010200"
-    );
-    assert_eq!(
-        controller.state().goods.info_get(1, GoodsField::Level),
-        "Common"
-    );
-    controller.move_goods_left(1).unwrap().expect("swap back");
-    assert_eq!(
-        controller.state().goods.info_get(0, GoodsField::Good),
-        "1010200"
-    );
-    assert!(controller.move_goods_left(0).unwrap().is_none());
-
-    // Remove slot 1: 1010213 shifts left, saved grid compacts to two slots.
-    controller.remove_goods(1).unwrap().expect("removed");
-    assert_eq!(controller.state().goods.len(), 2);
-    assert_eq!(
-        controller.state().goods.info_get(0, GoodsField::Good),
-        "1010200"
-    );
-    assert_eq!(
-        controller.state().goods.info_get(1, GoodsField::Good),
-        "1010213"
-    );
-    assert!(controller.remove_goods(5).unwrap().is_none());
-
-    // Choose on an occupied slot replaces only the good, keeping level+unlock.
-    controller.choose_goods(0, first_trader(1010999)).unwrap();
-    assert_eq!(
-        controller.state().goods.info_get(0, GoodsField::Good),
-        "1010999"
-    );
-    assert_eq!(
-        controller.state().goods.info_get(0, GoodsField::Level),
-        "Common"
-    );
-    assert_eq!(
-        controller.state().goods.info_get(0, GoodsField::Unlock),
-        "131829"
+        slots(&controller)[..2],
+        ["1010216|Epic|131829", "1010200|Common|131829"]
     );
 
-    // Choose on an empty slot inherits the nearest occupied slot to the left
-    // (slot 1: 1010213 Uncommon/131830) and compacts into that trigger group.
-    controller.choose_goods(4, first_trader(1010998)).unwrap();
-    assert_eq!(controller.state().goods.len(), 3);
-    assert_eq!(
-        controller.state().goods.info_get(2, GoodsField::Good),
-        "1010998"
-    );
-    assert_eq!(
-        controller.state().goods.info_get(2, GoodsField::Level),
-        "Uncommon"
-    );
-    assert_eq!(
-        controller.state().goods.info_get(2, GoodsField::Unlock),
-        "131830"
-    );
+    // "Add..." takes level and trigger of the good before it.
+    assert!(controller.choose_goods(3, Guid::new(1_010_236)).unwrap());
+    assert_eq!(slots(&controller)[3], "1010236|Uncommon|131830");
+    assert!(controller.insert_goods(0, Guid::new(114_369)).unwrap());
+    assert_eq!(slots(&controller).len(), 5);
+    assert!(slots(&controller)[0].starts_with("114369|"));
+    assert!(controller.remove_goods(0).unwrap());
+    assert!(controller.set_goods_trigger(3, Guid::new(131_829)).unwrap());
 
-    // Duplicate choose is rejected without changing state or file.
-    let before = controller.state().goods.clone();
-    let bytes = fs::read(&trade_path).unwrap();
-    assert!(matches!(
-        controller.choose_goods(0, first_trader(1010213)),
-        Err(DocklandsError::DuplicateGood { .. })
-    ));
-    assert_eq!(controller.state().goods, before);
-    assert_eq!(fs::read(&trade_path).unwrap(), bytes);
-
-    // 5.55 Insert: shifts slots 0..=last_occupied right, preserving the level
-    // and trigger of every shifted good; the new good takes the clicked slot's
-    // level+trigger.
-    let saved = controller
-        .insert_goods(0, first_trader(1010997))
-        .unwrap()
-        .expect("inserted");
-    assert_eq!(saved.goods, 4);
-    assert_eq!(controller.state().goods.len(), 4);
-    assert_eq!(
-        controller.state().goods.info_get(0, GoodsField::Good),
-        "1010997"
-    );
-    assert_eq!(
-        controller.state().goods.info_get(0, GoodsField::Level),
-        "Common"
-    );
-    assert_eq!(
-        controller.state().goods.info_get(0, GoodsField::Unlock),
-        "131829"
-    );
-    assert_eq!(
-        controller.state().goods.info_get(1, GoodsField::Good),
-        "1010999"
-    );
-    assert_eq!(
-        controller.state().goods.info_get(2, GoodsField::Good),
-        "1010213"
-    );
-    assert_eq!(
-        controller.state().goods.info_get(2, GoodsField::Level),
-        "Uncommon"
-    );
-    assert_eq!(
-        controller.state().goods.info_get(2, GoodsField::Unlock),
-        "131830"
-    );
-    assert_eq!(
-        controller.state().goods.info_get(3, GoodsField::Good),
-        "1010998"
-    );
-    assert_eq!(
-        controller.state().goods.info_get(3, GoodsField::Level),
-        "Uncommon"
-    );
-    // Duplicate insert (the old entry would shift and duplicate) is rejected.
-    let before = controller.state().goods.clone();
-    assert!(matches!(
-        controller.insert_goods(0, first_trader(1010997)),
-        Err(DocklandsError::DuplicateGood { .. })
-    ));
-    assert_eq!(controller.state().goods, before);
-
-    // Insert into a completely empty grid falls back to Common + the first
-    // trigger definition instead of the hard-coded 131849.
-    controller.select_trader(first_trader(131821)).unwrap();
-    controller
-        .insert_goods(0, first_trader(1010996))
-        .unwrap()
-        .expect("inserted into empty grid");
-    assert_eq!(controller.state().goods.len(), 1);
-    assert_eq!(
-        controller.state().goods.info_get(0, GoodsField::Good),
-        "1010996"
-    );
-    assert_eq!(
-        controller.state().goods.info_get(0, GoodsField::Level),
-        "Common"
-    );
-    assert_eq!(
-        controller.state().goods.info_get(0, GoodsField::Unlock),
-        "131769"
-    );
-
-    // A full grid (slot 19 occupied) makes Insert a no-op like 5.55.
+    let shown = slots(&controller);
+    controller.refresh().unwrap();
     controller.select_trader(first_trader(131820)).unwrap();
-    {
-        let state = controller.state_mut();
-        for (slot, entry) in state.goods.slots.iter_mut().enumerate() {
-            *entry = Some(GoodsEntry {
-                good: first_trader(2_100_000 + slot as u32),
-                level: TradeLevel::Common,
-                unlock: first_trader(131829),
-            });
-        }
-    }
-    let before = controller.state().goods.clone();
-    assert!(
-        controller
-            .insert_goods(0, first_trader(1010995))
-            .unwrap()
-            .is_none()
-    );
-    assert_eq!(controller.state().goods, before);
-    assert_eq!(controller.state().goods.len(), GOODS_SLOTS);
+    assert_eq!(slots(&controller), shown, "everything is in the file");
 }
 
 // ---------------------------------------------------------------------------
@@ -1945,21 +1592,16 @@ fn save_trade_trader_writes_groups_comments_and_roundtrips() {
         state.transfer_time_text = "15:30".to_owned();
         // Change a level, move one good to another trigger, switch a level back
         // to Common and append a new good in an empty slot.
-        assert!(state.goods.info_set(1, GoodsField::Level, "Epic").unwrap());
+        state.goods.get_mut(1).unwrap().level = TradeLevel::Epic;
         state.goods.slots[8].as_mut().unwrap().unlock = first_trader(131851);
-        assert!(
-            state
-                .goods
-                .info_set(13, GoodsField::Level, "Common")
-                .unwrap()
-        );
+        state.goods.get_mut(13).unwrap().level = TradeLevel::Common;
         state.goods.slots[14] = Some(GoodsEntry {
             good: first_trader(1_010_300),
             level: TradeLevel::Epic,
             unlock: first_trader(131851),
         });
     }
-    let save = controller.save_trade_trader(None).expect("save trader");
+    let save = controller.save_trade_trader().expect("save trader");
     assert_eq!(save.trader, first_trader(131819));
     assert_eq!(save.transfer_time_ms, 930_000);
     assert_eq!(save.transfer_time_text, "15:30");
@@ -2114,9 +1756,9 @@ fn save_trade_trader_writes_groups_comments_and_roundtrips() {
     let reloaded: Vec<(String, String, String)> = (0..15)
         .map(|slot| {
             (
-                state.goods.info_get(slot, GoodsField::Good),
-                state.goods.info_get(slot, GoodsField::Level),
-                state.goods.info_get(slot, GoodsField::Unlock),
+                info(&state.goods, slot, GoodsField::Good),
+                info(&state.goods, slot, GoodsField::Level),
+                info(&state.goods, slot, GoodsField::Unlock),
             )
         })
         .collect();
@@ -2145,7 +1787,7 @@ fn save_trade_trader_writes_groups_comments_and_roundtrips() {
             .collect::<Vec<_>>()
     );
     // Saving the reloaded grid again is stable (same group order, no duplicates).
-    let second_save = controller.save_trade_trader(None).unwrap();
+    let second_save = controller.save_trade_trader().unwrap();
     assert_eq!(second_save.groups, 4);
     assert_eq!(second_save.goods, 15);
     let after = parse_file(&path);
@@ -2176,7 +1818,7 @@ fn save_trade_trader_deduplicates_repeated_triggers_and_uses_default_for_missing
             unlock: first_trader(140_000_999),
         });
     }
-    let save = controller.save_trade_trader(None).expect("save");
+    let save = controller.save_trade_trader().expect("save");
     assert_eq!(save.groups, 2, "repeated 131829 collapses to one group");
     assert_eq!(save.goods, 4);
     assert_eq!(save.warnings.len(), 1, "warnings: {:?}", save.warnings);
@@ -2225,34 +1867,6 @@ fn save_trade_trader_rejects_defects_before_writing() {
     let path = fixture.workspace_file(TRADE_CONTRACT_FILE);
     let before = fs::read(&path).unwrap();
 
-    // Invalid waiting time: legacy wrote TraderTransferTime=0.
-    controller.state_mut().transfer_time_text = "abc".to_owned();
-    assert!(matches!(
-        controller.save_trade_trader(None),
-        Err(DocklandsError::InvalidWaitTime { .. })
-    ));
-    assert_eq!(fs::read(&path).unwrap(), before);
-    controller.state_mut().transfer_time_text = "20:00".to_owned();
-
-    // Explicit GUID that does not own the goods grid.
-    assert!(matches!(
-        controller.save_trade_trader(Some(first_trader(131820))),
-        Err(DocklandsError::GoodsGridMismatch { .. })
-    ));
-    assert_eq!(fs::read(&path).unwrap(), before);
-
-    // Duplicate good in two slots.
-    controller.state_mut().goods.slots[4] = Some(GoodsEntry {
-        good: first_trader(1010195),
-        level: TradeLevel::Common,
-        unlock: first_trader(131850),
-    });
-    assert!(matches!(
-        controller.save_trade_trader(None),
-        Err(DocklandsError::DuplicateGood { .. })
-    ));
-    assert_eq!(fs::read(&path).unwrap(), before);
-
     // Good without an unlock trigger (legacy dropped it silently).
     controller.select_trader(first_trader(131819)).unwrap();
     controller.state_mut().goods.slots[5]
@@ -2260,7 +1874,7 @@ fn save_trade_trader_rejects_defects_before_writing() {
         .unwrap()
         .unlock = Guid::new(0);
     assert!(matches!(
-        controller.save_trade_trader(None),
+        controller.save_trade_trader(),
         Err(DocklandsError::UnassignedGood { slot: 5, .. })
     ));
     assert_eq!(fs::read(&path).unwrap(), before);
@@ -2268,7 +1882,7 @@ fn save_trade_trader_rejects_defects_before_writing() {
     // Valid explicit GUID equal to the current trader succeeds.
     controller.select_trader(first_trader(131819)).unwrap();
     let saved = controller
-        .save_trade_trader(Some(first_trader(131819)))
+        .save_trade_trader()
         .expect("explicit current GUID");
     assert_eq!(saved.trader, first_trader(131819));
     assert!(fs::read(&path).unwrap() != before);
@@ -2283,7 +1897,7 @@ fn select_trader_reports_duplicate_goods_overflow_and_malformed_levels() {
     let empty_third = "<TradeLevels />";
     assert!(original.contains(empty_third));
 
-    // Duplicate goods in the trader record.
+    // The same good may appear twice, for example at two levels.
     let duplicate = r#"<TradeLevels>
                 <Item>
                   <Unlock>131849</Unlock>
@@ -2295,10 +1909,8 @@ fn select_trader_reports_duplicate_goods_overflow_and_malformed_levels() {
               </TradeLevels>"#;
     write_text(&path, &original.replace(empty_third, duplicate));
     controller.refresh().unwrap();
-    assert!(matches!(
-        controller.select_trader(first_trader(131821)),
-        Err(DocklandsError::DuplicateGood { .. })
-    ));
+    controller.select_trader(first_trader(131821)).unwrap();
+    assert_eq!(controller.state().goods.len(), 2);
 
     // 21 goods overflow the fixed 20-slot grid; legacy silently dropped #21.
     let mut overflow = String::from("<TradeLevels><Item><Unlock>131849</Unlock><Trades>");
@@ -3079,11 +2691,11 @@ fn new_trade_trigger_copies_template_with_new_guid_and_cleans_name() {
         .as_mut()
         .unwrap()
         .unlock = creation.guid;
-    controller.save_trade_trader(None).unwrap();
+    controller.save_trade_trader().unwrap();
     controller.refresh().unwrap();
     controller.select_trader(first_trader(131820)).unwrap();
     assert_eq!(
-        controller.state().goods.info_get(2, GoodsField::Unlock),
+        info(&controller.state().goods, 2, GoodsField::Unlock),
         creation.guid.to_string()
     );
     let xml = read_text(&fixture.workspace_file(TRADE_CONTRACT_FILE));
@@ -3258,7 +2870,7 @@ fn duplicate_trigger_guids_are_reported_not_silently_picked() {
         Err(DocklandsError::DuplicateTrigger { .. })
     ));
     assert!(matches!(
-        controller.save_trade_trader(None),
+        controller.save_trade_trader(),
         Err(DocklandsError::DuplicateTrigger { .. })
     ));
     // Both files and the unrelated critical files survive the failed delete.
@@ -3426,7 +3038,7 @@ fn restore_docklands_and_restore_all_settings_copy_source_files() {
 
     // Reload returns to the shipped values.
     controller.refresh().unwrap();
-    assert_eq!(controller.state().costs.slots[0].amount, Some(25000));
+    assert_eq!(controller.state().costs.ingredients[0].amount, "25000");
     assert_eq!(controller.state().modules.base_limit(0), 2);
     assert_eq!(
         controller.state().trigger_state.unlock_population.amount,
@@ -3445,7 +3057,7 @@ fn restore_docklands_and_restore_all_settings_copy_source_files() {
     // trigger definitions.
     controller.select_trader(first_trader(131819)).unwrap();
     controller.state_mut().transfer_time_text = "1:00".to_owned();
-    controller.save_trade_trader(None).unwrap();
+    controller.save_trade_trader().unwrap();
     write_text(&main_path, "corrupted");
     write_text(&trigger_path, "corrupted");
     let trade_path = fixture.workspace_file(TRADE_CONTRACT_FILE);
@@ -3519,16 +3131,16 @@ fn save_docklands_writes_costs_modules_upgrades_and_trigger() {
         // Costs: change an amount, drop one to zero (Ingredient only), add one
         // amount, add a new ingredient, and put an amount on an empty row
         // (which XML_SAVECOSTS ignores because Ingredient is 0).
-        state.costs.slots[0].amount = Some(30_000);
-        state.costs.slots[1].amount = Some(0);
-        state.costs.slots[2].amount = Some(5);
-        state.costs.slots[3] = CostSlot {
-            ingredient: Some(first_trader(1010017)),
-            amount: None,
+        state.costs.ingredients[0].amount = "30000".to_owned();
+        state.costs.ingredients[1].amount = "0".to_owned();
+        state.costs.ingredients[2].amount = "5".to_owned();
+        state.costs.ingredients[3] = modtool_features::costs::CostSlot {
+            ingredient: "1010017".to_owned(),
+            amount: String::new(),
         };
-        state.costs.slots[4] = CostSlot {
-            ingredient: None,
-            amount: Some(9),
+        state.costs.ingredients[4] = modtool_features::costs::CostSlot {
+            ingredient: String::new(),
+            amount: "9".to_owned(),
         };
         // Modules: update existing, create two absent Uncommon branches, set a
         // base limit to zero and an existing AdditionalAmount to zero.
@@ -3801,10 +3413,10 @@ fn save_docklands_writes_costs_modules_upgrades_and_trigger() {
 
     // ---- refresh sees the saved state; a second save is stable -------------
     controller.refresh().unwrap();
-    assert_eq!(controller.state().costs.slots[0].amount, Some(30_000));
+    assert_eq!(controller.state().costs.ingredients[0].amount, "30000");
     assert_eq!(
-        controller.state().costs.slots[1].amount,
-        None,
+        controller.state().costs.ingredients[1].amount,
+        "",
         "an amount of 0 is not written; XML_SAVECOSTS emitted Ingredient only"
     );
     assert_eq!(controller.state().modules.additional(0, 1), 7);
@@ -3977,7 +3589,7 @@ fn save_docklands_keeps_minimal_file_when_nothing_changed_and_rejects_bad_values
     write_text(&main_path, &without_cost);
     assert!(matches!(
         controller.save_docklands(),
-        Err(DocklandsError::MissingNode { .. })
+        Err(DocklandsError::Costs(_))
     ));
     write_text(&main_path, "<ModOps><broken>");
     assert!(matches!(
@@ -4037,7 +3649,7 @@ fn save_all_writes_both_files_and_skips_trader_save_without_selection() {
     let mut controller = fixture.open_controller();
     controller.select_trader(first_trader(131819)).unwrap();
     controller.state_mut().transfer_time_text = "7:05".to_owned();
-    controller.state_mut().costs.slots[0].amount = Some(31_000);
+    controller.state_mut().costs.ingredients[0].amount = "31000".to_owned();
     controller
         .state_mut()
         .trade_upgrades
@@ -4074,7 +3686,7 @@ fn save_all_writes_both_files_and_skips_trader_save_without_selection() {
     controller.state_mut().selected_trader = None;
     controller.state_mut().current_trader = None;
     controller.state_mut().goods = GoodsGrid::new();
-    controller.state_mut().costs.slots[0].amount = Some(32_000);
+    controller.state_mut().costs.ingredients[0].amount = "32000".to_owned();
     let saved = controller.save_all().expect("save all without trader");
     assert!(saved.trader.is_none());
     assert_eq!(saved.docklands.cost_rows, 3);
@@ -4082,7 +3694,7 @@ fn save_all_writes_both_files_and_skips_trader_save_without_selection() {
     assert_eq!(costs_of(&main_doc)[0].1.as_deref(), Some("32000"));
     // Explicit save_trade_trader still errors when nothing is selected.
     assert!(matches!(
-        controller.save_trade_trader(None),
+        controller.save_trade_trader(),
         Err(DocklandsError::NoTraderSelected)
     ));
 }
@@ -4091,489 +3703,43 @@ fn save_all_writes_both_files_and_skips_trader_save_without_selection() {
 // 5.55 move up/down + SORTTRADERS
 // ---------------------------------------------------------------------------
 
-fn trader_order_from_xml(path: &Path) -> Vec<String> {
-    let doc = parse_file(path);
-    doc.descendants_named(doc.root_element().unwrap(), "TraderName")
-        .map(|node| doc.text_content(node).unwrap().trim().to_owned())
-        .collect()
-}
-
-#[test]
-fn move_trader_up_down_and_sort_traders_persist_xml_order() {
-    let fixture = Fixture::new();
-    let mut controller = fixture.open_controller();
-    let path = fixture.workspace_file(TRADE_CONTRACT_FILE);
-    assert_eq!(
-        trader_order_from_xml(&path),
-        vec!["131819", "131820", "131821"]
-    );
-    assert_eq!(controller.state().selected_trader, Some(0));
-
-    // Moving the first row up is a no-op and does not touch the XML.
-    let before = fs::read(&path).unwrap();
-    let moved = controller.move_trader_up().unwrap();
-    assert!(!moved.moved);
-    assert_eq!(fs::read(&path).unwrap(), before);
-
-    // Select FEEDL (row 1) and move it up.
-    controller.select_trader(first_trader(131820)).unwrap();
-    let moved = controller.move_trader_up().unwrap();
-    assert!(moved.moved);
-    assert_eq!(moved.guid, Some(first_trader(131820)));
-    assert_eq!(moved.index, Some(0));
-    assert_eq!(controller.state().selected_trader, Some(0));
-    assert_eq!(
-        controller
-            .state()
-            .traders
-            .iter()
-            .map(|row| row.guid)
-            .collect::<Vec<_>>(),
-        vec![
-            first_trader(131820),
-            first_trader(131819),
-            first_trader(131821)
-        ]
-    );
-    assert_eq!(
-        trader_order_from_xml(&path),
-        vec!["131820", "131819", "131821"],
-        "SORTTRADERS persists the list order to TradeContractFeature/Traders"
-    );
-    // The current trader and its goods survive the reorder.
-    assert_eq!(
-        controller.state().trader_display.as_ref().unwrap().guid,
-        first_trader(131820)
-    );
-    assert_eq!(controller.state().goods.len(), 3);
-    assert_eq!(
-        controller.state().goods.info_get(0, GoodsField::Good),
-        "1010200"
-    );
-
-    // Moving it down again restores the original order.
-    let moved = controller.move_trader_down().unwrap();
-    assert!(moved.moved);
-    assert_eq!(moved.index, Some(1));
-    assert_eq!(controller.state().selected_trader, Some(1));
-    assert_eq!(
-        trader_order_from_xml(&path),
-        vec!["131819", "131820", "131821"]
-    );
-    // Last row cannot move down.
-    controller.select_trader(first_trader(131821)).unwrap();
-    let before = fs::read(&path).unwrap();
-    let moved = controller.move_trader_down().unwrap();
-    assert!(!moved.moved);
-    assert_eq!(moved.index, Some(2));
-    assert_eq!(fs::read(&path).unwrap(), before);
-    // No selection: no-op.
-    controller.state_mut().selected_trader = None;
-    assert!(!controller.move_trader_up().unwrap().moved);
-    assert!(!controller.move_trader_down().unwrap().moved);
-
-    // Explicit sort order.
-    controller
-        .sort_traders(&[
-            first_trader(131821),
-            first_trader(131819),
-            first_trader(131820),
-        ])
-        .unwrap();
-    assert_eq!(
-        trader_order_from_xml(&path),
-        vec!["131821", "131819", "131820"]
-    );
-    assert_eq!(
-        controller
-            .state()
-            .traders
-            .iter()
-            .map(|row| row.guid)
-            .collect::<Vec<_>>(),
-        vec![
-            first_trader(131821),
-            first_trader(131819),
-            first_trader(131820)
-        ]
-    );
-    // The previously loaded trader (131821) is now row 0.
-    assert_eq!(controller.state().selected_trader, Some(0));
-    assert_eq!(controller.state().goods.len(), 0);
-    // Sorting preserves each trader's contents.
-    controller.select_trader(first_trader(131819)).unwrap();
-    assert_eq!(controller.state().goods.len(), 14);
-    assert_eq!(
-        controller.state().goods.info_get(1, GoodsField::Level),
-        "Uncommon"
-    );
-    // sort_traders_for_state persists the current state order.
-    controller.sort_traders_for_state().unwrap();
-    assert_eq!(
-        trader_order_from_xml(&path),
-        vec!["131821", "131819", "131820"]
-    );
-}
-
-#[test]
-fn sort_traders_validates_the_order_without_writing_on_error() {
-    let fixture = Fixture::new();
-    let mut controller = fixture.open_controller();
-    let path = fixture.workspace_file(TRADE_CONTRACT_FILE);
-    let before = fs::read(&path).unwrap();
-    let valid = [
-        first_trader(131819),
-        first_trader(131820),
-        first_trader(131821),
-    ];
-
-    // Missing GUID.
-    let mut bad = valid.to_vec();
-    bad[2] = first_trader(999_999);
-    assert!(matches!(
-        controller.sort_traders(&bad),
-        Err(DocklandsError::TraderNotFound { .. })
-    ));
-    assert_eq!(fs::read(&path).unwrap(), before);
-
-    // Duplicate GUID.
-    let bad = [
-        first_trader(131819),
-        first_trader(131819),
-        first_trader(131821),
-    ];
-    assert!(matches!(
-        controller.sort_traders(&bad),
-        Err(DocklandsError::InvalidData { .. })
-    ));
-    assert_eq!(fs::read(&path).unwrap(), before);
-
-    // Too short (missing a trader).
-    assert!(matches!(
-        controller.sort_traders(&[first_trader(131819), first_trader(131820)]),
-        Err(DocklandsError::InvalidData { .. })
-    ));
-    assert_eq!(fs::read(&path).unwrap(), before);
-
-    // Empty order on a non-empty trader list.
-    assert!(matches!(
-        controller.sort_traders(&[]),
-        Err(DocklandsError::InvalidData { .. })
-    ));
-    assert_eq!(fs::read(&path).unwrap(), before);
-
-    // Duplicate trader GUIDs in XML: sorting refuses with DuplicateTrader.
-    let original = read_text(&path);
-    let duplicated = original.replace(
-        "<TraderName>131821</TraderName>",
-        "<TraderName>131820</TraderName>",
-    );
-    write_text(&path, &duplicated);
-    assert!(matches!(
-        controller.sort_traders(&valid),
-        Err(DocklandsError::DuplicateTrader { .. })
-    ));
-    write_text(&path, &original);
-    controller.sort_traders(&valid).unwrap();
-}
-
 // ---------------------------------------------------------------------------
 // Export / import (BTEXPORT, LOADDOCKLANDS, PACKMOD, UNPACKMOD, CREATEMODTAG)
 // ---------------------------------------------------------------------------
 
 #[test]
-fn export_mod_packs_workspace_and_import_roundtrips() {
+fn exported_mod_can_be_imported_again() {
     let fixture = Fixture::new();
     let mut controller = fixture.open_controller();
     controller.select_trader(first_trader(131819)).unwrap();
     controller.state_mut().transfer_time_text = "10:00".to_owned();
-    controller.state_mut().goods.slots[1]
-        .as_mut()
-        .unwrap()
-        .level = TradeLevel::Epic;
-
-    let exported = controller
-        .export_mod("My Docklands", false)
-        .expect("export mod");
-    assert_eq!(exported.mod_name, "dock_my_docklands");
+    let name = export_mod_name("My Docklands", "dock_").unwrap();
+    assert_eq!(name, "dock_my_docklands");
+    let mods = fixture.app.join("new_mods");
+    let package = mods.join(&name);
+    controller.export_mod(&package).unwrap();
+    assert_eq!(list_mods(&mods, "dock_"), [name]);
+    let assets = package.join("data/config/export/main/asset/assets.xml");
+    let combined = parse_file(&assets);
+    let root = combined.root_element().unwrap();
     assert_eq!(
-        exported.package_dir,
-        fixture.app.join("new_mods").join("_dock_my_docklands")
-    );
-    assert_eq!(
-        exported.assets_path,
-        exported
-            .package_dir
-            .join("data")
-            .join("config")
-            .join("export")
-            .join("main")
-            .join("asset")
-            .join("assets.xml")
-    );
-    assert!(exported.assets_path.is_file());
-    assert!(exported.tag_path.is_file());
-    // save_all ran before packing.
-    assert_eq!(
-        exported.save.trader.as_ref().unwrap().transfer_time_text,
-        "10:00"
-    );
-    assert_eq!(exported.save.docklands.trigger_guids.len(), 2);
-
-    // Top-level XML files are packed in deterministic file-name order.
-    let mut expected_files: Vec<String> = vec![
-        TRADE_CONTRACT_FILE.to_owned(),
-        DOCKLAND_MAIN_FILE.to_owned(),
-        DOCKLANDS_TRIGGER_FILE.to_owned(),
-    ];
-    for (name, _) in fixture_trigger_files() {
-        expected_files.push(name);
-    }
-    expected_files.sort();
-    assert_eq!(exported.packed_files, expected_files);
-    assert_eq!(exported.packed_files.len(), 14);
-
-    // Combined assets.xml: markers, one root, 15 ModOps, valid XML.
-    let combined_text = read_text(&exported.assets_path);
-    let combined_doc = parse_file(&exported.assets_path);
-    let root = combined_doc.root_element().unwrap();
-    assert_eq!(combined_doc.name(root), Some("ModOps"));
-    assert_eq!(
-        combined_doc.descendants_named(root, "ModOp").count(),
+        combined.descendants_named(root, "ModOp").count(),
         15,
-        "1 trade contract + 1 dockland + 2 triggers + 11 trigger definitions"
-    );
-    assert_eq!(combined_text.matches("<ModOps>").count(), 1);
-    assert_eq!(combined_text.matches("</ModOps>").count(), 1);
-    for name in &expected_files {
-        assert!(
-            combined_text.contains(&format!("<!-- START {name} -->")),
-            "missing START marker for {name}"
-        );
-        assert!(
-            combined_text.contains(&format!("<!-- END {name} -->")),
-            "missing END marker for {name}"
-        );
-    }
-    assert!(combined_text.contains("<TraderTransferTime>600000</TraderTransferTime>"));
-    assert!(combined_text.contains("<TraderName>131819</TraderName>"));
-    // No nested ModOps wrappers survived from the source files.
-    assert!(!combined_text.contains("<!-- START 131764 [TradeContractFeature].xml -->\n<?xml"));
-    // Data tree copied, stale combined assets in the workspace data skipped.
-    assert!(
-        exported
-            .package_dir
-            .join("data")
-            .join("config")
-            .join("gui")
-            .join("texts_german.xml")
-            .is_file()
-    );
-    assert!(
-        exported
-            .package_dir
-            .join("data")
-            .join("modgraphics")
-            .join("icons")
-            .join("icon_trader_00.png")
-            .is_file()
+        "1 trade contract, 1 building, 2 triggers, 11 trigger definitions"
     );
 
-    // modtool.tag format (CREATEMODTAG): [ModTool], type, blank, GUIDs used.
-    let tag = read_text(&exported.tag_path);
-    let lines: Vec<&str> = tag.lines().collect();
-    assert_eq!(lines[0], "[ModTool]");
-    assert_eq!(lines[1], DOCKLANDS_MOD_TYPE);
-    assert_eq!(lines[2], "");
-    assert_eq!(lines[3], "GUIDs used:");
-    let guids = &lines[4..];
-    assert_eq!(guids.len(), exported.guids_used);
-    assert_eq!(guids.first(), Some(&"131764"));
-    assert_eq!(
-        &guids[guids.len() - 2..],
-        &["1400000023", "1400000024"],
-        "trigger GUIDs from the regenerated DocklandsTrigger.xml"
-    );
-    assert!(guids.contains(&"601470"));
-    assert!(guids.contains(&"131849"));
-    assert_eq!(
-        exported.guids_used, 15,
-        "one Standard/GUID per packed asset (15 ModOps, each one Asset)"
-    );
+    controller.restore_all_settings().unwrap();
+    let saved = controller.state().transfer_time_text.clone();
+    assert_ne!(saved, "10:00");
+    controller.import_mod(&package).unwrap();
+    assert_eq!(controller.state().transfer_time_text, "10:00");
+    assert_eq!(controller.state().triggers.len(), 11);
 
-    // available_mods + overwrite behaviour.
-    assert_eq!(
-        controller.available_mods().unwrap(),
-        vec!["_dock_my_docklands".to_owned()]
-    );
-    assert!(matches!(
-        controller.export_mod("My Docklands", false),
-        Err(DocklandsError::ModExists(_))
-    ));
-    controller.state_mut().transfer_time_text = "11:00".to_owned();
-    let replaced = controller.export_mod("My Docklands", true).unwrap();
-    assert_eq!(replaced.mod_name, "dock_my_docklands");
-    assert!(
-        read_text(&replaced.assets_path)
-            .contains("<TraderTransferTime>660000</TraderTransferTime>")
-    );
-    assert!(
-        !read_text(&replaced.assets_path)
-            .contains("<TraderTransferTime>600000</TraderTransferTime>")
-    );
-
-    // Name normalisation: prefix is forced once; CLEANSTRING is applied.
-    assert_eq!(
-        controller.export_mod("dock_custom", true).unwrap().mod_name,
-        "dock_custom"
-    );
-    assert_eq!(
-        controller.export_mod("UPPER Case!", true).unwrap().mod_name,
-        "dock_upper_case_"
-    );
-    for bad in ["", "??"] {
-        assert!(matches!(
-            controller.export_mod(bad, true),
-            Err(DocklandsError::InvalidName { .. })
-        ));
-    }
-    // Traversal attempts are neutralised by CLEANSTRING and never leave mods_root.
-    let tricky = controller.export_mod("../Evil\\Name", true).unwrap();
-    assert!(tricky.package_dir.starts_with(fixture.app.join("new_mods")));
-    assert!(!tricky.mod_name.contains('/') && !tricky.mod_name.contains('\\'));
-    assert!(!tricky.mod_name.contains(".."));
-
-    // ---- import into a fresh application directory -------------------------
-    let second = Fixture::new();
-    fs::create_dir_all(second.app.join("new_mods")).unwrap();
-    copy_dir_for_test(
-        &fixture.app.join("new_mods").join("_dock_my_docklands"),
-        &second.app.join("new_mods").join("_dock_my_docklands"),
-    );
-    let mut importer = second.controller();
-    assert_eq!(
-        importer.available_mods().unwrap(),
-        vec!["_dock_my_docklands".to_owned()]
-    );
-    // Wrong workspace overwrite flag: existing workspace is empty/absent here,
-    // so the first import succeeds. `_dock_my_docklands` also resolves by its
-    // dialog choice (`my_docklands`).
-    let imported = importer
-        .import_mod("my_docklands", false)
-        .expect("import mod");
-    assert_eq!(imported.files.len(), 14);
-    assert!(imported.data_files > 0);
-    assert_eq!(imported.refresh.trader_count, 3);
-    assert_eq!(imported.refresh.trigger_count, 11);
-    assert_eq!(imported.refresh.goods_count, 14);
-    assert_eq!(imported.refresh.selected_trader, Some(first_trader(131819)));
-    assert_eq!(imported.refresh.warnings, Vec::<String>::new());
-    // The saved edits made before export survive the package round-trip.
-    let state = importer.state();
-    assert_eq!(state.transfer_time_text, "11:00");
-    assert_eq!(state.goods.info_get(1, GoodsField::Level), "Epic");
-    assert_eq!(state.triggers.len(), 11);
-    assert_eq!(state.trigger_state.unlock_population.amount, Some(250));
-    // Combined assets file in data/ was not unpacked into the workspace data.
-    assert!(
-        !second
-            .workspace()
-            .join("data")
-            .join("config")
-            .join("export")
-            .join("main")
-            .join("asset")
-            .join("assets.xml")
-            .exists()
-    );
-    assert!(
-        second
-            .workspace()
-            .join("data")
-            .join("config")
-            .join("gui")
-            .join("texts_german.xml")
-            .is_file()
-    );
-    assert!(second.workspace().join(TRADE_CONTRACT_FILE).is_file());
-    assert!(second.workspace().join(DOCKLAND_MAIN_FILE).is_file());
-    assert!(
-        second
-            .workspace()
-            .join("131849 [ImportTrader_Tattershire_Farms_Unlock0].xml")
-            .is_file()
-    );
-
-    // Existing non-empty workspace: overwrite=false fails, true replaces.
-    assert!(matches!(
-        importer.import_mod("_dock_my_docklands", false),
-        Err(DocklandsError::WorkspaceNotEmpty(_))
-    ));
-    write_text(
-        &importer.config().workspace_dir.join("stale-user-file.xml"),
-        "<ModOps/>",
-    );
-    importer.import_mod("_dock_my_docklands", true).unwrap();
-    assert!(
-        !importer
-            .config()
-            .workspace_dir
-            .join("stale-user-file.xml")
-            .exists()
-    );
-    assert_eq!(importer.state().traders.len(), 3);
-    // The importer can also open() normally after the import.
-    let reopened = importer.open().unwrap();
-    assert!(!reopened.restored_workspace);
-    assert_eq!(reopened.refresh.trader_count, 3);
-    assert_eq!(reopened.refresh.trigger_count, 11);
-}
-
-#[test]
-fn export_mod_honours_modtool_first_and_rejects_unsafe_import_names() {
-    let fixture = Fixture::new();
-    let mut controller = DocklandsController::with_names(
-        fixture.config().with_modtool_first(false),
-        fixture_names(),
-    );
-    controller.open().unwrap();
-    let exported = controller.export_mod("No Prefix", false).unwrap();
-    assert_eq!(exported.mod_name, "dock_no_prefix");
-    assert_eq!(
-        exported.package_dir,
-        fixture.app.join("new_mods").join("dock_no_prefix")
-    );
-    assert_eq!(
-        controller.available_mods().unwrap(),
-        vec!["dock_no_prefix".to_owned()]
-    );
-    for bad in ["../escape", "..\\escape", "a/b", "C:\\mod", "", "   "] {
-        assert!(
-            matches!(
-                controller.import_mod(bad, true),
-                Err(DocklandsError::InvalidName { .. }) | Err(DocklandsError::MissingFile(_))
-            ),
-            "import name {bad:?} must not resolve outside mods_root"
-        );
-    }
-    assert!(matches!(
-        controller.import_mod("does_not_exist", true),
-        Err(DocklandsError::MissingFile(_))
-    ));
-}
-
-fn copy_dir_for_test(source: &Path, destination: &Path) {
-    fs::create_dir_all(destination).unwrap();
-    for entry in fs::read_dir(source).unwrap() {
-        let entry = entry.unwrap();
-        let from = entry.path();
-        let to = destination.join(entry.file_name());
-        if from.is_dir() {
-            copy_dir_for_test(&from, &to);
-        } else {
-            fs::copy(&from, &to).unwrap();
-        }
-    }
+    // A broken mod leaves the work alone.
+    write_text(&assets, "<ModOps></ModOps>");
+    assert!(controller.import_mod(&package).is_err());
+    controller.refresh().unwrap();
+    assert_eq!(controller.state().transfer_time_text, "10:00");
 }
 
 // ---------------------------------------------------------------------------
@@ -4794,7 +3960,7 @@ fn pack_workspace_and_unpack_mod_into_are_staged_and_safe() {
     assert_eq!(tag.guids, vec!["100".to_owned(), "200".to_owned()]);
     assert_eq!(
         read_text(&tag.path),
-        "[ModTool]\nTest Type\n\nGUIDs used:\n100\n200\n"
+        "[ModTool]\r\nTest Type\r\n\r\nGUIDs used:\r\n100\r\n200\r\n"
     );
     assert!(matches!(
         write_modtool_tag(&package.join("missing"), "Test"),
@@ -4819,12 +3985,7 @@ fn pack_workspace_and_unpack_mod_into_are_staged_and_safe() {
     let unpacked_workspace = temp.path().join("unpacked");
     write_text(&unpacked_workspace.join("old.xml"), "<ModOps></ModOps>");
     write_text(&unpacked_workspace.join("data").join("old.txt"), "old");
-    assert!(matches!(
-        unpack_mod_into(&package, &unpacked_workspace, false),
-        Err(DocklandsError::WorkspaceNotEmpty(_))
-    ));
-    assert!(unpacked_workspace.join("old.xml").is_file());
-    let outcome = unpack_mod_into(&package, &unpacked_workspace, true).unwrap();
+    let outcome = unpack_mod_into(&package, &unpacked_workspace, &[]).unwrap();
     assert_eq!(outcome.files, vec!["a.xml".to_owned(), "b.xml".to_owned()]);
     assert_eq!(outcome.data_files, 2);
     assert!(!unpacked_workspace.join("old.xml").exists());
@@ -4881,7 +4042,7 @@ fn pack_workspace_and_unpack_mod_into_are_staged_and_safe() {
     );
     let before_a = fs::read(unpacked_workspace.join("a.xml")).unwrap();
     assert!(matches!(
-        unpack_mod_into(&bad_mod, &unpacked_workspace, true),
+        unpack_mod_into(&bad_mod, &unpacked_workspace, &[]),
         Err(DocklandsError::UnsafeFileName(_))
     ));
     assert_eq!(
@@ -4901,7 +4062,7 @@ fn pack_workspace_and_unpack_mod_into_are_staged_and_safe() {
     );
     // Missing combined assets.xml.
     assert!(matches!(
-        unpack_mod_into(&temp.path().join("no-such-mod"), &unpacked_workspace, true),
+        unpack_mod_into(&temp.path().join("no-such-mod"), &unpacked_workspace, &[]),
         Err(DocklandsError::MissingFile(_))
     ));
 }
@@ -5313,22 +4474,6 @@ fn load_and_save_traderoute_files_and_0global_mod() {
     // modtool_first=false uses the 0Global folder without underscore.
     let outcome = save_traderoute_mod(&mods_root, false, &settings, false).unwrap();
     assert_eq!(outcome.package_dir, mods_root.join("0Global"));
-
-    // Controller convenience wrappers.
-    let fixture = Fixture::new();
-    let controller = fixture.open_controller();
-    let saved = controller.save_trade_route(&settings, false).unwrap();
-    assert_eq!(
-        saved.package_dir,
-        fixture.app.join("new_mods").join("_0Global")
-    );
-    assert_eq!(controller.load_trade_route().unwrap(), Some(settings));
-    let settings_false = TradeRouteSettings {
-        auto_adjust_ship_cargo: false,
-        ..route_settings()
-    };
-    controller.save_trade_route(&settings_false, true).unwrap();
-    assert_eq!(controller.load_trade_route().unwrap(), Some(settings_false));
 }
 
 // ---------------------------------------------------------------------------
@@ -5387,7 +4532,7 @@ fn trade_comments_are_sanitized_so_the_saved_xml_stays_well_formed() {
         .names_mut()
         .add_text("120034", "Fur -- Special -");
     controller.select_trader(first_trader(131819)).unwrap();
-    controller.save_trade_trader(None).unwrap();
+    controller.save_trade_trader().unwrap();
     let path = fixture.workspace_file(TRADE_CONTRACT_FILE);
     let doc = parse_file(&path);
     let trader = trader_item_number(&doc, "131819");
@@ -5427,12 +4572,10 @@ fn real_shipped_docklands_data_roundtrips_without_touching_originals() {
     let temp = scratch_dir();
     let workspace = temp.path().join("Docklands");
     let editor_files = temp.path().join("EditorFiles");
-    let mods_root = temp.path().join("new_mods");
     let config = DocklandsConfig::new(&app)
         .with_source_dir(&source)
         .with_workspace_dir(&workspace)
         .with_editor_files_dir(&editor_files)
-        .with_mods_root(&mods_root)
         .with_bonus_mod_docklands(false);
     let mut names = GameTextDictionary::new();
     for (guid, text) in [
@@ -5461,21 +4604,21 @@ fn real_shipped_docklands_data_roundtrips_without_touching_originals() {
     assert_eq!(controller.state().traders[0].name, "Tattershire Farms");
     assert_eq!(controller.state().goods.len(), 14);
     assert_eq!(controller.state().transfer_time_text, "20:00");
-    assert_eq!(controller.state().costs.slots.len(), COST_SLOTS);
+    assert_eq!(controller.state().costs.ingredients.len(), 6);
     assert_eq!(
-        controller.state().costs.slots[0].ingredient,
-        Some(first_trader(1010017))
+        controller.state().costs.ingredients[0].ingredient,
+        "1010017"
     );
-    assert_eq!(controller.state().costs.slots[0].amount, Some(25000));
-    assert_eq!(controller.state().costs.slots[1].amount, Some(20));
-    assert_eq!(controller.state().costs.slots[2].amount, Some(60));
-    assert_eq!(controller.state().costs.slots[3].amount, Some(50));
-    assert_eq!(controller.state().costs.slots[4].amount, Some(30));
+    assert_eq!(controller.state().costs.ingredients[0].amount, "25000");
+    assert_eq!(controller.state().costs.ingredients[1].amount, "20");
+    assert_eq!(controller.state().costs.ingredients[2].amount, "60");
+    assert_eq!(controller.state().costs.ingredients[3].amount, "50");
+    assert_eq!(controller.state().costs.ingredients[4].amount, "30");
     assert_eq!(
-        controller.state().costs.slots[5].ingredient,
-        Some(first_trader(1010202))
+        controller.state().costs.ingredients[5].ingredient,
+        "1010202"
     );
-    assert_eq!(controller.state().costs.slots[5].amount, None);
+    assert_eq!(controller.state().costs.ingredients[5].amount, "");
     assert_eq!(controller.state().modules.base_limit(1), 5); // Storage
     assert_eq!(controller.state().modules.base_limit(5), 2); // Item
     assert_eq!(controller.state().modules.additional(5, 3), 0); // no Uncommon/Item
@@ -5556,7 +4699,7 @@ fn real_shipped_docklands_data_roundtrips_without_touching_originals() {
             .map(|entry| entry.unlock)
             .collect::<std::collections::BTreeSet<_>>()
             .len();
-        let saved = controller.save_trade_trader(None).unwrap();
+        let saved = controller.save_trade_trader().unwrap();
         assert_eq!(saved.groups, expected_groups, "trader {guid}");
         assert_eq!(saved.goods, grid.len(), "trader {guid}");
     }

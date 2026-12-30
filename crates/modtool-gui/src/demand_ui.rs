@@ -197,6 +197,7 @@
 //!     `UPDATEDEMANDPREVIEW` sets the tooltip and empty text even when the
 //!     product has no icon (source lines 74973–74975 / 74981–74983).
 
+use modtool_core::autoit::autoit_int;
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -379,30 +380,6 @@ const RES_FILE_BACK_UNCOMMON: &str = "back_uncommon.bmp";
 // ---------------------------------------------------------------------------
 // Small helpers
 // ---------------------------------------------------------------------------
-
-/// AutoIt `Int()`-style integer conversion (leading whitespace, optional sign,
-/// leading ASCII digits; anything else is `0`).
-fn autoit_int(value: &str) -> i64 {
-    let trimmed = value.trim_start();
-    let mut chars = trimmed.chars().peekable();
-    let mut sign = 1i64;
-    if let Some(&first) = chars.peek() {
-        if first == '-' {
-            sign = -1;
-            chars.next();
-        } else if first == '+' {
-            chars.next();
-        }
-    }
-    let digits: String = chars.take_while(char::is_ascii_digit).collect();
-    if digits.is_empty() {
-        return 0;
-    }
-    digits
-        .parse::<i64>()
-        .map(|value| value.saturating_mul(sign))
-        .unwrap_or(if sign < 0 { i64::MIN } else { i64::MAX })
-}
 
 fn trimmed_text(doc: &Document, id: NodeId) -> Option<String> {
     doc.text_content(id).map(|text| text.trim().to_owned())
@@ -1796,14 +1773,6 @@ pub fn run_demand_preview(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn autoit_int_matches_leading_number_parsing() {
-        assert_eq!(autoit_int("123"), 123);
-        assert_eq!(autoit_int("  -4x"), -4);
-        assert_eq!(autoit_int("abc"), 0);
-        assert_eq!(autoit_int(""), 0);
-    }
 
     #[test]
     fn preview_classification_and_needs_rules_differ_like_the_source() {

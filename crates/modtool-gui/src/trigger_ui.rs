@@ -205,37 +205,10 @@ fn translated_name(texts: &dyn TriggerTextSource, guid: Guid) -> Option<String> 
     }
 }
 
-fn source_label(source: TriggerMatchSource) -> &'static str {
-    match source {
-        TriggerMatchSource::Cache => "cache",
-        TriggerMatchSource::TriggerDefinition => "definition",
-    }
-}
-
-/// Format one [`TriggerMatch`] as a chooser row:
-/// `name — GUID (source, roles)` where `roles` is `unlock`, `unhide`,
-/// `unlock+unhide` or omitted when neither flag is set.
-///
-/// The name is `match.name`; when empty the text dictionary translation of
-/// the GUID is used, else the GUID itself.
-pub fn trigger_choice_label(match_: &TriggerMatch, texts: &dyn TriggerTextSource) -> String {
-    let guid_text = match_.guid.to_string();
-    let name = match_.name.trim();
-    let name = if name.is_empty() {
-        translated_name(texts, match_.guid).unwrap_or_else(|| guid_text.clone())
-    } else {
-        name.to_owned()
-    };
-    let roles = match (match_.unlock, match_.unhide) {
-        (true, true) => ", unlock+unhide",
-        (true, false) => ", unlock",
-        (false, true) => ", unhide",
-        (false, false) => "",
-    };
-    format!(
-        "{name} — {guid_text} ({}{roles})",
-        source_label(match_.source)
-    )
+/// A row of the question: the name of the trigger's file (63448).
+pub fn trigger_choice_label(match_: &TriggerMatch) -> String {
+    let name = match_.path.file_name();
+    name.map_or_else(String::new, |name| name.to_string_lossy().into_owned())
 }
 
 fn unique_entries(labels: impl IntoIterator<Item = String>) -> Vec<String> {
@@ -252,18 +225,9 @@ fn unique_entries(labels: impl IntoIterator<Item = String>) -> Vec<String> {
     entries
 }
 
-/// Format all matches as unique chooser rows (order = match index order;
-/// duplicate labels get a ` (#2)`, ` (#3)`, … suffix so the selected entry
-/// maps back to the exact match index even when the dialog sorts rows).
-pub fn trigger_choice_entries(
-    matches: &[TriggerMatch],
-    texts: &dyn TriggerTextSource,
-) -> Vec<String> {
-    unique_entries(
-        matches
-            .iter()
-            .map(|match_| trigger_choice_label(match_, texts)),
-    )
+/// The rows of the question, in the order of the matches.
+pub fn trigger_choice_entries(matches: &[TriggerMatch]) -> Vec<String> {
+    matches.iter().map(trigger_choice_label).collect()
 }
 
 fn import_source_label(source: TriggerImportSource) -> &'static str {
@@ -469,7 +433,7 @@ impl TriggerChooser {
         if matches.is_empty() {
             return Err("no trigger matches to choose from".to_owned());
         }
-        let entries = trigger_choice_entries(matches, texts);
+        let entries = trigger_choice_entries(matches);
         let list = TriggerPickList::open(
             parent,
             lang,

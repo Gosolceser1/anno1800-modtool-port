@@ -185,11 +185,19 @@ pub fn building_outputs(
     Ok(out)
 }
 
-/// The changed `<Asset>`. It is written into a copy; the loaded game data stays
-/// as it is.
-pub fn building_asset(model: &BuildingModel, loaded: &LoadedCatalog) -> Result<String, String> {
-    let source =
-        serialize_asset_xml(&loaded.document, model.node).map_err(|error| error.to_string())?;
+/// The changed `<Asset>`, written into a copy: `source` is the working file
+/// (53466, 54062), without one the loaded object is copied.
+pub fn building_asset(
+    model: &BuildingModel,
+    source: Option<String>,
+    loaded: &LoadedCatalog,
+) -> Result<String, String> {
+    let source = match source {
+        Some(source) => source,
+        None => {
+            serialize_asset_xml(&loaded.document, model.node).map_err(|error| error.to_string())?
+        }
+    };
     let mut document = Document::parse(&source).map_err(|error| error.to_string())?;
     let node = document
         .root_element()

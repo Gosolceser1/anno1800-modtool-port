@@ -90,9 +90,9 @@ use windows_sys::Win32::Foundation::{
 use windows_sys::Win32::Graphics::Gdi::{
     BITMAP, BitBlt, CreateCompatibleDC, CreateFontW, CreateSolidBrush, DC_BRUSH, DEFAULT_CHARSET,
     DeleteDC, DeleteObject, FillRect, GetDC, GetDeviceCaps, GetObjectW, GetStockObject,
-    GetSysColorBrush, WHITE_BRUSH, HBITMAP, HBRUSH, HDC, HFONT, HGDIOBJ, InvalidateRect, LOGPIXELSY, NULL_BRUSH,
+    GetSysColorBrush, HBITMAP, HBRUSH, HDC, HFONT, HGDIOBJ, InvalidateRect, LOGPIXELSY, NULL_BRUSH,
     PROOF_QUALITY, ReleaseDC, SRCCOPY, SelectObject, SetBkColor, SetBkMode, SetDCBrushColor,
-    SetTextColor, UpdateWindow,
+    SetTextColor, UpdateWindow, WHITE_BRUSH,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Controls::{
@@ -114,21 +114,21 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, BM_GETIMAGE, CallWindowProcW, CreatePopupMenu, CreateWindowExW, DefWindowProcW,
-    DestroyMenu, DestroyWindow, DispatchMessageW, GA_ROOT, GetAncestor, GWL_EXSTYLE, GWL_STYLE, GWLP_USERDATA,
-    GWLP_WNDPROC, GetClassNameW, GetClientRect, GetCursorPos, GetMenuItemInfoW, GetParent, GetSystemMetrics,
-    GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW, HMENU,
-    HTCAPTION, HWND_NOTOPMOST, HWND_TOPMOST, IDC_ARROW, IDC_WAIT, IDI_APPLICATION, IsDialogMessageW,
-    IsIconic, IsWindow, IsWindowVisible, KillTimer, LWA_ALPHA, LWA_COLORKEY, LoadCursorW, LoadIconW,
-    MENUITEMINFOW, MF_GRAYED, MF_SEPARATOR, MF_STRING, MIIM_BITMAP, MSG, MessageBoxW,
-    MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW, QS_ALLINPUT, RegisterClassExW,
-    STM_GETIMAGE, SW_HIDE, SW_SHOW, SW_SHOWMINIMIZED, SW_SHOWNOACTIVATE, SWP_NOACTIVATE,
-    SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetCursor, SetForegroundWindow,
-    SetLayeredWindowAttributes, SetMenuItemInfoW, SetTimer, SetWindowLongPtrW, SetWindowPos,
-    SetWindowTextW, ShowWindow, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage,
-    WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_CTLCOLORBTN, WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX,
-    WM_CTLCOLORSTATIC, WM_DESTROY, WM_ERASEBKGND, WM_KEYDOWN, WM_MOUSEWHEEL, WM_MOVE, WM_NCDESTROY,
-    WM_NCLBUTTONDOWN, WM_NOTIFY, WM_QUIT, WM_SETCURSOR, WM_SETFONT, WM_SETTEXT, WNDCLASSEXW, WS_EX_TOPMOST,
-    WS_POPUP, WS_VISIBLE,
+    DestroyMenu, DestroyWindow, DispatchMessageW, GA_ROOT, GWL_EXSTYLE, GWL_STYLE, GWLP_USERDATA,
+    GWLP_WNDPROC, GetAncestor, GetClassNameW, GetClientRect, GetCursorPos, GetMenuItemInfoW,
+    GetParent, GetSystemMetrics, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW,
+    GetWindowTextW, HMENU, HTCAPTION, HWND_NOTOPMOST, HWND_TOPMOST, IDC_ARROW, IDC_WAIT,
+    IDI_APPLICATION, IsDialogMessageW, IsIconic, IsWindow, IsWindowVisible, KillTimer, LWA_ALPHA,
+    LWA_COLORKEY, LoadCursorW, LoadIconW, MENUITEMINFOW, MF_GRAYED, MF_SEPARATOR, MF_STRING,
+    MIIM_BITMAP, MSG, MessageBoxW, MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW, QS_ALLINPUT,
+    RegisterClassExW, STM_GETIMAGE, SW_HIDE, SW_SHOW, SW_SHOWMINIMIZED, SW_SHOWNOACTIVATE,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SendMessageW,
+    SetCursor, SetForegroundWindow, SetLayeredWindowAttributes, SetMenuItemInfoW, SetTimer,
+    SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, TPM_RETURNCMD, TPM_RIGHTBUTTON,
+    TrackPopupMenu, TranslateMessage, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_CTLCOLORBTN,
+    WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_DESTROY, WM_ERASEBKGND, WM_KEYDOWN,
+    WM_MOUSEWHEEL, WM_MOVE, WM_NCDESTROY, WM_NCLBUTTONDOWN, WM_NOTIFY, WM_QUIT, WM_SETCURSOR,
+    WM_SETFONT, WM_SETTEXT, WNDCLASSEXW, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
 };
 
 use crate::form::{
@@ -270,6 +270,8 @@ thread_local! {
     static FONTS: RefCell<HashMap<(u32, u16, String), isize>> = RefCell::new(HashMap::new());
     /// The last created editor window.
     static EDITOR_WINDOW: Cell<isize> = const { Cell::new(0) };
+    /// Windows that take care of their own events.
+    static HANDLERS: RefCell<HashMap<isize, fn(UiEvent)>> = RefCell::new(HashMap::new());
     /// `$G_GUI_X` / `$G_GUI_Y`
     static EDITOR_ORIGIN: Cell<Option<(i32, i32)>> = const { Cell::new(None) };
     /// Window with the busy cursor, or 0.
@@ -290,7 +292,26 @@ fn push_event(event: UiEvent) {
 
 /// Drain all native notifications received since the last call.
 pub fn drain_events() -> Vec<UiEvent> {
-    EVENTS.with(|queue| std::mem::take(&mut *queue.borrow_mut()))
+    let mut events = EVENTS.take();
+    events.retain(|event| {
+        let handler = handler_of(event.window() as HWND);
+        if let Some(handler) = handler {
+            handler(*event);
+        }
+        handler.is_none()
+    });
+    events
+}
+
+/// From now on `handler` gets the events of `window` and nobody else, whichever
+/// dialog is open.
+pub fn handle_events(window: HWND, handler: fn(UiEvent)) {
+    HANDLERS.with_borrow_mut(|handlers| handlers.insert(window as isize, handler));
+}
+
+fn handler_of(window: HWND) -> Option<fn(UiEvent)> {
+    let window = unsafe { GetAncestor(window, GA_ROOT) } as isize;
+    HANDLERS.with_borrow(|handlers| handlers.get(&window).copied())
 }
 
 fn rgb_to_colorref(rgb: u32) -> COLORREF {
@@ -805,6 +826,7 @@ unsafe extern "system" fn wnd_proc(
                 // control is destroyed individually).
                 let form = hwnd as isize;
                 BACKGROUNDS.with_borrow_mut(|colors| colors.remove(&form));
+                HANDLERS.with_borrow_mut(|handlers| handlers.remove(&form));
                 LISTVIEW_COLORS.with(|colors| {
                     colors.borrow_mut().retain(|_, state| state.form != form);
                 });
@@ -2037,7 +2059,11 @@ impl NativeForm {
         else {
             return;
         };
-        let state = if enabled { MF_STRING } else { MF_STRING | MF_GRAYED };
+        let state = if enabled {
+            MF_STRING
+        } else {
+            MF_STRING | MF_GRAYED
+        };
         with_wide(text, |text| unsafe {
             ModifyMenuW(menu, id, MF_BYCOMMAND | state, id as usize, text);
         });
@@ -2065,9 +2091,13 @@ impl NativeForm {
         let mut info: MENUITEMINFOW = unsafe { std::mem::zeroed() };
         info.cbSize = size_of::<MENUITEMINFOW>() as u32;
         info.fMask = MIIM_BITMAP;
-        info.hbmpItem = picture.as_ref().map_or(std::ptr::null_mut(), Picture::handle);
+        info.hbmpItem = picture
+            .as_ref()
+            .map_or(std::ptr::null_mut(), Picture::handle);
         for &menu in &self.menu_handles {
-            unsafe { SetMenuItemInfoW(menu as HMENU, id, 0 /* by command */, &info) };
+            unsafe {
+                SetMenuItemInfoW(menu as HMENU, id, 0 /* by command */, &info)
+            };
         }
         let mut pictures = self.menu_pictures.borrow_mut();
         match picture {
@@ -3432,6 +3462,11 @@ impl NativeForm {
         }
     }
 
+    pub fn move_to(&self, x: i32, y: i32) {
+        let flags = SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE;
+        unsafe { SetWindowPos(self.hwnd, std::ptr::null_mut(), x, y, 0, 0, flags) };
+    }
+
     /// Whether the form currently has `WS_EX_TOPMOST` set (after
     /// [`Self::set_topmost`](Self::set_topmost)).
     pub fn is_topmost(&self) -> bool {
@@ -3878,6 +3913,7 @@ pub fn should_drop_pump_message(active_modal: Option<HWND>, target: HWND, messag
     }
     if let Some(active) = active_modal
         && !window_belongs_to(active, target)
+        && handler_of(target).is_none()
     {
         return true;
     }
@@ -4260,7 +4296,10 @@ pub fn with_wide<T>(text: &str, f: impl FnOnce(*const u16) -> T) -> T {
 pub fn editor_origin() -> (i32, i32) {
     EDITOR_ORIGIN.get().unwrap_or_else(|| {
         let screen = |metric| unsafe { GetSystemMetrics(metric) };
-        ((screen(0) - EDITOR_SIZE.0) / 2, (screen(1) - EDITOR_SIZE.1) / 2)
+        (
+            (screen(0) - EDITOR_SIZE.0) / 2,
+            (screen(1) - EDITOR_SIZE.1) / 2,
+        )
     })
 }
 

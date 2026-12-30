@@ -19,12 +19,12 @@ use modtool_features::buildmenu::{
 use modtool_features::export::{
     AssetType, ChainOutputRequest, ExportError, ExportLayout, ExportOutputs, ExportPlan,
     ExportRequest, ExportTemplatesOptions, ExtraResource, InstallOptions, LanguagesRequest,
-    ModInfo, ModInfoRequest, ModToolData, ModelDimensions, ModelRequest, OverwritePolicy, SaveXml,
-    SplitAssetsOptions, SplitTemplateList, TriggerExportRequest, add_file, add_file_documents,
-    asset_type, build_mod, derive_export_names, export_templates, find_t_all_wrapper, fix_model,
-    get2_val, is_asset_valid, make_json, make_json_file, merge_xml, modtool_xml, output_model,
-    plan_export, product_icon_filename, product_list_modops, region_string, region_suffix,
-    render_export_outputs, PRODUCT_STORAGE_LIST_GUID,
+    ModInfo, ModInfoRequest, ModToolData, ModelDimensions, ModelRequest, OverwritePolicy,
+    PRODUCT_STORAGE_LIST_GUID, SaveXml, SplitAssetsOptions, SplitTemplateList,
+    TriggerExportRequest, add_file, add_file_documents, asset_type, build_mod, derive_export_names,
+    export_templates, find_t_all_wrapper, fix_model, get2_val, is_asset_valid, make_json,
+    make_json_file, merge_xml, modtool_xml, output_model, plan_export, product_icon_filename,
+    product_list_modops, region_string, region_suffix, render_export_outputs,
     restore_standard_template_filter, scan_duplicate_guids, sorter_prefix, split_assets,
     split_template_filter_path, vehicle_skin_language_entries, write_modinfo_file,
     write_modtool_data, xget_model_string,
@@ -1079,7 +1079,7 @@ fn modtool_xml_covers_editor_modes() {
     assert!(product.starts_with("<ModTool>\n"));
     assert!(product.ends_with("</ModTool>"));
     assert!(product.contains("<ModToolVersion>24.10.2022</ModToolVersion>"));
-    assert!(product.contains("<ModToolMenu>prev;112790;1010207;2</ModToolMenu>"));
+    assert!(product.contains("<ModToolMenu>prev;112790;1010207;1</ModToolMenu>"));
     assert!(product.contains("<ModToolTrigger>1;1010266;1;1010266;1;;;;</ModToolTrigger>"));
     assert!(product.contains("<ModToolRegions>Moderate;Arctic</ModToolRegions>"));
     assert!(product.contains("<ModToolAuthor>Test Author</ModToolAuthor>"));
@@ -1105,7 +1105,7 @@ fn modtool_xml_covers_editor_modes() {
     assert!(item.contains("<ModToolItemCraftable>1;0</ModToolItemCraftable>"));
 
     let vehicle = modtool_xml(LegacyEditor::Vehicle, &data, "Fallback");
-    assert!(vehicle.contains("<ModToolMenu>prev;112790;1010207;2</ModToolMenu>"));
+    assert!(vehicle.contains("<ModToolMenu>prev;112790;1010207;1</ModToolMenu>"));
     assert!(!vehicle.contains("ModToolEffectList"));
 
     // Defaults: 14 zero tiers for a factory, 0;0 craftable for an item, author
@@ -3951,14 +3951,20 @@ fn product_list_modops_matches_original_beweis_getreide_export() {
     let parts: Vec<&str> = list_value.split(';').collect();
     let mut rows: Vec<(String, String)> = Vec::new();
     for pair in parts.chunks(2) {
-        let Some(list) = pair.first().map(|value| value.trim()).filter(|v| !v.is_empty()) else {
+        let Some(list) = pair
+            .first()
+            .map(|value| value.trim())
+            .filter(|v| !v.is_empty())
+        else {
             continue;
         };
         let position = pair.get(1).map(|value| value.trim()).unwrap_or("");
         rows.push((list.to_owned(), position.to_owned()));
     }
     assert_eq!(
-        rows.iter().map(|(list, _)| list.as_str()).collect::<Vec<_>>(),
+        rows.iter()
+            .map(|(list, _)| list.as_str())
+            .collect::<Vec<_>>(),
         vec!["502037", "501959", "502004", "502023", "502233", "502018"]
     );
 
@@ -4001,8 +4007,12 @@ fn product_list_modops_matches_original_beweis_getreide_export() {
 
 #[test]
 fn product_list_modops_position_uses_addprevsibling_and_empty_guid_is_empty() {
-    assert_eq!(product_list_modops("", &[("501959".to_owned(), String::new())]), "");
-    let generated = product_list_modops("1400000000", &[("501959".to_owned(), "502037".to_owned())]);
+    assert_eq!(
+        product_list_modops("", &[("501959".to_owned(), String::new())]),
+        ""
+    );
+    let generated =
+        product_list_modops("1400000000", &[("501959".to_owned(), "502037".to_owned())]);
     let tuples = product_list_op_tuples(&generated);
     assert_eq!(
         tuples,

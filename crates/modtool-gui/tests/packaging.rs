@@ -4,7 +4,8 @@ use std::fs;
 use std::path::PathBuf;
 
 use modtool_gui::packaging::{
-    LANGUAGE_TEXT_FILES, MOD_GUID_BASE, ModPackageRequest, TextEntry, package_mod, sanitize_mod_folder_name, texts_modops_xml, zip_pack, zip_unpack,
+    LANGUAGE_TEXT_FILES, MOD_GUID_BASE, ModPackageRequest, TextEntry, package_mod,
+    sanitize_mod_folder_name, texts_modops_xml, zip_pack, zip_unpack,
 };
 use modtool_gui::resources::Resources;
 use modtool_mods::{GuidRangeRegistry, ModInfo, check_mod_path};

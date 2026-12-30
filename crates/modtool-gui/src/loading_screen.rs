@@ -37,7 +37,10 @@ const PICTURE: Rect = Rect {
 /// Covers `old_editor`, which may be null, until [`hide`]. `editor` chooses
 /// the picture. Does nothing while the window is already open.
 pub fn show(editor: EditorKind, old_editor: HWND, lang: Lang, resources: &Resources) {
-    if window().is_some() {
+    // The world map opens over the editor; `$G_FLICKER` turns this off.
+    let off = modtool_features::settings::Settings::load(&crate::paths::home(resources))
+        .is_ok_and(|load| load.settings.switch_effect);
+    if window().is_some() || editor == EditorKind::WorldMap || off {
         return;
     }
     let old_editor = ModalDesaturation::fixed(old_editor, resources, -50, -25);
@@ -55,6 +58,16 @@ pub fn show(editor: EditorKind, old_editor: HWND, lang: Lang, resources: &Resour
         _cursor,
         form,
     }));
+}
+
+/// Shows an editor that has loaded its object and takes the loading window
+/// away. `welcome`: with the help after the first start.
+pub fn reveal(editor: &NativeForm, welcome: bool, lang: Lang, resources: &Resources) {
+    editor.show();
+    hide();
+    if welcome && let Some(chapter) = crate::app::welcome_anchor_if_due(resources, lang) {
+        crate::help::show(&chapter, lang, resources);
+    }
 }
 
 pub fn hide() {
@@ -84,7 +97,14 @@ fn open(editor: EditorKind, lang: Lang, resources: &Resources) -> Result<NativeF
         ..CreateOptions::default()
     };
     let controls = controls(table.controls, picture);
-    let form = NativeForm::create(&table.window, controls, table.menus, resources, lang, options)?;
+    let form = NativeForm::create(
+        &table.window,
+        controls,
+        table.menus,
+        resources,
+        lang,
+        options,
+    )?;
     if let Some(image) = resources
         .res_file(picture)
         .and_then(|file| crate::icon_ui::decode_image(&file).ok())

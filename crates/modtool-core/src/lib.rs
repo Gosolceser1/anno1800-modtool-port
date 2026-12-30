@@ -6,6 +6,7 @@
 //! lossless-enough DOM for Anno asset XML ([`asset_xml`]).
 
 pub mod asset_xml;
+pub mod autoit;
 pub mod hash;
 pub mod manifest;
 pub mod path;

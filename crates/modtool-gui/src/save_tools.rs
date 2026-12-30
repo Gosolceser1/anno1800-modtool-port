@@ -525,16 +525,15 @@ fn pick_up(
     names: &GameTextDictionary,
     loaded: Option<&mut LoadedCatalog>,
 ) {
-    let layout =
-        PickupLayout::new(app_root).with_modtool_first(settings(app_root).modtool_first);
-    let report =
-        match pickup_mods_internal(&layout, names, &layout.new_mods_dir, Some(name), false) {
-            Ok(report) => report,
-            Err(error) => {
-                eprintln!("warning: PICKUPMODS: {error}");
-                return;
-            }
-        };
+    let layout = PickupLayout::new(app_root).with_modtool_first(settings(app_root).modtool_first);
+    let report = match pickup_mods_internal(&layout, names, &layout.new_mods_dir, Some(name), false)
+    {
+        Ok(report) => report,
+        Err(error) => {
+            eprintln!("warning: PICKUPMODS: {error}");
+            return;
+        }
+    };
     for warning in &report.warnings {
         eprintln!("warning: {warning}");
     }

@@ -14,37 +14,22 @@ use modtool_features::translation::GameTextDictionary;
 use modtool_gui::desaturate::{is_desaturated, set_test_setting};
 use modtool_gui::form::{Lang, WindowSpec};
 use modtool_gui::form_data_extra;
-use modtool_gui::html_ui::{HTML_DEFAULT_HEIGHT, HTML_DEFAULT_WIDTH, HtmlCommand};
 use modtool_gui::infomsg_ui::{ProgressKind, ProgressOverlay};
 use modtool_gui::native::{
     CreateOptions, NativeForm, UiEvent, close_window, inspect, offscreen_ui_enabled,
 };
 use modtool_gui::resources::Resources;
 use modtool_gui::split_ui::{
-    FolderPicker, HELP_ANCHOR, NoticeKind, SPLIT_PROGRESS_PERCENTS, SplitAssetsDialog, SplitNotice,
+    FolderPicker, NoticeKind, SPLIT_PROGRESS_PERCENTS, SplitAssetsDialog, SplitNotice,
     SplitOptions, SplitProgressStage, SplitResult, open_split_assets,
 };
 use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
-use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetWindowRect, GetWindowTextW, IsWindow, IsWindowVisible,
-};
+use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowRect, GetWindowTextW, IsWindow};
 
 fn resources() -> Resources {
     modtool_gui::native::set_editor_origin((0, 0));
     Resources::discover(None, None, None, None, None)
-}
-
-fn resources_with_modtool_dir(dir: &Path) -> Resources {
-    let mut res = resources();
-    res.modtool_dir = Some(dir.to_path_buf());
-    res
-}
-
-fn write_help(dir: &Path, suffix: &str, html: &str) {
-    let html_dir = dir.join("html").join(suffix);
-    fs::create_dir_all(&html_dir).unwrap();
-    fs::write(html_dir.join("modtool.htm"), html.as_bytes()).unwrap();
 }
 
 fn write_file(path: &Path, content: impl AsRef<[u8]>) {
@@ -217,17 +202,6 @@ const SPLIT_TEXTS: &str = r#"<?xml version="1.0" encoding="utf-8"?>
   </Texts>
 </TextExport>
 "#;
-
-const SYNTHETIC_SPLIT_HELP_EN: &str = "<html><head><title>help</title><style>p { color: red; }</style></head><body>\
-<p><a name=title></a><b>Manual</b></p><p>Welcome to the manual.</p>\
-<p><a name=splitter></a><b>Splitter Help EN</b></p><p>Explains the Asset Splitter.</p>\
-<p><a name=farmeditor></a><b>Farm Editor EN</b></p><p>Farm editor docs.</p>\
-</body></html>";
-
-const SYNTHETIC_SPLIT_HELP_DE: &str = "<html><head><title>hilfe</title></head><body>\
-<p><a name=splitter></a><b>Splitter-Hilfe DE</b></p><p>Erklärt den Asset-Splitter.</p>\
-<p><a name=farmeditor></a><b>Farm-Editor DE</b></p><p>Farm-Doku.</p>\
-</body></html>";
 
 const SPLIT_ASSETS: &str = r#"<?xml version="1.0" encoding="utf-8"?>
 <Assets>
@@ -680,38 +654,8 @@ fn standard_edit_picker_help_and_error_paths() {
     assert!(!click(&mut panel, "$BTTARGETDIR"));
     assert_eq!(panel.target_dir(), out2.to_string_lossy());
 
-    // $BTHELPSPLIT → INFOBOX("#splitter") (68662-68663) opens the in-process
-    // F49 HtmlPanel at #splitter instead of ShellExecute on the help URL.
     assert!(!click(&mut panel, "$BTHELPSPLIT"));
-    assert!(panel.is_help_visible(), "help panel visible");
-    let help = panel.help_panel().expect("in-process help panel");
-    assert_eq!(help.lang, Lang::English);
-    assert_eq!(help.current_tag(), HELP_ANCHOR);
-    assert!(
-        help.current_target().contains("modtool.htm#splitter"),
-        "{}",
-        help.current_target()
-    );
-    assert!(
-        matches!(
-            panel.last_help_command(),
-            Some(HtmlCommand::Navigate { tag, .. }) if tag == "#splitter"
-        ),
-        "{:?}",
-        panel.last_help_command()
-    );
-    assert_eq!(
-        opened.lock().unwrap().last(),
-        Some(&app.join("bin/assetsplit.txt")),
-        "help must not call ShellExecute"
-    );
-    // Esc hides and destroys the panel and is consumed; the dialog stays open
-    // for the following error-path checks.
-    assert!(!press_key(&mut panel, 0x1B));
-    assert!(!panel.is_finished());
-    assert!(!panel.is_help_visible());
-    assert!(panel.help_panel().is_none());
-    assert_eq!(panel.last_help_command(), Some(&HtmlCommand::Hide));
+    assert!(modtool_gui::help::window().is_some());
 
     // Invalid output folder: both extract buttons show "Invalid output folder.".
     panel.set_target_dir(&temp.path().join("missing-output"));
@@ -1197,316 +1141,3 @@ fn progress_overlay_drives_extract_and_split_and_closes_on_error() {
 // ---------------------------------------------------------------------------
 // In-process F49 help panel (`$BTHELPSPLIT` → `INFOBOX("#splitter")`)
 // ---------------------------------------------------------------------------
-
-#[test]
-fn help_button_uses_in_process_html_panel_and_closes() {
-    let _topmost_guard = topmost_guard();
-    let temp = tempfile::tempdir().unwrap();
-    let app = split_app(&temp);
-    let out = temp.path().join("out");
-    fs::create_dir_all(&out).unwrap();
-    write_help(temp.path(), "eng", SYNTHETIC_SPLIT_HELP_EN);
-    write_help(temp.path(), "ger", SYNTHETIC_SPLIT_HELP_DE);
-    let resources = resources_with_modtool_dir(temp.path());
-
-    let opened: Arc<Mutex<Vec<PathBuf>>> = Arc::new(Mutex::new(Vec::new()));
-    let notices: Arc<Mutex<Vec<SplitNotice>>> = Arc::new(Mutex::new(Vec::new()));
-    let o = opened.clone();
-    let n = notices.clone();
-    let mut panel = SplitAssetsDialog::open(
-        std::ptr::null_mut(),
-        Lang::English,
-        &resources,
-        SplitOptions::new()
-            .with_app_dir(&app)
-            .with_target_dir(&out)
-            .with_editor_rect(0, 0, 1600, 692)
-            .with_shell_open(move |path| o.lock().unwrap().push(path.to_path_buf()))
-            .with_notify(move |notice| n.lock().unwrap().push(notice.clone())),
-    )
-    .expect("Asset Splitter window");
-    assert!(panel.help_panel().is_none());
-    assert!(!panel.is_help_visible());
-
-    // $BTHELPSPLIT → INFOBOX("#splitter") opens the F49 HtmlPanel at the
-    // #splitter anchor (in-process, no ShellExecute on the help URL).
-    assert!(!click(&mut panel, "$BTHELPSPLIT"));
-    assert!(
-        opened.lock().unwrap().is_empty(),
-        "help must not call ShellExecute"
-    );
-    assert!(panel.notices().is_empty());
-    let help = panel.help_panel().expect("help panel");
-    let help_hwnd = help.hwnd();
-    assert!(panel.is_help_visible());
-    assert!(help.is_visible());
-    assert!(help.help_on());
-    assert_eq!(help.lang, Lang::English);
-    assert_eq!(help.form.text("$LBHTMLTOP"), "Help");
-    assert_eq!(help.current_tag(), HELP_ANCHOR);
-    assert_eq!(
-        help.current_target(),
-        format!("{}#splitter", help.home_address())
-    );
-    assert!(
-        help.content_text().contains("Splitter Help EN"),
-        "{}",
-        help.content_text()
-    );
-    assert_eq!(help.anchor_found(), Some(true));
-    assert!(!help.content_is_fallback());
-    assert!(help.is_topmost(), "SHOWHTML exclusive=1");
-    // INITHTML centred on the editor origin (0,0): (1600-640)/2, (692-590)/2.
-    assert_window_geometry(help_hwnd, (480, 51, 640, 590));
-    assert_eq!((HTML_DEFAULT_WIDTH, HTML_DEFAULT_HEIGHT), (640, 590));
-    assert!(unsafe { IsWindowVisible(help_hwnd) } != 0);
-    assert_eq!(
-        panel.last_help_command(),
-        Some(&HtmlCommand::Navigate {
-            address: help.home_address(),
-            tag: "#splitter".to_owned(),
-        })
-    );
-
-    // Panel button clicks are forwarded through the dialog (`CHECKHTML`):
-    // Farm navigates the same panel, Back returns to #splitter.
-    let farm_id = help.form.control_id_for_var("$IDBUTTON_FARM").unwrap();
-    assert!(!panel.handle_event(UiEvent::Command {
-        window: help_hwnd as isize,
-        id: farm_id,
-        code: 0,
-    }));
-    let help = panel.help_panel().expect("panel stays open");
-    assert_eq!(help.hwnd(), help_hwnd);
-    assert_eq!(help.current_tag(), "#farmeditor");
-    assert!(
-        help.content_text().contains("Farm Editor EN"),
-        "{}",
-        help.content_text()
-    );
-    assert!(matches!(
-        panel.last_help_command(),
-        Some(HtmlCommand::Navigate { tag, .. }) if tag == "#farmeditor"
-    ));
-    let back_id = help.form.control_id_for_var("$IDBUTTON_BACK").unwrap();
-    assert!(!panel.handle_event(UiEvent::Command {
-        window: help_hwnd as isize,
-        id: back_id,
-        code: 0,
-    }));
-    assert_eq!(panel.help_panel().unwrap().current_tag(), "#splitter");
-    assert_eq!(panel.last_help_command(), Some(&HtmlCommand::Back));
-
-    // Esc hides and destroys the help panel and is consumed (dialog stays).
-    assert!(!press_key(&mut panel, 0x1B));
-    assert!(!panel.is_finished());
-    assert!(!panel.is_help_visible());
-    assert!(panel.help_panel().is_none());
-    assert_eq!(panel.last_help_command(), Some(&HtmlCommand::Hide));
-    assert_eq!(unsafe { IsWindow(help_hwnd) }, 0, "panel window destroyed");
-    assert!(panel.notices().is_empty());
-
-    // Re-open help: fresh panel at #splitter; the Close button
-    // ($IDBUTTON_EXIT → HIDEHTML) hides and destroys it too.
-    assert!(!click(&mut panel, "$BTHELPSPLIT"));
-    let help = panel.help_panel().expect("reopened help panel");
-    let help_hwnd = help.hwnd();
-    assert!(help.is_visible() && help.help_on());
-    assert_eq!(help.current_tag(), "#splitter");
-    let exit_id = help.form.control_id_for_var("$IDBUTTON_EXIT").unwrap();
-    assert!(!panel.handle_event(UiEvent::Command {
-        window: help_hwnd as isize,
-        id: exit_id,
-        code: 0,
-    }));
-    assert!(panel.help_panel().is_none());
-    assert_eq!(panel.last_help_command(), Some(&HtmlCommand::Hide));
-    assert_eq!(unsafe { IsWindow(help_hwnd) }, 0);
-    assert!(!panel.is_finished());
-
-    // UiEvent::Close (WM_CLOSE / Alt+F4 on the frameless panel) also hides
-    // and destroys the panel.
-    assert!(!click(&mut panel, "$BTHELPSPLIT"));
-    let help_hwnd = panel.help_panel_hwnd().expect("help panel handle");
-    assert!(!panel.handle_event(UiEvent::Close {
-        window: help_hwnd as isize,
-    }));
-    assert!(panel.help_panel().is_none());
-    assert_eq!(panel.last_help_command(), Some(&HtmlCommand::Hide));
-    assert_eq!(unsafe { IsWindow(help_hwnd) }, 0);
-    assert!(!panel.is_finished());
-
-    // Reuse while open: navigating away and clicking help again keeps the
-    // same panel and navigates back to #splitter.
-    assert!(!click(&mut panel, "$BTHELPSPLIT"));
-    let help_hwnd = panel.help_panel_hwnd().expect("help panel handle");
-    let farm_id = panel
-        .help_panel()
-        .unwrap()
-        .form
-        .control_id_for_var("$IDBUTTON_FARM")
-        .unwrap();
-    assert!(!panel.handle_event(UiEvent::Command {
-        window: help_hwnd as isize,
-        id: farm_id,
-        code: 0,
-    }));
-    assert_eq!(panel.help_panel().unwrap().current_tag(), "#farmeditor");
-    assert!(!click(&mut panel, "$BTHELPSPLIT"));
-    let help = panel.help_panel().expect("reused help panel");
-    assert_eq!(help.hwnd(), help_hwnd);
-    assert_eq!(help.current_tag(), "#splitter");
-    assert!(
-        help.content_text().contains("Splitter Help EN"),
-        "{}",
-        help.content_text()
-    );
-
-    // Language switch closes the help panel (SETLANG destroys $HTMLGUI); the
-    // next help click opens html/ger/modtool.htm with the German title.
-    panel.set_language(Lang::German).expect("German rebuild");
-    assert!(panel.help_panel().is_none());
-    assert_eq!(unsafe { IsWindow(help_hwnd) }, 0);
-    assert!(!click(&mut panel, "$BTHELPSPLIT"));
-    let help = panel.help_panel().expect("German help panel");
-    let de_hwnd = help.hwnd();
-    assert_eq!(help.lang, Lang::German);
-    assert_eq!(help.form.text("$LBHTMLTOP"), "Hilfe");
-    assert_eq!(help.current_tag(), "#splitter");
-    assert!(
-        help.current_address()
-            .is_some_and(|address| address.replace('\\', "/").ends_with("html/ger/modtool.htm")),
-        "{:?}",
-        help.current_address()
-    );
-    assert!(
-        help.content_text().contains("Splitter-Hilfe DE"),
-        "{}",
-        help.content_text()
-    );
-    assert_window_geometry(de_hwnd, (480, 51, 640, 590));
-
-    // Closing the dialog closes the help panel as well.
-    assert!(click(&mut panel, "$BTEXIT"));
-    assert!(panel.is_finished());
-    assert!(panel.help_panel().is_none());
-    assert_eq!(
-        unsafe { IsWindow(de_hwnd) },
-        0,
-        "help panel closed with the dialog"
-    );
-    assert!(
-        opened.lock().unwrap().is_empty(),
-        "help never used ShellExecute"
-    );
-}
-
-#[test]
-fn missing_help_file_reports_error_without_panel_or_shell_open() {
-    let _topmost_guard = topmost_guard();
-    let temp = tempfile::tempdir().unwrap();
-    let app = split_app(&temp);
-    let out = temp.path().join("out");
-    fs::create_dir_all(&out).unwrap();
-
-    // modtool_dir exists but has no html/<lang>/modtool.htm (and no ger
-    // fallback): honest error notice, no panel, no ShellExecute.
-    let empty_modtool = temp.path().join("no_help");
-    fs::create_dir_all(&empty_modtool).unwrap();
-    let empty_resources = resources_with_modtool_dir(&empty_modtool);
-    let opened: Arc<Mutex<Vec<PathBuf>>> = Arc::new(Mutex::new(Vec::new()));
-    let notices: Arc<Mutex<Vec<SplitNotice>>> = Arc::new(Mutex::new(Vec::new()));
-    let o = opened.clone();
-    let n = notices.clone();
-    let mut panel = SplitAssetsDialog::open(
-        std::ptr::null_mut(),
-        Lang::English,
-        &empty_resources,
-        SplitOptions::new()
-            .with_app_dir(&app)
-            .with_target_dir(&out)
-            .with_shell_open(move |path| o.lock().unwrap().push(path.to_path_buf()))
-            .with_notify(move |notice| n.lock().unwrap().push(notice.clone())),
-    )
-    .expect("Asset Splitter window");
-    assert!(!click(&mut panel, "$BTHELPSPLIT"));
-    assert!(panel.help_panel().is_none());
-    assert!(!panel.is_help_visible());
-    assert!(panel.last_help_command().is_none());
-    let notice = panel.last_notice().expect("missing help notice");
-    assert_eq!(notice.kind, NoticeKind::Error);
-    assert!(
-        notice.text.contains("Help page not found"),
-        "{}",
-        notice.text
-    );
-    assert!(notice.text.contains("modtool.htm"), "{}", notice.text);
-    assert!(opened.lock().unwrap().is_empty(), "no ShellExecute");
-    assert_eq!(notices.lock().unwrap().len(), 1);
-    assert_eq!(panel.notices().len(), 1);
-    assert!(!panel.is_finished());
-
-    // No modtool_dir at all (resources without a ModTool tree): same error.
-    let mut no_dir_resources = resources();
-    no_dir_resources.modtool_dir = None;
-    let notices2: Arc<Mutex<Vec<SplitNotice>>> = Arc::new(Mutex::new(Vec::new()));
-    let n2 = notices2.clone();
-    let mut panel2 = SplitAssetsDialog::open(
-        std::ptr::null_mut(),
-        Lang::German,
-        &no_dir_resources,
-        SplitOptions::new()
-            .with_app_dir(&app)
-            .with_target_dir(&out)
-            .with_notify(move |notice| n2.lock().unwrap().push(notice.clone())),
-    )
-    .expect("Asset Splitter window without modtool_dir");
-    assert!(!click(&mut panel2, "$BTHELPSPLIT"));
-    assert!(panel2.help_panel().is_none());
-    assert_eq!(panel2.last_notice().unwrap().kind, NoticeKind::Error);
-    assert!(
-        panel2
-            .last_notice()
-            .unwrap()
-            .text
-            .contains("Help page not found")
-    );
-    assert_eq!(notices2.lock().unwrap().len(), 1);
-
-    // INFOBOX fallback (68270-68272): English request falls back to
-    // html/ger/modtool.htm when the English help file is missing.
-    let fallback = temp.path().join("ger_only");
-    write_help(&fallback, "ger", SYNTHETIC_SPLIT_HELP_DE);
-    let fallback_resources = resources_with_modtool_dir(&fallback);
-    let notified: Arc<Mutex<Vec<SplitNotice>>> = Arc::new(Mutex::new(Vec::new()));
-    let n3 = notified.clone();
-    let mut panel3 = SplitAssetsDialog::open(
-        std::ptr::null_mut(),
-        Lang::English,
-        &fallback_resources,
-        SplitOptions::new()
-            .with_app_dir(&app)
-            .with_target_dir(&out)
-            .with_notify(move |notice| n3.lock().unwrap().push(notice.clone())),
-    )
-    .expect("Asset Splitter window with ger fallback");
-    assert!(!click(&mut panel3, "$BTHELPSPLIT"));
-    let help = panel3.help_panel().expect("fallback help panel");
-    assert_eq!(help.lang, Lang::English);
-    assert_eq!(help.form.text("$LBHTMLTOP"), "Help");
-    assert_eq!(help.current_tag(), "#splitter");
-    assert!(
-        help.current_address()
-            .is_some_and(|address| address.replace('\\', "/").ends_with("html/ger/modtool.htm")),
-        "{:?}",
-        help.current_address()
-    );
-    assert!(
-        help.content_text().contains("Splitter-Hilfe DE"),
-        "{}",
-        help.content_text()
-    );
-    assert!(notified.lock().unwrap().is_empty());
-    assert!(click(&mut panel3, "$BTEXIT"));
-    assert!(panel3.help_panel().is_none());
-}

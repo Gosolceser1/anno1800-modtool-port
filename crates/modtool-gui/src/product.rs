@@ -61,6 +61,7 @@
 //! checks control index `T`, so the loop stops after `T = 20` (index 19 is
 //! the last written slot; further writes are no-ops).
 
+use modtool_core::autoit::autoit_int;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -404,11 +405,23 @@ impl ProductModel {
     }
 
     /// The product's own copy of its asset, for saving. The loaded catalog
-    /// stays unchanged.
-    pub fn export_copy(&self, loaded: &LoadedCatalog) -> Result<(Document, NodeId), String> {
+    /// stays unchanged. `working_copy` is used when it is the same object.
+    pub fn export_copy(
+        &self,
+        loaded: &LoadedCatalog,
+        working_copy: Option<Document>,
+    ) -> Result<(Document, NodeId), String> {
         let xml = modtool_anno::splitter::serialize_asset_xml(&loaded.document, self.node)
             .map_err(|error| error.to_string())?;
-        let document = Document::parse(&xml).map_err(|error| error.to_string())?;
+        let original = Document::parse(&xml).map_err(|error| error.to_string())?;
+        let guid = |document: &Document| {
+            let guid =
+                document.path_text(document.root_element()?, &["Values", "Standard", "GUID"])?;
+            Some(guid.trim().to_owned())
+        };
+        let document = working_copy
+            .filter(|copy| guid(copy) == guid(&original))
+            .unwrap_or(original);
         let node = document
             .root_element()
             .ok_or_else(|| "empty asset".to_owned())?;
@@ -598,9 +611,7 @@ impl ProductModel {
                     .map_err(|error| error.to_string())?;
                 for slot in &self.expedition {
                     // 56077: only effects with an amount.
-                    if slot.attribute.trim().is_empty()
-                        || modtool_features::editors::autoit_int(&slot.amount) == 0
-                    {
+                    if slot.attribute.trim().is_empty() || autoit_int(&slot.amount) == 0 {
                         continue;
                     }
                     let item = new_element(document, "Item")?;
@@ -1389,32 +1400,6 @@ pub fn warehouse_region_backdrop(region_raw: &str) -> &'static str {
     }
 }
 
-fn autoit_int_positive(text: &str) -> bool {
-    let trimmed = text.trim_start();
-    let mut chars = trimmed.chars().peekable();
-    let negative = match chars.peek() {
-        Some('+') => {
-            chars.next();
-            false
-        }
-        Some('-') => {
-            chars.next();
-            true
-        }
-        _ => false,
-    };
-    let digits: String = chars
-        .take_while(|character| character.is_ascii_digit())
-        .collect();
-    if digits.is_empty() {
-        return false;
-    }
-    if negative {
-        return false;
-    }
-    digits.parse::<u64>().is_ok_and(|value| value > 0)
-}
-
 /// Build one slot's `GUICTRLSETPNG` metadata (49200-49255) for `product_guid`
 /// with `$BACKFILE = Default` (`back_factory.bmp`), `$AUTOCOLOR = 1`,
 /// `$ISMOD = 0`, `$DEFCURRENT = 1`.
@@ -1439,7 +1424,7 @@ fn make_warehouse_slot(
         WAREHOUSE_DEFAULT_BACKDROP
     }
     .to_owned();
-    let tooltip = if autoit_int_positive(product_guid) {
+    let tooltip = if autoit_int(product_guid) > 0 {
         let mut tip = display_name.clone();
         if !region_raw.is_empty() {
             tip.push_str("\r\n");

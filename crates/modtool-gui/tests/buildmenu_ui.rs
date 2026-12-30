@@ -40,10 +40,7 @@ fn catalog() -> LoadedCatalog {
         building("FarmBuilding", FARM, "Farm"),
         building("FactoryBuilding7", FACTORY, "Factory"),
     );
-    LoadedCatalog::from_document(
-        PathBuf::from("assets.xml"),
-        Document::parse(&xml).unwrap(),
-    )
+    LoadedCatalog::from_document(PathBuf::from("assets.xml"), Document::parse(&xml).unwrap())
 }
 
 struct Fixture {

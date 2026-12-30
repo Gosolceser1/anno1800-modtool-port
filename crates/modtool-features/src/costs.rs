@@ -42,6 +42,7 @@
 //!   show an error dialog; the new [`CostEditor`] owns its target file and
 //!   reports errors as values.
 
+use modtool_core::autoit::autoit_int;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -481,9 +482,13 @@ impl StandaloneCosts {
     /// Slots missing from the file are empty (the original left stale UI
     /// values).
     pub fn from_document(doc: &Document) -> Self {
+        Self::from_node(doc, doc.root())
+    }
+
+    /// The costs of one asset of a document.
+    pub fn from_node(doc: &Document, asset: NodeId) -> Self {
         let mut costs = Self::default();
-        let root = doc.root();
-        let Some(costs_node) = doc.descendants_named(root, "Costs").next() else {
+        let Some(costs_node) = doc.descendants_named(asset, "Costs").next() else {
             return costs;
         };
         let items: Vec<NodeId> = doc
@@ -750,25 +755,6 @@ fn remove_children_named(doc: &mut Document, parent: NodeId, name: &str) {
     for child in doomed {
         let _ = doc.remove(child);
     }
-}
-
-/// AutoIt `Int()` on a string: leading decimal integer, `0` when there is no
-/// numeric prefix. Used for the `> 0` and `= 0` tests in the cost functions.
-fn autoit_int(raw: &str) -> i64 {
-    let trimmed = raw.trim();
-    let bytes = trimmed.as_bytes();
-    let mut end = 0usize;
-    if end < bytes.len() && (bytes[end] == b'+' || bytes[end] == b'-') {
-        end += 1;
-    }
-    let digits_start = end;
-    while end < bytes.len() && bytes[end].is_ascii_digit() {
-        end += 1;
-    }
-    if end == digits_start {
-        return 0;
-    }
-    trimmed[..end].parse::<i64>().unwrap_or(0)
 }
 
 fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {

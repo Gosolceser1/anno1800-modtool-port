@@ -6,7 +6,9 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use modtool_features::buildmenu::{BuildMenuLayout, InsertMode};
-use modtool_features::editors::{FactoryIndex, autoit_int, fix_main_factory};
+use modtool_anno::splitter::serialize_asset_xml;
+use modtool_core::autoit::autoit_int;
+use modtool_features::editors::{FactoryIndex, fix_main_factory};
 use modtool_features::export::{ExportRequest, LanguagesRequest, ModToolData};
 use modtool_features::settings::Settings;
 use modtool_features::translation::GameTextDictionary;
@@ -42,7 +44,6 @@ use crate::form_data_buildings::{
     FARM_WINDOW,
 };
 use crate::history_side::HistoryHost;
-use crate::html_ui::{HtmlCommand, HtmlPanel, HtmlPanelOptions};
 use crate::loader::{CatalogLoader, LoadTarget, LoadedCatalog, LoaderEvent, load_object};
 use crate::menu_panel::{self, MenuPanel, PanelHost, PanelObject, menu_use, set_rows_mode};
 use crate::model_viewer::{
@@ -195,7 +196,6 @@ pub struct BuildingApp {
     current_icon: Option<String>,
     /// `$ODICTINPUTS` / `$ODICTOUTPUTS`
     chain_index: Option<FactoryIndex>,
-    help_panel: Option<HtmlPanel>,
     model_viewer: Option<ModelViewer>,
     picker_seam: PickerSeam,
     quick_root_override: Option<PathBuf>,
@@ -410,7 +410,6 @@ impl BuildingApp {
             model: None,
             current_icon: None,
             chain_index: None,
-            help_panel: None,
             model_viewer: None,
             picker_seam: PickerSeam::default(),
             quick_root_override: None,
@@ -429,13 +428,10 @@ impl BuildingApp {
             allocator,
         };
         app.initialise_controls();
-        app.form.show();
-        if app.opts.welcome_help
-            && let Some(anchor) = crate::app::welcome_anchor_if_due(&app.resources, app.lang)
-        {
-            app.open_help(&anchor);
-        }
         app.start_loading();
+        if !app.loader.is_loading() {
+            app.reveal();
+        }
         Ok(app)
     }
 
@@ -517,15 +513,18 @@ impl BuildingApp {
                 }
             }
         }
-        if let Some(panel) = self.help_panel.take() {
-            panel.close();
-        }
         if let Some(mut viewer) = self.model_viewer.take() {
             viewer.close();
         }
         self.write_report();
         crate::app::remember_editor_session(self.form.hwnd, self.lang);
         self.next_editor
+    }
+
+    /// Shows the editor once it has its object (`HIDEEMPTYGUI` 66000).
+    fn reveal(&mut self) {
+        let welcome = std::mem::take(&mut self.opts.welcome_help);
+        crate::loading_screen::reveal(&self.form, welcome, self.lang, &self.resources);
     }
 
     fn poll_loader(&mut self) {
@@ -543,8 +542,10 @@ impl BuildingApp {
                             self.loaded = Some(loaded);
                             self.texts = self.resources.load_texts(self.lang).unwrap_or_default();
                             self.bind_default();
+                            self.reveal();
                         }
                         Err(error) => {
+                            self.reveal();
                             if !self.load_error_reported {
                                 self.load_error_reported = true;
                                 self.warn(&format!("Could not load assets.xml:\n{error}"));
@@ -621,6 +622,9 @@ impl BuildingApp {
             &self.texts,
             self.lang,
         );
+        if let Ok(xml) = serialize_asset_xml(&loaded.document, model.node) {
+            write_current_asset(&self.resources, &model.guid, &xml);
+        }
         model.build_menu_rows = menus.rows;
         if let Some(chain) = menus.chain {
             model.chain_guid = chain;
@@ -630,7 +634,6 @@ impl BuildingApp {
             model.chain_guid = self.free_guid(&used).unwrap_or_default();
         }
         let guid = model.guid.clone();
-        save_tools::keep_working_copy(&self.resources, &guid);
         let home = crate::paths::uses_home();
         model.trigger.bind = crate::trigger_panel::bound();
         if home
@@ -1223,7 +1226,6 @@ impl BuildingApp {
 
     fn dispatch(&mut self, event: UiEvent) {
         if self.dispatch_model_viewer(event)
-            || self.dispatch_help(event)
             || self.history_event(&event)
         {
             return;
@@ -1278,49 +1280,9 @@ impl BuildingApp {
         true
     }
 
-    fn dispatch_help(&mut self, event: UiEvent) -> bool {
-        let Some(panel) = self.help_panel.as_mut() else {
-            return false;
-        };
-        let escape = panel.is_visible() && matches!(event, UiEvent::Key { vk: 0x1B, .. });
-        if event.window() != panel.hwnd() as isize && !escape {
-            return false;
-        }
-        let command = if escape {
-            Some(HtmlCommand::Hide)
-        } else {
-            panel.handle_event(event)
-        };
-        if matches!(command, Some(HtmlCommand::Website)) {
-            let _ = panel.open_website();
-        }
-        if (matches!(command, Some(HtmlCommand::Hide))
-            || matches!(event, UiEvent::Destroyed { .. }))
-            && let Some(panel) = self.help_panel.take()
-        {
-            panel.close();
-        }
-        true
-    }
-
-    /// `INFOBOX($TAG)` (68268)
-    fn open_help(&mut self, anchor: &str) {
-        if self.help_panel.is_none() {
-            let options = HtmlPanelOptions {
-                lang: self.lang,
-                ..HtmlPanelOptions::default()
-            };
-            match HtmlPanel::open(options, &self.resources) {
-                Ok(panel) => self.help_panel = Some(panel),
-                Err(error) => {
-                    self.warn(&error);
-                    return;
-                }
-            }
-        }
-        if let Some(panel) = self.help_panel.as_mut() {
-            panel.info_box(anchor);
-        }
+    /// `INFOBOX` (68268)
+    fn open_help(&self, chapter: &str) {
+        crate::help::show(chapter, self.lang, &self.resources);
     }
 
     /// `$FACTORYEXGUI`: incidents.
@@ -1423,7 +1385,7 @@ impl BuildingApp {
             }
             "$M_DEFFERTILITY" => self.tools().open_fertility_dialog(),
             "$M_DEFGLOBAL" => self.tools().open_global_settings_dialog(),
-            "$M_DEFWORLDMAPPER" => self.request_editor(EditorKind::WorldMap),
+            "$M_DEFWORLDMAPPER" => crate::worldmap_app::open(self.form.hwnd, &self.opts),
             "$M_DEFGUIDMGR" => self.tools().open_guid_manager_dialog(),
             "$M_DEFEMERGENCY" => self.tools().open_emergency_dialog(),
             // 58463
@@ -1549,7 +1511,7 @@ impl BuildingApp {
             "$BTHELPBUILDMENU" => self.open_help("#buildmenu"),
             "$BTINFOREGION" => self.open_help("#Region"),
             "$BTONLINEHELPBUILDMENU" => {
-                let _ = crate::html_ui::show_video(ONLINE_BUILD_MENU_URL);
+                crate::shell::open(ONLINE_BUILD_MENU_URL);
             }
             "$BTFINDER" => {
                 if let Err(error) = crate::app::open_external_xml_editor(form.hwnd, &self.resources)
@@ -2355,7 +2317,8 @@ impl BuildingApp {
         }
         let outputs = building_outputs(self.kind, &model, &layout, &self.texts)?;
         let author = modtool_author(&self.resources);
-        let asset = building_asset(&model, loaded)?;
+        let source = read_current_asset(&self.resources);
+        let asset = building_asset(&model, source, loaded)?;
         let mut output = modops_wrapper(self.kind, &model.guid, &author, &asset);
         let append = |output: &mut String, xml: &str| {
             if let Some(end) = output.rfind("</ModOps>") {
@@ -2729,11 +2692,6 @@ impl BuildingApp {
     #[doc(hidden)]
     pub fn test_form(&self) -> &NativeForm {
         &self.form
-    }
-
-    #[doc(hidden)]
-    pub fn test_help_panel(&self) -> Option<&HtmlPanel> {
-        self.help_panel.as_ref()
     }
 
     #[doc(hidden)]

@@ -48,7 +48,9 @@ fn descendants_with_text(doc: &Document, node: NodeId, name: &str, value: &str) 
 fn retail_assets_path() -> Option<PathBuf> {
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let candidates = [
-        std::env::var_os("MODTOOL_ASSETS_XML").map(PathBuf::from).unwrap_or_default(),
+        std::env::var_os("MODTOOL_ASSETS_XML")
+            .map(PathBuf::from)
+            .unwrap_or_default(),
         manifest.join("../../target/retail-live/data/config/export/main/asset/assets.xml"),
         PathBuf::from("target/retail-live/data/config/export/main/asset/assets.xml"),
         manifest.join("../../target/retail-sample2/data/config/export/main/asset/assets.xml"),
@@ -1602,7 +1604,10 @@ fn synthetic_passive_trade_plans() {
     assert!(doc.to_string().contains("<GenPool>1400000998</GenPool>"));
     assert_eq!(rep.companion_modops.len(), 1);
     let mo = &rep.companion_modops[0];
-    assert_eq!((mo.op_type.as_str(), mo.guid.as_str()), ("addnextSibling", "193483"));
+    assert_eq!(
+        (mo.op_type.as_str(), mo.guid.as_str()),
+        ("addnextSibling", "193483")
+    );
     assert!(mo.payload.contains("<GUID>1400000998</GUID>"));
     assert_eq!(mo.payload.matches("<Weight>33</Weight>").count(), 3);
     // The pool belongs to the mod, so every export writes it again.
@@ -2437,8 +2442,14 @@ fn real_retail_full_roundtrip_and_edits() {
     // 289 MB document by loading and saving all 2,805 handled assets.
     let after = doc.to_string();
     let changed = before.lines().zip(after.lines()).enumerate();
-    let changed: Vec<_> = changed.filter(|(_, (old, new))| old != new).take(5).collect();
-    assert!(changed.is_empty(), "changed by an unchanged save: {changed:?}");
+    let changed: Vec<_> = changed
+        .filter(|(_, (old, new))| old != new)
+        .take(5)
+        .collect();
+    assert!(
+        changed.is_empty(),
+        "changed by an unchanged save: {changed:?}"
+    );
     assert!(before == after, "the document has another length");
     eprintln!(
         "real retail round-trip: {handled} handled assets ({item_count} item, {vehicle_count} vehicle, {public_count} public), byte-identical"

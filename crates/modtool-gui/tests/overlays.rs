@@ -21,7 +21,7 @@ use windows_sys::Win32::Graphics::Gdi::{
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GWL_EXSTYLE, GetClientRect, GetWindowLongPtrW, GetWindowRect, GetWindowTextW, IsWindow,
-    SendMessageW, WM_SETCURSOR, WS_EX_TOPMOST,
+    IsWindowVisible, SendMessageW, WM_SETCURSOR, WS_EX_TOPMOST,
 };
 
 /// Where the editor window would be.
@@ -81,7 +81,12 @@ fn shows(window: HWND, (x, y): (u32, u32), expected: [u8; 3]) -> bool {
 fn place(window: HWND) -> (i32, i32, i32, i32) {
     let mut area: RECT = unsafe { std::mem::zeroed() };
     unsafe { GetWindowRect(window, &mut area) };
-    (area.left, area.top, area.right - area.left, area.bottom - area.top)
+    (
+        area.left,
+        area.top,
+        area.right - area.left,
+        area.bottom - area.top,
+    )
 }
 
 fn text(window: HWND) -> String {
@@ -188,7 +193,10 @@ fn the_loading_window_covers_the_editor() {
     let window = loading_screen::window().unwrap();
     assert_eq!(place(window), (EDITOR.0, EDITOR.1, 1600, 692));
     assert!(topmost(window) && is_desaturated(editor.hwnd));
-    let texts: Vec<_> = inspect::children(window).iter().map(|child| text(child.hwnd as HWND)).collect();
+    let texts: Vec<_> = inspect::children(window)
+        .iter()
+        .map(|child| text(child.hwnd as HWND))
+        .collect();
     assert!(texts.iter().any(|text| text == "Lade..."), "{texts:?}");
     let farm = shot(window);
     let picture = image::open(resources.res_file("empty_farm.jpg").unwrap()).unwrap();
@@ -211,5 +219,13 @@ fn the_loading_window_covers_the_editor() {
 
     loading_screen::show(EditorKind::Item, null_mut(), Lang::German, &resources);
     assert_ne!(shot(loading_screen::window().unwrap()), farm);
-    loading_screen::hide();
+    // The next editor appears together with its object.
+    editor.hide();
+    loading_screen::reveal(&editor, false, Lang::German, &resources);
+    assert_eq!(loading_screen::window(), None);
+    assert_ne!(unsafe { IsWindowVisible(editor.hwnd) }, 0);
+
+    // The world map opens over the editor instead.
+    loading_screen::show(EditorKind::WorldMap, editor.hwnd, Lang::German, &resources);
+    assert_eq!(loading_screen::window(), None);
 }
