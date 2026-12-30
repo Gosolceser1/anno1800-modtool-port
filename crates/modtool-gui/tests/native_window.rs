@@ -399,3 +399,42 @@ fn closing_an_editor_frees_its_pictures() {
         "{first} GDI objects grew: {counts:?}"
     );
 }
+
+/// `GUIStartGroup()`: a click on a radio button leaves the other groups alone.
+#[test]
+fn radio_buttons_belong_to_their_group() {
+    use modtool_gui::tables::{buildings, public};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{BM_CLICK, SendMessageW};
+
+    let resources = english_resources();
+    for (window, controls, menus, others) in [
+        (
+            &buildings::FARM_WINDOW,
+            buildings::FARM_CONTROLS,
+            buildings::FARM_MENUS,
+            ["$CHASMODULES", "$CHASRANGE"],
+        ),
+        (
+            &public::PUBLIC_WINDOW,
+            public::PUBLIC_CONTROLS,
+            public::PUBLIC_MENUS,
+            ["$CHOSPITAL", "$CPOLICE"],
+        ),
+    ] {
+        let options = CreateOptions::default();
+        let form = NativeForm::create(window, controls, menus, &resources, Lang::English, options)
+            .expect("window");
+        let click = |var: &str| {
+            let button = form.hwnd_by_var(var).expect("radio button");
+            unsafe { SendMessageW(button, BM_CLICK, 0, 0) };
+        };
+        click(others[0]);
+        click("$CTRIGGERPOPULATION");
+        assert!(form.is_checked(others[0]), "{}", others[0]);
+        click(others[1]);
+        assert!(!form.is_checked(others[0]) && form.is_checked(others[1]));
+        assert!(form.is_checked("$CTRIGGERPOPULATION"));
+        click("$CTRIGGEROBJECT");
+        assert!(!form.is_checked("$CTRIGGERPOPULATION") && form.is_checked(others[1]));
+    }
+}

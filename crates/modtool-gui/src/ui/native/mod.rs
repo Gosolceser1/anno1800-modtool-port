@@ -77,7 +77,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 use crate::program::resources::Resources;
 use crate::ui::form::{
-    ControlSpec, Kind, Lang, MenuSpec, WindowSpec, listview_exstyle, native_exstyle, native_style,
+    ControlSpec, Kind, Lang, MenuSpec, WS_GROUP, WindowSpec, listview_exstyle, native_exstyle,
+    native_style,
 };
 use crate::ui::list_order;
 use crate::ui::pictures::{self, Picture};
