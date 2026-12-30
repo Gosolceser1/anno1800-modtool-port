@@ -551,7 +551,13 @@ fn build_menu_buttons_edit_the_exported_rows() {
 
     // Only the remaining row reaches the exported file.
     app.test_form().listview_select("$LBUILDMENULIST", 0);
+    let mode = app.test_form().check_state("$CMENUPOSITION");
     app.test_click("$BTREMOVEBUILDMENU");
+    assert_eq!(
+        app.test_form().check_state("$CMENUPOSITION"),
+        mode,
+        "only a click on a row takes its mode over"
+    );
     let request = app.build_create_mod_request().expect("request");
     let built = modtool_features::export::build_mod(&request.export).expect("build");
     let xml = fs::read_to_string(

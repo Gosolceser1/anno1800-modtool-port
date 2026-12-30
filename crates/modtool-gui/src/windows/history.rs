@@ -143,8 +143,7 @@ pub(crate) trait HistoryHost {
                 }
             }
             Some("$BTHDELETE") => {
-                let context = self.history_context();
-                STATE.with_borrow_mut(|state| state.delete_selected(&context.objects));
+                STATE.with_borrow_mut(State::delete_selected);
             }
             Some("$BTHCLEAR") => self.clear_history(),
             Some("$BTHSAVE") => save_workspace(&self.history_context().objects),
@@ -183,10 +182,10 @@ impl Window {
     }
 
     /// Do what concerns only the window; returns the control that was clicked,
-    /// or the list for a double click.
+    /// or the list for a double click. Esc does not close it: `CHECKHISTORY`
+    /// (58455) has no case for `$GUI_EVENT_CLOSE`.
     fn clicked(&mut self, event: &UiEvent, resources: &Resources) -> Option<&'static str> {
         let var = match *event {
-            UiEvent::Close { .. } | UiEvent::Key { vk: 0x1B, .. } => Some("$BTHCLOSE"),
             UiEvent::Command { id, code: 0, .. } => self.form.var_by_control_id(id),
             UiEvent::Notify { id, code, .. } if code == NM_DBLCLK => {
                 self.form.var_by_control_id(id).filter(|&var| var == LIST)
@@ -267,19 +266,21 @@ impl State {
             };
             form.listview_set_row_color(LIST, row, color);
         }
-        if let Some(row) = selected.filter(|&row| row < form.listview_count(LIST)) {
+        // 58626: the first row when none was selected
+        let row = selected.unwrap_or(0);
+        if form.is_visible() && row < form.listview_count(LIST) {
             form.listview_select(LIST, row);
         }
     }
 
-    fn delete_selected(&mut self, objects: &IconContext<'_>) {
+    fn delete_selected(&mut self) {
         let Some(form) = self.window.as_ref().map(|window| &window.form) else {
             return;
         };
         for row in form.listview_selected_rows(LIST) {
             self.history.remove(&form.listview_cell(LIST, row, 1));
         }
-        self.refresh(objects);
+        form.listview_delete_selected(LIST);
     }
 }
 
@@ -527,6 +528,7 @@ mod tests {
         host.send("$BTHSAVE", false);
         host.send("$BTHDELETE", false);
         assert_eq!(entries(), ["101", "999", "1500000001"]);
+        assert_eq!(with_list(|form| form.listview_selected(LIST)), None);
         then(|form| {
             form.set_text("$INPUT", "mine.wsp");
             None
@@ -539,24 +541,20 @@ mod tests {
         host.send("$BTHCLEAR", false);
         assert_eq!(entries(), ["101"]);
         assert_eq!(visible_rows(), Some(1));
+        assert_eq!(with_list(|form| form.listview_selected(LIST)), Some(0));
         host.send("$BTHCLOSE", false);
         assert_eq!(visible_rows(), None);
         host.toggle_history();
         assert_eq!(visible_rows(), Some(1));
         let window = with_list(|form| form.hwnd as isize);
-        for event in [
-            UiEvent::Close { window },
-            UiEvent::Key {
-                vk: ESCAPE,
-                ctrl: false,
-                window,
-            },
-        ] {
-            host.toggle_history();
-            host.toggle_history();
+        let escape = UiEvent::Key {
+            vk: ESCAPE,
+            ctrl: false,
+            window,
+        };
+        for event in [UiEvent::Close { window }, escape] {
             assert!(host.history_event(&event));
-            assert_eq!(visible_rows(), None);
-            host.toggle_history();
+            assert_eq!(visible_rows(), Some(1), "only its button closes it");
         }
         host.toggle_history();
         assert_eq!(visible_rows(), None);

@@ -139,6 +139,9 @@ pub(crate) struct MenuPanel {
     scroll: usize,
     selected: Option<usize>,
     mode: InsertMode,
+    /// "After" without a selection marks the first place. Not when the menu is
+    /// only read again: that passes no mode, which means "replace" (67278).
+    marks_first: bool,
     hold: HoldScroll,
 }
 
@@ -150,6 +153,7 @@ impl Default for MenuPanel {
             scroll: 0,
             selected: None,
             mode: InsertMode::After,
+            marks_first: false,
             hold: HoldScroll::default(),
         }
     }
@@ -182,6 +186,7 @@ impl MenuPanel {
 
     /// `UPDATEMENUPREVIEW()`: read the shown menu again and draw it.
     pub(crate) fn reload(&mut self, host: &PanelHost<'_>) {
+        self.marks_first = false;
         if self.menu.is_empty() {
             self.menu = default_menu(&host.object.regions).to_owned();
         }
@@ -230,10 +235,19 @@ impl MenuPanel {
             .map(String::as_str)
     }
 
+    /// Nothing is selected and the object would go to the first place.
+    fn is_first(&self) -> bool {
+        self.selected.is_none() && self.marks_first && self.mode == InsertMode::After
+    }
+
     /// Whether "Add" is possible (67369): something at or right of the first
-    /// button is selected.
+    /// button is selected. The original also enables it for the first place,
+    /// but adds no row then.
     fn can_add(&self) -> bool {
-        self.selected.is_some_and(|index| index >= self.scroll)
+        match self.selected {
+            Some(index) => index >= self.scroll,
+            None => self.is_first() && self.scroll == 0,
+        }
     }
 
     // Events ----------------------------------------------------------------
@@ -251,7 +265,8 @@ impl MenuPanel {
                 .is_some_and(|var| self.command(var, code, host)),
             UiEvent::Notify { id, code, .. } if host.form.var_by_control_id(id) == Some(LIST) => {
                 match code as i32 {
-                    LVN_ITEMCHANGED | NM_CLICK => self.row_selected(host),
+                    LVN_ITEMCHANGED => self.row_changed(host),
+                    NM_CLICK => self.row_clicked(host),
                     NM_DBLCLK => ask_fallback(host),
                     _ => {}
                 }
@@ -276,7 +291,7 @@ impl MenuPanel {
             match code {
                 BN_CLICKED => {
                     self.select(&host.form.text(&button_var(slot)));
-                    self.render(host);
+                    self.redraw(host);
                 }
                 BN_DBLCLK => self.add(host),
                 _ => {}
@@ -295,7 +310,7 @@ impl MenuPanel {
                 if self.hold.press(arrow) {
                     self.render_fast(host);
                 } else {
-                    self.render(host);
+                    self.redraw(host);
                 }
             }
             return true;
@@ -304,11 +319,11 @@ impl MenuPanel {
         match var {
             "$PICMENUMODE" | "$CMENUPOSITION" if clicked => {
                 self.mode = self.mode.next();
-                self.render(host);
+                self.redraw(host);
             }
             "$CBUILDMENUMODE" if clicked => {
                 SHOW_OBJECT.with(|show| show.set(host.form.is_checked(var)));
-                self.render(host);
+                self.redraw(host);
             }
             "$BTADDBUILDMENU" if clicked => self.add(host),
             "$BTREMOVEALLBUILDMENU" if clicked => host.form.listview_clear(LIST),
@@ -330,7 +345,7 @@ impl MenuPanel {
                 );
                 if let Some(menu) = picked.first() {
                     self.load(&host.icons(), menu, None);
-                    self.render(host);
+                    self.redraw(host);
                 }
             }
             "$BTREFRESHMENU" if clicked => {
@@ -366,12 +381,30 @@ impl MenuPanel {
                 self.scroll_by(step);
                 self.render_fast(host);
             }
-            HoldStep::Released => self.render(host),
+            HoldStep::Released => self.redraw(host),
         }
     }
 
-    /// The first selected row shows its menu, mode and position (71897).
-    fn row_selected(&mut self, host: &PanelHost<'_>) {
+    /// The selection changed without a click, such as after "Remove": the menu
+    /// of the row, with the mode and the position as they were (67527).
+    fn row_changed(&mut self, host: &PanelHost<'_>) {
+        let Some(index) = host.form.listview_selected(LIST) else {
+            return;
+        };
+        let menu = list_row(host.form, index)[3].clone();
+        if self.menu != menu {
+            self.entries = menu_entries(&host.icons(), &menu);
+            self.menu = menu;
+            self.selected = self.selected.filter(|&index| index < self.entries.len());
+            self.scroll = self.scroll.min(self.last_page());
+            self.redraw(host);
+        } else if !self.marks_first {
+            self.redraw(host);
+        }
+    }
+
+    /// A clicked row shows its menu, mode and position (71897).
+    fn row_clicked(&mut self, host: &PanelHost<'_>) {
         if let Some(index) = host.form.listview_selected(LIST) {
             let row = list_row(host.form, index);
             let shown = self.menu == row[3]
@@ -422,6 +455,7 @@ impl MenuPanel {
             InsertMode::Before if current.is_none() => index.checked_sub(1),
             _ => Some(index),
         });
+        let marker = marker.or(self.is_first().then_some(0));
         let mut entries = self.entries.clone();
         if let (Some(marker), Some(current)) = (marker, current) {
             match self.mode {
@@ -485,6 +519,12 @@ impl MenuPanel {
         self.draw_page(host);
     }
 
+    /// `UPDATEMENUPREVIEW` with the mode, after an action of the user.
+    fn redraw(&mut self, host: &PanelHost<'_>) {
+        self.marks_first = true;
+        self.render(host);
+    }
+
     /// `UPDATEMENUPREVIEW`: buttons, markers, arrows and mode controls.
     pub(crate) fn render(&self, host: &PanelHost<'_>) {
         let form = host.form;
@@ -534,7 +574,7 @@ impl MenuPanel {
 
     fn context_menu(&mut self, slot: usize, host: &mut PanelHost<'_>) {
         self.select(&host.form.text(&button_var(slot)));
-        self.render(host);
+        self.redraw(host);
         let command = self
             .show_context_menu(host)
             .and_then(|id| host.form.menu_var_by_id(id));
@@ -656,7 +696,6 @@ impl MenuPanel {
             if let Some(loaded) = host.loaded.as_deref_mut() {
                 loaded.refresh_mods();
             }
-            add_custom_names(host.texts, &layout, host.lang);
             host.update_menus();
             self.reload(host);
         }
@@ -764,6 +803,7 @@ mod tests {
             entries: (1..=count).map(|guid| guid.to_string()).collect(),
             selected,
             mode,
+            marks_first: true,
             ..Default::default()
         }
     }
@@ -784,6 +824,18 @@ mod tests {
         hidden.selected = Some(0);
         assert_eq!(hidden.page(None).1, None);
         assert!(hidden.can_add());
+        // "After" without a selection is the first place, else there is none.
+        let (page, marker) = panel(3, None, InsertMode::After).page(Some("99"));
+        assert_eq!((page[0].as_deref(), marker), (Some("99"), Some(0)));
+        assert!(panel(3, None, InsertMode::After).can_add());
+        let mut fresh = panel(3, None, InsertMode::After);
+        fresh.marks_first = false;
+        assert_eq!((fresh.page(Some("99")).1, fresh.can_add()), (None, false));
+        let replaced = panel(3, None, InsertMode::Replace);
+        assert_eq!(
+            (replaced.page(Some("99")).1, replaced.can_add()),
+            (None, false)
+        );
         // After the last entry.
         let (page, marker) = panel(3, Some(2), InsertMode::After).page(Some("99"));
         assert_eq!(page[3].as_deref(), Some("99"));

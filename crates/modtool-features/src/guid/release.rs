@@ -1,5 +1,9 @@
 //! "Giving unused numbers free (`RELEASEUNUSEDGUIDS`)."
 
+use std::collections::BTreeSet;
+
+use modtool_mods::LEGACY_SOURCE;
+
 use super::*;
 
 /// Folders scanned by `RELEASEUNUSEDGUIDS` (47948-47996).
@@ -27,6 +31,8 @@ pub struct ReleaseReport {
     pub released: Vec<u32>,
     /// Mod-range GUIDs newly discovered by the rescan.
     pub added: Vec<u32>,
+    /// Mod-range GUIDs that stay reserved although no mod uses them.
+    pub reserved: Vec<u32>,
     /// Files parsed during the rescan.
     pub scanned_files: usize,
     pub warnings: Vec<String>,
@@ -60,6 +66,7 @@ pub fn release_unused_guids(previous: &GuidRegistry, roots: &ReleaseRoots) -> Re
     let mut report = ReleaseReport {
         released: Vec::new(),
         added: Vec::new(),
+        reserved: Vec::new(),
         scanned_files: 0,
         warnings: Vec::new(),
         registry,
@@ -170,6 +177,14 @@ pub fn release_unused_guids(previous: &GuidRegistry, roots: &ReleaseRoots) -> Re
         }
     }
 
+    // `RELEASEUNUSEDGUIDS` empties the list first (47954): what no mod uses is
+    // only reserved.
+    let registry = &report.registry;
+    let in_mods: BTreeSet<u32> = registry
+        .guids()
+        .filter(|&guid| registry.witnesses(guid).any(|from| from != LEGACY_SOURCE))
+        .map(|guid| guid.value())
+        .collect();
     if let Some(path) = &roots.docklands_texts {
         match add_guids_from_texts_file(&mut report.registry, path, base) {
             Ok(_) => {}
@@ -182,6 +197,12 @@ pub fn release_unused_guids(previous: &GuidRegistry, roots: &ReleaseRoots) -> Re
         .guids()
         .map(|guid| guid.value())
         .filter(|value| *value >= base && !contains(*value))
+        .collect();
+    report.reserved = report
+        .registry
+        .guids()
+        .map(|guid| guid.value())
+        .filter(|value| *value >= base && !in_mods.contains(value))
         .collect();
     report.added = report
         .registry

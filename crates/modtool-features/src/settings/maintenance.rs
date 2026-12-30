@@ -367,6 +367,8 @@ pub struct ReleaseUnusedGuidsOutcome {
     pub released: Vec<u32>,
     /// Mod-range GUIDs newly discovered by the rescan.
     pub added: Vec<u32>,
+    /// Mod-range GUIDs that stay reserved although no mod uses them.
+    pub reserved: Vec<u32>,
     /// XML files parsed (`EditorFiles\_tAll\*_MOD].xml`, game mods, target
     /// mods).
     pub scanned_files: usize,
@@ -475,6 +477,7 @@ pub fn execute_release_unused_guids(
     Ok(ReleaseUnusedGuidsOutcome {
         released: report.released,
         added: report.added,
+        reserved: report.reserved,
         scanned_files: report.scanned_files,
         warnings: report.warnings,
         cache_path,

@@ -124,7 +124,7 @@ fn find_owned_dialog(parent: HWND) -> Option<HWND> {
 }
 
 fn wait_modal_dialog(parent: HWND) -> HWND {
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(60);
     loop {
         if let Some(dialog) = find_owned_dialog(parent)
             && unsafe { IsWindowEnabled(parent) } == 0

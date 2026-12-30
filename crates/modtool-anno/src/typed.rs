@@ -85,6 +85,7 @@
 //! ```
 
 mod editor;
+mod fields;
 mod model;
 mod path;
 mod util;
@@ -94,7 +95,7 @@ use modtool_core::asset_xml::{NodeId, XmlError};
 use thiserror::Error;
 
 pub use editor::{AssetEditor, AssetView, EditOutcome, ListEntry};
-pub use model::{
+pub use fields::{
     AssetProjection, AttackableFields, AttackerFields, BuildingFields, CostEntry,
     ExpeditionAttributeEntry, ExpeditionFields, FactoryItem, FamilyFields, FieldValue,
     ItemActionFields, ItemContainerFields, ItemFields, MaintenanceEntry, ProductFields,

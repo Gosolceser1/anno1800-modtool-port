@@ -5,9 +5,14 @@ use std::path::{Path, PathBuf};
 
 use modtool_gui::program::resources::Resources;
 use modtool_gui::ui::form::Lang;
-use modtool_gui::ui::native::UiEvent;
+use modtool_gui::ui::native::{UiEvent, drain_events};
 use modtool_gui::ui::tool_dialog::ToolDialog;
 use modtool_gui::windows::fertility_ui::{FertilityDialog, check_var};
+use windows_sys::Win32::Foundation::RECT;
+use windows_sys::Win32::UI::Controls::TCM_GETITEMRECT;
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    GWL_STYLE, GetWindowLongW, SendMessageW, WM_LBUTTONDOWN, WM_LBUTTONUP, WS_VISIBLE,
+};
 
 const AFRICA: usize = 3;
 const POTATO: usize = 0;
@@ -24,6 +29,25 @@ fn click(dialog: &mut FertilityDialog, var: &str) -> bool {
 
 fn state(dialog: &FertilityDialog, region: usize, row: usize) -> u8 {
     dialog.form.check_state(&check_var(region, row))
+}
+
+/// Clicks the tab of a region and passes on what the window reports.
+fn click_tab(dialog: &mut FertilityDialog, region: usize) {
+    let hwnd = dialog.form.hwnd_by_var("$TABFRT").unwrap();
+    let mut place: RECT = unsafe { std::mem::zeroed() };
+    unsafe {
+        SendMessageW(hwnd, TCM_GETITEMRECT, region, &raw mut place as isize);
+        let (x, y) = (
+            (place.left + place.right) / 2,
+            (place.top + place.bottom) / 2,
+        );
+        let at = ((y << 16) | x) as isize;
+        SendMessageW(hwnd, WM_LBUTTONDOWN, 1, at);
+        SendMessageW(hwnd, WM_LBUTTONUP, 0, at);
+    }
+    for event in drain_events() {
+        dialog.handle_event(event);
+    }
 }
 
 #[test]
@@ -49,6 +73,16 @@ fn saves_imports_and_restores() {
 
     click(&mut dialog, "$BTRESTOREFRT");
     assert_eq!(dialog.messages.last(), Some("No mods found."));
+
+    // Every region has its own boxes.
+    for region in [AFRICA, 1, 0] {
+        click_tab(&mut dialog, region);
+        for page in 0..4 {
+            let hwnd = dialog.form.hwnd_by_var(&check_var(page, GRAIN)).unwrap();
+            let shown = unsafe { GetWindowLongW(hwnd, GWL_STYLE) } as u32 & WS_VISIBLE != 0;
+            assert_eq!(shown, page == region);
+        }
+    }
 
     // Grain in Africa with irrigation, no potatoes in the Old World.
     dialog.form.set_check_state(&check_var(AFRICA, GRAIN), 2);

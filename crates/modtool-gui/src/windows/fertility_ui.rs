@@ -293,6 +293,11 @@ impl ToolDialog for FertilityDialog {
         }
         match event {
             UiEvent::Close { .. } => true,
+            // The tab of a region
+            UiEvent::Notify { id, .. } => {
+                self.form.sync_tab_from_control(id);
+                false
+            }
             UiEvent::Command { id, code: 0, .. } => self
                 .form
                 .var_by_control_id(id)

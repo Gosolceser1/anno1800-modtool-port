@@ -14,6 +14,8 @@ original that would lose work or show something wrong. Numbers are lines of
 - Names and translations are rebuilt after a change of the language (43323).
 - An effect list that contains itself no longer hangs the program.
 - Cancelling the object picker of a trigger changes nothing.
+- Cancelling "Load" in the history window keeps the list. The original empties it (58530).
+- Tab, Enter and Esc work in the windows. In the original the browser control of the help takes these keys away from every window.
 - Save is disabled for names that cannot be a folder name.
 - The own mod is not reported as a second user of its own GUID.
 
@@ -28,7 +30,7 @@ original that would lose work or show something wrong. Numbers are lines of
 - A trigger that is reset has its `Template` inside its `Asset`.
 - Public: power plants write only the chosen output; harbour warehouses get no `PathLayers` or `TransporterCountMax`; "none" removes `SocketScopeRadiusOverlapCategory`; `modinfo.json` also goes to a mod folder that starts with `_`.
 - Public: `CultureBuildingColony`, `HarborWarehouseSlot7` and the range of the oil power plant show their own values; the original shows only 50 and 100, or old ones (60368-60440).
-- Product: resetting the demands keeps the menus of mods; adding a consumer that is already listed does nothing.
+- Product: resetting the demands keeps the menus of mods; adding a consumer that is already listed does nothing. Cancelling "add" keeps the amount of the selected population; the original shows the one of the last population and saves it for the selected one (71673).
 - Public: numbers that are empty are left out; upgrade costs go with their own goods.
 
 ## Menus, chains, fertility and farm fields
@@ -36,7 +38,7 @@ original that would lose work or show something wrong. Numbers are lines of
 - New menu: an object that is no menu stays on the first tile. The original clears the tile and saves an empty `BuildingList` (75315).
 - Icon paths of menus and chains use `/`, as in the game files.
 - Menu window: inserting on an empty tile adds at the end; dragging an empty tile does nothing.
-- Construction menu list: "after" on slot 15 does not crash; a menu with exactly 14 entries is not shifted; adding a row keeps rows that contain the GUID of the menu only as a position; a submenu of a building keeps the building.
+- Construction menu list: "before" the first entry can be added also while the object is not shown in the preview; "after" on slot 15 does not crash; a menu with exactly 14 entries is not shifted; adding a row keeps rows that contain the GUID of the menu only as a position; a submenu of a building keeps the building.
 - Clone farm field: no `Locked` inside actions (57932); `modtool.tag` names the type; the window stays open when nothing is selected.
 - Fertility: saving stops with a message when the file of a region is missing or broken. The original reports it and saves the rest (58058).
 - Farm: "Convert region" works (dead in the original, 71889).
@@ -65,6 +67,7 @@ original that would lose work or show something wrong. Numbers are lines of
 - The split of the game files keeps values that `AssetSplit.exe` loses: it replaces the first `<Item>` instead of the numbered one, for example the first accuracy of 62 ships.
 - `CreateCache.exe` compares numbers by "contains" and so drops some; the port compares them as a whole.
 - The translation window keeps its file readable. The original loses the line `<Translations>`.
+- The translation window also lists the four texts with `|`; the original leaves them out.
 - "Create icon library" shows nothing when it is done (52234), as the original does.
 
 ## Help

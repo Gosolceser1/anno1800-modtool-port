@@ -9,8 +9,7 @@ pub struct BuildMenuContext<'a> {
     allocator: Option<&'a GuidAllocator>,
     pub(crate) layout: BuildMenuLayout,
     assets: AssetFiles,
-    /// Names and icons given in these windows.
-    names: GameTexts,
+    /// Icons given in these windows.
     pub(crate) icons: IconTable,
     given: Vec<u32>,
 }
@@ -26,8 +25,6 @@ impl<'a> BuildMenuContext<'a> {
         allocator: Option<&'a GuidAllocator>,
         layout: BuildMenuLayout,
     ) -> Option<Self> {
-        let mut names = GameTexts::default();
-        add_custom_names(&mut names, &layout, objects.lang);
         let given = CustomAssetKind::ALL
             .iter()
             .filter_map(|kind| buildmenu::custom_assets(&layout, *kind).ok())
@@ -40,7 +37,6 @@ impl<'a> BuildMenuContext<'a> {
             assets: AssetFiles::new([layout.menu_mods_dir(), layout.chain_mods_dir()])
                 .with_prefer_mods(true),
             layout,
-            names,
             icons: IconTable::new(),
             given,
             objects,
@@ -49,11 +45,7 @@ impl<'a> BuildMenuContext<'a> {
 
     /// `TEXTFORID`
     pub fn text(&self, guid: &str) -> String {
-        if self.names.contains(guid) {
-            self.names.text_for_id(guid)
-        } else {
-            self.objects.texts.text_for_id(guid)
-        }
+        self.objects.texts.text_for_id(guid)
     }
 
     /// `ICONFORID`: an `IconFilename` or a file; empty without one.
@@ -68,8 +60,12 @@ impl<'a> BuildMenuContext<'a> {
 
     /// Give a new object its name and icon (`$ODICTIONARY`, `$ODICTICONS`).
     pub fn set_object(&mut self, guid: &str, name: &str, icon: &str) {
-        self.names.insert(guid, name);
-        // The file is needed for the copy in the mod.
+        self.objects.texts.insert(guid, name);
+        self.set_icon(guid, icon);
+    }
+
+    /// `$ODICTICONS`; the file is needed for the copy in the mod.
+    pub fn set_icon(&mut self, guid: &str, icon: &str) {
         let file = resolve_icon_path(self.objects.resources, icon).map_or_else(
             || icon.to_owned(),
             |file| file.to_string_lossy().into_owned(),

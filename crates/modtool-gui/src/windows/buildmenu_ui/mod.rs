@@ -27,9 +27,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use crate::data::guid_allocator::{GuidAllocator, free_guid_with_extra};
 use crate::data::loader::LoadedCatalog;
 use crate::data::save_tools::{ExportTriggers, append_export_triggers};
-use crate::data::texts::GameTexts;
 use crate::editors::editor_tools::ctrl_pressed;
-use crate::editors::menu_panel::{add_custom_names, menu_layout};
+use crate::editors::menu_panel::menu_layout;
 use crate::editors::object_icon::resolve_icon_path;
 use crate::editors::object_icon::{DEFAULT_BACKDROP, IconContext};
 use crate::editors::trigger_state::TriggerState;
@@ -216,6 +215,13 @@ impl<'a> CustomWindow<'a> {
             answers: Answers::default(),
         };
         window.prepare(id);
+        // The object of the editor has the icon that the editor shows (43737).
+        let options = &window.options;
+        if !options.current_icon.is_empty() {
+            window
+                .context
+                .set_icon(&options.current_guid, &options.current_icon);
+        }
         if window.options.new {
             window.name = window.gt("New menu");
             window.icon = window.default_icon();

@@ -110,18 +110,6 @@ pub(crate) fn menu_layout(resources: &Resources) -> BuildMenuLayout {
         .with_modtool_first(first)
 }
 
-/// Names of the user's own menus and chains for `TEXTFORID`.
-pub(crate) fn add_custom_names(texts: &mut GameTexts, layout: &BuildMenuLayout, lang: Lang) {
-    for kind in CustomAssetKind::ALL {
-        let path = layout.custom_text_dir(kind).join(lang.text_file_name());
-        if path.is_file()
-            && let Err(error) = texts.overlay(&path)
-        {
-            eprintln!("warning: {error}");
-        }
-    }
-}
-
 /// Production chains that end in building `guid` (`GETPRODCHAIN`).
 pub(super) fn chains_of(loaded: &LoadedCatalog, guid: &str) -> Vec<String> {
     loaded
