@@ -1,59 +1,9 @@
-//! World-map helpers shared by AssetFix and WatchDog.
+//! The world map commands of `AssetFix.exe`: `-w` adds a session, `-d` deletes
+//! one, `-l` lists the points of a route, `-s` replaces them.
 //!
-//! C# originals:
-//!
-//! | Function | AssetFix (lines) | WatchDog (lines) |
-//! |---|---|---|
-//! | `fixWorldMap` | 148-256 | - |
-//! | `deleteWorldMap` | 121-146 | - |
-//! | `readSplines` | 258-270 | 601-616 |
-//! | `countSplines` | 272-285 | - |
-//! | `replaceSplines` | 287-364 | 618-698 |
-//! | `CalcZ` | 366-369 | - |
-//!
-//! Paths differ between the tools: AssetFix edits
-//! `<AnnoMods>\[Sessions] ModTool\data\graphics\ui\3d_objects\world_map\world_map_01.xml`
-//! while WatchDog edits `<AnnoMods>\[Map] 000\data\graphics\ui\3d_objects\world_map\world_map_01.xml`.
-//! The original functions take `AnnoMods` as an explicit argument, so the
-//! derived helpers [`assetfix_world_map_path`] and [`watchdog_world_map_path`]
-//! preserve that behaviour without relying on a working directory. Direct
-//! engine APIs can also pass the world-map XML path itself.
-//!
-//! # Fixes over the C# code
-//!
-//! * Every null/number/parse crash (`IdCounter`, missing `SplineData`,
-//!   `Groups`, `ControlPoints`, `ApproximationPoints`, `x`/`z`, missing
-//!   previous sibling) becomes a structured error or a recorded warning.
-//! * `deleteWorldMap` now removes the whole `<v>` spline record whose `<Name>`
-//!   matches `_guid`/`guid_`; C# removed only the `<Name>` child and left an
-//!   unnamed orphan `<v>` (with its Id, points and ApproximationMapping) in
-//!   the world map, which corrupted the converted map. The preceding `<k>`
-//!   label is still only removed when it is a `<k>` containing the GUID.
-//! * `replaceSplines` matches spline names with direct DOM comparisons instead
-//!   of concatenating names into an XPath predicate (safe for quotes and `]`).
-//! * `splines.txt` is validated up front; malformed lines are reported rather
-//!   than throwing `IndexOutOfRangeException` after partially mutating the
-//!   document. Writes are atomic, so a failure never leaves a truncated
-//!   world-map file.
-//! * `countSplines` was unreachable in C# because two identical
-//!   `args[1] == "-l"` branches existed (AssetFix 451-462). It is exposed as
-//!   `-n` in the new CLI and via [`count_splines`]; `-l` keeps its live
-//!   readSplines meaning.
-//! * The two spline formats are intentionally preserved:
-//!   `readSplines` emits `x|z` lines (consumed by the AutoIt list view), while
-//!   `replaceSplines` reads `name;name2;flag` + `x;y;z` lines (written by the
-//!   AutoIt save handler, AssetEditor_555:77245/77513-77522). They are
-//!   different producers/consumers by design, not a round-trip API.
-//! * WatchDog's reversed `ApproximationPoints` loop runs forward whereas
-//!   AssetFix's runs backward (WatchDog 678-692 vs AssetFix 347-361). That
-//!   inconsistency is preserved through [`SplineVariant`] because the two
-//!   tools' outputs are consumed by different workflows; [`SplineVariant`]
-//!   makes it explicit and testable.
-//! * The C# `fixWorldMap` strips every `<i>` descendant from cloned spline
-//!   entries (`xmlNode3.SelectNodes("//i")`, 194-197/204-207/211-214). The
-//!   intent is not documented anywhere; the port preserves the exact output
-//!   (control points are not copied to cloned splines) rather than inventing
-//!   geometry. This is documented as an unresolved legacy behaviour.
+//! Corrected: `-d` removes the whole route, not only its name; missing parts
+//! and bad numbers are errors instead of crashes, and nothing is saved then.
+//! New routes get no points, as in the original.
 
 use std::path::{Path, PathBuf};
 
@@ -63,39 +13,9 @@ use serde::Serialize;
 use crate::common::{
     ToolsError, all_elements, csharp_inner_text, descendants_named_inclusive, first_element_named,
     first_in_subtree_named, inner_xml_contains, previous_csharp_sibling, read_document,
-    read_input_text, split_semicolon,
+    split_semicolon,
 };
 use crate::pretty::save_pretty;
-
-pub const WATCHDOG_WORLD_MAP_RELATIVE: &str =
-    "[Map] 000/data/graphics/ui/3d_objects/world_map/world_map_01.xml";
-
-/// AssetFix's world-map path beneath an explicit `AnnoMods` root (the `mods`
-/// folder passed to `AssetFix <AnnoMods> -w/-l/-s/-d`).
-pub fn assetfix_world_map_path(anno_mods: &Path) -> PathBuf {
-    anno_mods
-        .join("[Sessions] ModTool")
-        .join("data/graphics/ui/3d_objects/world_map/world_map_01.xml")
-}
-
-/// WatchDog's world-map path beneath an explicit `AnnoMods` root.
-pub fn watchdog_world_map_path(anno_mods: &Path) -> PathBuf {
-    anno_mods
-        .join("[Map] 000")
-        .join("data/graphics/ui/3d_objects/world_map/world_map_01.xml")
-}
-
-/// Which tool's `replaceSplines` ordering to reproduce.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SplineVariant {
-    /// AssetFix: reversed `ControlPoints` and `ApproximationPoints` both walk
-    /// the input lines backwards.
-    AssetFix,
-    /// WatchDog: reversed `ControlPoints` walks backwards, reversed
-    /// `ApproximationPoints` walks forwards (C# inconsistency, preserved).
-    WatchDog,
-}
 
 // ---------------------------------------------------------------------------
 // Reports
@@ -142,16 +62,6 @@ pub struct ReadSplinesReport {
     pub world_map: PathBuf,
     pub xpath: String,
     /// One `(x, z)` pair per selected node, in selection order.
-    pub points: Vec<(String, String)>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub output: Option<PathBuf>,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-pub struct CountSplinesReport {
-    pub world_map: PathBuf,
-    pub xpath: String,
-    pub count: usize,
     pub points: Vec<(String, String)>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub output: Option<PathBuf>,
@@ -598,51 +508,6 @@ pub fn read_splines(world_map: &Path, xpath: &str) -> Result<ReadSplinesReport, 
     })
 }
 
-/// Write the `x|z` lines consumed by the AutoIt world-map list view. The
-/// original deletes the old file first and appends with `Environment.NewLine`;
-/// this port computes the complete content and writes atomically (empty output
-/// still creates an empty file).
-pub fn write_read_splines(
-    world_map: &Path,
-    xpath: &str,
-    output: &Path,
-) -> Result<ReadSplinesReport, ToolsError> {
-    let mut report = read_splines(world_map, xpath)?;
-    let mut bytes = Vec::new();
-    for (x, z) in &report.points {
-        bytes.extend_from_slice(format!("{x}|{z}").as_bytes());
-        bytes.extend_from_slice(b"\r\n");
-    }
-    crate::common::write_atomic(output, &bytes)?;
-    report.output = Some(output.to_path_buf());
-    Ok(report)
-}
-
-/// Port of `countSplines(strX)` (AssetFix 272-285): same selection as
-/// `readSplines`, then writes the count followed by the `x|z` rows to
-/// `splines_count.txt`. Unreachable in the C# CLI because of the duplicate
-/// `-l` branch; exposed as API and as `-n` in [`crate::assetfix`].
-pub fn count_splines(
-    world_map: &Path,
-    xpath: &str,
-    output: &Path,
-) -> Result<CountSplinesReport, ToolsError> {
-    let read = read_splines(world_map, xpath)?;
-    let mut bytes = read.points.len().to_string().into_bytes();
-    for (x, z) in &read.points {
-        bytes.extend_from_slice(format!("{x}|{z}").as_bytes());
-        bytes.extend_from_slice(b"\r\n");
-    }
-    crate::common::write_atomic(output, &bytes)?;
-    Ok(CountSplinesReport {
-        world_map: read.world_map,
-        xpath: read.xpath,
-        count: read.points.len(),
-        points: read.points,
-        output: Some(output.to_path_buf()),
-    })
-}
-
 // ---------------------------------------------------------------------------
 // replaceSplines
 // ---------------------------------------------------------------------------
@@ -699,7 +564,6 @@ pub fn parse_splines_text(
 pub fn replace_splines_in_document(
     document: &mut Document,
     splines_text: &str,
-    variant: SplineVariant,
     world_map: &Path,
 ) -> Result<ReplaceSplinesReport, ToolsError> {
     let (name, name2, flag, points) = parse_splines_text(splines_text)?;
@@ -714,21 +578,14 @@ pub fn replace_splines_in_document(
     };
     let forward_name = format!("{name}_{name2}");
     let (found, control, approx) =
-        update_spline_points(document, &forward_name, &points, false, false, world_map)?;
+        update_spline_points(document, &forward_name, &points, false, world_map)?;
     report.forward_updated = found;
     report.control_points_appended += control;
     report.approximation_points_appended += approx;
     if flag == "1" {
         let reverse_name = format!("{name2}_{name}");
-        let reverse_approx = matches!(variant, SplineVariant::AssetFix);
-        let (found, control, approx) = update_spline_points(
-            document,
-            &reverse_name,
-            &points,
-            true,
-            reverse_approx,
-            world_map,
-        )?;
+        let (found, control, approx) =
+            update_spline_points(document, &reverse_name, &points, true, world_map)?;
         report.reverse_updated = found;
         report.control_points_appended += control;
         report.approximation_points_appended += approx;
@@ -743,8 +600,7 @@ fn update_spline_points(
     document: &mut Document,
     spline_name: &str,
     points: &[SplinePoint],
-    reverse_control: bool,
-    reverse_approx: bool,
+    reverse: bool,
     world_map: &Path,
 ) -> Result<(bool, usize, usize), ToolsError> {
     let matches = matching_splines(document, spline_name);
@@ -779,35 +635,17 @@ fn update_spline_points(
                 format!("{spline_name}/ApproximationPoints"),
             )
         })?;
-    let mut control_count = 0;
-    if !points.is_empty() {
-        if reverse_control {
-            for point in points.iter().rev() {
-                append_point(document, control, point)?;
-                control_count += 1;
-            }
-        } else {
-            for point in points {
-                append_point(document, control, point)?;
-                control_count += 1;
-            }
+    for container in [control, approximation] {
+        for index in 0..points.len() {
+            let index = if reverse {
+                points.len() - 1 - index
+            } else {
+                index
+            };
+            append_point(document, container, &points[index])?;
         }
     }
-    let mut approx_count = 0;
-    if !points.is_empty() {
-        if reverse_approx {
-            for point in points.iter().rev() {
-                append_point(document, approximation, point)?;
-                approx_count += 1;
-            }
-        } else {
-            for point in points {
-                append_point(document, approximation, point)?;
-                approx_count += 1;
-            }
-        }
-    }
-    Ok((true, control_count, approx_count))
+    Ok((true, points.len(), points.len()))
 }
 
 fn clear_i_children(document: &mut Document, container: NodeId) -> Result<(), ToolsError> {
@@ -857,22 +695,6 @@ fn matching_splines(document: &Document, spline_name: &str) -> Vec<NodeId> {
     matches
 }
 
-/// Port of AssetFix `replaceSplines()` (lines 287-364) / WatchDog
-/// `replaceSplines()` (618-698), reading `splines_path` and saving the world
-/// map atomically. `source` is recorded in the report.
-pub fn replace_splines_file(
-    world_map: &Path,
-    splines_path: &Path,
-    variant: SplineVariant,
-) -> Result<ReplaceSplinesReport, ToolsError> {
-    let splines_text = read_input_text(splines_path)?;
-    let mut document = read_document(world_map)?;
-    let mut report = replace_splines_in_document(&mut document, &splines_text, variant, world_map)?;
-    report.source = Some(splines_path.to_path_buf());
-    save_pretty(&document, world_map)?;
-    Ok(report)
-}
-
 /// AssetFix `CalcZ(double picZ)` (lines 366-369): the C# method is a dead
 /// debug helper that only prints the result of
 /// `250 * sqrt(153 * picZ / 125 + 25.2169) / 153 - 27`. The Rust port exposes
@@ -880,9 +702,4 @@ pub fn replace_splines_file(
 /// (the original used the current-culture `Double.ToString`).
 pub fn calc_z(pic_z: f64) -> f64 {
     250.0 * (153.0 * pic_z / 125.0 + 25.2169).sqrt() / 153.0 - 27.0
-}
-
-/// Format [`calc_z`] the way the old console output would be used by a caller.
-pub fn calc_z_string(pic_z: f64) -> String {
-    calc_z(pic_z).to_string()
 }

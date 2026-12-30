@@ -566,7 +566,6 @@ impl WorldMapEditor {
         let replace_report: ReplaceSplinesReport = replace_splines_in_document(
             &mut document,
             &splines_text,
-            SplineVariant::AssetFix,
             &self.xml_path,
         )?;
         save_pretty(&document, &self.xml_path)?;

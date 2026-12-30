@@ -7,8 +7,7 @@ use std::fs;
 use modtool_core::asset_xml::Document;
 use modtool_tools::common::{ToolsError, csharp_inner_text};
 use modtool_tools::worldmap::{
-    SplineVariant, count_splines, delete_world_map, fix_world_map, parse_splines_text,
-    read_splines, replace_splines_file, write_read_splines,
+    delete_world_map, fix_world_map, parse_splines_text, replace_splines_in_document,
 };
 use modtool_tools::xpath::select_nodes;
 use support::{WORLD_MAP_XML, Workspace};
@@ -339,64 +338,6 @@ fn delete_world_map_removes_named_splines_preceding_k_and_groups() {
     assert_eq!(workspace.read("map2.xml"), "<DummyRoot />");
 }
 
-#[test]
-fn read_splines_and_count_emit_legacy_line_formats() {
-    let (workspace, path) = world_map_workspace();
-    let xpath = "//SplineData/v[Name='110934_103943']/ApproximationPoints/i";
-    let report = read_splines(&path, xpath).unwrap();
-    assert_eq!(
-        report.points,
-        vec![("5.000000".to_owned(), "6.000000".to_owned())]
-    );
-    let out = workspace.write("splines.txt", "old content\n");
-    let report = write_read_splines(&path, xpath, &out).unwrap();
-    assert_eq!(report.output.as_deref(), Some(out.as_path()));
-    assert_eq!(fs::read(&out).unwrap(), b"5.000000|6.000000\r\n");
-
-    // Empty selection still creates/truncates the output file (C# deletes then
-    // appends nothing).
-    let empty_xpath = "//SplineData/v[Name='none']/ApproximationPoints/i";
-    write_read_splines(&path, empty_xpath, &out).unwrap();
-    assert_eq!(fs::read(&out).unwrap(), b"");
-    assert!(read_splines(&path, empty_xpath).unwrap().points.is_empty());
-
-    // countSplines: count with no newline, then x|z rows.
-    let count_path = workspace.path("splines_count.txt");
-    let report = count_splines(&path, xpath, &count_path).unwrap();
-    assert_eq!(report.count, 1);
-    assert_eq!(fs::read(&count_path).unwrap(), b"15.000000|6.000000\r\n");
-    count_splines(&path, empty_xpath, &count_path).unwrap();
-    assert_eq!(fs::read(&count_path).unwrap(), b"0");
-    // The two-point spline yields count 2 + two rows.
-    let three = "//SplineData/v[Name='180023_180025']/ControlPoints/i";
-    count_splines(&path, three, &count_path).unwrap();
-    assert_eq!(
-        fs::read(&count_path).unwrap(),
-        b"21.000000|2.000000\r\n3.000000|4.000000\r\n"
-    );
-
-    // A selected node without x/z: structured error, prior output preserved.
-    fs::write(&out, b"KEEP").unwrap();
-    let bad_map = workspace.write(
-        "bad_map.xml",
-        "<DummyRoot><SplineData><v><Name>a_b</Name><ApproximationPoints><i><x>1</x></i></ApproximationPoints></v></SplineData></DummyRoot>",
-    );
-    let error = write_read_splines(
-        &bad_map,
-        "//SplineData/v[Name='a_b']/ApproximationPoints/i",
-        &out,
-    )
-    .unwrap_err();
-    assert!(
-        matches!(error, ToolsError::MissingElement { .. }),
-        "{error:?}"
-    );
-    assert_eq!(fs::read(&out).unwrap(), b"KEEP");
-    // Invalid XPath.
-    let error = read_splines(&path, "//[").unwrap_err();
-    assert!(matches!(error, ToolsError::XPath { .. }), "{error:?}");
-}
-
 fn point_x_values(document: &Document, spline_name: &str, section: &str) -> Vec<String> {
     values(
         document,
@@ -404,22 +345,16 @@ fn point_x_values(document: &Document, spline_name: &str, section: &str) -> Vec<
     )
 }
 
-fn replace_and_parse(prefix: &str, variant: SplineVariant) -> (Workspace, String) {
-    let (workspace, path) = world_map_workspace();
-    let splines = workspace.write("splines.txt", prefix);
-    let report = replace_splines_file(&path, &splines, variant).unwrap();
-    assert!(report.forward_updated);
-    let output = workspace.read("world_map_01.xml");
-    (workspace, output)
+fn replace(map: &str, splines: &str) -> Result<Document, ToolsError> {
+    let mut document = Document::parse(map).unwrap();
+    replace_splines_in_document(&mut document, splines, std::path::Path::new("map.xml"))?;
+    Ok(document)
 }
 
 #[test]
-fn replace_splines_forward_and_reverse_order_differs_between_assetfix_and_watchdog() {
+fn replace_splines_turns_the_points_of_the_way_back() {
     let header = "110934;103943;1\n10;0.5;20\n11;0.5;21\n12;0.5;22\n";
-    // AssetFix: reversed spline writes both ControlPoints and
-    // ApproximationPoints backwards.
-    let (_workspace, output) = replace_and_parse(header, SplineVariant::AssetFix);
-    let document = Document::parse(&output).unwrap();
+    let document = replace(WORLD_MAP_XML, header).unwrap();
     assert_eq!(
         point_x_values(&document, "110934_103943", "ControlPoints"),
         vec!["10", "11", "12"]
@@ -464,63 +399,10 @@ fn replace_splines_forward_and_reverse_order_differs_between_assetfix_and_watchd
         point_x_values(&document, "180023_180025", "ApproximationPoints"),
         vec!["1.000000"]
     );
-
-    // WatchDog: reversed ControlPoints backwards, reversed ApproximationPoints
-    // forwards (preserved C# inconsistency).
-    let (_workspace, output) = replace_and_parse(header, SplineVariant::WatchDog);
-    let document = Document::parse(&output).unwrap();
-    assert_eq!(
-        point_x_values(&document, "103943_110934", "ControlPoints"),
-        vec!["12", "11", "10"]
-    );
-    assert_eq!(
-        point_x_values(&document, "103943_110934", "ApproximationPoints"),
-        vec!["10", "11", "12"]
-    );
-    assert_eq!(
-        point_x_values(&document, "110934_103943", "ApproximationPoints"),
-        vec!["10", "11", "12"]
-    );
 }
 
 #[test]
-fn replace_splines_flag_zero_does_not_touch_reverse_and_empty_points_clear() {
-    // Flag 0: forward updated, reverse untouched (its original x=7 remains).
-    let (workspace, path) = world_map_workspace();
-    let splines = workspace.write("splines.txt", "110934;103943;0\n1;2;3\n");
-    let report = replace_splines_file(&path, &splines, SplineVariant::AssetFix).unwrap();
-    assert!(report.forward_updated);
-    assert!(!report.reverse_updated);
-    assert_eq!(report.control_points_appended, 1);
-    assert_eq!(report.approximation_points_appended, 1);
-    let document = Document::parse_bytes(&fs::read(&path).unwrap()).unwrap();
-    assert_eq!(
-        point_x_values(&document, "110934_103943", "ControlPoints"),
-        vec!["1"]
-    );
-    assert_eq!(
-        point_x_values(&document, "103943_110934", "ControlPoints"),
-        vec!["7.000000"]
-    );
-
-    // Header only: both sections of the forward spline are cleared; flag 1 also
-    // clears the reverse spline. No error even though no rows exist.
-    let (workspace, path) = world_map_workspace();
-    let splines = workspace.write("splines.txt", "110934;103943;1\n");
-    let report = replace_splines_file(&path, &splines, SplineVariant::AssetFix).unwrap();
-    assert!(report.forward_updated && report.reverse_updated);
-    assert_eq!(report.point_lines, 0);
-    assert_eq!(report.control_points_appended, 0);
-    assert_eq!(report.approximation_points_appended, 0);
-    let document = Document::parse_bytes(&fs::read(&path).unwrap()).unwrap();
-    assert!(point_x_values(&document, "110934_103943", "ControlPoints").is_empty());
-    assert!(point_x_values(&document, "110934_103943", "ApproximationPoints").is_empty());
-    assert!(point_x_values(&document, "103943_110934", "ControlPoints").is_empty());
-    assert!(point_x_values(&document, "103943_110934", "ApproximationPoints").is_empty());
-}
-
-#[test]
-fn replace_splines_validates_inputs_and_leaves_file_untouched_on_error() {
+fn replace_splines_checks_the_points_and_the_map() {
     // Malformed header/rows are rejected by the parser.
     assert!(matches!(
         parse_splines_text("").unwrap_err(),
@@ -545,52 +427,22 @@ fn replace_splines_validates_inputs_and_leaves_file_untouched_on_error() {
     assert_eq!(points[0].z, "3");
     assert_eq!(parse_splines_text("a;b;1\r\n").unwrap().3.len(), 0);
 
-    // Missing forward spline with data rows -> error, original file unchanged.
-    let (workspace, path) = world_map_workspace();
-    let original = fs::read(&path).unwrap();
-    let splines = workspace.write("splines.txt", "no;such;0\n1;2;3\n");
-    let error = replace_splines_file(&path, &splines, SplineVariant::AssetFix).unwrap_err();
-    assert!(
-        matches!(error, ToolsError::MissingElement { .. }),
-        "{error:?}"
-    );
-    assert_eq!(fs::read(&path).unwrap(), original);
-
-    // Missing forward spline with no data rows is a harmless no-op save.
-    let splines = workspace.write("splines.txt", "no;such;0\n");
-    let report = replace_splines_file(&path, &splines, SplineVariant::AssetFix).unwrap();
-    assert!(!report.forward_updated);
-    assert_eq!(report.point_lines, 0);
-    let baseline = fs::read(&path).unwrap();
-
-    // Missing reverse spline with flag 1: forward mutation must not be saved.
-    let splines = workspace.write("splines.txt", "110934;missing;1\n1;2;3\n");
-    let error = replace_splines_file(&path, &splines, SplineVariant::AssetFix).unwrap_err();
-    assert!(
-        matches!(error, ToolsError::MissingElement { .. }),
-        "{error:?}"
-    );
-    assert_eq!(fs::read(&path).unwrap(), baseline);
-
-    // Missing ControlPoints on an existing spline -> error, no save.
-    let map = workspace.write(
-        "broken.xml",
-        "<DummyRoot><SplineData><v><Name>a_b</Name><ApproximationPoints><i><x>1</x><y>2</y><z>3</z></i></ApproximationPoints></v></SplineData></DummyRoot>",
-    );
-    let original = fs::read(&map).unwrap();
-    let splines = workspace.write("splines.txt", "a;b;0\n1;2;3\n");
-    let error = replace_splines_file(&map, &splines, SplineVariant::AssetFix).unwrap_err();
-    assert!(
-        matches!(error, ToolsError::MissingElement { .. }),
-        "{error:?}"
-    );
-    assert_eq!(fs::read(&map).unwrap(), original);
-
-    // Malformed splines file -> Data error before loading/saving the map.
-    let splines = workspace.write("splines.txt", "garbage\n");
-    let error = replace_splines_file(&path, &splines, SplineVariant::AssetFix).unwrap_err();
-    assert!(matches!(error, ToolsError::Data { .. }), "{error:?}");
-    assert_eq!(fs::read(&path).unwrap(), baseline);
+    // Only a route without points may be missing in the map.
+    let missing = |splines| {
+        matches!(
+            replace(WORLD_MAP_XML, splines),
+            Err(ToolsError::MissingElement { .. })
+        )
+    };
+    assert!(missing("no;such;0\n1;2;3\n"));
+    assert!(missing("110934;missing;1\n1;2;3\n"));
+    assert!(replace(WORLD_MAP_XML, "no;such;0\n").is_ok());
+    // A route without <ControlPoints>.
+    let map = "<DummyRoot><SplineData><v><Name>a_b</Name><ApproximationPoints /></v></SplineData></DummyRoot>";
+    assert!(matches!(
+        replace(map, "a;b;0\n1;2;3\n"),
+        Err(ToolsError::MissingElement { .. })
+    ));
 }
 
 #[test]

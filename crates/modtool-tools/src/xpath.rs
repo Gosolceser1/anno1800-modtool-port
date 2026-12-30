@@ -1,9 +1,4 @@
-//! A small XPath 1.0 subset evaluator for the legacy helper tools.
-//!
-//! The C# tools pass XPath strings to `XmlDocument.SelectNodes` /
-//! `SelectSingleNode`. The new engine has a tolerant DOM but no XPath engine,
-//! and the expressions actually used by the helpers and the AutoIt callers are
-//! a small, well-defined subset:
+//! The part of XPath 1.0 that the program uses on our own XML documents:
 //!
 //! * absolute (`/ModOps/ModOp[...]`, `//Asset[...]`) and relative
 //!   (`Values//FactoryInputs/*/Product`, `i/Name`) location paths;
@@ -19,40 +14,14 @@
 //!   XPath axes other than child/descendant/parent/self) returns a structured
 //!   error.
 //!
-//! Examples recovered from the AutoIt callers and filter catalogue:
-//!
-//! * `//SplineData/v[Name='110934_103943']/ApproximationPoints/i`
-//!   (`AssetFix -l`, AssetEditor_555:77245/76812)
-//! * `//ModOp[Asset/Values/Standard/GUID="123"]`,
-//!   `//ModOp[Item/Building="123"]`, `//ModOp[Item/Asset="123"]`,
-//!   and deep trigger paths (`WatchDog` AddModToPck; AssetEditor_555:75903-75905,
-//!   76370-76373)
-//! * `Values//FactoryOutputs/*/Product` and
-//!   `Values//../../Asset[./Template[contains(., 'FactoryBuilding')]]/Values/...`
-//!   (`WatchDog` CreateResult; AssetEditor_555:43781/43801 and
-//!   `ModTool_5.5/res/filter_all.txt`)
-//! * `//Traders/Item[TraderName='...']` (WatchDog 5.55 SortList)
-//! * `//EffectTargetGUIDs/Item/GUID` (WatchDog FindByTarget)
-//!
-//! Unsupported constructs return a structured error instead of panicking. The
-//! original code either swallowed the exception (`ShowAll` printed an error and
-//! wedged the GUI) or crashed the process; the new API reports the error and
-//! the `WatchDog` command loop still signals completion.
-//!
 //! Notes on semantics:
 //! * String values of elements ignore whitespace-only text nodes, matching a
 //!   C# `XmlDocument` loaded with `PreserveWhitespace = false`.
 //! * `//` on an attached context starts at the document, on a detached clone it
 //!   starts at the clone's subtree, mirroring .NET's behaviour for detached
 //!   nodes used by AssetFix `fixWorldMap`.
-//! * Because the legacy data is mostly indentation-free and the tools only use
-//!   simple predicates, node-set comparisons use the first node's value for
-//!   function arguments and "any node matches" for comparisons.
-//! * Positional predicates on a `//` step are applied to the whole step result
-//!   in this implementation, whereas XPath 1.0 applies such a predicate per
-//!   parent context. None of the recovered tool/AutoIt expressions use
-//!   positional predicates on `//` (only `Item[1]`, `Item[last()]` on direct
-//!   steps); `//X[1]` should not be relied on for exact XPath parity.
+//! * A function argument uses the first node, a comparison any node.
+//! * A position (`[1]`) on a `//` step counts over the whole result.
 
 use std::collections::HashSet;
 

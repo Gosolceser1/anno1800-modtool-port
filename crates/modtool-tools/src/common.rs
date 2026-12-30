@@ -1,24 +1,5 @@
-//! Shared infrastructure for the helper-tool ports.
-//!
-//! This module contains the error type, safe file I/O, C#-compatible text and
-//! line helpers, and the cross-document import used by all three tools. The
-//! C# originals are grouped in `_research/extracted/ilspy/`:
-//!
-//! | C# helper | Lines | Rust replacement |
-//! |---|---|---|
-//! | `AssetFix.DocumentExtensions.ToXmlDocument` / `ToXDocument` | AssetFix 34-47 | not needed: the tolerant DOM edits in place instead of round-tripping `XDocument` <-> `XmlDocument` |
-//! | `XmlNode.InnerText` (whitespace-normalised) | implicit everywhere | [`csharp_inner_text`] |
-//! | `XmlDocument.ImportNode(node, deep: true)` | AssetFix 400, WatchDog 180, 289, 326, 477 | [`import_node`] |
-//! | `Environment.NewLine` / `File.WriteAllLines` / `ReadAllLines` | AssetFix 268, WatchDog 311, 422 | [`write_csharp_lines`], [`read_csharp_lines`] |
-//! | `FileInfo.CopyTo` (WatchDog `CopyAll`) | WatchDog 120-148 | [`copy_tree`] |
-//! | C#-style `ToString`/`Clear` etc. | - | safe atomic writes in [`write_atomic`] |
-//!
-//! The original tools run with the working directory set to `ModTool\bin` and
-//! hard-code `..\source_xml`, `..\res`, `..\EditorFiles`, `..\new_mods`,
-//! `..\Temp` and output files such as `splines.txt`, `collection.xml` and
-//! `WD.result`, `WD.finish`. Every Rust API in this crate takes explicit paths
-//! instead (see [`crate::assetfix::AssetFixLayout`],
-//! [`crate::watchdog::WatchDogLayout`] and the `BeautifyXml` methods).
+//! What the tools share: the error type, reading and writing files, the text of
+//! an element as .NET sees it, and copying nodes between documents.
 
 use std::collections::HashMap;
 use std::collections::HashSet;
@@ -322,25 +303,6 @@ pub fn absolute_lexical(path: &Path) -> Option<PathBuf> {
     Some(normalized)
 }
 
-/// `true` when `path` is a filesystem root, the current working directory or an
-/// ancestor of it. Used before destructive/replacing operations.
-pub fn is_dangerous_deletion_target(path: &Path) -> Option<String> {
-    let abs = absolute_lexical(path)?;
-    if abs.parent().is_none() {
-        return Some(format!("{} is a filesystem root", abs.display()));
-    }
-    if let Ok(cwd) = std::env::current_dir()
-        && let Some(cwd) = absolute_lexical(&cwd)
-        && cwd.starts_with(&abs)
-    {
-        return Some(format!(
-            "{} is the current working directory or one of its ancestors",
-            abs.display()
-        ));
-    }
-    None
-}
-
 /// `true` when `inner` equals `outer` or lies beneath it. Checks both lexical
 /// normalization and canonical paths.
 pub fn path_is_within(inner: &Path, outer: &Path) -> bool {
@@ -387,31 +349,6 @@ pub fn read_csharp_lines(text: &str) -> Vec<String> {
         lines.push(current);
     }
     lines
-}
-
-/// `File.ReadAllLines(path)` with structured errors.
-pub fn read_csharp_lines_file(path: &Path) -> Result<Vec<String>, ToolsError> {
-    let bytes = read_input(path)?;
-    let text = String::from_utf8(bytes).map_err(|error| {
-        ToolsError::data(Some(path.to_path_buf()), format!("not UTF-8 text: {error}"))
-    })?;
-    Ok(read_csharp_lines(&text))
-}
-
-/// Bytes written by `File.WriteAllLines(path, lines)` on Windows: UTF-8
-/// without BOM, each line followed by CRLF, and an empty file for no lines.
-pub fn write_csharp_lines_bytes(lines: &[String]) -> Vec<u8> {
-    let mut out = Vec::new();
-    for line in lines {
-        out.extend_from_slice(line.as_bytes());
-        out.extend_from_slice(b"\r\n");
-    }
-    out
-}
-
-/// Write `File.WriteAllLines`-compatible bytes atomically.
-pub fn write_csharp_lines(path: &Path, lines: &[String]) -> Result<(), ToolsError> {
-    write_atomic(path, &write_csharp_lines_bytes(lines))
 }
 
 /// `File.AppendAllText` with CRLF lines.
