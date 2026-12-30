@@ -97,7 +97,7 @@ fn names_from(pairs: &[(&str, &str)]) -> NameMap {
 /// Deterministic English names for the 21 editable farm fields (used in
 /// farm-fix comments). Extended from `texts_english.xml` when present.
 fn real_names() -> NameMap {
-    let names = names_from(&[
+    names_from(&[
         ("1010273", "Potato Field"),
         ("100656", "Pepper Field"),
         ("1010270", "Grain Field"),
@@ -120,8 +120,7 @@ fn real_names() -> NameMap {
         ("101253", "Coffee Field"),
         ("101280", "Banana Field"),
         ("1010569", "Potato Fertility"),
-    ]);
-    names
+    ])
 }
 
 // ---------------------------------------------------------------------------
