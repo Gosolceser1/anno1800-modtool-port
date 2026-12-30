@@ -277,7 +277,7 @@
 //! `GETUSERVALUE`/`QUICKLOAD`/`SHOWINFOMSG`) are native Win32 widgets and
 //! event loops. Their data/controller state is exposed here; the native
 //! forms and dialogs live in `modtool-gui` (`item_app.rs`, `vehicle_app.rs`,
-//! `effectlist_ui.rs`, `itempreview_ui.rs`, `iteminfo_ui.rs`,
+//! `effectlist_ui.rs`, `itempreview_ui.rs`,
 //! `dialogs.rs`, `quickload.rs`, `infomsg_ui.rs`, `html_ui.rs`). Dead 5.5
 //! functions are documented at the bottom of this header.
 //!

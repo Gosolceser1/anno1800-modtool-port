@@ -2900,7 +2900,7 @@ impl App {
         if icon.is_empty() {
             return None;
         }
-        if let Some(file) = crate::iteminfo_ui::resolve_icon_path(&self.resources, icon) {
+        if let Some(file) = crate::object_icon::resolve_icon_path(&self.resources, icon) {
             return Some(file.to_string_lossy().into_owned());
         }
         let root = crate::icon_ui::resolve_modgraphics_dir(&self.resources)?;

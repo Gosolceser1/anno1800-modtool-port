@@ -14,11 +14,13 @@ use modtool_gui::form::{Lang, translate};
 use modtool_gui::form_data_extra::form;
 use modtool_gui::itempreview_ui::{
     COL_COMMON, COL_RARE, COL_SHADE01, ItemDictionaryEntry, ItemPreview, ItemPreviewOptions,
-    QUICK_WINDOW_HEIGHT, QUICK_WINDOW_WIDTH, QuickPreview, QuickPreviewOptions,
-    build_item_preview_layout, build_quick_preview_layout, find_preview_wrapper,
-    load_item_dictionary, parse_item_dictionary,
+    build_item_preview_layout, find_preview_wrapper, load_item_dictionary, parse_item_dictionary,
 };
 use modtool_gui::native::{CreateOptions, NativeForm, UiEvent, inspect};
+use modtool_gui::quickpreview_ui::{
+    QUICK_WINDOW_HEIGHT, QUICK_WINDOW_WIDTH, QuickPreview, QuickPreviewOptions,
+    build_quick_preview_layout,
+};
 use modtool_gui::resources::Resources;
 use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::UI::WindowsAndMessaging::{

@@ -4,12 +4,12 @@
 
 use std::path::{Path, PathBuf};
 
+use image::{Rgba, RgbaImage};
 use modtool_core::asset_xml::NodeId;
-use modtool_features::icons::{IconCategory, icon_category};
+use modtool_features::icons::{IconCategory, icon_category, safe_icon_relative};
 
 use crate::form::{Lang, translate};
 use crate::icon_ui::decode_image;
-use crate::iteminfo_ui::{alpha_blend_over, resize_bicubic, resolve_icon_path};
 use crate::loader::LoadedCatalog;
 use crate::native::NativeForm;
 use crate::product::{warehouse_region_backdrop, warehouse_region_label};
@@ -187,5 +187,111 @@ impl IconContext<'_> {
         let file = resolve_icon_path(self.resources, icon);
         self.blend(form, "$BTICON", file.as_deref(), backdrop);
         form.update_tip("$BTICON", &icon.replace('/', "\\"));
+    }
+}
+
+/// Existing file at `path`, or the `.dds` sibling when `path` names a
+/// missing `.png` (`icon_copy`/`topng` convention for shipped DDS icons).
+fn existing_icon_file(path: PathBuf) -> Option<PathBuf> {
+    if path.is_file() {
+        return Some(path);
+    }
+    if path
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("png"))
+    {
+        let dds = path.with_extension("dds");
+        if dds.is_file() {
+            return Some(dds);
+        }
+    }
+    None
+}
+
+/// The file of an icon: a full path, or a name below the own `modgraphics`,
+/// the ModTool folder, `EditorFiles` or `res`.
+pub(crate) fn resolve_icon_path(resources: &Resources, icon: &str) -> Option<PathBuf> {
+    let raw = icon.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    if let Some(found) = existing_icon_file(PathBuf::from(raw)) {
+        return Some(found);
+    }
+    if let Some(relative) = safe_icon_relative(raw) {
+        // Icons of own mods (53272).
+        let own = crate::paths::home(resources).join("modgraphics");
+        if let Some(found) = existing_icon_file(own.join(&relative)) {
+            return Some(found);
+        }
+        if let Some(modtool_dir) = &resources.modtool_dir {
+            for base in [modtool_dir.join("modgraphics"), modtool_dir.clone()] {
+                if let Some(found) = existing_icon_file(base.join(&relative)) {
+                    return Some(found);
+                }
+            }
+        }
+        if let Some(editor_files) = &resources.editor_files
+            && let Some(found) = existing_icon_file(editor_files.join(&relative))
+        {
+            return Some(found);
+        }
+        if let Some(res_dir) = &resources.res_dir
+            && let Some(found) = existing_icon_file(res_dir.join(&relative))
+        {
+            return Some(found);
+        }
+    }
+    resources.res_file(raw)
+}
+
+/// High-quality bicubic resize (`_GDIPlus_ImageResize` default
+/// `$GDIP_INTERPOLATIONMODE_HIGHQUALITYBICUBIC`, 43667–43673).
+pub(crate) fn resize_bicubic(image: &RgbaImage, width: u32, height: u32) -> RgbaImage {
+    if image.width() == width && image.height() == height {
+        return image.clone();
+    }
+    image::imageops::resize(
+        image,
+        width,
+        height,
+        image::imageops::FilterType::CatmullRom,
+    )
+}
+
+/// GDI+ `DrawImageRect` SourceOver composite of `src` over `dst` in place
+/// (43675); opaque backdrops yield an opaque result.
+pub(crate) fn alpha_blend_over(dst: &mut RgbaImage, src: &RgbaImage) {
+    let (width, height) = dst.dimensions();
+    for y in 0..height.min(src.height()) {
+        for x in 0..width.min(src.width()) {
+            let top = src.get_pixel(x, y).0;
+            let sa = u32::from(top[3]);
+            if sa == 0 {
+                continue;
+            }
+            let bottom = dst.get_pixel(x, y).0;
+            if sa == 255 {
+                dst.put_pixel(x, y, Rgba([top[0], top[1], top[2], 255]));
+                continue;
+            }
+            let da = u32::from(bottom[3]);
+            let out_a = sa + (da * (255 - sa) + 127) / 255;
+            let blend = |s: u8, d: u8| -> u8 {
+                let value = (u32::from(s) * sa + u32::from(d) * da * (255 - sa) / 255 + out_a / 2)
+                    / out_a.max(1);
+                value.min(255) as u8
+            };
+            dst.put_pixel(
+                x,
+                y,
+                Rgba([
+                    blend(top[0], bottom[0]),
+                    blend(top[1], bottom[1]),
+                    blend(top[2], bottom[2]),
+                    out_a.min(255) as u8,
+                ]),
+            );
+        }
     }
 }

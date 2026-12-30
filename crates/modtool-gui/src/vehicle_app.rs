@@ -1344,7 +1344,7 @@ impl VehicleApp {
     /// The PNG file of the current icon (`$CURRENTICON`), if there is one.
     fn icon_file(&self) -> Option<PathBuf> {
         let icon = self.current_icon.as_deref()?;
-        crate::iteminfo_ui::resolve_icon_path(&self.resources, icon).filter(|path| {
+        crate::object_icon::resolve_icon_path(&self.resources, icon).filter(|path| {
             path.extension()
                 .is_some_and(|extension| extension.eq_ignore_ascii_case("png"))
         })

@@ -156,7 +156,7 @@
 //!   24, Arial 11) and the dynamic `QUICKLABEL` rows from the computed
 //!   [`QuickPreviewLayout`];
 //! * the layout comes from
-//!   [`crate::itempreview_ui::build_quick_preview_layout`] over the
+//!   [`crate::quickpreview_ui::build_quick_preview_layout`] over the
 //!   `EditorFiles/_tAll/<ID> *.xml` wrapper (`find_preview_wrapper`, honouring
 //!   `$G_PREFER_MODS`), the dialog's `TEXTFORID` dictionary and
 //!   `res/item_dict.txt`; the icon is resolved through the dialog's
@@ -177,7 +177,7 @@
 //! (43785-43788), `FILTERXML` (71128-71145) and the Item editor
 //! `$BTACTIONBUFF` picker (72925-72927) — map to these preview-enabled calls
 //! (in 5.5 `$DO_SHOWPREVIEW` is written but never read by QuickLoad itself).
-//! The standalone [`crate::itempreview_ui::QuickPreview`] popup remains
+//! The standalone [`crate::quickpreview_ui::QuickPreview`] popup remains
 //! available for callers outside QuickLoad.
 //!
 //! # Blocking picker for editors
@@ -337,16 +337,16 @@ use crate::dialogs::{GetUserValueOptions, get_user_value};
 use crate::form::{
     Condition, ControlSpec, FontSpec, Kind, Lang, Rect, WindowSpec, translate, translation_de,
 };
-use crate::itempreview_ui::{
-    QUICK_WINDOW_WIDTH, QuickPreviewLayout, build_quick_preview_layout, find_preview_wrapper,
-    load_item_dictionary,
-};
+use crate::itempreview_ui::{find_preview_wrapper, load_item_dictionary};
 use crate::loader::LoadedCatalog;
 use crate::model_viewer::{
     ModelViewer, ModelViewerOptions, model_viewer_button_image, open_model_viewer,
 };
 use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, pump_messages};
 use crate::product::parse_list_file_name;
+use crate::quickpreview_ui::{
+    QUICK_WINDOW_WIDTH, QuickPreviewLayout, build_quick_preview_layout,
+};
 use crate::resources::Resources;
 use crate::search_ui::{FilterXmlOptions, FilterXmlResult, filter_xml};
 use crate::texts::GameTexts;

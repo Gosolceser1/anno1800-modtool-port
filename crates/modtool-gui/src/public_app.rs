@@ -1970,7 +1970,7 @@ impl PublicApp {
     }
 
     fn icon_path(&self, icon: &str) -> Option<String> {
-        crate::iteminfo_ui::resolve_icon_path(&self.resources, icon)
+        crate::object_icon::resolve_icon_path(&self.resources, icon)
             .map(|file| file.to_string_lossy().into_owned())
     }
 
