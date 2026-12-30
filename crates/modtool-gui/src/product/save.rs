@@ -241,7 +241,7 @@ impl ProductApp {
             )),
             ..base_modtool_data(&author, trigger_output_state_from_ui(&model.trigger))
         };
-        apply_export_modtool_block(
+        crate::modtool_data::save(
             &mut output,
             LegacyEditor::Product,
             &modtool_data,

@@ -10,7 +10,7 @@ use windows_sys::Win32::Foundation::HWND;
 
 use crate::form::Lang;
 use crate::native::{message_box, wide};
-use crate::quick_files::{clear_quick_kind, quick_kind_for_editor, quick_workspace};
+use crate::quick_files;
 use crate::resources::Resources;
 use crate::session::{
     StartupExitGuard, app_mode_for_editor, editor_for_app_mode, take_auto_install_models,
@@ -354,10 +354,7 @@ pub fn run(options: LaunchOptions) -> Result<(), String> {
         // Closes the title splash.
         drop(started);
         loop {
-            if options.guid.is_some()
-                && crate::paths::uses_home()
-                && let Some(kind) = quick_kind_for_editor(options.editor)
-            {
+            if options.guid.is_some() && crate::paths::uses_home() {
                 let home = Resources::discover(
                     options.assets.as_deref(),
                     options.res.as_deref(),
@@ -365,7 +362,7 @@ pub fn run(options: LaunchOptions) -> Result<(), String> {
                     options.texts.as_deref(),
                     options.modtool_dir.as_deref(),
                 );
-                let _ = clear_quick_kind(&quick_workspace(&home, None), kind);
+                quick_files::clear(&quick_files::temp_folder(&home, None), Some(options.editor));
             }
             let mut editor_options = options.clone();
             editor_options.welcome_help = first_editor && options.welcome_help;

@@ -16,6 +16,7 @@ use modtool_features::triggers::participant_for_key;
 use modtool_mods::compiler::LegacyEditor;
 use windows_sys::Win32::Foundation::HWND;
 
+use crate::quick_files;
 use crate::app::{APP_TITLE, EditorKind, LaunchOptions};
 use crate::createmod_ui::CreateModRequest;
 use crate::desaturate::ModalDesaturation;
@@ -26,7 +27,7 @@ use crate::history::HistoryHost;
 use crate::load_helpers::{object_file, show_guid};
 use crate::loader::{CatalogLoader, LoadTarget, LoadedCatalog, LoaderEvent, load_object};
 use crate::menu_panel::{self, MenuPanel, PanelHost, PanelObject, menu_use, set_rows_mode};
-use crate::mod_export::{apply_export_modtool_block, base_modtool_data, modtool_author};
+use crate::mod_export::{base_modtool_data, modtool_author};
 use crate::native::{
     CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages, status,
 };

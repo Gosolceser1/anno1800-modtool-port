@@ -913,13 +913,6 @@ pub(crate) fn trigger_output_state_from_ui(
     }
 }
 
-/// `BTRELOAD` (72197–72201): `FileDelete($APPTEMP & "*.quick")` in the
-/// writable quick-save sandbox (never the shipped `Temp/`).
-pub(crate) fn clear_quick_sandbox(resources: &Resources) {
-    let workspace = crate::quicksave::QuickSaveWorkspace::new(crate::paths::home(resources));
-    let _ = crate::quicksave::clear_quick_files(&workspace);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

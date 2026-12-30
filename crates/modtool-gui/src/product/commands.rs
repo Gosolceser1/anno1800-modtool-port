@@ -505,7 +505,7 @@ impl ProductApp {
 
     /// `$BTRELOAD` (72197): forget the quick files and open the editor again.
     pub(super) fn reload_current(&mut self) {
-        clear_quick_sandbox(&self.resources);
+        quick_files::clear(&self.quick_folder(), None);
         self.next_editor = Some(EditorKind::Product);
         self.quit = true;
     }
