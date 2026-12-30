@@ -1,0 +1,490 @@
+//! What every editor does around saving a mod: the program's list of used
+//! GUIDs, the checks before saving, the triggers of the new object, and the
+//! steps that make a saved mod known to the running program.
+
+use std::path::Path;
+
+use modtool_features::buildmenu::{BuildMenuLayout, UpdateBuildMenusOptions, update_build_menus};
+use modtool_features::guid::{ReleaseRoots, release_unused_guids};
+use modtool_features::modmanager::{PickupLayout, pickup_mods, sorter, underscore_mods};
+use modtool_features::settings::Settings;
+use modtool_features::translation::GameTextDictionary;
+use modtool_mods::{Guid, GuidRegistry};
+use windows_sys::Win32::Foundation::HWND;
+
+use crate::app::EditorKind;
+use crate::createmod_ui::CreateModResult;
+use crate::dialogs::{self, YesNoOptions, YesNoResult};
+use crate::editor_tools::{
+    trigger_asset_pools, trigger_editor_files, trigger_output_state_from_ui,
+    trigger_state_from_output,
+};
+use crate::form::{Lang, translate};
+use crate::loader::LoadedCatalog;
+use crate::native::{NativeForm, status};
+use crate::product::{TriggerMode, TriggerState, TriggerTarget};
+use crate::quicksave::ModToolBlock;
+use crate::resources::Resources;
+use crate::texts::GameTexts;
+use crate::trigger_output::{
+    AssetPoolScope, OutputTriggersOptions, ResetTriggerMode, TriggerCacheStore,
+};
+
+/// `$G_BASEGUIDLOWEST`
+const LOWEST: u32 = modtool_features::export::BASE_GUID_LOWEST;
+
+fn settings(app_root: &Path) -> Settings {
+    Settings::load(app_root)
+        .map(|load| load.settings)
+        .unwrap_or_default()
+}
+
+// ---------------------------------------------------------------------------
+// Start (_STARTUP 43077-43079)
+// ---------------------------------------------------------------------------
+
+/// The last start-up steps: bring all mods to the chosen load order, collect
+/// the used GUIDs and build the construction menu with the installed mods.
+pub(crate) fn start_session(resources: &Resources) {
+    let home = crate::paths::home(resources);
+    let settings = settings(&home);
+    if let Err(error) = underscore_mods(
+        &crate::paths::game_dir(resources),
+        &crate::paths::new_mods_dir(resources),
+        settings.modtool_first,
+        false,
+    ) {
+        eprintln!("warning: {error}");
+    }
+    collect_used_guids(resources, &settings);
+    refresh_build_menus(resources, &home);
+}
+
+/// `RELEASEUNUSEDGUIDS` (47948): the GUIDs used by any mod.
+fn collect_used_guids(resources: &Resources, settings: &Settings) {
+    let home = crate::paths::home(resources);
+    let report = release_unused_guids(
+        &GuidRegistry::with_base(LOWEST),
+        &ReleaseRoots {
+            modtool_xml_dir: Some(home.join("EditorFiles").join("_tAll")),
+            game_mods_dir: Some(crate::paths::game_mods_dir(resources)),
+            target_mods_dir: Some(crate::paths::new_mods_dir(resources)),
+            // The original adds the prefix twice here and then finds nothing.
+            target_prefix: None,
+            docklands_texts: None,
+        },
+    );
+    let used: Vec<u64> = report
+        .registry
+        .guids()
+        .map(|guid| u64::from(guid.value()))
+        .collect();
+    dialogs::start_guid_session(u64::from(settings.base_guid), &used);
+}
+
+/// Read the user's base GUID again (`$G_BASEGUID`), after a settings change.
+pub(crate) fn refresh_base_guid(resources: &Resources) {
+    if dialogs::guid_session_base().is_some() {
+        let base = settings(&crate::paths::home(resources)).base_guid;
+        dialogs::start_guid_session(u64::from(base), &dialogs::used_guids());
+    }
+}
+
+/// `UPDATEBUILDMENUS()` (74393) with the settings of `app_root`.
+pub(crate) fn refresh_build_menus(resources: &Resources, app_root: &Path) {
+    let settings = settings(app_root);
+    let layout = BuildMenuLayout::new(app_root, crate::paths::game_mods_dir(resources))
+        .with_modtool_first(settings.modtool_first);
+    let ignored = crate::ignore_ui::load_ignore_cache(&app_root.join("Temp/ignore.cache"));
+    let options = UpdateBuildMenusOptions {
+        use_global_menu: settings.use_global_menu,
+        ignore_mods: &ignored,
+        ..Default::default()
+    };
+    if let Err(error) = update_build_menus(&layout, &options) {
+        eprintln!("warning: UPDATEBUILDMENUS: {error}");
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Checks before saving
+// ---------------------------------------------------------------------------
+
+/// `PERFORMSAVECHECKS` (55944), first part: triggers without a target get the
+/// original's default. Returns whether something changed, so the caller can
+/// show the new values.
+pub(crate) fn fill_empty_triggers(state: &mut TriggerState, texts: &GameTexts) -> bool {
+    let (targets, guid) = match state.mode {
+        TriggerMode::Always => return false,
+        TriggerMode::Population => (
+            [&mut state.unhide_population, &mut state.unlock_population],
+            "15000000",
+        ),
+        TriggerMode::Objects | TriggerMode::Unlock => (
+            [&mut state.unhide_object, &mut state.unlock_object],
+            "1010266",
+        ),
+    };
+    let mut changed = false;
+    for target in targets {
+        if target.guid.trim().is_empty() {
+            *target = TriggerTarget {
+                label: texts.text_for_id(guid),
+                guid: guid.to_owned(),
+                amount: if state.mode == TriggerMode::Population {
+                    target.amount.clone()
+                } else {
+                    "1".to_owned()
+                },
+            };
+            changed = true;
+        }
+        if state.mode == TriggerMode::Population
+            && target.amount.trim().parse::<i64>().unwrap_or(0) == 0
+        {
+            target.amount = "1".to_owned();
+            changed = true;
+        }
+    }
+    changed
+}
+
+/// Region of a workforce (`CHECKCONSISTENCY` 53959).
+fn workforce_region(guid: &str) -> Option<&'static str> {
+    Some(match guid.trim() {
+        "1010052" | "1010115" | "1010116" | "1010117" | "1010128" | "124478" => "Moderate",
+        "1010366" | "1010367" => "Colony01",
+        "112653" | "112654" => "Arctic",
+        "114340" | "114341" => "Africa",
+        _ => return None,
+    })
+}
+
+/// `CHECKCONSISTENCY` (53959) for Farm and Factory: ask before saving when the
+/// workforce does not belong to the building's regions. The second maintenance
+/// row wins, like in the original. `false` stops saving.
+pub(crate) fn check_consistency(
+    parent: HWND,
+    lang: Lang,
+    resources: &Resources,
+    maintenance: [&str; 2],
+    regions: &str,
+) -> bool {
+    let region = workforce_region(maintenance[1]).or_else(|| workforce_region(maintenance[0]));
+    if region.is_none_or(|region| regions.contains(region)) {
+        return true;
+    }
+    let text = format!(
+        "{}\r\n{}",
+        translate(lang, "Workforce: region mismatch"),
+        translate(lang, "Continue?")
+    );
+    let options = YesNoOptions {
+        text: &text,
+        ..Default::default()
+    };
+    dialogs::yes_no(parent, lang, resources, &options) == YesNoResult::Yes
+}
+
+// ---------------------------------------------------------------------------
+// Triggers
+// ---------------------------------------------------------------------------
+
+/// `FINDTRIGGERS($GUID, $FORCE)` (63313). Loading an object uses `force =
+/// false`, the find button `true`. `None` when nothing could be searched.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn find_triggers(
+    parent: HWND,
+    lang: Lang,
+    resources: &Resources,
+    texts: &GameTexts,
+    guid: &str,
+    current: &TriggerState,
+    scope: AssetPoolScope,
+    force: bool,
+) -> Option<TriggerState> {
+    let target = guid.trim().parse::<Guid>().ok()?;
+    let root = trigger_editor_files(resources)?;
+    let store = trigger_store(&root);
+    let (pools, warnings) = if !force && store.cache_path(target).is_file() {
+        Default::default()
+    } else {
+        trigger_asset_pools(resources, scope)
+    };
+    for warning in warnings {
+        eprintln!("warning: {warning}");
+    }
+    let report = crate::trigger_ui::find_triggers_with_picker(
+        parent,
+        lang,
+        resources,
+        &store,
+        &pools,
+        target,
+        force,
+        &trigger_output_state_from_ui(current),
+        texts,
+    )
+    .map_err(|error| eprintln!("warning: {error}"))
+    .ok()?;
+    let mut state = report
+        .state
+        .map(|state| trigger_state_from_output(&state, texts))
+        .unwrap_or_default();
+    state.bind = current.bind;
+    Some(state)
+}
+
+fn trigger_store(root: &Path) -> TriggerCacheStore {
+    TriggerCacheStore::new(root)
+        .with_base_guid(LOWEST)
+        .with_prefer_mods(crate::quickload::quickload_memory().prefer_mods)
+}
+
+/// `SAVETRIGGERS($GUID)` (63261): remember the triggers of a mod object.
+pub(crate) fn save_triggers(app_root: &Path, guid: &str, state: &TriggerState) {
+    let Ok(guid) = guid.trim().parse::<Guid>() else {
+        return;
+    };
+    let store = trigger_store(&app_root.join("EditorFiles"));
+    if let Err(error) = store.save_state(guid, &trigger_output_state_from_ui(state), false) {
+        eprintln!("warning: SAVETRIGGERS: {error}");
+    }
+}
+
+/// Input of [`append_export_triggers`].
+pub(crate) struct ExportTriggers<'a> {
+    pub guid: &'a str,
+    /// GUIDs this export already uses for texts or chains.
+    pub extra_guids: &'a [&'a str],
+    pub state: &'a TriggerState,
+    /// `$CHAINGUID`, unlocked together with the object.
+    pub chain_guid: Option<&'a str>,
+    /// `XML_OUTPUTTRIGGERRESET` (54668): Farm, Factory, Vehicle and Public
+    /// call it, Product and Item do not. The user's setting decides.
+    pub reset: bool,
+}
+
+/// `OUTPUTTRIGGERS` (54791): add the triggers of a mod object to the ModOps
+/// document. Returns the document, lint notes and the `$GGUIDCOLLECTOR` part
+/// (`<guid> (trigger unhide);…`).
+pub(crate) fn append_export_triggers(
+    output: &str,
+    triggers: &ExportTriggers<'_>,
+    texts: &GameTexts,
+    loaded: Option<&LoadedCatalog>,
+    resources: &Resources,
+) -> Result<(String, Vec<String>, String), String> {
+    let unchanged = || (output.to_owned(), Vec::new(), String::new());
+    let Ok(number) = triggers.guid.trim().parse::<u32>() else {
+        return Ok(unchanged());
+    };
+    let asset = Guid::new(number);
+    let chain = triggers
+        .chain_guid
+        .and_then(|guid| guid.trim().parse::<u32>().ok())
+        .map(Guid::new);
+    // 53492: a new chain needs its triggers even for an original building.
+    if ![Some(asset), chain]
+        .into_iter()
+        .flatten()
+        .any(|guid| crate::trigger_output::should_output_triggers(guid, LOWEST))
+    {
+        return Ok(unchanged());
+    }
+    let state = trigger_output_state_from_ui(triggers.state);
+    let mut options = OutputTriggersOptions::new();
+    options.output.chain_guid = chain;
+    if triggers.reset && settings(&crate::paths::home(resources)).create_reset_triggers {
+        options.reset = ResetTriggerMode::Append;
+    }
+    let names = crate::trigger_output::trigger_names_for(asset, &state, &options.output, texts);
+    let session = dialogs::guid_session_base().and_then(|base| u32::try_from(base).ok());
+    let mut registry = GuidRegistry::with_base(session.unwrap_or(LOWEST));
+    if let Some(loaded) = loaded {
+        registry.collect_catalog(&loaded.catalog);
+    }
+    registry.insert(asset, "exported asset");
+    let extra = triggers
+        .extra_guids
+        .iter()
+        .filter_map(|guid| guid.trim().parse::<u32>().ok());
+    let used = dialogs::used_guids()
+        .into_iter()
+        .filter(|_| session.is_some())
+        .filter_map(|guid| u32::try_from(guid).ok());
+    for guid in extra.chain(used).filter(|&guid| guid > 0) {
+        registry.insert(Guid::new(guid), "used");
+    }
+    let report = crate::trigger_output::append_output_triggers(
+        output,
+        &mut registry,
+        asset,
+        &state,
+        &options,
+        &names,
+    )?;
+    if session.is_some() {
+        for guid in registry.guids() {
+            dialogs::add_used_guid(u64::from(guid.value()));
+        }
+    }
+    Ok((report.xml, report.lint_findings, report.collector))
+}
+
+// ---------------------------------------------------------------------------
+// The <ModTool> block
+// ---------------------------------------------------------------------------
+
+/// `LOADMODTOOLDATA` (48852): what ModTool stored in a saved mod. `None` for
+/// the game's own objects.
+pub(crate) fn load_modtool_block(editor_files: Option<&Path>, guid: &str) -> Option<ModToolBlock> {
+    let prefer_mods = crate::quickload::quickload_memory().prefer_mods;
+    let file = crate::clonefarmfield_ui::find_field_wrapper(editor_files?, guid, prefer_mods)?;
+    if !file.to_string_lossy().contains("_MOD].xml") {
+        return None;
+    }
+    crate::quicksave::load_modtool_data(&file)
+        .map_err(|error| eprintln!("warning: {error}"))
+        .ok()
+        .flatten()
+}
+
+/// The author in the title bar (48865) and the hint about an old version
+/// (48887).
+pub(crate) fn show_modtool_block(form: &NativeForm, lang: Lang, block: &ModToolBlock) {
+    if let Some(author) = &block.data.author {
+        form.set_text(
+            "$G_LBAUTHOR",
+            &format!("{}{author}", translate(lang, "Author: ")),
+        );
+    }
+    if block.old_version_warning {
+        let text = format!(
+            "{}\r\n{}",
+            translate(
+                lang,
+                "This mod has been created with an older version of ModTool."
+            ),
+            translate(lang, "Please check if everything is fine and re-export.")
+        );
+        crate::native::message_box(form.hwnd, &text, &translate(lang, "Warning"), 0x40);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// After saving
+// ---------------------------------------------------------------------------
+
+/// The object an editor has just saved.
+pub(crate) struct SavedMod<'a> {
+    pub kind: EditorKind,
+    pub guid: &'a str,
+    pub name: &'a str,
+    pub description_guid: &'a str,
+    pub description: &'a str,
+}
+
+/// Everything the original's `SAVE…` functions do once `CREATEMOD` is done
+/// (56202-56216, 61060-61080): the texts, the entries in `EditorFiles`, the
+/// used GUIDs, the last opened object and the construction menu. After this
+/// the mod can be found and opened without a restart. The caller refreshes its
+/// menu preview.
+pub(crate) fn after_save(
+    lang: Lang,
+    resources: &Resources,
+    app_root: &Path,
+    loaded: Option<&mut LoadedCatalog>,
+    texts: &mut GameTexts,
+    result: &CreateModResult,
+    saved: &SavedMod<'_>,
+) {
+    crate::app::remember_auto_install_models(result.auto_install_models);
+    for guid in [saved.guid, saved.description_guid]
+        .into_iter()
+        .chain(result.allocated_guids.iter().map(String::as_str))
+    {
+        if let Ok(guid) = guid.trim().parse() {
+            dialogs::add_used_guid(guid);
+        }
+    }
+    // ADDTHISTEXT (53360)
+    texts.insert(saved.guid, saved.name);
+    if !saved.description_guid.trim().is_empty() {
+        texts.insert(saved.description_guid, saved.description);
+    }
+    // PICKUPMODS (47788)
+    let first = settings(app_root).modtool_first;
+    let layout = PickupLayout::new(app_root).with_modtool_first(first);
+    let mut names = GameTextDictionary::new();
+    names.add_text(saved.guid, saved.name);
+    let folder = result
+        .folder_name
+        .strip_prefix(sorter(first))
+        .unwrap_or(&result.folder_name);
+    match pickup_mods(&layout, &names, folder) {
+        Ok(report) => {
+            for warning in &report.warnings {
+                eprintln!("warning: {warning}");
+            }
+            // SCANOBJECTIO/ADDTOIMAGELIST: icons, regions and templates come
+            // from the catalog.
+            if let Some(loaded) = loaded {
+                loaded.refresh_mods();
+            }
+        }
+        Err(error) => eprintln!("warning: PICKUPMODS: {error}"),
+    }
+    remember_last_object(app_root, saved.kind, saved.guid);
+    // ANNOUNCESUCCESS (53731)
+    if matches!(
+        saved.kind,
+        EditorKind::Farm | EditorKind::Factory | EditorKind::Public
+    ) {
+        status(&translate(lang, "updating construction menu..."), 0);
+        refresh_build_menus(resources, app_root);
+    }
+    status(&translate(lang, "Success."), 2000);
+}
+
+fn last_slot(settings: &mut Settings, kind: EditorKind) -> Option<&mut String> {
+    Some(match kind {
+        EditorKind::Product => &mut settings.last_product,
+        EditorKind::Farm => &mut settings.last_farm,
+        EditorKind::Factory => &mut settings.last_factory,
+        EditorKind::Item => &mut settings.last_item,
+        EditorKind::Vehicle => &mut settings.last_vehicle,
+        EditorKind::Public => &mut settings.last_public,
+        _ => return None,
+    })
+}
+
+/// `$G_LF_…` (43025): the object each editor starts with.
+pub(crate) fn remember_last_object(app_root: &Path, kind: EditorKind, guid: &str) {
+    let Ok(load) = Settings::load(app_root) else {
+        return;
+    };
+    if !load.report.existed {
+        return;
+    }
+    let mut settings = load.settings;
+    let changed = last_slot(&mut settings, kind).is_some_and(|slot| {
+        let changed = slot != guid;
+        guid.clone_into(slot);
+        changed
+    });
+    if changed && let Err(error) = settings.save(app_root) {
+        eprintln!("warning: {error}");
+    }
+}
+
+/// The object to open at start, if one was remembered.
+pub(crate) fn last_object(resources: &Resources, kind: EditorKind) -> Option<String> {
+    if !crate::paths::uses_home() {
+        return None;
+    }
+    let mut settings = settings(&crate::paths::home(resources));
+    last_slot(&mut settings, kind)
+        .map(|slot| slot.trim().to_owned())
+        .filter(|guid| !guid.is_empty())
+}

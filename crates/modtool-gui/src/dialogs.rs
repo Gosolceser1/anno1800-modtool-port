@@ -359,11 +359,9 @@ use windows_sys::Win32::Graphics::Gdi::{
     CreateFontW, DeleteObject, GetDC, GetDeviceCaps, GetTextExtentPoint32W, HDC, HGDIOBJ,
     LOGPIXELSY, ReleaseDC, SelectObject,
 };
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, GetKeyState, VK_CONTROL};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    AdjustWindowRectEx, DispatchMessageW, GetSystemMetrics, IsWindow, MSG,
-    MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW, QS_ALLINPUT, SendMessageW,
-    SetForegroundWindow, TranslateMessage, WM_KEYDOWN, WM_QUIT,
+    AdjustWindowRectEx, GetSystemMetrics, IsWindow, SendMessageW, SetForegroundWindow,
 };
 
 use crate::form::{
@@ -433,6 +431,7 @@ const SS_CENTER: i32 = 1;
 thread_local! {
     /// `$G_USEDGUIDS` emulation for [`GetUserGuid`]'s default value.
     static USED_GUIDS: RefCell<Vec<u64>> = const { RefCell::new(Vec::new()) };
+    static GUID_SESSION_BASE: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
     /// `$LASTUSERINPUT` (39076): last accepted `GETUSERVALUES` name.
     static LAST_USER_INPUT: RefCell<String> = const { RefCell::new(String::new()) };
 }
@@ -443,6 +442,28 @@ thread_local! {
 pub fn set_used_guids(guids: &[u64]) {
     USED_GUIDS.with(|used| {
         *used.borrow_mut() = guids.to_vec();
+    });
+}
+
+/// `$G_BASEGUID` and `$G_USEDGUIDS` of the running program. Without this
+/// call (tests) the editors only look at their own catalog.
+pub fn start_guid_session(base: u64, guids: &[u64]) {
+    set_used_guids(guids);
+    GUID_SESSION_BASE.with(|slot| slot.set(Some(base)));
+}
+
+/// `$G_BASEGUID` once [`start_guid_session`] ran.
+pub fn guid_session_base() -> Option<u64> {
+    GUID_SESSION_BASE.with(std::cell::Cell::get)
+}
+
+/// `ADDUSEDGUID` (57412): remember a mod GUID.
+pub fn add_used_guid(guid: u64) {
+    USED_GUIDS.with(|used| {
+        let mut used = used.borrow_mut();
+        if guid >= GUID_MIN && !used.contains(&guid) {
+            used.push(guid);
+        }
     });
 }
 
@@ -1006,44 +1027,8 @@ pub fn strings_size_height(
 }
 
 // ---------------------------------------------------------------------------
-// Modal message pump
+// Modal loop
 // ---------------------------------------------------------------------------
-
-/// Wait for input and pump all pending messages once. Only `WM_KEYDOWN` for
-/// the keys in `intercept` becomes a [`UiEvent::Key`] (dialog shortcuts);
-/// every other key is translated and dispatched normally so focused EDIT
-/// controls receive typed characters.
-fn pump_dialog(intercept: &[u32], timeout_ms: u32) -> (bool, Vec<UiEvent>) {
-    unsafe {
-        MsgWaitForMultipleObjects(0, std::ptr::null(), 0, timeout_ms, QS_ALLINPUT);
-    }
-    let mut keys = Vec::new();
-    let mut quit = false;
-    unsafe {
-        let mut message: MSG = std::mem::zeroed();
-        while PeekMessageW(&mut message, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
-            if message.message == WM_QUIT {
-                quit = true;
-                break;
-            }
-            let vk = message.wParam as u32;
-            if message.message == WM_KEYDOWN && intercept.contains(&vk) {
-                let ctrl = GetKeyState(VK_CONTROL as i32) < 0;
-                keys.push(UiEvent::Key {
-                    vk,
-                    ctrl,
-                    window: message.hwnd as isize,
-                });
-                continue;
-            }
-            TranslateMessage(&message);
-            DispatchMessageW(&message);
-        }
-    }
-    let mut events = drain_events();
-    events.extend(keys);
-    (quit, events)
-}
 
 /// Start a blocking modal loop: drop stale notifications, disable the parent
 /// (when alive), show/foreground the dialog. Returns whether the parent was
@@ -1364,7 +1349,7 @@ impl Get2Val {
         self.form.set_focus_var("$IMODELWIDTH");
         let mut quit = false;
         while !self.done {
-            let (q, events) = pump_dialog(&[VK_RETURN, VK_ESCAPE], 10);
+            let (q, events) = crate::native::pump_shortcuts(&[VK_RETURN, VK_ESCAPE], 10);
             if q {
                 quit = true;
                 break;
@@ -1851,13 +1836,13 @@ impl YesNo {
                 if self.done {
                     break;
                 }
-                let (q, _events) = pump_dialog(&[], 10);
+                let (q, _events) = crate::native::pump_shortcuts(&[], 10);
                 if q {
                     quit = true;
                     break;
                 }
             } else {
-                let (q, events) = pump_dialog(&YESNO_KEYS, 10);
+                let (q, events) = crate::native::pump_shortcuts(&YESNO_KEYS, 10);
                 if q {
                     quit = true;
                     break;
@@ -1897,7 +1882,7 @@ pub fn run_info_msg(
     };
     let parent_alive = begin_modal(message.form(), parent);
     while !message.tick() {
-        let (quit, events) = pump_dialog(&[VK_ESCAPE], 10);
+        let (quit, events) = crate::native::pump_shortcuts(&[VK_ESCAPE], 10);
         if quit {
             break;
         }
@@ -2232,7 +2217,7 @@ impl GetUserValues {
         self.form.set_focus_var("$DUSERINPUT");
         let mut quit = false;
         while !self.done {
-            let (q, events) = pump_dialog(&[VK_RETURN, VK_ESCAPE], 10);
+            let (q, events) = crate::native::pump_shortcuts(&[VK_RETURN, VK_ESCAPE], 10);
             if q {
                 quit = true;
                 break;
@@ -2307,7 +2292,8 @@ pub fn valid_guid(value: &str) -> bool {
 /// `GETFREEGUID($G_BASEGUID)` (57401–57410): first unused GUID from the
 /// legacy base, remembered in the thread-local used list.
 fn allocate_free_guid() -> String {
-    let mut candidate = LEGACY_GUID_BASE.parse::<u64>().unwrap_or(GUID_MIN);
+    let mut candidate =
+        guid_session_base().unwrap_or_else(|| LEGACY_GUID_BASE.parse().unwrap_or(GUID_MIN));
     USED_GUIDS.with(|used| {
         let mut used = used.borrow_mut();
         while used.contains(&candidate) {
@@ -2609,7 +2595,7 @@ impl GetUserGuid {
                     .clamp(1, 10) as u32,
                 None => 10,
             };
-            let (q, events) = pump_dialog(&[VK_RETURN, VK_ESCAPE], timeout);
+            let (q, events) = crate::native::pump_shortcuts(&[VK_RETURN, VK_ESCAPE], timeout);
             if q {
                 quit = true;
                 break;
@@ -3124,7 +3110,7 @@ impl GetUserValue {
         self.form.set_focus_var(&user_value_input_var(0));
         let mut quit = false;
         while !self.done {
-            let (q, events) = pump_dialog(&[VK_RETURN, VK_ESCAPE], 10);
+            let (q, events) = crate::native::pump_shortcuts(&[VK_RETURN, VK_ESCAPE], 10);
             if q {
                 quit = true;
                 break;

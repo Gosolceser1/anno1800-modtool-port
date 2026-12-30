@@ -444,10 +444,9 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     EnableWindow, GetKeyState, VK_CONTROL, VK_ESCAPE, VK_J, VK_N, VK_RETURN, VK_Y,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, DispatchMessageW, GWL_STYLE, GetWindowLongPtrW, HWND_BOTTOM,
-    IsWindow, MSG, MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW, PostMessageW, QS_ALLINPUT,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SendMessageW, SetForegroundWindow, SetWindowLongPtrW,
-    SetWindowPos, TranslateMessage, WM_CLOSE, WM_KEYDOWN, WM_QUIT, WS_EX_TOPMOST, WS_POPUP,
+    CreateWindowExW, DestroyWindow, GWL_STYLE, GetWindowLongPtrW, HWND_BOTTOM, IsWindow,
+    PostMessageW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SendMessageW, SetForegroundWindow,
+    SetWindowLongPtrW, SetWindowPos, WM_CLOSE, WS_EX_TOPMOST, WS_POPUP,
 };
 
 use crate::app::{
@@ -458,7 +457,7 @@ use crate::dialogs::{YesNo, YesNoOptions, YesNoResult};
 use crate::form::{Kind, Lang, translate};
 use crate::form_data_extra;
 use crate::loader::LoadedCatalog;
-use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, message_box};
+use crate::native::{CreateOptions, NativeForm, UiEvent, message_box};
 use crate::picker_support::{self, PickerEntry};
 use crate::product::{GuidAllocator, free_guid_with_extra};
 use crate::resources::Resources;
@@ -1573,40 +1572,6 @@ fn open_png_dialog(owner: HWND, initial_dir: Option<&Path>) -> Option<PathBuf> {
     Some(PathBuf::from(String::from_utf16_lossy(&file[..len])))
 }
 
-/// Modal message pump that only turns the dialog's shortcut keys into
-/// [`UiEvent::Key`] and lets every other key reach the focused control
-/// (needed so the nested `GETUSERVALUE` edit stays typable).
-fn pump_ui(intercept: &[u32]) -> (bool, Vec<UiEvent>) {
-    unsafe {
-        MsgWaitForMultipleObjects(0, std::ptr::null(), 0, 15, QS_ALLINPUT);
-    }
-    let mut keys = Vec::new();
-    let mut quit = false;
-    unsafe {
-        let mut message: MSG = std::mem::zeroed();
-        while PeekMessageW(&mut message, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
-            if message.message == WM_QUIT {
-                quit = true;
-                break;
-            }
-            let vk = message.wParam as u32;
-            if message.message == WM_KEYDOWN && intercept.contains(&vk) {
-                keys.push(UiEvent::Key {
-                    vk,
-                    ctrl: GetKeyState(VK_CONTROL as i32) < 0,
-                    window: message.hwnd as isize,
-                });
-                continue;
-            }
-            TranslateMessage(&message);
-            DispatchMessageW(&message);
-        }
-    }
-    let mut events = drain_events();
-    events.extend(keys);
-    (quit, events)
-}
-
 /// Non-blocking dialog core used by the generic blocking modal runner.
 trait BlockingDialog: Sized {
     type Output;
@@ -1660,7 +1625,7 @@ fn run_modal_dialog<D: BlockingDialog>(mut dialog: D) -> D::Output {
             break;
         }
         dialog.dlg_poll_pending();
-        let (quit, events) = pump_ui(dialog.dlg_intercept_keys());
+        let (quit, events) = crate::native::pump_shortcuts(dialog.dlg_intercept_keys(), 15);
         if quit {
             break;
         }

@@ -10,7 +10,9 @@ use std::path::{Path, PathBuf};
 use windows_sys::Win32::Foundation::HWND;
 
 use crate::app::{PickerSeam, pick_quick};
-use crate::catalog_query::{find_related_items, related_item_filename, show_consumers, show_producer};
+use crate::catalog_query::{
+    find_related_items, related_item_filename, show_consumers, show_producer,
+};
 use crate::form::Lang;
 use crate::loader::LoadedCatalog;
 use crate::quickload::QuickRequest;
@@ -141,7 +143,9 @@ mod tests {
         let consumers = write_lists(dir.path(), &loaded, &texts, "1", Relation::Consumers);
         assert_eq!(consumers, Ok("_lTemp"));
         assert_eq!(read("_lTemp"), "10 [name].xml\r\n");
-        let producers = Relation::Producers { abstract_good: false };
+        let producers = Relation::Producers {
+            abstract_good: false,
+        };
         write_lists(dir.path(), &loaded, &texts, "1", producers).expect("producers");
         assert_eq!(read("_lTemp"), "", "a new search replaces the old list");
         write_lists(dir.path(), &loaded, &texts, "2", producers).expect("producers");

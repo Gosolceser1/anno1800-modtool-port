@@ -109,8 +109,8 @@ use std::sync::OnceLock;
 
 use modtool_features::history::{
     AssetOrigin, HISTORY_LIST_WIDTH, HISTORY_LIST_X, HISTORY_LIST_Y, HISTORY_MAX,
-    HISTORY_WINDOW_WIDTH, History, HistoryLookup, HistoryRow, HistoryUiState,
-    LIST_INSET_DEFAULT, WorkspaceError, WorkspaceParse, ensure_workspace_extension, workspace_dir,
+    HISTORY_WINDOW_WIDTH, History, HistoryLookup, HistoryRow, HistoryUiState, LIST_INSET_DEFAULT,
+    WorkspaceError, WorkspaceParse, ensure_workspace_extension, workspace_dir,
 };
 use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::UI::Controls::{LVITEMW, LVM_SETITEMSTATE};
@@ -122,9 +122,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use crate::app::APP_TITLE;
 use crate::form::{ControlSpec, Kind, Lang, Rect, WindowSpec, translate};
 use crate::form_data_extra::{self, ExtraFormSpec};
-use crate::native::{
-    CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages,
-};
+use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages};
 use crate::pickers::{FileDlgOptions, file_dlg};
 use crate::resources::Resources;
 
@@ -388,7 +386,6 @@ pub trait WorkspaceFileDialog {
     /// or `None` when cancelled.
     fn choose(&self, owner: HWND, save: bool, dir: &Path, title: &str) -> Option<PathBuf>;
 }
-
 
 // ---------------------------------------------------------------------------
 // Options / result

@@ -758,6 +758,33 @@ pub fn resolve_triggers_with_picker(
     initial_state: &TriggerState,
     texts: &GameTexts,
 ) -> Result<TriggerFindReport, String> {
+    find_triggers_with_picker(
+        parent,
+        lang,
+        resources,
+        store,
+        pools,
+        target,
+        true,
+        initial_state,
+        texts,
+    )
+}
+
+/// `FINDTRIGGERS($GUID, $FORCE)` (63313): without `force` the cache file is
+/// used, which is what loading an object does.
+#[allow(clippy::too_many_arguments)]
+pub fn find_triggers_with_picker(
+    parent: HWND,
+    lang: Lang,
+    resources: &Resources,
+    store: &TriggerCacheStore,
+    pools: &AssetPoolIndex,
+    target: Guid,
+    force: bool,
+    initial_state: &TriggerState,
+    texts: &GameTexts,
+) -> Result<TriggerFindReport, String> {
     let mut picker = |matches: &[TriggerMatch]| -> Option<usize> {
         let role = if !matches.is_empty() && matches.iter().all(|item| item.unhide && !item.unlock)
         {
@@ -772,7 +799,7 @@ pub fn resolve_triggers_with_picker(
         store,
         pools,
         target,
-        true,
+        force,
         initial_state,
         &mut adapter,
         texts,

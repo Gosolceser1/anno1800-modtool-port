@@ -168,30 +168,30 @@ use modtool_features::editors_objects::{
     VehicleSaveOptions, asset_guid_value, autoit_int, find_asset,
 };
 
-use crate::editor_tools::*;
 use crate::app::{
     APP_TITLE, EditorKind, LaunchOptions, PickerSeam, Prompt, apply_export_modtool_block,
     apply_trigger_target_pick, base_modtool_data, build_prompt, modtool_author, pick_filter,
     pick_model, pick_trigger_target, sanitize_file_name, save_file_dialog,
     trigger_target_kind_for_var, trigger_target_var_names,
 };
+use crate::editor_tools::*;
 use crate::finder_ui::{FinderCatalog, FinderOptions};
 use crate::form::{Lang, translate};
 use crate::form_data_vehicle::{VEHICLE_CONTROLS, VEHICLE_MENUS, VEHICLE_WINDOW};
+use crate::history_side::HistoryHost;
 use crate::html_ui::{HtmlCommand, HtmlPanel, HtmlPanelOptions};
 use crate::loader::{CatalogLoader, LoadTarget, LoadedCatalog, LoaderEvent, load_object};
 use crate::model_viewer::{
     ModelViewer, ModelViewerOptions, model_viewer_button_image, open_model_viewer,
 };
-use crate::history_side::HistoryHost;
 use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages};
 use crate::product::{GuidAllocator, TriggerMode, free_guid_with_extra};
 use crate::resources::Resources;
 use crate::texts::GameTexts;
 use crate::vehicle::{
-    DEFAULT_VEHICLE_GUID, MOD_GUID_BASE, ProjectileEntry, VehicleState, is_mod_guid,
-    mesh_placement_index, mesh_placement_items, mesh_placement_value, modops_wrapper,
-    path_planner_index, path_planner_items, path_planner_value, projectile_entries,
+    DEFAULT_VEHICLE_GUID, ProjectileEntry, VehicleState, is_mod_guid, mesh_placement_index,
+    mesh_placement_items, mesh_placement_value, modops_wrapper, path_planner_index,
+    path_planner_items, path_planner_value, projectile_entries,
 };
 use crate::vehicle_skins::{self, NewSkin};
 
@@ -296,29 +296,7 @@ fn show_opt(value: &Option<String>) -> String {
     value.clone().unwrap_or_default()
 }
 
-/// Next unused Mod-range GUID, skipping catalog GUIDs and explicit `taken`
-/// values (the legacy `GETFREEGUID($G_BASEGUID)` scan plus a collision guard
-/// for a second, distinct description GUID).
-fn next_free_guid(loaded: &LoadedCatalog, taken: &[&str]) -> String {
-    let mut candidate = MOD_GUID_BASE;
-    loop {
-        let text = candidate.to_string();
-        if !taken.contains(&text.as_str())
-            && !loaded.catalog.assets.iter().any(|asset| asset.guid == text)
-        {
-            return text;
-        }
-        candidate += 1;
-    }
-}
-
-/// Allocate a fresh GUID, preferring the registered creator range
-/// (`free_guid_with_extra` with every numeric `taken` GUID reserved) and
-/// guaranteeing the result is not one of `taken`.
-///
-/// The legacy fallback inside `free_guid_with_extra` (`free_guid`) ignores
-/// `extra_used` and always starts at `1400000000`, so a collision with a
-/// reserved GUID is resolved by the upward `next_free_guid` scan.
+/// Next free GUID (`GETFREEGUID`, 57401) that is not one of `taken`.
 fn allocate_guid(
     loaded: &LoadedCatalog,
     allocator: Option<&GuidAllocator>,
@@ -328,11 +306,7 @@ fn allocate_guid(
         .iter()
         .filter_map(|guid| guid.trim().parse::<u32>().ok())
         .collect();
-    let candidate = free_guid_with_extra(loaded, allocator, &extra_used);
-    if !taken.contains(&candidate.as_str()) {
-        return candidate;
-    }
-    next_free_guid(loaded, taken)
+    free_guid_with_extra(loaded, allocator, &extra_used)
 }
 
 /// Mutable borrow of the trade setting behind one GUI control.
@@ -570,7 +544,11 @@ impl crate::history_side::HistoryHost for VehicleApp {
             resources: &self.resources,
             loaded: self.loaded.as_ref(),
             texts: &self.texts,
-            guid: self.state.as_ref().map(|m| m.guid().to_owned()).unwrap_or_default(),
+            guid: self
+                .state
+                .as_ref()
+                .map(|m| m.guid().to_owned())
+                .unwrap_or_default(),
         }
     }
 
@@ -3192,13 +3170,18 @@ impl VehicleApp {
             .as_ref()
             .map(|state| state.trigger.clone())
             .unwrap_or_default();
-        match append_export_triggers(
+        match crate::save_tools::append_export_triggers(
             &outcome.output,
-            &guid,
-            &[description_guid.as_str()],
-            &trigger_ui_state,
+            &crate::save_tools::ExportTriggers {
+                guid: &guid,
+                extra_guids: &[description_guid.as_str()],
+                state: &trigger_ui_state,
+                chain_guid: None,
+                reset: true,
+            },
             &self.texts,
             self.loaded.as_ref(),
+            &self.resources,
         ) {
             Ok((xml, lint, collector)) => {
                 outcome.output = xml;
@@ -3853,57 +3836,6 @@ fn amount_index(var: &str) -> Option<usize> {
 fn bracket_index(var: &str, prefix: &str) -> Option<usize> {
     let rest = var.strip_prefix(prefix)?.strip_suffix(']')?;
     rest.parse::<usize>().ok()
-}
-
-/// `OUTPUTTRIGGERS($OUTFILE, $GUID, $CHAINGUID)` (53493, 54074, 56041, 56381,
-/// 59429, 60734): append the generated trigger ModOps to an editor-built
-/// `<ModOps>` document for mod-range GUIDs (`$GUID >= $G_BASEGUIDLOWEST`).
-/// The `GuidRegistry` is seeded with the loaded catalog and the exported
-/// companion GUIDs so allocated trigger GUIDs never collide. Returns the final
-/// XML, the lint findings and the `$GGUIDCOLLECTOR` segment; non-mod GUIDs
-/// return the input unchanged.
-fn append_export_triggers(
-    output: &str,
-    object_guid: &str,
-    extra_guids: &[&str],
-    ui_state: &crate::product::TriggerState,
-    texts: &GameTexts,
-    loaded: Option<&crate::loader::LoadedCatalog>,
-) -> Result<(String, Vec<String>, String), String> {
-    let Ok(number) = object_guid.trim().parse::<u32>() else {
-        return Ok((output.to_owned(), Vec::new(), String::new()));
-    };
-    let asset = modtool_mods::Guid::new(number);
-    if !crate::trigger_output::should_output_triggers(
-        asset,
-        modtool_features::export::BASE_GUID_LOWEST,
-    ) {
-        return Ok((output.to_owned(), Vec::new(), String::new()));
-    }
-    let state = trigger_output_state_from_ui(ui_state);
-    let options = crate::trigger_output::OutputTriggersOptions::new();
-    let names = crate::trigger_output::trigger_names_for(asset, &state, &options.output, texts);
-    let mut registry = modtool_mods::GuidRegistry::new();
-    if let Some(loaded) = loaded {
-        registry.collect_catalog(&loaded.catalog);
-    }
-    registry.insert(asset, "exported asset");
-    for extra in extra_guids {
-        if let Ok(value) = extra.trim().parse::<u32>() {
-            if value > 0 {
-                registry.insert(modtool_mods::Guid::new(value), "exported companion");
-            }
-        }
-    }
-    let report = crate::trigger_output::append_output_triggers(
-        output,
-        &mut registry,
-        asset,
-        &state,
-        &options,
-        &names,
-    )?;
-    Ok((report.xml, report.lint_findings, report.collector))
 }
 
 #[cfg(test)]
