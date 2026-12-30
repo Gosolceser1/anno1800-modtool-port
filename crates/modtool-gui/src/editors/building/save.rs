@@ -83,7 +83,7 @@ impl BuildingApp {
             &self.resources,
             &app_root,
             self.loaded.as_mut(),
-            &mut self.texts,
+            &self.texts,
             &result,
             &SavedMod {
                 kind,

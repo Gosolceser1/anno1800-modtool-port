@@ -69,7 +69,9 @@ fn read(document: &Document, guid: &str) -> ModToolBlock {
         let text = text(name).unwrap_or_default();
         let fields: Vec<&str> = text.split(';').collect();
         fields
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|pair| (pair[0].to_owned(), pair[1].to_owned()))
             .collect()
     };

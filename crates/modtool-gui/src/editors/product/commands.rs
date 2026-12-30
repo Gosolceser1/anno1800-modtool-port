@@ -318,7 +318,7 @@ impl ProductApp {
                     self.lang,
                     &mods,
                     self.loaded.as_mut(),
-                    &mut self.texts,
+                    &self.texts,
                 );
             }
             "$M_DEFFERTILITY" => self.tools().open_fertility_dialog(),

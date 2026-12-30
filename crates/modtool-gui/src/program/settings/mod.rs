@@ -1,9 +1,9 @@
 //! The windows that change `AssetEditor.ini` and the start of a game.
 //!
-//! * [`about`]: configuration (`CREATEABOUTGUI` 65472)
-//! * [`start_options`]: money, regions and ships of a new game
+//! * [`about`] - configuration (`CREATEABOUTGUI` 65472)
+//! * [`start_options`] - money, regions and ships of a new game
 //!   (`CREATEGLOBALGUI` 65044)
-//! * [`first_run`]: language, game folder and textures (`INILOAD` 55108)
+//! * [`first_run`] - language, game folder and textures (`INILOAD` 55108)
 
 mod about;
 mod first_run;
