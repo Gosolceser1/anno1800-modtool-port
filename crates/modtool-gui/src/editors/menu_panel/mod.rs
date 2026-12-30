@@ -231,9 +231,13 @@ impl MenuPanel {
     }
 
     /// Whether "Add" is possible (67369): something at or right of the first
-    /// button is selected.
+    /// button is selected. "After" nothing is the first button; the original
+    /// shows it like that, but adds no row.
     fn can_add(&self) -> bool {
-        self.selected.is_some_and(|index| index >= self.scroll)
+        match self.selected {
+            Some(index) => index >= self.scroll,
+            None => self.mode == InsertMode::After && self.scroll == 0,
+        }
     }
 
     // Events ----------------------------------------------------------------
@@ -251,7 +255,8 @@ impl MenuPanel {
                 .is_some_and(|var| self.command(var, code, host)),
             UiEvent::Notify { id, code, .. } if host.form.var_by_control_id(id) == Some(LIST) => {
                 match code as i32 {
-                    LVN_ITEMCHANGED | NM_CLICK => self.row_selected(host),
+                    LVN_ITEMCHANGED => self.row_changed(host),
+                    NM_CLICK => self.row_clicked(host),
                     NM_DBLCLK => ask_fallback(host),
                     _ => {}
                 }
@@ -370,8 +375,24 @@ impl MenuPanel {
         }
     }
 
-    /// The first selected row shows its menu, mode and position (71897).
-    fn row_selected(&mut self, host: &PanelHost<'_>) {
+    /// The selection changed without a click, such as after "Remove": the menu
+    /// of the row, with the mode and the position as they were (67527).
+    fn row_changed(&mut self, host: &PanelHost<'_>) {
+        let Some(index) = host.form.listview_selected(LIST) else {
+            return;
+        };
+        let menu = list_row(host.form, index)[3].clone();
+        if self.menu != menu {
+            self.entries = menu_entries(&host.icons(), &menu);
+            self.menu = menu;
+            self.selected = self.selected.filter(|&index| index < self.entries.len());
+            self.scroll = self.scroll.min(self.last_page());
+            self.render(host);
+        }
+    }
+
+    /// A clicked row shows its menu, mode and position (71897).
+    fn row_clicked(&mut self, host: &PanelHost<'_>) {
         if let Some(index) = host.form.listview_selected(LIST) {
             let row = list_row(host.form, index);
             let shown = self.menu == row[3]
@@ -416,12 +437,14 @@ impl MenuPanel {
     /// Objects on the current page and the button that carries the marker.
     /// `current` is the inserted object, if it is shown.
     fn page(&self, current: Option<&str>) -> (Vec<Option<String>>, Option<usize>) {
-        let marker = self.selected.and_then(|index| match self.mode {
-            InsertMode::After => Some(index + 1),
+        let marker = self.selected.map_or(-1, |index| index as isize);
+        let marker = match self.mode {
+            InsertMode::After => marker + 1,
             // Without the object the marker points to the button before the gap.
-            InsertMode::Before if current.is_none() => index.checked_sub(1),
-            _ => Some(index),
-        });
+            InsertMode::Before if current.is_none() => marker - 1,
+            _ => marker,
+        };
+        let marker = usize::try_from(marker).ok();
         let mut entries = self.entries.clone();
         if let (Some(marker), Some(current)) = (marker, current) {
             match self.mode {
@@ -783,6 +806,15 @@ mod tests {
         hidden.selected = Some(0);
         assert_eq!(hidden.page(None).1, None);
         assert!(hidden.can_add());
+        // "After" without a selection is the first place, else there is none.
+        let (page, marker) = panel(3, None, InsertMode::After).page(Some("99"));
+        assert_eq!((page[0].as_deref(), marker), (Some("99"), Some(0)));
+        assert!(panel(3, None, InsertMode::After).can_add());
+        let replaced = panel(3, None, InsertMode::Replace);
+        assert_eq!(
+            (replaced.page(Some("99")).1, replaced.can_add()),
+            (None, false)
+        );
         // After the last entry.
         let (page, marker) = panel(3, Some(2), InsertMode::After).page(Some("99"));
         assert_eq!(page[3].as_deref(), Some("99"));
