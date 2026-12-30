@@ -571,6 +571,10 @@ fn residents_and_automatic_calculation() {
     let Some(mut app) = open(DEFAULT_ITEM_GUID, None) else {
         return;
     };
+    // The item has no residents as targets: opening the page shows them grey.
+    check_texts(&app, &[("$IRESIDENTSMAX", "0"), ("$LBACTIONTARGET", "-")]);
+    app.test_open_page(2);
+    check_enabled(&app, &[], &["$LBLWORKER", "$LBLFARMER", "$LBLELDER"]);
     app.test_click("$BTCLEARTARGET");
     assert_eq!(app.test_residents(), (0, false));
     // Without residents the value stays as it is.

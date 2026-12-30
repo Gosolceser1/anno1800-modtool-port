@@ -33,9 +33,8 @@ impl ItemApp {
             UiEvent::MenuCommand { id, .. } => self.handle_menu_command(id),
             UiEvent::Notify { id, code, .. } => {
                 if self.form.kind_by_control_id(id) == Some(Kind::Tab) {
-                    let before = self.residents_shown();
                     self.form.sync_tab_from_control(id);
-                    if self.residents_shown() && !before {
+                    if self.residents_shown() && code as i32 == TCN_SELCHANGE {
                         self.refresh_residents();
                     }
                 } else if code as i32 == NM_DBLCLK

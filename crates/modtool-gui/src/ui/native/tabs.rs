@@ -141,7 +141,9 @@ impl NativeForm {
             for &control_index in controls {
                 if let Some(hwnd) = self.controls.get(control_index).copied().flatten() {
                     unsafe {
-                        ShowWindow(hwnd, if show { SW_SHOW } else { SW_HIDE });
+                        // What was created hidden stays hidden on its page.
+                        let visible = show && self.specs[control_index].visible;
+                        ShowWindow(hwnd, if visible { SW_SHOW } else { SW_HIDE });
                     }
                 }
             }
@@ -236,7 +238,8 @@ impl NativeForm {
         let Some(controls) = tab.pages.get(page) else {
             return false;
         };
-        controls.iter().all(|&control_index| {
+        let shown = |index: &&usize| self.specs[**index].visible;
+        controls.iter().filter(shown).all(|&control_index| {
             self.controls
                 .get(control_index)
                 .copied()

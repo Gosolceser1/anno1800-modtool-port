@@ -29,9 +29,9 @@ fn class_counts(form: &NativeForm) -> (BTreeMap<String, usize>, usize) {
 
 #[test]
 fn item_inventory_matches_source_counts() {
-    // 571 inventory instances = 552 child specs + 2 context menus + 17 items.
+    // 568 inventory instances = 549 child specs + 2 context menus + 17 items.
     let menu_items: usize = ITEM_MENUS.iter().map(|menu| menu.items.len()).sum();
-    assert_eq!(ITEM_CONTROLS.len() + ITEM_MENUS.len() + menu_items, 571);
+    assert_eq!(ITEM_CONTROLS.len() + ITEM_MENUS.len() + menu_items, 568);
     let count = |kind: Kind| {
         ITEM_CONTROLS
             .iter()
@@ -42,7 +42,7 @@ fn item_inventory_matches_source_counts() {
     assert_eq!(count(Kind::Button), 98);
     assert_eq!(count(Kind::Input), 119);
     assert_eq!(count(Kind::Edit), 1);
-    assert_eq!(count(Kind::Updown), 76);
+    assert_eq!(count(Kind::Updown), 73);
     assert_eq!(count(Kind::Combo), 6);
     assert_eq!(count(Kind::Checkbox), 25);
     assert_eq!(count(Kind::Radio), 4);
@@ -71,7 +71,7 @@ fn item_form_creates_real_win32_controls() {
     let (by_class, total) = class_counts(&form);
     // 552 specs - 9 TabItem - 1 Dummy - 1 inactive $IGUID Input = 541
     // native controls + 8 SysHeader32 windows owned by the ListViews.
-    assert_eq!(total, 549, "{by_class:?}");
+    assert_eq!(total, 546, "{by_class:?}");
     assert_eq!(
         by_class.get("Static").copied(),
         Some(204),
@@ -90,7 +90,7 @@ fn item_form_creates_real_win32_controls() {
     assert_eq!(by_class.get("ComboBox").copied(), Some(6));
     assert_eq!(by_class.get("SysListView32").copied(), Some(8));
     assert_eq!(by_class.get("SysHeader32").copied(), Some(8));
-    assert_eq!(by_class.get("msctls_updown32").copied(), Some(76));
+    assert_eq!(by_class.get("msctls_updown32").copied(), Some(73));
     assert_eq!(by_class.get("SysTabControl32").copied(), Some(1));
 
     // Window: layered 1600x692 popup, title "ModTool".
@@ -146,8 +146,8 @@ fn item_form_creates_real_win32_controls() {
     assert!(form.menu_for_owner("$BTFINDERCUR").is_some());
     assert!(form.menu_for_owner("$DEFTOOLS").is_some());
 
-    // Updown buddy mapping: 76 updowns exist; 73 attach to an Input buddy,
-    // the 3 Item Action Updowns target Checkboxes and stay without buddy.
+    // Every updown belongs to an input. AutoIt makes none for the three
+    // checkboxes of the action page (62443), seen in the original.
     let children = inspect::children(form.hwnd);
     let hwnd_for_id = |id: i32| -> isize {
         children
@@ -157,7 +157,6 @@ fn item_form_creates_real_win32_controls() {
             .expect("child hwnd")
     };
     let mut attached = 0usize;
-    let mut unattached: Vec<&str> = Vec::new();
     for (index, spec) in ITEM_CONTROLS.iter().enumerate() {
         if spec.kind != Kind::Updown {
             continue;
@@ -171,24 +170,19 @@ fn item_form_creates_real_win32_controls() {
                 0,
             )
         };
-        if buddy != 0 {
-            attached += 1;
-            let expected = form.hwnd_by_var(spec.parent).expect("buddy control");
-            assert_eq!(buddy, expected as isize, "{} buddy", spec.instance);
-        } else {
-            unattached.push(spec.parent);
-        }
+        attached += 1;
+        let expected = form.hwnd_by_var(spec.parent).expect("buddy control");
+        assert_eq!(buddy, expected as isize, "{} buddy", spec.instance);
     }
     assert_eq!(attached, 73);
-    unattached.sort_unstable();
-    assert_eq!(
-        unattached,
-        vec![
-            "$IACTIONCANENDITEMACTION",
-            "$IACTIONISDESTROYEDAFTERCOOLDOWN",
-            "$IACTIONSTOPMOVEMENTONINTERACTION",
-        ]
-    );
+    // Opening a page does not show what was created hidden (62108, 62440).
+    assert!(form.select_tab("$TAB1", 2));
+    assert!(form.is_visible_var("$ISUPPLYAMOUNT"));
+    assert!(!form.is_visible_var("$BTCALC"));
+    assert!(!form.is_visible_var("$IBASE"));
+    assert!(form.select_tab("$TAB1", 6));
+    assert!(form.is_visible_var("$BTACTIONBUFF"));
+    assert!(!form.is_visible_var("$IACTIONBUFF"));
     drop(form);
 }
 
@@ -207,7 +201,7 @@ fn item_form_german_and_manual_guid_branches() {
     )
     .expect("German / manual-GUID Item form is created");
     let (by_class, total) = class_counts(&form);
-    assert_eq!(total, 549, "{by_class:?}");
+    assert_eq!(total, 546, "{by_class:?}");
     assert_eq!(
         by_class.get("Edit").copied(),
         Some(120),

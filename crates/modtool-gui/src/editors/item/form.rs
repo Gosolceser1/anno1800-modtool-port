@@ -298,6 +298,8 @@ fn default_text(var: &str) -> &'static str {
     match var {
         "$IPRICE" => "100000",
         "$IMAXSTACK" => "50",
+        // Calculated anew when the supply is filled in (72908, 66778).
+        "$IRESIDENTSMAX" => "0",
         _ => "",
     }
 }
@@ -323,11 +325,15 @@ pub(crate) fn text_for(texts: &GameTexts, guid: &str) -> String {
 /// `_GUICTRLSETDICTDATA($LBACTIONTARGET, …, $ODICTITEMTARGETS)`
 pub(crate) fn show_action_target(form: &NativeForm) {
     let target = form.text("$IACTIONTARGET");
-    let label = ITEM_TARGET_LABELS
+    form.set_text("$LBACTIONTARGET", target_label(&target));
+}
+
+/// `$ODICTITEMTARGETS`: the name of a known target, else the text itself.
+fn target_label(target: &str) -> &str {
+    ITEM_TARGET_LABELS
         .iter()
         .find(|(guid, _)| *guid == target.trim())
-        .map_or(target.trim(), |(_, label)| label);
-    form.set_text("$LBACTIONTARGET", label);
+        .map_or(target.trim(), |(_, label)| label)
 }
 
 /// The picture of `$BTREMOVEMODE` goes with the sign of the amount.
@@ -482,10 +488,8 @@ pub(crate) fn show(form: &NativeForm, model: &ItemModel, texts: &GameTexts, reso
     form.set_text("$IACTIONBUFF", buff);
     form.set_text("$BTACTIONBUFF", &text_for(texts, buff));
     form.update_tip("$BTACTIONBUFF", buff);
-    show_action_target(form);
-    if model.item_action.action_target.is_none() {
-        form.set_text("$LBACTIONTARGET", "-");
-    }
+    let target = model.item_action.action_target.as_deref();
+    form.set_text("$LBACTIONTARGET", target.map_or("-", target_label));
     let action = model.template == "ItemSpecialAction";
     for var in ACTION_TAB_CONTROLS {
         form.set_enabled_var(var, action);

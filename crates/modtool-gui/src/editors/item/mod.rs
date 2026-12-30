@@ -95,6 +95,7 @@ const WEIGHTED_POOL: &str = "RewardItemPool";
 /// Replaced goods that `$BTREMOVEMODE` sets (72940).
 const REMOVE_MODE_GOODS: [&str; 2] = ["1591", "1955"];
 const NM_DBLCLK: i32 = -3;
+const TCN_SELCHANGE: i32 = -551;
 const TTM_POP: u32 = 0x041C;
 
 thread_local! {

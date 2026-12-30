@@ -73,6 +73,16 @@ impl ItemApp {
         self.guid() == guid
     }
 
+    /// Open a page as a click on its tab does.
+    pub fn test_open_page(&mut self, page: usize) {
+        self.form.select_tab("$TAB1", page);
+        let window = self.form.hwnd as isize;
+        let tab = self.form.hwnd_by_var("$TAB1").expect("tab control");
+        let id = unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetDlgCtrlID(tab) } as u32;
+        let code = TCN_SELCHANGE as u32;
+        self.dispatch(UiEvent::Notify { window, id, code });
+    }
+
     /// `(kinds of residents, whether a booster can be chosen)`
     pub fn test_residents(&mut self) -> (usize, bool) {
         self.refresh_residents();
