@@ -36,8 +36,6 @@
 pub mod app;
 pub mod browser;
 pub mod building;
-pub mod building_app;
-pub mod building_export;
 pub mod buildmenu_ui;
 pub mod catalog_query;
 pub mod choice;

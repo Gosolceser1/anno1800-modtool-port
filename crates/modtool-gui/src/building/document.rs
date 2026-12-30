@@ -14,7 +14,7 @@ use modtool_features::editors::{
     get_output,
 };
 
-use crate::building::{BuildingKind, BuildingModel};
+use super::{BuildingKind, BuildingModel};
 use crate::editor_tools::asset_copy;
 use crate::loader::LoadedCatalog;
 use crate::product::MOD_GUID_BASE;

@@ -2,7 +2,7 @@
 
 use super::*;
 
-struct ExportBundle {
+pub(super) struct ExportBundle {
     model: PublicModel,
     description: String,
     output: String,
@@ -153,10 +153,9 @@ impl PublicApp {
         let app_root =
             crate::app::export_app_root(&self.resources, self.export_root_override.as_deref());
         let menu = output_build_menu(
-            &crate::building_export::build_menu_list(&menu_panel::rows(&self.form)),
+            &crate::building::build_menu_list(&menu_panel::rows(&self.form)),
             &model.guid,
             None,
-            0,
             &BuildMenuLayout::new(&app_root, app_root.join("mods")),
         )
         .map_err(|error| format!("build menu: {error}"))?;
