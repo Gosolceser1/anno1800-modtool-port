@@ -67,6 +67,11 @@ original that would lose work or show something wrong. Numbers are lines of
 - Triggers keep their numbers when a file is saved again.
 - An import that fails keeps the work that is open.
 - World Map: the right flag and set are loaded.
+- World Map: saving without a route does nothing (the original says "Success.", 77405); "Show other" keeps the chosen session (77064).
+- Docklands: Cancel in "Add new trader" keeps the chosen trader (69179); "Restore trigger" without a selection does nothing, the original copies an unrelated file into the mod (69903); a good without its trigger selects none, the original selects a wrong one that Delete then removes (69312); Good and Amount are grey while "AlwaysTrue" is chosen.
+- GUID Manager: a double click on a GUID works (dead in the original, 67916).
+- MOD Composer: the archive button works (dead in the original); Save appears when there is something to save.
+- MOD Manager: the description of the mod chosen before does not stay, so it cannot be saved into another mod; it asks before it replaces an inactive copy, the original leaves it out without a word.
 - Mod packages: asks before a file is replaced, refuses archives with unsafe paths, numbers used twice get new ones.
 
 ## Files

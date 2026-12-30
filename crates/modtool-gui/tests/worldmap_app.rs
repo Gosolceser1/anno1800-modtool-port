@@ -177,6 +177,24 @@ fn routes_are_listed_drawn_and_saved() {
     let loaded = app.form().listview_count("$WMLIST");
     assert!(loaded > 1 && app.form().is_enabled_var("$BTCLEAR"));
 
+    // 76716 and 77166: filtering the list makes "Clear route" grey, showing
+    // all routes leaves it as it is.
+    for (var, ticked, stays) in [
+        ("$WMSHOWALL", true, true),
+        ("$WMSHOWALL", false, false),
+        ("$WMAUTOBACK", false, false),
+        ("$WMAUTOBACK", true, false),
+    ] {
+        app.form().listview_select("$CONNECTS", 0);
+        app.click_list("$CONNECTS");
+        assert!(app.form().is_enabled_var("$BTCLEAR"));
+        app.form().set_checked(var, ticked);
+        app.click(var);
+        assert_eq!(app.form().is_enabled_var("$BTCLEAR"), stays, "{var}");
+    }
+    app.form().listview_select("$CONNECTS", 0);
+    app.click_list("$CONNECTS");
+
     // Clear, then draw: only moves of more than 5 pixels inside the map count.
     app.click("$BTCLEAR");
     assert_eq!(app.form().listview_count("$WMLIST"), 0);
