@@ -174,7 +174,7 @@ use modtool_core::asset_xml::NodeId;
 use modtool_features::editors_objects::{
     ALLOCATIONS, AdditionalOutput, CraftableCost, ExpeditionAttribute, GoodConsumption,
     ITEM_ANCHOR_GUID, ITEM_TEMPLATES, InputAmount, InputBenefit, ItemEditor, ItemModel,
-    ItemSaveOptions, ModOpRequest, NeedProvideNeed, OriginRow, PassiveTradeGen,
+    ItemSaveOptions, KnownOrigins, ModOpRequest, NeedProvideNeed, OriginRow, PassiveTradeGen,
     REWARD_POOL_ANCHOR_GUID, ReplaceInput, RewardPoolItem, autoit_int, item_handle_calc,
     item_origin_modops, read_reward_pool_items, reward_pool_xml,
 };
@@ -4194,7 +4194,7 @@ impl ItemApp {
         if !model.origins.is_empty()
             || (model.is_craftable() && (model.nate_trelawney || model.nate_arctic))
         {
-            requests.extend(item_origin_modops(model));
+            requests.extend(item_origin_modops(model, &KnownOrigins::default()));
         }
         requests
     }
@@ -4211,6 +4211,11 @@ impl ItemApp {
             // SAVEITEM 56333–56335: silently refuses to save without a template.
             return Err("The item has no template.".to_owned());
         }
+        let known = KnownOrigins {
+            rows: editor_check.baseline.origins.clone(),
+            trelawney: editor_check.baseline.nate_trelawney,
+            arctic: editor_check.baseline.nate_arctic,
+        };
         let notes = self.prepare_description();
         let (guid, is_new, description_guid) = {
             let editor = self.editor.as_ref().expect("checked above");
@@ -4228,6 +4233,7 @@ impl ItemApp {
         );
         let options = ItemSaveOptions {
             new_pool_guid: Some(pool_guid),
+            known,
         };
         let (asset_xml, companions, warnings, changed) = if is_new {
             let rendered = {

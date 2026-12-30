@@ -22,8 +22,13 @@ pub fn refresh(resources: &Resources) -> Result<usize, String> {
         &settings.effective_game_language(&home),
     )
     .map_err(|error| error.to_string())?;
-    dialogs::start_guid_session(u64::from(settings.base_guid), &values(&outcome.registry));
+    start_session(&outcome.registry, settings.base_guid);
     Ok(outcome.released.len())
+}
+
+/// From now on the GUIDs of `used` are the ones in use.
+pub(crate) fn start_session(used: &GuidRegistry, base_guid: u32) {
+    dialogs::start_guid_session(u64::from(base_guid), &values(used));
 }
 
 fn values(registry: &GuidRegistry) -> Vec<u64> {

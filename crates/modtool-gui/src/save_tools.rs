@@ -10,7 +10,8 @@ use modtool_features::buildmenu::{
     BuildMenuLayout, UpdateBuildMenusOptions, update_build_menus_with_progress,
 };
 use modtool_features::modmanager::{
-    PickupLayout, mod_get_guid, pickup_mods_internal, remember_production_chains, underscore_mods,
+    PickupLayout, mod_get_guid, pickup_mods_internal, remember_production_chains, sorter,
+    underscore_mods,
 };
 use modtool_features::settings::Settings;
 use modtool_features::translation::GameTextDictionary;
@@ -51,11 +52,17 @@ fn settings(app_root: &Path) -> Settings {
 // Start (_STARTUP 43077-43079)
 // ---------------------------------------------------------------------------
 
-/// The last start-up steps: bring all mods to the chosen load order, collect
-/// the used GUIDs and build the construction menu with the installed mods.
+/// The last start-up steps: take the shared mods over from the game, bring all
+/// mods to the chosen load order, collect the used GUIDs and build the
+/// construction menu with the installed mods.
 pub(crate) fn start_session(resources: &Resources) {
     let home = crate::paths::home(resources);
     let settings = settings(&home);
+    take_over_shared_mods(
+        &crate::paths::game_mods_dir(resources),
+        &crate::paths::new_mods_dir(resources),
+        settings.modtool_first,
+    );
     if let Err(error) = underscore_mods(
         &crate::paths::game_dir(resources),
         &crate::paths::new_mods_dir(resources),
@@ -68,6 +75,21 @@ pub(crate) fn start_session(resources: &Resources) {
         eprintln!("warning: {error}");
     }
     refresh_build_menus(resources, &home);
+}
+
+/// The mods that several editors add to, as they are installed in the game
+/// (43072-43075).
+fn take_over_shared_mods(game_mods: &Path, new_mods: &Path, modtool_first: bool) {
+    for name in ["0Global", "0GlobalStart", "0Chains", "0Menus"] {
+        let folder = format!("{}{name}", sorter(modtool_first));
+        let source = game_mods.join(&folder);
+        let target = new_mods.join(&folder);
+        if source.is_dir()
+            && let Err(error) = crate::paths::copy_tree(&source, &target)
+        {
+            eprintln!("warning: {}: {error}", target.display());
+        }
+    }
 }
 
 /// Read the user's base GUID again (`$G_BASEGUID`), after a settings change.
@@ -594,4 +616,31 @@ pub(crate) fn last_object(resources: &Resources, kind: EditorKind) -> Option<Str
     last_slot(&mut settings, kind)
         .map(|slot| slot.trim().to_owned())
         .filter(|guid| !guid.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn shared_mods_come_from_the_game() {
+        let dir = tempfile::tempdir().unwrap();
+        let (game, new_mods) = (dir.path().join("mods"), dir.path().join("new_mods"));
+        for (folder, text) in [
+            (game.join("_0Menus"), "game"),
+            (game.join("_other"), "game"),
+            (new_mods.join("_0Menus"), "old"),
+            (new_mods.join("_0Chains"), "own"),
+        ] {
+            fs::create_dir_all(&folder).unwrap();
+            fs::write(folder.join("modtool.tag"), text).unwrap();
+        }
+        take_over_shared_mods(&game, &new_mods, true);
+        let read = |folder: &str| fs::read_to_string(new_mods.join(folder).join("modtool.tag"));
+        assert_eq!(read("_0Menus").unwrap(), "game");
+        assert_eq!(read("_0Chains").unwrap(), "own");
+        assert!(read("_other").is_err());
+        assert!(!new_mods.join("_0Global").exists());
+    }
 }
