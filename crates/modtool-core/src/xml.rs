@@ -2,6 +2,59 @@
 
 use crate::asset_xml::{Document, NodeId};
 
+/// Push XML element text escaping (`&`, `<`, `>`).
+pub fn push_escaped_text(out: &mut String, text: &str) {
+    for character in text.chars() {
+        match character {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            other => out.push(other),
+        }
+    }
+}
+
+/// Escape text for an XML element body.
+pub fn escape_xml_text(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    push_escaped_text(&mut out, text);
+    out
+}
+
+/// Escape a double-quoted XML attribute value, including tabs as `&#x9;`.
+pub fn escape_xml_attr(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for character in text.chars() {
+        match character {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\r' => out.push_str("&#xD;"),
+            '\n' => out.push_str("&#xA;"),
+            '\t' => out.push_str("&#x9;"),
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+/// Push XML attribute escaping as .NET `XmlTextWriter` writes it: tab and
+/// single quotes stay literal.
+pub fn push_escaped_attribute(out: &mut String, text: &str) {
+    for character in text.chars() {
+        match character {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\r' => out.push_str("&#xD;"),
+            '\n' => out.push_str("&#xA;"),
+            other => out.push(other),
+        }
+    }
+}
+
 /// Text content of a node, owned (entities decoded by the DOM).
 pub fn text_of(document: &Document, node: NodeId) -> String {
     document
@@ -41,5 +94,10 @@ mod tests {
             Some("x")
         );
         assert_eq!(child_text_nonempty(&document, root, "C"), None);
+        assert_eq!(escape_xml_text("a&<>"), "a&amp;&lt;&gt;");
+        assert_eq!(escape_xml_attr("a\t\r\n\""), "a&#x9;&#xD;&#xA;&quot;");
+        let mut out = String::new();
+        push_escaped_attribute(&mut out, "a\tb\"");
+        assert_eq!(out, "a\tb&quot;");
     }
 }

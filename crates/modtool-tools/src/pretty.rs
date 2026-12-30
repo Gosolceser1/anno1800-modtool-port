@@ -8,6 +8,7 @@
 use modtool_core::asset_xml::{Document, Encoding, NodeId, NodeKind};
 
 use crate::common::{has_significant_text, is_insignificant_whitespace};
+use modtool_core::xml::{push_escaped_attribute, push_escaped_text};
 
 pub const CRLF: &str = "\r\n";
 
@@ -229,31 +230,6 @@ fn write_cdata(document: &Document, node: NodeId, output: &mut String) {
 fn push_indent(output: &mut String, depth: usize) {
     for _ in 0..depth {
         output.push_str("  ");
-    }
-}
-
-fn push_escaped_text(output: &mut String, text: &str) {
-    for character in text.chars() {
-        match character {
-            '&' => output.push_str("&amp;"),
-            '<' => output.push_str("&lt;"),
-            '>' => output.push_str("&gt;"),
-            other => output.push(other),
-        }
-    }
-}
-
-fn push_escaped_attribute(output: &mut String, text: &str) {
-    for character in text.chars() {
-        match character {
-            '&' => output.push_str("&amp;"),
-            '<' => output.push_str("&lt;"),
-            '>' => output.push_str("&gt;"),
-            '"' => output.push_str("&quot;"),
-            '\r' => output.push_str("&#xD;"),
-            '\n' => output.push_str("&#xA;"),
-            other => output.push(other),
-        }
     }
 }
 

@@ -67,20 +67,6 @@ pub(super) fn normalize_guid_text(raw: &str) -> String {
     buildmenu::normalize_guid(raw)
 }
 
-/// Escape text for an XML element body.
-pub(super) fn escape_xml_text(raw: &str) -> String {
-    let mut out = String::with_capacity(raw.len());
-    for ch in raw.chars() {
-        match ch {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            other => out.push(other),
-        }
-    }
-    out
-}
-
 /// Rewrite the XML declaration's `encoding` pseudo-attribute to `utf-8` so a
 /// UTF-8 document serialized by `Document::to_string()` is self-consistent.
 /// A declaration without `encoding` (or without a declaration at all) is left

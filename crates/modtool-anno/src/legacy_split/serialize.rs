@@ -1,6 +1,7 @@
 //! "XML text as `XmlDocument.Save` writes it."
 
 use super::*;
+use modtool_core::xml::{push_escaped_attribute, push_escaped_text};
 
 /// Serialize a document the way the legacy `XmlDocument.Save(path)` calls did
 /// on Windows: UTF-8 bytes without an XML declaration, CRLF line endings,
@@ -151,34 +152,5 @@ fn is_serializable_child(document: &Document, node: NodeId) -> bool {
 fn push_indent(output: &mut String, depth: usize) {
     for _ in 0..depth {
         output.push_str("  ");
-    }
-}
-
-/// Text escaping observed from .NET `XmlTextWriter`: `&`, `<`, `>`; quotes and
-/// CR/LF stay literal in element text.
-fn push_escaped_text(output: &mut String, text: &str) {
-    for character in text.chars() {
-        match character {
-            '&' => output.push_str("&amp;"),
-            '<' => output.push_str("&lt;"),
-            '>' => output.push_str("&gt;"),
-            other => output.push(other),
-        }
-    }
-}
-
-/// Attribute escaping observed from .NET `XmlTextWriter`: `&`, `<`, `>`, `"`,
-/// CR and LF (`&#xD;` / `&#xA;`); a tab and single quotes stay literal.
-fn push_escaped_attribute(output: &mut String, text: &str) {
-    for character in text.chars() {
-        match character {
-            '&' => output.push_str("&amp;"),
-            '<' => output.push_str("&lt;"),
-            '>' => output.push_str("&gt;"),
-            '"' => output.push_str("&quot;"),
-            '\r' => output.push_str("&#xD;"),
-            '\n' => output.push_str("&#xA;"),
-            other => output.push(other),
-        }
     }
 }

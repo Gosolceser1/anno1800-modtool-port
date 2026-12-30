@@ -2,38 +2,6 @@
 
 use super::*;
 
-/// Escape character data for generated XML.
-pub fn xml_escape_text(value: &str) -> String {
-    let mut out = String::with_capacity(value.len());
-    for ch in value.chars() {
-        match ch {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            _ => out.push(ch),
-        }
-    }
-    out
-}
-
-/// Escape a double-quoted attribute value for generated XML.
-pub fn xml_escape_attr(value: &str) -> String {
-    let mut out = String::with_capacity(value.len());
-    for ch in value.chars() {
-        match ch {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            '\r' => out.push_str("&#xD;"),
-            '\n' => out.push_str("&#xA;"),
-            '\t' => out.push_str("&#x9;"),
-            _ => out.push(ch),
-        }
-    }
-    out
-}
-
 /// Sanitise text for an XML comment: XML forbids `--` inside comments, a
 /// comment ending in `-`, and most C0 control characters. The legacy
 /// `_XMLCREATECOMMENTFILE` passed text through unchanged, which could make
