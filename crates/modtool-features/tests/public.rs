@@ -78,6 +78,7 @@ fn costs_use_the_materials_of_the_region() {
     assert_eq!(guids(&model), ["1010017", "1010196", "120008", "", "", ""]);
     // An amount of 0 is shown as an empty field.
     assert_eq!(model.costs[2].amount, "");
+    assert_eq!(model.influence_type, "None");
     model.influence_type = "Townhall".to_owned();
     model.maintenance[1].guid = "1010115".to_owned();
     model.maintenance[1].amount = "10".to_owned();

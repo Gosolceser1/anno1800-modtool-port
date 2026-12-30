@@ -236,7 +236,10 @@ impl PublicModel {
             regions,
             terrain,
             decals: terrain != TerrainType::Terrain,
-            influence_type: value(&["Cost", "InfluenceCostType"]),
+            // "None" is what the button shows without a type (48523), and it is saved.
+            influence_type: Some(value(&["Cost", "InfluenceCostType"]))
+                .filter(|kind| !kind.is_empty())
+                .unwrap_or_else(|| "None".to_owned()),
             influence_points: value(&["Cost", "InfluenceCostPoints"]),
             costs: load_costs(doc, asset, region == "Africa"),
             maintenance: load_maintenance(doc, asset),

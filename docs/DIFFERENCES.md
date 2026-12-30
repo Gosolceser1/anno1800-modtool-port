@@ -33,6 +33,8 @@ original that would lose work or show something wrong. Numbers are lines of
 - Public: power plants write only the chosen output; harbour warehouses get no `PathLayers` or `TransporterCountMax`; "none" removes `SocketScopeRadiusOverlapCategory`; `modinfo.json` also goes to a mod folder that starts with `_`.
 - Public: `CultureBuildingColony`, `HarborWarehouseSlot7` and the range of the oil power plant show their own values; the original shows only 50 and 100, or old ones (60368-60440).
 - Product: resetting the demands keeps the menus of mods; adding a consumer that is already listed does nothing. Cancelling "add" keeps the amount of the selected population; the original shows the one of the last population and saves it for the selected one (71673).
+- Farm: an object without `TerrainType` shows "Solid ground". The original shows nothing, or the terrain of the object that was open before (51353); both save `Terrain` at the first object.
+- Public: an object without an influence type shows "None"; the original keeps the type of the object that was open before (60353).
 - Public: numbers that are empty are left out; upgrade costs go with their own goods.
 
 ## Menus, chains, fertility and farm fields
@@ -55,6 +57,7 @@ original that would lose work or show something wrong. Numbers are lines of
 
 - Item: no trigger is written for objects of the game (56382).
 - Item: the chances of the trade goods of the game are kept (the original sets them all to 20); values without a field in the window are kept, too.
+- Item: "Old Nate" is not listed as an origin of the items he crafts; his two boxes show it. The original lists him by mistake (the list of 50059 is not emptied before 50069) and then saves an entry for a reward pool that he (117422) does not have.
 - Item: a clone gets its own description number; adding a trader or target twice makes no second row; Enter without a supply does not set the residents to 0.
 - Ship: the reset buttons of the five trade limits reset their own field. In the original all five write into the first one (73552 ff.).
 - Ship: changes made in the text editor survive saving.
