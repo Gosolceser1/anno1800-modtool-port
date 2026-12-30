@@ -4,6 +4,7 @@
 //! (`QUICKPREVIEW_INTERNAL` 46135, see [`crate::windows::quickload`]).
 
 use modtool_features::object_files::find_by_id;
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -84,12 +85,14 @@ pub fn load_properties(resources: &Resources) -> Vec<Property> {
     parse_properties(&String::from_utf8_lossy(&bytes))
 }
 
+/// A key that stands there twice counts only the first time (dictionary).
 fn parse_properties(text: &str) -> Vec<Property> {
+    let mut known = HashSet::new();
     text.lines()
         .filter_map(|line| {
             let (key, description) = line.split_once('#').unwrap_or((line, line));
             let (kind, xpath) = key.split_once("->")?;
-            Some(Property {
+            known.insert(key).then(|| Property {
                 kind: kind.to_owned(),
                 xpath: xpath.to_owned(),
                 description: description.to_owned(),
@@ -542,14 +545,14 @@ fn window_controls(
 mod tests {
     use super::*;
 
-    const PROPERTIES: &str = "header->//none#Empty\n\
-        header->//none#Effects\n\
+    const PROPERTIES: &str = "header->//1#Empty\n\
+        header->//2#Effects\n\
         percent->//Factory/Productivity#Productivity\n\
         int->//Factory/Workforce#Workforce\n\
         bool->//Factory/Electric#Needs no power\n\
         text->//Factory/Note#Note\n\
         end->//Factory#end\n\
-        header->//none#Expedition\n\
+        header->//3#Expedition\n\
         expedition->//Expedition/Morale#x\n\
         expedition->//Expedition/Skill#x\n\
         expedition->//Expedition/Amount#x\n\
@@ -557,7 +560,9 @@ mod tests {
         addgoods->//Extra/Cycle#x\n\
         addgoods->//Extra/Amount#x\n\
         replace->//Replace/Old#x\n\
-        replace->//Replace/New#x\n";
+        replace->//Replace/New#x\n\
+        header->//4#Twice\n\
+        percent->//Factory/Productivity#Not again\n";
     const ITEM: &str = "<ModOps><Asset><Template>GuildhouseItem</Template><Values>\
         <Standard><GUID>190001</GUID></Standard><Item><Rarity>Rare</Rarity></Item>\
         <ItemEffect><EffectTargets><Item><GUID>1</GUID></Item><Item><GUID>2</GUID></Item></EffectTargets></ItemEffect>\
