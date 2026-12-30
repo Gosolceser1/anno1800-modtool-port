@@ -5,7 +5,7 @@
 //! These are not screenshot/golden tests: class mapping, AutoIt style rules,
 //! rectangles, English/German text, images, tooltips, fonts, colours, initial
 //! state, conditions, init props and creation order are all recomputed from the
-//! inventory and compared with the generated `form_data` table.
+//! inventory and compared with the control tables.
 
 #![allow(clippy::collapsible_if, clippy::type_complexity)]
 

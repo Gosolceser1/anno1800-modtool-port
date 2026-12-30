@@ -756,8 +756,7 @@ pub(crate) fn trigger_asset_pools(
     }
 }
 
-/// Convert a `trigger_output` / `trigger_ui` state back into the editors'
-/// string-based trigger panel state (labels from `TEXTFORID`).
+/// The state of the trigger panel for triggers read from a file.
 pub(crate) fn trigger_state_from_output(
     state: &crate::editors::trigger_output::TriggerState,
     texts: &GameTexts,

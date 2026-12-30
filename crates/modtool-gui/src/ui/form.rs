@@ -836,8 +836,7 @@ mod tests {
                 .iter()
                 .all(|(en, de)| !en.is_empty() && !de.is_empty())
         );
-        // Existing inventory literal-key translations are preserved (keeps the
-        // generated form_data text_de/tooltip_de consistent with translate()).
+        // The first of several entries counts.
         assert_eq!(translation_de("Costs"), Some("Kosten"));
         assert_eq!(translation_de("All"), Some("Alle"));
         assert_eq!(translation_de("Choose"), Some("Auswahl"));
