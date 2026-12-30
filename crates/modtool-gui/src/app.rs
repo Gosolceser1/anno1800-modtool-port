@@ -147,24 +147,6 @@ pub(crate) fn pick_quick(
     crate::quickload::quick_load(parent, lang, resources, loaded, texts, request)
 }
 
-/// Old form of [`pick_quick`]: one row, first folder.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn pick_filter(
-    seam: &mut PickerSeam,
-    parent: HWND,
-    lang: Lang,
-    resources: &Resources,
-    texts: &GameTexts,
-    _title0: &str,
-    _title1: &str,
-    filter: &str,
-    _width: i32,
-    _height: i32,
-) -> Option<String> {
-    let request = crate::quickload::QuickRequest::new(filter, 1);
-    pick_quick(seam, parent, lang, resources, None, texts, &request).pop()
-}
-
 /// `picker_support::pick_from_id_cache` with the one-shot test seam.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn pick_id_cache(
@@ -4149,18 +4131,6 @@ fn category_index_from_label(model: &ProductModel, texts: &GameTexts) -> Option<
         .category_options
         .iter()
         .position(|option| option.label == model.category_guid)
-}
-
-pub(crate) fn sanitize_file_name(name: &str) -> String {
-    name.chars()
-        .map(|c| {
-            if matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') {
-                '_'
-            } else {
-                c
-            }
-        })
-        .collect()
 }
 
 fn wide(text: &str) -> Vec<u16> {

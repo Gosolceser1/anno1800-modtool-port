@@ -1681,8 +1681,9 @@ fn vehicle_clone_language_reset_buttons_and_clicks() {
     let status = app.test_export_status().expect("status").to_owned();
     assert!(status.contains("export_ok: true"), "{status}");
     assert!(status.contains("export_is_new: true"), "{status}");
-    // Reload after the clone goes back to the source catalog record.
+    // Reload after the clone: the editor opens again with the ship of the game.
     app.test_click("$BTRELOAD");
+    let mut app = load_vehicle("100438", None, None);
     assert_eq!(app.test_form().text("$IGUID"), "100438");
     assert_eq!(app.test_form().text("$INAME"), "Schooner");
     assert!(!app.test_state().unwrap().cloned);
