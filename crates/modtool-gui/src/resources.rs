@@ -301,8 +301,10 @@ impl Resources {
         texts.overlay_mods(&crate::paths::new_mods_dir(self), file);
         // 44326-44349: lists and origins without a text of their own.
         for list in ["_lListAll", "_sGameplayOrigins"] {
-            for entry in crate::picker_support::list_cache_entries(self, list) {
-                texts.insert_missing(&entry.guid, &entry.name);
+            for files in &self.editor_files {
+                for (guid, name) in crate::load_helpers::list_entries(files, list) {
+                    texts.insert_missing(&guid, &name);
+                }
             }
         }
         texts.insert_missing("12263", &crate::form::translate(lang, "Airship"));

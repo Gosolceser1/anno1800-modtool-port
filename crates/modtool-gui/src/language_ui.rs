@@ -4,9 +4,10 @@ use modtool_features::settings::{Settings, prepare_restart};
 use modtool_features::translation::GameLanguage;
 use windows_sys::Win32::Foundation::HWND;
 
-use crate::choice::{QuickChoice, QuickChoiceParams};
 use crate::form::{Lang, translate};
 use crate::native::message_box;
+use crate::object_icon::IconContext;
+use crate::popups::{Choice, choose};
 use crate::resources::Resources;
 use crate::splash::WaitSplash;
 use crate::texts::GameTexts;
@@ -16,28 +17,19 @@ use crate::texts::GameTexts;
 /// language. As in the original, changes that were not exported are lost.
 pub(crate) fn choose_language(parent: HWND, lang: Lang, resources: &Resources) -> Option<Lang> {
     let names = Lang::ALL.map(|language| language.gui_name().to_owned());
-    let choice = QuickChoice::open(
-        QuickChoiceParams {
-            parent,
-            lang,
-            title0: &translate(lang, "Choose language"),
-            title1: "",
-            choices: &names,
-            numsel: 1,
-            checkboxes: 0,
-            width: 300,
-            height: 400,
-            sort: false,
-            single: 0,
-            show_regions: false,
-            region_of: None,
-            texts: &GameTexts::default(),
-        },
+    let context = IconContext {
+        loaded: None,
         resources,
-    )
-    .map_err(|error| eprintln!("warning: {error}"))
-    .ok()?;
-    let name = choice.run(parent)?;
+        texts: &GameTexts::default(),
+        lang,
+    };
+    let choice = Choice {
+        title: &translate(lang, "Choose language"),
+        size: (300, 400),
+        sort: false,
+        ..Choice::new(&names)
+    };
+    let name = choose(parent, &context, &choice)?.pop()?;
     let chosen = Lang::ALL
         .into_iter()
         .find(|language| language.gui_name() == name)?;

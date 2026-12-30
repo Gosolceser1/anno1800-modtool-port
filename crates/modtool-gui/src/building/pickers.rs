@@ -84,18 +84,8 @@ impl BuildingApp {
     }
 
     pub(super) fn pick_from_cache(&mut self, var: &str, title: &str, file: &str) {
-        let picked = pick_id_cache(
-            &mut self.picker_seam,
-            self.form.hwnd,
-            self.lang,
-            &self.resources,
-            &self.texts,
-            title,
-            &translate(self.lang, "Choose"),
-            file,
-            0,
-            0,
-        );
+        let picked = self.picker_seam.picked.take();
+        let picked = picked.or_else(|| self.tools().choose_from_cache(title, file));
         if let Some(value) = picked {
             self.form.set_text(var, &value);
         }
@@ -154,49 +144,77 @@ impl BuildingApp {
 
     /// `CLONEFARMFIELD` (57950)
     pub(super) fn open_clone_farm_field_dialog(&mut self) {
-        let Some(model) = self.model.as_ref() else {
+        let Some(editor_files) = self.resources.editor_files.clone() else {
             return;
         };
-        let root =
-            crate::app::export_app_root(&self.resources, self.export_root_override.as_deref());
-        let layout = crate::app::export_layout(&root, &modtool_author(&self.resources));
-        let mut options = crate::clonefarmfield_ui::CloneFarmFieldOptions::new(layout);
-        options.regions = chain_selection(model).regions;
-        if let Some(loaded) = &self.loaded {
-            options.used_guids = loaded
-                .catalog
-                .assets
-                .iter()
-                .map(|asset| asset.guid.clone())
-                .collect();
-        }
-        let result = crate::clonefarmfield_ui::open_clone_farm_field(
+        let chosen = crate::clonefarmfield_ui::choose_farm_field(
             self.form.hwnd,
             self.lang,
             &self.resources,
-            &options,
+            &self.texts,
+            &editor_files,
         );
-        if let Some(field) = result {
-            self.texts.insert(&field.new_guid, &field.display_name);
-            if let Some(loaded) = self.loaded.as_mut() {
-                loaded.refresh_mods();
+        if let Some((id, name)) = chosen {
+            match self.clone_farm_field(&editor_files, &id, &name) {
+                Ok(()) => {
+                    let text = translate(self.lang, "Success.");
+                    self.tools().info(&text, 800, COL_GREEN);
+                }
+                Err(error) => self.warn(&error),
             }
-            // 58013
-            self.form.set_text("$BTMODULE", &field.display_name);
-            self.form.set_text("$IMODULEGUID", &field.new_guid);
         }
     }
 
-    /// `MODELVIEWER` (76610) for the GUID in `var`.
-    pub(super) fn toggle_model_viewer(&mut self, var: &str) {
-        let guid = self.form.text(var);
-        crate::model_viewer::toggle(
-            self.form.hwnd,
-            &self.icons(),
+    /// `MODCLONE` (57907): the copy becomes a mod of its own, and the farm uses
+    /// it.
+    pub(super) fn clone_farm_field(
+        &mut self,
+        editor_files: &Path,
+        id: &str,
+        name: &str,
+    ) -> Result<(), String> {
+        let (Some(model), Some(guid)) = (&self.model, self.free_guid(&[])) else {
+            return Ok(());
+        };
+        let prefer_mods = crate::quickload::memory().prefer_mods;
+        let source = object_file(editor_files, id, prefer_mods)
+            .ok_or_else(|| format!("{id}: not found in _tAll"))?;
+        let bytes = fs::read(&source).map_err(|error| format!("{}: {error}", source.display()))?;
+        let regions = chain_selection(model).regions;
+        let field = clone_farm_field_wrapper(&bytes, &guid, name, regions)
+            .map_err(|error| error.to_string())?;
+        let root =
+            crate::app::export_app_root(&self.resources, self.export_root_override.as_deref());
+        let sorter = crate::app::export_layout(&root, "").sorter().to_owned();
+        let folder = format!("{sorter}{}", field.mod_folder);
+        write_object_mod(
+            &root.join("new_mods").join(&folder),
+            "Farm Field",
+            &field.xml,
             &guid,
-            self.appmode(),
-            self.form.combo_selected("$CBTERRAINTYPE").unwrap_or(0),
+            name,
+            &[],
+        )?;
+        self.texts.insert(&guid, name);
+        save_tools::pick_up_mod(
+            &self.resources,
+            &root,
+            self.loaded.as_mut(),
+            &folder,
+            &guid,
+            name,
         );
+        // 58013
+        self.form.set_text("$BTMODULE", name);
+        self.form.set_text("$IMODULEGUID", &guid);
+        Ok(())
+    }
+
+    /// `MODELVIEWER(…, 1)`: open or close the viewer for the GUID in `var`.
+    pub(super) fn toggle_model_viewer(&self, var: &str) {
+        let guid = self.form.text(var);
+        let mode = self.appmode() as usize;
+        crate::model_viewer::toggle(self.lang, &self.resources, &self.texts, &guid, mode);
     }
 
     pub(super) fn with_panel<R>(

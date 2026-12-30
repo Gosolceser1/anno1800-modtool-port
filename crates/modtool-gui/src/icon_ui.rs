@@ -179,7 +179,7 @@ use windows_sys::Win32::UI::Controls::Dialogs::{
 };
 use windows_sys::Win32::UI::Controls::UDM_SETRANGE32;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    EnableWindow, GetAsyncKeyState, VK_ESCAPE, VK_RBUTTON, VK_RETURN, VK_SHIFT,
+    EnableWindow, GetAsyncKeyState, VK_ESCAPE, VK_RBUTTON, VK_RETURN,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetCursorPos, GetWindowRect, PostMessageW, SendMessageW, SetForegroundWindow, WM_CLOSE,
@@ -192,9 +192,10 @@ use modtool_features::icons::{
 };
 use modtool_features::translation::GuiTranslations;
 
+use crate::editor_tools::shift_pressed;
 use crate::form::{Condition, ControlSpec, FontSpec, Kind, Lang, Rect, WindowSpec, translate};
 use crate::form_data_extra;
-use crate::infomsg_ui::{ProgressOptions, ProgressOverlay};
+use crate::popups::{ProgressOptions, ProgressOverlay};
 use crate::native::{
     CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages, wide,
 };
@@ -782,10 +783,6 @@ fn screen_cursor() -> Option<POINT> {
     let mut point: POINT = unsafe { std::mem::zeroed() };
     let ok = unsafe { GetCursorPos(&mut point) };
     (ok != 0).then_some(point)
-}
-
-fn shift_down() -> bool {
-    unsafe { GetAsyncKeyState(VK_SHIFT as i32) < 0 }
 }
 
 fn right_button_down() -> bool {
@@ -1426,19 +1423,19 @@ impl ImportImageDialog {
                     "$IPIC" => {
                         let pixel = self.cursor_image_pixel().or(self.cursor_pixel);
                         if let Some((x, y)) = pixel {
-                            self.pick_color_at_image_pixel(x, y, shift_down());
+                            self.pick_color_at_image_pixel(x, y, shift_pressed());
                         }
                         false
                     }
                     "$BTCHOOSEPENSIZE" => {
                         if code == EN_CHANGE || code == BN_CLICKED {
-                            self.sync_inputs_from_form(shift_down());
+                            self.sync_inputs_from_form(shift_pressed());
                         }
                         false
                     }
                     "$BTCHOOSETRANPARENT" => {
                         if code == EN_CHANGE || code == BN_CLICKED {
-                            self.sync_inputs_from_form(shift_down());
+                            self.sync_inputs_from_form(shift_pressed());
                         }
                         false
                     }
@@ -1475,7 +1472,7 @@ impl ImportImageDialog {
             UiEvent::Notify { window, id, .. } if window == hwnd => {
                 match self.form.instance_by_control_id(id) {
                     Some("F06-I0017") | Some("F06-I0020") => {
-                        self.sync_inputs_from_form(shift_down());
+                        self.sync_inputs_from_form(shift_pressed());
                     }
                     _ => {}
                 }
@@ -2545,8 +2542,7 @@ pub fn generate_icon_library_with_options(
 
     // _PROGRESSOFF($PARENT) (43176): close and re-enable the parent on both
     // success and error; the window is destroyed right after the hook.
-    if let Some(mut opened) = overlay.take() {
-        opened.close();
+    if let Some(opened) = overlay.take() {
         if let Some(hook) = hook.as_mut() {
             hook(&opened, GenIconStage::Closed);
         }

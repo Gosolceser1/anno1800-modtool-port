@@ -27,7 +27,7 @@ use crate::app::APP_TITLE;
 use crate::desaturate::ModalDesaturation;
 use crate::form::{Kind, Lang, translate};
 use crate::form_data_extra::{self, ExtraFormSpec};
-use crate::infomsg_ui::{ProgressKind, ProgressOptions, ProgressOverlay};
+use crate::popups::{ProgressOptions, ProgressOverlay};
 use crate::native::{
     CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages, wide,
 };
@@ -733,7 +733,7 @@ impl SplitAssetsDialog {
         if !self.show_progress {
             return None;
         }
-        let (overlay_w, overlay_h) = ProgressKind::Main.size();
+        const SIZE: (i32, i32) = (460, 85);
         let mut options = ProgressOptions::main(main_text, sub_text);
         options.parent = Some(self.form.hwnd);
         if center_on_dialog {
@@ -744,8 +744,8 @@ impl SplitAssetsDialog {
             let width = rect.right - rect.left;
             let height = rect.bottom - rect.top;
             options.position = Some((
-                rect.left + (width - overlay_w) / 2,
-                rect.top + (height - overlay_h) / 2,
+                rect.left + (width - SIZE.0) / 2,
+                rect.top + (height - SIZE.1) / 2,
             ));
         }
         match ProgressOverlay::open(&options, &self.resources) {
@@ -779,10 +779,9 @@ impl SplitAssetsDialog {
     /// the splitter dialog, then notify [`SplitProgressStage::Closed`] and
     /// destroy the window. Called on success and failure paths.
     fn close_progress_overlay(&mut self, overlay: Option<ProgressOverlay>) {
-        let Some(mut overlay) = overlay else {
+        let Some(overlay) = overlay else {
             return;
         };
-        overlay.close();
         self.notify_progress(&overlay, SplitProgressStage::Closed);
         drop(overlay);
     }

@@ -6,11 +6,10 @@ use std::path::Path;
 use modtool_anno::splitter::serialize_asset_xml;
 use modtool_core::asset_xml::{Document, NodeId};
 use modtool_features::translation::{GameTextDictionary, SaveLanguageInput};
-use modtool_mods::{Guid, ModMetadata};
 use windows_sys::Win32::Foundation::HWND;
 
 use crate::app::APP_TITLE;
-use crate::form::Lang;
+use crate::form::{COL_BLUE, COL_RED, Lang, translate};
 use crate::loader::LoadedCatalog;
 use crate::native::{NativeForm, message_box};
 use crate::object_icon::{DEFAULT_BACKDROP, IconContext};
@@ -108,13 +107,17 @@ impl Tools<'_> {
         let game_dir = modtool_features::settings::Settings::load(&app_dir)
             .map(|load| load.settings.game_path)
             .unwrap_or_default();
-        let options = crate::settings_ui::GlobalSettingsOptions::new(
-            self.hwnd,
-            self.lang,
-            self.resources,
-            &app_dir,
-            &game_dir,
-        );
+        let options = crate::settings_ui::GlobalSettingsOptions {
+            texts: Some(self.texts),
+            loaded: self.loaded,
+            ..crate::settings_ui::GlobalSettingsOptions::new(
+                self.hwnd,
+                self.lang,
+                self.resources,
+                &app_dir,
+                &game_dir,
+            )
+        };
         if let Err(error) = crate::settings_ui::open_global_settings(options) {
             message_box(
                 self.hwnd,
@@ -128,15 +131,7 @@ impl Tools<'_> {
     /// Tools menu `$M_DEFFERTILITY`: native `CREATEFERTILITYGUI` (F29,
     /// 58707–58795).
     pub(crate) fn open_fertility_dialog(&self) {
-        let options = fertility_options(self.hwnd, self.lang, self.resources);
-        if let Err(error) = crate::fertility_ui::create_fertility_gui(options, self.resources) {
-            message_box(
-                self.hwnd,
-                &format!("Could not open the Fertility Editor: {error}"),
-                APP_TITLE,
-                0x30,
-            );
-        }
+        crate::fertility_ui::edit_fertilities(self.hwnd, self.lang, self.resources);
     }
 
     /// Emergency trigger (`$M_DEFEMERGENCY`).
@@ -209,6 +204,17 @@ impl Tools<'_> {
     /// `QREFRESHLIST` (46973) for a list of an editor: the objects in some
     /// `EditorFiles` folders as `Name|GUID` rows.
     pub(crate) fn show_folders(&self, form: &NativeForm, list: &str, folders: &[&str]) {
+        form.listview_clear(list);
+        self.add_folders(form, list, folders, "");
+    }
+
+    /// `QREFRESHLIST` with `$RESET = 0`: objects that are already listed are
+    /// skipped; `only` limits them to rows that contain this text.
+    pub(crate) fn add_folders(&self, form: &NativeForm, list: &str, folders: &[&str], only: &str) {
+        let only = only.to_lowercase();
+        let known: Vec<String> = (0..form.listview_count(list))
+            .map(|row| form.listview_cell(list, row, 1))
+            .collect();
         let _wait = WaitCursor::new();
         let hide = crate::quickload::hide_unsupported(self.resources);
         let compatible = crate::modman_ui::icon_compatibility(self.resources);
@@ -226,7 +232,9 @@ impl Tools<'_> {
                 let Some((guid, name)) = crate::product::parse_list_file_name(&file) else {
                     continue;
                 };
-                if hide && !compatible.is_compatible(&guid) || rows.iter().any(|row| row[1] == guid)
+                if hide && !compatible.is_compatible(&guid)
+                    || known.contains(&guid)
+                    || rows.iter().any(|row| row[1] == guid)
                 {
                     continue;
                 }
@@ -238,11 +246,12 @@ impl Tools<'_> {
                 if is_mod_guid(&guid) {
                     text.push_str(" (MOD)");
                 }
-                rows.push([text, guid]);
+                if format!("{text}->{guid}").to_lowercase().contains(&only) {
+                    rows.push([text, guid]);
+                }
             }
         }
         rows.sort_by_key(|row| row[0].to_lowercase());
-        form.listview_clear(list);
         form.listview_clear_row_colors(list);
         for row in &rows {
             form.listview_add_row(list, row);
@@ -261,28 +270,26 @@ impl Tools<'_> {
     /// `SHOWINFOMSG("", $TEXT, $CLOSE, $COLOR)` (55416): closes by itself
     /// after `close_ms`; 0 waits for OK.
     pub(crate) fn info(&self, text: &str, close_ms: u32, color: u32) {
-        let options = crate::infomsg_ui::InfoMsgOptions {
+        let options = crate::popups::InfoMsgOptions {
             text: text.to_owned(),
             close_ms,
             color,
             parent: Some(self.hwnd),
             ..Default::default()
         };
-        crate::dialogs::run_info_msg(self.hwnd, &options, self.resources);
+        crate::popups::run_info_msg(self.hwnd, &options, self.resources);
     }
 
     /// `SHOWINFOMSG` with `$FORGET = 1`, e.g. "Saving...": stays until the
     /// returned value is dropped.
-    pub(crate) fn busy(&self, text: &str) -> Option<crate::infomsg_ui::InfoMsg> {
-        let options = crate::infomsg_ui::InfoMsgOptions {
+    pub(crate) fn busy(&self, text: &str) -> Option<crate::popups::InfoMsg> {
+        let options = crate::popups::InfoMsgOptions {
             text: text.to_owned(),
             forget: true,
             parent: Some(self.hwnd),
             ..Default::default()
         };
-        let message = crate::infomsg_ui::show_info_msg(&options, self.resources)
-            .ok()
-            .flatten()?;
+        let message = crate::popups::InfoMsg::open(&options, self.resources).ok()?;
         unsafe {
             windows_sys::Win32::Graphics::Gdi::UpdateWindow(message.hwnd());
         }
@@ -296,7 +303,7 @@ impl Tools<'_> {
         message_box(self.hwnd, text, APP_TITLE, YES_NO) == ID_YES
     }
 
-    fn settings(&self) -> modtool_features::settings::Settings {
+    pub(crate) fn settings(&self) -> modtool_features::settings::Settings {
         modtool_features::settings::Settings::load(&crate::paths::home(self.resources))
             .map(|load| load.settings)
             .unwrap_or_default()
@@ -332,7 +339,7 @@ impl Tools<'_> {
             Ok(_) => {
                 let text = crate::form::translate(self.lang, "MOD installed.");
                 crate::native::status(&text, 2000);
-                self.info(&text, 1000, crate::infomsg_ui::COL_BLUE);
+                self.info(&text, 1000, COL_BLUE);
             }
             Err(error) => {
                 eprintln!("warning: {error}");
@@ -341,20 +348,49 @@ impl Tools<'_> {
                     2000,
                 );
                 let text = crate::form::translate(self.lang, "Error installing MOD!");
-                self.info(&text, 1600, crate::infomsg_ui::COL_RED);
+                self.info(&text, 1600, COL_RED);
             }
         }
     }
 
     /// `QUICKCHOICE` (45681): the chosen GUIDs, `None` when cancelled.
     pub(crate) fn choose(&self, choice: &Choice<'_>) -> Option<Vec<String>> {
-        let context = IconContext {
+        crate::popups::choose(self.hwnd, &self.icons(), choice)
+    }
+
+    /// `QUICKCHOICE` with the lines of an id file: `Temp\freeAreaTypes.cache`
+    /// or one of `res\cache`.
+    pub(crate) fn choose_from_cache(&self, title: &str, file: &str) -> Option<String> {
+        let home = crate::paths::home(self.resources);
+        let shipped = self.resources.res_dir.as_ref();
+        let text = [
+            Some(home.join("Temp")),
+            Some(home.join("res").join("cache")),
+            shipped.map(|folder| folder.join("cache")),
+        ]
+        .into_iter()
+        .flatten()
+        .find_map(|folder| modtool_core::autoit::read_text(folder.join(file)).ok())?;
+        let lines: Vec<String> = text
+            .lines()
+            .filter(|line| !line.is_empty())
+            .map(str::to_owned)
+            .collect();
+        let choice = Choice {
+            title: &translate(self.lang, title),
+            subtitle: &translate(self.lang, "Choose"),
+            ..Choice::new(&lines)
+        };
+        self.choose(&choice)?.pop()
+    }
+
+    pub(crate) fn icons(&self) -> IconContext<'_> {
+        IconContext {
             loaded: self.loaded,
             resources: self.resources,
             texts: self.texts,
             lang: self.lang,
-        };
-        crate::popups::choose(self.hwnd, &context, choice)
+        }
     }
 }
 
@@ -441,7 +477,7 @@ pub(crate) fn model_guid_for_file(
         .iter()
         .find(|guid| {
             editor_files.is_some_and(|files| {
-                crate::clonefarmfield_ui::find_field_wrapper(files, guid, false).is_some()
+                crate::load_helpers::object_file(files, guid, false).is_some()
             })
         })
         .or(guids.first())
@@ -476,8 +512,7 @@ pub(crate) fn write_object_mod(
         let folder = mod_dir.join(folder);
         fs::create_dir_all(&folder).map_err(|error| failed(&folder, error))?;
     }
-    let id = Guid::parse(guid).map_err(|_| format!("invalid GUID {guid:?}"))?;
-    let tag = ModMetadata::new(mod_type).tag_contents(&[id]);
+    let tag = format!("[ModTool]\r\n{mod_type}\r\n\r\n");
     let mut files = vec![
         ASSETS_XML_RELATIVE_PATH.to_owned(),
         MODTOOL_TAG_FILE.to_owned(),
@@ -506,7 +541,7 @@ fn is_mod_guid(guid: &str) -> bool {
 
 /// The object files of an `EditorFiles` folder: its `xml.List`, else what is
 /// in the folder.
-fn listed_files(folder: &std::path::Path) -> Vec<String> {
+pub(crate) fn listed_files(folder: &std::path::Path) -> Vec<String> {
     if let Ok(list) = modtool_core::autoit::read_text(folder.join("xml.List")) {
         return list
             .lines()
@@ -533,21 +568,59 @@ pub(crate) fn ask_value(
     default: &str,
     centred: bool,
 ) -> Option<String> {
-    use crate::dialogs::{GetUserValueOptions, get_user_value};
-    if let Some(value) = seam.picked.take() {
-        return Some(value).filter(|value| !value.is_empty());
+    match seam.picked.take() {
+        Some(value) => Some(value).filter(|value| !value.is_empty()),
+        None => crate::popups::ask_value(parent, lang, resources, info, default, false, centred),
     }
-    let options = GetUserValueOptions {
-        info,
-        default,
-        clean: false,
-        style: if centred { 1 } else { -1 },
-        ..Default::default()
-    };
-    get_user_value(parent, lang, resources, &options)?
-        .single()
-        .filter(|value| !value.is_empty())
-        .map(str::to_owned)
+}
+
+/// What `SETEXPEDITION` (49320) puts into an expedition slot.
+pub(crate) struct ExpeditionPick {
+    pub label: String,
+    /// `None` for a text the game has no attribute for.
+    pub attribute: Option<String>,
+    pub amount: &'static str,
+}
+
+pub(crate) fn pick_expedition(
+    seam: &mut crate::app::PickerSeam,
+    tools: &Tools<'_>,
+) -> Option<ExpeditionPick> {
+    let request = crate::quickload::QuickRequest::new("#_lExpedition", 0);
+    let guid = crate::app::pick_quick(
+        seam,
+        tools.hwnd,
+        tools.lang,
+        tools.resources,
+        tools.loaded,
+        tools.texts,
+        &request,
+    )
+    .into_iter()
+    .next()?;
+    let editor_files = tools.resources.editor_files.as_deref();
+    let attribute = crate::product::expedition_attribute_for_guid(editor_files, &guid);
+    let perk = attribute
+        .as_ref()
+        .is_some_and(|name| name.to_ascii_lowercase().contains("perk"));
+    Some(ExpeditionPick {
+        label: tools.texts.text_for_id(&guid),
+        attribute,
+        amount: if perk { "1" } else { "15" },
+    })
+}
+
+/// The folders with the needs of the residents; the shipped files are copied
+/// once.
+pub(crate) fn demand_layout(resources: &Resources) -> crate::demand_ui::DemandLayout {
+    let root = crate::paths::home(resources);
+    if let Some(shipped) = resources.editor_files.as_ref() {
+        let _ = copy_sandbox_tree(
+            &shipped.join("Population"),
+            &root.join("EditorFiles").join("Population"),
+        );
+    }
+    crate::demand_ui::DemandLayout::new(root)
 }
 
 /// `CURSORWAIT` (69833): busy cursor until this value is dropped.
@@ -688,31 +761,6 @@ pub(crate) fn mod_tools_manager(resources: &Resources) -> modtool_features::modm
     modtool_features::modmanager::ModManager::new(&home, crate::paths::game_dir(resources))
         .with_new_mods_dir(crate::paths::new_mods_dir(resources))
         .with_modtool_first(settings.modtool_first)
-}
-
-/// Opening options for `CREATEFERTILITYGUI` (F29): the module's sandbox
-/// layout keeps the pristine `EditorFiles/Fertility` template read-only from
-/// the resources, while the working copy, `new_mods` and the auto-install game
-/// `mods` folder live in the writable `<settings-app-root>/mod-tools` sandbox
-/// (deviation: the original installed into `$GGANNOPATH\mods`; the shipped
-/// tree and the user's game folder stay untouched).
-pub(crate) fn fertility_options(
-    parent: HWND,
-    lang: Lang,
-    resources: &Resources,
-) -> crate::fertility_ui::FertilityOptions {
-    let root = crate::paths::home(resources);
-    let mut options = crate::fertility_ui::FertilityOptions::sandbox(parent, lang, resources);
-    options.layout.work_dir = root.join("Temp").join("Fertility");
-    options.layout.new_mods_dir = crate::paths::new_mods_dir(resources);
-    options.layout.game_mods_dir = Some(crate::paths::game_mods_dir(resources));
-    // `$G_AUTOINSTALL` (38377, default 1) from the settings INI.
-    options.auto_install = modtool_features::settings::Settings::load(
-        &crate::settings_ui::settings_app_root(resources),
-    )
-    .map(|load| load.settings.auto_install)
-    .unwrap_or(true);
-    options
 }
 
 /// Recursive copy used to seed the writable tool sandbox from read-only

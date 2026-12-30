@@ -14,7 +14,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 use modtool_anno::splitter::serialize_asset_xml;
 use modtool_core::asset_xml::Document;
-use modtool_features::costs::MATERIAL_DEFAULT;
+use modtool_features::costs::shown_cost;
 use modtool_features::docklands::TradeRouteSettings;
 use modtool_features::editors_objects::{
     CostItem, GlobalTradeSettings, MaintenanceItem, ShipyardState, VEHICLE_TEMPLATES, VehicleModel,
@@ -25,22 +25,21 @@ use modtool_features::settings::Settings;
 
 use crate::search::{FilterXmlResult, find_by_xml};
 use crate::app::{
-    APP_TITLE, EditorKind, LaunchOptions, PickerSeam, Prompt, apply_export_modtool_block,
-    base_modtool_data, build_prompt, modtool_author, pick_model,
-    pick_quick, 
+    APP_TITLE, EditorKind, LaunchOptions, PickerSeam, apply_export_modtool_block,
+    base_modtool_data, modtool_author, pick_quick,
 };
 use crate::editor_tools::*;
 use crate::popups::{Choice, Rows};
-use crate::form::{Kind, Lang, translate};
+use crate::form::{COL_BACKCOLOR, COL_GREEN, COL_RED, COL_YELLOW, Kind, Lang, translate};
 use crate::form_data_vehicle::{VEHICLE_CONTROLS, VEHICLE_MENUS, VEHICLE_WINDOW};
-use crate::history_side::HistoryHost;
-use crate::infomsg_ui::{COL_BACK, COL_GREEN, COL_RED, COL_YELLOW};
+use crate::history::HistoryHost;
 use crate::loader::{CatalogLoader, LoadTarget, LoadedCatalog, LoaderEvent, load_object};
 use crate::native::{
     CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages, status,
 };
 use crate::product::{GuidAllocator, TriggerMode, free_guid_with_extra};
 use crate::quickload::QuickRequest;
+use crate::related::Relation;
 use crate::resources::Resources;
 use crate::save_tools::{self, ExportTriggers, SavedMod};
 use crate::texts::GameTexts;
@@ -51,11 +50,6 @@ use crate::vehicle::{
     path_planner_index, path_planner_items, path_planner_value, projectile_entries,
 };
 use crate::vehicle_skins::{Skin, all_skins};
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum PromptAction {
-    CloneObject,
-}
 
 /// Result of writing the ship itself.
 struct ExportOutcome {
@@ -101,8 +95,6 @@ pub struct VehicleApp {
     /// Registered creator GUID range (`--creator` + `--guid-registry`),
     /// `None` = legacy `1400000000+` allocation.
     allocator: Option<GuidAllocator>,
-    prompt: Option<Prompt>,
-    prompt_action: Option<PromptAction>,
     /// One-shot test seam for the modal picker helpers.
     picker_seam: PickerSeam,
     /// Test/evidence override for the writable quicksave workspace root.
@@ -251,24 +243,6 @@ fn attackable_field(model: &VehicleModel, index: usize) -> Option<&Option<String
     }
 }
 
-/// Ingredient and amount shown in a cost slot (51218-51245): empty without an
-/// amount, a default material without an ingredient, no amount for 0.
-fn cost_slot(costs: &[CostItem], index: usize) -> (&str, &str) {
-    let Some(item) = costs.get(index) else {
-        return ("", "");
-    };
-    let Some(amount) = item.amount.as_deref().filter(|amount| !amount.is_empty()) else {
-        return ("", "");
-    };
-    let ingredient = item
-        .ingredient
-        .as_deref()
-        .filter(|ingredient| !ingredient.is_empty())
-        .unwrap_or(MATERIAL_DEFAULT[index]);
-    let zero = autoit_int(amount) == 0;
-    (ingredient, if zero { "" } else { amount })
-}
-
 /// Write `model.costs[index]` field, extending with empty `CostItem`s only
 /// when a non-empty value is typed (`None` clears an existing slot field).
 fn set_cost_field(costs: &mut Vec<CostItem>, index: usize, value: &str, ingredient: bool) {
@@ -375,14 +349,11 @@ fn build_export(
     })
 }
 
-impl crate::history_side::HistoryHost for VehicleApp {
-    fn history_context(&self) -> crate::history_side::HistoryContext<'_> {
-        crate::history_side::HistoryContext {
+impl crate::history::HistoryHost for VehicleApp {
+    fn history_context(&self) -> crate::history::HistoryContext<'_> {
+        crate::history::HistoryContext {
             window: self.form.hwnd,
-            lang: self.lang,
-            resources: &self.resources,
-            loaded: self.loaded.as_ref(),
-            texts: &self.texts,
+            objects: self.icons(),
             guid: self
                 .state
                 .as_ref()
@@ -454,8 +425,6 @@ impl VehicleApp {
             auto_cargo: true,
             trade: GlobalTradeSettings::defaults(),
             allocator,
-            prompt: None,
-            prompt_action: None,
             picker_seam: PickerSeam::default(),
             quick_root_override: None,
             export_root_override: None,
@@ -508,6 +477,7 @@ impl VehicleApp {
     /// trigger radio "Always", `$AUTOSHIPCARGO` and the
     /// `RESETGLOBALSETTINGS` defaults.
     fn initialise_controls(&mut self) {
+        crate::model_viewer::bind_button(&self.form, "$BTMODELVIEW", &self.resources);
         let path_items = path_planner_items(self.lang);
         self.form
             .combo_set_items("$CPATHPLANNERLAYER", &path_items, Some(0));
@@ -532,7 +502,7 @@ impl VehicleApp {
         if self.auto_cargo {
             self.form.set_bk_color_var("$ICARGOSTACK", Some(COL_GREEN));
         } else {
-            self.form.set_bk_color_var("$ICARGOSTACK", Some(COL_BACK));
+            self.form.set_bk_color_var("$ICARGOSTACK", Some(COL_BACKCOLOR));
         }
     }
 
@@ -594,7 +564,6 @@ impl VehicleApp {
             .map(|ms| self.started + Duration::from_millis(ms));
         loop {
             self.poll_loader();
-            crate::model_viewer::update_button(&self.form, &self.resources, "$BTMODELVIEW");
             if self.opts.exit_after_bind && self.bound_once && !self.report_written {
                 self.write_report();
             }
@@ -620,9 +589,6 @@ impl VehicleApp {
                     break;
                 }
             }
-        }
-        if let Some(prompt) = self.prompt.take() {
-            drop(prompt);
         }
         self.write_report();
         crate::app::remember_editor_session(self.form.hwnd, self.lang);
@@ -726,6 +692,7 @@ impl VehicleApp {
         write_current_asset(&self.resources, guid, &state.source_xml);
         // The trade settings belong to the window, not to the ship.
         state.trade = self.trade.clone();
+        crate::model_viewer::show_object(&self.resources, &self.texts, guid, 5);
         self.add_to_history(guid);
         let home = crate::paths::uses_home();
         if home
@@ -820,7 +787,7 @@ impl VehicleApp {
                 Some(if is_mod_guid(state.guid()) {
                     COL_YELLOW
                 } else {
-                    COL_BACK
+                    COL_BACKCOLOR
                 }),
             );
             form.set_text("$IGUID_D", &state.description_guid);
@@ -914,13 +881,25 @@ impl VehicleApp {
                 }
                 None => {
                     form.set_text("$ATTACKABLEPROPERTIES[5]", "");
-                    form.set_bk_color_var("$ATTACKABLEPROPERTIES[5]", Some(COL_BACK));
+                    form.set_bk_color_var("$ATTACKABLEPROPERTIES[5]", Some(COL_BACKCOLOR));
                 }
             }
 
             // XMLGETCOSTSFARMSFACTORIES (51196): 4 visible slots, 6 hidden GUIDs.
             for index in 0..6 {
-                let (ingredient, amount) = cost_slot(&model.costs, index);
+                let cost = model
+                    .costs
+                    .get(index)
+                    .and_then(|item| {
+                        shown_cost(
+                            item.ingredient.as_deref().unwrap_or(""),
+                            item.amount.as_deref().unwrap_or(""),
+                            false,
+                            index,
+                        )
+                    })
+                    .unwrap_or_default();
+                let (ingredient, amount) = (cost.ingredient.as_str(), cost.amount.as_str());
                 let slot = index + 1;
                 form.set_text(&format!("$IINGREDIENTGUID{slot}"), ingredient);
                 if index < 4 {
@@ -1018,7 +997,7 @@ impl VehicleApp {
             let tip = translate(self.lang, "Adjusted to match global settings");
             (COL_GREEN, tip)
         } else {
-            (COL_BACK, String::new())
+            (COL_BACKCOLOR, String::new())
         };
         self.form.set_bk_color_var("$ICARGOSTACK", Some(color));
         self.form.update_tip("$ICARGOSTACK", &tip);
@@ -1029,29 +1008,7 @@ impl VehicleApp {
     // -----------------------------------------------------------------
 
     fn dispatch(&mut self, event: UiEvent) {
-        if self.prompt.is_some() {
-            self.dispatch_prompt(event);
-            return;
-        }
         self.dispatch_main(event);
-    }
-
-    fn dispatch_prompt(&mut self, event: UiEvent) {
-        let Some(prompt) = self.prompt.as_mut() else {
-            return;
-        };
-        prompt.handle_event(event);
-        if prompt.done {
-            let prompt = self.prompt.take().expect("prompt");
-            let accepted = prompt.accepted;
-            let value = prompt.value.clone();
-            let action = self.prompt_action.take();
-            self.form.enable(true);
-            self.form.foreground();
-            if accepted && action == Some(PromptAction::CloneObject) {
-                self.finish_clone(value);
-            }
-        }
     }
 
     fn dispatch_main(&mut self, event: UiEvent) {
@@ -1059,9 +1016,11 @@ impl VehicleApp {
             return;
         }
         match event {
-            UiEvent::Close { window } | UiEvent::Destroyed { window }
-                if window == self.form.hwnd as isize =>
-            {
+            UiEvent::Close { window } if window == self.form.hwnd as isize => {
+                self.save_quick_state();
+                self.quit = true;
+            }
+            UiEvent::Destroyed { window } if window == self.form.hwnd as isize => {
                 self.quit = true;
             }
             UiEvent::Command { window, id, code } if window == self.form.hwnd as isize => {
@@ -1472,9 +1431,6 @@ impl VehicleApp {
     }
 
     fn handle_click(&mut self, var: &str) {
-        // `$BTTEMPLATE`, `$BTSHOWMYITEMS`, `$BTOBJID`, `$CUNLOADALL`,
-        // `$MAINFACTORYCHECK` and unknown control notifications are no-ops
-        // like the original VEHICLE_EDITOR dispatch.
         if self.trigger_command(var, 0) {
             return;
         }
@@ -1483,6 +1439,12 @@ impl VehicleApp {
             return;
         }
         match var {
+            "$BTSHOWMYITEMS" => {
+                let guid = self.form.text("$IGUID");
+                if let Some(chosen) = self.related_object(&guid, Relation::Items) {
+                    self.load_search_result_guid(&chosen);
+                }
+            }
             "$DEFEXPORT" => self.export(),
             "$DEFCANCEL" => {
                 self.save_quick_state();
@@ -1617,10 +1579,16 @@ impl VehicleApp {
         }
     }
 
-    /// `MODELVIEWER` (76610) for the GUID in `var`.
-    fn toggle_model_viewer(&mut self, var: &str) {
+    /// `MODELVIEWER(…, 1)`: open or close the viewer for the GUID in `var`.
+    fn toggle_model_viewer(&self, var: &str) {
         let guid = self.form.text(var);
-        crate::model_viewer::toggle(self.form.hwnd, &self.icons(), &guid, 5, 0);
+        crate::model_viewer::toggle(self.lang, &self.resources, &self.texts, &guid, 5);
+    }
+
+    /// An object that `SHOWRELATEDITEMS` and its like offer for `guid`.
+    fn related_object(&mut self, guid: &str, relation: Relation) -> Option<String> {
+        let picked = self.picker_seam.picked.take();
+        picked.or_else(|| crate::related::choose(self.form.hwnd, &self.icons(), guid, relation))
     }
 
     /// `QUICKLOAD` with this editor's data.
@@ -1892,18 +1860,13 @@ impl VehicleApp {
             .and_then(|skin| skin.description_guid())
             .map(|guid| self.text_for(&guid))
             .unwrap_or_default();
-        let heading = translate(self.lang, "New skin");
-        let Some((name, description)) = crate::dialogs::get_user_values(
+        let Some((name, description)) = crate::popups::ask_name_and_description(
             self.form.hwnd,
             self.lang,
             &self.resources,
-            &crate::dialogs::GetUserValuesOptions {
-                text: &heading,
-                default_name: &name,
-                default_desc: &description,
-                clean: false,
-                ..Default::default()
-            },
+            "New skin",
+            (&name, &description),
+            false,
         ) else {
             return;
         };
@@ -2036,7 +1999,7 @@ impl VehicleApp {
                 }
                 if verbose {
                     let text = translate(self.lang, "No saved settings found");
-                    self.tools().info(&text, 2000, COL_BACK);
+                    self.tools().info(&text, 2000, COL_BACKCOLOR);
                 }
                 return;
             }
@@ -2058,7 +2021,7 @@ impl VehicleApp {
         });
         if verbose {
             let text = translate(self.lang, "Success.");
-            self.tools().info(&text, 500, COL_BACK);
+            self.tools().info(&text, 500, COL_BACKCOLOR);
         }
     }
 
@@ -2276,28 +2239,17 @@ impl VehicleApp {
             return;
         };
         let default = state.name.clone();
-        // GT("New object:") in VEHICLE_EDITOR 73822.
-        let message = translate(self.lang, "New object:");
-        match build_prompt(
-            &self.resources,
-            self.lang,
+        let name = ask_value(
+            &mut self.picker_seam,
             self.form.hwnd,
-            &message,
+            self.lang,
+            &self.resources,
+            "New object:",
             &default,
-        ) {
-            Ok(prompt) => {
-                self.form.enable(false);
-                self.prompt = Some(prompt);
-                self.prompt_action = Some(PromptAction::CloneObject);
-            }
-            Err(error) => {
-                message_box(
-                    self.form.hwnd,
-                    &format!("Could not open the New object prompt: {error}"),
-                    APP_TITLE,
-                    0x30,
-                );
-            }
+            false,
+        );
+        if let Some(name) = name {
+            self.finish_clone(name);
         }
     }
 

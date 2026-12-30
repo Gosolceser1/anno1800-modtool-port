@@ -153,38 +153,16 @@ impl PublicApp {
     }
 
     pub(super) fn pick_object_id(&mut self) {
-        let title = translate(self.lang, "Choose");
-        if let Some(id) = pick_id_cache(
-            &mut self.picker_seam,
-            self.form.hwnd,
-            self.lang,
-            &self.resources,
-            &self.texts,
-            "ID",
-            &title,
-            "public_ids.cache",
-            400,
-            300,
-        ) {
+        let picked = self.picker_seam.picked.take();
+        let picked = picked.or_else(|| self.tools().choose_from_cache("ID", "public_ids.cache"));
+        if let Some(id) = picked {
             self.form.set_text("$BTOBJID", &id);
         }
     }
 
     pub(super) fn show_related_items(&mut self) {
         let guid = self.guid();
-        let Some(loaded) = self.loaded.as_ref() else {
-            return;
-        };
-        if let Some(chosen) = crate::related::choose(
-            &mut self.picker_seam,
-            self.form.hwnd,
-            self.lang,
-            &self.resources,
-            loaded,
-            &self.texts,
-            &guid,
-            crate::related::Relation::Items,
-        ) {
+        if let Some(chosen) = self.related_object(&guid, Relation::Items) {
             self.load_search_result_guid(&chosen);
         }
     }
@@ -195,14 +173,7 @@ impl PublicApp {
         if rows.is_empty() || crate::app::capture_peek_rows(&mut self.picker_seam, &rows) {
             return;
         }
-        crate::effectlist_ui::peek_list_rows(
-            self.form.hwnd,
-            self.lang,
-            &self.resources,
-            &self.texts,
-            &rows,
-            self.resources.editor_files.as_deref(),
-        );
+        crate::effectlist_ui::show_contents(self.form.hwnd, &self.icons(), &rows);
     }
 
     /// `$BTGETFRESHGUID` (74243)
@@ -222,16 +193,10 @@ impl PublicApp {
         set_rows_mode(&self.form, InsertMode::Before, self.lang);
     }
 
-    /// `MODELVIEWER` (76610) for the GUID in `var`.
-    pub(super) fn toggle_model_viewer(&mut self, var: &str) {
+    /// `MODELVIEWER(…, 1)`: open or close the viewer for the GUID in `var`.
+    pub(super) fn toggle_model_viewer(&self, var: &str) {
         let guid = self.form.text(var);
-        crate::model_viewer::toggle(
-            self.form.hwnd,
-            &self.icons(),
-            &guid,
-            6,
-            self.form.combo_selected("$CBTERRAINTYPE").unwrap_or(0),
-        );
+        crate::model_viewer::toggle(self.lang, &self.resources, &self.texts, &guid, 6);
     }
 
     /// Tools menu `$M_DEFSETTINGS`: native `CREATEABOUTGUI` (F44, 65472–65743).

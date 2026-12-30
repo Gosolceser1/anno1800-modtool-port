@@ -1274,7 +1274,7 @@ pub fn trigger_asset_guids_in_document(document: &Document) -> Result<Vec<Guid>,
 /// Ends with a newline.
 pub fn render_trigger_reset_modop(reset_guid: Guid, trigger_assets: &[Guid]) -> String {
     let mut out = format!(
-        "<ModOp Type=\"addnextSibling\" GUID=\"{}\">\n<Asset>\n<Template>Trigger</Template>\n<Values>\n<Standard>\n<GUID>{reset_guid}</GUID>\n<Name>{REGISTER_TRIGGER_NAME}</Name>\n</Standard>\n<Trigger>\n<TriggerCondition>\n<Template>ConditionAlwaysTrue</Template>\n<Values>\n<Condition/>\n<ConditionAlwaysTrue/>\n</Values>\n</TriggerCondition>\n<TriggerActions>\n",
+        "<ModOp Type=\"addNextSibling\" GUID=\"{}\">\n<Asset>\n<Template>Trigger</Template>\n<Values>\n<Standard>\n<GUID>{reset_guid}</GUID>\n<Name>{REGISTER_TRIGGER_NAME}</Name>\n</Standard>\n<Trigger>\n<TriggerCondition>\n<Template>ConditionAlwaysTrue</Template>\n<Values>\n<Condition/>\n<ConditionAlwaysTrue/>\n</Values>\n</TriggerCondition>\n<TriggerActions>\n",
         TRIGGER_RESET_ANCHOR_GUID
     );
     for asset in trigger_assets {

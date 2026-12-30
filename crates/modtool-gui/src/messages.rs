@@ -9,15 +9,13 @@ use windows_sys::Win32::Graphics::Gdi::{
     RDW_ALLCHILDREN, RDW_ERASE, RDW_INVALIDATE, RDW_UPDATENOW, RedrawWindow,
 };
 
-use crate::dialogs::{
-    GetUserValueOptions, GetUserValuesOptions, YesNoOptions, get_user_value, get_user_values,
-    run_info_msg, yes_no,
-};
-use crate::editor_tools::{Tools};
-use crate::popups::{Choice, Rows};
+use crate::editor_tools::Tools;
 use crate::form::{COL_RED, Lang, translate};
-use crate::infomsg_ui::{InfoMsgOptions, InfoOverlay};
 use crate::native::test_popup_ms;
+use crate::popups::{
+    Choice, InfoMsg, InfoMsgOptions, YesNoOptions, YesNoResult, ask_name_and_description,
+    ask_value, ask_value_with_list, run_info_msg, yes_no,
+};
 use crate::resources::Resources;
 
 pub struct Messages {
@@ -25,7 +23,8 @@ pub struct Messages {
     lang: Lang,
     /// Record only, show nothing (automated runs).
     silent: bool,
-    overlay: InfoOverlay,
+    /// The message of [`Self::busy`].
+    shown: Option<InfoMsg>,
     history: Vec<String>,
     answers: VecDeque<Option<String>>,
 }
@@ -36,7 +35,7 @@ impl Messages {
             resources: resources.clone(),
             lang,
             silent,
-            overlay: InfoOverlay::new(),
+            shown: None,
             history: Vec::new(),
             answers: VecDeque::new(),
         }
@@ -62,7 +61,7 @@ impl Messages {
     }
 
     fn record(&mut self, text: &str) -> String {
-        self.overlay.hide();
+        self.shown = None;
         let text = translate(self.lang, text);
         self.history.push(text.clone());
         text
@@ -77,16 +76,12 @@ impl Messages {
             parent: Some(owner),
             ..InfoMsgOptions::default()
         };
-        if self.silent
-            || !self
-                .overlay
-                .show(&options, &self.resources)
-                .unwrap_or(false)
-        {
+        if self.silent {
             return;
         }
+        self.shown = InfoMsg::open(&options, &self.resources).ok();
         // Paint it now: the work that follows does not handle messages.
-        if let Some(message) = self.overlay.current() {
+        if let Some(message) = &self.shown {
             unsafe {
                 RedrawWindow(
                     message.hwnd(),
@@ -99,7 +94,7 @@ impl Messages {
     }
 
     pub fn hide(&mut self) {
-        self.overlay.hide();
+        self.shown = None;
     }
 
     /// Show a message for `ms` milliseconds; 0 waits for its OK button.
@@ -138,10 +133,10 @@ impl Messages {
         let options = YesNoOptions {
             header: &translate(self.lang, header),
             text: &text,
-            close: test_popup_ms().unwrap_or(0) as i32,
+            close_ms: test_popup_ms().unwrap_or(0),
             ..YesNoOptions::default()
         };
-        yes_no(owner, self.lang, &self.resources, &options).is_yes()
+        yes_no(owner, self.lang, &self.resources, &options) == YesNoResult::Yes
     }
 
     /// `None` when cancelled or left empty. `clean` runs `CLEANSTRING`.
@@ -158,14 +153,7 @@ impl Messages {
         } else if self.silent {
             None
         } else {
-            let options = GetUserValueOptions {
-                info,
-                default,
-                clean,
-                ..GetUserValueOptions::default()
-            };
-            get_user_value(owner, self.lang, &self.resources, &options)
-                .and_then(|result| result.into_values().into_iter().next())
+            ask_value(owner, self.lang, &self.resources, info, default, clean, false)
         };
         value.filter(|value| !value.is_empty())
     }
@@ -186,15 +174,29 @@ impl Messages {
         } else if self.silent {
             None
         } else {
-            let options = GetUserValuesOptions {
-                text: info,
-                default_name: default,
-                clean: false,
-                ..GetUserValuesOptions::default()
-            };
-            get_user_values(owner, self.lang, &self.resources, &options)
+            let values = (default, "");
+            ask_name_and_description(owner, self.lang, &self.resources, info, values, false)
         };
         values.filter(|(name, _)| !name.is_empty())
+    }
+
+    /// Ask for a text and one of `list`. A queued answer is `text|entry`.
+    pub fn prompt_with_list(
+        &mut self,
+        owner: HWND,
+        values: [(&str, &str); 2],
+        list: &[String],
+    ) -> Option<(String, String)> {
+        self.record(values[0].0);
+        match self.answers.pop_front() {
+            Some(answer) => {
+                let answer = answer?;
+                let (text, entry) = answer.split_once('|').unwrap_or((&answer, ""));
+                Some((text.to_owned(), entry.to_owned()))
+            }
+            None if self.silent => None,
+            None => ask_value_with_list(owner, self.lang, &self.resources, values, list),
+        }
     }
 
     /// Let the user choose one of `entries`.
@@ -216,12 +218,7 @@ impl Messages {
             .choose(&Choice {
                 title: &translate(self.lang, title),
                 subtitle: &translate(self.lang, subtitle),
-                entries,
-                numsel: 1,
-                checkboxes: false,
-                size: (400, 300),
-                sort: true,
-                rows: Rows::Names,
+                ..Choice::new(entries)
             })?
             .into_iter()
             .next()

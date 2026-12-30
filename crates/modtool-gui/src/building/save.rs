@@ -125,7 +125,7 @@ impl BuildingApp {
         }
         if !self.is_factory() && matches!(self.form.text("$IMODELGUID").trim(), "" | "0") {
             let text = translate(self.lang, "Please choose a model!");
-            self.tools().info(&text, 0, crate::infomsg_ui::COL_BLUE);
+            self.tools().info(&text, 0, crate::form::COL_BLUE);
             return false;
         }
         true

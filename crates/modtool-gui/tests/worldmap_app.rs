@@ -333,7 +333,7 @@ fn other_session_mods_are_disabled_only_with_consent() {
 }
 
 #[test]
-fn help_opens_and_escape_closes_only_the_help() {
+fn help_opens_in_its_own_window_and_escape_closes_the_map() {
     let options = LaunchOptions {
         editor: EditorKind::WorldMap,
         no_load: true,
@@ -349,7 +349,7 @@ fn help_opens_and_escape_closes_only_the_help() {
         window: 0,
     };
     app.click("$BTHELPREPLACETRELAWNEY");
-    app.dispatch_for_test(escape);
+    assert!(modtool_gui::help::window().is_some());
     assert!(!app.is_closed());
     app.dispatch_for_test(escape);
     assert!(app.is_closed());

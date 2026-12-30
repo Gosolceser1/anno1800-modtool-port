@@ -7,7 +7,7 @@ use modtool_core::autoit::autoit_int;
 use crate::costs::shown_cost;
 use crate::editors::{
     EditorError, RegionSet, TerrainType, ensure_path, mod_icon_filename, path_node, path_text,
-    remove_children_named, set_child_text,
+    remove_children_named, replace_child_text,
 };
 use crate::editors_objects::{
     ModOpRequest, SERVICE_TAGS, WORKFORCE_AFRICA, WORKFORCE_ARCTIC, WORKFORCE_COLONY01,
@@ -344,7 +344,7 @@ impl PublicModel {
         let section = |doc: &Document, name: &str| doc.child(values, name);
         let fits_rail = self.rail_input(doc, asset) == OIL;
 
-        set_child_text(doc, asset, "Template", &self.template)?;
+        replace_child_text(doc, asset, "Template", &self.template)?;
         let standard = ensure_path(doc, values, &["Standard"])?;
         for (name, text) in [
             ("GUID", self.guid.as_str()),
@@ -352,13 +352,13 @@ impl PublicModel {
             ("IconFilename", &mod_icon_filename(&self.name)),
             ("InfoDescription", &self.description_guid),
         ] {
-            set_child_text(doc, standard, name, text)?;
+            replace_child_text(doc, standard, name, text)?;
         }
         if let Some(file) = model_file
             && let Some(variations) = path_node(doc, values, &["Object", "Variations"])
         {
             let item = ensure_path(doc, variations, &["Item"])?;
-            set_child_text(doc, item, "Filename", file)?;
+            replace_child_text(doc, item, "Filename", file)?;
         }
 
         let family = self.family();
@@ -372,8 +372,8 @@ impl PublicModel {
             } else {
                 ("Street", "1")
             };
-            set_child_text(doc, node, "PathLayers", layers)?;
-            set_child_text(doc, node, "TransporterCountMax", count)?;
+            replace_child_text(doc, node, "PathLayers", layers)?;
+            replace_child_text(doc, node, "TransporterCountMax", count)?;
         }
         match family {
             PublicFamily::Pier | PublicFamily::Warehouse => self.save_warehouse(doc, values)?,
@@ -385,7 +385,7 @@ impl PublicModel {
             PublicFamily::Service | PublicFamily::Powerplant => self.save_service(doc, values)?,
             PublicFamily::Heater => {
                 let heat = ensure_path(doc, values, &["HeatProvider"])?;
-                set_child_text(doc, heat, "HeatRange", &self.full_distance)?;
+                replace_child_text(doc, heat, "HeatRange", &self.full_distance)?;
                 self.save_input(doc, values)?;
             }
             PublicFamily::Institution => self.save_institution(doc, values)?,
@@ -393,15 +393,15 @@ impl PublicModel {
                 let container = ensure_path(doc, values, &["ItemContainer"])?;
                 let old = path_text(doc, values, &OVERLAP).unwrap_or_default();
                 if self.overlap {
-                    set_child_text(doc, container, OVERLAP[1], "none")?;
+                    replace_child_text(doc, container, OVERLAP[1], "none")?;
                 } else if old == "none" {
                     // The original forgets this, so the box could not be
                     // cleared.
                     remove_children_named(doc, container, OVERLAP[1])?;
                 }
-                set_child_text(doc, container, "SocketScopeRadius", &self.full_distance)?;
+                replace_child_text(doc, container, "SocketScopeRadius", &self.full_distance)?;
                 let sockets = autoit_int(&self.no_distance).clamp(1, 4).to_string();
-                set_child_text(doc, container, "SocketCount", &sockets)?;
+                replace_child_text(doc, container, "SocketCount", &sockets)?;
             }
             PublicFamily::Research | PublicFamily::Shipyard | PublicFamily::Other => {}
         }
@@ -409,7 +409,7 @@ impl PublicModel {
         self.save_costs(doc, values)?;
         if let Some(building) = section(doc, "Building") {
             let regions = self.regions.to_region_string();
-            set_child_text(doc, building, "AssociatedRegions", &regions)?;
+            replace_child_text(doc, building, "AssociatedRegions", &regions)?;
         }
         Ok(())
     }
@@ -430,7 +430,7 @@ impl PublicModel {
     fn save_shipyard(&self, doc: &mut Document, values: NodeId) -> Result<(), EditorError> {
         if let Some(node) = path_node(doc, values, &POWER[..1]) {
             let power = if self.needs_power { "1" } else { "0" };
-            set_child_text(doc, node, POWER[1], power)?;
+            replace_child_text(doc, node, POWER[1], power)?;
         }
         if let Some(yard) = path_node(doc, values, &["Shipyard"]) {
             let options = renew(doc, yard, "AssemblyOptions")?;
@@ -490,7 +490,7 @@ impl PublicModel {
             ("NoSatisfactionDistance", &self.no_distance),
         ] {
             if !distance.is_empty() {
-                set_child_text(doc, service, name, distance)?;
+                replace_child_text(doc, service, name, distance)?;
             }
         }
         let mut product = &self.output;
@@ -499,8 +499,8 @@ impl PublicModel {
             // chosen, and the plant would supply oil instead of electricity.
             product = &self.output_power;
             let plant = ensure_path(doc, values, &["Powerplant"])?;
-            set_child_text(doc, plant, "IndustrializationDistance", &self.no_distance)?;
-            set_child_text(doc, plant, "ElectricityDistance", &self.no_distance)?;
+            replace_child_text(doc, plant, "IndustrializationDistance", &self.no_distance)?;
+            replace_child_text(doc, plant, "ElectricityDistance", &self.no_distance)?;
             self.save_input(doc, values)?;
         }
         if product.is_empty() {
@@ -541,8 +541,8 @@ impl PublicModel {
                 continue;
             }
             let node = renew(doc, influence, tag)?;
-            set_child_text(doc, node, "Influence", &service.value)?;
-            set_child_text(doc, node, "Distance", &service.distance)?;
+            replace_child_text(doc, node, "Influence", &service.value)?;
+            replace_child_text(doc, node, "Distance", &service.distance)?;
             if tag != "Explosion" {
                 incidents.push(tag);
             }
@@ -553,11 +553,11 @@ impl PublicModel {
         } else {
             &self.resolver_count
         };
-        set_child_text(doc, resolver, "ResolverUnitCount", count)?;
+        replace_child_text(doc, resolver, "ResolverUnitCount", count)?;
         for (name, text) in self.resolver.unwrap_or(Resolver::Arctic).fields() {
-            set_child_text(doc, resolver, name, text)?;
+            replace_child_text(doc, resolver, name, text)?;
             if *name == "SpecialUnit" {
-                set_child_text(doc, resolver, "ResolvableIncidents", &incidents.join(";"))?;
+                replace_child_text(doc, resolver, "ResolvableIncidents", &incidents.join(";"))?;
             }
         }
         Ok(())
@@ -566,7 +566,7 @@ impl PublicModel {
     /// `XMLOUTPUTTERRAINTYPE` (59358)
     fn save_terrain(&self, doc: &mut Document, values: NodeId) -> Result<(), EditorError> {
         if let Some(building) = doc.child(values, "Building") {
-            set_child_text(doc, building, "TerrainType", self.terrain.as_xml())?;
+            replace_child_text(doc, building, "TerrainType", self.terrain.as_xml())?;
         }
         let Some(blocking) = doc.child(values, "Blocking") else {
             return Ok(());
@@ -593,7 +593,7 @@ impl PublicModel {
             ]
         };
         for (name, text) in fields {
-            set_child_text(doc, blocking, name, text)?;
+            replace_child_text(doc, blocking, name, text)?;
         }
         Ok(())
     }
@@ -603,19 +603,20 @@ impl PublicModel {
     fn save_costs(&self, doc: &mut Document, values: NodeId) -> Result<(), EditorError> {
         let cost = renew(doc, values, "Cost")?;
         let costs = renew(doc, cost, "Costs")?;
-        for row in &self.costs {
-            add_item(
-                doc,
-                costs,
-                &[("Ingredient", &row.guid), ("Amount", &row.amount)],
-            )?;
+        for (index, row) in self.costs.iter().enumerate() {
+            let mut fields = [("Ingredient", row.guid.as_str()), ("Amount", &row.amount)];
+            // 59869: the last two have the amount first.
+            if index > 3 {
+                fields.reverse();
+            }
+            add_item(doc, costs, &fields)?;
         }
         for (name, text) in [
             ("InfluenceCostType", &self.influence_type),
             ("InfluenceCostPoints", &self.influence_points),
         ] {
             if !text.is_empty() {
-                set_child_text(doc, cost, name, text)?;
+                replace_child_text(doc, cost, name, text)?;
             }
         }
         let Some(maintenance) = doc.child(values, "Maintenance") else {
@@ -754,7 +755,7 @@ fn add_item(doc: &mut Document, list: NodeId, fields: &[(&str, &str)]) -> Result
     let item = doc.new_element("Item")?;
     doc.append_child(list, item)?;
     for (name, text) in fields {
-        set_child_text(doc, item, name, text)?;
+        replace_child_text(doc, item, name, text)?;
     }
     Ok(())
 }
@@ -770,7 +771,7 @@ fn set_text(
     let (name, parents) = path.split_last().expect("path");
     if !text.is_empty() {
         let parent = ensure_path(doc, from, parents)?;
-        set_child_text(doc, parent, name, text)?;
+        replace_child_text(doc, parent, name, text)?;
     } else if let Some(parent) = path_node(doc, from, parents) {
         remove_children_named(doc, parent, name)?;
     }

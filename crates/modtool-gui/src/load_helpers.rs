@@ -1,13 +1,13 @@
 //! What the loaders of several editors have in common.
 
-use std::path::Path;
+use std::fs;
+use std::path::{Path, PathBuf};
 
-use modtool_features::editors::autoit_int;
+use modtool_core::autoit::autoit_int;
 
 use crate::form::COL_YELLOW;
 use crate::loader::LoadedCatalog;
 use crate::native::NativeForm;
-use crate::picker_support::list_cache_entries_in;
 use crate::texts::GameTexts;
 
 const BASE_GUID: i64 = 1_400_000_000;
@@ -20,6 +20,47 @@ pub(crate) fn show_guid(form: &NativeForm, guid: &str) {
     let own = autoit_int(guid) >= BASE_GUID;
     let color = if own { COL_YELLOW } else { BACK_COLOR };
     form.set_bk_color_var("$IGUID", Some(color));
+}
+
+/// `FILENAMEFROMID` (48385): the file of an object in `EditorFiles\_tAll`, the
+/// one of a mod or of the game first.
+pub fn object_file(editor_files: &Path, id: &str, prefer_mods: bool) -> Option<PathBuf> {
+    let dir = editor_files.join("_tAll");
+    let prefix = format!("{id} ");
+    let mut candidates: Vec<PathBuf> = fs::read_dir(&dir)
+        .ok()?
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.file_name().is_some_and(|name| {
+                let name = name.to_string_lossy();
+                name.starts_with(&prefix) && name.to_ascii_lowercase().ends_with(".xml")
+            })
+        })
+        // Last: this opens the file, and there are more than 11,000.
+        .filter(|path| path.is_file())
+        .collect();
+    candidates.sort();
+    let is_mod = |path: &Path| {
+        path.file_name()
+            .is_some_and(|name| name.to_string_lossy().contains("_MOD].xml"))
+    };
+    if prefer_mods {
+        if let Some(path) = candidates.iter().find(|path| is_mod(path)) {
+            return Some(path.clone());
+        }
+    } else if let Some(path) = candidates.iter().find(|path| !is_mod(path)) {
+        return Some(path.clone());
+    }
+    candidates.into_iter().next()
+}
+
+/// The objects named in the list of an `EditorFiles` folder: `(GUID, name)`.
+pub(crate) fn list_entries(editor_files: &Path, folder: &str) -> Vec<(String, String)> {
+    crate::editor_tools::listed_files(&editor_files.join(folder))
+        .iter()
+        .filter_map(|file| crate::product::parse_list_file_name(file))
+        .collect()
 }
 
 /// A list that contains an object.
@@ -48,9 +89,9 @@ pub fn usage_lists(
     if guid.is_empty() {
         return lists;
     }
-    for entry in list_cache_entries_in(editor_files, folder) {
+    for (guid_of_list, name) in list_entries(editor_files, folder) {
         let Some(root) = loaded
-            .find_object(&entry.guid)
+            .find_object(&guid_of_list)
             .and_then(|record| loaded.node_of(record))
         else {
             continue;
@@ -75,11 +116,11 @@ pub fn usage_lists(
                 && inside(node)
         });
         let Some(hit) = hit else { continue };
-        let text = texts.text_for_id(&entry.guid);
+        let text = texts.text_for_id(&guid_of_list);
         lists.push(UsageList {
             // 47511: without a text the name of the file.
             name: if autoit_int(&text) > 0 {
-                entry.fallback
+                name
             } else {
                 text
             },
@@ -87,7 +128,7 @@ pub fn usage_lists(
                 .then(|| document.child_text(document.parent(hit)?, "Weight"))
                 .flatten()
                 .map(|weight| weight.trim().to_owned()),
-            guid: entry.guid,
+            guid: guid_of_list,
         });
     }
     lists

@@ -352,7 +352,9 @@ mod tests {
     use super::*;
 
     fn size(form: &NativeForm) -> (i32, i32) {
-        let rect = form.window_rect();
+        use windows_sys::Win32::{Foundation::RECT, UI::WindowsAndMessaging::GetWindowRect};
+        let mut rect: RECT = unsafe { std::mem::zeroed() };
+        unsafe { GetWindowRect(form.hwnd, &mut rect) };
         (rect.right - rect.left, rect.bottom - rect.top)
     }
 

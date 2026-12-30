@@ -37,12 +37,17 @@ impl IconContext<'_> {
         regions.map(|region| translate(self.lang, region)).collect()
     }
 
-    /// `MODGETREGION($ID, 1)` (43978)
-    pub fn mod_regions_of(&self, guid: &str) -> Vec<String> {
+    /// `MODGETREGION($ID)` (43978): the regions as in the game's data.
+    pub fn region_names_of(&self, guid: &str) -> String {
         let regions = self
             .read(guid, &["Values", "Building", "AssociatedRegions"])
             .or_else(|| self.read(guid, &["Values", "Product", "AssociatedRegion"]));
-        self.translated(&regions.unwrap_or_default())
+        regions.unwrap_or_default().trim_end_matches(';').to_owned()
+    }
+
+    /// `MODGETREGION($ID, 1)`
+    pub fn mod_regions_of(&self, guid: &str) -> Vec<String> {
+        self.translated(&self.region_names_of(guid))
     }
 
     /// `_GETREGION_XML($ID, 1)` (47339): the regions of an object, for items
@@ -60,6 +65,12 @@ impl IconContext<'_> {
             .or_else(|| self.read(guid, &["Values", "Building", "AssociatedRegions"]))
             .or_else(|| contains(&template, "_arc").then(|| "Arctic".to_owned()));
         self.translated(&regions.unwrap_or_default()).join(", ")
+    }
+
+    /// The rarity of `GETOBJ` (47250), "" for other objects than items.
+    pub fn item_rarity(&self, guid: &str) -> String {
+        let rarity = self.read(guid, &["Values", "Item", "Rarity"]);
+        translate(self.lang, &rarity.unwrap_or_default())
     }
 
     /// `GETRARITY_INTERNAL` (47274): the rarity, or the template.

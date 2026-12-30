@@ -49,7 +49,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, TPM_RETURNCMD, TPM_RIGHTBUTTON,
     TrackPopupMenu, TranslateMessage, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_CTLCOLORBTN,
     WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_DESTROY, WM_ERASEBKGND, WM_KEYDOWN,
-    WM_MOUSEWHEEL, WM_MOVE, WM_NCDESTROY, WM_NCLBUTTONDOWN, WM_NOTIFY, WM_QUIT, WM_SETCURSOR,
+    WM_MOUSEWHEEL, WM_MOVE, WM_NCHITTEST, WM_NCDESTROY, WM_NCLBUTTONDOWN, WM_NOTIFY, WM_QUIT, WM_SETCURSOR,
     WM_SETFONT, WM_SETTEXT, WNDCLASSEXW, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
 };
 
@@ -192,6 +192,10 @@ thread_local! {
     static FONTS: RefCell<HashMap<(u32, u16, String), isize>> = RefCell::new(HashMap::new());
     /// The last created editor window.
     static EDITOR_WINDOW: Cell<isize> = const { Cell::new(0) };
+    /// Windows that move with another one: `(window, moves with, dx, dy)`.
+    static FOLLOWERS: RefCell<Vec<(isize, isize, i32, i32)>> = const { RefCell::new(Vec::new()) };
+    /// A window that can be dragged at any free place.
+    static DRAGGABLE: Cell<isize> = const { Cell::new(0) };
     /// Windows that take care of their own events.
     static HANDLERS: RefCell<HashMap<isize, fn(UiEvent)>> = RefCell::new(HashMap::new());
     /// `$G_GUI_X` / `$G_GUI_Y`
@@ -236,7 +240,7 @@ fn handler_of(window: HWND) -> Option<fn(UiEvent)> {
     HANDLERS.with_borrow(|handlers| handlers.get(&window).copied())
 }
 
-fn rgb_to_colorref(rgb: u32) -> COLORREF {
+pub(crate) fn rgb_to_colorref(rgb: u32) -> COLORREF {
     ((rgb & 0xFF) << 16) | (rgb & 0xFF00) | ((rgb >> 16) & 0xFF)
 }
 
@@ -792,8 +796,11 @@ unsafe extern "system" fn wnd_proc(
                     GetWindowRect(hwnd, &mut area);
                     set_editor_origin((area.left, area.top));
                 }
+                move_followers(hwnd);
                 0
             }
+            // 63124
+            WM_NCHITTEST if DRAGGABLE.get() == hwnd as isize => HTCAPTION as LRESULT,
             WM_SETCURSOR if WAIT_WINDOW.get() == hwnd as isize => {
                 SetCursor(LoadCursorW(std::ptr::null_mut(), IDC_WAIT));
                 1
@@ -805,6 +812,37 @@ unsafe extern "system" fn wnd_proc(
             _ => DefWindowProcW(hwnd, msg, wparam, lparam),
         }
     }
+}
+
+/// Put `form` at `offset` from the corner of `leader` and keep it there when
+/// that window moves (`WM_MOVE` 66033).
+pub(crate) fn follow(form: &NativeForm, leader: HWND, (dx, dy): (i32, i32)) {
+    FOLLOWERS.with_borrow_mut(|followers| {
+        followers.retain(|&(window, ..)| unsafe { IsWindow(window as HWND) } != 0);
+        followers.push((form.hwnd as isize, leader as isize, dx, dy));
+    });
+    move_followers(leader);
+}
+
+fn move_followers(leader: HWND) {
+    let followers = FOLLOWERS.with_borrow(Clone::clone);
+    for (window, _, dx, dy) in followers {
+        if !FOLLOWERS.with_borrow(|all| all.contains(&(window, leader as isize, dx, dy))) {
+            continue;
+        }
+        let flags = SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE;
+        unsafe {
+            let mut area: RECT = std::mem::zeroed();
+            GetWindowRect(leader, &mut area);
+            let (x, y) = (area.left + dx, area.top + dy);
+            SetWindowPos(window as HWND, std::ptr::null_mut(), x, y, 0, 0, flags);
+        }
+    }
+}
+
+/// `form` can be dragged at any place without a control (`WM_NCHITTEST` 63124).
+pub(crate) fn drag_anywhere(form: &NativeForm) {
+    DRAGGABLE.set(form.hwnd as isize);
 }
 
 // ---------------------------------------------------------------------------
@@ -2832,6 +2870,26 @@ impl NativeForm {
         rows
     }
 
+    /// The row under the mouse pointer (`_GUICtrlListView_HitTest`).
+    pub(crate) fn listview_row_at_mouse(&self, var: &str) -> Option<usize> {
+        use windows_sys::Win32::Foundation::POINT;
+        use windows_sys::Win32::Graphics::Gdi::ScreenToClient;
+        use windows_sys::Win32::UI::Controls::{LVHITTESTINFO, LVM_HITTEST};
+        use windows_sys::Win32::UI::WindowsAndMessaging::{GetCursorPos, WindowFromPoint};
+        let hwnd = self.hwnd_by_var(var)?;
+        let mut hit: LVHITTESTINFO = unsafe { std::mem::zeroed() };
+        let mut point = POINT { x: 0, y: 0 };
+        let row = unsafe {
+            if GetCursorPos(&mut point) == 0 || WindowFromPoint(point) != hwnd {
+                return None;
+            }
+            ScreenToClient(hwnd, &mut point);
+            hit.pt = point;
+            SendMessageW(hwnd, LVM_HITTEST, 0, &mut hit as *mut LVHITTESTINFO as isize)
+        };
+        (row >= 0).then(|| list_order::row_at(hwnd, row as usize))
+    }
+
     /// `_GUICtrlListView_SetColumnWidth($lv, $column, $width)`.
     pub fn listview_set_column_width(&self, var: &str, column: usize, width: i32) {
         if let Some(hwnd) = self.hwnd_by_var(var) {
@@ -4303,27 +4361,26 @@ pub fn message_box(owner: HWND, text: &str, title: &str, flags: u32) -> i32 {
     };
     let close = test_popup_ms();
     if matches!(flags & 0xF, 3 | 4) {
-        let options = crate::dialogs::YesNoOptions {
+        let options = crate::popups::YesNoOptions {
             header,
             text,
-            mode: i32::from(flags & 0xF == 4),
-            close: close.unwrap_or(0) as i32,
-            ..Default::default()
+            cancel: flags & 0xF == 3,
+            close_ms: close.unwrap_or(0),
         };
-        return match crate::dialogs::yes_no(owner, lang, &resources, &options) {
-            crate::dialogs::YesNoResult::Yes => 6,
-            crate::dialogs::YesNoResult::No => 7,
-            crate::dialogs::YesNoResult::Cancel => 2,
+        return match crate::popups::yes_no(owner, lang, &resources, &options) {
+            crate::popups::YesNoResult::Yes => 6,
+            crate::popups::YesNoResult::No => 7,
+            crate::popups::YesNoResult::Cancel => 2,
         };
     }
-    let options = crate::infomsg_ui::InfoMsgOptions {
+    let options = crate::popups::InfoMsgOptions {
         header: header.to_owned(),
         text: text.to_owned(),
         close_ms: close.unwrap_or(0),
         parent: Some(owner),
         ..Default::default()
     };
-    crate::dialogs::run_info_msg(owner, &options, &resources);
+    crate::popups::run_info_msg(owner, &options, &resources);
     1
 }
 

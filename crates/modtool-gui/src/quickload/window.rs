@@ -138,6 +138,8 @@ impl<'a> QuickLoad<'a> {
             outcome: Outcome::Cancelled,
         };
         let form = &dialog.form;
+        crate::native::drag_anywhere(form);
+        crate::model_viewer::bind_button(form, VIEWER, icons.resources);
         form.set_bk_color_var(EDITORS[category], Some(COL_GREEN));
         icons.control_set_image(form, "$BTSEARCH", "bt_arr_left.png");
         form.listview_enable_icons(LIST, ICON_SIZE);
@@ -285,7 +287,8 @@ impl<'a> QuickLoad<'a> {
         }
         if let Some(strip) = self.strip.as_ref().filter(|_| !guid.is_empty()) {
             strip.show(&self.form, &self.lists, &guid);
-            crate::model_viewer::set_next(&icons, &guid, self.category as i32 + 1, 0);
+            let mode = self.category + 1;
+            crate::model_viewer::show_object(icons.resources, icons.texts, &guid, mode);
         }
         self.shown = Some(guid);
     }
@@ -383,8 +386,13 @@ impl<'a> QuickLoad<'a> {
 
     fn toggle_viewer(&mut self) {
         let guid = self.shown.clone().unwrap_or_default();
-        let editor = self.category as i32 + 1;
-        crate::model_viewer::toggle(self.form.hwnd, &self.lists.icons, &guid, editor, 0);
+        let IconContext {
+            lang,
+            resources,
+            texts,
+            ..
+        } = self.lists.icons;
+        crate::model_viewer::toggle(lang, resources, texts, &guid, self.category + 1);
         self.refresh();
     }
 
@@ -552,7 +560,6 @@ impl ToolDialog for QuickLoad<'_> {
         }
         self.show_selected();
         self.load_visible_icons();
-        crate::model_viewer::update_button(&self.form, self.lists.icons.resources, VIEWER);
     }
 }
 

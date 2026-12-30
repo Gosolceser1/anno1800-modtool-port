@@ -5,11 +5,14 @@
 
 use std::path::{Path, PathBuf};
 
-use windows_sys::Win32::Foundation::{HWND, RECT};
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
+use windows_sys::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetSystemMetrics, GetWindowRect, IsWindow, SetForegroundWindow,
+    EnumChildWindows, GetCursorPos, GetForegroundWindow, GetSystemMetrics, GetWindowRect,
+    GetWindowTextW, GetWindowThreadProcessId, IsWindow, IsWindowVisible,
+    SetWindowTextW,
 };
+use windows_sys::core::BOOL;
 
 use modtool_features::translation::{
     ControlEditOutcome, GuiTranslations, Language, create_language_xml, local_translation_path,
@@ -17,7 +20,7 @@ use modtool_features::translation::{
 };
 
 use crate::desaturate::ModalDesaturation;
-use crate::form::{Lang, translate};
+use crate::form::Lang;
 use crate::form_data_extra;
 use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, message_box};
 use crate::resources::Resources;
@@ -32,8 +35,6 @@ const VK_ESCAPE: u32 = 0x1B;
 const VK_RETURN: u32 = 0x0D;
 /// `NM_DBLCLK` (`commctrl.h`: `NM_FIRST - 3`).
 const NM_DBLCLK: i32 = -3;
-/// `GETUSERVALUE` prompt title (74638, 74677, 74684, 74694).
-const ENTER_TRANSLATION: &str = "Enter translation";
 
 fn language_for(lang: Lang) -> Language {
     lang
@@ -67,56 +68,59 @@ fn panel_position(parent: Option<HWND>) -> (i32, i32) {
     (gx, base_y)
 }
 
-/// `GETUSERVALUE("Enter translation", GETPARENTGUI(), $OLD, 0)` (74638,
-/// 74677, 74684, 74694): the ported single-input prompt from `app.rs`, with
-/// the translator window disabled while the prompt is open.
-fn run_translation_prompt(
-    resources: &Resources,
-    lang: Lang,
-    owner: HWND,
-    old: &str,
-) -> Option<String> {
-    let message = translate(lang, ENTER_TRANSLATION);
-    let mut prompt = crate::app::build_prompt(resources, lang, owner, &message, old).ok()?;
-    let owner_alive = !owner.is_null() && unsafe { IsWindow(owner) != 0 };
-    if owner_alive {
-        unsafe {
-            EnableWindow(owner, 0);
-        }
-    }
-    let mut quit = false;
-    while !prompt.done {
-        let (q, events) = crate::native::pump_shortcuts(&[VK_RETURN, VK_ESCAPE], 10);
-        if q {
-            quit = true;
-            break;
-        }
-        for event in events {
-            prompt.handle_event(event);
-            if prompt.done {
-                break;
-            }
-        }
-    }
-    if quit && !prompt.done {
-        prompt.done = true;
-        prompt.accepted = false;
-    }
-    let accepted = prompt.accepted;
-    let value = prompt.value.clone();
-    drop(prompt);
-    if owner_alive {
-        unsafe {
-            EnableWindow(owner, 1);
-            SetForegroundWindow(owner);
-        }
-    }
-    if accepted { Some(value) } else { None }
-}
-
 /// Test/embedding hook replacing `GETUSERVALUE("Enter translation", …)`:
 /// receives the current text and returns the new text (`None` = cancel).
 pub type EditPromptFn<'a> = &'a dyn Fn(&str) -> Option<String>;
+/// `GETCURRENTCONTROL` (the control below the mouse) of the editor, which is
+/// disabled while the panel is open: the smallest visible control at the
+/// screen position, with its text.
+fn control_at(editor: HWND, point: POINT) -> Option<(HWND, String)> {
+    unsafe extern "system" fn collect(window: HWND, found: LPARAM) -> BOOL {
+        unsafe { (*(found as *mut Vec<HWND>)).push(window) };
+        1
+    }
+    let mut windows: Vec<HWND> = Vec::new();
+    unsafe { EnumChildWindows(editor, Some(collect), &raw mut windows as LPARAM) };
+    windows
+        .into_iter()
+        .filter(|&window| unsafe { IsWindowVisible(window) != 0 })
+        .filter_map(|window| {
+            let mut area: RECT = unsafe { std::mem::zeroed() };
+            unsafe { GetWindowRect(window, &mut area) };
+            let inside = (area.left..area.right).contains(&point.x)
+                && (area.top..area.bottom).contains(&point.y);
+            let size = (area.right - area.left) * (area.bottom - area.top);
+            inside.then_some((size, window))
+        })
+        .min_by_key(|(size, _)| *size)
+        .map(|(_, window)| (window, window_text(window)))
+}
+
+fn window_text(window: HWND) -> String {
+    let mut text = [0_u16; 512];
+    let length = unsafe { GetWindowTextW(window, text.as_mut_ptr(), text.len() as i32) };
+    String::from_utf16_lossy(&text[..length.max(0) as usize])
+}
+
+/// Where the left mouse button was pressed and let go, while this program is
+/// in front.
+fn mouse_click() -> Option<POINT> {
+    let held = || unsafe { GetAsyncKeyState(VK_LBUTTON.into()) < 0 };
+    if !held() {
+        return None;
+    }
+    let mut process = 0;
+    unsafe { GetWindowThreadProcessId(GetForegroundWindow(), &mut process) };
+    let mut point = POINT { x: 0, y: 0 };
+    if process != std::process::id() || unsafe { GetCursorPos(&mut point) } == 0 {
+        return None;
+    }
+    while held() {
+        crate::native::pump_messages(10);
+    }
+    Some(point)
+}
+
 /// `SETLANG($G_LANG)` hook (74642, 74650, 74682, 74688, 74701).
 pub type SetLangFn<'a> = &'a dyn Fn();
 
@@ -280,7 +284,10 @@ impl<'a> TranslatorUi<'a> {
     fn prompt_for(&self, old: &str) -> Option<String> {
         match self.edit_prompt {
             Some(prompt) => prompt(old),
-            None => run_translation_prompt(self.resources, self.lang, self.form.hwnd, old),
+            None => {
+                let (owner, info) = (self.form.hwnd, "Enter translation");
+                crate::popups::ask_value(owner, self.lang, self.resources, info, old, false, false)
+            }
         }
     }
 
@@ -366,6 +373,38 @@ impl<'a> TranslatorUi<'a> {
         Some(self.control_clicked(old_text, &new_text))
     }
 
+    /// A click on the editor at the screen position `point` (74671): asks for
+    /// another text for the control below it. Texts the program does not
+    /// translate (names, numbers) are left alone.
+    pub fn click_editor(&mut self, point: POINT) -> bool {
+        let Some((control, old)) = control_at(self.parent, point) else {
+            return false;
+        };
+        if old.is_empty() || !self.is_program_text(&old) {
+            return false;
+        }
+        let Some(new) = self.prompt_for(&old).filter(|new| !new.is_empty()) else {
+            return false;
+        };
+        if let Err(error) = self.control_clicked(&old, &new) {
+            self.notice = Some(error);
+            return false;
+        }
+        let text: Vec<u16> = new.encode_utf16().chain([0]).collect();
+        unsafe { SetWindowTextW(control, text.as_ptr()) };
+        true
+    }
+
+    /// In this language's list, or in the German one (74692).
+    fn is_program_text(&self, text: &str) -> bool {
+        let listed = |rows: &[(String, String)]| {
+            rows.iter().any(|(gui, trans)| gui == text || trans == text)
+        };
+        listed(&self.rows)
+            || GuiTranslations::load(&self.res_dir.join("trans_ger.xml"))
+                .is_ok_and(|german| german.translation_rows().iter().any(|(gui, _)| gui == text))
+    }
+
     /// `$RELOAD` ("Reset", 74660–74669): German copies the seed bytes over
     /// `local/trans_ger.xml`; other languages regenerate the skeleton.
     pub fn reset(&mut self) -> Result<(), String> {
@@ -378,6 +417,12 @@ impl<'a> TranslatorUi<'a> {
         self.resets += 1;
         self.changed = true;
         Ok(())
+    }
+
+    fn contains(&self, point: POINT) -> bool {
+        let mut area: RECT = unsafe { std::mem::zeroed() };
+        unsafe { GetWindowRect(self.form.hwnd, &mut area) };
+        (area.left..area.right).contains(&point.x) && (area.top..area.bottom).contains(&point.y)
     }
 
     fn finish(&mut self) {
@@ -445,6 +490,11 @@ impl<'a> TranslatorUi<'a> {
             if q {
                 quit = true;
                 break;
+            }
+            if let Some(point) = mouse_click()
+                && !self.contains(point)
+            {
+                self.click_editor(point);
             }
             for event in events {
                 self.handle_event(event);

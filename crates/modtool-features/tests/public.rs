@@ -84,7 +84,7 @@ fn costs_use_the_materials_of_the_region() {
     // All six items are written, because the game counts them.
     assert_eq!(
         saved(&mut doc, &model, &["Values", "Cost"]),
-        "<Cost><Costs><Item><Ingredient>1010017</Ingredient><Amount>500</Amount></Item><Item><Ingredient>1010196</Ingredient><Amount>7</Amount></Item><Item><Ingredient>120008</Ingredient><Amount></Amount></Item><Item><Ingredient></Ingredient><Amount></Amount></Item><Item><Ingredient></Ingredient><Amount></Amount></Item><Item><Ingredient></Ingredient><Amount></Amount></Item></Costs><InfluenceCostType>Townhall</InfluenceCostType><InfluenceCostPoints>3</InfluenceCostPoints></Cost>"
+        "<Cost><Costs><Item><Ingredient>1010017</Ingredient><Amount>500</Amount></Item><Item><Ingredient>1010196</Ingredient><Amount>7</Amount></Item><Item><Ingredient>120008</Ingredient><Amount></Amount></Item><Item><Ingredient></Ingredient><Amount></Amount></Item><Item><Amount></Amount><Ingredient></Ingredient></Item><Item><Amount></Amount><Ingredient></Ingredient></Item></Costs><InfluenceCostType>Townhall</InfluenceCostType><InfluenceCostPoints>3</InfluenceCostPoints></Cost>"
     );
     assert_eq!(
         below(&doc, &["Values", "Maintenance"]),
@@ -111,7 +111,7 @@ fn terrain_decals_and_regions() {
     model.decals = false;
     assert_eq!(
         saved(&mut doc, &model, &blocking),
-        "<Blocking><GroundDecalAssetExtra>0</GroundDecalAssetExtra><GroundDecalAsset>0</GroundDecalAsset><GroundDecalInvisible>0</GroundDecalInvisible><HasBuildingBaseTiles>0</HasBuildingBaseTiles></Blocking>"
+        "<Blocking><GroundDecalAsset>0</GroundDecalAsset><GroundDecalAssetExtra>0</GroundDecalAssetExtra><GroundDecalInvisible>0</GroundDecalInvisible><HasBuildingBaseTiles>0</HasBuildingBaseTiles></Blocking>"
     );
     assert_eq!(
         below(&doc, &["Values", "Building"]),
@@ -145,7 +145,7 @@ fn a_warehouse_gets_its_next_tier() {
     model.picking_asset = "1010000".to_owned();
     assert_eq!(
         saved(&mut doc, &model, &["Values", "Upgradable"]),
-        "<Upgradable><CurrentTier>1</CurrentTier><NextGUID>1010372</NextGUID><UpgradeCost><Item><Amount>1000</Amount><Ingredient>1010017</Ingredient></Item><Item><Amount>20</Amount><Ingredient>1010196</Ingredient></Item></UpgradeCost></Upgradable>"
+        "<Upgradable><NextGUID>1010372</NextGUID><UpgradeCost><Item><Amount>1000</Amount><Ingredient>1010017</Ingredient></Item><Item><Amount>20</Amount><Ingredient>1010196</Ingredient></Item></UpgradeCost><CurrentTier>1</CurrentTier></Upgradable>"
     );
     assert_eq!(
         below(&doc, &["Values", "LogisticNode"]),
@@ -295,7 +295,7 @@ fn guildhouse_culture_and_shipyard() {
     model.overlap = true;
     assert_eq!(
         saved(&mut doc, &model, &["Values", "ItemContainer"]),
-        "<ItemContainer><SocketScopeRadius>15</SocketScopeRadius><UnsocketSound>247106</UnsocketSound><SocketScopeRadiusOverlapCategory>none</SocketScopeRadiusOverlapCategory><SocketCount>4</SocketCount></ItemContainer>"
+        "<ItemContainer><UnsocketSound>247106</UnsocketSound><SocketScopeRadiusOverlapCategory>none</SocketScopeRadiusOverlapCategory><SocketScopeRadius>15</SocketScopeRadius><SocketCount>4</SocketCount></ItemContainer>"
     );
     assert!(load(&doc).overlap);
     model.overlap = false;
@@ -403,6 +403,12 @@ fn every_public_building_survives_saving() {
         again.resolver = again.resolver.and(model.resolver);
         for (new, old) in again.maintenance.iter_mut().zip(&model.maintenance) {
             if new.guid.is_empty() {
+                new.clone_from(old);
+            }
+        }
+        // 51222: a cost without an amount shows as an empty slot, so it is gone.
+        for (new, old) in again.costs.iter_mut().zip(&model.costs) {
+            if old.amount.is_empty() {
                 new.clone_from(old);
             }
         }

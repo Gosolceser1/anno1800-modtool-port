@@ -104,7 +104,8 @@ fn one_window_with_the_real_pages_next_to_an_open_dialog() {
 
     help::show("#trigger", Lang::English, &resources);
     let window = help::window().unwrap();
-    shows("/html/eng/modtool.htm#trigger");
+    // The English pages were never part of the program (68271).
+    shows("/html/ger/modtool.htm#trigger");
     assert!(unsafe { IsWindowVisible(window) } != 0);
     assert_eq!(place(window), (480, 51));
 

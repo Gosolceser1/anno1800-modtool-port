@@ -37,19 +37,7 @@ impl BuildingApp {
 
     pub(super) fn show_related_items(&mut self) {
         let guid = self.form.text("$IGUID");
-        let Some(loaded) = self.loaded.as_ref() else {
-            return;
-        };
-        if let Some(chosen) = crate::related::choose(
-            &mut self.picker_seam,
-            self.form.hwnd,
-            self.lang,
-            &self.resources,
-            loaded,
-            &self.texts,
-            &guid,
-            crate::related::Relation::Items,
-        ) {
+        if let Some(chosen) = self.related_object(&guid, Relation::Items) {
             self.load_search_result_guid(&chosen);
         }
     }
@@ -85,14 +73,7 @@ impl BuildingApp {
         if rows.is_empty() || crate::app::capture_peek_rows(&mut self.picker_seam, &rows) {
             return;
         }
-        crate::effectlist_ui::peek_list_rows(
-            self.form.hwnd,
-            self.lang,
-            &self.resources,
-            &self.texts,
-            &rows,
-            self.resources.editor_files.as_deref(),
-        );
+        crate::effectlist_ui::show_contents(self.form.hwnd, &self.icons(), &rows);
     }
 
     /// Open another editor, or this one again.

@@ -83,8 +83,7 @@ impl BuildingApp {
                     return;
                 }
             }
-            let mut request = QuickRequest::new("#_tChoose", 1);
-            request.editor_files = Some(&root);
+            let request = QuickRequest::new("#_tChoose", 1);
             picked = self.quick_load(&request).into_iter().next();
         }
         if let Some(picked) = picked {
@@ -148,10 +147,10 @@ impl BuildingApp {
             .resources
             .editor_files
             .as_deref()
-            .map(|files| crate::picker_support::list_cache_entries_in(files, "_lWorkforce"))
+            .map(|files| crate::load_helpers::list_entries(files, "_lWorkforce"))
             .unwrap_or_default()
             .into_iter()
-            .map(|entry| entry.guid)
+            .map(|(guid, _)| guid)
             .collect();
         let Some(model) = self.model.as_mut() else {
             return;

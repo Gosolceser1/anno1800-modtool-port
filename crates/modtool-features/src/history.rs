@@ -1,78 +1,19 @@
-//! AutoIt History / workspace backend port (full-port wave 7).
+//! The list of opened objects (`$G_HISTORY`, 52068) and its files: workspaces
+//! (`*.wsp`: `[history]`, then one GUID per line) and `Temp\history.cache`.
 //!
-//! Source file: `_research/autoit/AssetEditor.decoded.au3` (SHA-256
-//! `0D2723C6…EF22F716`). Line ranges below refer to that file.
-//!
-//! | AutoIt function | Lines | Port |
-//! |---|---|---|
-//! | `HISTADDTHIS` | 52068-52074 | [`History::add`] |
-//! | `__ARRAYPUSH` | 52079-52088 | [`History::add`] |
-//! | `UPDATEHISTORYBUTTONS` | 52089-52090 | empty in 5.5: the buttons are never greyed |
-//! | `LVTOARR` | 52096-52106 | [`list_view_column`] |
-//! | `CHECKHISTORY` | 58472-58609 | workspace/delete/clear/visibility methods, [`HistoryUiState`] |
-//! | `REFRESHHISTORY` | 58610-58627 | [`History::rows`], [`asset_origin`] |
-//! | `SHOWHISTORY` / `HIDEHISTORY` | 58628-58640 | [`HistoryUiState::show`] / [`hide`](HistoryUiState::hide) |
-//! | `CREATEHISTORYGUI` | 58641-58706 | layout constants on [`HistoryUiState`] (widgets belong to `modtool-gui`) |
-//!
-//! `COLORCTRL` / `ASSETTYPE` (source 67504-67512 / 67514-67522) define the
-//! three history row origin colours; [`AssetOrigin`] reproduces the data part
-//! and `modtool-gui::history_ui` paints the rows through the native ListView
-//! row-colour API.
-//!
-//! # Fixed original defects
-//!
-//! * `__ARRAYPUSH` searched slots `0..$G_HISTORY_MAX-1` and returned success
-//!   even when the array was full; assigning past the end silently grew it.
-//!   The new [`History`] enforces its capacity and reports `false`.
-//! * `CHECKHISTORY`'s `BTHLOAD` branch cleared only `0..$G_HISTORY_MAX-1`,
-//!   read an unbounded number of lines and kept collecting lines after a later
-//!   `[section]` header. The parser caps at capacity, validates every entry,
-//!   skips duplicates and stops at the next header.
-//! * The save branch called `FileDelete` and then opened the file for writing
-//!   (data loss window, no parent creation for files outside the workspace
-//!   directory). [`History::write_workspace`] creates parents and replaces the
-//!   file atomically.
-//! * `[history]` was detected with a substring match on the lower-cased line,
-//!   so a line such as `[history-backup]` also activated collection. Section
-//!   headers are now matched exactly (case-insensitive, trimmed).
-//! * A history window created by `CREATEHISTORYGUI` contained the
-//!   `Original object` label twice (source lines 58692-58693); the GUI port is
-//!   expected to render the three legend entries once each. The data model
-//!   exposes the legend through [`AssetOrigin`].
-//!
-//! All file formats written by the original (`[history]` section followed by
-//! one GUID per line, `*.wsp`) are preserved byte-for-byte for ASCII GUIDs:
-//! the new writer emits CRLF line endings exactly like `FileWriteLine`.
+//! Unlike the original, a list that is full stays as it is, and only GUIDs are
+//! read from a file.
 
 use std::ffi::OsString;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-/// `$G_HISTORY_MAX` (AutoIt line 38335).
+/// `$G_HISTORY_MAX` (38335)
 pub const HISTORY_MAX: usize = 640;
-/// `$APPWSP = @ScriptDir & "\Workspace\"` (AutoIt line 38545).
-pub const WORKSPACE_DIR_NAME: &str = "Workspace";
-/// File extension used by the history Save/Load workspace dialogs.
-pub const WORKSPACE_EXTENSION: &str = "wsp";
-/// Workspace file section header written by `CHECKHISTORY`.
-pub const WORKSPACE_SECTION: &str = "[history]";
-/// `$APPWSP` (source 38545).
-pub const WORKSPACE_FOLDER: &str = "Workspace";
-/// History list column titles (`CREATEHISTORYGUI`, 58659).
-pub const HISTORY_COLUMNS: [&str; 4] = ["Name", "GUID", "Template", "Region"];
-/// `$G_BASEGUIDLOWEST` (source 38958) — threshold for created mod objects.
+const WORKSPACE_SECTION: &str = "[history]";
+/// `$G_BASEGUIDLOWEST` (38958): objects of mods start here.
 pub const GUID_RANGE_LOW: u32 = 1_400_000_000;
-/// History window width (`$GUIW = 300`, 58642).
-pub const HISTORY_WINDOW_WIDTH: i32 = 300;
-/// History list geometry (`$LW = $GUIW - 48`, `$LH = $GUIH - 100`, 58657-58658).
-pub const HISTORY_LIST_X: i32 = 8;
-pub const HISTORY_LIST_Y: i32 = 48;
-pub const HISTORY_LIST_WIDTH: i32 = HISTORY_WINDOW_WIDTH - 48;
-/// `$G_GUI_H - 100`: list height without the legend.
-pub const LIST_INSET_DEFAULT: i32 = 100;
-/// `$G_GUI_H - 192`: list height while the legend is shown (`BTHLEGEND`).
-pub const LIST_INSET_LEGEND: i32 = 192;
 
 /// `ASSETTYPE` (source 67514-67522) / `COLORCTRL` row classes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -118,39 +59,6 @@ pub fn asset_origin(guid: &str, is_mod_file: bool) -> AssetOrigin {
         AssetOrigin::Created
     } else {
         AssetOrigin::Original
-    }
-}
-
-/// Data the history list needs from the rest of the engine
-/// (`TEXTFORID`, `MODGETTEMPLATE`, `MODGETREGION`, `FILENAMEFROMID`).
-pub trait HistoryLookup {
-    /// Localized name of the asset GUID (`TEXTFORID`).
-    fn text_for_id(&self, guid: &str) -> String;
-    /// Template name of the asset GUID (`MODGETTEMPLATE`); empty when unknown.
-    fn template(&self, guid: &str) -> String;
-    /// Region of the asset GUID (`MODGETREGION`); empty when unknown.
-    fn region(&self, guid: &str) -> String;
-    /// Whether the GUID's source file is a ModTool `*_MOD].xml` file
-    /// (`FILENAMEFROMID($ID, True)` contains `_MOD].xml`).
-    fn is_mod_file(&self, _guid: &str) -> bool {
-        false
-    }
-}
-
-/// One row of the history list (`REFRESHHISTORY`, 58620).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct HistoryRow {
-    pub name: String,
-    pub guid: String,
-    pub template: String,
-    pub region: String,
-    pub origin: AssetOrigin,
-}
-
-impl HistoryRow {
-    /// Cells of the list view row (`Name|GUID|Template|Region`).
-    pub fn cells(&self) -> [&str; 4] {
-        [&self.name, &self.guid, &self.template, &self.region]
     }
 }
 
@@ -220,29 +128,8 @@ impl History {
         true
     }
 
-    /// `BTHDELETE` branch of `CHECKHISTORY` (58559-58570): delete the selected
-    /// rows and compact the list. Out-of-range and repeated indices are
-    /// ignored; order is preserved.
-    pub fn remove_indices(&mut self, indices: &[usize]) -> usize {
-        let mut remove = vec![false; self.entries.len()];
-        let mut removed = 0usize;
-        for &index in indices {
-            if let Some(slot) = remove.get_mut(index)
-                && !*slot
-            {
-                *slot = true;
-                removed += 1;
-            }
-        }
-        if removed > 0 {
-            let mut index = 0usize;
-            self.entries.retain(|_| {
-                let keep = !remove[index];
-                index += 1;
-                keep
-            });
-        }
-        removed
+    pub fn remove(&mut self, guid: &str) {
+        self.entries.retain(|entry| entry != guid);
     }
 
     /// `BTHCLEAR` branch of `CHECKHISTORY` (58571-58578): clear the history
@@ -252,32 +139,6 @@ impl History {
     pub fn clear_to(&mut self, current_guid: &str) {
         self.entries.clear();
         let _ = self.add(current_guid);
-    }
-
-    /// `REFRESHHISTORY` row construction (58610-58627).
-    ///
-    /// Entries that are not positive integers or whose template is empty are
-    /// skipped, exactly like the original `Int(...) > 0` + `If $TMPL <> ""`
-    /// filter. Row colours are represented by [`HistoryRow::origin`].
-    pub fn rows(&self, lookup: &dyn HistoryLookup) -> Vec<HistoryRow> {
-        let mut rows = Vec::new();
-        for guid in &self.entries {
-            if !is_valid_guid(guid) {
-                continue;
-            }
-            let template = lookup.template(guid);
-            if template.is_empty() {
-                continue;
-            }
-            rows.push(HistoryRow {
-                name: lookup.text_for_id(guid),
-                guid: guid.clone(),
-                template,
-                region: lookup.region(guid),
-                origin: asset_origin(guid, lookup.is_mod_file(guid)),
-            });
-        }
-        rows
     }
 
     /// Serialize as a `.wsp` workspace (`[history]` then one GUID per line,
@@ -293,29 +154,16 @@ impl History {
         out
     }
 
-    /// Parse a `.wsp` workspace. See [`parse_workspace`].
-    pub fn parse_workspace(text: &str) -> (Self, WorkspaceParse) {
-        Self::parse_workspace_with_capacity(text, HISTORY_MAX)
-    }
-
-    /// Parse a `.wsp` workspace with an explicit capacity.
-    pub fn parse_workspace_with_capacity(text: &str, capacity: usize) -> (Self, WorkspaceParse) {
-        let report = parse_workspace(text, capacity);
-        let history = Self {
-            capacity,
-            entries: report.entries.clone(),
-        };
-        (history, report)
-    }
-
-    /// Read a `.wsp` workspace from disk (`BTHLOAD`, 58530-58558).
-    pub fn read_workspace(path: &Path) -> Result<(Self, WorkspaceParse), WorkspaceError> {
-        let bytes = fs::read(path).map_err(|source| WorkspaceError::Io {
+    /// Read a workspace (`BTHLOAD`, 58530).
+    pub fn read_workspace(path: &Path) -> Result<Self, WorkspaceError> {
+        let text = modtool_core::autoit::read_text(path).map_err(|source| WorkspaceError::Io {
             path: path.to_path_buf(),
             source,
         })?;
-        let text = String::from_utf8_lossy(&bytes);
-        Ok(Self::parse_workspace(&text))
+        Ok(Self {
+            entries: parse_workspace(&text, HISTORY_MAX).entries,
+            ..Self::new()
+        })
     }
 
     /// Save a `.wsp` workspace (`BTHSAVE`, 58504-58529).
@@ -343,51 +191,21 @@ impl History {
         Ok(final_path)
     }
 
-    /// Serialize the session history cache (`$APPTEMP & "history.cache"`),
-    /// written by `CACHEFILES` (source 61355-61360): first line
-    /// `$G_HISTORY_CURRENT`, then exactly `capacity` slots (empty when unused).
-    pub fn to_cache(&self, current: usize) -> String {
-        let mut out = String::new();
-        out.push_str(&current.to_string());
-        out.push_str("\r\n");
-        for index in 0..self.capacity {
-            if let Some(entry) = self.entries.get(index) {
-                out.push_str(entry);
-            }
-            out.push_str("\r\n");
-        }
-        out
+    /// `Temp\history.cache` (61355): the unused `$G_HISTORY_CURRENT`, then
+    /// all places of the list.
+    pub fn to_cache(&self) -> String {
+        let empty = std::iter::repeat_n("", self.capacity - self.entries.len());
+        let lines = std::iter::once("0").chain(self.entries.iter().map(String::as_str));
+        lines.chain(empty).flat_map(|line| [line, "\r\n"]).collect()
     }
 
-    /// Parse the session history cache (`CREATEDICTIONARIES`, 44441-44447).
-    ///
-    /// The first line is `$G_HISTORY_CURRENT`; the remaining non-empty lines
-    /// are history GUIDs in order. Blank slots, invalid entries and duplicates
-    /// are skipped and capped at `HISTORY_MAX` (the original wrote all 640
-    /// slots including trailing blanks and could overflow on a long cache).
-    pub fn from_cache(text: &str) -> (Self, usize, usize) {
-        let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-        let mut lines = text.split('\n').map(|line| line.trim_end_matches('\r'));
-        let current = lines
-            .next()
-            .and_then(|line| line.trim().parse::<usize>().ok())
-            .unwrap_or(0);
+    /// Read `Temp\history.cache` (44441).
+    pub fn from_cache(text: &str) -> Self {
         let mut history = Self::new();
-        let mut skipped = 0usize;
-        for line in lines {
-            let line = line.trim();
-            if line.is_empty() {
-                continue;
-            }
-            if !is_valid_guid(line) {
-                skipped += 1;
-                continue;
-            }
-            if !history.add(line) {
-                skipped += 1;
-            }
+        for line in text.lines().skip(1) {
+            history.add(line);
         }
-        (history, current, skipped)
+        history
     }
 }
 
@@ -443,15 +261,6 @@ pub fn parse_workspace(text: &str, capacity: usize) -> WorkspaceParse {
     report
 }
 
-/// `LVTOARR($LV, $SUBITEM, $BASE = 0)` (52096-52106): collect one list-view
-/// column into a vector. Missing columns read as empty strings, matching
-/// `_GUICtrlListView_GetItemText`.
-pub fn list_view_column(rows: &[Vec<String>], subitem: usize) -> Vec<String> {
-    rows.iter()
-        .map(|row| row.get(subitem).cloned().unwrap_or_default())
-        .collect()
-}
-
 /// Append `.wsp` when the path does not already end with it (case-insensitive,
 /// matching the original `StringRight($NAME, 4) <> ".wsp"`).
 pub fn ensure_workspace_extension(path: &Path) -> PathBuf {
@@ -467,11 +276,6 @@ pub fn ensure_workspace_extension(path: &Path) -> PathBuf {
     PathBuf::from(name)
 }
 
-/// `@ScriptDir & "\Workspace\"`.
-pub fn workspace_dir(app_dir: &Path) -> PathBuf {
-    app_dir.join(WORKSPACE_DIR_NAME)
-}
-
 /// Errors from reading or writing a workspace file.
 #[derive(Debug, thiserror::Error)]
 pub enum WorkspaceError {
@@ -482,75 +286,6 @@ pub enum WorkspaceError {
         source: io::Error,
     },
 }
-
-/// Visibility / pin / legend state of the history window (`CHECKHISTORY`
-/// 58482-58503, 58579-58595; `SHOWHISTORY` 58628-58635; `HIDEHISTORY`
-/// 58636-58640). The GUI owns the widgets; this struct owns the state and the
-/// layout arithmetic from `CREATEHISTORYGUI`.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct HistoryUiState {
-    pub visible: bool,
-    pub on_top: bool,
-    pub legend: bool,
-}
-
-impl HistoryUiState {
-    pub fn show(&mut self) {
-        self.visible = true;
-    }
-
-    pub fn hide(&mut self) {
-        self.visible = false;
-    }
-
-    /// `$BTFINDERCUR` toggle (58590-58595): returns the new visibility.
-    pub fn toggle_visible(&mut self) -> bool {
-        self.visible = !self.visible;
-        self.visible
-    }
-
-    /// `$BTHONTOP` toggle (58494-58503): returns the new on-top flag.
-    pub fn toggle_on_top(&mut self) -> bool {
-        self.on_top = !self.on_top;
-        self.on_top
-    }
-
-    /// `$BTHLEGEND` toggle (58482-58493): returns the new legend flag.
-    pub fn toggle_legend(&mut self) -> bool {
-        self.legend = !self.legend;
-        self.legend
-    }
-
-    /// Current list height inset (`$LH = $GUIH - 100`, or `- 192` with legend).
-    pub fn list_inset(&self) -> i32 {
-        if self.legend {
-            LIST_INSET_LEGEND
-        } else {
-            LIST_INSET_DEFAULT
-        }
-    }
-
-    /// List view rectangle `(x, y, width, height)` for an editor window of
-    /// `editor_height` pixels (`$GUIH = $G_GUI_H`).
-    pub fn list_rect(&self, editor_height: i32) -> (i32, i32, i32, i32) {
-        (
-            HISTORY_LIST_X,
-            HISTORY_LIST_Y,
-            HISTORY_LIST_WIDTH,
-            editor_height - self.list_inset(),
-        )
-    }
-
-    /// History window origin: right of the editor, aligned with its top
-    /// (`$GUIX = $G_GUI_X + $G_GUI_W`, `$GUIY = $G_GUI_Y + ($G_GUI_H - $GUIH)/2`,
-    /// and `$GUIH = $G_GUI_H`).
-    pub fn window_origin(editor_x: i32, editor_y: i32, editor_width: i32) -> (i32, i32) {
-        (editor_x + editor_width, editor_y)
-    }
-}
-
-/// `$G_GUID_MIN` as a string; kept for docs/tests of valid GUID ranges.
-pub const GUID_MIN_DIGITS: &str = "1400000000";
 
 /// `Int($ID) > 0` test used by `REFRESHHISTORY`, tightened to the GUID domain:
 /// a non-empty decimal integer in `1..=i32::MAX`.

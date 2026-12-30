@@ -5,7 +5,8 @@
 use std::path::{Path, PathBuf};
 
 use modtool_core::asset_xml::NodeId;
-use modtool_features::icons::{IconCategory, icon_category};
+use image::RgbaImage;
+use modtool_features::icons::{IconCategory, icon_category, safe_icon_relative};
 
 use crate::form::{Lang, translate};
 use crate::icon_ui::decode_image;
@@ -146,6 +147,13 @@ impl IconContext<'_> {
     pub fn control_set_image(&self, form: &NativeForm, var: &str, file: &str) {
         let file = self.resources.res_file(file);
         self.blend(form, var, file.as_deref(), "bt_empty.bmp");
+    }
+
+    /// `CONTROLSETIMAGE($CONTROL, $ODICTICONS.Item($ID), $BACK)`: only the
+    /// picture. `false` without one.
+    pub(crate) fn set_plain(&self, form: &NativeForm, var: &str, guid: &str, back: &str) -> bool {
+        self.icon_file(guid)
+            .is_some_and(|file| self.blend(form, var, Some(&file), back))
     }
 
     /// `GUICTRLSETPNG($CONTROL, $ID, $BACKFILE)`: icon on the backdrop of the

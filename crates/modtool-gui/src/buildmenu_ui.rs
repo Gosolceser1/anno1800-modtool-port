@@ -20,12 +20,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     SetForegroundWindow, SetWindowPos, WindowFromPoint,
 };
 
-use crate::choice::{QuickChoice, QuickChoiceParams};
-use crate::dialogs::{GetUserValueOptions, YesNoOptions, YesNoResult, get_user_value, yes_no};
 use crate::form::translate;
 use crate::form_data_extra;
 use crate::icon_ui::open_image_file_dialog;
-use crate::infomsg_ui::InfoMsgOptions;
 use crate::object_icon::resolve_icon_path;
 use crate::loader::LoadedCatalog;
 use crate::menu_panel::{add_custom_names, menu_layout};
@@ -33,6 +30,9 @@ use crate::native::{
     CreateOptions, ModalParentGuard, NativeForm, UiEvent, pump_modal_messages, test_popup_ms,
 };
 use crate::object_icon::{DEFAULT_BACKDROP, IconContext};
+use crate::popups::{
+    Choice, InfoMsgOptions, YesNoOptions, YesNoResult, ask_value, choose, run_info_msg, yes_no,
+};
 use crate::product::{GuidAllocator, TriggerState, free_guid_with_extra};
 use crate::quickload::{QuickRequest, quick_load};
 use crate::resources::Resources;
@@ -174,14 +174,7 @@ impl Answers {
                 .flat_map(|guids| guids.split(';'))
                 .map(str::to_owned)
                 .collect(),
-            None => quick_load(
-                parent,
-                objects.lang,
-                objects.resources,
-                objects.loaded,
-                objects.texts,
-                request,
-            ),
+            None => quick_load(parent, objects, request),
         }
     }
 }
@@ -258,7 +251,7 @@ fn show_message(
         parent: Some(parent),
         ..Default::default()
     };
-    crate::dialogs::run_info_msg(parent, &options, resources);
+    run_info_msg(parent, &options, resources);
 }
 
 /// The form in the middle of the editor, still hidden.
@@ -726,17 +719,8 @@ impl<'a> CustomWindow<'a> {
             resources, lang, ..
         } = self.context.objects;
         let parent = self.form.hwnd;
-        let options = GetUserValueOptions {
-            info,
-            default,
-            clean,
-            ..Default::default()
-        };
         self.answers
-            .or_ask(|| {
-                let value = get_user_value(parent, lang, resources, &options)?;
-                value.single().map(str::to_owned)
-            })
+            .or_ask(|| ask_value(parent, lang, resources, info, default, clean, false))
             .filter(|text| !text.is_empty())
     }
 
@@ -887,31 +871,17 @@ impl<'a> CustomWindow<'a> {
 
     /// `QUICKCHOICE` of `UNHOOKMENU` (75612)
     fn choose_hosts(&mut self, hosts: &[String]) -> Option<String> {
-        let IconContext {
-            resources,
-            texts,
-            lang,
-            ..
-        } = self.context.objects;
+        let context = self.context.objects;
         let parent = self.form.hwnd;
         self.answers.or_ask(|| {
-            let params = QuickChoiceParams {
-                parent,
-                lang,
-                title0: "Remove from these menus",
-                title1: &translate(lang, "Choose"),
-                choices: hosts,
+            let choice = Choice {
+                title: "Remove from these menus",
+                subtitle: &translate(context.lang, "Choose"),
                 numsel: 9999,
-                checkboxes: 1,
-                width: 400,
-                height: 300,
-                sort: true,
-                single: 0,
-                show_regions: false,
-                region_of: None,
-                texts,
+                checkboxes: true,
+                ..Choice::new(hosts)
             };
-            QuickChoice::open(params, resources).ok()?.run(parent)
+            Some(choose(parent, &context, &choice)?.join("|"))
         })
     }
 

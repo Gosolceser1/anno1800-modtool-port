@@ -317,9 +317,8 @@ impl<'a> FilterWindow<'a> {
                 let name = path.split('/').next().unwrap_or_default();
                 let Some((name, kind)) = self.messages.prompt_with_list(
                     window,
-                    ("Name", name),
-                    ("Type", TYPES[self.kind]),
-                    &TYPES,
+                    [("Name", name), ("Type", TYPES[self.kind])],
+                    &TYPES.map(str::to_owned),
                 ) else {
                     return;
                 };

@@ -15,21 +15,21 @@ use windows_sys::Win32::Foundation::HWND;
 
 use crate::search::{FilterXmlResult, find_by_xml};
 use crate::editor_tools::*;
-use crate::form::{Condition, ControlSpec, FontSpec, Kind, Lang, Rect, WindowSpec, translate};
+use crate::form::{COL_BLUE, Lang, translate};
 use crate::form_data::{PRODUCT_CONTROLS, PRODUCT_MENUS, PRODUCT_WINDOW};
-use crate::history_side::HistoryHost;
+use crate::history::HistoryHost;
 use crate::loader::{CatalogLoader, LoadTarget, LoaderEvent, load_object};
 use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages};
-use crate::picker_support;
 use crate::product::{
-    CIV_LEVELS, GuidAllocator, MOD_GUID_BASE, PRODUCT_CATEGORIES, ProductField, ProductModel,
-    REGION_NAMES, TriggerState, WarehouseRow, expedition_attribute_for_guid, free_guid_with,
+    CIV_LEVELS, GuidAllocator, MOD_GUID_BASE, PRODUCT_CATEGORIES, ProductModel, REGION_NAMES,
+    TriggerState, WarehouseRow, expedition_attribute_for_guid, free_guid_with,
 };
+use crate::popups::Choice;
 use crate::quickload::QuickRequest;
 use crate::related::Relation;
 use crate::resources::Resources;
 use crate::texts::GameTexts;
-use crate::trigger_output::{TriggerTargetKind, TriggerTargetVars, trigger_target_vars};
+use crate::trigger_output::TriggerTargetKind;
 
 /// Which editor window is active. The original destroys the current GUI and
 /// creates the selected editor (`DELETEGUIS`, `CREATEFARMGUI`, ...), so the
@@ -151,90 +151,6 @@ pub(crate) fn pick_quick(
     crate::quickload::quick_load(parent, &icons, request)
 }
 
-/// `picker_support::pick_from_id_cache` with the one-shot test seam.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn pick_id_cache(
-    seam: &mut PickerSeam,
-    parent: HWND,
-    lang: Lang,
-    resources: &Resources,
-    texts: &GameTexts,
-    title0: &str,
-    title1: &str,
-    file: &str,
-    width: i32,
-    height: i32,
-) -> Option<String> {
-    if let Some(guid) = seam.picked.take() {
-        return Some(guid);
-    }
-    picker_support::pick_from_id_cache(
-        parent, lang, resources, texts, title0, title1, file, width, height,
-    )
-}
-
-/// `picker_support::pick_object_percent` (`GETOBJECTPERCENT` F19) returning
-/// `(object, percent)` with the one-shot test seam.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn pick_object_percent(
-    seam: &mut PickerSeam,
-    parent: HWND,
-    lang: Lang,
-    resources: &Resources,
-    texts: &GameTexts,
-    filter: &str,
-    object: &str,
-    percent: &str,
-    show_percent: bool,
-) -> Option<(String, String)> {
-    if let Some(result) = seam.percent.take() {
-        return Some(result);
-    }
-    picker_support::pick_object_percent(
-        parent,
-        lang,
-        resources,
-        texts,
-        filter,
-        object,
-        percent,
-        show_percent,
-    )
-    .map(|result| {
-        (
-            result.object.trim().to_owned(),
-            result.percent.trim().to_owned(),
-        )
-    })
-    .filter(|(object, _)| !object.is_empty())
-}
-
-/// `picker_support::pick_object_replace` (`GETOBJECTREPLACE` F20) returning
-/// `(source, target)` with the one-shot test seam.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn pick_object_replace(
-    seam: &mut PickerSeam,
-    parent: HWND,
-    lang: Lang,
-    resources: &Resources,
-    texts: &GameTexts,
-    filter: &str,
-    source: &str,
-    target: &str,
-) -> Option<(String, String)> {
-    if let Some(result) = seam.replace.take() {
-        return Some(result);
-    }
-    picker_support::pick_object_replace(parent, lang, resources, texts, filter, source, target)
-        .map(|result| {
-            (
-                result.source.trim().to_owned(),
-                result.target.trim().to_owned(),
-            )
-        })
-        .filter(|(source, _)| !source.is_empty())
-}
-
 /// Trigger target row of one of the four AutoIt button variables
 /// (`$BTTRIGGERUNHIDEPOPULATION` … `$BTTRIGGERUNLOCKOBJECT`).
 pub(crate) fn trigger_target_kind_for_var(var: &str) -> Option<TriggerTargetKind> {
@@ -262,7 +178,7 @@ pub(crate) fn apply_trigger_target_pick(
     if guid.is_empty() {
         return state.clone();
     }
-    let label = crate::trigger_ui::trigger_target_label(texts, guid);
+    let label = texts.text_for_id(guid);
     let target = |label: String| crate::product::TriggerTarget {
         label,
         amount: "1".to_owned(),
@@ -1021,7 +937,7 @@ pub(crate) fn open_external_xml_editor(owner: HWND, resources: &Resources) -> Re
 /// Status lines recorded after the F14 dialog closes with a result.
 pub(crate) fn create_mod_export_status(result: &crate::createmod_ui::CreateModResult) -> String {
     format!(
-        "createmod_ok: true\nexport_ok: true\nexport_path: {}\nexport_mod_name: {}\nexport_folder_name: {}\nexport_files: {}\nexport_texts_files: {}\nexport_replaced: {}\nexport_overwritten_guid: {}\nexport_removed_wrappers: {}\nexport_auto_install_models: {}\nexport_warnings: {:?}\nexport_notes: {:?}\n",
+        "createmod_ok: true\nexport_ok: true\nexport_path: {}\nexport_mod_name: {}\nexport_folder_name: {}\nexport_files: {}\nexport_texts_files: {}\nexport_replaced: {}\nexport_overwritten_guid: {}\nexport_removed_wrappers: {}\nexport_auto_install_models: {}\nexport_warnings: {:?}\n",
         result.mod_dir.display(),
         result.mod_name,
         result.folder_name,
@@ -1031,8 +947,7 @@ pub(crate) fn create_mod_export_status(result: &crate::createmod_ui::CreateModRe
         result.overwritten_guid.as_deref().unwrap_or(""),
         result.removed_wrappers,
         result.auto_install_models,
-        result.warnings,
-        result.notes
+        result.warnings
     )
 }
 
@@ -1171,15 +1086,15 @@ impl StartupExitGuard {
 
     /// `CACHEFILES` (61324), called by `EXITAPP` after the editor is gone.
     fn write_caches(&self) {
-        let options = crate::infomsg_ui::InfoMsgOptions {
+        let options = crate::popups::InfoMsgOptions {
             text: translate(self.lang, "Writing cache..."),
-            color: crate::infomsg_ui::COL_BLUE,
+            color: COL_BLUE,
             forget: true,
             ..Default::default()
         };
-        let _message = crate::infomsg_ui::show_info_msg(&options, &self.resources);
+        let _message = crate::popups::InfoMsg::open(&options, &self.resources);
         let _ = pump_messages(0);
-        crate::history_side::store(&self.app_dir);
+        crate::history::store(&self.app_dir);
         crate::startup::write_exit_caches(&self.app_dir);
     }
 }
@@ -1248,15 +1163,6 @@ pub struct LaunchOptions {
     /// Anno 1800 GUID range registry markdown (`anno-mods/GuidRanges`
     /// `1800/guids.md`) used together with `--creator`.
     pub guid_registry: Option<PathBuf>,
-}
-
-pub(crate) struct Prompt {
-    pub(crate) form: NativeForm,
-    #[allow(dead_code)]
-    pub(crate) message: String,
-    pub(crate) value: String,
-    pub(crate) done: bool,
-    pub(crate) accepted: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1355,7 +1261,7 @@ pub fn run(options: LaunchOptions) -> Result<(), String> {
     let _ = take_editor_session();
     let _ = take_in_process_restart();
     let _ = take_auto_install_models();
-    let _history = crate::history_side::CloseOnExit;
+    let _history = crate::history::CloseOnExit;
     let mut exit_guard: Option<StartupExitGuard> = None;
     let mut first_editor = true;
     let mut old_editor: OldEditor = None;
@@ -1398,7 +1304,7 @@ pub fn run(options: LaunchOptions) -> Result<(), String> {
                 (options.x, options.y) = crate::startup::saved_origin(&started.settings).unzip();
             }
             options.welcome_help |= first_editor && started.welcome;
-            crate::history_side::restore(&home);
+            crate::history::restore(&home);
             // Start-up wrote Temp/app_running (42987): every exit path below
             // must save the settings and remove it.
             exit_guard = Some(StartupExitGuard::new(
@@ -1466,7 +1372,7 @@ pub fn run(options: LaunchOptions) -> Result<(), String> {
                 if let Some(mut guard) = exit_guard.take() {
                     guard.restart = true;
                 }
-                crate::history_side::close();
+                crate::history::close();
                 // It is in the old language (52970).
                 crate::help::close();
                 continue 'run;
@@ -1529,7 +1435,7 @@ fn run_editor(options: LaunchOptions) -> Result<Left, String> {
             run(BuildingApp::new(options, kind)?, BuildingApp::run_loop)
         }
         EditorKind::Item => {
-            use crate::item_app::ItemApp as Editor;
+            use crate::item::ItemApp as Editor;
             run(Editor::new(options)?, Editor::run_loop)
         }
         EditorKind::Vehicle => {
@@ -1555,14 +1461,11 @@ fn run_editor(options: LaunchOptions) -> Result<Left, String> {
     })
 }
 
-impl crate::history_side::HistoryHost for App {
-    fn history_context(&self) -> crate::history_side::HistoryContext<'_> {
-        crate::history_side::HistoryContext {
+impl crate::history::HistoryHost for App {
+    fn history_context(&self) -> crate::history::HistoryContext<'_> {
+        crate::history::HistoryContext {
             window: self.form.hwnd,
-            lang: self.lang,
-            resources: &self.resources,
-            loaded: self.loaded.as_ref(),
-            texts: &self.texts,
+            objects: self.icons(),
             guid: self
                 .model
                 .as_ref()
@@ -1596,6 +1499,12 @@ impl App {
             texts: &self.texts,
             lang: self.lang,
         }
+    }
+
+    /// An object that `SHOWRELATEDITEMS` and its like offer for `guid`.
+    fn related_object(&mut self, guid: &str, relation: Relation) -> Option<String> {
+        let picked = self.picker_seam.picked.take();
+        picked.or_else(|| crate::related::choose(self.form.hwnd, &self.icons(), guid, relation))
     }
 
     /// `QUICKLOAD` with this editor's data.
@@ -1745,9 +1654,6 @@ impl App {
             }
         }
         // Close child dialogs cleanly if the main window is going away.
-        if let Some(choice) = self.choice.take() {
-            drop(choice);
-        }
         if self.demand.is_some() && self.model.is_some() {
             self.save_demand_values();
         }
@@ -2249,10 +2155,6 @@ impl App {
     // -----------------------------------------------------------------
 
     fn dispatch(&mut self, event: UiEvent) {
-        if self.choice.is_some() {
-            self.dispatch_choice(event);
-            return;
-        }
         if let Some(panel) = self.demand_preview.as_mut() {
             if panel.is_panel_event(&event) {
                 let done = panel.handle_event(event);
@@ -2604,7 +2506,7 @@ impl App {
     /// `TOGGLEMODELVIEWER` (76607)
     fn toggle_model_viewer(&self) {
         let guid = self.form.text("$IGUID");
-        crate::model_viewer::toggle(self.form.hwnd, &self.icons(), &guid, 1, 0);
+        crate::model_viewer::toggle(self.lang, &self.resources, &self.texts, &guid, 1);
     }
 
     /// `FILTERXML` (70818)
@@ -2635,19 +2537,10 @@ impl App {
     /// `$BTOBJID` (PRODUCT_EDITOR 71689–71693): `QUICKCHOICE("ID",
     /// GT("Choose"), $ARRPRODUCTIDS, …)` over `res/cache/product_ids.cache`.
     fn pick_object_id_cache(&mut self) {
-        let title1 = translate(self.lang, "Choose");
-        let Some(value) = pick_id_cache(
-            &mut self.picker_seam,
-            self.form.hwnd,
-            self.lang,
-            &self.resources,
-            &self.texts,
-            "ID",
-            &title1,
-            "product_ids.cache",
-            400,
-            300,
-        ) else {
+        let picked = self.picker_seam.picked.take();
+        let Some(value) =
+            picked.or_else(|| self.tools().choose_from_cache("ID", "product_ids.cache"))
+        else {
             return;
         };
         self.form.set_text("$BTOBJID", &value);
@@ -2656,9 +2549,27 @@ impl App {
         }
     }
 
+    /// `$ISTORAGELEVEL` (71694)
+    fn choose_storage_level(&mut self) {
+        let levels = ["Building", "Area"].map(str::to_owned);
+        let choice = Choice {
+            title: "Set",
+            subtitle: "Storage",
+            ..Choice::new(&levels)
+        };
+        let picked = self.picker_seam.picked.take();
+        let picked = picked.or_else(|| self.tools().choose(&choice)?.pop());
+        if let Some(level) = picked {
+            self.form.set_text("$ISTORAGELEVEL", &level);
+            if let Some(model) = self.model.as_mut() {
+                model.storage_level = level;
+            }
+        }
+    }
+
     /// `$BTFINDPRODUCER` / `$BTFINDCONSUMER` (71667-71670).
     fn find_product_relations(&mut self, producer: bool) {
-        let (Some(model), Some(loaded)) = (self.model.as_ref(), self.loaded.as_ref()) else {
+        let Some(model) = self.model.as_ref() else {
             return;
         };
         let relation = if producer {
@@ -2668,16 +2579,8 @@ impl App {
         } else {
             Relation::Consumers
         };
-        if let Some(chosen) = crate::related::choose(
-            &mut self.picker_seam,
-            self.form.hwnd,
-            self.lang,
-            &self.resources,
-            loaded,
-            &self.texts,
-            &model.guid,
-            relation,
-        ) {
+        let guid = model.guid.clone();
+        if let Some(chosen) = self.related_object(&guid, relation) {
             self.load_search_result_guid(&chosen);
         }
     }
@@ -2736,23 +2639,8 @@ impl App {
         }
     }
 
-    /// Writable `DemandLayout` for the `$PRODPOP*` editor: the sandbox
-    /// `<settings-app-root>/product-demand` gets a copy of the shipped
-    /// `EditorFiles/Population` inputs once (`Temp/Population` is the working
-    /// copy created by `REFRESHDEMAND`).
-    fn demand_layout(&self) -> crate::demand_ui::DemandLayout {
-        let root = crate::paths::home(&self.resources);
-        if let Some(shipped) = self.resources.editor_files.as_ref() {
-            let _ = copy_sandbox_tree(
-                &shipped.join("Population"),
-                &root.join("EditorFiles").join("Population"),
-            );
-        }
-        crate::demand_ui::DemandLayout::new(root)
-    }
-
-    /// `LOADPRODUCTXML` → `REFRESHDEMAND(0)` (50421): the consumers of the
-    /// loaded product.
+    /// `LOADPRODUCTXML` → `REFRESHDEMAND(0)` (50421) + `REFRESHDEMANDVALUES`
+    /// (50199–50270): rebuild the demand editor for the current model.
     fn refresh_demand_panel(&mut self) {
         let Some(model) = self.model.as_ref() else {
             self.demand = None;
@@ -2760,7 +2648,7 @@ impl App {
         };
         let guid = model.guid.clone();
         let is_abstract = model.abstract_good;
-        let layout = self.demand_layout();
+        let layout = demand_layout(&self.resources);
         let mut demand = crate::product_demand::PopulationDemandEditor::new(layout);
         demand.reload_texts(&self.resources, self.lang);
         demand.set_product_guid(&guid);
@@ -3251,17 +3139,10 @@ impl App {
 
     /// `$BTADDPRODUCTLIST` (71729)
     fn add_product_list(&mut self) {
-        let request = QuickRequest {
-            mode: 1,
-            ..QuickRequest::new(
-                "_lListModerate;_lListColony01;_lListArctic;_lListAfrica",
-                -1,
-            )
-        };
-        for picked in self.quick_load(&request) {
-            let (name, guid) = picked.split_once("->").unwrap_or((&picked, ""));
-            self.form
-                .listview_add_row("$LPRODUCTLISTS", &[name.to_owned(), guid.to_owned()]);
+        let lists = "_lListModerate;_lListColony01;_lListArctic;_lListAfrica";
+        for guid in self.quick_load(&QuickRequest::new(lists, -1)) {
+            let row = [self.texts.text_for_id(&guid), guid];
+            self.form.listview_add_row("$LPRODUCTLISTS", &row);
         }
         self.sync_warehouse_model_from_listview();
     }
@@ -3431,9 +3312,8 @@ impl App {
         self.save_demand_values(); // 71753
         self.allocate_changed_description_guid();
         let model = self.model.clone()?;
-        // SAVEPRODUCT 56062: the asset points at the icon CREATEMOD copies. When
-        // no icon file is available the loaded path is kept (it is still valid).
-        let exported_icon = self
+        // 56062: the icon CREATEMOD copies. Without a file the old path stays.
+        let icon = self
             .current_icon_path()
             .filter(|path| Path::new(path).is_file())
             .map(|_| modtool_features::export::product_icon_filename(&model.name));
@@ -3454,30 +3334,8 @@ impl App {
             node,
             ..model.clone()
         };
-        for field in [
-            ProductField::Guid,
-            ProductField::Name,
-            ProductField::Price,
-            ProductField::Category,
-            ProductField::CivLevel,
-            ProductField::StorageLevel,
-            ProductField::Regions,
-            ProductField::ProductionRegions,
-            ProductField::Rail,
-            ProductField::Street,
-            ProductField::Strategic,
-            ProductField::Abstract,
-            ProductField::Morale,
-            ProductField::Expedition,
-        ] {
-            if let Err(error) = copy.write_field(&mut document, field) {
-                notes.push(format!("field {field:?} not written: {error}"));
-            }
-        }
-        // The description text itself goes to `texts_*.xml`; the asset only
-        // stores its GUID (56063).
-        if let Err(error) = copy.write_export_references(&mut document, exported_icon.as_deref()) {
-            notes.push(format!("icon/description reference not written: {error}"));
+        if let Err(error) = copy.write_export(&mut document, icon.as_deref()) {
+            notes.push(format!("asset not complete: {error}"));
         }
         let asset_xml = match modtool_anno::splitter::serialize_asset_xml(&document, node) {
             Ok(xml) => xml,
@@ -3987,217 +3845,6 @@ fn create_product_form(
     )
 }
 
-/// `GETUSERVALUE` dialog (70586-70655): 300x110 layered popup owned by the
-/// parent, `CREATEFRAME` chrome, centred label, input, OK/Cancel.
-pub(crate) fn build_prompt(
-    resources: &Resources,
-    lang: Lang,
-    parent: HWND,
-    message: &str,
-    default: &str,
-) -> Result<Prompt, String> {
-    let message_en: &'static str = Box::leak(message.to_owned().into_boxed_str());
-    let default_en: &'static str = Box::leak(default.to_owned().into_boxed_str());
-    let bookman = |pt: f32, weight: u16| FontSpec::new(pt, weight, "Bookman Old Style");
-    let base = ControlSpec {
-        instance: "",
-        line: 0,
-        function: "GETUSERVALUE",
-        kind: Kind::Button,
-        var: "",
-        text_key: "",
-        text_en: "",
-        text_de: "",
-        rect: Rect::new(0, 0, 0, 0),
-        style_value: -1,
-        style_expr: "",
-        exstyle_value: -1,
-        exstyle_expr: "",
-        parent: "",
-        image: "",
-        images: &[],
-        dynamic_image: false,
-        tooltip_key: "",
-        tooltip_en: "",
-        tooltip_de: "",
-        font: bookman(10.0, 400),
-        fg: -1,
-        bg: -3,
-        visible: true,
-        enabled: true,
-        checked: false,
-        condition: Condition::None,
-        init_kinds: &[],
-        init_lines: &[],
-    };
-    let pic = |instance: &'static str, line: u32, rect: Rect, image: &'static str| ControlSpec {
-        instance,
-        line,
-        kind: Kind::Pic,
-        rect,
-        image,
-        ..base
-    };
-    let label = ControlSpec {
-        instance: "G0005",
-        line: 70600,
-        kind: Kind::Label,
-        var: "$DEFINFOS",
-        text_en: message_en,
-        text_de: message_en,
-        rect: Rect::new(8, 16, 284, 24),
-        style_value: 1, // $SS_CENTER
-        tooltip_en: message_en,
-        tooltip_de: message_en,
-        ..base
-    };
-    let input = ControlSpec {
-        instance: "G0006",
-        line: 70603,
-        kind: Kind::Input,
-        var: "$DUSERINPUT",
-        text_en: default_en,
-        text_de: default_en,
-        rect: Rect::new(8, 36, 284, 24),
-        ..base
-    };
-    let (ok_en, ok_de) = ("OK", crate::form::translation_de("OK").unwrap_or("OK"));
-    let (cancel_en, cancel_de) = (
-        "Cancel",
-        crate::form::translation_de("Cancel").unwrap_or("Cancel"),
-    );
-    let ok = ControlSpec {
-        instance: "G0007",
-        line: 70617,
-        kind: Kind::Button,
-        var: "$_OK",
-        text_en: ok_en,
-        text_de: ok_de,
-        rect: Rect::new(77, 70, 68, 24),
-        style_value: 1, // $BS_DEFPUSHBUTTON (original BS_BITMAP defect fixed)
-        tooltip_en: ok_en,
-        tooltip_de: ok_de,
-        ..base
-    };
-    let cancel = ControlSpec {
-        instance: "G0008",
-        line: 70618,
-        kind: Kind::Button,
-        var: "$_NO",
-        text_en: cancel_en,
-        text_de: cancel_de,
-        rect: Rect::new(154, 70, 68, 24),
-        style_value: 0,
-        tooltip_en: cancel_en,
-        tooltip_de: cancel_de,
-        ..base
-    };
-    let specs: Vec<ControlSpec> = vec![
-        // CREATEFRAME($GUIW, $GUIH) 67733-67739: back_s (top), w, e, s.
-        pic("G0001", 67734, Rect::new(0, 0, 300, 4), "back_s.bmp"),
-        pic("G0002", 67735, Rect::new(0, 0, 4, 110), "back_w.bmp"),
-        pic("G0003", 67736, Rect::new(296, 0, 4, 110), "back_e.bmp"),
-        pic("G0004", 67737, Rect::new(0, 106, 300, 4), "back_s.bmp"),
-        label,
-        input,
-        ok,
-        cancel,
-    ];
-    let specs: &'static [ControlSpec] = Box::leak(specs.into_boxed_slice());
-    let window = WindowSpec {
-        title: "",
-        width: 300,
-        height: 110,
-        style: 0x8000_0000,
-        exstyle: 0x0008_0000,
-        color_key: 0x00FF_00FF,
-        background: 0x00DA_CF_A7,
-        function: "GETUSERVALUE",
-        source_line: 70591,
-    };
-    let form = NativeForm::create(
-        &window,
-        specs,
-        &[],
-        resources,
-        lang,
-        CreateOptions {
-            position: None,
-            owner: Some(parent),
-            manual_guid: false,
-            hidden: true,
-            initial_text: &[],
-            owner_offset: Some(((1600 - 300) / 2, (692 - 110) / 2)),
-        },
-    )?;
-    let value = form.text("$DUSERINPUT");
-    form.set_focus_var("$DUSERINPUT");
-    form.show();
-    // Select the existing text so typing replaces it.
-    if let Some(hwnd) = form.hwnd_by_var("$DUSERINPUT") {
-        unsafe {
-            windows_sys::Win32::UI::WindowsAndMessaging::SendMessageW(
-                hwnd, 0x00B1, // EM_SETSEL
-                0, -1,
-            );
-        }
-    }
-    Ok(Prompt {
-        form,
-        message: message.to_owned(),
-        value,
-        done: false,
-        accepted: false,
-    })
-}
-
-impl Prompt {
-    pub(crate) fn finish_ok(&mut self) {
-        self.value = self.form.text("$DUSERINPUT");
-        if self.value.is_empty() {
-            return;
-        }
-        self.done = true;
-        self.accepted = true;
-    }
-
-    /// Feed one event to the GETUSERVALUE prompt (Enter/Esc/OK/Cancel/close).
-    pub(crate) fn handle_event(&mut self, event: UiEvent) {
-        let hwnd = self.form.hwnd as isize;
-        match event {
-            UiEvent::Key { vk, .. } => match vk {
-                0x0D => self.finish_ok(),
-                0x1B => {
-                    self.done = true;
-                    self.accepted = false;
-                }
-                _ => {}
-            },
-            UiEvent::Close { window } if window == hwnd => {
-                self.done = true;
-                self.accepted = false;
-            }
-            UiEvent::Command { window, id, code } if window == hwnd => {
-                if let Some(var) = self.form.var_by_control_id(id) {
-                    if var == "$DUSERINPUT" && code == 0x0300 {
-                        self.value = self.form.text("$DUSERINPUT");
-                    } else if code == 0 {
-                        match var {
-                            "$_OK" => self.finish_ok(),
-                            "$_NO" => {
-                                self.done = true;
-                                self.accepted = false;
-                            }
-                            _ => {}
-                        }
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-}
-
 /// Format translation for tests and evidence helpers.
 pub fn lang_label(lang: Lang) -> &'static str {
     lang.gui_name()
@@ -4250,7 +3897,7 @@ fn product_list_modops(
             ));
         } else {
             out.push_str(&format!(
-                "<ModOp Type=\"addPrevSibling\" GUID=\"{list}\" Path=\"{path}/Item[Product='{position}']\">\n{item}"
+                "<ModOp Type=\"addprevsibling\" GUID=\"{list}\" Path=\"{path}/Item[Product='{position}']\">\n{item}"
             ));
         }
     };
@@ -4487,30 +4134,30 @@ mod tests {
         assert_eq!(app.model.as_ref().expect("model").guid, "1010254");
         // Persistent $G_HISTORY receives every locally loaded GUID.
         assert!(
-            crate::history_side::entries().contains(&"1010253".to_owned()),
+            crate::history::entries().contains(&"1010253".to_owned()),
             "initial bind recorded"
         );
         assert!(
-            crate::history_side::entries().contains(&"1010254".to_owned()),
+            crate::history::entries().contains(&"1010254".to_owned()),
             "import/load recorded"
         );
         // `$BTFINDERCUR` shows and hides the shared window; it stays open
         // while objects are loaded and lists them (58590, 52068).
         app.test_click("$BTFINDERCUR");
-        assert_eq!(crate::history_side::visible_rows(), Some(2));
+        assert_eq!(crate::history::visible_rows(), Some(2));
         app.test_set_import_result(Some("Cotton->1010253"));
         app.test_key(0x78, false);
         app.test_set_import_result(None);
-        assert_eq!(crate::history_side::visible_rows(), Some(2), "listed once");
+        assert_eq!(crate::history::visible_rows(), Some(2), "listed once");
         app.clear_history();
-        assert_eq!(crate::history_side::entries(), ["1010253"]);
-        assert_eq!(crate::history_side::visible_rows(), Some(1));
+        assert_eq!(crate::history::entries(), ["1010253"]);
+        assert_eq!(crate::history::visible_rows(), Some(1));
         app.test_click("$BTFINDERCUR");
-        assert_eq!(crate::history_side::visible_rows(), None);
+        assert_eq!(crate::history::visible_rows(), None);
         app.test_set_import_result(Some("Clothes->1010254"));
         app.test_click("$DEFIMPORT");
         app.test_set_import_result(None);
-        crate::history_side::close();
+        crate::history::close();
 
         // Cross-editor handoff: a FarmBuilding GUID queues the GUID and asks
         // the outer loop for the Farm editor instead of loading locally.
@@ -5001,8 +4648,59 @@ mod tests {
             exported_xml.contains("<GUID>1010253</GUID>"),
             "{exported_xml}"
         );
+        // Byte for byte what SAVEPRODUCT, SAVEMODTOOLDATA and BEAUTIFYXML
+        // (56048-56200) leave; the ModOps of the populations follow.
+        let author = &request.export.layout.author;
+        let expected = format!(
+            r#"<ModOps>
+  <!-- Author: {author} -->
+  <ModOp GUID="1010253" Type="Replace" Path="/">
+    <Asset>
+      <Values>
+        <Standard>
+          <GUID>1010253</GUID>
+          <Name>Cotton</Name>
+          <IconFilename>data/modgraphics/icons/icon_cotton.png</IconFilename>
+          <InfoDescription>11787</InfoDescription>
+        </Standard>
+        <Product>
+          <BasePrice>5</BasePrice>
+          <ProductCategory>11702</ProductCategory>
+          <CivLevel>2</CivLevel>
+          <AssociatedRegion>Moderate</AssociatedRegion>
+        </Product>
+        <ExpeditionAttribute>
+          <BaseMorale />
+          <ExpeditionAttributes />
+        </ExpeditionAttribute>
+      </Values>
+      <Template>Product</Template>
+      <ModTool>
+        <ModToolVersion>24.10.2022</ModToolVersion>
+        <ModToolTrigger>3;;;;;;;;</ModToolTrigger>
+        <ModToolRegions>Moderate</ModToolRegions>
+        <ModToolAuthor>{author}</ModToolAuthor>
+      </ModTool>
+    </Asset>
+  </ModOp>
+  <ModOp Type="add" GUID="120055" Path="/Values/ProductStorageList/ProductList">
+    <Item>
+      <Product>1010253</Product>
+    </Item>
+  </ModOp>
+  <ModOp Type="remove" GUID="120055" Path="/Values/ProductStorageList/ProductList/Item[Product=1010253]" />
+  <ModOp Type="add" GUID="120055" Path="/Values/ProductStorageList/ProductList">
+    <Item>
+      <Product>1010253</Product>
+    </Item>
+  </ModOp>
+"#
+        )
+        .replace('\n', "\r\n");
+        assert!(exported_xml.starts_with(&expected), "{exported_xml}");
+        assert!(exported_xml.ends_with(" />\r\n</ModOps>"), "{exported_xml}");
         let tag = fs::read_to_string(first_folder.join("modtool.tag")).expect("read modtool.tag");
-        assert!(tag.contains("Product"), "{tag}");
+        assert_eq!(tag, "[ModTool]\r\nProduct\r\n");
         assert!(
             first_folder
                 .join("data/config/gui/texts_english.xml")
@@ -5081,14 +4779,6 @@ mod tests {
         assert!(replaced.replaced_existing);
         assert_eq!(replaced.overwritten_guid.as_deref(), Some("1010253"));
         assert_eq!(replaced.removed_wrappers, 2);
-        assert!(
-            replaced
-                .notes
-                .iter()
-                .any(|note| note.contains("1010253") && note.contains("wrapper")),
-            "{:?}",
-            replaced.notes
-        );
         assert!(!marker.exists(), "old folder contents were replaced");
         assert!(
             !old_wrapper.exists(),

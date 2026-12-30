@@ -10,7 +10,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::desaturate::ModalDesaturation;
-use crate::form::Lang;
+use crate::form::{ControlSpec, Lang};
 use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, pump_messages};
 use crate::resources::Resources;
 
@@ -28,11 +28,27 @@ pub trait ToolDialog {
 
     /// Called after every round of messages.
     fn idle(&mut self) {}
+
+    /// Blocks the editor while the window is open.
+    fn desaturate(&self, parent: HWND, resources: &Resources) -> ModalDesaturation {
+        ModalDesaturation::on(parent, resources)
+    }
 }
 
 /// Create the hidden form `id` in the middle of the editor `parent`.
 pub fn create_form(
     id: &str,
+    parent: HWND,
+    lang: Lang,
+    resources: &Resources,
+) -> Result<NativeForm, String> {
+    create_form_with(id, None, parent, lang, resources)
+}
+
+/// [`create_form`] with other controls than the ones of the table.
+pub fn create_form_with(
+    id: &str,
+    controls: Option<&'static [ControlSpec]>,
     parent: HWND,
     lang: Lang,
     resources: &Resources,
@@ -50,7 +66,7 @@ pub fn create_form(
     };
     NativeForm::create(
         &spec.window,
-        spec.controls,
+        controls.unwrap_or(spec.controls),
         spec.menus,
         resources,
         lang,
@@ -61,7 +77,7 @@ pub fn create_form(
 /// Show the window and block `parent` until it is finished. Closing `parent`
 /// meanwhile closes the window first.
 pub fn run<D: ToolDialog>(dialog: D, parent: HWND, resources: &Resources) -> D {
-    let blocked = ModalDesaturation::on(parent, resources);
+    let blocked = dialog.desaturate(parent, resources);
     run_blocking(dialog, parent, blocked)
 }
 

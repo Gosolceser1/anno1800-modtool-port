@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use modtool_anno::splitter::serialize_asset_xml;
 use modtool_core::autoit::autoit_int;
 use modtool_features::buildmenu::{BuildMenuLayout, InsertMode};
-use modtool_features::editors::{FactoryIndex, fix_main_factory};
+use modtool_features::editors::{FactoryIndex, clone_farm_field_wrapper, fix_main_factory};
 use modtool_features::export::{ExportRequest, LanguagesRequest, ModToolData};
 use modtool_features::settings::Settings;
 use modtool_features::translation::GameTextDictionary;
@@ -19,21 +19,22 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL};
 
 use crate::app::{
     APP_TITLE, EditorKind, LaunchOptions, PickerSeam, apply_export_modtool_block,
-    base_modtool_data, modtool_author, pick_id_cache, pick_model, pick_quick,
+    base_modtool_data, modtool_author, pick_quick,
 };
 use crate::createmod_ui::CreateModRequest;
 use crate::desaturate::ModalDesaturation;
 use crate::editor_tools::*;
 use crate::popups::{Choice, Rows};
+use crate::related::Relation;
 use crate::search::{FilterXmlResult, find_by_xml};
-use crate::form::{Kind, Lang, translate};
+use crate::form::{COL_GREEN, Kind, Lang, translate};
 use crate::form_data_buildings::{
     FACTORY_CONTROLS, FACTORY_EXTRAS_CONTROLS, FACTORY_EXTRAS_WINDOW, FACTORY_MENUS,
     FACTORY_WINDOW, FARM_CONTROLS, FARM_EXTRAS_CONTROLS, FARM_EXTRAS_WINDOW, FARM_MENUS,
     FARM_WINDOW,
 };
-use crate::history_side::HistoryHost;
-use crate::load_helpers::show_guid;
+use crate::history::HistoryHost;
+use crate::load_helpers::{object_file, show_guid};
 use crate::loader::{CatalogLoader, LoadTarget, LoadedCatalog, LoaderEvent, load_object};
 use crate::menu_panel::{self, MenuPanel, PanelHost, PanelObject, menu_use, set_rows_mode};
 use crate::native::{
@@ -246,13 +247,10 @@ fn ctrl_pressed() -> bool {
 }
 
 impl HistoryHost for BuildingApp {
-    fn history_context(&self) -> crate::history_side::HistoryContext<'_> {
-        crate::history_side::HistoryContext {
+    fn history_context(&self) -> crate::history::HistoryContext<'_> {
+        crate::history::HistoryContext {
             window: self.form.hwnd,
-            lang: self.lang,
-            resources: &self.resources,
-            loaded: self.loaded.as_ref(),
-            texts: &self.texts,
+            objects: self.icons(),
             guid: self
                 .model
                 .as_ref()
@@ -286,6 +284,12 @@ impl BuildingApp {
             texts: &self.texts,
             lang: self.lang,
         }
+    }
+
+    /// An object that `SHOWRELATEDITEMS` and its like offer for `guid`.
+    fn related_object(&mut self, guid: &str, relation: Relation) -> Option<String> {
+        let picked = self.picker_seam.picked.take();
+        picked.or_else(|| crate::related::choose(self.form.hwnd, &self.icons(), guid, relation))
     }
 
     /// `QUICKLOAD` with this editor's data.
@@ -430,6 +434,7 @@ impl BuildingApp {
 
     /// The lists and the state before the first object (71801-71829, 72304).
     fn initialise_controls(&mut self) {
+        crate::model_viewer::bind_button(&self.form, "$BTMODELVIEW", &self.resources);
         self.fertility_items = fertility_combo_items(
             self.resources.editor_files.as_deref(),
             &self.texts,
@@ -486,7 +491,6 @@ impl BuildingApp {
             .map(|ms| self.started + Duration::from_millis(ms));
         loop {
             self.poll_loader();
-            crate::model_viewer::update_button(&self.form, &self.resources, "$BTMODELVIEW");
             if self.opts.exit_after_bind && self.bound_once {
                 self.quit = true;
             }
