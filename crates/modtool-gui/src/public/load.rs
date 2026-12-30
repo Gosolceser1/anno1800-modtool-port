@@ -87,10 +87,7 @@ impl PublicApp {
         if name != guid {
             model.name = name;
         }
-        self.trigger = TriggerState {
-            bind: crate::trigger_panel::bound(),
-            ..TriggerState::default()
-        };
+        self.trigger = crate::trigger_panel::before_search(&self.form);
         if crate::paths::uses_home()
             && let Some(trigger) = save_tools::find_triggers(
                 self.form.hwnd,

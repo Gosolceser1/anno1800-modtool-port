@@ -1,14 +1,11 @@
 //! The Public editor's object: `__LOADPUBLICXML` (60305) reads an asset into
 //! the texts of the form, `SAVEPUBLIC` (60688) writes all of them back.
 
-use modtool_core::asset_xml::{Document, NodeId};
+use modtool_core::asset_xml::{Document, NodeId, XmlError};
 use modtool_core::autoit::autoit_int;
 
 use crate::costs::shown_cost;
-use crate::editors::{
-    EditorError, RegionSet, TerrainType, ensure_path, mod_icon_filename, path_node, path_text,
-    remove_children_named, replace_child_text,
-};
+use crate::editors::{RegionSet, TerrainType, mod_icon_filename, path_node, path_text};
 use crate::editors_objects::{
     ModOpRequest, SERVICE_TAGS, WORKFORCE_AFRICA, WORKFORCE_ARCTIC, WORKFORCE_COLONY01,
 };
@@ -332,165 +329,150 @@ impl PublicModel {
         model
     }
 
-    /// `SAVEPUBLIC` (60752-60988): write every field into `asset`.
+    /// `SAVEPUBLIC` (60752-60988): write every field into the `Asset` of `doc`.
     /// `model_file` is the file of the chosen 3D model, if there is one.
-    pub fn save(
-        &self,
-        doc: &mut Document,
-        asset: NodeId,
-        model_file: Option<&str>,
-    ) -> Result<(), EditorError> {
-        let values = ensure_path(doc, asset, &["Values"])?;
-        let section = |doc: &Document, name: &str| doc.child(values, name);
-        let fits_rail = self.rail_input(doc, asset) == OIL;
-
-        replace_child_text(doc, asset, "Template", &self.template)?;
-        let standard = ensure_path(doc, values, &["Standard"])?;
+    pub fn save(&self, doc: &mut Document, model_file: Option<&str>) -> Result<(), XmlError> {
+        let oil = self.rail_input(doc) == OIL;
+        doc.replace_node("Asset", "Template", &self.template)?;
         for (name, text) in [
             ("GUID", self.guid.as_str()),
             ("Name", &self.name),
             ("IconFilename", &mod_icon_filename(&self.name)),
             ("InfoDescription", &self.description_guid),
         ] {
-            replace_child_text(doc, standard, name, text)?;
+            put(doc, "Asset/Values/Standard", name, text)?;
         }
+        let variations = "Asset/Values/Object/Variations";
         if let Some(file) = model_file
-            && let Some(variations) = path_node(doc, values, &["Object", "Variations"])
+            && has(doc, variations)
         {
-            let item = ensure_path(doc, variations, &["Item"])?;
-            replace_child_text(doc, item, "Filename", file)?;
+            let item = format!("{variations}/Item");
+            ensure(doc, &item)?;
+            doc.replace_node(&(item + "[1]"), "Filename", file)?;
         }
 
         let family = self.family();
         if self.template == "Shipyard" {
-            self.save_shipyard(doc, values)?;
-        } else if !matches!(family, PublicFamily::Pier | PublicFamily::Warehouse)
-            && let Some(node) = section(doc, "LogisticNode")
-        {
-            let (layers, count) = if fits_rail {
+            self.save_shipyard(doc)?;
+        } else if !matches!(family, PublicFamily::Pier | PublicFamily::Warehouse) {
+            let (layers, count) = if oil {
                 ("Street;Railway", "0")
             } else {
                 ("Street", "1")
             };
-            replace_child_text(doc, node, "PathLayers", layers)?;
-            replace_child_text(doc, node, "TransporterCountMax", count)?;
+            let node = "Asset/Values/LogisticNode";
+            doc.replace_node(node, "PathLayers", layers)?;
+            doc.replace_node(node, "TransporterCountMax", count)?;
         }
         match family {
-            PublicFamily::Pier | PublicFamily::Warehouse => self.save_warehouse(doc, values)?,
+            PublicFamily::Pier | PublicFamily::Warehouse => self.save_warehouse(doc)?,
             PublicFamily::Culture => {
-                let owner = ensure_path(doc, values, &["ModuleOwner"])?;
-                set_number(doc, owner, &["ModuleBuildRadius"], &self.full_distance)?;
-                set_number(doc, values, &CONNECTORS, &self.no_distance)?;
+                let owner = "Asset/Values/ModuleOwner";
+                put_number(doc, owner, "ModuleBuildRadius", &self.full_distance)?;
+                let connector = format!("{owner}/ModuleLimits/Connector");
+                put_number(doc, &connector, "Limit", &self.no_distance)?;
             }
-            PublicFamily::Service | PublicFamily::Powerplant => self.save_service(doc, values)?,
+            PublicFamily::Service | PublicFamily::Powerplant => self.save_service(doc)?,
             PublicFamily::Heater => {
-                let heat = ensure_path(doc, values, &["HeatProvider"])?;
-                replace_child_text(doc, heat, "HeatRange", &self.full_distance)?;
-                self.save_input(doc, values)?;
+                let heat = "Asset/Values/HeatProvider";
+                put(doc, heat, "HeatRange", &self.full_distance)?;
+                self.save_input(doc)?;
             }
-            PublicFamily::Institution => self.save_institution(doc, values)?,
+            PublicFamily::Institution => self.save_institution(doc)?,
             PublicFamily::Guildhouse => {
-                let container = ensure_path(doc, values, &["ItemContainer"])?;
-                let old = path_text(doc, values, &OVERLAP).unwrap_or_default();
+                let container = "Asset/Values/ItemContainer";
+                let overlap = format!("{container}/{}", OVERLAP[1]);
                 if self.overlap {
-                    replace_child_text(doc, container, OVERLAP[1], "none")?;
-                } else if old == "none" {
+                    put(doc, container, OVERLAP[1], "none")?;
+                } else if doc.value(&overlap).as_deref() == Some("none") {
                     // The original forgets this, so the box could not be
                     // cleared.
-                    remove_children_named(doc, container, OVERLAP[1])?;
+                    doc.delete_node(&overlap)?;
                 }
-                replace_child_text(doc, container, "SocketScopeRadius", &self.full_distance)?;
+                put(doc, container, "SocketScopeRadius", &self.full_distance)?;
                 let sockets = autoit_int(&self.no_distance).clamp(1, 4).to_string();
-                replace_child_text(doc, container, "SocketCount", &sockets)?;
+                put(doc, container, "SocketCount", &sockets)?;
             }
             PublicFamily::Research | PublicFamily::Shipyard | PublicFamily::Other => {}
         }
-        self.save_terrain(doc, values)?;
-        self.save_costs(doc, values)?;
-        if let Some(building) = section(doc, "Building") {
-            let regions = self.regions.to_region_string();
-            replace_child_text(doc, building, "AssociatedRegions", &regions)?;
-        }
-        Ok(())
+        self.save_terrain(doc)?;
+        self.save_costs(doc)?;
+        let regions = self.regions.to_region_string();
+        doc.replace_node("Asset/Values/Building", "AssociatedRegions", &regions)
     }
 
     /// The product the building is supplied with. The original looks at the
     /// one before the change.
-    fn rail_input(&self, doc: &Document, asset: NodeId) -> String {
+    fn rail_input(&self, doc: &Document) -> String {
         let family = self.family();
         if matches!(family, PublicFamily::Powerplant | PublicFamily::Heater)
             && !self.output.is_empty()
         {
             return self.output.clone();
         }
-        let path = ["Values", "FactoryBase", "FactoryInputs", "Item", "Product"];
-        path_text(doc, asset, &path).unwrap_or_default()
+        doc.value("Asset/Values/FactoryBase/FactoryInputs/Item/Product")
+            .unwrap_or_default()
     }
 
-    fn save_shipyard(&self, doc: &mut Document, values: NodeId) -> Result<(), EditorError> {
-        if let Some(node) = path_node(doc, values, &POWER[..1]) {
-            let power = if self.needs_power { "1" } else { "0" };
-            replace_child_text(doc, node, POWER[1], power)?;
-        }
-        if let Some(yard) = path_node(doc, values, &["Shipyard"]) {
-            let options = renew(doc, yard, "AssemblyOptions")?;
-            for ship in &self.ships {
-                add_item(doc, options, &[("Vehicle", ship)])?;
-            }
+    fn save_shipyard(&self, doc: &mut Document) -> Result<(), XmlError> {
+        let power = if self.needs_power { "1" } else { "0" };
+        doc.replace_node("Asset/Values/Industrializable", POWER[1], power)?;
+        let yard = "Asset/Values/Shipyard";
+        doc.replace_node(yard, "AssemblyOptions", "")?;
+        for ship in &self.ships {
+            add_item(
+                doc,
+                &format!("{yard}/AssemblyOptions"),
+                &[("Vehicle", ship)],
+            )?;
         }
         Ok(())
     }
 
-    fn save_warehouse(&self, doc: &mut Document, values: NodeId) -> Result<(), EditorError> {
-        let had_upgrade = path_text(doc, values, &["Upgradable", "NextGUID"])
+    fn save_warehouse(&self, doc: &mut Document) -> Result<(), XmlError> {
+        let upgradable = "Asset/Values/Upgradable";
+        let had_upgrade = doc
+            .value(&format!("{upgradable}/NextGUID"))
             .is_some_and(|guid| !guid.is_empty());
-        set_number(
-            doc,
-            values,
-            &["Building", "PickingAsset"],
-            &self.picking_asset,
-        )?;
-        set_number(doc, values, &["Upgradable", "NextGUID"], &self.upgrade)?;
+        let building = "Asset/Values/Building";
+        put_number(doc, building, "PickingAsset", &self.picking_asset)?;
+        put_number(doc, upgradable, "NextGUID", &self.upgrade)?;
         if autoit_int(&self.upgrade) > 0 && !had_upgrade {
             // A new upgrade costs twice as much as the building.
-            let upgradable = ensure_path(doc, values, &["Upgradable"])?;
-            let costs = renew(doc, upgradable, "UpgradeCost")?;
+            doc.replace_node(upgradable, "UpgradeCost", "")?;
+            let list = format!("{upgradable}/UpgradeCost");
             for cost in &self.costs {
                 let amount = autoit_int(&cost.amount);
                 if amount > 0 {
                     let amount = (amount * 2).to_string();
-                    add_item(
-                        doc,
-                        costs,
-                        &[("Amount", &amount), ("Ingredient", &cost.guid)],
-                    )?;
+                    let fields = [("Amount", amount.as_str()), ("Ingredient", &cost.guid)];
+                    add_item(doc, &list, &fields)?;
                 }
             }
         }
         let [first, second, tier] = &self.warehouse;
-        set_number(doc, values, &["Upgradable", "CurrentTier"], tier)?;
+        put_number(doc, upgradable, "CurrentTier", tier)?;
         if self.family() == PublicFamily::Pier {
-            set_text(doc, values, &["LoadingPier", "LoadingSpeed"], first)?;
-            set_text(doc, values, &["LoadingPier", "NumOfPiers"], second)
+            let pier = "Asset/Values/LoadingPier";
+            put_text(doc, pier, "LoadingSpeed", first)?;
+            put_text(doc, pier, "NumOfPiers", second)
         } else {
-            set_text(
-                doc,
-                values,
-                &["Warehouse", "WarehouseStorage", "StorageMax"],
-                first,
-            )?;
-            set_text(doc, values, &QUEUE, second)
+            let storage = "Asset/Values/Warehouse/WarehouseStorage";
+            put_text(doc, storage, "StorageMax", first)?;
+            let queue = "Asset/Values/LogisticNode/QueueConfiguration";
+            put_text(doc, queue, QUEUE[2], second)
         }
     }
 
-    fn save_service(&self, doc: &mut Document, values: NodeId) -> Result<(), EditorError> {
-        let service = ensure_path(doc, values, &["PublicService"])?;
+    fn save_service(&self, doc: &mut Document) -> Result<(), XmlError> {
+        let service = "Asset/Values/PublicService";
+        ensure(doc, service)?;
         for (name, distance) in [
             ("FullSatisfactionDistance", &self.full_distance),
             ("NoSatisfactionDistance", &self.no_distance),
         ] {
             if !distance.is_empty() {
-                replace_child_text(doc, service, name, distance)?;
+                doc.replace_node(service, name, distance)?;
             }
         }
         let mut product = &self.output;
@@ -498,32 +480,32 @@ impl PublicModel {
             // Not the input: the original writes that when no output is
             // chosen, and the plant would supply oil instead of electricity.
             product = &self.output_power;
-            let plant = ensure_path(doc, values, &["Powerplant"])?;
-            replace_child_text(doc, plant, "IndustrializationDistance", &self.no_distance)?;
-            replace_child_text(doc, plant, "ElectricityDistance", &self.no_distance)?;
-            self.save_input(doc, values)?;
+            let plant = "Asset/Values/Powerplant";
+            put(doc, plant, "IndustrializationDistance", &self.no_distance)?;
+            put(doc, plant, "ElectricityDistance", &self.no_distance)?;
+            self.save_input(doc)?;
         }
+        let outputs = format!("{service}/{}", SERVICE_PRODUCT[1]);
         if product.is_empty() {
-            remove_children_named(doc, service, SERVICE_PRODUCT[1])?;
-            return Ok(());
+            return doc.delete_node(&outputs);
         }
-        let outputs = renew(doc, service, SERVICE_PRODUCT[1])?;
-        add_item(doc, outputs, &[("Product", product)])
+        doc.replace_node(service, SERVICE_PRODUCT[1], "")?;
+        add_item(doc, &outputs, &[("Product", product)])
     }
 
     /// The input of power plants and heaters.
-    fn save_input(&self, doc: &mut Document, values: NodeId) -> Result<(), EditorError> {
+    fn save_input(&self, doc: &mut Document) -> Result<(), XmlError> {
         if self.output.is_empty() {
             return Ok(());
         }
         let or = |text: &str, default: &str| {
             if autoit_int(text) == 0 { default } else { text }.to_owned()
         };
-        let factory = ensure_path(doc, values, &["FactoryBase"])?;
-        let inputs = renew(doc, factory, "FactoryInputs")?;
+        let factory = "Asset/Values/FactoryBase";
+        put(doc, factory, "FactoryInputs", "")?;
         add_item(
             doc,
-            inputs,
+            &format!("{factory}/FactoryInputs"),
             &[
                 ("Product", &self.output),
                 ("Amount", &or(&self.input_amount, "1")),
@@ -532,45 +514,46 @@ impl PublicModel {
         )
     }
 
-    fn save_institution(&self, doc: &mut Document, values: NodeId) -> Result<(), EditorError> {
-        let influencer = renew(doc, values, "IncidentInfluencer")?;
-        let influence = renew(doc, influencer, "Influence")?;
+    fn save_institution(&self, doc: &mut Document) -> Result<(), XmlError> {
+        let influencer = "Asset/Values/IncidentInfluencer";
+        doc.replace_node("Asset/Values", "IncidentInfluencer", "")?;
+        doc.create_child_node(influencer, "Influence", "")?;
         let mut incidents = Vec::new();
         for (tag, service) in SERVICE_TAGS.into_iter().zip(&self.services) {
             if service.value.is_empty() || service.distance.is_empty() {
                 continue;
             }
-            let node = renew(doc, influence, tag)?;
-            replace_child_text(doc, node, "Influence", &service.value)?;
-            replace_child_text(doc, node, "Distance", &service.distance)?;
+            let influence = format!("{influencer}/Influence");
+            doc.create_child_node(&influence, tag, "")?;
+            let node = format!("{influence}/{tag}");
+            doc.create_child_node(&node, "Influence", &service.value)?;
+            doc.create_child_node(&node, "Distance", &service.distance)?;
             if tag != "Explosion" {
                 incidents.push(tag);
             }
         }
-        let resolver = renew(doc, values, "IncidentResolver")?;
+        let resolver = "Asset/Values/IncidentResolver";
+        doc.replace_node("Asset/Values", "IncidentResolver", "")?;
         let count = if autoit_int(&self.resolver_count) == 0 {
             "2"
         } else {
             &self.resolver_count
         };
-        replace_child_text(doc, resolver, "ResolverUnitCount", count)?;
+        doc.create_child_node(resolver, "ResolverUnitCount", count)?;
         for (name, text) in self.resolver.unwrap_or(Resolver::Arctic).fields() {
-            replace_child_text(doc, resolver, name, text)?;
+            doc.create_child_node(resolver, name, text)?;
             if *name == "SpecialUnit" {
-                replace_child_text(doc, resolver, "ResolvableIncidents", &incidents.join(";"))?;
+                let incidents = incidents.join(";");
+                doc.create_child_node(resolver, "ResolvableIncidents", &incidents)?;
             }
         }
         Ok(())
     }
 
     /// `XMLOUTPUTTERRAINTYPE` (59358)
-    fn save_terrain(&self, doc: &mut Document, values: NodeId) -> Result<(), EditorError> {
-        if let Some(building) = doc.child(values, "Building") {
-            replace_child_text(doc, building, "TerrainType", self.terrain.as_xml())?;
-        }
-        let Some(blocking) = doc.child(values, "Blocking") else {
-            return Ok(());
-        };
+    fn save_terrain(&self, doc: &mut Document) -> Result<(), XmlError> {
+        let building = "Asset/Values/Building";
+        doc.replace_node(building, "TerrainType", self.terrain.as_xml())?;
         let decals = self.decals && self.terrain != TerrainType::Terrain;
         let fields: &[(&str, &str)] = if !decals {
             &[
@@ -593,36 +576,35 @@ impl PublicModel {
             ]
         };
         for (name, text) in fields {
-            replace_child_text(doc, blocking, name, text)?;
+            doc.replace_node("Asset/Values/Blocking", name, text)?;
         }
         Ok(())
     }
 
     /// `XMLSETCOSTS($OUTFILE, 1)` (59836): always all six items, because the
     /// game completes them by position.
-    fn save_costs(&self, doc: &mut Document, values: NodeId) -> Result<(), EditorError> {
-        let cost = renew(doc, values, "Cost")?;
-        let costs = renew(doc, cost, "Costs")?;
+    fn save_costs(&self, doc: &mut Document) -> Result<(), XmlError> {
+        let cost = "Asset/Values/Cost";
+        doc.replace_node("Asset/Values", "Cost", "")?;
+        doc.create_child_node(cost, "Costs", "")?;
         for (index, row) in self.costs.iter().enumerate() {
             let mut fields = [("Ingredient", row.guid.as_str()), ("Amount", &row.amount)];
             // 59869: the last two have the amount first.
             if index > 3 {
                 fields.reverse();
             }
-            add_item(doc, costs, &fields)?;
+            add_item(doc, &format!("{cost}/Costs"), &fields)?;
         }
         for (name, text) in [
             ("InfluenceCostType", &self.influence_type),
             ("InfluenceCostPoints", &self.influence_points),
         ] {
             if !text.is_empty() {
-                replace_child_text(doc, cost, name, text)?;
+                doc.create_child_node(cost, name, text)?;
             }
         }
-        let Some(maintenance) = doc.child(values, "Maintenance") else {
-            return Ok(());
-        };
-        let list = renew(doc, maintenance, "Maintenances")?;
+        let maintenance = "Asset/Values/Maintenance";
+        doc.replace_node(maintenance, "Maintenances", "")?;
         for row in &self.maintenance {
             if autoit_int(&row.guid) <= 0 {
                 continue;
@@ -632,7 +614,7 @@ impl PublicModel {
             if row.guid == COINS {
                 fields.push(("InactiveAmount", &half));
             }
-            add_item(doc, list, &fields)?;
+            add_item(doc, &format!("{maintenance}/Maintenances"), &fields)?;
         }
         Ok(())
     }
@@ -745,46 +727,47 @@ fn half(amount: i64) -> String {
     format!("{}{point}", amount / 2)
 }
 
-/// An empty element `name` in place of the old one.
-fn renew(doc: &mut Document, parent: NodeId, name: &str) -> Result<NodeId, EditorError> {
-    remove_children_named(doc, parent, name)?;
-    ensure_path(doc, parent, &[name])
+fn has(doc: &Document, path: &str) -> bool {
+    !doc.select(path).is_empty()
 }
 
-fn add_item(doc: &mut Document, list: NodeId, fields: &[(&str, &str)]) -> Result<(), EditorError> {
-    let item = doc.new_element("Item")?;
-    doc.append_child(list, item)?;
-    for (name, text) in fields {
-        replace_child_text(doc, item, name, text)?;
+/// Add the elements of `path` below `Asset` that are missing.
+fn ensure(doc: &mut Document, path: &str) -> Result<(), XmlError> {
+    if let Some((parent, name)) = path.rsplit_once('/')
+        && !has(doc, path)
+    {
+        ensure(doc, parent)?;
+        doc.create_child_node(parent, name, "")?;
     }
     Ok(())
+}
+
+/// `_XMLREPLACE` for a section that the asset may not have yet.
+fn put(doc: &mut Document, path: &str, name: &str, text: &str) -> Result<(), XmlError> {
+    ensure(doc, path)?;
+    doc.replace_node(path, name, text)
 }
 
 /// Write the text, or leave the element out when there is none: an empty
 /// number is no number.
-fn set_text(
-    doc: &mut Document,
-    from: NodeId,
-    path: &[&str],
-    text: &str,
-) -> Result<(), EditorError> {
-    let (name, parents) = path.split_last().expect("path");
-    if !text.is_empty() {
-        let parent = ensure_path(doc, from, parents)?;
-        replace_child_text(doc, parent, name, text)?;
-    } else if let Some(parent) = path_node(doc, from, parents) {
-        remove_children_named(doc, parent, name)?;
+fn put_text(doc: &mut Document, path: &str, name: &str, text: &str) -> Result<(), XmlError> {
+    if text.is_empty() {
+        doc.delete_node(&format!("{path}/{name}"))
+    } else {
+        put(doc, path, name, text)
     }
-    Ok(())
 }
 
-/// Like [`set_text`], but only numbers above 0 are written.
-fn set_number(
-    doc: &mut Document,
-    from: NodeId,
-    path: &[&str],
-    text: &str,
-) -> Result<(), EditorError> {
+/// Like [`put_text`], but only numbers above 0 are written.
+fn put_number(doc: &mut Document, path: &str, name: &str, text: &str) -> Result<(), XmlError> {
     let text = if autoit_int(text) > 0 { text } else { "" };
-    set_text(doc, from, path, text)
+    put_text(doc, path, name, text)
+}
+
+fn add_item(doc: &mut Document, list: &str, fields: &[(&str, &str)]) -> Result<(), XmlError> {
+    doc.create_child_node(list, "Item", "")?;
+    for (name, text) in fields {
+        doc.create_child_node(&format!("{list}/Item[last()]"), name, text)?;
+    }
+    Ok(())
 }

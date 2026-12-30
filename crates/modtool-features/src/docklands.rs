@@ -3443,7 +3443,9 @@ pub struct RestoreOutcome {
 
 fn docklands_trigger_fragments(state: &TriggerState) -> Vec<(TriggerFragment, TriggerRole)> {
     match state.mode {
-        TriggerMode::AlwaysTrue => vec![(TriggerFragment::AlwaysTrue, TriggerRole::Unlock)],
+        TriggerMode::AlwaysTrue | TriggerMode::Unset => {
+            vec![(TriggerFragment::AlwaysTrue, TriggerRole::Unlock)]
+        }
         TriggerMode::Objects => vec![
             (
                 TriggerFragment::Object {

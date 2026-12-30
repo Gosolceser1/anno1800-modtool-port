@@ -87,6 +87,7 @@ pub(crate) fn show_mode(form: &NativeForm, mode: TriggerMode) {
         form.set_checked(var, radio == mode);
     }
     let enabled = mode != TriggerMode::Always;
+    let all = mode == TriggerMode::Unset;
     for var in ["$LBLTRIG1", "$LBLTRIG2"] {
         form.set_enabled_var(var, enabled);
     }
@@ -101,7 +102,7 @@ pub(crate) fn show_mode(form: &NativeForm, mode: TriggerMode) {
             form.set_enabled_var(vars.amount, false);
             continue;
         }
-        let used = population == (mode == TriggerMode::Population);
+        let used = all || population == (mode == TriggerMode::Population);
         if used {
             form.set_enabled_var(vars.button, true);
             form.set_enabled_var(vars.amount, true);
@@ -120,7 +121,7 @@ pub(crate) fn read(form: &NativeForm) -> TriggerState {
             .into_iter()
             .find(|(var, _)| form.is_checked(var))
             .map(|(_, mode)| mode)
-            .unwrap_or_default(),
+            .unwrap_or(TriggerMode::Unset),
         bind: bound(),
         ..TriggerState::default()
     };
@@ -133,6 +134,22 @@ pub(crate) fn read(form: &NativeForm) -> TriggerState {
         };
     }
     state
+}
+
+/// The state before `FINDTRIGGERS` looks for the triggers of a new object.
+/// Farm and Public open without a checked radio button, and only triggers
+/// about the population check one (63494).
+pub(crate) fn before_search(form: &NativeForm) -> TriggerState {
+    let unset = !RADIOS.into_iter().any(|(var, _)| form.is_checked(var));
+    TriggerState {
+        mode: if unset {
+            TriggerMode::Unset
+        } else {
+            TriggerMode::Always
+        },
+        bind: bound(),
+        ..TriggerState::default()
+    }
 }
 
 /// What the panel needs from its editor.

@@ -122,7 +122,7 @@ impl PublicApp {
             &self.form.text("$IMODELGUID"),
         );
         model
-            .save(&mut document, asset, model_file.as_deref())
+            .save(&mut document, model_file.as_deref())
             .map_err(|error| error.to_string())?;
         let asset_xml = serialize_asset_xml(&document, asset).map_err(|error| error.to_string())?;
 
@@ -136,6 +136,7 @@ impl PublicApp {
                 state: &self.trigger,
                 chain_guid: None,
                 reset: false,
+                for_game_objects: true,
             },
             &self.texts,
             self.loaded.as_ref(),

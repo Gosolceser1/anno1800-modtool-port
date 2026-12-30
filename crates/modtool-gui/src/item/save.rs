@@ -161,6 +161,7 @@ impl ItemApp {
                 state: &self.trigger,
                 chain_guid: None,
                 reset: false,
+                for_game_objects: false,
             },
             &self.texts,
             self.loaded.as_ref(),

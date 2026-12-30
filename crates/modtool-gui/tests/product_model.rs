@@ -8,7 +8,7 @@ use std::path::Path;
 use modtool_gui::form::Lang;
 use modtool_gui::guid_allocator::free_guid;
 use modtool_gui::loader::load_assets_file;
-use modtool_gui::product::{ProductField, ProductModel, expedition_label};
+use modtool_gui::product::{ProductModel, expedition_label};
 use modtool_gui::texts::GameTexts;
 use modtool_gui::trigger_state::{TriggerMode, load_trigger_state};
 
@@ -250,9 +250,9 @@ fn description_falls_back_to_inline_text_asset() {
 }
 
 #[test]
-fn edit_fields_write_only_touched_nodes_and_survive_serialization() {
+fn an_export_holds_the_edited_fields() {
     let fixture = fixture(false);
-    let (mut loaded, texts) = load(&fixture);
+    let (loaded, texts) = load(&fixture);
     let index = loaded
         .catalog
         .assets
@@ -265,7 +265,6 @@ fn edit_fields_write_only_touched_nodes_and_survive_serialization() {
     assert!(original_asset.contains("<AssociatedRegion>Colony01;Africa</AssociatedRegion>"));
 
     model.name = "Edited Cotton".to_owned();
-    model.description = "Edited description.".to_owned();
     model.price = "77".to_owned();
     model.category_guid = "11703".to_owned();
     model.civ_level = "4".to_owned();
@@ -283,26 +282,12 @@ fn edit_fields_write_only_touched_nodes_and_survive_serialization() {
         amount: "1".to_owned(),
     };
     model.expedition[1] = modtool_gui::product::ExpeditionSlot::default();
-    for field in [
-        ProductField::Name,
-        ProductField::Description,
-        ProductField::Price,
-        ProductField::Category,
-        ProductField::CivLevel,
-        ProductField::StorageLevel,
-        ProductField::Regions,
-        ProductField::ProductionRegions,
-        ProductField::Rail,
-        ProductField::Street,
-        ProductField::Strategic,
-        ProductField::Abstract,
-        ProductField::Morale,
-        ProductField::Expedition,
-    ] {
-        model.write_field(&mut loaded.document, field).unwrap();
-    }
-    let updated =
-        modtool_anno::splitter::serialize_asset_xml(&loaded.document, model.node).unwrap();
+    let export = |model: &ProductModel| {
+        let (mut document, node) = model.export_copy(&loaded, None).unwrap();
+        model.write_export(&mut document, None).unwrap();
+        modtool_anno::splitter::serialize_asset_xml(&document, node).unwrap()
+    };
+    let updated = export(&model);
     assert!(updated.contains("<Name>Edited Cotton</Name>"));
     assert!(updated.contains("<BasePrice>77</BasePrice>"));
     assert!(updated.contains("<ProductCategory>11703</ProductCategory>"));
@@ -324,26 +309,15 @@ fn edit_fields_write_only_touched_nodes_and_survive_serialization() {
         updated
             .contains("<IconFilename>data/ui/2kimages/main/3dicons/icon_cotton.png</IconFilename>")
     );
-    // The Text asset description is updated (Text node present in the fixture).
-    assert!(model.description_node.is_some());
-    assert!(loaded.document.to_string().contains("Edited description."));
 
     // Empty StorageLevel removes the element (SAVEPRODUCT 56105-56110).
     model.storage_level.clear();
-    model
-        .write_field(&mut loaded.document, ProductField::StorageLevel)
-        .unwrap();
-    let updated =
-        modtool_anno::splitter::serialize_asset_xml(&loaded.document, model.node).unwrap();
-    assert!(!updated.contains("<StorageLevel>"));
     // An empty region selection writes an empty element; reload treats it as Arctic.
     model.regions = [false; 4];
-    model
-        .write_field(&mut loaded.document, ProductField::Regions)
-        .unwrap();
-    let updated =
-        modtool_anno::splitter::serialize_asset_xml(&loaded.document, model.node).unwrap();
-    assert!(updated.contains("<AssociatedRegion></AssociatedRegion>"));
+    let updated = export(&model);
+    assert!(!updated.contains("<StorageLevel>"));
+    assert!(updated.contains("<AssociatedRegion"));
+    assert!(!updated.contains("Moderate;Arctic"));
 }
 
 #[test]

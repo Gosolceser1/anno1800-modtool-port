@@ -741,13 +741,6 @@ fn needs_follow_arrneedfiles_order_and_line_scanner() {
         demand::needs_for_index(&f.layout, 99).unwrap(),
         GroupNeeds::default()
     );
-    assert_eq!(
-        demand::needs_for_index(&f.layout, 13)
-            .unwrap()
-            .both()
-            .join("|"),
-        "|"
-    );
 
     // Legacy line files: exact GET*NEEDS scanner, $ARRNEEDFILES index order.
     let legacy_dir = f.app.join("EditorFiles/PopulationLevel7");

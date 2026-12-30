@@ -2427,6 +2427,7 @@ impl VehicleApp {
                 state: &state.trigger,
                 chain_guid: None,
                 reset: true,
+                for_game_objects: false,
             },
             &self.texts,
             Some(loaded),

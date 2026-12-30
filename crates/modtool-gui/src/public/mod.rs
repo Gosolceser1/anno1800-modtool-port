@@ -50,7 +50,7 @@ use crate::save_tools::{self, ExportTriggers, SavedMod};
 use crate::search::{FilterXmlResult, find_by_xml};
 use crate::texts::GameTexts;
 use crate::trigger_output::AssetPoolScope;
-use crate::trigger_state::TriggerState;
+use crate::trigger_state::{TriggerMode, TriggerState};
 use crate::vehicle::modops_wrapper;
 
 mod actions;
@@ -191,6 +191,7 @@ impl PublicApp {
             texts,
             building: None,
             trigger: TriggerState {
+                mode: TriggerMode::Unset,
                 bind: crate::trigger_panel::bound(),
                 ..TriggerState::default()
             },

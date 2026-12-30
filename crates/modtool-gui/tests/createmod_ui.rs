@@ -1211,6 +1211,7 @@ fn guid_list_names_every_guid() {
     let dialog = CreateModDialog::open(std::ptr::null_mut(), Lang::English, &resources, &request)
         .expect("dialog opens");
     let text = dialog.form.text("$IGUIDS_SAVE");
+    assert!(text.ends_with("\r\n"), "{text:?}");
     let lines: Vec<&str> = text.lines().collect();
     assert_eq!(
         &lines[..4],

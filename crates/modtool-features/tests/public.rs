@@ -22,7 +22,7 @@ fn load(doc: &Document) -> PublicModel {
 
 /// Save `model` and return the text below `path`.
 fn saved(doc: &mut Document, model: &PublicModel, path: &[&str]) -> String {
-    model.save(doc, root(doc), None).unwrap();
+    model.save(doc, None).unwrap();
     below(doc, path)
 }
 
@@ -352,8 +352,7 @@ fn name_icon_and_model() {
     model.guid = "1400000000".to_owned();
     model.name = "Großer Markt".to_owned();
     model.description_guid = "1400000001".to_owned();
-    let asset = root(&doc);
-    model.save(&mut doc, asset, Some("data/a.cfg")).unwrap();
+    model.save(&mut doc, Some("data/a.cfg")).unwrap();
     assert_eq!(
         below(&doc, &["Values", "Standard"]),
         "<Standard><GUID>1400000000</GUID><Name>Großer Markt</Name><IconFilename>data/modgraphics/icons/icon_grosser_markt.png</IconFilename><InfoDescription>1400000001</InfoDescription></Standard>"
@@ -392,8 +391,7 @@ fn every_public_building_survives_saving() {
             continue;
         };
         let model = load(&doc);
-        let asset = root(&doc);
-        model.save(&mut doc, asset, None).unwrap();
+        model.save(&mut doc, None).unwrap();
         let mut again = load(&doc);
         again.icon.clone_from(&model.icon);
         // Fields that the editor completes on purpose.
