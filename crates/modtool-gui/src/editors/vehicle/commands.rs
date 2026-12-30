@@ -185,8 +185,8 @@ impl VehicleApp {
                 form.combo_select("$CPATHPLANNERLAYER", choice);
             }
             form::CAN_BE_ATTACKED => {
-                // 73709
-                let attacked = form.text(var).trim() == "0";
+                // 73700; an empty button counts as 0
+                let attacked = autoit_int(&form.text(var)) == 0;
                 form.set_text(var, if attacked { "1" } else { "0" });
                 form::show_can_be_attacked(form);
             }

@@ -188,9 +188,12 @@ fn manager_installs_switches_renames_and_deletes_mods() {
     .unwrap();
     dialog.next_source();
 
-    // Double click copies it as an inactive mod, which is selected.
+    // It is copied as an inactive mod, which is selected. A double click does
+    // nothing in this list.
     select(&mut dialog, "$LSOURCEMOD", "_Beer");
     send(&mut dialog, "$LSOURCEMOD", NM_DBLCLK);
+    assert!(names(&dialog.form, "$LPASSIVE").is_empty());
+    click(&mut dialog, "$BTADDMOD");
     assert_eq!(names(&dialog.form, "$LPASSIVE"), ["-_Beer"]);
     assert!(mods.join("-_Beer").join(ASSETS).is_file());
 

@@ -24,9 +24,7 @@ use modtool_anno::splitter::serialize_asset_xml;
 use modtool_core::asset_xml::Document;
 use modtool_core::autoit::autoit_int;
 use modtool_features::editors::{get_max_res_for_population, refresh_tab_residents};
-use modtool_features::export::{
-    ExportRequest, ModToolData, add_file_documents, product_icon_filename,
-};
+use modtool_features::export::{ExportRequest, ModToolData, product_icon_filename};
 use modtool_features::item::{
     ITEM_ANCHOR_GUID, ItemModel, OriginRow, item_handle_calc, read_reward_pool_items,
 };

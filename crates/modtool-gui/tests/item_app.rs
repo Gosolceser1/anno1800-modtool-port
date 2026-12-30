@@ -66,6 +66,12 @@ fn rows(app: &ItemApp, list: &str) -> Vec<Vec<String>> {
         .collect()
 }
 
+fn sorted_lines(model: &impl std::fmt::Debug) -> Vec<String> {
+    let mut lines: Vec<String> = format!("{model:#?}").lines().map(str::to_owned).collect();
+    lines.sort();
+    lines
+}
+
 fn export(app: &mut ItemApp, path: &Path) -> String {
     let xml = app.test_export_to(path).expect("exported file");
     Document::parse(&xml).expect("well-formed export");
@@ -321,7 +327,9 @@ fn unchanged_items_keep_their_values() {
             continue;
         }
         let model = app.test_model().expect("item");
-        assert_eq!(app.test_loaded_model().as_ref(), Some(&model), "{guid}");
+        let loaded = app.test_loaded_model().expect("item");
+        // The lists are sorted by name.
+        assert_eq!(sorted_lines(&loaded), sorted_lines(&model), "{guid}");
     }
 }
 
@@ -448,6 +456,16 @@ fn lists_and_buttons() {
     assert_eq!(output.additional_output_cycle.as_deref(), Some("7"));
     let benefit = &model.population.input_benefits[0];
     assert_eq!(benefit.additional_supply.as_deref(), Some("3"));
+
+    // On an empty place a double-click adds a row (72899).
+    app.test_set_picker_replace("1010196", "1010192");
+    app.test_double_click("$LREPLACE");
+    let replaced = rows(&app, "$LREPLACE");
+    assert_eq!(replaced.len(), 2);
+    let new = replaced.iter().position(|row| row[2] == "1010196");
+    app.test_form()
+        .listview_select("$LREPLACE", new.expect("the new row"));
+    app.test_form().listview_delete_selected("$LREPLACE");
 
     for (button, hidden, guid, name) in [
         (
@@ -609,19 +627,17 @@ fn own_lists_are_loaded_and_saved() {
     app.test_click("$BTADDTARGETGROUP");
     // The booster looks into the list.
     assert_eq!(app.test_residents(), (1, true));
-    let xml = export(&mut app, &folder.path().join("export.xml"));
-    check_xml(
-        &xml,
-        &[
-            "<Template>ItemEffectTargetPool</Template>",
-            "<GUID>1400000500</GUID>",
-        ],
-        &[],
-    );
+    // 57235-57248: the mod contains the list and its name, once.
+    app.test_set_export_root(folder.path());
     let request = app.build_create_mod_request().expect("request");
-    let names = request.export.languages.expect("texts").extra_entries;
-    assert_eq!(names.len(), 1);
-    assert_eq!(names[0].0, "1400000500");
+    let built = modtool_features::export::build_mod(&request.export).expect("build");
+    let read = |file: &str| fs::read_to_string(built.mod_dir.join(file)).expect("file");
+    let xml = read("data/config/export/main/asset/assets.xml");
+    assert_eq!(xml.matches("<Name>my_list</Name>").count(), 1, "{xml}");
+    let name = &rows(&app, TARGETS)[0][0];
+    let texts = read("data/config/gui/texts_english.xml");
+    assert_eq!(texts.matches("<GUID>1400000500</GUID>").count(), 1);
+    check_xml(&texts, &[&format!("<Text>{name}</Text>")], &[]);
 }
 
 #[test]

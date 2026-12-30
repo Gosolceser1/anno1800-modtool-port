@@ -133,6 +133,7 @@ impl NativeForm {
 
         // Image files that several controls show are read once.
         let mut images = HashMap::new();
+        let mut in_radios = false;
 
         for (index, spec) in specs.iter().enumerate() {
             if !spec.active(options.manual_guid) {
@@ -181,6 +182,15 @@ impl NativeForm {
             let hidden_page = form.control_page[index].is_some_and(|(_, page)| page > 0);
             let control =
                 form.create_control(spec, index, resources, lang, &mut images, hidden_page)?;
+            // GUIStartGroup() stands before and after every row of radio buttons.
+            // Without it a click would switch off those of all other rows.
+            let radio = spec.kind == Kind::Radio;
+            if std::mem::replace(&mut in_radios, radio) != radio {
+                unsafe {
+                    let style = GetWindowLongPtrW(control, GWL_STYLE);
+                    SetWindowLongPtrW(control, GWL_STYLE, style | WS_GROUP as isize);
+                }
+            }
             form.controls.push(Some(control));
             form.install_paint(spec, control);
         }

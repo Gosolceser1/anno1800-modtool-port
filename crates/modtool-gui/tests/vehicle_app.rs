@@ -465,7 +465,8 @@ fn buttons_and_fields_change_the_ship() {
     app.test_form().combo_select("$CMESHPLACEMENT", 3);
     assert_eq!(ship(&app).mesh_placement, "OnTerrain");
 
-    for expected in ["0", "1", "0"] {
+    // Empty at first, which counts as 0 (73700)
+    for expected in ["1", "0", "1"] {
         app.test_click("$ATTACKABLEPROPERTIES[5]");
         assert_fields(&app, &[("$ATTACKABLEPROPERTIES[5]", expected)]);
     }

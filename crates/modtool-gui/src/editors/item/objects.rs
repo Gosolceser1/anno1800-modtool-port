@@ -82,11 +82,9 @@ impl ItemApp {
         Some([self.text_for(&old), self.text_for(&new), old, new])
     }
 
-    /// 72876-72960: change the selected row of a list.
+    /// 72856-72911: change the selected row of a list. On an empty place it
+    /// adds a row.
     pub(super) fn double_click(&mut self, list: &str) {
-        let Some(row) = self.form.listview_selected(list) else {
-            return;
-        };
         let cells: Vec<String> = match list {
             "$LORIGINSLIST" => {
                 let guid = self.selected_cell(list, 1);
@@ -95,7 +93,9 @@ impl ItemApp {
                         weight if weight.trim().is_empty() => "50".to_owned(),
                         weight => weight,
                     };
-                    if let Some(weight) = self.ask("Probability:", &weight, false) {
+                    if let Some(row) = self.form.listview_selected(list)
+                        && let Some(weight) = self.ask("Probability:", &weight, false)
+                    {
                         self.form.listview_set_cell(list, row, 2, &weight);
                     }
                 }

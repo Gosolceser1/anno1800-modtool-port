@@ -13,8 +13,6 @@ pub(super) struct ExportBundle {
     modtool: ModToolData,
     author: String,
     collector: String,
-    /// Own effect lists that go into the mod, with their names.
-    list_names: Vec<(String, String)>,
     notes: Vec<String>,
 }
 
@@ -183,7 +181,6 @@ impl ItemApp {
             &author,
             &mut notes,
         );
-        let list_names = self.add_effect_lists(&mut output, &model.item_effect.targets)?;
         notes.extend(crate::data::packaging::validate_export_modops(&output)?);
         Ok(ExportBundle {
             model,
@@ -194,45 +191,8 @@ impl ItemApp {
             modtool,
             author,
             collector,
-            list_names,
             notes,
         })
-    }
-
-    /// 57232-57249: own effect lists go into the mod, so it works without the
-    /// mod of the list. Returns their numbers and names.
-    pub(super) fn add_effect_lists(
-        &self,
-        output: &mut String,
-        targets: &[String],
-    ) -> Result<Vec<(String, String)>, String> {
-        let Some(files) = self.resources.editor_files.as_deref() else {
-            return Ok(Vec::new());
-        };
-        let mut names = Vec::new();
-        let mut document = None;
-        for guid in targets.iter().filter(|guid| is_mod_guid(guid)) {
-            let folder = files.join("_lEffectsMODs");
-            let Some(file) = modtool_features::object_files::find_by_id(&folder, guid, false)
-            else {
-                continue;
-            };
-            let bytes = fs::read(&file).map_err(|error| format!("{}: {error}", file.display()))?;
-            let list = Document::parse_bytes(&bytes)
-                .map_err(|error| format!("{}: {error}", file.display()))?;
-            let base = match &mut document {
-                Some(base) => base,
-                None => {
-                    document.insert(Document::parse(output).map_err(|error| error.to_string())?)
-                }
-            };
-            add_file_documents(base, &list).map_err(|error| error.to_string())?;
-            names.push((guid.clone(), self.text_for(guid)));
-        }
-        if let Some(document) = document {
-            *output = document.to_string();
-        }
-        Ok(names)
     }
 
     pub(super) fn icon_file(&self) -> Option<PathBuf> {
@@ -266,12 +226,11 @@ impl ItemApp {
         .with_save_xml(bundle.output.clone());
         export.modtool = bundle.modtool.clone();
         export.icon_source = self.icon_file();
-        if !bundle.list_names.is_empty() {
-            export
-                .languages
-                .get_or_insert_default()
-                .extra_entries
-                .clone_from(&bundle.list_names);
+        // 57245: the names of own effect lists
+        let targets = bundle.model.item_effect.targets.iter();
+        for list in targets.filter(|guid| is_mod_guid(guid)) {
+            let languages = export.languages.get_or_insert_default();
+            languages.dictionary.add_text(list, &self.text_for(list));
         }
         let mut request = crate::windows::createmod_ui::CreateModRequest::new(export);
         request.collector = bundle.collector.clone();

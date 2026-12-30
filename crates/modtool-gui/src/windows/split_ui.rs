@@ -157,9 +157,8 @@ impl<'a> Splitter<'a> {
 
     fn choose_target(&mut self) {
         let title = translate(self.lang, "Select output folder");
-        let current = PathBuf::from(self.form.text(TARGET));
-        if let Some(folder) = crate::ui::file_dialog::pick_folder(self.form.hwnd, &title, &current)
-        {
+        let last = Path::new("");
+        if let Some(folder) = crate::ui::file_dialog::pick_folder(self.form.hwnd, &title, last) {
             self.form.set_text(TARGET, &folder.to_string_lossy());
         }
     }

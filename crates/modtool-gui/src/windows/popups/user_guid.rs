@@ -3,8 +3,10 @@
 use std::time::{Duration, Instant};
 
 use modtool_features::guid::{GUID_MAX, GUID_MIN};
-use windows_sys::Win32::Foundation::HWND;
-use windows_sys::Win32::UI::WindowsAndMessaging::GetSystemMetrics;
+use windows_sys::Win32::Foundation::{HWND, RECT};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    AdjustWindowRectEx, GetSystemMetrics, WS_POPUP, WS_THICKFRAME,
+};
 
 use crate::program::resources::Resources;
 use crate::ui::control_table::{Table, bookman, popup};
@@ -42,8 +44,14 @@ pub fn ask_guid(
         .style_value = 1;
     table.button_tip("$_NO", "Cancel", Rect::new(119, 74, 67, 20), font);
     // 200 x 104 without the border ($WS_SIZEBOX).
-    let border = unsafe { (GetSystemMetrics(32), GetSystemMetrics(33)) };
-    let size = (200 + 2 * border.0, 104 + 2 * border.1);
+    let mut frame = RECT {
+        left: 0,
+        top: 0,
+        right: 200,
+        bottom: 104,
+    };
+    unsafe { AdjustWindowRectEx(&mut frame, WS_POPUP | WS_THICKFRAME, 0, 0) };
+    let size = (frame.right - frame.left, frame.bottom - frame.top);
     let mut window = popup("GETUSERGUID", 55898, size, false);
     window.style |= 0x0004_0000;
     window.background = 14_737_568;
