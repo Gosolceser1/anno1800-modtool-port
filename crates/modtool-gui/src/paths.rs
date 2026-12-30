@@ -12,16 +12,13 @@ use crate::settings_ui::settings_app_root;
 /// Folder name below `%LOCALAPPDATA%` for settings and working files.
 const USER_DATA_DIR: &str = "ModTool 5.5";
 
-/// Whether this process is a test: tests must never reach the user's game
-/// folder or settings. Covers unit tests, offscreen runs and Cargo integration
-/// tests (their executables are in a `deps` folder).
+/// Whether this process is a test or was started by Cargo: those must never
+/// reach the user's game folder or settings. Cargo sets `CARGO_MANIFEST_DIR`
+/// for every test and `cargo run`; an installed program does not have it.
 pub fn is_test_run() -> bool {
     cfg!(test)
         || std::env::var_os("MODTOOL_OFFSCREEN_UI").is_some()
-        || std::env::current_exe()
-            .ok()
-            .and_then(|exe| exe.parent().map(|dir| dir.ends_with("deps")))
-            .unwrap_or(false)
+        || std::env::var_os("CARGO_MANIFEST_DIR").is_some()
 }
 
 /// `%LOCALAPPDATA%\\ModTool 5.5`.

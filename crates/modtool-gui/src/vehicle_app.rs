@@ -191,6 +191,7 @@ use crate::vehicle::{
     mesh_placement_index, mesh_placement_items, mesh_placement_value, modops_wrapper,
     path_planner_index, path_planner_items, path_planner_value, projectile_entries,
 };
+use crate::vehicle_skins::{self, NewSkin};
 
 /// `$COL_BACKCOLOR` / `$C_BACKCOLOR` (beige input background).
 const COL_BACK: u32 = 14_340_007;
@@ -202,12 +203,10 @@ const COL_RED: u32 = 15_769_760;
 const COL_MOD_YELLOW: u32 = 15_843_084;
 
 /// Unported parts of `SAVEVEHICLE` that this XML-only export does not write.
-const PACKAGING_NOTES: [&str; 6] = [
+const PACKAGING_NOTES: [&str; 4] = [
     "MOD folder creation (CREATEMOD), modtool.tag, PICKUPMODS and AUTOINSTALL are not ported",
     "description text/language files (SAVELANGUAGES) are not written by this XML export",
-    "Skin assets and their icons/variations (SAVESKINS) are not written; only SkinAssetGuid references are saved",
-    "ModToolMenu shipyard string (XMLSAVESHIPYARDS) is not written into the <ModTool> block",
-    "Shipyard selection editing (LOADSHIPYARDS/SAVESHIPYARDS UI) is not ported",
+    "The ship is not added to a shipyard; edit or clone a shipyard with \"Import shipyards...\"",
     "DLC dependency warning and AnnoMods success announcement are not ported",
 ];
 
@@ -247,6 +246,8 @@ pub struct VehicleApp {
     texts: GameTexts,
     state: Option<VehicleState>,
     current_icon: Option<String>,
+    /// Skins cloned in this session, written into the ship's mod.
+    new_skins: Vec<NewSkin>,
     projectiles: Vec<ProjectileEntry>,
     /// `$G_AUTOSHIPCARGO` (default 1): UI-global auto cargo flag.
     auto_cargo: bool,
@@ -603,6 +604,7 @@ impl VehicleApp {
             texts,
             state: None,
             current_icon: None,
+            new_skins: Vec::new(),
             projectiles: Vec::new(),
             auto_cargo: true,
             trade: GlobalTradeSettings::defaults(),
@@ -937,7 +939,7 @@ impl VehicleApp {
             // Skins list (`Object/Skins/SkinList/Item/SkinAssetGuid`).
             form.listview_clear("$LSKINS");
             for skin in &model.skins {
-                form.listview_add_row("$LSKINS", &[self.text_for(skin), skin.clone()]);
+                form.listview_add_row("$LSKINS", &[self.skin_name(skin), skin.clone()]);
             }
 
             // Model variation.
@@ -2007,9 +2009,6 @@ impl VehicleApp {
             "$M_DEFSPLITTER" => self.open_splitter_dialog(),
             "$M_DEFICONLIB" => self.open_icon_library_dialog(),
             "$M_DEFSETTINGS" => self.open_about_dialog(),
-            "$IDADDLOADED" | "$IDDEL" => {
-                self.not_ported("Shipyard selection editor (LOADSHIPYARDS/SAVESHIPYARDS)");
-            }
             _ => {}
         }
     }
@@ -2208,10 +2207,6 @@ impl VehicleApp {
             self.reset_trade_property(index);
             return;
         }
-        if bracket_index(var, "$SHIPYARD[").is_some() {
-            self.not_ported("Shipyard selection editor (LISTSHIPYARDMODS/XMLSAVESHIPYARDS)");
-            return;
-        }
         match var {
             "$DEFEXPORT" => self.export(),
             "$DEFCANCEL" => {
@@ -2278,12 +2273,8 @@ impl VehicleApp {
                     state.editor.model.skins.clear();
                 }
             }
-            "$BTADDSKIN" => {
-                self.not_ported("Skin search (WatchDog skin list + QUICKLOAD)");
-            }
-            "$BTCLONESKIN" => {
-                self.not_ported("Skin cloning (GETUSERVALUES + MODCLONE)");
-            }
+            "$BTADDSKIN" => self.pick_skin(),
+            "$BTCLONESKIN" => self.clone_skin_dialog(),
             // Global trade settings.
             "$AUTOSHIPCARGO" => {
                 self.auto_cargo = self.form.is_checked("$AUTOSHIPCARGO");
@@ -2294,17 +2285,13 @@ impl VehicleApp {
             "$BTRESTOREINCREASE" => self.set_trade_value("$TRADERREROLLCOSTINCREASE", "5000"),
             "$BTRESTOREINTERVALL" => self.set_trade_value("$TRADERREROLLINTERVALL", "300000"),
             "$BTRESTORETRADE" => self.reset_all_trade(),
-            "$BTLOADTRADE" | "$BTSAVETRADE" => {
-                self.not_ported(
-                    "Global trade-route load/save (LOADTRADEROUTE/SAVETRADEROUTE + CREATEMOD)",
-                );
-            }
-            "$BTSESSIONEDITOR" | "$BTSTARTOPTIONS" => {
-                self.not_ported("Session editor / start options (WORLDMAPPER/CREATEGLOBALGUI)");
-            }
-            "$BTSHIPYARDUP" | "$BTSHIPYARDDOWN" | "$BTRESTOREYARD" | "$BTSHIPYARDTYPE" => {
-                self.not_ported("Shipyard selection editor (LISTSHIPYARDMODS/XMLSAVESHIPYARDS)");
-            }
+            "$BTLOADTRADE" => self.load_trade(),
+            "$BTSAVETRADE" => self.save_trade_dialog(),
+            "$BTSESSIONEDITOR" => self.request_editor(EditorKind::WorldMap),
+            "$BTSTARTOPTIONS" => self.open_global_settings_dialog(),
+            // The 3x3 shipyard grid and its buttons are created hidden and
+            // never shown in this editor (61567, 61791-61802).
+            "$BTSHIPYARDTYPE" => self.pick_shipyard(),
             // Costs pickers (CHECKINGREDIENTS with $MAX_ING = 4).
             "$BTINGREDIENT1" | "$BTINGREDIENT2" | "$BTINGREDIENT3" | "$BTINGREDIENT4" => {
                 if let Some(index) = var
@@ -2699,13 +2686,293 @@ impl VehicleApp {
         self.apply_update_auto_cargo();
     }
 
-    fn not_ported(&self, feature: &str) {
-        message_box(
-            self.form.hwnd,
-            &format!("{feature} is not ported yet."),
-            APP_TITLE,
-            0x40,
+    /// `$BTADDSKIN`: add a skin of the game to the list.
+    fn pick_skin(&mut self) {
+        let mut guids: Vec<String> = self
+            .new_skins
+            .iter()
+            .map(|skin| skin.guid.clone())
+            .collect();
+        guids.extend(
+            self.loaded
+                .as_ref()
+                .map(vehicle_skins::all_skins)
+                .unwrap_or_default(),
         );
+        if let Some(guid) = self.pick_from_guids(&guids) {
+            self.add_skin_row(&guid);
+        }
+    }
+
+    fn pick_from_guids(&mut self, guids: &[String]) -> Option<String> {
+        let title = translate(self.lang, "Choose");
+        crate::app::pick_guids(
+            &mut self.picker_seam,
+            self.form.hwnd,
+            self.lang,
+            &self.resources,
+            &self.texts,
+            "",
+            &title,
+            guids,
+            400,
+            300,
+            true,
+        )
+    }
+
+    fn skin_name(&self, guid: &str) -> String {
+        self.new_skins
+            .iter()
+            .find(|skin| skin.guid == guid)
+            .map_or_else(|| self.text_for(guid), |skin| skin.name.clone())
+    }
+
+    fn add_skin_row(&mut self, guid: &str) {
+        let name = self.skin_name(guid);
+        let Some(state) = self.state.as_mut() else {
+            return;
+        };
+        let skins = &mut state.editor.model.skins;
+        if skins.iter().any(|skin| skin == guid) {
+            return;
+        }
+        skins.push(guid.to_owned());
+        let row = skins.len() - 1;
+        self.form
+            .listview_add_row("$LSKINS", &[name, guid.to_owned()]);
+        self.form.listview_select("$LSKINS", row);
+    }
+
+    /// `$BTCLONESKIN` (73670-73697): ask for a name and description.
+    fn clone_skin_dialog(&mut self) {
+        let Some(row) = self.form.listview_selected("$LSKINS") else {
+            message_box(
+                self.form.hwnd,
+                "Select the skin to clone in the list first.",
+                APP_TITLE,
+                0x40,
+            );
+            return;
+        };
+        let source = self.form.listview_cell("$LSKINS", row, 1);
+        let name = self.skin_name(&source);
+        let description = self
+            .loaded
+            .as_ref()
+            .and_then(|loaded| vehicle_skins::description_guid(loaded, &source))
+            .map(|guid| self.text_for(&guid))
+            .unwrap_or_default();
+        let heading = translate(self.lang, "New skin");
+        let answer = crate::dialogs::get_user_values(
+            self.form.hwnd,
+            self.lang,
+            &self.resources,
+            &crate::dialogs::GetUserValuesOptions {
+                text: &heading,
+                default_name: &name,
+                default_desc: &description,
+                clean: false,
+                ..Default::default()
+            },
+        );
+        if let Some((name, description)) = answer
+            && let Err(error) = self.clone_skin(&source, &name, &description)
+        {
+            message_box(self.form.hwnd, &error, APP_TITLE, 0x30);
+        }
+    }
+
+    fn clone_skin(&mut self, source: &str, name: &str, description: &str) -> Result<(), String> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Ok(());
+        }
+        let (Some(loaded), Some(state)) = (self.loaded.as_ref(), self.state.as_ref()) else {
+            return Err("Load a ship first.".to_owned());
+        };
+        let mut taken = vec![state.guid().to_owned(), state.description_guid.clone()];
+        for skin in &self.new_skins {
+            taken.extend(skin.texts().map(|(guid, _)| guid));
+        }
+        let ids: [String; 3] = std::array::from_fn(|_| {
+            let used: Vec<&str> = taken.iter().map(String::as_str).collect();
+            let guid = allocate_guid(loaded, self.allocator.as_ref(), &used);
+            taken.push(guid.clone());
+            guid
+        });
+        let skin = NewSkin::clone_from(loaded, source, ids, name, description.trim())?;
+        let guid = skin.guid.clone();
+        self.new_skins.push(skin);
+        self.add_skin_row(&guid);
+        Ok(())
+    }
+
+    /// Cloned skins that are still in the ship's skin list.
+    fn exported_skins(&self) -> impl Iterator<Item = &NewSkin> {
+        self.new_skins.iter().filter(|skin| {
+            self.state
+                .as_ref()
+                .is_some_and(|state| state.editor.model.skins.contains(&skin.guid))
+        })
+    }
+
+    /// `$BTSHIPYARDTYPE` (73775-73778): open a shipyard in its own editor.
+    fn pick_shipyard(&mut self) {
+        let assets: Vec<(String, String)> = self
+            .loaded
+            .as_ref()
+            .map(|loaded| {
+                loaded
+                    .catalog
+                    .assets
+                    .iter()
+                    .map(|asset| (asset.guid.clone(), asset.template.clone()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let guids = modtool_features::editors_objects::list_shipyard_mods(&assets);
+        if let Some(guid) = self.pick_from_guids(&guids) {
+            self.load_search_result_guid(&guid);
+        }
+    }
+
+    /// `new_mods` folder and sorter preference of the `0Global` mod.
+    fn trade_mod_location(&self) -> (PathBuf, bool) {
+        let root =
+            crate::app::export_app_root(&self.resources, self.export_root_override.as_deref());
+        let layout = crate::app::export_layout(&root, "");
+        (root.join("new_mods"), layout.sorter() == "_")
+    }
+
+    /// `LOADTRADEROUTE` (59239-59272).
+    fn load_trade(&mut self) {
+        let (mods, first) = self.trade_mod_location();
+        let path = modtool_features::docklands::trade_route_path(&mods, first);
+        match modtool_features::docklands::load_traderoute(&path) {
+            Ok(Some(saved)) => {
+                let interval = self.trade.trader_reroll_interval.clone();
+                self.trade = GlobalTradeSettings {
+                    max_good_transfer_amount_normal: saved
+                        .max_good_transfer_amount_normal
+                        .to_string(),
+                    max_trade_actions_per_station_normal: saved
+                        .max_trade_actions_per_station_normal
+                        .to_string(),
+                    max_good_transfer_amount_oil: saved.max_good_transfer_amount_oil.to_string(),
+                    max_trade_actions_per_station_oil: saved
+                        .max_trade_actions_per_station_oil
+                        .to_string(),
+                    max_good_transfer_amount_charter: saved
+                        .max_good_transfer_amount_charter
+                        .to_string(),
+                    harbour_range: saved.harbour_construction_area_radius.to_string(),
+                    trader_reroll_interval: interval,
+                    trader_reroll_cost_base: saved.trader_item_reroll_cost.to_string(),
+                    trader_reroll_cost_increase: saved.trader_item_reroll_cost_increase.to_string(),
+                };
+                self.auto_cargo = saved.auto_adjust_ship_cargo;
+                self.form.set_checked("$AUTOSHIPCARGO", self.auto_cargo);
+                self.show_trade_controls();
+                if let Some(state) = self.state.as_mut() {
+                    state.trade = self.trade.clone();
+                }
+                self.apply_update_auto_cargo();
+            }
+            Ok(None) => {
+                let text = translate(self.lang, "No saved settings found");
+                message_box(self.form.hwnd, &text, APP_TITLE, 0x40);
+            }
+            Err(error) => {
+                message_box(
+                    self.form.hwnd,
+                    &format!("Could not read the saved settings: {error}"),
+                    APP_TITLE,
+                    0x30,
+                );
+            }
+        }
+    }
+
+    /// The trade fields as numbers; names the first field that is not one.
+    fn trade_settings(&self) -> Result<modtool_features::docklands::TradeRouteSettings, String> {
+        let number = |label: &str, value: &str| {
+            value
+                .trim()
+                .parse::<u32>()
+                .map_err(|_| format!("{label}: \"{value}\" is not a whole number."))
+        };
+        let trade = &self.trade;
+        Ok(modtool_features::docklands::TradeRouteSettings {
+            max_good_transfer_amount_normal: number(
+                "Transfer amount (normal and mail)",
+                &trade.max_good_transfer_amount_normal,
+            )?,
+            max_trade_actions_per_station_normal: number(
+                "Trade actions (normal and mail)",
+                &trade.max_trade_actions_per_station_normal,
+            )?,
+            max_good_transfer_amount_oil: number(
+                "Transfer amount (oil)",
+                &trade.max_good_transfer_amount_oil,
+            )?,
+            max_trade_actions_per_station_oil: number(
+                "Trade actions (oil)",
+                &trade.max_trade_actions_per_station_oil,
+            )?,
+            max_good_transfer_amount_charter: number(
+                "Transfer amount (charter)",
+                &trade.max_good_transfer_amount_charter,
+            )?,
+            harbour_construction_area_radius: number("Harbour range", &trade.harbour_range)?,
+            trader_item_reroll_cost: number("Reroll cost", &trade.trader_reroll_cost_base)?,
+            trader_item_reroll_cost_increase: number(
+                "Reroll cost increase",
+                &trade.trader_reroll_cost_increase,
+            )?,
+            auto_adjust_ship_cargo: self.auto_cargo,
+        })
+    }
+
+    /// Write the `0Global` mod; returns its folder.
+    fn save_trade(&self) -> Result<PathBuf, String> {
+        let settings = self.trade_settings()?;
+        let (mods, first) = self.trade_mod_location();
+        modtool_features::docklands::save_traderoute_mod(&mods, first, &settings, true)
+            .map(|outcome| outcome.package_dir)
+            .map_err(|error| format!("Could not save the settings: {error}"))
+    }
+
+    /// `$BTSAVETRADE` (73801-73820): save, then offer to install.
+    fn save_trade_dialog(&mut self) {
+        const YES_NO_QUESTION: u32 = 0x24;
+        const ID_YES: i32 = 6;
+        let ask =
+            |text: &str| message_box(self.form.hwnd, text, APP_TITLE, YES_NO_QUESTION) == ID_YES;
+        let (mods, first) = self.trade_mod_location();
+        if modtool_features::docklands::trade_route_path(&mods, first).is_file()
+            && !ask("Replace the saved global settings?")
+        {
+            return;
+        }
+        let result = self.save_trade().and_then(|folder| {
+            let Some(target) = crate::paths::install_dir(&self.resources) else {
+                return Ok(format!("Saved to {}", folder.display()));
+            };
+            if !ask(&translate(self.lang, "Install MOD?")) {
+                return Ok(format!("Saved to {}", folder.display()));
+            }
+            let name = folder
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            crate::paths::replace_mod(&folder, &target, &name)
+                .map(|target| format!("Installed to {}", target.display()))
+        });
+        match result {
+            Ok(text) => message_box(self.form.hwnd, &text, APP_TITLE, 0x40),
+            Err(error) => message_box(self.form.hwnd, &error, APP_TITLE, 0x30),
+        };
     }
 
     /// Writable quicksave workspace (`<settings_app_root>/quicksave`, or the
@@ -3155,6 +3422,14 @@ impl VehicleApp {
             )?
         };
         let mut outcome = outcome;
+        let skins: String = self.exported_skins().map(NewSkin::modop_xml).collect();
+        if !skins.is_empty() {
+            let end = outcome
+                .output
+                .rfind("</ModOps>")
+                .ok_or("the exported document has no <ModOps>")?;
+            outcome.output.insert_str(end, &skins);
+        }
         // Self-check the generated ModOps XML before anything is written:
         // fatal lint errors abort the export, lint notes join the notes.
         outcome
@@ -3255,6 +3530,28 @@ impl VehicleApp {
             .filter(|path| path.is_file())
         {
             export.icon_source = Some(icon);
+        }
+        let texts: Vec<(String, String)> = self.exported_skins().flat_map(NewSkin::texts).collect();
+        if !texts.is_empty() {
+            export
+                .languages
+                .get_or_insert_default()
+                .extra_entries
+                .extend(texts);
+        }
+        let graphics = [
+            Some(app_root.join("modgraphics")),
+            crate::icon_ui::resolve_modgraphics_dir(&self.resources),
+        ];
+        for skin in self.exported_skins() {
+            export.extra_resources.extend(
+                graphics
+                    .iter()
+                    .flatten()
+                    .map(|root| skin.resources(root))
+                    .find(|found| !found.is_empty())
+                    .unwrap_or_default(),
+            );
         }
         let mut request = crate::createmod_ui::CreateModRequest::new(export);
         let _ = bundle.is_new;
@@ -4197,5 +4494,71 @@ fn trigger_state_from_output(
         unhide_object: target(&state.unhide_object),
         unlock_object: target(&state.unlock_object),
         bind: false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    const ASSETS: &str = "<AssetList><Assets><Asset><Template>SailShip</Template><Values><Standard><GUID>100438</GUID><Name>Schooner</Name></Standard><Object><Skins><SkinList /></Skins></Object><Walking><ForwardSpeed>5</ForwardSpeed></Walking></Values></Asset><Asset><Template>Skin</Template><Values><Standard><GUID>133344</GUID><Name>Red</Name></Standard><Skin><SkinName>5001</SkinName><SkinDescription>5002</SkinDescription></Skin></Values></Asset></Assets></AssetList>";
+
+    #[test]
+    fn trade_settings_and_cloned_skins_reach_their_mods() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("app");
+        let assets = dir.path().join("assets.xml");
+        fs::write(&assets, ASSETS).unwrap();
+        let editor_files = dir.path().join("EditorFiles");
+        fs::create_dir_all(&editor_files).unwrap();
+        let mut app = VehicleApp::new(LaunchOptions {
+            editor: EditorKind::Vehicle,
+            assets: Some(assets),
+            editor_files: Some(editor_files),
+            guid: Some("100438".to_owned()),
+            exit_after_bind: true,
+            auto_close_ms: Some(30_000),
+            ..Default::default()
+        })
+        .unwrap();
+        app.run_loop();
+        app.test_set_export_root(&root);
+
+        // Trade settings: save, reset, load.
+        app.set_trade_value("$TRADEROUTEPROPERTIES[2]", "444");
+        app.set_trade_value("$IHARBOURRANGE", "31");
+        let folder = app.save_trade().unwrap();
+        assert!(folder.ends_with("new_mods/_0Global"), "{folder:?}");
+        assert!(folder.join("modtool.tag").is_file());
+        app.reset_all_trade();
+        app.handle_click("$BTLOADTRADE");
+        assert_eq!(app.form.text("$TRADEROUTEPROPERTIES[2]"), "444");
+        assert_eq!(app.form.text("$IHARBOURRANGE"), "31");
+        app.set_trade_value("$IHARBOURRANGE", "far");
+        assert!(app.save_trade().unwrap_err().contains("far"));
+
+        // Skins: add one of the game, clone it, export both.
+        app.picker_seam.picked = Some("133344".to_owned());
+        app.handle_click("$BTADDSKIN");
+        app.clone_skin("133344", "Blue & White", "A new look")
+            .unwrap();
+        assert_eq!(app.form.listview_count("$LSKINS"), 2);
+        assert_eq!(app.form.listview_cell("$LSKINS", 1, 0), "Blue & White");
+        let request = app.build_create_mod_request().unwrap();
+        let built = modtool_features::export::build_mod(&request.export).unwrap();
+        let read = |path: &str| fs::read_to_string(built.mod_dir.join(path)).unwrap();
+        let xml = read("data/config/export/main/asset/assets.xml");
+        let skin = app.new_skins[0].clone();
+        assert!(xml.contains(&format!("<SkinAssetGuid>{}</SkinAssetGuid>", skin.guid)));
+        assert!(xml.contains("<SkinAssetGuid>133344</SkinAssetGuid>"));
+        assert!(xml.contains(&format!("<GUID>{}</GUID>", skin.guid)));
+        assert_eq!(xml.matches("<Template>Skin</Template>").count(), 1);
+        let texts = read("data/config/gui/texts_english.xml");
+        assert!(texts.contains(&skin.name_guid) && texts.contains("A new look"));
+
+        // The session editor button switches editors.
+        app.handle_click("$BTSESSIONEDITOR");
+        assert_eq!(app.next_editor, Some(EditorKind::WorldMap));
     }
 }
