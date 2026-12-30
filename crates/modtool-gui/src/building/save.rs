@@ -201,8 +201,8 @@ impl BuildingApp {
                 output.insert_str(end, xml);
             }
         };
-        // Factory: chain, target lists, menu, triggers (53478); Farm: triggers
-        // first (54073).
+        // Factory: chain, target lists, menu, triggers (53478); Farm: triggers,
+        // target lists, menu (54073).
         if self.is_factory() {
             append(&mut output, &outputs.xml);
         }
@@ -220,7 +220,7 @@ impl BuildingApp {
                 extra_guids: &[&model.description_guid, &model.chain_guid],
                 state: &model.trigger,
                 chain_guid: outputs.chain_guid.as_deref(),
-                reset: true,
+                reset: self.is_factory(),
             },
             &self.texts,
             Some(loaded),
@@ -230,6 +230,8 @@ impl BuildingApp {
         collector.push_str(&trigger_guids);
         if !self.is_factory() {
             append(&mut output, &outputs.xml);
+            // 54087
+            output = save_tools::append_reset_trigger(output, Some(loaded), &self.resources)?;
         }
         append(&mut output, &building_extras(self.kind, &model, loaded)?);
 

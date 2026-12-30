@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use modtool_core::asset_xml::Document;
+use modtool_core::autoit::read_text;
 use modtool_features::docklands::{export_workspace, unpack_mod_into};
 use modtool_features::editors::{
     FERTILITY_FIELDS, FERTILITY_GUIDS, FERTILITY_REGION_RIDS, FERTILITY_ROWS, FertilityCheck,
@@ -94,7 +95,7 @@ fn region_file(folder: &Path, region: &str) -> Option<PathBuf> {
 
 fn read(path: &Path) -> Result<Document, String> {
     let failed = |error: &dyn std::fmt::Display| format!("{}: {error}", path.display());
-    let text = modtool_core::autoit::read_text(path).map_err(|error| failed(&error))?;
+    let text = read_text(path).map_err(|error| failed(&error))?;
     Document::parse(&text).map_err(|error| failed(&error))
 }
 
