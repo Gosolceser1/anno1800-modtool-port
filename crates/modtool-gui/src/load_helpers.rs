@@ -3,6 +3,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::resources::Resources;
 use modtool_core::autoit::autoit_int;
 
 use crate::form::COL_YELLOW;
@@ -53,6 +54,17 @@ pub fn object_file(editor_files: &Path, id: &str, prefer_mods: bool) -> Option<P
         return Some(path.clone());
     }
     candidates.into_iter().next()
+}
+
+/// The workforce of all population groups (`FOLDERTOARRAY` 57722).
+pub(crate) fn workforce(resources: &Resources) -> Vec<String> {
+    let files = resources.editor_files.as_deref();
+    files
+        .map(|files| list_entries(files, "_lWorkforce"))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(guid, _)| guid)
+        .collect()
 }
 
 /// The objects named in the list of an `EditorFiles` folder: `(GUID, name)`.
