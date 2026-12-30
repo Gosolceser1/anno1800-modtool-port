@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use modtool_core::asset_xml::NodeId;
+use modtool_core::asset_xml::{Document, NodeId};
 use modtool_features::costs::shown_cost;
 
 use super::lists::*;
@@ -243,6 +243,83 @@ impl BuildingModel {
             .node_for_record(record_index, record)
             .ok_or_else(|| format!("no <Asset> node found for record #{record_index}"))?;
         let document = &loaded.document;
+        let mut model = Self::from_xml(document, node, kind);
+        model.record_index = record_index;
+        if model.guid.is_empty() {
+            model.guid.clone_from(&record.guid);
+        }
+        model.name = texts.text_for_id(&model.guid);
+        if model.name.trim().is_empty() || model.name == model.guid {
+            // TEXTFORID fallback when the game text cache lacks the key.
+            let xml_name = document
+                .path_text(node, &["Values", "Standard", "Name"])
+                .map(|text| text.trim().to_owned())
+                .unwrap_or_default();
+            if !xml_name.is_empty() {
+                model.name = xml_name;
+            } else if !record.name.is_empty() {
+                model.name.clone_from(&record.name);
+            }
+        }
+        if model.template.is_empty() {
+            model.template.clone_from(&record.effective_template);
+        }
+        if model.description_guid.is_empty() {
+            // A building without a description gets a new text GUID (50883).
+            model.description_guid = free_guid(loaded);
+        } else {
+            let guid = &model.description_guid;
+            model.description = texts.text_for_id(guid);
+            if model.description == *guid {
+                model.description = find_text_element(loaded, guid)
+                    .and_then(|node| document.text_content(node))
+                    .map(|text| text.into_owned())
+                    .unwrap_or_default();
+            }
+        }
+        if model.description.trim().is_empty() {
+            // `If GUICtrlRead($IDESC) = "" Then GUICtrlSetData($IDESC, TEXTFORID("11143"))`.
+            model.description = texts.text_for_id("11143");
+        }
+        model.baseline_description.clone_from(&model.description);
+
+        // Fertility list from EditorFiles/_lFertilityAll/xml.list (FFILLFERTILITY).
+        if !model.fertility_guid.is_empty() {
+            model.fertility_index = fertility_entries(editor_files, texts)
+                .iter()
+                .position(|(guid, _)| *guid == model.fertility_guid)
+                .map_or(0, |index| index + 1);
+        }
+        if !model.model_filename.is_empty() {
+            let file = &model.model_filename;
+            model.model_guid =
+                crate::editors::editor_tools::model_guid_for_file(loaded, editor_files, file)
+                    .unwrap_or_default();
+        }
+        model.sound_guid.clone_from(&model.guid);
+        if !model.output.guid.is_empty() {
+            model.output_name = texts.text_for_id(&model.output.guid);
+        }
+        let config = document
+            .path_text(node, &["Values", "ModuleOwner", "HardFarmsConfig"])
+            .map(|text| text.trim().to_owned())
+            .unwrap_or_default();
+        model.hard_config = match config.as_str() {
+            "" => "0".to_owned(),
+            config => texts.text_for_id(config),
+        };
+        // Without one the editor asks the menus, then takes a free one (51034).
+        if model.chain_guid.is_empty() && kind == BuildingKind::Farm {
+            model.chain_guid.clone_from(&model.guid);
+        }
+        model.effect_rows = effect_rows_for(editor_files, &model.guid, texts, lang);
+        model.trigger = load_trigger_state(editor_files, &model.guid, texts);
+        model.add_to_productivity = is_productivity_boosted(editor_files, &model.guid);
+        Ok(model)
+    }
+
+    /// What the window shows of the asset `node`, without names and lists.
+    pub(super) fn from_xml(document: &Document, node: NodeId, kind: BuildingKind) -> Self {
         let text_at = |path: &[&str]| -> String {
             document
                 .path_text(node, path)
@@ -251,67 +328,12 @@ impl BuildingModel {
         };
         let has = |path: &[&str]| document.find_path(node, path).is_some();
 
-        let guid = {
-            let value = text_at(&["Values", "Standard", "GUID"]);
-            if value.is_empty() {
-                record.guid.clone()
-            } else {
-                value
-            }
-        };
-        let mut name = texts.text_for_id(&guid);
-        if name.trim().is_empty() || name == guid {
-            // TEXTFORID fallback when the game text cache lacks the key.
-            let xml_name = text_at(&["Values", "Standard", "Name"]);
-            if !xml_name.is_empty() {
-                name = xml_name;
-            } else if !record.name.is_empty() {
-                name = record.name.clone();
-            }
-        }
-        let template = {
-            let value = document
-                .child_text(node, "Template")
-                .map(|text| text.trim().to_owned())
-                .unwrap_or_default();
-            if value.is_empty() {
-                record.effective_template.clone()
-            } else {
-                value
-            }
-        };
-        // ZEROFARM (48472) and ZEROFACTORY (50592)
-        let object_id = or_default(
-            text_at(&["Values", "Standard", "ID"]),
-            match kind {
-                BuildingKind::Farm => "",
-                BuildingKind::Factory => "-",
-            },
-        );
-        let icon_filename = text_at(&["Values", "Standard", "IconFilename"]);
-        let description_guid = text_at(&["Values", "Standard", "InfoDescription"]);
-        // A building without a description gets a new text GUID (50883).
-        let (description_guid, mut description) = if description_guid.is_empty() {
-            (free_guid(loaded), String::new())
-        } else {
-            let mut text = texts.text_for_id(&description_guid);
-            if text == description_guid {
-                text = find_text_element(loaded, &description_guid)
-                    .and_then(|node| document.text_content(node))
-                    .map(|text| text.into_owned())
-                    .unwrap_or_default();
-            }
-            (description_guid, text)
-        };
-        if description.trim().is_empty() {
-            // `If GUICtrlRead($IDESC) = "" Then GUICtrlSetData($IDESC, TEXTFORID("11143"))`.
-            description = texts.text_for_id("11143");
-        }
-
-        // SETREGIONSTRING (47650); a building without regions is Arctic (50912).
+        // SETREGIONSTRING (47650). Without regions the game takes those of the template or of
+        // properties.xml; the original shows Arctic for both (50912).
         let region_string = text_at(&["Values", "Building", "AssociatedRegions"]);
+        let arctic = text_at(&["Template"]).ends_with("_Arctic");
         let regions = if region_string.is_empty() {
-            [false, false, true, false]
+            [!arctic, !arctic, true, false]
         } else {
             REGION_NAMES.map(|region| region_string.contains(region))
         };
@@ -332,31 +354,14 @@ impl BuildingModel {
                 .position(|entry| entry.contains(participant.as_str()))
         };
 
-        // Fertility list from EditorFiles/_lFertilityAll/xml.list (FFILLFERTILITY).
-        let fertilities = fertility_entries(editor_files, texts);
+        // The ground of a harbour building.
+        let decal = text_at(&["Values", "Blocking", "GroundDecalAsset"]);
+        let add_decal = terrain_index > 0 && !matches!(decal.as_str(), "" | "0");
+
         let needed_fertility = {
             let value = text_at(&["Values", "Factory7", "NeededFertility"]);
             if value == "0" { String::new() } else { value }
         };
-        let fertility_index = if needed_fertility.is_empty() {
-            0
-        } else {
-            fertilities
-                .iter()
-                .position(|(guid, _)| *guid == needed_fertility)
-                .map(|index| index + 1)
-                .unwrap_or(0)
-        };
-
-        let model_filename = text_at(&["Values", "Object", "Variations", "Item", "Filename"]);
-        let model_guid = if model_filename.is_empty() {
-            String::new()
-        } else {
-            crate::editors::editor_tools::model_guid_for_file(loaded, editor_files, &model_filename)
-                .unwrap_or_default()
-        };
-        let sound_guid = guid.clone();
-
         // Costs: XMLGETCOSTSFARMSFACTORIES 51196-51256.
         let mut ingredients: [CostSlot; 6] = std::array::from_fn(|_| CostSlot::default());
         let africa = region_string == "Africa"; // 51214
@@ -483,12 +488,6 @@ impl BuildingModel {
             }
         }
         let cycle_time = or_default(text_at(&["Values", "FactoryBase", "CycleTime"]), "30");
-        let output_name = if output.guid.is_empty() {
-            String::new()
-        } else {
-            texts.text_for_id(&output.guid)
-        };
-
         // Farm production-type fields (51333-51571).
         let module_guid = text_at(&[
             "Values",
@@ -498,28 +497,13 @@ impl BuildingModel {
             "ModuleGUID",
         ]);
         let has_modules = !module_guid.is_empty();
-        let cut_tree = has(&["Values", "FreeAreaProductivity", "CutTree"])
-            && text_at(&["Values", "FreeAreaProductivity", "CutTree"]) != "0";
-        let hard_config_raw = text_at(&["Values", "ModuleOwner", "HardFarmsConfig"]);
-        let hard_config = if hard_config_raw.is_empty() {
-            "0".to_owned()
-        } else {
-            texts.text_for_id(&hard_config_raw)
-        };
-
-        // Factory slot / production chain.
+        // On when it is missing (properties.xml); the original shows it as off (51526).
+        let cut_tree = text_at(&["Values", "FreeAreaProductivity", "CutTree"]) != "0";
         let work_area = text_at(&["Values", "Slot", "WorkArea"]);
         let work_area_index = WORK_AREAS
             .iter()
             .position(|(id, _)| !id.is_empty() && *id == work_area)
             .unwrap_or(0);
-        // Without one the editor asks the menus, then takes a free one (51034).
-        let mut chain_guid = text_at(&["ModTool", "ModToolProductionChain"]);
-        if chain_guid.is_empty() && kind == BuildingKind::Farm {
-            chain_guid.clone_from(&guid);
-        }
-
-        let effect_rows = effect_rows_for(editor_files, &guid, texts, lang);
 
         // Incident infection chance factors (XMLREADINCIDENTINFECTABLE 50721-50799).
         let mut incident: [String; 19] = std::array::from_fn(|_| String::new());
@@ -532,32 +516,36 @@ impl BuildingModel {
                 field.element,
             ]);
         }
-        let trigger = load_trigger_state(editor_files, &guid, texts);
-        let add_to_productivity = is_productivity_boosted(editor_files, &guid);
-
-        Ok(Self {
+        Self {
             kind,
-            record_index,
+            record_index: 0,
             node,
-            guid,
-            name,
-            baseline_description: description.clone(),
+            guid: text_at(&["Values", "Standard", "GUID"]),
+            name: String::new(),
+            baseline_description: String::new(),
             description_guid_allocated: false,
-            description,
-            description_guid,
-            template,
-            object_id,
-            icon_filename,
-            model_filename,
-            model_guid,
-            sound_guid,
+            description: String::new(),
+            description_guid: text_at(&["Values", "Standard", "InfoDescription"]),
+            template: text_at(&["Template"]),
+            // ZEROFARM (48472) and ZEROFACTORY (50592)
+            object_id: or_default(
+                text_at(&["Values", "Standard", "ID"]),
+                match kind {
+                    BuildingKind::Farm => "",
+                    BuildingKind::Factory => "-",
+                },
+            ),
+            icon_filename: text_at(&["Values", "Standard", "IconFilename"]),
+            model_filename: text_at(&["Values", "Object", "Variations", "Item", "Filename"]),
+            model_guid: String::new(),
+            sound_guid: String::new(),
             participant,
             participant_index,
             regions,
             terrain_index,
-            add_decal: false,
+            add_decal,
             fertility_guid: needed_fertility,
-            fertility_index,
+            fertility_index: 0,
             ingredients,
             maintenance,
             influence_cost_type,
@@ -568,12 +556,12 @@ impl BuildingModel {
             main_factory,
             irrigation,
             irrigation_profit,
-            add_to_productivity,
+            add_to_productivity: false,
             rail,
             output,
             inputs,
             cycle_time,
-            output_name,
+            output_name: String::new(),
             has_modules,
             influence_radius: text_at(&["Values", "FreeAreaProductivity", "InfluenceRadius"]),
             needed_area_percent: text_at(&["Values", "FreeAreaProductivity", "NeededAreaPercent"]),
@@ -587,17 +575,17 @@ impl BuildingModel {
             booster_guid: text_at(&["Values", "ModuleOwner", "AdditionalModule"]),
             obj_fert_guid: text_at(&["Values", "ModuleOwner", "FertilizerModuleData", "Module"]),
             module_guid,
-            hard_config,
+            hard_config: String::new(),
             cut_tree,
             work_area_index,
-            chain_guid,
+            chain_guid: text_at(&["ModTool", "ModToolProductionChain"]),
             tiers: Default::default(),
             build_menu_rows: Vec::new(),
-            effect_rows,
+            effect_rows: Vec::new(),
             incident,
-            trigger,
+            trigger: TriggerState::default(),
             cloned: false,
-        })
+        }
     }
 
     /// Write the current value of an input/checkbox/combobox back into the

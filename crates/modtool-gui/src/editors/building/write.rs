@@ -20,7 +20,15 @@ const FREE_AREA: &str = "Asset/Values/FreeAreaProductivity";
 
 impl BuildingModel {
     /// Writes the editor's values into `document`, a copy of the `<Asset>`.
+    ///
+    /// What is as it was in the asset stays untouched. The original writes every section anew
+    /// with what its window shows, so an unchanged building loses the rest: explosion damage,
+    /// the second model of a mine, the ground of a factory.
     pub fn write_all(&self, document: &mut Document) -> Written {
+        let Some(root) = document.root_element() else {
+            return Ok(());
+        };
+        let before = Self::from_xml(document, root, self.kind);
         let icon = modtool_features::buildmenu::clean_string(&self.name).to_lowercase();
         let icon = format!("data/modgraphics/icons/icon_{icon}.png");
         let regions = self.region_string();
@@ -29,15 +37,19 @@ impl BuildingModel {
         document.replace_node(STANDARD, "Name", &self.name)?;
         document.replace_node(STANDARD, "IconFilename", &icon)?;
         document.replace_node(STANDARD, "InfoDescription", &self.description_guid)?;
-        document.replace_node("Asset/Values/Building", "AssociatedRegions", &regions)?;
+        if self.regions != before.regions {
+            document.replace_node("Asset/Values/Building", "AssociatedRegions", &regions)?;
+        }
         if self.object_id.is_empty() || self.object_id == "-" {
             document.delete_node("Asset/Values/Standard/ID")?;
         } else {
             document.replace_node(STANDARD, "ID", &self.object_id)?;
         }
-        self.write_terrain(document, &regions)?;
-        self.write_costs(document)?;
-        if !self.model_filename.is_empty() {
+        if (self.terrain_index, self.add_decal) != (before.terrain_index, before.add_decal) {
+            self.write_terrain(document, &regions)?;
+        }
+        self.write_costs(document, &before)?;
+        if !self.model_filename.is_empty() && self.model_filename != before.model_filename {
             const OBJECT: &str = "Asset/Values/Object";
             document.replace_node(OBJECT, "Variations", "")?;
             document.create_child_node(&format!("{OBJECT}/Variations"), "Item", "")?;
@@ -51,31 +63,41 @@ impl BuildingModel {
             .participant_index
             .and_then(|index| PARTICIPANT_ARCHETYPES.get(index).copied())
             .unwrap_or(self.participant.as_str());
-        document.replace_node(
-            "Asset/Values/Selection",
-            "ParticipantMessageArcheType",
-            archetype,
-        )?;
-        if self.kind == BuildingKind::Factory {
-            self.write_slot(document)?;
-        }
-        if self.fertility_index == 0 {
-            document.delete_node("Asset/Values/Factory7/NeededFertility")?;
-        } else {
+        if self.participant_index != before.participant_index
+            || self.participant_index.is_none() && archetype != before.participant
+        {
             document.replace_node(
-                "Asset/Values/Factory7",
-                "NeededFertility",
-                &self.fertility_guid,
+                "Asset/Values/Selection",
+                "ParticipantMessageArcheType",
+                archetype,
             )?;
         }
-        self.write_production(document)?;
-        match self.kind {
-            BuildingKind::Factory => self.write_railway(document)?,
-            BuildingKind::Farm if self.has_modules => self.write_modules(document, &regions)?,
-            BuildingKind::Farm => self.write_free_area(document)?,
+        if self.kind == BuildingKind::Factory && self.work_area_index != before.work_area_index {
+            self.write_slot(document)?;
         }
-        self.write_supply(document)?;
-        self.write_incidents(document)
+        if self.fertility_guid != before.fertility_guid {
+            document.delete_node("Asset/Values/Factory7/NeededFertility")?;
+            if !self.fertility_guid.is_empty() {
+                document.create_child_node(
+                    "Asset/Values/Factory7",
+                    "NeededFertility",
+                    &self.fertility_guid,
+                )?;
+            }
+        }
+        self.write_production(document, &before)?;
+        match self.kind {
+            BuildingKind::Factory if self.rail != before.rail => self.write_railway(document)?,
+            BuildingKind::Factory => {}
+            BuildingKind::Farm if self.has_modules => {
+                if self.modules() != before.modules() {
+                    self.write_modules(document, &regions)?;
+                }
+            }
+            BuildingKind::Farm => self.write_free_area(document, &before)?,
+        }
+        self.write_supply(document, &before)?;
+        self.write_incidents(document, &before)
     }
 
     /// `$LOADEDTEMPLATE`, or the editor's own template (53446, 54049).
@@ -85,6 +107,16 @@ impl BuildingModel {
             (true, BuildingKind::Farm) => "FarmBuilding",
             (true, BuildingKind::Factory) => "FactoryBuilding7",
         }
+    }
+
+    /// Everything [`Self::write_modules`] writes.
+    fn modules(&self) -> impl PartialEq + '_ {
+        (
+            (self.has_modules, &self.module_guid, &self.num_modules),
+            (&self.build_radius, &self.booster_guid, &self.obj_fert_guid),
+            (&self.motorizable_type, self.regions[3]),
+            (self.irrigation, self.irrigation_profit),
+        )
     }
 
     /// `XMLOUTPUTTERRAINTYPE` (59358)
@@ -117,19 +149,32 @@ impl BuildingModel {
         Ok(())
     }
 
-    fn write_costs(&self, document: &mut Document) -> Written {
-        document.replace_node(COST, "Costs", "")?;
-        for slot in self.ingredients.iter().filter(|slot| !slot.guid.is_empty()) {
-            add_item(
-                document,
-                "Asset/Values/Cost/Costs",
-                &[("Ingredient", &slot.guid), ("Amount", &slot.amount)],
-            )?;
+    fn write_costs(&self, document: &mut Document, before: &Self) -> Written {
+        if self.ingredients != before.ingredients {
+            document.replace_node(COST, "Costs", "")?;
+            for slot in self.ingredients.iter().filter(|slot| !slot.guid.is_empty()) {
+                add_item(
+                    document,
+                    "Asset/Values/Cost/Costs",
+                    &[("Ingredient", &slot.guid), ("Amount", &slot.amount)],
+                )?;
+            }
         }
-        for (field, value) in [
-            ("InfluenceCostType", &self.influence_cost_type),
-            ("InfluenceCostPoints", &self.influence_cost_points),
+        for (field, value, before) in [
+            (
+                "InfluenceCostType",
+                &self.influence_cost_type,
+                &before.influence_cost_type,
+            ),
+            (
+                "InfluenceCostPoints",
+                &self.influence_cost_points,
+                &before.influence_cost_points,
+            ),
         ] {
+            if value == before {
+                continue;
+            }
             document.delete_node(&format!("{COST}/{field}"))?;
             if !value.is_empty() {
                 document.create_child_node(COST, field, value)?;
@@ -164,19 +209,25 @@ impl BuildingModel {
         }
     }
 
-    fn write_production(&self, document: &mut Document) -> Written {
-        document.replace_node(FACTORY_BASE, "IsMainFactory", flag(self.main_factory))?;
-        write_products(
-            document,
-            "FactoryOutputs",
-            std::slice::from_ref(&self.output),
-        )?;
+    fn write_production(&self, document: &mut Document, before: &Self) -> Written {
+        if self.main_factory != before.main_factory {
+            document.replace_node(FACTORY_BASE, "IsMainFactory", flag(self.main_factory))?;
+        }
+        if self.output != before.output {
+            write_products(
+                document,
+                "FactoryOutputs",
+                std::slice::from_ref(&self.output),
+            )?;
+        }
         let cycle = match self.cycle_time.as_str() {
             "" => "30",
             time => time,
         };
-        document.replace_node(FACTORY_BASE, "CycleTime", cycle)?;
-        if self.kind == BuildingKind::Factory {
+        if cycle != before.cycle_time {
+            document.replace_node(FACTORY_BASE, "CycleTime", cycle)?;
+        }
+        if self.kind == BuildingKind::Factory && self.inputs != before.inputs {
             write_products(document, "FactoryInputs", &self.inputs)?;
         }
         Ok(())
@@ -269,31 +320,37 @@ impl BuildingModel {
 
     /// A farm that works its surroundings (54213-54245): only filled values
     /// are changed.
-    fn write_free_area(&self, document: &mut Document) -> Written {
-        document.delete_node(MODULE_OWNER)?;
+    fn write_free_area(&self, document: &mut Document, before: &Self) -> Written {
+        if before.has_modules {
+            document.delete_node(MODULE_OWNER)?;
+        }
         ensure_node(document, VALUES, "FreeAreaProductivity")?;
         let area_type = match self.free_area_type.as_str() {
             "-" => "",
             value => value,
         };
-        // The tick has to turn a stored 0 on again; the original forgets that.
-        let off = document.value(&format!("{FREE_AREA}/CutTree"));
-        let off = off.is_some_and(|value| value.trim() == "0");
-        let cut_tree = match (self.cut_tree, off) {
-            (false, _) => "0",
-            (true, true) => "1",
-            (true, false) => "",
+        let cut_tree = match self.cut_tree {
+            tick if tick == before.cut_tree => "",
+            tick => flag(tick),
         };
-        for (field, value) in [
-            ("MaxWorkerAmount", self.max_workers.as_str()),
-            ("NeededAreaPercent", &self.needed_area_percent),
-            ("InfluenceRadius", &self.influence_radius),
-            ("WorkerPause", &self.worker_pause),
-            ("WorkerUnit", &self.worker_unit),
-            ("FreeAreaType", area_type),
-            ("CutTree", cut_tree),
+        for (field, value, before) in [
+            ("MaxWorkerAmount", &*self.max_workers, &*before.max_workers),
+            (
+                "NeededAreaPercent",
+                &self.needed_area_percent,
+                &before.needed_area_percent,
+            ),
+            (
+                "InfluenceRadius",
+                &self.influence_radius,
+                &before.influence_radius,
+            ),
+            ("WorkerPause", &self.worker_pause, &before.worker_pause),
+            ("WorkerUnit", &self.worker_unit, &before.worker_unit),
+            ("FreeAreaType", area_type, &before.free_area_type),
+            ("CutTree", cut_tree, ""),
         ] {
-            if !value.is_empty() {
+            if !value.is_empty() && value != before {
                 document.replace_node(FREE_AREA, field, value)?;
             }
         }
@@ -301,111 +358,91 @@ impl BuildingModel {
     }
 
     /// Maintenance, electricity and heat.
-    fn write_supply(&self, document: &mut Document) -> Written {
+    fn write_supply(&self, document: &mut Document, before: &Self) -> Written {
         const INDUSTRY: &str = "Asset/Values/Industrializable";
         const HEATED: &str = "Asset/Values/Heated";
+        if self.maintenance != before.maintenance {
+            self.write_maintenance(document)?;
+        }
+        for (field, on, before) in [
+            (
+                "MandatoryIndustrialization",
+                self.mandatory_industry,
+                before.mandatory_industry,
+            ),
+            (
+                "BoostedByIndustrialization",
+                self.boosted_industry,
+                before.boosted_industry,
+            ),
+        ] {
+            if on != before {
+                ensure_node(document, VALUES, "Industrializable")?;
+                document.replace_node(INDUSTRY, field, flag(on))?;
+            }
+        }
+        if self.heated != before.heated {
+            document.replace_node(VALUES, "Heated", "")?;
+            document.create_child_node(HEATED, "RequiresHeat", flag(self.heated))?;
+            if self.heated {
+                document.create_child_node(HEATED, "MissingHeatInfolayer", "116919")?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The idle upkeep is half of the upkeep (53629), but one that was not changed keeps its
+    /// own; so does the threshold for shutting down.
+    fn write_maintenance(&self, document: &mut Document) -> Written {
+        const LIST: &str = "Asset/Values/Maintenance/Maintenances";
+        let mut items = Vec::new();
+        for slot in self.maintenance.iter().filter(|slot| !slot.guid.is_empty()) {
+            let old = format!("{LIST}/Item[Product='{}']", slot.guid);
+            let old = |field: &str| document.value(&format!("{old}/{field}"));
+            let idle = if old("Amount").is_some_and(|amount| amount.trim() == slot.amount) {
+                old("InactiveAmount")
+            } else {
+                let half = slot.amount.trim().parse::<f64>().unwrap_or(0.0) / 2.0;
+                Some((half as i64).to_string())
+            };
+            items.push((slot, idle, old("ShutdownThreshold")));
+        }
         document.replace_node(VALUES, "Maintenance", "")?;
         document.create_child_node("Asset/Values/Maintenance", "Maintenances", "")?;
-        for slot in self.maintenance.iter().filter(|slot| !slot.guid.is_empty()) {
-            let half = slot.amount.trim().parse::<f64>().unwrap_or(0.0) / 2.0;
-            add_item(
-                document,
-                "Asset/Values/Maintenance/Maintenances",
-                &[
-                    ("Product", &slot.guid),
-                    ("Amount", &slot.amount),
-                    ("InactiveAmount", &(half as i64).to_string()),
-                ],
-            )?;
-        }
-        ensure_node(document, VALUES, "Industrializable")?;
-        document.replace_node(
-            INDUSTRY,
-            "MandatoryIndustrialization",
-            flag(self.mandatory_industry),
-        )?;
-        document.replace_node(
-            INDUSTRY,
-            "BoostedByIndustrialization",
-            flag(self.boosted_industry),
-        )?;
-        document.replace_node(VALUES, "Heated", "")?;
-        document.create_child_node(HEATED, "RequiresHeat", flag(self.heated))?;
-        if self.heated {
-            document.create_child_node(HEATED, "MissingHeatInfolayer", "116919")?;
+        for (slot, idle, threshold) in &items {
+            let mut fields = vec![("Product", &*slot.guid), ("Amount", &slot.amount)];
+            fields.extend(idle.as_deref().map(|idle| ("InactiveAmount", idle)));
+            fields.extend(
+                threshold
+                    .as_deref()
+                    .map(|value| ("ShutdownThreshold", value)),
+            );
+            add_item(document, LIST, &fields)?;
         }
         Ok(())
     }
 
     /// `XML_MAKESAVEINCIDENTINFECTABLE` (53780)
-    fn write_incidents(&self, document: &mut Document) -> Written {
+    fn write_incidents(&self, document: &mut Document, before: &Self) -> Written {
+        const INFECTABLE: &str = "Asset/Values/IncidentInfectable";
         const FACTORS: &str = "Asset/Values/IncidentInfectable/IncidentInfectionChanceFactors";
-        document.delete_node("//IncidentInfectable")?;
-        document.create_child_node(VALUES, "IncidentInfectable", "")?;
-        document.create_child_node(
-            "Asset/Values/IncidentInfectable",
-            "IncidentInfectionChanceFactors",
-            "",
-        )?;
-        for (group, elements) in INCIDENT_ORDER {
-            document.create_child_node(FACTORS, group, "")?;
-            for element in *elements {
-                let value = INCIDENT_FIELDS
-                    .iter()
-                    .zip(&self.incident)
-                    .find(|(field, _)| field.group == *group && field.element == *element)
-                    .map_or("", |(_, value)| value.as_str());
-                if !value.is_empty() {
-                    document.create_child_node(&format!("{FACTORS}/{group}"), element, value)?;
-                }
+        let values = self.incident.iter().zip(&before.incident);
+        for (field, (value, before)) in INCIDENT_FIELDS.iter().zip(values) {
+            if value == before {
+                continue;
+            }
+            let group = format!("{FACTORS}/{}", field.group);
+            document.delete_node(&format!("{group}/{}", field.element))?;
+            if !value.is_empty() {
+                ensure_node(document, VALUES, "IncidentInfectable")?;
+                ensure_node(document, INFECTABLE, "IncidentInfectionChanceFactors")?;
+                ensure_node(document, FACTORS, field.group)?;
+                document.create_child_node(&group, field.element, value)?;
             }
         }
         Ok(())
     }
 }
-
-/// The incidents in the order they are written.
-const INCIDENT_ORDER: &[(&str, &[&str])] = &[
-    (
-        "Explosion",
-        &[
-            "BaseChance",
-            "SatisfactionThreshold",
-            "FactoryProductivityFactor",
-            "FactoryOvertimeFactor",
-            "FactoryUndertimeFactor",
-        ],
-    ),
-    (
-        "Fire",
-        &[
-            "BaseChance",
-            "DensityDistance",
-            "FactoryProductivityFactor",
-            "FactoryOvertimeFactor",
-            "FactoryUndertimeFactor",
-        ],
-    ),
-    (
-        "Riot",
-        &[
-            "BaseChance",
-            "ResidenceHappinessFactor",
-            "FactoryProductivityFactor",
-            "FactoryOvertimeFactor",
-            "FactoryUndertimeFactor",
-        ],
-    ),
-    (
-        "Illness",
-        &[
-            "ResidenceSatisfactionFactor",
-            "HappinessMin",
-            "HappinessMax",
-            "SatisfactionThreshold",
-        ],
-    ),
-];
 
 fn flag(on: bool) -> &'static str {
     if on { "1" } else { "0" }

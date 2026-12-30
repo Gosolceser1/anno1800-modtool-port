@@ -77,76 +77,31 @@ pub struct ProductModel {
     pub trigger: TriggerState,
 }
 
-impl ProductModel {
-    /// Read the editor fields for catalog record `record_index`.
-    pub fn load(
-        loaded: &LoadedCatalog,
-        record_index: usize,
-        editor_files: Option<&Path>,
-        texts: &GameTexts,
-        _lang: Lang,
-    ) -> Result<Self, String> {
-        let record = loaded
-            .catalog
-            .assets
-            .get(record_index)
-            .ok_or_else(|| format!("asset #{record_index} is outside the catalog"))?;
-        let node = loaded
-            .index
-            .node_for_record(record_index, record)
-            .ok_or_else(|| format!("no <Asset> node found for record #{record_index}"))?;
-        let document = &loaded.document;
+/// What the window shows of the sections `Product` and `ExpeditionAttribute`.
+struct ProductValues {
+    price: String,
+    category_guid: String,
+    civ_level: String,
+    storage_level: String,
+    regions: [bool; 4],
+    production_regions: [bool; 4],
+    rail: bool,
+    street: bool,
+    strategic: bool,
+    abstract_good: bool,
+    morale: String,
+    /// Without labels.
+    expedition: [ExpeditionSlot; 6],
+}
 
+impl ProductValues {
+    fn read(document: &Document, node: NodeId) -> Self {
         let text_at = |path: &[&str]| -> String {
             document
                 .path_text(node, path)
                 .map(|text| text.trim().to_owned())
                 .unwrap_or_default()
         };
-
-        let guid = {
-            let value = text_at(&["Values", "Standard", "GUID"]);
-            if value.is_empty() {
-                record.guid.clone()
-            } else {
-                value
-            }
-        };
-        // GUICtrlSetData($INAME, TEXTFORID($PRDGUID)) — localized object text.
-        let name = texts.text_for_id(&guid);
-        let template = document
-            .child_text(node, "Template")
-            .map(|text| text.trim().to_owned())
-            .filter(|text| !text.is_empty())
-            .unwrap_or_else(|| {
-                if record.template.is_empty() {
-                    record.effective_template.clone()
-                } else {
-                    record.template.clone()
-                }
-            });
-        let object_id = text_at(&["Values", "Standard", "ID"]);
-        let icon_filename = text_at(&["Values", "Standard", "IconFilename"]);
-        let mut description_guid = text_at(&["Values", "Standard", "InfoDescription"]);
-        let description_node = find_text_element(loaded, &description_guid);
-        // TEXTFORID($VAL); when the node is missing the game text cache is
-        // still authoritative. Fall back to the inline Text asset.
-        let mut description = if description_guid.is_empty() {
-            String::new()
-        } else {
-            texts.text_for_id(&description_guid)
-        };
-        if description == description_guid {
-            description = description_node
-                .and_then(|text_node| loaded.document.text_content(text_node))
-                .map(|text| text.into_owned())
-                .unwrap_or_default();
-        }
-        if description_guid.is_empty() {
-            // 50463: an object without description gets its own text.
-            description_guid = free_guid(loaded);
-        }
-
         let price = {
             let value = text_at(&["Values", "Product", "BasePrice"]);
             if value.is_empty() {
@@ -234,13 +189,117 @@ impl ProductModel {
                     .child_text(item, "Amount")
                     .map(|text| text.trim().to_owned())
                     .unwrap_or_default();
-                let label = expedition_label(&attribute, texts);
                 expedition[slot] = ExpeditionSlot {
                     attribute,
-                    label,
+                    label: String::new(),
                     amount,
                 };
             }
+        }
+
+        Self {
+            price,
+            category_guid,
+            civ_level,
+            storage_level,
+            regions,
+            production_regions,
+            rail,
+            street,
+            strategic,
+            abstract_good,
+            morale,
+            expedition,
+        }
+    }
+}
+
+impl ProductModel {
+    /// Read the editor fields for catalog record `record_index`.
+    pub fn load(
+        loaded: &LoadedCatalog,
+        record_index: usize,
+        editor_files: Option<&Path>,
+        texts: &GameTexts,
+        _lang: Lang,
+    ) -> Result<Self, String> {
+        let record = loaded
+            .catalog
+            .assets
+            .get(record_index)
+            .ok_or_else(|| format!("asset #{record_index} is outside the catalog"))?;
+        let node = loaded
+            .index
+            .node_for_record(record_index, record)
+            .ok_or_else(|| format!("no <Asset> node found for record #{record_index}"))?;
+        let document = &loaded.document;
+
+        let text_at = |path: &[&str]| -> String {
+            document
+                .path_text(node, path)
+                .map(|text| text.trim().to_owned())
+                .unwrap_or_default()
+        };
+
+        let guid = {
+            let value = text_at(&["Values", "Standard", "GUID"]);
+            if value.is_empty() {
+                record.guid.clone()
+            } else {
+                value
+            }
+        };
+        // GUICtrlSetData($INAME, TEXTFORID($PRDGUID)) — localized object text.
+        let name = texts.text_for_id(&guid);
+        let template = document
+            .child_text(node, "Template")
+            .map(|text| text.trim().to_owned())
+            .filter(|text| !text.is_empty())
+            .unwrap_or_else(|| {
+                if record.template.is_empty() {
+                    record.effective_template.clone()
+                } else {
+                    record.template.clone()
+                }
+            });
+        let object_id = text_at(&["Values", "Standard", "ID"]);
+        let icon_filename = text_at(&["Values", "Standard", "IconFilename"]);
+        let mut description_guid = text_at(&["Values", "Standard", "InfoDescription"]);
+        let description_node = find_text_element(loaded, &description_guid);
+        // TEXTFORID($VAL); when the node is missing the game text cache is
+        // still authoritative. Fall back to the inline Text asset.
+        let mut description = if description_guid.is_empty() {
+            String::new()
+        } else {
+            texts.text_for_id(&description_guid)
+        };
+        if description == description_guid {
+            description = description_node
+                .and_then(|text_node| loaded.document.text_content(text_node))
+                .map(|text| text.into_owned())
+                .unwrap_or_default();
+        }
+        if description_guid.is_empty() {
+            // 50463: an object without description gets its own text.
+            description_guid = free_guid(loaded);
+        }
+
+        let ProductValues {
+            price,
+            category_guid,
+            civ_level,
+            storage_level,
+            regions,
+            production_regions,
+            rail,
+            street,
+            strategic,
+            abstract_good,
+            morale,
+            mut expedition,
+        } = ProductValues::read(document, node);
+        for slot in &mut expedition {
+            slot.label = expedition_label(&slot.attribute, texts);
         }
 
         // A category or level the lists do not have gets a row of its own.
@@ -372,12 +431,17 @@ impl ProductModel {
     }
 
     /// `SAVEPRODUCT` (56054-56128): write the fields into the `Asset` of
-    /// `document`. `icon` is the packaged one.
+    /// `document`. `icon` is the packaged one. What is as it was in the asset
+    /// stays untouched; the original loses what its window does not show.
     pub fn write_export(
         &self,
         document: &mut Document,
         icon: Option<&str>,
     ) -> Result<(), XmlError> {
+        let Some(root) = document.root_element() else {
+            return Ok(());
+        };
+        let before = ProductValues::read(document, root);
         document.replace_node("Asset", "Template", "Product")?;
         let standard = "Asset/Values/Standard";
         document.replace_node(standard, "GUID", &self.guid)?;
@@ -393,58 +457,121 @@ impl ProductModel {
         }
 
         let product = "Asset/Values/Product";
-        for (name, text) in [
-            ("BasePrice", &self.price),
-            ("ProductCategory", &self.category_guid),
-            ("CivLevel", &self.civ_level),
-            ("AssociatedRegion", &self.region_string()),
+        for (name, text, before) in [
+            ("BasePrice", &self.price, &before.price),
+            (
+                "ProductCategory",
+                &self.category_guid,
+                &before.category_guid,
+            ),
+            ("CivLevel", &self.civ_level, &before.civ_level),
         ] {
-            document.replace_node(product, name, text)?;
-        }
-
-        document.replace_node("Asset/Values", "ExpeditionAttribute", "")?;
-        let expedition = "Asset/Values/ExpeditionAttribute";
-        document.create_child_node(expedition, "BaseMorale", &self.morale)?;
-        document.create_child_node(expedition, "ExpeditionAttributes", "")?;
-        for slot in &self.expedition {
-            // 56077: only effects with an amount.
-            if slot.attribute.trim().is_empty() || autoit_int(&slot.amount) == 0 {
-                continue;
+            if text != before {
+                document.replace_node(product, name, text)?;
             }
-            let list = format!("{expedition}/ExpeditionAttributes");
-            document.create_child_node(&list, "Item", "")?;
-            let item = list + "/Item[last()]";
-            document.create_child_node(&item, "Attribute", slot.attribute.trim())?;
-            document.create_child_node(&item, "Amount", slot.amount.trim())?;
         }
+        if self.regions != before.regions {
+            document.replace_node(product, "AssociatedRegion", &self.region_string())?;
+        }
+        self.write_expedition(document, &before)?;
 
         let flag = |on: bool| if on { "1" } else { "" };
-        for (name, text) in [
-            ("IsAbstract", flag(self.abstract_good)),
-            ("IsStrategicResource", flag(self.strategic)),
-            ("PathLayer", self.path_layer().unwrap_or_default()),
-            ("StorageLevel", self.storage_level.trim()),
+        for (name, text, changed) in [
+            (
+                "IsAbstract",
+                flag(self.abstract_good),
+                self.abstract_good != before.abstract_good,
+            ),
+            (
+                "IsStrategicResource",
+                flag(self.strategic),
+                self.strategic != before.strategic,
+            ),
+            (
+                "PathLayer",
+                self.path_layer().unwrap_or_default(),
+                (self.rail, self.street) != (before.rail, before.street),
+            ),
+            (
+                "StorageLevel",
+                self.storage_level.trim(),
+                self.storage_level.trim() != before.storage_level,
+            ),
         ] {
+            if !changed {
+                continue;
+            }
             document.delete_node(&format!("{product}/{name}"))?;
             if !text.is_empty() {
                 document.create_child_node(product, name, text)?;
             }
         }
 
-        document.delete_node("Asset/Values/Product/ProductionRegions")?;
-        if self.production_regions.contains(&true) {
-            document.create_child_node(product, "ProductionRegions", "")?;
-        }
+        // A region that stays keeps the DLC it needs.
         let list = "Asset/Values/Product/ProductionRegions";
-        for (region, on) in REGION_NAMES.iter().zip(self.production_regions) {
-            if on {
+        let changes = self
+            .production_regions
+            .iter()
+            .zip(before.production_regions);
+        for (region, (&on, before)) in REGION_NAMES.iter().zip(changes) {
+            if on && !before {
+                if document.select(list).is_empty() {
+                    document.create_child_node(product, "ProductionRegions", "")?;
+                }
                 document.create_child_node(list, "Item", "")?;
                 document.create_child_node(
                     &format!("{list}/Item[last()]"),
                     "RegionType",
                     region,
                 )?;
+            } else if before && !on {
+                document.delete_node(&format!("{list}/Item[RegionType='{region}']"))?;
             }
+        }
+        if before.production_regions.contains(&true) && !self.production_regions.contains(&true) {
+            document.delete_node(list)?;
+        }
+        Ok(())
+    }
+
+    /// 56069-56088
+    fn write_expedition(
+        &self,
+        document: &mut Document,
+        before: &ProductValues,
+    ) -> Result<(), XmlError> {
+        const EXPEDITION: &str = "Asset/Values/ExpeditionAttribute";
+        const LIST: &str = "Asset/Values/ExpeditionAttribute/ExpeditionAttributes";
+        let effects = |slots: &[ExpeditionSlot]| -> Vec<(String, String)> {
+            let texts = |slot: &ExpeditionSlot| {
+                let texts = [&slot.attribute, &slot.amount].map(|text| text.trim().to_owned());
+                texts.into()
+            };
+            slots.iter().map(texts).collect()
+        };
+        let changed = effects(&self.expedition) != effects(&before.expedition);
+        if !changed && self.morale == before.morale {
+            return Ok(());
+        }
+        if document.select(EXPEDITION).is_empty() {
+            document.create_child_node("Asset/Values", "ExpeditionAttribute", "")?;
+        }
+        if self.morale != before.morale {
+            document.replace_node(EXPEDITION, "BaseMorale", &self.morale)?;
+        }
+        if !changed {
+            return Ok(());
+        }
+        document.replace_node(EXPEDITION, "ExpeditionAttributes", "")?;
+        for (attribute, amount) in effects(&self.expedition) {
+            // 56077: only effects with an amount.
+            if attribute.is_empty() || autoit_int(&amount) == 0 {
+                continue;
+            }
+            document.create_child_node(LIST, "Item", "")?;
+            let item = format!("{LIST}/Item[last()]");
+            document.create_child_node(&item, "Attribute", &attribute)?;
+            document.create_child_node(&item, "Amount", &amount)?;
         }
         Ok(())
     }

@@ -3,8 +3,9 @@
 //! mapping and the trigger cache reader.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
+use modtool_core::asset_xml::Document;
 use modtool_gui::data::guid_allocator::free_guid;
 use modtool_gui::data::loader::load_assets_file;
 use modtool_gui::data::texts::GameTexts;
@@ -424,4 +425,34 @@ fn retail_current_cotton_binds_with_localized_name_and_description() {
             .iter()
             .all(|row| !row.id.is_empty() && !row.list.is_empty())
     );
+}
+
+/// Every product of the game loses nothing when it is saved without a change.
+#[test]
+fn every_product_of_the_game_can_be_saved() {
+    let Some(path) = std::env::var_os("MODTOOL_ASSETS_XML").map(PathBuf::from) else {
+        eprintln!("SKIP: MODTOOL_ASSETS_XML is not set");
+        return;
+    };
+    let loaded = load_assets_file(&path, &mut |_| {}).unwrap();
+    let texts = GameTexts::default();
+    let mut count = 0;
+    for (index, asset) in loaded.catalog.assets.iter().enumerate() {
+        if asset.effective_template != "Product" {
+            continue;
+        }
+        let model = ProductModel::load(&loaded, index, None, &texts, Lang::English).unwrap();
+        let (mut document, node) = model.export_copy(&loaded, None).unwrap();
+        let sections = |document: &Document| {
+            ["Product", "ExpeditionAttribute"].map(|name| {
+                let section = document.find_path(node, &["Values", name]);
+                section.map(|section| document.subtree_to_string(section))
+            })
+        };
+        let before = sections(&document);
+        model.write_export(&mut document, None).unwrap();
+        assert_eq!(sections(&document), before, "{}", asset.guid);
+        count += 1;
+    }
+    assert!(count > 200, "{count} products");
 }

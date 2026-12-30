@@ -872,7 +872,7 @@ fn factory_model_maps_and_saves_with_slot_and_rail() {
             ]
         ),
         "20",
-        "unchanged Fire factor still written"
+        "unchanged Fire factor"
     );
     assert!(
         loaded
@@ -886,8 +886,8 @@ fn factory_model_maps_and_saves_with_slot_and_rail() {
                     "Riot"
                 ]
             )
-            .is_some(),
-        "all four groups are written"
+            .is_none(),
+        "nothing was entered for it"
     );
 
     let asset_xml =
@@ -1049,4 +1049,45 @@ fn farm_entries_have_the_order_of_the_original() {
         ),
         ""
     );
+}
+
+/// Every farm and factory of the game loses nothing when it is saved without a change; only the
+/// head gets the name, picture and text of the mod.
+#[test]
+fn every_building_of_the_game_can_be_saved() {
+    let Some(path) = std::env::var_os("MODTOOL_ASSETS_XML").map(std::path::PathBuf::from) else {
+        eprintln!("SKIP: MODTOOL_ASSETS_XML is not set");
+        return;
+    };
+    let texts = GameTexts::default();
+    let loaded = load_assets_file(&path, &mut |_| {}).unwrap();
+    let mut count = 0;
+    for (index, asset) in loaded.catalog.assets.iter().enumerate() {
+        let kind = match asset.effective_template.as_str() {
+            "FarmBuilding" | "FarmBuilding_Arctic" | "FreeAreaBuilding" => BuildingKind::Farm,
+            template if template.contains("FactoryBuilding7") => BuildingKind::Factory,
+            _ => continue,
+        };
+        let model = BuildingModel::load(&loaded, index, kind, None, &texts, Lang::English)
+            .unwrap_or_else(|error| panic!("{}: {error}", asset.guid));
+        let xml =
+            modtool_anno::splitter::serialize_asset_xml(&loaded.document, model.node).unwrap();
+        let mut document = Document::parse(&xml).unwrap();
+        let before = sections(&document);
+        model.write_all(&mut document).unwrap();
+        assert_eq!(sections(&document), before, "{}", asset.guid);
+        count += 1;
+    }
+    assert!(count > 100, "{count} buildings");
+}
+
+/// The sections of an asset without its head.
+fn sections(document: &Document) -> Vec<String> {
+    let root = document.root_element().unwrap();
+    let values = document.find_path(root, &["Values"]).unwrap();
+    document
+        .child_elements(values)
+        .filter(|&section| document.name(section) != Some("Standard"))
+        .map(|section| document.subtree_to_string(section))
+        .collect()
 }
