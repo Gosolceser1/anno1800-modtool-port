@@ -841,14 +841,13 @@ fn needs_follow_arrneedfiles_order_and_line_scanner() {
     assert_eq!(editor.needs_for_index(0).unwrap(), farmers);
     assert_eq!(editor.needs_for_guid("601379").unwrap(), line);
 
-    // Unreadable legacy file (invalid UTF-8) is reported, not skipped.
-    fs::write(
-        legacy_dir.join("15000001 [Arbeiter].xml"),
-        [0xFFu8, 0xFE, 0x00, 0x80],
-    )
-    .unwrap();
-    let err = product_demand::needs_for_index(&f.layout, 1).unwrap_err();
-    assert!(err.contains("cannot read"), "{err}");
+    // Files with the characters of Windows 1252 are read as well.
+    let old = legacy_dir.join("15000001 [Arbeiter].xml");
+    let mut bytes = b"<!-- K\xe4se -->\n".to_vec();
+    bytes.extend(fs::read(legacy_dir.join("15000005 [Jornaleros].xml")).unwrap());
+    fs::write(old, bytes).unwrap();
+    let workers = product_demand::needs_for_index(&f.layout, 1).unwrap();
+    assert_eq!(workers.basic, ["900003"]);
 }
 
 // ---------------------------------------------------------------------------
