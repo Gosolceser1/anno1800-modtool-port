@@ -51,6 +51,7 @@ original that would lose work or show something wrong. Numbers are lines of
 - Fertility: cancelling "Create mod" keeps the irrigation. The original empties `000000 [FarmFix].xml` (58044) before it asks for the name (58045); after Cancel the Enbesa page shows the irrigated goods as only ticked when the window is opened again.
 - Fertility: saving stops with a message when the file of a region is missing or broken. The original reports it and saves the rest (58058).
 - Construction menu preview: the menu of a loaded object is shown at once; the original shows it after the first click in the window (67527).
+- Construction menu list: `ModToolMenu` in the mod keeps the fallback position of every entry. The original writes the menu button clicked last there (54576, 54586, 54607) and takes it for the position at the next import (48892).
 - Farm: "Convert region" works (dead in the original, 71889).
 - Public: the "?" next to the regions opens the help; in the original it has no function there (only 71906 and 72446).
 - Public: the ID button offers the known IDs; in the original it has no function (the other editors handle it in 71689, 72026 and 72473).
