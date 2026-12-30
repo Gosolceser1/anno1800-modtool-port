@@ -98,9 +98,8 @@ pub struct SessionRemoveReport {
 ///
 /// The original `$FORCE` parameter is unused; a Rust `force` argument would
 /// have no effect either, so it is omitted. This function does **not** touch
-/// the world-map XML — the original handler first ran `AssetFix.exe -d`
-/// ([`assetfix::delete_world_map`]); [`WorldMapEditor::delete_session`]
-/// performs both in order.
+/// the world-map XML — the original handler ran `AssetFix.exe -d`
+/// first; [`WorldMapEditor::delete_session`] performs both in order.
 ///
 /// Improvements over the original:
 /// * clean names are resolved from the asset (`TemplateFilename`, icon paths)

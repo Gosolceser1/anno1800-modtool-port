@@ -72,9 +72,8 @@ pub(in crate::worldmap) fn ensure_source_file(path: &Path) -> Result<(), WorldMa
 /// the session, template, icon, text, transfer-data, release, key-binding and
 /// session-switch ModOps.
 ///
-/// The caller must already have added the dummy group/spline records (`
-/// AssetFix -w` → [`assetfix::fix_world_map`] in [`WorldMapEditor::add_session`])
-/// and allocated a free GUID. `custom_sessions` must include the new session
+/// The caller must already have added the dummy group and spline records
+/// (`AssetFix.exe -w`, here [`WorldMapEditor::add_session`]) and allocated a free GUID. `custom_sessions` must include the new session
 /// and every existing custom session in list order; `transfer_peers` holds
 /// every existing *known* session (the original used `$WMFLAGS`, which was the
 /// known-session list unless "Show other" changed it — see deviation 9).
