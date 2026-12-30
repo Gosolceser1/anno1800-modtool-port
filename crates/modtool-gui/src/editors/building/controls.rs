@@ -55,13 +55,9 @@ impl BuildingApp {
         // UPDATEDECALOPTION (67449)
         form.set_enabled_var("$CADDDECAL", model.terrain_index > 0);
         form.combo_select("$CBTERRAINTYPE", model.terrain_index.min(3));
-        match model.fertility_index {
-            0 => form.combo_clear_selection("$CBFERTILITY"),
-            index => form.combo_select(
-                "$CBFERTILITY",
-                index.min(self.fertility_items.len().saturating_sub(1)),
-            ),
-        }
+        // "no_fertility" is the first entry (48507, 50632).
+        let last = self.fertility_items.len().saturating_sub(1);
+        form.combo_select("$CBFERTILITY", model.fertility_index.min(last));
         form.set_text("$IFERTILITYGUID", &model.fertility_guid);
 
         for (index, slot) in model.ingredients.iter().enumerate() {

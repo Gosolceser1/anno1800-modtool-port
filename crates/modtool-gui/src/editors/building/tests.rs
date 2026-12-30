@@ -579,6 +579,16 @@ fn build_menu_buttons_edit_the_exported_rows() {
     assert!(rows(&app).is_empty());
 }
 
+/// 48507: a building without a fertility shows the first entry of the list.
+#[test]
+fn a_building_without_fertility_shows_the_first_entry() {
+    let fixture = menu_fixture();
+    let app = load_building_app(&fixture, BuildingKind::Factory, "1010304");
+    let form = app.test_form();
+    assert_eq!(form.combo_selected("$CBFERTILITY"), Some(0));
+    assert_eq!(form.text("$IFERTILITYGUID"), "");
+}
+
 /// 72223 / 52061: the button and the key of the open editor do nothing.
 #[test]
 fn the_open_editor_is_not_opened_again() {

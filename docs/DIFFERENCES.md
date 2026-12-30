@@ -45,6 +45,7 @@ original that would lose work or show something wrong. Numbers are lines of
 - Fertility: saving stops with a message when the file of a region is missing or broken. The original reports it and saves the rest (58058).
 - Construction menu preview: the menu of a loaded object is shown at once; the original shows it after the first click in the window (67527).
 - Farm: "Convert region" works (dead in the original, 71889).
+- Public: the "?" next to the regions opens the help; in the original it has no function there (only 71906 and 72446).
 - Public: the ID button offers the known IDs; in the original it has no function (the other editors handle it in 71689, 72026 and 72473).
 - Factory: an empty participant changes nothing (the original adds a row without GUID); the tip of the chain buttons shows the region.
 
