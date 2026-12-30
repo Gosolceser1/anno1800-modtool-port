@@ -13,6 +13,9 @@ original that would lose work or show something wrong. Numbers are lines of
 - The mod list in `custom_assets` checks every object by itself, not only the first of a file.
 - Names and translations are rebuilt after a change of the language (43323).
 - An effect list that contains itself no longer hangs the program.
+- Cancelling the object picker of a trigger changes nothing.
+- Save is disabled for names that cannot be a folder name.
+- The own mod is not reported as a second user of its own GUID.
 
 ## Product, Farm, Factory, Public
 
@@ -25,6 +28,8 @@ original that would lose work or show something wrong. Numbers are lines of
 - A trigger that is reset has its `Template` inside its `Asset`.
 - Public: power plants write only the chosen output; harbour warehouses get no `PathLayers` or `TransporterCountMax`; "none" removes `SocketScopeRadiusOverlapCategory`; `modinfo.json` also goes to a mod folder that starts with `_`.
 - Public: `CultureBuildingColony`, `HarborWarehouseSlot7` and the range of the oil power plant show their own values; the original shows only 50 and 100, or old ones (60368-60440).
+- Product: resetting the demands keeps the menus of mods; adding a consumer that is already listed does nothing.
+- Public: numbers that are empty are left out; upgrade costs go with their own goods.
 
 ## Item and Ship
 
