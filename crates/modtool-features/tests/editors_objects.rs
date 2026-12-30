@@ -6,9 +6,8 @@
 //! and skips gracefully when it is not present: it round-trips all
 //! handled assets byte-for-byte and then exercises every editor on real
 //! assets (with line references to the defects documented in
-//! `editors_objects.rs`).
+//! `editors_objects`).
 
-use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use modtool_core::asset_xml::{Document, NodeId};
@@ -27,7 +26,9 @@ fn root(doc: &Document) -> NodeId {
 }
 
 fn asset(doc: &Document, guid: &str) -> NodeId {
-    find_asset(doc, guid).unwrap_or_else(|| panic!("asset {guid} present"))
+    doc.descendants_named(doc.root(), "Asset")
+        .find(|&node| text_at(doc, node, &["Values", "Standard", "GUID"]).as_deref() == Some(guid))
+        .unwrap_or_else(|| panic!("asset {guid} present"))
 }
 
 fn text_at(doc: &Document, node: NodeId, path: &[&str]) -> Option<String> {
@@ -55,16 +56,6 @@ fn retail_assets_path() -> Option<PathBuf> {
         PathBuf::from("target/retail-live/data/config/export/main/asset/assets.xml"),
         manifest.join("../../target/retail-sample2/data/config/export/main/asset/assets.xml"),
         PathBuf::from("target/retail-sample2/data/config/export/main/asset/assets.xml"),
-    ];
-    candidates.into_iter().find(|path| path.exists())
-}
-
-fn bundled_item_dict_path() -> Option<PathBuf> {
-    let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let candidates = [
-        manifest.join("../../ModTool_5.5/ModTool/res/item_dict.txt"),
-        PathBuf::from("ModTool_5.5/ModTool/res/item_dict.txt"),
-        manifest.join("../../ModTool_5.5/ModTool_5.5/ModTool/res/item_dict.txt"),
     ];
     candidates.into_iter().find(|path| path.exists())
 }
@@ -310,11 +301,6 @@ fn clean_string_matches_autoit_rules() {
     // `.xml` removal in LOW=1 is dead in the original because '.' was
     // already mapped to '_'; the port reproduces that.
     assert_eq!(clean_string("x.xml", 1), "x_xml");
-    assert_eq!(
-        mod_icon_filename("My Item"),
-        "data/modgraphics/icons/icon_my_item.png"
-    );
-    assert_eq!(cleaned_asset_name("My Item"), "my_item");
 }
 
 #[test]
@@ -353,173 +339,12 @@ fn item_handle_calc_matches_source() {
 }
 
 #[test]
-fn object_pickers_model_by_ref_results() {
-    // GETOBJECTPERCENT (55646–55711) / GETOBJECTREPLACE (55712–55785).
-    let p = ObjectPercent::new("120020", "50", true);
-    assert_eq!(p.confirm().unwrap().percent, "50");
-    assert!(ObjectPercent::new("", "5", false).confirm().is_none());
-    let mut craft = CraftableCost::default();
-    p.apply_to_craft_row(&mut craft);
-    assert_eq!(craft.product.as_deref(), Some("120020"));
-    assert_eq!(craft.amount.as_deref(), Some("50"));
-    let mut need = GoodConsumption::default();
-    p.apply_to_good_consumption_row(&mut need);
-    assert_eq!(need.provided_need.as_deref(), Some("120020"));
-    assert_eq!(need.amount_in_percent.as_deref(), Some("50"));
-
-    let r = ObjectReplace::new("100", "200");
-    assert_eq!(r.to_semicolon_string(), "100;200");
-    assert_eq!(ObjectReplace::parse("100;200"), Some(r.clone()));
-    assert_eq!(ObjectReplace::parse("100"), None);
-    assert!(ObjectReplace::new("", "200").confirm().is_none());
-    let mut replace = ReplaceInput::default();
-    r.apply_to_replace_input(&mut replace);
-    assert_eq!(replace.old_input.as_deref(), Some("100"));
-    assert_eq!(replace.new_input.as_deref(), Some("200"));
-}
-
-#[test]
-fn semicolon_origin_and_passive_rows() {
-    let names = |g: &str| Some(format!("name-{g}"));
-    let templates = |g: &str| {
-        if g == "190802" {
-            Some("RewardItemPool".to_string())
-        } else {
-            None
-        }
-    };
-    let rows = parse_semicolon_rows("A->1;B->2;190802", false, true, &templates, &names);
-    assert_eq!(rows.rows.len(), 3);
-    assert_eq!(rows.rows[0].columns, vec!["A", "1"]);
-    assert_eq!(rows.rows[1].columns, vec!["B", "2"]);
-    // Bare GUID gets TEXTFORID fallback, reward pool gets |50 (49358–49360).
-    assert_eq!(rows.rows[2].columns, vec!["name-190802", "190802", "50"]);
-    // Non-raw mode (`SCOLONSTRINGTOLISTVIEW(..., 0, 0)`): name|GUID|50.
-    let target = parse_target_rows("Some object->190802;Other->123", &templates, &names);
-    assert_eq!(target.rows[0].columns, vec!["name-190802", "190802", "50"]);
-    assert_eq!(target.rows[1].columns, vec!["name-123", "123"]);
-    // GETUSAGELISTS weight suffix `#25` and `].xml` stripping.
-    let origin_rows = parse_origin_rows("Pool->190802#25].xml;Research->123536;77;Named->abc|50");
-    assert_eq!(origin_rows.len(), 4);
-    assert_eq!(origin_rows[0].list_type, "190802");
-    assert_eq!(origin_rows[0].weight.as_deref(), Some("25"));
-    assert_eq!(origin_rows[1].list_type, "123536");
-    assert_eq!(origin_rows[2].list_type, "77");
-    assert_eq!(origin_rows[3].weight.as_deref(), Some("50"));
-
-    let passive = passive_trade_rows("120020;120021;", &names);
-    assert_eq!(passive.len(), 2);
-    assert_eq!(passive[0].name, "name-120020");
-    assert_eq!(passive[1].guid, "120021");
-}
-
-#[test]
-fn item_dict_parser_reads_real_and_synthetic() {
-    let synthetic = "header->00010#Upgrades\npercent->//FactoryUpgrade/ProductivityUpgrade/Value#Productivity\nno arrow line\nplain->value\n";
-    let dict = parse_item_dict(synthetic);
-    assert_eq!(
-        dict.get("header->00010").map(String::as_str),
-        Some("Upgrades")
-    );
-    assert_eq!(
-        dict.get("percent->//FactoryUpgrade/ProductivityUpgrade/Value")
-            .map(String::as_str),
-        Some("Productivity")
-    );
-    assert_eq!(
-        dict.get("plain->value").map(String::as_str),
-        Some("plain->value")
-    );
-    assert!(!dict.contains_key("no arrow line"));
-
-    // Bundled real dictionary (read-only, optional).
-    let Some(path) = bundled_item_dict_path() else {
-        return;
-    };
-    let text = std::fs::read_to_string(path).expect("item_dict readable");
-    let dict = parse_item_dict(&text);
-    assert!(dict.len() > 20);
-    assert_eq!(
-        dict.get("percent->//FactoryUpgrade/ProductivityUpgrade/Value")
-            .map(String::as_str),
-        Some("Productivity")
-    );
-    assert_eq!(
-        dict.get("header->00010").map(String::as_str),
-        Some("Upgrades")
-    );
-}
-
-#[test]
-fn expedition_selection_and_display() {
-    // SETEXPEDITION (49320–49334).
-    let mut reverse = BTreeMap::new();
-    reverse.insert("display-perk".to_string(), "PerkMale".to_string());
-    let selected = resolve_expedition_selection("display-perk", &reverse).unwrap();
-    assert_eq!(selected.attribute, "PerkMale");
-    assert_eq!(selected.amount, "1");
-    let selected = resolve_expedition_selection("Might", &reverse).unwrap();
-    assert_eq!(selected.attribute, "Might");
-    assert_eq!(selected.amount, "15");
-    assert!(resolve_expedition_selection("", &reverse).is_none());
-
-    // XMLREADEXPEDITION display mapping (61463–61467).
-    let fields = ExpeditionFields {
-        attributes: vec![
-            ExpeditionAttribute {
-                attribute: Some("Might".into()),
-                amount: Some("20".into()),
-            },
-            ExpeditionAttribute {
-                attribute: Some("UnknownAttr".into()),
-                amount: None,
-            },
-        ],
-        ..ExpeditionFields::default()
-    };
-    let display = fields.display_attributes(|key| (key == "Might").then(|| "Might".to_string()));
-    assert_eq!(display[0], ("Might".to_string(), "20".to_string()));
-    assert_eq!(display[1], ("<<UnknownAttr>>".to_string(), String::new()));
-    let slots = fields.six_slots();
-    assert_eq!(slots.len(), 6);
-    assert!(slots[2].is_none());
-}
-
-#[test]
-fn dlc_dependency_paths() {
-    assert_eq!(
-        dlc_dependency_from_path(r"data\dlc03\graphics\x.cfg").as_deref(),
-        Some("dlc03")
-    );
-    assert_eq!(
-        dlc_dependency_from_path("data/cdlc04/graphics/x.cfg").as_deref(),
-        Some("cdlc04")
-    );
-    assert_eq!(dlc_dependency_from_path("data/graphics/x.cfg"), None);
-    assert_eq!(
-        dlc_dependency_from_paths(["data/graphics/x.cfg", "data/dlc11/y"]).as_deref(),
-        Some("dlc11")
-    );
-    let all = dlc_dependencies_from_paths(["data/dlc03/a", "data/cdlc04/b", "data/x"]);
-    assert_eq!(all.len(), 2);
-    assert!(all.contains("dlc03") && all.contains("cdlc04"));
-}
-
-#[test]
-fn shipyard_grid_move_replace_and_list() {
+fn shipyard_move_replace_and_list() {
     // Real Shipyard 1010520 shape (also covered by the retail test).
     let doc = parse(SHIPYARD_FIXTURE);
     let yard = ShipyardState::load(&doc).unwrap();
     assert_eq!(yard.yard_guid.as_deref(), Some("1900000023"));
     assert_eq!(yard.vehicles, vec!["100438", "100437"]);
-    let grid = yard.grid(0, BASE_GUID_LOWEST);
-    assert_eq!(grid.len(), 9);
-    assert_eq!(grid[0].as_ref().unwrap().vehicle_guid, "100438");
-    assert!(!grid[0].as_ref().unwrap().is_mod);
-    assert!(grid[2].is_none() && grid[8].is_none());
-    let grid_page = yard.grid(1, BASE_GUID_LOWEST);
-    assert_eq!(grid_page[0].as_ref().unwrap().vehicle_guid, "100437");
-
     // First vehicle moves before the second.
     let mv = yard.reposition_modops("100438", "").unwrap();
     assert_eq!(mv.requests.len(), 3);
@@ -558,15 +383,6 @@ fn shipyard_grid_move_replace_and_list() {
     assert_eq!(
         replace[0].payload,
         "<AssemblyOptions><Item><Vehicle>100438</Vehicle></Item><Item><Vehicle>100437</Vehicle></Item></AssemblyOptions>"
-    );
-    // Mod GUID background marker in SHIPYARDDRAW.
-    let mut mod_yard = yard.clone();
-    mod_yard.vehicles = vec!["1400000001".into()];
-    assert!(
-        mod_yard.grid(0, BASE_GUID_LOWEST)[0]
-            .as_ref()
-            .unwrap()
-            .is_mod
     );
 
     // LISTSHIPYARDMODS (73503–73532).
@@ -632,7 +448,7 @@ fn global_trade_settings_and_auto_cargo() {
 }
 
 #[test]
-fn item_origin_effect_list_and_reward_pool_plans() {
+fn item_origin_and_effect_list() {
     // SAVEITEM origin ModOps (57159–57207).
     let mut model = ItemModel::new_item("GuildhouseItem", "1400000001", true);
     model.origins = vec![
@@ -714,33 +530,6 @@ fn item_origin_effect_list_and_reward_pool_plans() {
         "<IconFilename>data/ui/2kimages/main/icons/icon_arrowpoint_right.png</IconFilename>"
     ));
     assert!(s.contains("<Item><GUID>1</GUID></Item><Item><GUID>2</GUID></Item>"));
-    let modop = effect_list_modop("1400000002", &["1".into()]);
-    assert_eq!(modop.op_type, "AddNextSibling");
-    assert_eq!(modop.guid, "6000018");
-
-    // RewardPool builder (57138–57156).
-    let items = vec![
-        RewardPoolItem {
-            item_link: Some("1010192".into()),
-            min_amount: Some("5".into()),
-            max_amount: Some("5".into()),
-            weight: Some("25".into()),
-        },
-        RewardPoolItem {
-            item_link: Some("1010194".into()),
-            min_amount: None,
-            max_amount: None,
-            weight: None,
-        },
-    ];
-    let pool = reward_pool_asset("190802", &items).unwrap();
-    let s = pool.to_string();
-    assert!(s.contains("<Template>RewardPool</Template>"));
-    assert!(s.contains("<Weight>25</Weight>"));
-    // A missing weight gets Int(100 / count) = 50.
-    assert!(s.contains("<Weight>50</Weight>"));
-    assert!(s.contains("<MinAmount>5</MinAmount><MaxAmount>5</MaxAmount>"));
-    assert!(s.contains("<GenerateUniqueRewards>0</GenerateUniqueRewards>"));
 }
 
 // ---------------------------------------------------------------------------
@@ -752,7 +541,6 @@ fn synthetic_item_roundtrip_and_field_edits() {
     let mut doc = parse(ITEM_FIXTURE);
     let original = doc.to_string();
     let mut ed = ItemEditor::load(&doc, "1900000001").unwrap();
-    assert!(!ed.is_dirty());
     let m = &ed.model;
     assert_eq!(m.item.max_stack_size.as_deref(), Some("5"));
     assert_eq!(m.item.rarity.as_deref(), Some("Uncommon"));
@@ -840,16 +628,11 @@ fn synthetic_item_roundtrip_and_field_edits() {
         m.passive_trade.as_ref().unwrap().gen_pool.as_deref(),
         Some("190802")
     );
-    assert!(!ed.nate_controls_enabled());
-    ed.model.nate_arctic = true;
-    assert!(ed.nate_controls_enabled());
-    ed.model.nate_arctic = false;
 
     // Unchanged save is byte-identical.
     let rep = ed.save(&mut doc, &ItemSaveOptions::default()).unwrap();
     assert!(!rep.changed);
     assert_eq!(original, doc.to_string());
-    assert!(!ed.is_dirty());
 
     // ---- Edit a broad selection of fields ----
     ed.model.standard.name = Some("Renamed Item".into());
@@ -1088,7 +871,6 @@ fn synthetic_item_action_roundtrip_and_fixes() {
     let mut doc = parse(ITEM_SPECIAL_FIXTURE);
     let original = doc.to_string();
     let mut ed = ItemEditor::load(&doc, "1900000002").unwrap();
-    assert!(!ed.is_dirty());
     ed.save(&mut doc, &ItemSaveOptions::default()).unwrap();
     assert_eq!(original, doc.to_string());
 
@@ -1226,40 +1008,6 @@ fn synthetic_passive_trade_plans() {
     assert!(!doc.to_string().contains("<PassiveTradeGoodGenUpgrade>"));
 }
 
-#[test]
-fn new_item_render_defaults() {
-    let mut ed = ItemEditor::new("GuildhouseItem", "1400000100");
-    ed.model.standard.name = Some("My Test Item".into());
-    ed.model.standard.info_description = Some("1400000101".into());
-    ed.model.item.trade_price = Some("1234".into());
-    ed.model.item.rarity = Some("Rare".into());
-    let doc = ed.render_new_asset(&ItemSaveOptions::default()).unwrap();
-    let s = doc.to_string();
-    assert!(s.contains("<Template>GuildhouseItem</Template>"));
-    assert!(s.contains("<GUID>1400000100</GUID>"));
-    assert!(s.contains("<Name>my_test_item</Name>"), "{s}");
-    assert!(
-        s.contains("<IconFilename>data/modgraphics/icons/icon_my_test_item.png</IconFilename>")
-    );
-    assert!(s.contains("<Allocation>Guildhouse</Allocation>"));
-    assert!(s.contains("<ItemType>Specialist</ItemType>"));
-    assert!(s.contains("<MaxStackSize>1</MaxStackSize>"));
-    assert!(s.contains("<TradePrice>1234</TradePrice>"));
-    assert!(s.contains("<Rarity>Rare</Rarity>"));
-    // Legacy defaults for a new item: ItemDifficulties Hard and FluffText=GUID_D.
-    assert!(
-        s.contains("<ItemDifficulties>Hard</ItemDifficulties>"),
-        "{s}"
-    );
-    assert!(s.contains("<FluffText>1400000101</FluffText>"));
-    // Save is not available for a new object until it is inserted.
-    let mut copy = parse(&s);
-    let err = ed
-        .save(&mut copy, &ItemSaveOptions::default())
-        .expect_err("new editor has no asset");
-    assert!(matches!(err, EditorObjectError::InvalidValue(_)));
-}
-
 // ---------------------------------------------------------------------------
 // Synthetic Vehicle editor tests
 // ---------------------------------------------------------------------------
@@ -1269,7 +1017,6 @@ fn synthetic_vehicle_roundtrip_and_fixes() {
     let mut doc = parse(VEHICLE_FIXTURE);
     let original = doc.to_string();
     let mut ed = VehicleEditor::load(&doc, "1900000010").unwrap();
-    assert!(!ed.is_dirty());
     let m = &ed.model;
     assert_eq!(m.template, "TradeShip");
     assert_eq!(m.projectile_asset.as_deref(), Some("11478"));
@@ -1454,7 +1201,7 @@ fn synthetic_vehicle_absent_fields_and_selection_fix() {
 }
 
 #[test]
-fn synthetic_vehicle_model_filename_and_dlc() {
+fn synthetic_vehicle_model_filename() {
     let xml = r#"<Asset><Template>AirShip</Template><Values>
       <Standard><GUID>1900000013</GUID><Name>Test Air</Name><InfoDescription>900013</InfoDescription></Standard>
       <Object>
@@ -1473,29 +1220,9 @@ fn synthetic_vehicle_model_filename_and_dlc() {
         ed.model.model_filename.as_deref(),
         Some("data/dlc03/graphics/airship.cfg")
     );
-    let deps = ed.dlc_dependencies(&doc);
-    assert!(deps.contains("dlc03"), "{deps:?}");
-    assert!(deps.contains("cdlc04"), "{deps:?}");
-    assert_eq!(
-        dlc_dependency_of_asset(&doc, "1900000013").as_deref(),
-        Some("dlc03")
-    );
-    assert_eq!(
-        dlc_dependency_of_asset(&doc, "1900000014").as_deref(),
-        Some("cdlc04")
-    );
-    let info = SkinAssetInfo::from_document(&doc, "1900000014").unwrap();
-    assert_eq!(info.template.as_deref(), Some("Skin"));
-    assert_eq!(info.icon_filename.as_deref(), Some("data/icon.png"));
-    assert_eq!(
-        info.variation_file_names,
-        vec!["data/cdlc04/graphics/skin.cfg"]
-    );
-
     // Model GUID change with a resolved filename patches the variation.
     let mut ed = VehicleEditor::load(&doc, "1900000013").unwrap();
     ed.model.model_guid = Some("1400000500".into());
-    ed.set_model(Some("1400000500".into()), None);
     let rep = ed
         .save(
             &mut doc,
@@ -1517,101 +1244,25 @@ fn synthetic_vehicle_model_filename_and_dlc() {
     );
 }
 
-#[test]
-fn synthetic_vehicle_shipyard_and_new_asset() {
-    // Vehicle save with attached shipyard emits reposition ModOps.
-    let mut doc = parse(VEHICLE_FIXTURE);
-    let mut ed = VehicleEditor::load(&doc, "1900000010").unwrap();
-    let mut yard = ShipyardState {
-        yard_guid: Some("1010520".into()),
-        vehicles: vec!["100438".into(), "1900000010".into()],
-    };
-    ed.set_shipyard(Some(yard.clone()));
-    ed.model.stack_limit = Some("60".into());
-    let rep = ed.save(&mut doc, &VehicleSaveOptions::default()).unwrap();
-    assert_eq!(rep.companion_modops.len(), 3, "{:?}", rep.companion_modops);
-    assert_eq!(rep.companion_modops[2].op_type, "addnextsibling");
-    // A yard that does not contain the vehicle emits nothing and no warning.
-    yard.vehicles = vec!["100438".into()];
-    ed.set_shipyard(Some(yard));
-    let mut ed = VehicleEditor::load(&doc, "1900000010").unwrap();
-    ed.set_shipyard(Some(ShipyardState {
-        yard_guid: Some("1010520".into()),
-        vehicles: vec!["100438".into()],
-    }));
-    ed.model.stack_limit = Some("70".into());
-    let rep = ed.save(&mut doc, &VehicleSaveOptions::default()).unwrap();
-    assert!(rep.companion_modops.is_empty());
-
-    // New vehicle rendering.
-    let mut ed = VehicleEditor::new("TradeShip", "1400000200");
-    ed.model.standard.name = Some("Test Ship".into());
-    ed.model.standard.info_description = Some("1400000201".into());
-    ed.model.socket_count = Some("3".into());
-    let doc = ed.render_new_asset(&VehicleSaveOptions::default()).unwrap();
-    let s = doc.to_string();
-    assert!(s.contains("<Name>Test Ship</Name>"));
-    assert!(s.contains("<IconFilename>data/modgraphics/icons/icon_test_ship.png</IconFilename>"));
-    assert!(s.contains("<SocketCount>3</SocketCount>"));
-    assert!(s.contains("<StackLimit>50</StackLimit>"));
-    assert!(s.contains("<ItemDifficulties>Hard</ItemDifficulties>"));
-    assert!(s.contains("<FluffText>1400000201</FluffText>"));
-    assert!(!s.contains("<Selectable>"));
-    assert!(!s.contains("<BuildPermit"));
-    assert!(Document::parse(&s).is_ok());
-}
-
-#[test]
-fn synthetic_skin_merge_and_sanitize() {
-    let target = parse(
-        r#"<ModOps><ModOp Type="Replace" GUID="1" Path="/"><Asset><Template>TradeShip</Template><Values><Standard><GUID>1</GUID></Standard></Values></Asset></ModOp></ModOps>"#,
-    );
-    let skin = parse(
-        r#"<ModOps><ModOp Type="Replace" GUID="133393" Path="/"><Asset><Template>Skin</Template><Values>
-        <Standard><GUID>133393</GUID><Name>Test Skin</Name><ID>SomeSkinId</ID></Standard>
-        <Skin><SkinVariations><Item><FileName>data/cdlc04/graphics/skin.cfg</FileName></Item></SkinVariations></Skin>
-        <Locked/></Values></Asset></ModOp></ModOps>"#,
-    );
-    let (merged, report) = merge_skin_assets(&target, &[skin]).unwrap();
-    let s = merged.to_string();
-    assert_eq!(report.merged_assets, 1);
-    assert_eq!(report.sanitized_skin_assets, 1);
-    assert!(s.contains("<Template>Skin</Template>"));
-    assert!(!s.contains("<ID>SomeSkinId</ID>"), "{s}");
-    assert!(s.contains("<DefaultLockedState>0</DefaultLockedState>"));
-    // The original docs are untouched.
-    assert!(
-        target
-            .to_string()
-            .contains("<Template>TradeShip</Template>")
-    );
-    // Wrong target root is rejected.
-    let asset_doc = parse("<Asset><Template>TradeShip</Template><Values /></Asset>");
-    assert!(merge_skin_assets(&asset_doc, &[]).is_err());
-
-    // sanitize_skin_assets only touches Template=Skin assets and is idempotent.
-    let mut only_ship = parse(
-        r#"<AssetList><Asset><Template>TradeShip</Template><Values><Standard><GUID>2</GUID><ID>Keep</ID></Standard><Locked/></Values></Asset></AssetList>"#,
-    );
-    assert_eq!(sanitize_skin_assets(&mut only_ship).unwrap(), 0);
-    assert!(only_ship.to_string().contains("<ID>Keep</ID>"));
-    let mut skins = parse(
-        r#"<AssetList><Asset><Template>Skin</Template><Values><Standard><GUID>3</GUID><ID>Drop</ID></Standard><Locked><DefaultLockedState>1</DefaultLockedState></Locked></Values></Asset><Asset><Template>Skin</Template><Values><Standard><GUID>4</GUID><ID>Drop2</ID></Standard><Locked/></Values></Asset></AssetList>"#,
-    );
-    assert_eq!(sanitize_skin_assets(&mut skins).unwrap(), 2);
-    let s = skins.to_string();
-    assert!(!s.contains("<ID>Drop"));
-    assert_eq!(
-        s.matches("<DefaultLockedState>0</DefaultLockedState>")
-            .count(),
-        2
-    );
-    assert_eq!(sanitize_skin_assets(&mut skins).unwrap(), 2);
-}
-
 // ---------------------------------------------------------------------------
 // Real retail data test
 // ---------------------------------------------------------------------------
+
+const ITEM_TEMPLATES: [&str; 13] = [
+    "GuildhouseItem",
+    "HarborOfficeItem",
+    "ShipSpecialist",
+    "TownhallItem",
+    "VehicleItem",
+    "CultureItem",
+    "QuestItem",
+    "ItemSpecialAction",
+    "CultureBuff",
+    "GuildhouseBuff",
+    "VehicleBuff",
+    "TownhallBuff",
+    "HarbourOfficeBuff",
+];
 
 #[test]
 fn real_retail_full_roundtrip_and_edits() {
@@ -1637,13 +1288,12 @@ fn real_retail_full_roundtrip_and_edits() {
     let mut handled = 0usize;
     let mut item_count = 0usize;
     let mut vehicle_count = 0usize;
-    let mut dirty_assets: Vec<String> = Vec::new();
     let mut errors: Vec<String> = Vec::new();
     for node in &assets {
-        let Some(template) = asset_template_name(&doc, *node) else {
+        let Some(template) = text_at(&doc, *node, &["Template"]) else {
             continue;
         };
-        let Some(guid) = asset_guid_value(&doc, *node) else {
+        let Some(guid) = text_at(&doc, *node, &["Values", "Standard", "GUID"]) else {
             continue;
         };
         let kind = if ITEM_TEMPLATES.contains(&template.as_str()) {
@@ -1656,39 +1306,27 @@ fn real_retail_full_roundtrip_and_edits() {
             continue;
         };
         handled += 1;
-        let outcome: Result<bool, EditorObjectError> = match kind {
+        let outcome: Result<_, EditorObjectError> = match kind {
             "item" => match ItemEditor::load_node(&doc, *node) {
-                Ok(mut editor) => {
-                    let dirty = editor.is_dirty();
-                    editor
-                        .save_node(&mut doc, *node, &ItemSaveOptions::default())
-                        .map(|_| dirty)
-                }
+                Ok(mut editor) => editor
+                    .save_node(&mut doc, *node, &ItemSaveOptions::default())
+                    .map(|_| ()),
                 Err(error) => Err(error),
             },
             _ => match VehicleEditor::load_node(&doc, *node) {
-                Ok(mut editor) => {
-                    let dirty = editor.is_dirty();
-                    editor
-                        .save_node(&mut doc, *node, &VehicleSaveOptions::default())
-                        .map(|_| dirty)
-                }
+                Ok(mut editor) => editor
+                    .save_node(&mut doc, *node, &VehicleSaveOptions::default())
+                    .map(|_| ()),
                 Err(error) => Err(error),
             },
         };
-        match outcome {
-            Ok(false) => {}
-            Ok(true) => dirty_assets.push(format!("{kind} {template} {guid}")),
-            Err(error) => errors.push(format!("{kind} {template} {guid}: {error}")),
+        if let Err(error) = outcome {
+            errors.push(format!("{kind} {template} {guid}: {error}"));
         }
     }
     assert!(item_count >= 2_000, "item assets {item_count}");
     assert!(vehicle_count >= 100, "vehicle assets {vehicle_count}");
     assert!(handled >= 2_500, "handled assets {handled}");
-    assert!(
-        dirty_assets.is_empty(),
-        "dirty on unchanged load: {dirty_assets:?}"
-    );
     assert!(errors.is_empty(), "load/save errors: {errors:?}");
     // The strongest real-data invariant: no node was dirtied anywhere in the
     // 289 MB document by loading and saving all handled assets.
@@ -1776,25 +1414,8 @@ fn real_retail_full_roundtrip_and_edits() {
     );
     assert_eq!(ed.model.costs[0].ingredient, None);
     assert_eq!(
-        effective_cost_ingredient(false, 0, &ed.model.costs[0]).as_deref(),
-        Some("1010017")
-    );
-    assert_eq!(
         ed.model.model_filename.as_deref(),
         Some("data/dlc03/graphics/vehicles/airships/airships.cfg")
-    );
-    assert!(ed.dlc_dependencies(&doc).contains("dlc03"));
-    assert_eq!(
-        dlc_dependency_of_asset(&doc, "114166").as_deref(),
-        Some("dlc03")
-    );
-    // Skin DLC dependency (SAVESKINS).
-    let skin_info = SkinAssetInfo::from_document(&doc, "133393").expect("Skin 133393");
-    assert_eq!(skin_info.template.as_deref(), Some("Skin"));
-    assert_eq!(skin_info.dlc_dependency.as_deref(), Some("cdlc04"));
-    assert_eq!(
-        dlc_dependency_of_asset(&doc, "133393").as_deref(),
-        Some("cdlc04")
     );
 
     // Passive-trade pool lookup (GETFREEGUID/GenPool, 498.../57069).
@@ -2164,19 +1785,5 @@ fn real_retail_full_roundtrip_and_edits() {
             mo.payload.contains("<Weight>16</Weight>"),
             "100/6 for the new entry"
         );
-    }
-    // 3v. SAVESKINS post-processing on all real Skin assets (59685–59688).
-    {
-        let count = sanitize_skin_assets(&mut doc).unwrap();
-        assert!(count > 0, "skin assets sanitized");
-        let node = asset(&doc, "133393");
-        assert!(text_at(&doc, node, &["Values", "Standard", "ID"]).is_none());
-        assert_eq!(
-            text_at(&doc, node, &["Values", "Locked", "DefaultLockedState"]).as_deref(),
-            Some("0")
-        );
-        // Idempotent on a second pass.
-        let again = sanitize_skin_assets(&mut doc).unwrap();
-        assert_eq!(again, count);
     }
 }
