@@ -528,9 +528,8 @@ pub struct NewMenuWrite<'a> {
 /// 4. `ADDGUITEXT` runs from both XML part calls, so the language files are
 ///    created/updated in `mods/<sorter>0Menus/data/config/gui/`.
 ///
-/// `BEAUTIFYXML` is not invoked; see the module documentation for the
-/// formatting difference.  File names use [`clean_string`] with a non-empty
-/// fallback (fix for unbounded names).
+/// Both files get the layout of `BEAUTIFYXML`. File names use [`clean_string`];
+/// without a usable name the GUID stands in.
 pub fn new_menu_write_file(
     layout: &BuildMenuLayout,
     write: &NewMenuWrite<'_>,
@@ -563,7 +562,7 @@ pub fn new_menu_write_file(
     // 1. Per-asset wrapper file.
     let mut per_doc = document_from_modops()?;
     append_new_menu_xml_part(layout, &mut per_doc, &part)?;
-    write_document(&per_asset_file, &per_doc)?;
+    write_beautified(&per_asset_file, &per_doc)?;
 
     // 2. Aggregate custom-menu mod.
     let mut aggregate_doc = if aggregate_file.exists() {
@@ -580,7 +579,7 @@ pub fn new_menu_write_file(
         aggregate_doc.remove(modop)?;
     }
     let language_files = append_new_menu_xml_part(layout, &mut aggregate_doc, &part)?;
-    write_document(&aggregate_file, &aggregate_doc)?;
+    write_beautified(&aggregate_file, &aggregate_doc)?;
 
     // 3. Icon and _tAll wrapper.
     let (icon_file, icon_copied) = copy_icon_to_mod(layout, CustomAssetKind::Menu, icon_raw)?;
@@ -696,7 +695,7 @@ pub fn new_prodchain_write_file(
     // 1. Per-asset wrapper: asset + insertion only.
     let mut per_doc = document_from_modops()?;
     append_new_prodchain_xml_part(layout, &mut per_doc, &part)?;
-    write_document(&per_asset_file, &per_doc)?;
+    write_beautified(&per_asset_file, &per_doc)?;
 
     // 2. Aggregate chain mod.
     let mut aggregate_doc = if aggregate_file.exists() {
@@ -730,7 +729,7 @@ pub fn new_prodchain_write_file(
         }
         _ => 0,
     };
-    write_document(&aggregate_file, &aggregate_doc)?;
+    write_beautified(&aggregate_file, &aggregate_doc)?;
 
     // 3. Icon and _tAll wrapper.
     let (icon_file, icon_copied) = copy_icon_to_mod(layout, CustomAssetKind::Chain, icon_raw)?;

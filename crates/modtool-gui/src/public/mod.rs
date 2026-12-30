@@ -23,12 +23,9 @@ use modtool_mods::compiler::LegacyEditor;
 use windows_sys::Win32::Foundation::{HWND, POINT};
 use windows_sys::Win32::UI::WindowsAndMessaging::ChildWindowFromPoint;
 
-use crate::app::{
-    APP_TITLE, EditorKind, LaunchOptions, apply_about_outcome, open_external_xml_editor,
-};
+use crate::app::{APP_TITLE, EditorKind, LaunchOptions, open_external_xml_editor};
 use crate::editor_tools::*;
 use crate::form::{COL_BACKCOLOR, Lang, MenuItemSpec, MenuSpec, translate};
-use crate::form_data_public::{PUBLIC_CONTROLS, PUBLIC_MENUS, PUBLIC_WINDOW};
 use crate::guid_allocator::{GuidAllocator, free_guid_with_extra};
 use crate::history::HistoryHost;
 use crate::load_helpers::show_guid;
@@ -48,6 +45,7 @@ use crate::related::Relation;
 use crate::resources::Resources;
 use crate::save_tools::{self, ExportTriggers, SavedMod};
 use crate::search::{FilterXmlResult, find_by_xml};
+use crate::tables::public::{PUBLIC_CONTROLS, PUBLIC_MENUS, PUBLIC_WINDOW};
 use crate::texts::GameTexts;
 use crate::trigger_output::AssetPoolScope;
 use crate::trigger_state::{TriggerMode, TriggerState};
@@ -417,13 +415,13 @@ impl PublicApp {
                 self.quit = true;
             }
             UiEvent::Destroyed { .. } => self.quit = true,
-            UiEvent::Notify { .. } | UiEvent::Key { .. } => {}
+            UiEvent::Notify { .. } | UiEvent::Key { .. } | UiEvent::MouseUp { .. } => {}
         }
     }
 
     /// `CHECKKEYBOARD` (52123)
     fn handle_key(&mut self, vk: u32, ctrl: bool) {
-        if !crate::settings_ui::shortcut_allowed(&self.resources, vk, ctrl) {
+        if !crate::editor_tools::shortcut_allowed(&self.resources, vk, ctrl) {
             return;
         }
         match vk {

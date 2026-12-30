@@ -205,79 +205,6 @@ const ITEM_SPECIAL_FIXTURE: &str = r#"<Asset>
   </Values>
 </Asset>"#;
 
-const VEHICLE_FIXTURE: &str = r#"<Asset>
-  <Template>TradeShip</Template>
-  <Values>
-    <Standard><GUID>1900000010</GUID><Name>Test Schooner</Name><IconFilename>data/ui/icon_ship.png</IconFilename><InfoDescription>900010</InfoDescription></Standard>
-    <Object>
-      <Variations><Item><Filename>data/graphics/vehicle/test/test.cfg</Filename></Item></Variations>
-      <Skins>
-        <DefaultSkinName>100438</DefaultSkinName>
-        <DefaultSkinCategoryName>7312</DefaultSkinCategoryName>
-        <SkinList><Item><SkinAssetGuid>133393</SkinAssetGuid></Item></SkinList>
-      </Skins>
-    </Object>
-    <Mesh><MeshPlacement>OnWaterSlope</MeshPlacement></Mesh>
-    <Selection><Selectable>1</Selectable><MultiSelectable>1</MultiSelectable><GUIType>Vehicle</GUIType></Selection>
-    <Walking>
-      <ForwardSpeed>4.4</ForwardSpeed>
-      <Acceleration>2</Acceleration>
-      <TurnRadius>4</TurnRadius>
-      <TurnSpeed>75</TurnSpeed>
-      <LeaningMaxAngle>-35</LeaningMaxAngle>
-      <WindMinSlowdownFactor>0.5</WindMinSlowdownFactor>
-      <WindMaxSpeedupFactor>1.8</WindMaxSpeedupFactor>
-      <CargoFullFactor>0.8</CargoFullFactor>
-    </Walking>
-    <ItemContainer><SocketCount>1</SocketCount><SlotCount>2</SlotCount></ItemContainer>
-    <Attackable><MaximumHitPoints>1000</MaximumHitPoints><AlertRange>150</AlertRange><SelfHealPausedTimeIfAttacked>60000</SelfHealPausedTimeIfAttacked></Attackable>
-    <Attacker><BaseDamage>175</BaseDamage><ReloadTime>40</ReloadTime><AttackRange>55</AttackRange><ProjectileAsset>11478</ProjectileAsset></Attacker>
-    <Cost>
-      <Costs>
-        <Item><VectorElement><InheritedIndex>0</InheritedIndex></VectorElement><Amount>25</Amount></Item>
-        <Item><Ingredient>1010196</Ingredient><Amount>20</Amount></Item>
-      </Costs>
-      <InfluenceCostType>TradeShip</InfluenceCostType>
-      <InfluenceCostPoints>2</InfluenceCostPoints>
-    </Cost>
-    <Craftable><CraftingTime>180000</CraftingTime></Craftable>
-    <TradeRouteVehicle />
-    <Locked />
-    <ExpeditionAttribute>
-      <BaseMorale>10</BaseMorale>
-      <ExpeditionAttributes>
-        <Item><Attribute>Might</Attribute></Item>
-        <Item><Attribute>Navigation</Attribute><Amount>20</Amount></Item>
-        <Item><Attribute>PerkTradeShip</Attribute><Amount>1</Amount></Item>
-      </ExpeditionAttributes>
-      <ItemDifficulties>Easy</ItemDifficulties>
-      <FluffText>900010</FluffText>
-    </ExpeditionAttribute>
-    <ShipMaintenance><Maintenance>15</Maintenance></ShipMaintenance>
-    <BuildPermit />
-  </Values>
-</Asset>"#;
-
-const SHIPYARD_FIXTURE: &str = r#"<Asset>
-  <Template>Monument_with_Shipyard</Template>
-  <Values>
-    <Standard><GUID>1900000023</GUID><Name>Test Shipyard</Name><InfoDescription>900023</InfoDescription></Standard>
-    <Building><TerrainType>Water_Including_Coast</TerrainType><AssociatedRegions>Moderate</AssociatedRegions></Building>
-    <Blocking><GroundDecalAsset>100446</GroundDecalAsset><GroundDecalInvisible>101008</GroundDecalInvisible><GroundDecalAssetExtra>100691</GroundDecalAssetExtra><HasBuildingBaseTiles>1</HasBuildingBaseTiles></Blocking>
-    <Shipyard><AssemblyOptions><Item><Vehicle>100438</Vehicle></Item><Item><Vehicle>100437</Vehicle></Item></AssemblyOptions></Shipyard>
-    <Industrializable><MandatoryIndustrialization>1</MandatoryIndustrialization></Industrializable>
-  </Values>
-</Asset>"#;
-
-const WORLD_MAP_SHIP_FIXTURE: &str = r#"<Asset>
-  <Template>WorldMapShip</Template>
-  <Values>
-    <Standard><GUID>1900000011</GUID><Name>Map Ship</Name><InfoDescription>900011</InfoDescription></Standard>
-    <Mesh><ObjectPosition>Dynamic</ObjectPosition><MeshPlacement>Default</MeshPlacement></Mesh>
-    <Selection><GUIType>Vehicle</GUIType></Selection>
-  </Values>
-</Asset>"#;
-
 // ---------------------------------------------------------------------------
 // Pure helper tests
 // ---------------------------------------------------------------------------
@@ -336,115 +263,6 @@ fn item_handle_calc_matches_source() {
     assert_eq!(item_handle_calc(1, "0", "100", 2), "0");
     // No zero division: base 0 returns 0.
     assert_eq!(item_handle_calc(1, "10", "0", 2), "0");
-}
-
-#[test]
-fn shipyard_move_replace_and_list() {
-    // Real Shipyard 1010520 shape (also covered by the retail test).
-    let doc = parse(SHIPYARD_FIXTURE);
-    let yard = ShipyardState::load(&doc).unwrap();
-    assert_eq!(yard.yard_guid.as_deref(), Some("1900000023"));
-    assert_eq!(yard.vehicles, vec!["100438", "100437"]);
-    // First vehicle moves before the second.
-    let mv = yard.reposition_modops("100438", "").unwrap();
-    assert_eq!(mv.requests.len(), 3);
-    assert_eq!(mv.requests[0].op_type, "add");
-    assert_eq!(mv.requests[1].op_type, "remove");
-    assert_eq!(mv.requests[2].op_type, "addprevsibling");
-    assert_eq!(
-        mv.requests[2].path,
-        "/Values/Shipyard/AssemblyOptions/Item[Vehicle='100437']"
-    );
-    assert_eq!(mv.yard_data, "1900000023;100438;0;100437;");
-    // Last vehicle moves after the previous one.
-    let mv_last = yard.reposition_modops("100437", "").unwrap();
-    assert_eq!(mv_last.requests[2].op_type, "addnextsibling");
-    assert_eq!(
-        mv_last.requests[2].path,
-        "/Values/Shipyard/AssemblyOptions/Item[Vehicle='100438']"
-    );
-    assert_eq!(mv_last.yard_data, "1900000023;100437;0;100438;");
-    // Not in yard is reported instead of being silently ignored.
-    assert!(matches!(
-        yard.reposition_modops("999", ""),
-        Err(ShipyardError::NotInYard(_))
-    ));
-    // One-vehicle yard: the legacy code indexed past the array end; no-op.
-    let mut one = yard.clone();
-    one.vehicles = vec!["100438".into()];
-    let single = one.reposition_modops("100438", "").unwrap();
-    assert!(single.requests.is_empty());
-    assert_eq!(single.yard_data, "1900000023;100438;");
-    // SAVESHIPYARDS emits one replace.
-    let replace = yard.replace_modops().unwrap();
-    assert_eq!(replace.len(), 1);
-    assert_eq!(replace[0].op_type, "replace");
-    assert_eq!(replace[0].path, "/Values/Shipyard/AssemblyOptions");
-    assert_eq!(
-        replace[0].payload,
-        "<AssemblyOptions><Item><Vehicle>100438</Vehicle></Item><Item><Vehicle>100437</Vehicle></Item></AssemblyOptions>"
-    );
-
-    // LISTSHIPYARDMODS (73503–73532).
-    let mods = list_shipyard_mods(&[
-        ("1010520".into(), "Shipyard".into()),
-        ("1".into(), "Warehouse".into()),
-        ("42".into(), "Shipyard".into()),
-    ]);
-    assert_eq!(mods.len(), SHIPYARD_MOD_IDS.len() + 2);
-    assert_eq!(mods[0], "1010520");
-    assert_eq!(mods[SHIPYARD_MOD_IDS.len()], "1010520");
-    assert_eq!(mods[SHIPYARD_MOD_IDS.len() + 1], "42");
-}
-
-#[test]
-fn global_trade_settings_and_auto_cargo() {
-    let defaults = GlobalTradeSettings::defaults();
-    assert_eq!(defaults.max_good_transfer_amount_normal, "50");
-    assert_eq!(defaults.max_trade_actions_per_station_normal, "8");
-    assert_eq!(defaults.max_good_transfer_amount_oil, "400");
-    assert_eq!(defaults.max_trade_actions_per_station_oil, "1");
-    assert_eq!(defaults.max_good_transfer_amount_charter, "40");
-    assert_eq!(defaults.harbour_range, "28");
-    assert_eq!(defaults.trader_reroll_interval, "300000");
-    assert_eq!(defaults.trader_reroll_cost_base, "5000");
-    assert_eq!(defaults.trader_reroll_cost_increase, "5000");
-    assert_eq!(defaults, GlobalTradeSettings::default());
-    assert_eq!(defaults.auto_cargo_stack_limit(None), "50");
-    assert_eq!(defaults.auto_cargo_stack_limit(Some("0")), "50");
-    assert_eq!(defaults.auto_cargo_stack_limit(Some("1010566")), "400");
-
-    // UPDATEAUTOCARGO on a vehicle model with/without fixed cargo.
-    let mut doc = parse(VEHICLE_FIXTURE);
-    let mut ed = VehicleEditor::load(&doc, "1900000010").unwrap();
-    assert_eq!(ed.model.stack_limit.as_deref(), Some("50"));
-    let update = ed.update_auto_cargo(true, &defaults);
-    assert!(update.adjusted);
-    assert_eq!(update.stack_limit.as_deref(), Some("50"));
-    ed.model.fixed_slot_content = Some("1010566".into());
-    let update = ed.update_auto_cargo(true, &defaults);
-    assert_eq!(update.stack_limit.as_deref(), Some("400"));
-    assert_eq!(ed.model.stack_limit.as_deref(), Some("400"));
-    let before = doc.to_string();
-    let rep = ed.save(&mut doc, &VehicleSaveOptions::default()).unwrap();
-    assert!(rep.changed);
-    assert_ne!(before, doc.to_string());
-    assert_eq!(
-        text_at(&doc, root(&doc), &["Values", "ItemContainer", "StackLimit"]).as_deref(),
-        Some("400")
-    );
-    assert_eq!(
-        text_at(
-            &doc,
-            root(&doc),
-            &["Values", "ItemContainer", "FixedSlotContent"]
-        )
-        .as_deref(),
-        Some("1010566")
-    );
-    // Auto cargo off: no adjustment.
-    let no_update = ed.update_auto_cargo(false, &defaults);
-    assert!(!no_update.adjusted);
 }
 
 #[test]
@@ -1012,238 +830,6 @@ fn synthetic_passive_trade_plans() {
 // Synthetic Vehicle editor tests
 // ---------------------------------------------------------------------------
 
-#[test]
-fn synthetic_vehicle_roundtrip_and_fixes() {
-    let mut doc = parse(VEHICLE_FIXTURE);
-    let original = doc.to_string();
-    let mut ed = VehicleEditor::load(&doc, "1900000010").unwrap();
-    let m = &ed.model;
-    assert_eq!(m.template, "TradeShip");
-    assert_eq!(m.projectile_asset.as_deref(), Some("11478"));
-    assert_eq!(m.skins, vec!["133393"]);
-    assert_eq!(
-        m.model_filename.as_deref(),
-        Some("data/graphics/vehicle/test/test.cfg")
-    );
-    assert_eq!(m.selectable, Some(true));
-    assert_eq!(m.multi_selectable, Some(true));
-    assert!(!m.air_constant_height);
-    assert_eq!(m.mesh_placement.as_deref(), Some("OnWaterSlope"));
-    // Effective defaults for absent fields.
-    assert_eq!(m.socket_count.as_deref(), Some("1"));
-    assert_eq!(m.slot_count.as_deref(), Some("2"));
-    assert_eq!(m.stack_limit.as_deref(), Some("50"));
-    assert_eq!(m.ship_maintenance.as_deref(), Some("15"));
-    assert_eq!(m.influence_cost_type.as_deref(), Some("TradeShip"));
-    assert_eq!(m.influence_cost_points.as_deref(), Some("2"));
-    assert_eq!(m.crafting_time_seconds.as_deref(), Some("180"));
-    assert_eq!(m.walking.forward_speed.as_deref(), Some("4.4"));
-    assert_eq!(m.walking.turn_speed_in_place, None);
-    assert_eq!(m.attacker.base_damage.as_deref(), Some("175"));
-    assert_eq!(
-        m.attackable.self_heal_paused_time_if_attacked.as_deref(),
-        Some("60")
-    );
-    assert_eq!(m.expedition.attributes.len(), 3);
-    assert_eq!(m.expedition.attributes[0].amount, None);
-    assert_eq!(m.expedition.attributes[1].amount.as_deref(), Some("20"));
-    // VectorElement cost item is preserved as an empty entry.
-    assert_eq!(m.costs.len(), 2);
-    assert_eq!(m.costs[0].ingredient, None);
-    assert_eq!(m.costs[0].amount.as_deref(), Some("25"));
-    assert_eq!(m.costs[1].ingredient.as_deref(), Some("1010196"));
-    assert_eq!(m.maintenances.len(), 0);
-
-    // Unchanged save byte-identical; no empty Walking fields injected.
-    ed.save(&mut doc, &VehicleSaveOptions::default()).unwrap();
-    assert_eq!(original, doc.to_string());
-    assert!(doc.to_string().contains("<ForwardSpeed>4.4</ForwardSpeed>"));
-
-    // ---- Broad edit ----
-    ed.model.selectable = Some(false);
-    ed.model.multi_selectable = Some(false);
-    ed.model.skins.push("133404".into());
-    ed.model.stack_limit = Some("100".into());
-    ed.model.fixed_slot_content = Some("1010566".into());
-    ed.model.attackable.self_heal_paused_time_if_attacked = Some("45".into());
-    ed.model.attacker.base_damage = Some("200".into());
-    ed.model.walking.forward_speed = Some("5.5".into());
-    ed.model.crafting_time_seconds = Some("200".into());
-    ed.model.influence_cost_points = Some("4".into());
-    ed.model.costs[0].amount = Some("30".into());
-    ed.model.expedition.attributes[0].amount = Some("15".into());
-    ed.model.mesh_placement = Some("---".into());
-    let rep = ed.save(&mut doc, &VehicleSaveOptions::default()).unwrap();
-    assert!(rep.changed);
-    let s = doc.to_string();
-    assert!(s.contains("<Selectable>0</Selectable>"));
-    assert!(s.contains("<MultiSelectable>0</MultiSelectable>"));
-    assert!(
-        s.contains("<DefaultSkinName>100438</DefaultSkinName>"),
-        "skins siblings preserved (defect 23)"
-    );
-    assert!(s.contains("<SkinAssetGuid>133393</SkinAssetGuid><Item><SkinAssetGuid>133404</SkinAssetGuid></Item>")
-        || s.contains("<SkinAssetGuid>133404</SkinAssetGuid>"));
-    assert!(s.contains("<StackLimit>100</StackLimit>"));
-    assert!(s.contains("<FixedSlotContent>1010566</FixedSlotContent>"));
-    assert!(s.contains("<SelfHealPausedTimeIfAttacked>45000</SelfHealPausedTimeIfAttacked>"));
-    assert!(s.contains("<BaseDamage>200</BaseDamage>"));
-    assert!(
-        s.contains("<ShootingTracking>Front</ShootingTracking>"),
-        "added with positive base damage (59806–59811)"
-    );
-    assert!(s.contains("<ForwardSpeed>5.5</ForwardSpeed>"));
-    assert!(s.contains("<CraftingTime>200000</CraftingTime>"));
-    assert!(s.contains("<InfluenceCostPoints>4</InfluenceCostPoints>"));
-    assert!(
-        s.contains("<InfluenceCostType>TradeShip</InfluenceCostType>"),
-        "vehicle saver no longer drops it (defect 28)"
-    );
-    // VectorElement was preserved when the cost item was edited.
-    assert!(s.contains(
-        "<VectorElement><InheritedIndex>0</InheritedIndex></VectorElement><Amount>30</Amount>"
-    ));
-    assert!(
-        !s.contains("<Ingredient>1010017</Ingredient>"),
-        "no default material injected"
-    );
-    // Expedition rebuilt with amount on the first item; other amounts intact.
-    assert!(s.contains("<Attribute>Might</Attribute><Amount>15</Amount>"));
-    assert!(s.contains("<Attribute>Navigation</Attribute><Amount>20</Amount>"));
-    // MeshPlacement "---" clears the element (59503–59508).
-    assert!(!s.contains("<MeshPlacement>"));
-    // Existing extra walking child preserved.
-    assert!(s.contains("<CargoFullFactor>0.8</CargoFullFactor>"));
-    // BuildPermit untouched (defect 24).
-    assert!(s.contains("<BuildPermit />"));
-    // Unknown node GUIType untouched.
-    assert!(s.contains("<GUIType>Vehicle</GUIType>"));
-    assert!(Document::parse(&s).is_ok());
-
-    // Setting BaseDamage on a ship without ShootingTracking from a fresh
-    // baseline where BaseDamage is already 175 behaves only when changed.
-    let mut doc = parse(VEHICLE_FIXTURE);
-    let mut ed = VehicleEditor::load(&doc, "1900000010").unwrap();
-    ed.model.walking.acceleration = Some("3".into());
-    ed.save(&mut doc, &VehicleSaveOptions::default()).unwrap();
-    assert!(
-        !doc.to_string().contains("<ShootingTracking>"),
-        "no ShootingTracking injected when BaseDamage unchanged"
-    );
-}
-
-#[test]
-fn synthetic_vehicle_absent_fields_and_selection_fix() {
-    // TradeShip-like asset without Selectable and without ForwardSpeed: the
-    // legacy save would write Selectable=0 and <ForwardSpeed/> (defects 21/25).
-    let xml = r#"<Asset><Template>WarShip</Template><Values>
-      <Standard><GUID>1900000012</GUID><Name>Test WarShip</Name><InfoDescription>900012</InfoDescription></Standard>
-      <Selection><MultiSelectable>1</MultiSelectable></Selection>
-      <Walking><TurnRadius>6</TurnRadius></Walking>
-      <Attackable><MaximumHitPoints>2000</MaximumHitPoints></Attackable>
-      <Attacker><BaseDamage>175</BaseDamage></Attacker>
-      <ItemContainer><SocketCount>2</SocketCount></ItemContainer>
-      <Cost><Costs><Item><Ingredient>1010017</Ingredient><Amount>100</Amount></Item></Costs><InfluenceCostPoints>0</InfluenceCostPoints></Cost>
-      <Locked/>
-      <ExpeditionAttribute/>
-    </Values></Asset>"#;
-    let mut doc = parse(xml);
-    let original = doc.to_string();
-    let mut ed = VehicleEditor::load(&doc, "1900000012").unwrap();
-    assert_eq!(ed.model.selectable, None);
-    assert_eq!(ed.model.multi_selectable, Some(true));
-    assert_eq!(ed.model.walking.forward_speed, None);
-    // Unchanged save: no Selectable, no <ForwardSpeed/>, no StackLimit.
-    ed.save(&mut doc, &VehicleSaveOptions::default()).unwrap();
-    assert_eq!(original, doc.to_string());
-    let s = doc.to_string();
-    assert!(!s.contains("<Selectable>"));
-    assert!(!s.contains("<ForwardSpeed"));
-    assert!(!s.contains("<StackLimit>"));
-    // Unchecking MultiSelectable writes 0 and still leaves absent Selectable absent.
-    let mut ed = VehicleEditor::load(&doc, "1900000012").unwrap();
-    ed.model.multi_selectable = Some(false);
-    ed.save(&mut doc, &VehicleSaveOptions::default()).unwrap();
-    let s = doc.to_string();
-    assert!(s.contains("<MultiSelectable>0</MultiSelectable>"));
-    assert!(!s.contains("<Selectable>"));
-
-    // WorldMapShip with ObjectPosition=Dynamic and no SpecialMovementType: an
-    // unrelated edit must not delete ObjectPosition (defect 22).
-    let mut doc = parse(WORLD_MAP_SHIP_FIXTURE);
-    let mut ed = VehicleEditor::load(&doc, "1900000011").unwrap();
-    assert_eq!(ed.model.object_position.as_deref(), Some("Dynamic"));
-    assert!(!ed.model.air_constant_height);
-    ed.model.stack_limit = Some("100".into());
-    ed.save(&mut doc, &VehicleSaveOptions::default()).unwrap();
-    let s = doc.to_string();
-    assert!(
-        s.contains("<ObjectPosition>Dynamic</ObjectPosition>"),
-        "{s}"
-    );
-    assert!(s.contains("<StackLimit>100</StackLimit>"));
-
-    // Toggling the airship flag on writes ObjectPosition/SpecialMovementType;
-    // toggling it off removes both.
-    let mut ed = VehicleEditor::load(&doc, "1900000011").unwrap();
-    ed.model.air_constant_height = true;
-    ed.save(&mut doc, &VehicleSaveOptions::default()).unwrap();
-    let s = doc.to_string();
-    assert!(s.contains("<ObjectPosition>Dynamic</ObjectPosition>"));
-    assert!(s.contains("<SpecialMovementType>AirConstantHeight</SpecialMovementType>"));
-    let mut ed = VehicleEditor::load(&doc, "1900000011").unwrap();
-    assert!(ed.model.air_constant_height);
-    ed.model.air_constant_height = false;
-    ed.save(&mut doc, &VehicleSaveOptions::default()).unwrap();
-    let s = doc.to_string();
-    assert!(!s.contains("<SpecialMovementType>"));
-    assert!(!s.contains("<ObjectPosition>"));
-}
-
-#[test]
-fn synthetic_vehicle_model_filename() {
-    let xml = r#"<Asset><Template>AirShip</Template><Values>
-      <Standard><GUID>1900000013</GUID><Name>Test Air</Name><InfoDescription>900013</InfoDescription></Standard>
-      <Object>
-        <Variations><Item><Filename>data/dlc03/graphics/airship.cfg</Filename></Item></Variations>
-        <Skins><SkinList><Item><SkinAssetGuid>1900000014</SkinAssetGuid></Item></SkinList></Skins>
-      </Object>
-    </Values></Asset>
-    <Asset><Template>Skin</Template><Values>
-      <Standard><GUID>1900000014</GUID><Name>Test Skin</Name><IconFilename>data/icon.png</IconFilename><ID>SomeSkin</ID></Standard>
-      <Skin><SkinVariations><Item><FileName>data/cdlc04/graphics/skin.cfg</FileName></Item></SkinVariations></Skin>
-      <Locked/>
-    </Values></Asset>"#;
-    let mut doc = parse(xml);
-    let ed = VehicleEditor::load(&doc, "1900000013").unwrap();
-    assert_eq!(
-        ed.model.model_filename.as_deref(),
-        Some("data/dlc03/graphics/airship.cfg")
-    );
-    // Model GUID change with a resolved filename patches the variation.
-    let mut ed = VehicleEditor::load(&doc, "1900000013").unwrap();
-    ed.model.model_guid = Some("1400000500".into());
-    let rep = ed
-        .save(
-            &mut doc,
-            &VehicleSaveOptions {
-                model_filename_for_guid: Some("data/dlc11/graphics/new.cfg".into()),
-            },
-        )
-        .unwrap();
-    assert!(rep.changed);
-    assert!(
-        doc.to_string()
-            .contains("<Filename>data/dlc11/graphics/new.cfg</Filename>"),
-        "{}",
-        doc.to_string()
-    );
-    assert_eq!(
-        ed.model.model_filename.as_deref(),
-        Some("data/dlc11/graphics/new.cfg")
-    );
-}
-
 // ---------------------------------------------------------------------------
 // Real retail data test
 // ---------------------------------------------------------------------------
@@ -1285,9 +871,7 @@ fn real_retail_full_roundtrip_and_edits() {
     assert!(assets.len() > 10_000, "retail asset count {}", assets.len());
 
     // ---- 1. Round-trip every handled asset unchanged ----------------------
-    let mut handled = 0usize;
     let mut item_count = 0usize;
-    let mut vehicle_count = 0usize;
     let mut errors: Vec<String> = Vec::new();
     for node in &assets {
         let Some(template) = text_at(&doc, *node, &["Template"]) else {
@@ -1296,37 +880,17 @@ fn real_retail_full_roundtrip_and_edits() {
         let Some(guid) = text_at(&doc, *node, &["Values", "Standard", "GUID"]) else {
             continue;
         };
-        let kind = if ITEM_TEMPLATES.contains(&template.as_str()) {
-            item_count += 1;
-            "item"
-        } else if VEHICLE_TEMPLATES.contains(&template.as_str()) {
-            vehicle_count += 1;
-            "vehicle"
-        } else {
+        if !ITEM_TEMPLATES.contains(&template.as_str()) {
             continue;
-        };
-        handled += 1;
-        let outcome: Result<_, EditorObjectError> = match kind {
-            "item" => match ItemEditor::load_node(&doc, *node) {
-                Ok(mut editor) => editor
-                    .save_node(&mut doc, *node, &ItemSaveOptions::default())
-                    .map(|_| ()),
-                Err(error) => Err(error),
-            },
-            _ => match VehicleEditor::load_node(&doc, *node) {
-                Ok(mut editor) => editor
-                    .save_node(&mut doc, *node, &VehicleSaveOptions::default())
-                    .map(|_| ()),
-                Err(error) => Err(error),
-            },
-        };
+        }
+        item_count += 1;
+        let outcome = ItemEditor::load_node(&doc, *node)
+            .and_then(|mut editor| editor.save_node(&mut doc, *node, &ItemSaveOptions::default()));
         if let Err(error) = outcome {
-            errors.push(format!("{kind} {template} {guid}: {error}"));
+            errors.push(format!("{template} {guid}: {error}"));
         }
     }
     assert!(item_count >= 2_000, "item assets {item_count}");
-    assert!(vehicle_count >= 100, "vehicle assets {vehicle_count}");
-    assert!(handled >= 2_500, "handled assets {handled}");
     assert!(errors.is_empty(), "load/save errors: {errors:?}");
     // The strongest real-data invariant: no node was dirtied anywhere in the
     // 289 MB document by loading and saving all handled assets.
@@ -1341,9 +905,6 @@ fn real_retail_full_roundtrip_and_edits() {
         "changed by an unchanged save: {changed:?}"
     );
     assert!(before == after, "the document has another length");
-    eprintln!(
-        "real retail round-trip: {handled} handled assets ({item_count} item, {vehicle_count} vehicle), byte-identical"
-    );
 
     // ---- 2. Real semantic assertions (load only) --------------------------
     let ed = ItemEditor::load(&doc, "191481").expect("ItemSpecialAction 191481");
@@ -1383,40 +944,6 @@ fn real_retail_full_roundtrip_and_edits() {
     let ed = ItemEditor::load(&doc, "190193").expect("TownhallItem 190193");
     assert_eq!(ed.model.incident_infectable.illness.as_deref(), Some("-50"));
     assert_eq!(ed.model.incident_infectable.riot.as_deref(), Some("-50"));
-    let ed = VehicleEditor::load(&doc, "100438").expect("TradeShip 100438");
-    // Attribute/Amount pairing with a missing amount (defect 9).
-    let attrs = &ed.model.expedition.attributes;
-    assert_eq!(attrs.len(), 4);
-    assert_eq!(attrs[0].attribute.as_deref(), Some("Might"));
-    assert_eq!(attrs[0].amount, None);
-    assert_eq!(attrs[1].attribute.as_deref(), Some("Navigation"));
-    assert_eq!(attrs[1].amount.as_deref(), Some("20"));
-    assert_eq!(attrs[3].attribute.as_deref(), Some("PerkSailingShip"));
-    assert_eq!(attrs[3].amount.as_deref(), Some("1"));
-    assert_eq!(ed.model.selectable, None);
-    assert_eq!(ed.model.multi_selectable, Some(true));
-    assert_eq!(ed.model.stack_limit.as_deref(), Some("50"));
-    let ed = VehicleEditor::load(&doc, "101121").expect("WarShip 101121");
-    assert_eq!(ed.model.walking.forward_speed, None);
-    assert_eq!(ed.model.shooting_tracking, None);
-    assert_eq!(
-        ed.model
-            .attackable
-            .self_heal_paused_time_if_attacked
-            .as_deref(),
-        Some("60")
-    );
-    let ed = VehicleEditor::load(&doc, "114166").expect("AirShip 114166");
-    assert_eq!(
-        ed.model.costs.len(),
-        4,
-        "VectorElement placeholders preserved"
-    );
-    assert_eq!(ed.model.costs[0].ingredient, None);
-    assert_eq!(
-        ed.model.model_filename.as_deref(),
-        Some("data/dlc03/graphics/vehicles/airships/airships.cfg")
-    );
 
     // Passive-trade pool lookup (GETFREEGUID/GenPool, 498.../57069).
     let pool_node = asset(&doc, "190802");
@@ -1614,123 +1141,7 @@ fn real_retail_full_roundtrip_and_edits() {
             Some("1")
         );
     }
-    // 3e. TradeShip 100438: flags, skins, expedition amount, cargo, projectile.
-    {
-        let mut ed = VehicleEditor::load(&doc, "100438").unwrap();
-        ed.model.expedition.attributes[0].amount = Some("15".into());
-        ed.model.multi_selectable = Some(false);
-        ed.model.skins.push("133405".into());
-        ed.model.stack_limit = Some("100".into());
-        ed.model.projectile_asset = Some("11478".into());
-        let rep = ed.save(&mut doc, &VehicleSaveOptions::default()).unwrap();
-        assert!(rep.changed);
-        let node = asset(&doc, "100438");
-        assert_eq!(
-            text_at(&doc, node, &["Values", "Selection", "MultiSelectable"]).as_deref(),
-            Some("0")
-        );
-        assert!(text_at(&doc, node, &["Values", "Selection", "Selectable"]).is_none());
-        assert_eq!(
-            text_at(
-                &doc,
-                node,
-                &["Values", "Object", "Skins", "DefaultSkinName"]
-            )
-            .as_deref(),
-            Some("100438")
-        );
-        assert_eq!(doc.descendants_named(node, "SkinAssetGuid").count(), 3);
-        assert_eq!(
-            text_at(&doc, node, &["Values", "ItemContainer", "StackLimit"]).as_deref(),
-            Some("100")
-        );
-        assert_eq!(
-            text_at(&doc, node, &["Values", "Attacker", "ProjectileAsset"]).as_deref(),
-            Some("11478")
-        );
-        // First expedition attribute now has an amount; the rest keep theirs.
-        let amounts: Vec<String> = doc
-            .descendants_named(node, "Amount")
-            .filter_map(|id| doc.text_content(id).map(|t| t.trim().to_string()))
-            .collect();
-        assert!(amounts.contains(&"15".to_string()));
-        assert!(amounts.contains(&"20".to_string()));
-    }
-    // 3f. WarShip 101121: no absent walking fields/Selectable injected;
-    // ShootingTracking added on a base-damage edit; seconds -> milliseconds.
-    {
-        let mut ed = VehicleEditor::load(&doc, "101121").unwrap();
-        ed.model.attacker.base_damage = Some("200".into());
-        ed.model.attackable.self_heal_paused_time_if_attacked = Some("45".into());
-        ed.model.walking.forward_speed = Some("5.5".into());
-        ed.save(&mut doc, &VehicleSaveOptions::default()).unwrap();
-        let node = asset(&doc, "101121");
-        assert_eq!(
-            text_at(&doc, node, &["Values", "Attacker", "BaseDamage"]).as_deref(),
-            Some("200")
-        );
-        assert_eq!(
-            text_at(&doc, node, &["Values", "Attacker", "ShootingTracking"]).as_deref(),
-            Some("Front")
-        );
-        assert_eq!(
-            text_at(
-                &doc,
-                node,
-                &["Values", "Attackable", "SelfHealPausedTimeIfAttacked"]
-            )
-            .as_deref(),
-            Some("45000")
-        );
-        assert_eq!(
-            text_at(&doc, node, &["Values", "Walking", "ForwardSpeed"]).as_deref(),
-            Some("5.5")
-        );
-        assert!(text_at(&doc, node, &["Values", "Walking", "TurnSpeedInPlace"]).is_none());
-        assert!(text_at(&doc, node, &["Values", "Selection", "Selectable"]).is_none());
-        assert!(text_at(&doc, node, &["Values", "ItemContainer", "StackLimit"]).is_none());
-    }
-    // 3g. AirShip 114166: editing a cost amount keeps VectorElement, adds no
-    // default Ingredient; influence data preserved.
-    {
-        let mut ed = VehicleEditor::load(&doc, "114166").unwrap();
-        ed.model.costs[0].amount = Some("30".into());
-        ed.save(&mut doc, &VehicleSaveOptions::default()).unwrap();
-        let node = asset(&doc, "114166");
-        // 4 cost placeholders + 2 variation inheritance nodes remain.
-        assert_eq!(doc.descendants_named(node, "VectorElement").count(), 6);
-        // Real 114166 has no `InfluenceCostType` (only `InfluenceCostPoints=6`,
-        // same as the legacy vehicle form which has no cost-type button); an
-        // unrelated cost edit must not invent one and must keep the points.
-        assert!(text_at(&doc, node, &["Values", "Cost", "InfluenceCostType"]).is_none());
-        assert_eq!(
-            text_at(&doc, node, &["Values", "Cost", "InfluenceCostPoints"]).as_deref(),
-            Some("6")
-        );
-        assert_eq!(
-            text_at(&doc, node, &["Values", "Cost", "Costs", "Item", "Amount"]).as_deref(),
-            Some("30")
-        );
-        // The edited first item still has no Ingredient (no default material
-        // was materialised); its sibling VectorElement is preserved.
-        assert!(
-            text_at(
-                &doc,
-                node,
-                &["Values", "Cost", "Costs", "Item", "Ingredient"]
-            )
-            .is_none()
-        );
-        assert!(
-            doc.descendants_named(node, "Cost")
-                .next()
-                .and_then(|cost| doc.children_named(cost, "Costs").next())
-                .and_then(|costs| doc.children_named(costs, "Item").next())
-                .and_then(|item| doc.child(item, "VectorElement"))
-                .is_some()
-        );
-    }
-    // 3u. Passive trade on HarborOfficeItem 190664 + real pool 190802.
+    // 3e. Passive trade on HarborOfficeItem 190664 + real pool 190802.
     {
         let pool_items = read_reward_pool_items(&doc, asset(&doc, "190802"));
         let mut ed = ItemEditor::load(&doc, "190664").unwrap();

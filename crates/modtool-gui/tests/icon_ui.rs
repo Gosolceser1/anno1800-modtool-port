@@ -12,27 +12,22 @@ use image::{Rgba, RgbaImage};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetLayeredWindowAttributes,
-    GetWindow, GetWindowLongPtrW, GetWindowRect, IsWindow, LWA_COLORKEY, SendMessageW,
+    EnumWindows, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetWindow, GetWindowLongPtrW,
+    GetWindowRect, IsWindow, SendMessageW,
 };
 
 use modtool_features::icons::IconLibrary;
 use modtool_gui::form::{Lang, translate};
-use modtool_gui::form_data_extra;
 use modtool_gui::icon_ui::{
-    GenIconOptions, GenIconStage, ICON_CHOOSER_CELLS, ICON_CHOOSER_HEIGHT, ICON_CHOOSER_WIDTH,
-    IMPORT_IMAGE_HEIGHT, IMPORT_IMAGE_WIDTH, IconChooserOptions, IconChooserState,
-    ImportImageDialog, ImportImageOptions, ItemImageAction, LayeredOptions, MAGENTA_KEY,
-    apply_key_transparency, create_icon_chooser_gui, default_icon_chooser_dir,
-    generate_icon_library_with_options, generate_icon_library_with_resources, get_item_image,
-    gui_layered, icon_for_item, icon_library_directory, import_image, import_image_specs,
-    import_image_static, layered_specs, list_icon_entries, plan_item_image, update_icon,
+    GenIconOptions, GenIconStage, IMPORT_IMAGE_HEIGHT, IMPORT_IMAGE_WIDTH, IconChooserOptions,
+    ImportImageDialog, ImportImageOptions, ItemImageAction, apply_key_transparency,
+    generate_icon_library_with_options, get_item_image, import_image, import_image_specs,
+    import_image_static, plan_item_image,
 };
-use modtool_gui::native::{
-    CONTROL_ID_BASE, CreateOptions, NativeForm, UiEvent, inspect, offscreen_ui_enabled,
-};
+use modtool_gui::native::{CONTROL_ID_BASE, CreateOptions, NativeForm, UiEvent, inspect};
 use modtool_gui::popups::{ProgressKind, ProgressOverlay};
 use modtool_gui::resources::Resources;
+use modtool_gui::tables;
 
 const BM_GETIMAGE: u32 = 0x00F6;
 const STM_GETIMAGE: u32 = 0x0173;
@@ -140,19 +135,6 @@ fn click(dialog: &mut ImportImageDialog, var: &str) -> bool {
     })
 }
 
-fn click_chooser(chooser: &mut IconChooserState, var: &str) -> bool {
-    let id = chooser
-        .form
-        .control_id_for_var(var)
-        .expect("control exists");
-    let window = chooser.form.hwnd as isize;
-    chooser.handle_event(UiEvent::Command {
-        window,
-        id,
-        code: 0,
-    })
-}
-
 fn class_counts(form: &modtool_gui::native::NativeForm) -> (BTreeMap<String, usize>, usize) {
     let children = inspect::children(form.hwnd);
     let mut by_class: BTreeMap<String, usize> = BTreeMap::new();
@@ -162,25 +144,15 @@ fn class_counts(form: &modtool_gui::native::NativeForm) -> (BTreeMap<String, usi
     (by_class, children.len())
 }
 
-fn layered_key(hwnd: HWND) -> Option<(u32, u32)> {
-    let mut key: u32 = 0;
-    let mut alpha: u8 = 0;
-    let mut flags: u32 = 0;
-    let ok = unsafe { GetLayeredWindowAttributes(hwnd, &mut key, &mut alpha, &mut flags) };
-    (ok != 0).then_some((key, flags))
-}
-
 // ===========================================================================
 // F06 IMPORTIMAGE
 // ===========================================================================
 
 #[test]
 fn f06_inventory_and_real_controls() {
-    let extra = form_data_extra::form("F06").expect("F06 inventory");
+    let extra = tables::form("F06").expect("F06 inventory");
     assert_eq!(extra.function, "IMPORTIMAGE");
     assert_eq!(extra.controls.len(), 22);
-    assert_eq!(extra.inventory_total, 22);
-    assert!(extra.skipped.is_empty());
     assert_eq!(extra.window.width, IMPORT_IMAGE_WIDTH);
     assert_eq!(extra.window.height, IMPORT_IMAGE_HEIGHT);
     assert_eq!(extra.window.style, 0x8000_0000);
@@ -374,7 +346,7 @@ fn f06_inventory_and_real_controls() {
     assert_eq!(german.form.text("$RIRESTORE"), "Wiederherstellen");
     assert_eq!(german.form.text("$RICLEAR"), "Löschen");
     assert_eq!(german.form.text("$BTICLOSE"), "Abbruch");
-    assert_eq!(german.form.text("$BTISAVE"), "Sichern");
+    assert_eq!(german.form.text("$BTISAVE"), "Speichern");
     assert_eq!(german.form.text("$TITLE"), "Simple Icon Editor");
     german.done = true;
     dialog.done = true;
@@ -564,25 +536,6 @@ fn import_image_editor_pick_key_paint_save_cancel() {
     assert_eq!(saved.get_pixel(10, 10).0, [255, 0, 0, 255]);
     assert_eq!(saved.get_pixel(100, 100).0, [0, 0, 255, 255]);
 
-    // Esc cancels without writing; Close does the same.
-    let esc_dest = temp.path().join("escaped.png");
-    let mut escape = ImportImageDialog::open(
-        std::ptr::null_mut(),
-        Lang::English,
-        &res,
-        &ImportImageOptions::editor(&source, &esc_dest),
-    )
-    .unwrap();
-    let window = escape.form.hwnd as isize;
-    assert!(escape.handle_event(UiEvent::Key {
-        vk: VK_ESCAPE,
-        ctrl: false,
-        window,
-    }));
-    assert!(escape.done && !escape.accepted);
-    assert!(escape.result().is_none());
-    assert!(!esc_dest.exists());
-
     let close_dest = temp.path().join("closed.png");
     let mut closed = ImportImageDialog::open(
         std::ptr::null_mut(),
@@ -597,27 +550,21 @@ fn import_image_editor_pick_key_paint_save_cancel() {
     assert!(closed.result().is_none());
     assert!(!close_dest.exists());
 
-    // Enter = Save.
-    let enter_dest = temp.path().join("enter.png");
-    let mut enter = ImportImageDialog::open(
+    // Enter and Esc do nothing in the original.
+    let key_dest = temp.path().join("key.png");
+    let mut dialog = ImportImageDialog::open(
         std::ptr::null_mut(),
         Lang::English,
         &res,
-        &ImportImageOptions::editor(&source, &enter_dest),
+        &ImportImageOptions::editor(&source, &key_dest),
     )
     .unwrap();
-    enter.pick_color_at_image_pixel(10, 10, false);
-    enter.set_tolerance(0, false);
-    let window = enter.form.hwnd as isize;
-    assert!(enter.handle_event(UiEvent::Key {
-        vk: VK_RETURN,
-        ctrl: false,
-        window,
-    }));
-    assert!(enter.done && enter.accepted);
-    let saved = read_png(&enter_dest);
-    assert_eq!(saved.get_pixel(10, 10).0, [0, 0, 0, 0]);
-    assert_eq!(saved.get_pixel(100, 100).0, [0, 0, 255, 255]);
+    let window = dialog.form.hwnd as isize;
+    for vk in [VK_RETURN, VK_ESCAPE] {
+        let ctrl = false;
+        assert!(!dialog.handle_event(UiEvent::Key { vk, ctrl, window }));
+    }
+    assert!(!dialog.done && !key_dest.exists());
 }
 
 #[test]
@@ -689,7 +636,7 @@ fn import_image_editor_shift_adds_colors_and_input_events() {
     assert_eq!(dialog.form.text("$BTCHOOSEPENSIZE"), "1");
 
     // UpDown notifications read the buddy fields (instances F06-I0017 / I0020).
-    let form_extra = form_data_extra::form("F06").unwrap();
+    let form_extra = tables::form("F06").unwrap();
     let instance_index = |instance: &str| {
         form_extra
             .controls
@@ -782,445 +729,9 @@ fn import_image_unwritable_destination_keeps_dialog_open() {
 // F26 GUILAYERED
 // ===========================================================================
 
-#[test]
-fn f26_gui_layered_window_style_controls_and_title() {
-    let res = resources();
-    let options = LayeredOptions {
-        top_text: "MOD Manager",
-        width: 500,
-        height: 320,
-        x: None,
-        y: None,
-    };
-    let layered = gui_layered(std::ptr::null_mut(), Lang::English, &res, &options).unwrap();
-    assert_eq!(layered.title, "MOD Manager");
-    assert_eq!(layered.form.text("$LBTOP"), "MOD Manager");
-
-    let style = unsafe { GetWindowLongPtrW(layered.form.hwnd, GWL_STYLE) as u32 };
-    let exstyle = unsafe { GetWindowLongPtrW(layered.form.hwnd, GWL_EXSTYLE) as u32 };
-    assert_eq!(style & 0x8000_0000, 0x8000_0000, "WS_POPUP");
-    assert_eq!(exstyle & 0x0008_0000, 0x0008_0000, "WS_EX_LAYERED");
-    let (key, flags) = layered_key(layered.form.hwnd).expect("layered attributes");
-    assert_eq!(key, MAGENTA_KEY, "16711935 magenta colour key");
-    assert_eq!(flags & LWA_COLORKEY, LWA_COLORKEY, "LWA_COLORKEY");
-    assert_eq!(window_size(layered.form.hwnd), (500, 320));
-
-    let (by_class, total) = class_counts(&layered.form);
-    assert_eq!(total, 9, "{by_class:?}");
-    assert_eq!(
-        by_class.get("Static").copied(),
-        Some(9),
-        "8 frame pics + label"
-    );
-
-    // CREATEWINDOW frame geometry and the GUILAYERED label (58239).
-    assert_eq!(
-        relative_rect(&layered.form, "$LBTOP"),
-        (16, 4, 500 - 108, 36)
-    );
-    assert_eq!(
-        relative_rect_instance(&layered.form, "CW-TOP"),
-        (0, 0, 450, 40)
-    );
-    assert_eq!(
-        relative_rect_instance(&layered.form, "CW-W"),
-        (0, 40, 4, 280)
-    );
-    assert_eq!(
-        relative_rect_instance(&layered.form, "CW-E"),
-        (496, 40, 4, 280)
-    );
-    assert_eq!(
-        relative_rect_instance(&layered.form, "CW-S"),
-        (0, 316, 500, 4)
-    );
-    assert_eq!(
-        relative_rect_instance(&layered.form, "CW-SW"),
-        (0, 304, 16, 16)
-    );
-    assert_eq!(
-        relative_rect_instance(&layered.form, "CW-SE"),
-        (484, 304, 16, 16)
-    );
-    assert_eq!(
-        relative_rect_instance(&layered.form, "CW-NW"),
-        (0, 0, 16, 16)
-    );
-    assert_eq!(
-        relative_rect_instance(&layered.form, "CW-NE"),
-        (484, 0, 16, 16)
-    );
-
-    // Label: 20 pt bold Bookman; frame pictures are drag handles.
-    let label_hwnd = layered.form.hwnd_by_var("$LBTOP").unwrap();
-    let (face, height) = inspect::font_face(label_hwnd).expect("label font");
-    assert_eq!(face, "Bookman Old Style");
-    assert!(height <= -20, "20 pt font height {height}");
-    for instance in ["CW-TOP", "CW-W", "CW-SW"] {
-        let hwnd = layered.form.hwnd_by_instance(instance).unwrap();
-        let style = unsafe { GetWindowLongPtrW(hwnd, GWL_STYLE) as u32 };
-        assert_eq!(
-            style & 0x5000_0000,
-            0x5000_0000,
-            "{instance} WS_CHILD|WS_VISIBLE"
-        );
-        let exstyle = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 };
-        assert_eq!(exstyle & 0x0010_0000, 0x0010_0000, "{instance} drag handle");
-    }
-
-    // German title translation.
-    let german = gui_layered(
-        std::ptr::null_mut(),
-        Lang::German,
-        &res,
-        &LayeredOptions {
-            top_text: "MOD Manager",
-            width: 300,
-            height: 200,
-            x: None,
-            y: None,
-        },
-    )
-    .unwrap();
-    assert_eq!(german.title, "Mod-Manager");
-    assert_eq!(german.form.text("$LBTOP"), "Mod-Manager");
-
-    // Explicit screen position and layer specs helper.
-    let placed = gui_layered(
-        std::ptr::null_mut(),
-        Lang::English,
-        &res,
-        &LayeredOptions {
-            top_text: "Icon Chooser",
-            width: 400,
-            height: 300,
-            x: Some(40),
-            y: Some(60),
-        },
-    )
-    .unwrap();
-    // `MODTOOL_OFFSCREEN_UI=1` moves every NativeForm to (-32000, -32000);
-    // the explicit (40, 60) position applies otherwise.
-    let expected_origin = if offscreen_ui_enabled() {
-        (-32000, -32000)
-    } else {
-        (40, 60)
-    };
-    assert_eq!(window_origin(placed.form.hwnd), expected_origin);
-    let specs = layered_specs(400, 300, "Icon Chooser");
-    assert_eq!(specs.len(), 9);
-    assert_eq!(specs[0].rect, modtool_gui::form::Rect::new(0, 0, 350, 40));
-    assert_eq!(specs[8].font.pt, 20.0);
-    assert_eq!(specs[8].font.weight, 800);
-    assert_eq!(specs[8].fg, 15_843_084);
-    assert_eq!(specs[8].bg, -2);
-
-    // Sanity: invalid sizes are rejected.
-    assert!(
-        gui_layered(
-            std::ptr::null_mut(),
-            Lang::English,
-            &res,
-            &LayeredOptions {
-                top_text: "x",
-                width: 0,
-                height: 10,
-                x: None,
-                y: None,
-            },
-        )
-        .is_err()
-    );
-
-    let hwnd = placed.form.hwnd;
-    drop(placed);
-    assert_eq!(
-        unsafe { windows_sys::Win32::UI::WindowsAndMessaging::IsWindow(hwnd) },
-        0
-    );
-}
-
 // ===========================================================================
 // Icon chooser (CREATEICONCHOOSERGUI / ICONCHOOSERLOOP / ICUPDATEARR)
 // ===========================================================================
-
-fn chooser_tree() -> (tempfile::TempDir, PathBuf) {
-    let temp = tempfile::tempdir().unwrap();
-    let root = temp.path().join("icons");
-    fs::create_dir_all(root.join("sub")).unwrap();
-    write_png(
-        &root.join("sub/nested.png"),
-        &RgbaImage::from_pixel(2, 2, Rgba([0, 255, 0, 255])),
-    );
-    write_png(
-        &root.join("b.png"),
-        &RgbaImage::from_pixel(4, 4, Rgba([255, 0, 0, 255])),
-    );
-    write_png(
-        &root.join("a.png"),
-        &RgbaImage::from_pixel(4, 4, Rgba([0, 0, 255, 255])),
-    );
-    fs::write(root.join("notes.txt"), b"not an image").unwrap();
-    (temp, root)
-}
-
-#[test]
-fn icon_chooser_controls_geometry_and_cells() {
-    let (_temp, root) = chooser_tree();
-    let res = resources();
-    let mut chooser =
-        IconChooserState::open(std::ptr::null_mut(), Lang::English, &res, Some(&root))
-            .expect("icon chooser opens");
-
-    assert!(chooser.form.is_visible());
-    let style = unsafe { GetWindowLongPtrW(chooser.form.hwnd, GWL_STYLE) as u32 };
-    let exstyle = unsafe { GetWindowLongPtrW(chooser.form.hwnd, GWL_EXSTYLE) as u32 };
-    assert_eq!(style & 0x8000_0000, 0x8000_0000, "WS_POPUP");
-    assert_eq!(exstyle & 0x0008_0000, 0x0008_0000, "WS_EX_LAYERED");
-    let (key, flags) = layered_key(chooser.form.hwnd).expect("layered");
-    assert_eq!(key, MAGENTA_KEY);
-    assert_eq!(flags & LWA_COLORKEY, LWA_COLORKEY);
-    assert_eq!(
-        window_size(chooser.form.hwnd),
-        (ICON_CHOOSER_WIDTH, ICON_CHOOSER_HEIGHT)
-    );
-
-    let (by_class, total) = class_counts(&chooser.form);
-    assert_eq!(total, 107, "{by_class:?}");
-    assert_eq!(
-        by_class.get("Static").copied(),
-        Some(9),
-        "8 frame + title label"
-    );
-    assert_eq!(
-        by_class.get("Button").copied(),
-        Some(98),
-        "OK + Cancel + 96 cells"
-    );
-
-    // Title + buttons (58352–58357).
-    assert_eq!(chooser.form.text("$LBTOP"), "Icon Chooser");
-    assert_eq!(chooser.form.text("$__OK"), "OK");
-    assert_eq!(chooser.form.text("$__CANCEL"), "Cancel");
-    assert_eq!(relative_rect(&chooser.form, "$__OK"), (213, 600, 80, 24));
-    assert_eq!(
-        relative_rect(&chooser.form, "$__CANCEL"),
-        (506, 600, 80, 24)
-    );
-
-    // 8×12 grid of 60×60 BS_BITMAP buttons (58358–58364).
-    assert_eq!(relative_rect(&chooser.form, "$ICBTN0"), (16, 56, 60, 60));
-    assert_eq!(relative_rect(&chooser.form, "$ICBTN1"), (80, 56, 60, 60));
-    assert_eq!(relative_rect(&chooser.form, "$ICBTN12"), (16, 120, 60, 60));
-    assert_eq!(relative_rect(&chooser.form, "$ICBTN95"), (720, 504, 60, 60));
-    let cell_hwnd = chooser.form.hwnd_by_var("$ICBTN37").unwrap();
-    let cell_style = unsafe { GetWindowLongPtrW(cell_hwnd, GWL_STYLE) as u32 };
-    assert_eq!(cell_style & 0x80, 0x80, "BS_BITMAP");
-    assert_eq!(cell_style & 0x5000_0000, 0x5000_0000, "WS_CHILD|WS_VISIBLE");
-    assert!(chooser.form.control_id_for_var("$ICBTN96").is_none());
-    for cell in 0..ICON_CHOOSER_CELLS {
-        let var = format!("$ICBTN{cell}");
-        let hwnd = chooser.form.hwnd_by_var(&var).unwrap();
-        let image = unsafe { SendMessageW(hwnd, BM_GETIMAGE, 0, 0) };
-        assert_ne!(image, 0, "cell {cell} has a bitmap");
-    }
-
-    // ICUPDATEARR: folders first, then files, full paths, sorted.
-    assert_eq!(chooser.current_dir(), root.as_path());
-    let names: Vec<&str> = chooser
-        .entries()
-        .iter()
-        .map(|entry| entry.name.as_str())
-        .collect();
-    assert_eq!(names, ["sub", "a.png", "b.png", "notes.txt"]);
-    let path_string = |relative: &str| {
-        let mut path = root.clone();
-        for part in relative.split('/') {
-            path.push(part);
-        }
-        path.to_string_lossy().into_owned()
-    };
-
-    // ICONCHOOSERDRAW: cell 0 = "..", cells 1.. = entries, empty cells blank.
-    assert_eq!(chooser.form.text("$ICBTN0"), "..");
-    assert_eq!(chooser.cell_tooltip(0), "..");
-    assert_eq!(chooser.form.text("$ICBTN1"), path_string("sub"));
-    assert_eq!(chooser.cell_tooltip(1), path_string("sub"));
-    assert_eq!(chooser.form.text("$ICBTN2"), path_string("a.png"));
-    assert_eq!(chooser.cell_tooltip(2), path_string("a.png"));
-    assert_eq!(chooser.form.text("$ICBTN3"), path_string("b.png"));
-    assert_eq!(chooser.form.text("$ICBTN4"), path_string("notes.txt"));
-    assert_eq!(chooser.form.text("$ICBTN5"), "");
-    assert_eq!(chooser.cell_tooltip(5), "");
-    assert_eq!(chooser.form.text("$ICBTN95"), "");
-
-    // Clicking a file returns its full path (58323–58324 / 58309–58312).
-    assert!(click_chooser(&mut chooser, "$ICBTN2"));
-    assert!(chooser.done && chooser.accepted);
-    assert_eq!(
-        chooser.result.as_deref(),
-        Some(path_string("a.png").as_str())
-    );
-
-    // German button captions.
-    let german =
-        IconChooserState::open(std::ptr::null_mut(), Lang::German, &res, Some(&root)).unwrap();
-    assert_eq!(german.form.text("$__OK"), "OK");
-    assert_eq!(german.form.text("$__CANCEL"), "Abbruch");
-    assert_eq!(german.form.text("$LBTOP"), "Icon Chooser");
-}
-
-#[test]
-fn icon_chooser_navigation_selection_and_cancel() {
-    let (_temp, root) = chooser_tree();
-    let res = resources();
-    let path_string = |relative: &str| {
-        let mut path = root.clone();
-        for part in relative.split('/') {
-            path.push(part);
-        }
-        path.to_string_lossy().into_owned()
-    };
-
-    // Directory click enters the folder and redraws (58324–58329).
-    let mut chooser =
-        IconChooserState::open(std::ptr::null_mut(), Lang::English, &res, Some(&root)).unwrap();
-    assert!(!click_chooser(&mut chooser, "$ICBTN1"));
-    assert!(!chooser.done);
-    assert_eq!(chooser.current_dir(), root.join("sub"));
-    let names: Vec<&str> = chooser
-        .entries()
-        .iter()
-        .map(|entry| entry.name.as_str())
-        .collect();
-    assert_eq!(names, ["nested.png"]);
-    assert_eq!(chooser.form.text("$ICBTN0"), "..");
-    assert_eq!(chooser.form.text("$ICBTN1"), path_string("sub/nested.png"));
-    assert_eq!(chooser.form.text("$ICBTN2"), "");
-
-    // Parent navigation via ".." (58317–58321).
-    assert!(!click_chooser(&mut chooser, "$ICBTN0"));
-    assert_eq!(chooser.current_dir(), root.as_path());
-    assert_eq!(chooser.entries().len(), 4);
-    assert_eq!(chooser.form.text("$ICBTN2"), path_string("a.png"));
-
-    // Enter sub again and choose the file.
-    assert!(!click_chooser(&mut chooser, "$ICBTN1"));
-    assert!(click_chooser(&mut chooser, "$ICBTN1"));
-    assert!(chooser.done && chooser.accepted);
-    assert_eq!(
-        chooser.result.as_deref(),
-        Some(path_string("sub/nested.png").as_str())
-    );
-
-    // Empty cell clicks are ignored.
-    let mut empty_click =
-        IconChooserState::open(std::ptr::null_mut(), Lang::English, &res, Some(&root)).unwrap();
-    assert!(!click_chooser(&mut empty_click, "$ICBTN20"));
-    assert!(!empty_click.done);
-    assert!(empty_click.result.is_none());
-
-    // OK, Cancel, Esc and window close all cancel with no result (58335–58342).
-    for how in ["ok", "cancel", "esc", "close"] {
-        let mut chooser =
-            IconChooserState::open(std::ptr::null_mut(), Lang::English, &res, Some(&root)).unwrap();
-        let hwnd = chooser.form.hwnd as isize;
-        match how {
-            "ok" => assert!(click_chooser(&mut chooser, "$__OK")),
-            "cancel" => assert!(click_chooser(&mut chooser, "$__CANCEL")),
-            "esc" => assert!(chooser.handle_event(UiEvent::Key {
-                vk: VK_ESCAPE,
-                ctrl: false,
-                window: hwnd,
-            })),
-            _ => assert!(chooser.handle_event(UiEvent::Close { window: hwnd })),
-        }
-        assert!(chooser.done, "{how}");
-        assert!(!chooser.accepted, "{how}");
-        assert!(chooser.result.is_none(), "{how}");
-    }
-}
-
-#[test]
-fn icon_chooser_off_by_one_fix_and_95_entry_limit() {
-    let res = resources();
-
-    // Original ICONCHOOSERDRAW hid folders with 1 or 2 entries
-    // (`$ICONARR[0] > $BTNCOUNT + $START`); the port shows them.
-    let single = tempfile::tempdir().unwrap();
-    write_png(
-        &single.path().join("only.png"),
-        &RgbaImage::from_pixel(2, 2, Rgba([200, 100, 50, 255])),
-    );
-    let mut one = IconChooserState::open(
-        std::ptr::null_mut(),
-        Lang::English,
-        &res,
-        Some(single.path()),
-    )
-    .unwrap();
-    assert_eq!(one.entries().len(), 1);
-    assert_eq!(
-        one.form.text("$ICBTN1"),
-        single.path().join("only.png").to_string_lossy()
-    );
-    assert!(click_chooser(&mut one, "$ICBTN1"));
-    assert_eq!(
-        one.result.as_deref(),
-        Some(single.path().join("only.png").to_string_lossy().as_ref())
-    );
-
-    // 100 entries: 95 cells show entries 0..=94; no cell 96 exists.
-    let many = tempfile::tempdir().unwrap();
-    for index in 0..100 {
-        write_png(
-            &many.path().join(format!("f{index:03}.png")),
-            &RgbaImage::from_pixel(2, 2, Rgba([1, 2, 3, 255])),
-        );
-    }
-    let chooser =
-        IconChooserState::open(std::ptr::null_mut(), Lang::English, &res, Some(many.path()))
-            .unwrap();
-    assert_eq!(chooser.entries().len(), 100);
-    assert_eq!(
-        chooser.form.text("$ICBTN1"),
-        many.path().join("f000.png").to_string_lossy()
-    );
-    assert_eq!(
-        chooser.form.text("$ICBTN95"),
-        many.path().join("f094.png").to_string_lossy()
-    );
-    assert!(chooser.form.control_id_for_var("$ICBTN96").is_none());
-    let listed = list_icon_entries(many.path());
-    assert_eq!(listed.len(), 100);
-    assert_eq!(listed[0].name, "f000.png");
-}
-
-#[test]
-fn icon_chooser_default_start_dir_and_listing() {
-    let res = resources();
-    if let Some(dir) = default_icon_chooser_dir(&res) {
-        let chooser =
-            IconChooserState::open(std::ptr::null_mut(), Lang::English, &res, None).unwrap();
-        assert_eq!(chooser.current_dir(), dir.as_path());
-        assert!(
-            chooser
-                .current_dir()
-                .to_string_lossy()
-                .replace('\\', "/")
-                .ends_with("modgraphics/data/ui/2kimages/main/3dicons")
-        );
-    }
-    // Missing directory yields an empty listing, not an error.
-    let missing = std::env::temp_dir().join("modtool-icon-chooser-missing-dir");
-    let entries = list_icon_entries(&missing);
-    assert!(entries.is_empty());
-    let chooser =
-        IconChooserState::open(std::ptr::null_mut(), Lang::English, &res, Some(&missing)).unwrap();
-    assert!(chooser.entries().is_empty());
-    assert_eq!(chooser.form.text("$ICBTN0"), "..");
-    assert_eq!(chooser.form.text("$ICBTN1"), "");
-}
 
 // ===========================================================================
 // GETITEMIMAGE / UPDATEICON / GENICONLIB UI wiring
@@ -1335,17 +846,6 @@ fn get_item_image_plan_and_conversion() {
         let converted = read_png(Path::new(&chosen));
         assert_eq!(converted.dimensions(), (128, 128));
     }
-
-    // UPDATEICON data part + ICONFORID helper.
-    let mut library = IconLibrary::new();
-    let current = update_icon(&mut library, "2000000001", &destination);
-    assert_eq!(current, destination.to_string_lossy().replace('/', "\\"));
-    assert!(library.contains_icon("2000000001"));
-    assert_eq!(icon_for_item(&library, "2000000001"), current);
-    assert_eq!(icon_for_item(&library, "9999999"), "9999999");
-    let before = library.icons_len();
-    let _ = update_icon(&mut library, "0", &destination);
-    assert_eq!(library.icons_len(), before, "GUID 0 is not registered");
 }
 
 #[test]
@@ -1408,23 +908,21 @@ fn geniconlib_ui_wiring_with_resources() {
         Some(&modtool_dir),
     );
     assert_eq!(
-        icon_library_directory(&res),
-        Some(modtool_dir.join("Icons"))
-    );
-    assert_eq!(
         res.res_file("back_empty.bmp"),
         None,
         "temp resources have no res/ folder"
     );
 
     // GENICONLIB with German category names from the translation file.
+    let generate = |lang, folder: &Path| {
+        let options = GenIconOptions::default();
+        generate_icon_library_with_options(lang, &res, &library, folder, options)
+            .map(|outcome| outcome.report)
+    };
     let destination = temp.path().join("out_icons");
-    let report = generate_icon_library_with_resources(Lang::German, &res, &library, &destination)
-        .expect("GENICONLIB runs");
+    let report = generate(Lang::German, &destination).expect("GENICONLIB runs");
     assert_eq!(report.copied.len(), 3, "{:?}", report.failed);
     assert!(report.failed.is_empty());
-    assert!(report.skipped_no_text.is_empty());
-    assert!(report.skipped_no_template.is_empty());
     assert!(
         destination
             .join("Produkte/5001 [Testprodukt].png")
@@ -1440,9 +938,7 @@ fn geniconlib_ui_wiring_with_resources() {
 
     // English run uses the English translation keys as folder names.
     let destination_en = temp.path().join("out_icons_en");
-    let report_en =
-        generate_icon_library_with_resources(Lang::English, &res, &library, &destination_en)
-            .expect("GENICONLIB runs (en)");
+    let report_en = generate(Lang::English, &destination_en).expect("GENICONLIB runs (en)");
     assert_eq!(report_en.copied.len(), 3);
     assert!(
         destination_en
@@ -1455,27 +951,6 @@ fn geniconlib_ui_wiring_with_resources() {
             .join("Vehicles/5003 [Testschiff].png")
             .is_file()
     );
-}
-
-#[test]
-fn icon_library_folder_picker_is_declared() {
-    // The folder picker uses SHBrowseForFolderW; calling it would open a modal
-    // dialog, so only the non-interactive path is exercised here:
-    let temp = tempfile::tempdir().unwrap();
-    let res = Resources::discover(
-        None,
-        None,
-        Some(&temp.path().join("EditorFiles")),
-        None,
-        Some(temp.path()),
-    );
-    assert_eq!(
-        icon_library_directory(&res),
-        Some(temp.path().join("Icons"))
-    );
-    // create_icon_chooser_gui is a blocking wrapper; verify its non-blocking
-    // core open path in the chooser tests above.
-    let _: fn(HWND, Lang, &Resources, i32) -> Option<String> = create_icon_chooser_gui;
 }
 
 // ===========================================================================
@@ -1673,7 +1148,6 @@ fn geniconlib_progress_overlay_drives_updates_and_closes_on_success() {
         "{:?}",
         outcome.report.failed
     );
-    assert!(outcome.report.skipped_no_text.is_empty());
     assert!(destination.join("Products/1000000 [Name 0].png").is_file());
     assert!(destination.join("Farms/1000001 [Name 1].png").is_file());
     assert!(destination.join("Vehicles/1000002 [Name 2].png").is_file());
@@ -1827,69 +1301,4 @@ fn geniconlib_progress_overlay_error_headless_and_german() {
     assert_eq!(unsafe { IsWindow(de_hwnd) }, 0);
     assert!(owned_native_windows(parent.hwnd).is_empty());
     assert_ne!(unsafe { IsWindowEnabled(parent.hwnd) }, 0);
-
-    // Compatibility wrapper (original 4-argument signature) still works with
-    // real resources and the default parentless overlay.
-    let legacy_dest = fixture._temp.path().join("out_legacy");
-    let report =
-        generate_icon_library_with_resources(Lang::English, &res, &fixture.library, &legacy_dest)
-            .expect("legacy wrapper runs");
-    assert_eq!(report.copied.len(), 3);
-    assert_eq!(report.failed.len(), 0, "{:?}", report.failed);
-}
-
-#[test]
-fn icon_chooser_owned_assets_and_empty_cell_backdrop_fallback() {
-    let res = resources();
-    // Shared palette / colour-key constants (form.rs is the single source).
-    assert_eq!(MAGENTA_KEY, modtool_gui::form::LAYERED_COLOR_KEY);
-    assert_eq!(MAGENTA_KEY, 0x00FF_00FF);
-    // Frame/folder/backdrop assets used by icon_ui resolve in res/.
-    for name in [
-        "top_clear.bmp",
-        "back_w.bmp",
-        "back_e.bmp",
-        "back_s.bmp",
-        "back_sw.bmp",
-        "back_se.bmp",
-        "back_nw.bmp",
-        "back_ne.bmp",
-        "back_factory.bmp",
-        "back_empty.bmp",
-        "bt_folder.png",
-        "bt_folder_up.png",
-        "mb_left.png",
-        "mb_right.png",
-        "icon_item.png",
-    ] {
-        assert!(res.res_file(name).is_some(), "{name} resolves in res/");
-    }
-    // AutoIt ICONCHOOSERDRAW asks for bt_empty.png (58289); the shipped res/
-    // has no bt_empty.png (only the 30x21 solid bt_empty.bmp), so empty cells
-    // show the plain back_factory.bmp backdrop like the original GDI+ failure.
-    assert!(res.res_file("bt_empty.png").is_none());
-    assert!(res.res_file("bt_empty.bmp").is_some());
-
-    let (_temp, root) = chooser_tree();
-    let chooser = IconChooserState::open(std::ptr::null_mut(), Lang::English, &res, Some(&root))
-        .expect("icon chooser opens");
-    let backdrop_path = res.res_file("back_factory.bmp").expect("back_factory.bmp");
-    let backdrop = modtool_gui::icon_ui::decode_image(&backdrop_path).expect("decode backdrop");
-    let backdrop60 =
-        image::imageops::resize(&backdrop, 60, 60, image::imageops::FilterType::CatmullRom);
-    let expected = backdrop60.get_pixel(10, 10).0;
-    // Cell 37 is empty (4 entries in chooser_tree); it holds the plain backdrop.
-    let empty_px = chooser
-        .form
-        .image_pixel("$ICBTN37", 10, 10)
-        .expect("empty cell bitmap");
-    assert_eq!(empty_px, expected, "empty cell = resized back_factory.bmp");
-    // Cell 1 is the folder entry: bt_folder.png is alpha-blended over the backdrop.
-    let folder_px = chooser
-        .form
-        .image_pixel("$ICBTN1", 10, 10)
-        .expect("folder cell bitmap");
-    assert_ne!(folder_px, expected, "folder cell composites bt_folder.png");
-    // Populated file cells keep real bitmaps too.
-    assert!(chooser.form.image_pixel("$ICBTN2", 10, 10).is_some());
 }

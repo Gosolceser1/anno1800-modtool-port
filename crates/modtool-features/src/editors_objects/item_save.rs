@@ -955,32 +955,3 @@ pub fn effect_list_asset(guid: &str, name: &str, guids: &[String]) -> EditorResu
     xml.push_str("</EffectTargetGUIDs></ItemEffectTargetPool></Values></Asset>");
     Document::parse(&xml).map_err(EditorObjectError::from)
 }
-
-// The remaining Item helper implementations live below in the vehicle/public
-// sections or in dedicated impl blocks further down this file.
-
-/// Error raised by [`ShipyardState`] helpers (kept separate so callers can
-/// treat "not in yard" as a normal case).
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub enum ShipyardError {
-    /// The shipyard has no resolvable asset GUID.
-    #[error("shipyard has no yard GUID")]
-    NoYardGuid,
-    /// The vehicle is not listed in the yard's `AssemblyOptions`.
-    #[error("vehicle {0} is not in the shipyard assembly list")]
-    NotInYard(String),
-}
-
-impl From<ShipyardError> for EditorObjectError {
-    fn from(value: ShipyardError) -> Self {
-        EditorObjectError::Shipyard(value.to_string())
-    }
-}
-
-/// No-op placeholder impl kept so the item section compiles independently.
-impl ItemModel {
-    /// Convenience accessor: the first boost output entry.
-    pub fn boost_output(&self) -> Option<&AdditionalOutput> {
-        self.factory.boost_output()
-    }
-}

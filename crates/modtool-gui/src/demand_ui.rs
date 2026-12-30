@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use image::{Rgba, RgbaImage};
+use image::RgbaImage;
 use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetWindowRect, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SendMessageW,
@@ -22,10 +22,11 @@ use modtool_core::asset_xml::{Document, NodeId};
 use modtool_features::icons::IconLibrary;
 
 use crate::form::{ControlSpec, Lang, translate};
-use crate::form_data_extra;
 use crate::icon_ui::decode_image;
 use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, pump_messages};
+use crate::object_icon::{alpha_blend_over, resize_bicubic};
 use crate::resources::Resources;
+use crate::tables;
 use crate::texts::GameTexts;
 
 // ---------------------------------------------------------------------------
@@ -923,53 +924,19 @@ pub struct DemandPreviewUpdate {
 // Button icon composition (GUICTRLPNG / GUICTRLPUREPNG)
 // ---------------------------------------------------------------------------
 
-fn resize_to_button(image: &RgbaImage) -> RgbaImage {
-    let size = PREVIEW_BUTTON_SIZE as u32;
-    if image.width() == size && image.height() == size {
-        return image.clone();
-    }
-    image::imageops::resize(image, size, size, image::imageops::FilterType::CatmullRom)
-}
-
-fn alpha_blend_over(dst: &mut RgbaImage, src: &RgbaImage) {
-    let (width, height) = dst.dimensions();
-    for y in 0..height.min(src.height()) {
-        for x in 0..width.min(src.width()) {
-            let top = src.get_pixel(x, y).0;
-            let sa = top[3] as u32;
-            if sa == 0 {
-                continue;
-            }
-            if sa == 255 {
-                dst.put_pixel(x, y, Rgba([top[0], top[1], top[2], 255]));
-                continue;
-            }
-            let bottom = dst.get_pixel(x, y).0;
-            let da = bottom[3] as u32;
-            let out_a = sa + (da * (255 - sa) + 127) / 255;
-            let blend = |s: u32, d: u32| -> u8 {
-                let value = (s * sa + d * da * (255 - sa) / 255 + out_a / 2) / out_a.max(1);
-                value.min(255) as u8
-            };
-            dst.put_pixel(
-                x,
-                y,
-                Rgba([
-                    blend(top[0] as u32, bottom[0] as u32),
-                    blend(top[1] as u32, bottom[1] as u32),
-                    blend(top[2] as u32, bottom[2] as u32),
-                    out_a.min(255) as u8,
-                ]),
-            );
-        }
-    }
+fn at_button_size(image: &RgbaImage) -> RgbaImage {
+    resize_bicubic(
+        image,
+        PREVIEW_BUTTON_SIZE as u32,
+        PREVIEW_BUTTON_SIZE as u32,
+    )
 }
 
 /// Compose `background` (resized to 40×40) with `front` (resized to 40×40)
 /// alpha-blended over it, like `_GDIBLENDIMAGES` / `GUICtrlPurePng`.
 pub fn compose_button_image(background: &RgbaImage, front: &RgbaImage) -> RgbaImage {
-    let mut composed = resize_to_button(background);
-    let resized_front = resize_to_button(front);
+    let mut composed = at_button_size(background);
+    let resized_front = at_button_size(front);
     alpha_blend_over(&mut composed, &resized_front);
     composed
 }
@@ -979,14 +946,14 @@ pub fn compose_button_image(background: &RgbaImage, front: &RgbaImage) -> RgbaIm
 // ---------------------------------------------------------------------------
 
 /// Control table of `CREATEDEMANDPREVIEW` (F57): the 61 inventory rows of
-/// `form_data_extra::form("F57")` (8 `CREATEWINDOW` frame pictures, the
+/// `tables::form("F57")` (8 `CREATEWINDOW` frame pictures, the
 /// duplicate 430×40 `top_clear.bmp`, `$TITLE`, labels Basics/Luxury,
 /// `$BTCLOSEDEMANDPREVIEW` and the 24 + 24 `$DEMANDSBASICS[n]` /
 /// `$DEMANDSLUXURY[n]` bitmap buttons) with a single-space placeholder
 /// tooltip on the 48 demand buttons so the native runtime registers them for
 /// `GUICtrlSetTip` (deviation 4).
 pub fn demand_preview_specs() -> Vec<ControlSpec> {
-    let Some(form) = form_data_extra::form("F57") else {
+    let Some(form) = tables::form("F57") else {
         return Vec::new();
     };
     let mut specs = form.controls.to_vec();
@@ -1006,7 +973,7 @@ fn static_preview_specs() -> Result<&'static [ControlSpec], String> {
     if let Some(specs) = SPECS.get() {
         return Ok(specs);
     }
-    let Some(extra) = form_data_extra::form("F57") else {
+    let Some(extra) = tables::form("F57") else {
         return Err("F57 CREATEDEMANDPREVIEW inventory spec not available".to_owned());
     };
     let specs = demand_preview_specs();
@@ -1079,7 +1046,7 @@ impl DemandPreviewPanel {
         product_guid: &str,
         population_guid: Option<&str>,
     ) -> Result<Self, String> {
-        let Some(extra) = form_data_extra::form("F57") else {
+        let Some(extra) = tables::form("F57") else {
             return Err("F57 CREATEDEMANDPREVIEW inventory spec not available".to_owned());
         };
         let copy_report = ensure_population_copy(layout)?;
@@ -1262,7 +1229,7 @@ impl DemandPreviewPanel {
             .resources
             .res_file(res_name)
             .and_then(|path| decode_image(&path).ok())
-            .map(|image| resize_to_button(&image));
+            .map(|image| at_button_size(&image));
         self.backgrounds.insert(res_name, decoded.clone());
         decoded
     }
@@ -1273,7 +1240,7 @@ impl DemandPreviewPanel {
                 .resources
                 .res_file(RES_FILE_EMPTY_BUTTON)
                 .and_then(|path| decode_image(&path).ok())
-                .map(|image| resize_to_button(&image));
+                .map(|image| at_button_size(&image));
         }
         self.empty_rgba.clone()
     }
@@ -1293,7 +1260,7 @@ impl DemandPreviewPanel {
         } else {
             let decoded = decode_image(icon_path)
                 .ok()
-                .map(|image| resize_to_button(&image));
+                .map(|image| at_button_size(&image));
             self.icon_cache.insert(key, decoded.clone());
             decoded
         }?;

@@ -20,12 +20,10 @@ use modtool_mods::compiler::LegacyEditor;
 use windows_sys::Win32::Foundation::HWND;
 
 use crate::app::{
-    APP_TITLE, DEFAULT_PRODUCT_GUID, EditorKind, LaunchOptions, apply_about_outcome,
-    open_external_xml_editor,
+    APP_TITLE, DEFAULT_PRODUCT_GUID, EditorKind, LaunchOptions, open_external_xml_editor,
 };
 use crate::editor_tools::*;
 use crate::form::{Lang, translate};
-use crate::form_data::{PRODUCT_CONTROLS, PRODUCT_MENUS, PRODUCT_WINDOW};
 use crate::history::HistoryHost;
 use crate::loader::{CatalogLoader, LoadTarget, LoaderEvent, load_object};
 use crate::mod_export::*;
@@ -40,6 +38,7 @@ use crate::related::Relation;
 use crate::resources::Resources;
 use crate::search::{FilterXmlResult, find_by_xml};
 use crate::session::remember_editor_session;
+use crate::tables::product::{PRODUCT_CONTROLS, PRODUCT_MENUS, PRODUCT_WINDOW};
 use crate::texts::GameTexts;
 
 pub use crate::guid_allocator::*;

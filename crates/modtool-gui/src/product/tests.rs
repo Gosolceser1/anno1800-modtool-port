@@ -132,6 +132,7 @@ const PRODUCT_PICKER_TEXTS: &str = r#"<TextExport><Texts>
   <Text><GUID>11787</GUID><Text>inline description</Text></Text>
   <Text><GUID>11702</GUID><Text>Resource</Text></Text>
   <Text><GUID>11703</GUID><Text>Luxury</Text></Text>
+  <Text><GUID>502037</GUID><Text>My list</Text></Text>
 </Texts></TextExport>
 "#;
 
@@ -276,12 +277,12 @@ fn product_buttons_change_what_is_exported() {
 
     // Warehouse lists: add one, then remove it.
     let before = model(&app).warehouse_rows.len();
-    app.picker_seam.picked = Some("My list->502037".to_owned());
+    app.picker_seam.picked = Some("502037".to_owned());
     app.test_click("$BTADDPRODUCTLIST");
     let rows = model(&app).warehouse_rows;
     assert_eq!(rows.len(), before + 1);
     let added = rows.iter().position(|row| row.id == "502037").unwrap();
-    assert_eq!(rows[added].list, "My list");
+    assert_eq!(rows[added].list, app.texts.text_for_id("502037"));
     app.form.listview_select("$LPRODUCTLISTS", added);
     app.test_click("$BTREMOVEPRODUCTLIST");
     assert_eq!(model(&app).warehouse_rows.len(), before);
@@ -496,16 +497,19 @@ fn product_export_checks_final_aw_folder_overwrite_and_removes_old_guid_wrappers
     request.install.auto_install = false;
     request.install.mods_dir = None;
     let resources = app.resources.clone();
-    let mut dialog = crate::createmod_ui::CreateModDialog::open(
-        std::ptr::null_mut(),
-        Lang::English,
-        &resources,
-        &request,
-    )
-    .expect("F14 dialog opens");
-    assert!(dialog.test_click("$BTSAVE_SAVE"));
-    let first = dialog.result.take().expect("first F14 save result");
-    drop(dialog);
+    let save = |request: &crate::createmod_ui::CreateModRequest, answer| {
+        crate::test_drive::then_click("$BTSAVE_SAVE");
+        if let Some(answer) = answer {
+            crate::test_drive::then_click(answer);
+        }
+        crate::createmod_ui::open_create_mod(
+            std::ptr::null_mut(),
+            Lang::English,
+            &resources,
+            request,
+        )
+    };
+    let first = save(&request, None).expect("first F14 save result");
     let first_folder = first.mod_dir.clone();
     assert_eq!(first.folder_name, plan.folder_name);
     assert_eq!(first_folder, plan.mod_dir);
@@ -523,44 +527,44 @@ fn product_export_checks_final_aw_folder_overwrite_and_removes_old_guid_wrappers
     let expected = format!(
         r#"<ModOps>
   <ModOp GUID="1010253" Type="Replace" Path="/">
-<Asset>
-  <Values>
-    <Standard>
-      <GUID>1010253</GUID>
-      <Name>Cotton</Name>
-      <IconFilename>data/modgraphics/icons/icon_cotton.png</IconFilename>
-      <InfoDescription>11787</InfoDescription>
-    </Standard>
-    <Product>
-      <BasePrice>5</BasePrice>
-      <ProductCategory>11702</ProductCategory>
-      <CivLevel>2</CivLevel>
-      <AssociatedRegion>Moderate</AssociatedRegion>
-    </Product>
-    <ExpeditionAttribute>
-      <BaseMorale />
-      <ExpeditionAttributes />
-    </ExpeditionAttribute>
-  </Values>
-  <Template>Product</Template>
-  <ModTool>
-    <ModToolVersion>24.10.2022</ModToolVersion>
-    <ModToolTrigger>3;;;;;;;;</ModToolTrigger>
-    <ModToolRegions>Moderate</ModToolRegions>
-    <ModToolAuthor>{author}</ModToolAuthor>
-  </ModTool>
-</Asset>
+    <Asset>
+      <Values>
+        <Standard>
+          <GUID>1010253</GUID>
+          <Name>Cotton</Name>
+          <IconFilename>data/modgraphics/icons/icon_cotton.png</IconFilename>
+          <InfoDescription>11787</InfoDescription>
+        </Standard>
+        <Product>
+          <BasePrice>5</BasePrice>
+          <ProductCategory>11702</ProductCategory>
+          <CivLevel>2</CivLevel>
+          <AssociatedRegion>Moderate</AssociatedRegion>
+        </Product>
+        <ExpeditionAttribute>
+          <BaseMorale />
+          <ExpeditionAttributes />
+        </ExpeditionAttribute>
+      </Values>
+      <Template>Product</Template>
+      <ModTool>
+        <ModToolVersion>24.10.2022</ModToolVersion>
+        <ModToolTrigger>3;;;;;;;;</ModToolTrigger>
+        <ModToolRegions>Moderate</ModToolRegions>
+        <ModToolAuthor>{author}</ModToolAuthor>
+      </ModTool>
+    </Asset>
   </ModOp>
   <ModOp Type="add" GUID="120055" Path="/Values/ProductStorageList/ProductList">
-<Item>
-  <Product>1010253</Product>
-</Item>
+    <Item>
+      <Product>1010253</Product>
+    </Item>
   </ModOp>
   <ModOp Type="remove" GUID="120055" Path="/Values/ProductStorageList/ProductList/Item[Product=1010253]" />
   <ModOp Type="add" GUID="120055" Path="/Values/ProductStorageList/ProductList">
-<Item>
-  <Product>1010253</Product>
-</Item>
+    <Item>
+      <Product>1010253</Product>
+    </Item>
   </ModOp>
 "#
     )
@@ -582,10 +586,8 @@ fn product_export_checks_final_aw_folder_overwrite_and_removes_old_guid_wrappers
         "{:?}",
         first.files
     );
-    assert_eq!(first.texts_files, 11);
-    assert!(!first.replaced_existing);
-    assert_eq!(first.overwritten_guid, None);
-    assert_eq!(first.removed_wrappers, 0);
+    let texts = |file: &&String| file.starts_with("data/config/gui/texts_");
+    assert_eq!(first.files.iter().filter(texts).count(), 11);
 
     // Mark the old folder + add MODDELETE-style wrappers for its GUID and
     // an unrelated decoy wrapper.
@@ -602,24 +604,7 @@ fn product_export_checks_final_aw_folder_overwrite_and_removes_old_guid_wrappers
     fs::write(&other_wrapper, b"<ModOps/>").expect("write other wrapper");
 
     // 2. Second export: declining leaves `<base>_aw` and its wrappers as-is.
-    let mut dialog = crate::createmod_ui::CreateModDialog::open(
-        std::ptr::null_mut(),
-        Lang::English,
-        &resources,
-        &request,
-    )
-    .expect("F14 dialog reopens");
-    assert!(dialog.plan().exists);
-    dialog.set_overwrite_confirm(|folder, _lang| {
-        assert_eq!(
-            folder, "_cotton_aw",
-            "ASKOVERWRITE uses the suffixed folder"
-        );
-        false
-    });
-    assert!(dialog.test_click("$BTSAVE_SAVE"));
-    assert!(dialog.done && dialog.cancelled && dialog.result.is_none());
-    drop(dialog);
+    assert!(save(&request, Some("$_NO")).is_none());
     assert!(marker.is_file());
     assert!(old_wrapper.is_file());
     assert!(nested_wrapper.is_file());
@@ -631,22 +616,9 @@ fn product_export_checks_final_aw_folder_overwrite_and_removes_old_guid_wrappers
     let mut request = app.build_create_mod_request().expect("second F14 request");
     request.install.auto_install = false;
     request.install.mods_dir = None;
-    let mut dialog = crate::createmod_ui::CreateModDialog::open(
-        std::ptr::null_mut(),
-        Lang::English,
-        &resources,
-        &request,
-    )
-    .expect("F14 dialog reopens for replace");
-    dialog.set_overwrite_confirm(|folder, _lang| folder == "_cotton_aw");
-    assert!(dialog.test_click("$BTSAVE_SAVE"));
-    let replaced = dialog.result.take().expect("replace result");
-    drop(dialog);
+    let replaced = save(&request, Some("$_YES")).expect("replace result");
     assert_eq!(replaced.mod_dir, first_folder);
     assert_eq!(replaced.folder_name, "_cotton_aw");
-    assert!(replaced.replaced_existing);
-    assert_eq!(replaced.overwritten_guid.as_deref(), Some("1010253"));
-    assert_eq!(replaced.removed_wrappers, 2);
     assert!(!marker.exists(), "old folder contents were replaced");
     assert!(
         !old_wrapper.exists(),

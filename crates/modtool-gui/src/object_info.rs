@@ -27,6 +27,16 @@ impl IconContext<'_> {
         text(&document, asset)
     }
 
+    /// The text of an object, or its internal name when it has none.
+    pub fn name_of(&self, guid: &str) -> String {
+        let name = self.texts.text_for_id(guid);
+        if name != guid {
+            return name;
+        }
+        self.read(guid, &["Values", "Standard", "Name"])
+            .unwrap_or(name)
+    }
+
     /// Whether there is an object file. Without one the functions of the
     /// original end with a bare `Return`, which gives 0, and lists show "0".
     fn has_object(&self, guid: &str) -> bool {
@@ -99,15 +109,28 @@ impl IconContext<'_> {
         self.translated(&regions.unwrap_or_default()).join(", ")
     }
 
+    /// The rarity of an item; the file of a common one does not name it
+    /// (`rarity.cache`, `GETOBJ` 47256).
+    fn item_quality(&self, guid: &str) -> Option<String> {
+        let common = || {
+            let item = editor_of_template(&self.template_of(guid)) == Some(4);
+            item.then(|| "Common".to_owned())
+        };
+        let rarity = self.read(guid, &["Values", "Item", "Rarity"]);
+        rarity.or_else(common)
+    }
+
     /// The rarity of `GETOBJ` (47250), "" for other objects than items.
     pub fn item_rarity(&self, guid: &str) -> String {
-        let rarity = self.read(guid, &["Values", "Item", "Rarity"]);
-        translate(self.lang, &rarity.unwrap_or_default())
+        translate(self.lang, &self.item_quality(guid).unwrap_or_default())
     }
 
     /// `GETRARITY_INTERNAL` (47274): the rarity, or the template.
     pub fn rarity_of(&self, guid: &str) -> String {
-        let rarity = self.read(guid, &["Values", "Item", "Rarity"]);
-        translate(self.lang, &rarity.unwrap_or_else(|| self.shown_template(guid)))
+        let rarity = self.item_quality(guid);
+        translate(
+            self.lang,
+            &rarity.unwrap_or_else(|| self.shown_template(guid)),
+        )
     }
 }

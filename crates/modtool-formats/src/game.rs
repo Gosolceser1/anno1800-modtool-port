@@ -115,6 +115,16 @@ pub fn archive_load_order(maindata: &Path) -> Result<Vec<PathBuf>, GameError> {
 /// the game's `Flags & 8` handling. Paths are compared ASCII-case-insensitively
 /// because the engine's path trie folds `A..Z`.
 pub fn discover_latest(maindata: &Path) -> Result<Vec<LatestEntry>, GameError> {
+    newest_entries(maindata, true)
+}
+
+/// Like [`discover_latest`], but a file that a later archive deletes stays in
+/// its last version. RDAExtract.exe of ModTool works this way.
+pub fn discover_newest_versions(maindata: &Path) -> Result<Vec<LatestEntry>, GameError> {
+    newest_entries(maindata, false)
+}
+
+fn newest_entries(maindata: &Path, follow_deletions: bool) -> Result<Vec<LatestEntry>, GameError> {
     let archives = archive_load_order(maindata)?;
     let mut winners: BTreeMap<String, LatestEntry> = BTreeMap::new();
     for (archive_index, archive_path) in archives.iter().enumerate() {
@@ -133,7 +143,9 @@ pub fn discover_latest(maindata: &Path) -> Result<Vec<LatestEntry>, GameError> {
             }
             let key = entry.path.to_ascii_lowercase();
             if entry.is_deleted() {
-                winners.remove(&key);
+                if follow_deletions {
+                    winners.remove(&key);
+                }
                 continue;
             }
             winners.insert(

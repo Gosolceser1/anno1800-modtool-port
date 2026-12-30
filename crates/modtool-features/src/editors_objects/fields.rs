@@ -456,33 +456,3 @@ pub(super) fn read_value_with_percental(
         Some(value)
     }
 }
-
-/// Set or remove a `Selection` boolean leaf.
-pub(super) fn patch_optional_bool(
-    doc: &mut Document,
-    values: NodeId,
-    path: &[&str],
-    field: &str,
-    current: Option<bool>,
-    baseline: Option<bool>,
-) -> EditorResult<bool> {
-    if current == baseline {
-        return Ok(false);
-    }
-    let current_value = current.map(|value| if value { "1" } else { "0" });
-    // `None` is a removal; `Some("0")` is written explicitly.
-    let base_value: Option<String> =
-        baseline.map(|value| if value { "1" } else { "0" }.to_string());
-    match current_value {
-        Some(value) => {
-            let parent = ensure_path(doc, values, path)?;
-            if let Some(existing) = doc.child(parent, field) {
-                doc.set_text_content(existing, value)?;
-            } else {
-                append_leaf(doc, parent, field, value)?;
-            }
-            Ok(true)
-        }
-        None => patch_text(doc, values, path, field, &None, &base_value),
-    }
-}

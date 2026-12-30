@@ -14,25 +14,20 @@ use crate::mod_export::is_shipped_app_dir;
 use crate::native::pump_messages;
 use crate::resources::Resources;
 
-/// `SHOWFIRSTRUN` (54998–55007 / 43059–43064): when `no_welcome` is missing or
-/// stale, `settings_ui::welcome_if_due` writes the marker and returns the
-/// `#welcome` help target.
-pub(crate) fn welcome_anchor_if_due_at(app_dir: &Path, lang: Lang) -> Option<String> {
-    match crate::settings_ui::welcome_if_due(app_dir, lang) {
-        Ok(Some(outcome)) => outcome
-            .target
-            .fragment()
-            .or_else(|| Some("#welcome".to_owned())),
-        Ok(None) => None,
-        Err(error) => {
-            eprintln!("warning: welcome marker failed: {error}");
-            None
-        }
+/// `SHOWFIRSTRUN` (54998): the welcome page, once per version.
+pub(crate) fn welcome_anchor_if_due_at(home: &Path, lang: Lang) -> Option<String> {
+    use modtool_features::settings::{first_run_due, show_first_run};
+    if !first_run_due(home) {
+        return None;
     }
+    if let Err(error) = show_first_run(home, lang) {
+        eprintln!("warning: welcome marker failed: {error}");
+    }
+    Some("#welcome".to_owned())
 }
 
 pub(crate) fn welcome_anchor_if_due(resources: &Resources, lang: Lang) -> Option<String> {
-    welcome_anchor_if_due_at(&crate::settings_ui::settings_app_root(resources), lang)
+    welcome_anchor_if_due_at(&crate::paths::home(resources), lang)
 }
 
 /// Map a main editor to its persisted `appmode` (`INISAVE` 55061). The

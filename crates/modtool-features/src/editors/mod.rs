@@ -398,19 +398,6 @@ pub fn first_asset(doc: &Document) -> Option<NodeId> {
 
 // -- Shared apply helpers ----------------------------------------------------
 
-fn xml_escape_text(value: &str) -> String {
-    let mut out = String::with_capacity(value.len());
-    for ch in value.chars() {
-        match ch {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            _ => out.push(ch),
-        }
-    }
-    out
-}
-
 fn safe_comment(value: &str) -> String {
     let mut text = value.replace("--", "- -");
     if text.ends_with('-') {

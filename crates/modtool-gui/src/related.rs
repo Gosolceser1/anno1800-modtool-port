@@ -7,14 +7,13 @@
 
 use std::path::{Path, PathBuf};
 
+use modtool_core::asset_xml::{Document, NodeId};
 use windows_sys::Win32::Foundation::HWND;
 
-use crate::catalog_query::{
-    find_related_items, related_item_filename, show_consumers, show_producer,
-};
 use crate::loader::LoadedCatalog;
 use crate::object_icon::IconContext;
 use crate::quickload::{QuickRequest, quick_load};
+use crate::search::query::find_assets_by_xml;
 use crate::texts::GameTexts;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -62,24 +61,107 @@ fn write_lists(
 ) -> Result<&'static str, String> {
     let guids = match relation {
         Relation::Items => {
-            let report = find_related_items(loaded, &[guid.to_owned()]);
-            // 43760-43770: `_gTargetMODs` holds the direct matches, then the
-            // others.
-            let all: Vec<String> = [&report.direct, &report.indirect]
-                .into_iter()
-                .flatten()
-                .cloned()
-                .collect();
-            write_list(editor_files, "_gTargetViaList", &report.indirect, texts)?;
-            write_list(editor_files, "_gTargetDirect", &report.direct, texts)?;
+            let (direct, indirect) = items_for(loaded, guid);
+            write_list(editor_files, "_gTargetViaList", &indirect, texts)?;
+            write_list(editor_files, "_gTargetDirect", &direct, texts)?;
+            // 43760-43770: the direct ones first
+            let all = [direct, indirect].concat();
             write_list(editor_files, "_gTargetMODs", &all, texts)?;
             return Ok("#_gTarget");
         }
-        Relation::Producers { abstract_good } => show_producer(loaded, guid, abstract_good),
-        Relation::Consumers => show_consumers(loaded, guid),
+        Relation::Producers {
+            abstract_good: true,
+        } => objects_by_xml(loaded, "PublicServiceOutputs", guid)?,
+        Relation::Producers { .. } => objects_by_xml(loaded, "FactoryOutputs/*/Product", guid)?,
+        Relation::Consumers => objects_by_xml(loaded, "FactoryInputs/*/Product", guid)?,
     };
     write_list(editor_files, "_lTemp", &guids, texts)?;
     Ok("_lTemp")
+}
+
+/// Item templates of WatchDog (`G_ALL_ITEMS`)
+const ITEMS: [&str; 8] = [
+    "GuildhouseItem",
+    "HarborOfficeItem",
+    "ShipSpecialist",
+    "TownhallItem",
+    "VehicleItem",
+    "CultureItem",
+    "QuestItem",
+    "ItemSpecialAction",
+];
+
+/// The texts at `path` below `node`.
+fn texts_at(document: &Document, node: NodeId, path: &[&str], found: &mut Vec<String>) {
+    let Some((name, rest)) = path.split_first() else {
+        found.extend(document.text_content(node).map(|text| text.trim().into()));
+        return;
+    };
+    for child in document.child_elements(node) {
+        if document.name(child) == Some(*name) {
+            texts_at(document, child, rest, found);
+        }
+    }
+}
+
+/// The `<Asset>` of all objects with their GUID and template.
+fn objects(loaded: &LoadedCatalog) -> impl Iterator<Item = (&str, &str, NodeId)> {
+    let assets = loaded.catalog.assets.iter().enumerate();
+    assets.filter_map(|(record, asset)| {
+        let template = match asset.template.as_str() {
+            "" => asset.effective_template.as_str(),
+            template => template,
+        };
+        Some((asset.guid.as_str(), template, loaded.node_of(record)?))
+    })
+}
+
+fn push_once(guids: &mut Vec<String>, guid: &str) {
+    if !guids.iter().any(|known| known == guid) {
+        guids.push(guid.to_owned());
+    }
+}
+
+/// `SHOWOBJECTSBYXML` (43780): looks at the templates that the editors know,
+/// so restaurants and multifactories are not found.
+fn objects_by_xml(loaded: &LoadedCatalog, xpath: &str, guid: &str) -> Result<Vec<String>, String> {
+    let xpath = format!("Values//{xpath}");
+    find_assets_by_xml(&loaded.document, "*", &xpath, guid, "is equal to")
+}
+
+/// `find_items_by_target` of WatchDog: items with `guid` as their target, and
+/// items with an effect list that has it. The first of the two decides.
+fn items_for(loaded: &LoadedCatalog, guid: &str) -> (Vec<String>, Vec<String>) {
+    let lists: Vec<&str> = objects(loaded)
+        .filter(|&(_, template, node)| {
+            let mut texts = Vec::new();
+            if template == "ItemEffectTargetPool" {
+                for targets in loaded.document.descendants_named(node, "EffectTargetGUIDs") {
+                    texts_at(&loaded.document, targets, &["Item", "GUID"], &mut texts);
+                }
+            }
+            texts.iter().any(|text| text == guid)
+        })
+        .map(|(list, ..)| list)
+        .collect();
+    let (mut direct, mut indirect) = (Vec::new(), Vec::new());
+    for (item, template, node) in objects(loaded) {
+        if !ITEMS.contains(&template) {
+            continue;
+        }
+        let path = ["Values", "ItemEffect", "EffectTargets", "Item", "GUID"];
+        let mut targets = Vec::new();
+        texts_at(&loaded.document, node, &path, &mut targets);
+        match targets
+            .iter()
+            .find(|&target| target == guid || lists.contains(&target.as_str()))
+        {
+            Some(target) if target == guid => push_once(&mut direct, item),
+            Some(_) => push_once(&mut indirect, item),
+            None => {}
+        }
+    }
+    (direct, indirect)
 }
 
 /// `<folder>\xml.LIST`: one `GUID [name].xml` per line.
@@ -91,10 +173,14 @@ fn write_list(
 ) -> Result<PathBuf, String> {
     let folder = editor_files.join(folder);
     let path = folder.join("xml.LIST");
-    let lines: String = guids
-        .iter()
-        .map(|guid| related_item_filename(guid, texts) + "\r\n")
-        .collect();
+    let mut lines = String::new();
+    for guid in guids {
+        let name = match texts.text_for_id(guid) {
+            name if name == *guid || name.trim().is_empty() => "name".to_owned(),
+            name => name,
+        };
+        lines += &format!("{guid} [{name}].xml\r\n");
+    }
     std::fs::create_dir_all(&folder)
         .and_then(|()| std::fs::write(&path, lines))
         .map_err(|error| format!("cannot write {}: {error}", path.display()))?;
@@ -115,7 +201,13 @@ mod tests {
 <Asset><Template>GuildhouseItem</Template><Values><Standard><GUID>31</GUID></Standard>
 <ItemEffect><EffectTargets><Item><GUID>10</GUID></Item></EffectTargets></ItemEffect></Values></Asset>
 <Asset><Template>GuildhouseItem</Template><Values><Standard><GUID>32</GUID></Standard>
-<ItemEffect><EffectTargets><Item><GUID>20</GUID></Item></EffectTargets></ItemEffect></Values></Asset>
+<ItemEffect><EffectTargets><Item><GUID>20</GUID></Item><Item><GUID>10</GUID></Item></EffectTargets></ItemEffect></Values></Asset>
+<Asset><Template>Product</Template><Values><Standard><GUID>33</GUID></Standard>
+<ItemEffect><EffectTargets><Item><GUID>10</GUID></Item></EffectTargets></ItemEffect></Values></Asset>
+<Asset><Template>Market</Template><Values><Standard><GUID>40</GUID></Standard>
+<PublicServiceOutputs><Item><Product>2</Product></Item></PublicServiceOutputs></Values></Asset>
+<Asset><Template>Multifactory</Template><Values><Standard><GUID>41</GUID></Standard>
+<FactoryBase><FactoryOutputs><Item><Product>2</Product></Item></FactoryOutputs></FactoryBase></Values></Asset>
 </Assets></AssetList>"#;
 
     #[test]
@@ -125,6 +217,7 @@ mod tests {
         std::fs::write(&assets, ASSETS).expect("write assets");
         let loaded = load_assets_file(&assets, &mut |_| {}).expect("catalog");
         let texts = GameTexts::default();
+        texts.insert("40", "Market");
         let read = |folder: &str| {
             std::fs::read_to_string(dir.path().join(folder).join("xml.LIST")).expect(folder)
         };
@@ -145,5 +238,10 @@ mod tests {
         assert_eq!(read("_lTemp"), "", "a new search replaces the old list");
         write_lists(dir.path(), &loaded, &texts, "2", producers).expect("producers");
         assert_eq!(read("_lTemp"), "10 [name].xml\r\n");
+        let abstract_good = Relation::Producers {
+            abstract_good: true,
+        };
+        write_lists(dir.path(), &loaded, &texts, "2", abstract_good).expect("producers");
+        assert_eq!(read("_lTemp"), "40 [Market].xml\r\n");
     }
 }

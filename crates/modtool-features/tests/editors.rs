@@ -11,10 +11,10 @@ use modtool_features::editors::{
     ChainSelection, EditorError, FactoryIndex, FertilityCheck, FertilityChecks, NameMap,
     RESIDENT_POPULATION_FILES, RegionDictionary, RegionSet, Tier2Branch, clean_string,
     clone_farm_field_wrapper, copy_sound_emitter, create_tiers, farm_field_clone_folder,
-    fert_close_farm_fix_mod, fert_get_check_pos, fert_restore, fert_save, fert_update,
-    filename_wild, first_asset, fix_main_factory, get_max_res, get_max_res_for_population,
-    get_max_res_xml, get_output, get_region, get_region_internal, get_region_num,
-    mod_icon_filename, parse_list_ids, recurse_tiers, refresh_tab_residents, text_for_id,
+    fert_get_check_pos, fert_restore, fert_save, fert_update, filename_wild, first_asset,
+    fix_main_factory, get_max_res, get_max_res_for_population, get_max_res_xml, get_output,
+    get_region, get_region_internal, get_region_num, mod_icon_filename, parse_list_ids,
+    recurse_tiers, refresh_tab_residents, text_for_id,
 };
 use modtool_features::translation::GuiTranslations;
 
@@ -112,6 +112,7 @@ fn real_names() -> NameMap {
         ("101282", "Corn Field"),
         ("101253", "Coffee Field"),
         ("101280", "Banana Field"),
+        ("1010569", "Potato Fertility"),
     ]);
     names
 }
@@ -1076,6 +1077,18 @@ fn synthetic_farm_fix() -> Document {
     )
 }
 
+/// The list after saving the same ticks: goods that the window does not know,
+/// then the ticked ones in the order of the table.
+fn list_after_save(doc: &Document) -> Vec<String> {
+    let table = &modtool_features::editors::FERTILITY_GUIDS;
+    let mut list = allowed_list(doc);
+    list.sort_by_key(|guid| {
+        let row = table.iter().position(|entry| entry == guid);
+        row.map_or(0, |row| row + 1)
+    });
+    list
+}
+
 fn allowed_list(doc: &Document) -> Vec<String> {
     let mut values = Vec::new();
     for container in doc.descendants_named(doc.root(), "AllowedFertilities") {
@@ -1208,19 +1221,12 @@ fn fertility_update_and_save_patch_regions_and_build_farm_fix() {
     assert_eq!(partial.get(0, 0), FertilityCheck::Checked);
 
     let names = real_names();
-    let originals: Vec<String> = docs.iter().map(|doc| doc.to_string()).collect();
+    let ordered: Vec<_> = docs.iter().map(list_after_save).collect();
     let outcome = fert_save(&checks, &mut docs, &names).expect("fert_save");
     assert_eq!(outcome.patched_regions, 4);
-    // Unchanged selection leaves region docs byte-identical (surgical,
-    // order-preserving; original delete/re-append reordered them).
-    for (index, doc) in docs.iter().enumerate() {
-        assert_eq!(
-            doc.to_string(),
-            originals[index],
-            "region {index} unchanged"
-        );
+    for (doc, ordered) in docs.iter().zip(&ordered) {
+        assert_eq!(&allowed_list(doc), ordered);
     }
-    assert!(docs[0].to_string().contains("<!-- Potato -->"));
     assert_eq!(outcome.region_strings[0], "Moderate");
     assert_eq!(outcome.region_strings[2], "Moderate");
     assert_eq!(outcome.region_strings[13], "Arctic");
@@ -1248,7 +1254,7 @@ fn fertility_update_and_save_patch_regions_and_build_farm_fix() {
             "1010273", "1010270", "1010274", "114490", "114492", "114488", "101280"
         ]
     );
-    let fix = &outcome.farm_fix;
+    let fix = &parse(&outcome.farm_fix);
     let root = fix.root_element().unwrap();
     assert_eq!(fix.name(root), Some("ModOps"));
     assert!(
@@ -1303,8 +1309,14 @@ fn fertility_update_and_save_patch_regions_and_build_farm_fix() {
     );
     assert!(comment_texts.iter().any(|text| text == "Potato Field"));
     assert_eq!(comment_texts.len(), 7);
-    let closed = fert_close_farm_fix_mod(fix);
-    assert!(closed.contains("<ModOps>") && closed.contains("</ModOps>"));
+    assert!(
+        outcome.farm_fix.starts_with(
+            "<?xml version=\"1.0\"?>\r\n<ModOps>\r\n<!-- Potato Field -->\r\n  <ModOp GUID="
+        ),
+        "{}",
+        outcome.farm_fix
+    );
+    assert!(outcome.farm_fix.ends_with("  </ModOp>\r\n</ModOps>\r\n"));
 
     // Now modify: uncheck potato in Moderate, add flax to Moderate, change
     // Africa flax from irrigation to plain, remove Africa seafood, add potato
@@ -1317,13 +1329,10 @@ fn fertility_update_and_save_patch_regions_and_build_farm_fix() {
     changed_checks.set(3, 14, FertilityCheck::Checked);
     changed_checks.set(3, 21, FertilityCheck::Unchecked);
     let outcome = fert_save(&changed_checks, &mut docs, &names).expect("fert_save changed");
-    assert_eq!(allowed_list(&docs[0]), vec!["1010571", "6250", "114343"]);
-    assert_eq!(allowed_list(&docs[1]), vec!["120040", "6250", "1010569"]);
+    assert_eq!(allowed_list(&docs[0]), vec!["6250", "1010571", "114343"]);
+    assert_eq!(allowed_list(&docs[1]), vec!["6250", "1010569", "120040"]);
     assert_eq!(allowed_list(&docs[2]), vec!["114236", "115264"]);
-    assert_eq!(allowed_list(&docs[3]), vec!["114343", "114352", "114345"]);
-    // The comment inside the removed potato item is removed with it; the
-    // appended items have no comment.
-    assert!(!docs[0].to_string().contains("<!-- Potato -->"));
+    assert_eq!(allowed_list(&docs[3]), vec!["114343", "114345", "114352"]);
     // Region strings and irrigation for the modified state.
     assert_eq!(outcome.region_strings[0], "Colony01");
     assert_eq!(outcome.region_strings[14], "Moderate;Africa");
@@ -1332,7 +1341,7 @@ fn fertility_update_and_save_patch_regions_and_build_farm_fix() {
         "Africa flax is no longer irrigation"
     );
     assert_eq!(outcome.region_strings[21], "");
-    let signature = farm_fix_signature(&outcome.farm_fix);
+    let signature = farm_fix_signature(&parse(&outcome.farm_fix));
     let flax_index = signature
         .iter()
         .position(|entry| entry.0 == "114490")
@@ -1357,7 +1366,7 @@ fn fertility_update_and_save_patch_regions_and_build_farm_fix() {
     assert!(!partial_outcome.irrigation[14]);
     assert_eq!(
         allowed_list(&partial_docs[0]),
-        vec!["1010569", "1010571", "6250"]
+        vec!["6250", "1010569", "1010571"]
     );
 
     // A region document without AllowedFertilities errors only when it would
@@ -1513,18 +1522,7 @@ fn real_shipped_fertility_sources_update_save_and_restore() {
     };
     let dir = app.join("EditorFiles").join("Fertility");
     let (mut docs, shipped_fix) = read_shipped_region_docs(&app);
-    let region_bytes: Vec<Vec<u8>> = ["5000000", "5000001", "160001", "114327"]
-        .iter()
-        .map(|prefix| {
-            let entry = fs::read_dir(&dir).unwrap().find_map(|entry| {
-                let entry = entry.ok()?;
-                let name = entry.file_name().to_string_lossy().into_owned();
-                name.starts_with(prefix)
-                    .then(|| fs::read(entry.path()).unwrap())
-            });
-            entry.unwrap_or_else(|| panic!("missing {prefix}"))
-        })
-        .collect();
+    let ordered: Vec<_> = docs.iter().map(list_after_save).collect();
 
     let names = real_names();
     let checks = fert_update(&docs, Some(&shipped_fix)).expect("fert_update shipped");
@@ -1573,12 +1571,8 @@ fn real_shipped_fertility_sources_update_save_and_restore() {
 
     let outcome = fert_save(&checks, &mut docs, &names).expect("fert_save shipped");
     assert_eq!(outcome.patched_regions, 4);
-    for (index, doc) in docs.iter().enumerate() {
-        assert_eq!(
-            doc.to_bytes(),
-            region_bytes[index],
-            "unchanged fertility save must be byte-identical for region {index}"
-        );
+    for (doc, ordered) in docs.iter().zip(&ordered) {
+        assert_eq!(&allowed_list(doc), ordered);
     }
     // Region strings for the 21 editable farm fields match the shipped
     // FarmFix exactly.
@@ -1622,7 +1616,7 @@ fn real_shipped_fertility_sources_update_save_and_restore() {
     assert!(!outcome.irrigation[21]);
     // Farm-fix ModOps are semantically identical to the shipped file
     // (comments added by 58099 are ignored by the signature).
-    let generated_fix = farm_fix_signature(&outcome.farm_fix);
+    let generated_fix = farm_fix_signature(&parse(&outcome.farm_fix));
     assert!(
         generated_fix
             .iter()
@@ -1641,7 +1635,7 @@ fn real_shipped_fertility_sources_update_save_and_restore() {
         "generated farm-fix must match shipped 000000 [FarmFix].xml apart from the \
          current-code AssociatedRegions constant"
     );
-    let fix_text = outcome.farm_fix.to_string();
+    let fix_text = &outcome.farm_fix;
     assert!(fix_text.contains("<!-- Linen Field -->"));
     assert!(fix_text.contains("<BoostedByIrrigation>1</BoostedByIrrigation>"));
 
@@ -1657,31 +1651,31 @@ fn real_shipped_fertility_sources_update_save_and_restore() {
     assert_eq!(
         moderate,
         vec![
-            "1010571", "1010572", "1010570", "1010581", "120017", "120013", "114343"
+            "1010570", "1010571", "1010572", "1010581", "114343", "120013", "120017"
         ]
     );
     assert_eq!(
         allowed_list(&docs[1]),
         vec![
-            "120040", "1010573", "1010576", "1010574", "120038", "120039", "120018", "1010577",
-            "1010575",
+            "1010573", "1010574", "1010575", "1010576", "1010577", "120018", "120038", "120039",
+            "120040",
         ],
-        "Colony01 untouched (shipped EditorFiles copy has no 6250/6251)"
+        "Colony01 (shipped EditorFiles copy has no 6250/6251)"
     );
     assert_eq!(
         allowed_list(&docs[2]),
-        vec!["114236", "115264", "112858", "112860", "112859", "1010581"]
+        vec!["1010581", "112858", "112859", "112860", "114236", "115264"]
     );
     assert_eq!(
         allowed_list(&docs[3]),
-        vec!["114343", "114352", "114345", "114347", "114348", "114349"]
+        vec!["114343", "114345", "114347", "114348", "114349", "114352"]
     );
     // 1010273 loses its region string (no region allows potato anymore) and
     // is omitted from the farm-fix; 114490 stays (Moderate;Africa) with 0/0.
     assert_eq!(outcome.region_strings[0], "");
     assert_eq!(outcome.region_strings[14], "Moderate;Africa");
     assert!(!outcome.irrigation[14]);
-    let signature = farm_fix_signature(&outcome.farm_fix);
+    let signature = farm_fix_signature(&parse(&outcome.farm_fix));
     assert!(!signature.iter().any(|entry| entry.0 == "1010273"));
     let flax_index = signature
         .iter()
@@ -1744,16 +1738,15 @@ fn real_retail_region_assets_feed_fertility_matrix() {
         return;
     };
     let mut docs = Vec::new();
-    let mut originals = Vec::new();
     for guid in ["5000000", "5000001", "160001", "114327"] {
         let (template, xml) = block_with_guid(corpus, guid)
             .unwrap_or_else(|| panic!("region asset {guid} missing from retail corpus"));
         assert_eq!(template, "Region");
         let doc = Document::parse(xml).unwrap();
         assert_eq!(doc.to_string(), xml);
-        originals.push(xml.to_owned());
         docs.push(doc);
     }
+    let ordered: Vec<_> = docs.iter().map(list_after_save).collect();
     let (_, shipped_fix) = read_shipped_region_docs(&app);
     let checks = fert_update(&docs, Some(&shipped_fix)).expect("update from live Region assets");
     let counts: [usize; 4] = std::array::from_fn(|tab| {
@@ -1766,15 +1759,11 @@ fn real_retail_region_assets_feed_fertility_matrix() {
     assert_eq!(checks.get(3, 14), FertilityCheck::Irrigation);
     let names = real_names();
     let outcome = fert_save(&checks, &mut docs, &names).expect("save live Region assets");
-    for (index, doc) in docs.iter().enumerate() {
-        assert_eq!(
-            doc.to_string(),
-            originals[index],
-            "live Region {index} round-trip must be identical"
-        );
+    for (doc, ordered) in docs.iter().zip(&ordered) {
+        assert_eq!(&allowed_list(doc), ordered);
     }
     assert_eq!(
-        normalize_farm_fix_regions(farm_fix_signature(&outcome.farm_fix)),
+        normalize_farm_fix_regions(farm_fix_signature(&parse(&outcome.farm_fix))),
         normalize_farm_fix_regions(farm_fix_signature(&shipped_fix)),
         "live Region assets produce the same farm-fix as shipped fertility files"
     );

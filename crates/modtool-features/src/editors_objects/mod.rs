@@ -1,5 +1,6 @@
-//! Models of the Item and Ship editors: loading an asset into typed fields
-//! and writing the changed fields back.
+//! Data of the Item editor: reading an item (`LOADITEMXML_INTERNAL`, 49437),
+//! writing it back (`SAVEITEM`, 56331) and the entries it needs in other
+//! assets, such as traders and passive trade pools.
 
 pub use modtool_core::autoit::autoit_int;
 
@@ -12,9 +13,6 @@ mod item_load;
 mod item_model;
 mod item_save;
 mod item_upgrades;
-mod ship;
-mod ship_save;
-mod shipyard;
 
 pub use expedition::*;
 use fields::*;
@@ -22,9 +20,6 @@ pub use item_load::*;
 pub use item_model::*;
 pub use item_save::*;
 use item_upgrades::*;
-pub use ship::*;
-use ship_save::*;
-pub use shipyard::*;
 
 /// `$G_BASEGUID` / `$G_BASEGUIDLOWEST` (38957–38958): first GUID the legacy
 /// tool considers a mod GUID.
@@ -33,8 +28,6 @@ pub const BASE_GUID: u32 = 1_400_000_000;
 pub const BASE_GUID_LOWEST: u32 = BASE_GUID;
 /// Anchor used by `SAVEITEM` for a new (mod) item (`addNextSibling`).
 pub const ITEM_ANCHOR_GUID: &str = "191388";
-/// Anchor used by `SAVEVEHICLE` for a new (mod) vehicle.
-pub const VEHICLE_ANCHOR_GUID: &str = "114341";
 /// Anchor used when creating a new passive-trade `RewardPool` asset
 /// (`addnextSibling`, 57135).
 pub const REWARD_POOL_ANCHOR_GUID: &str = "193483";
@@ -53,41 +46,6 @@ pub const ALLOCATIONS: [&str; 13] = [
     "SteamShip",
     "Warship",
     "DivingVessel",
-];
-/// `$VEHICLEPROPERTIESTAGS` (38825) — `Walking` properties edited by the ship
-/// editor, in source order.
-pub const WALKING_PROPERTY_TAGS: [&str; 9] = [
-    "ForwardSpeed",
-    "Acceleration",
-    "Deceleration",
-    "TurnRadius",
-    "TurnSpeed",
-    "TurnSpeedInPlace",
-    "LeaningMaxAngle",
-    "WindMinSlowdownFactor",
-    "WindMaxSpeedupFactor",
-];
-/// `$ATTACKERPROPERTIESTAGS` (38833) — `Attacker` properties edited by the
-/// ship editor, in source order.
-pub const ATTACKER_PROPERTY_TAGS: [&str; 8] = [
-    "AttackRange",
-    "LineOfSightRange",
-    "ReloadTime",
-    "BaseDamage",
-    "AccuracyBase",
-    "AccuracyIncreaseOverDistance",
-    "AccuracySpeedDecay",
-    "ProjectileCount",
-];
-/// `$ATTACKABLEPROPERTIESTAGS` (38829) — `Attackable` properties edited by
-/// the ship editor, in source order.
-pub const ATTACKABLE_PROPERTY_TAGS: [&str; 6] = [
-    "MaximumHitPoints",
-    "SelfHealPerHealTick",
-    "AccuracyWidth",
-    "AlertRange",
-    "SelfHealPausedTimeIfAttacked",
-    "CanBeAttackedByPlayer",
 ];
 /// `$SERVICETAGS` (60320, 60709): the five CityInstitution incident services.
 pub const SERVICE_TAGS: [&str; 5] = ["Illness", "Fire", "Riot", "Explosion", "ArcticIllness"];
@@ -114,19 +72,6 @@ pub const INCREASER_NAMES: [&str; 5] = [
 pub const INFLUENCER_SCALED: [bool; 4] = [true, true, true, false];
 /// `$INCREASER` — all five are scaled ×10 on load when `Percental != 1`.
 pub const INCREASER_SCALED: [bool; 5] = [true, true, true, true, true];
-/// Ship templates handled by the original vehicle editor (`$__TEMPLATES_VEHICLES`,
-/// 38233).
-pub const VEHICLE_TEMPLATES: [&str; 6] = [
-    "AirShip",
-    "DivingBellShip",
-    "TradeShip",
-    "TradeShipPermit",
-    "WarShip",
-    "EventTradeShip",
-];
-/// Hard-coded shipyard IDs returned first by `LISTSHIPYARDMODS`
-/// (73507–73511).
-pub const SHIPYARD_MOD_IDS: [&str; 5] = ["1010520", "1010521", "101277", "635", "112689"];
 /// `$WORKFORCE` lists of the `WorkforceConnector` special-case (60997–61015).
 pub const WORKFORCE_COLONY01: [&str; 2] = ["1010366", "1010367"];
 /// `$WORKFORCE` list of the Arctic region.
@@ -152,12 +97,6 @@ pub enum EditorObjectError {
     /// Invalid caller input / model state.
     #[error("invalid value: {0}")]
     InvalidValue(String),
-    /// Shipyard operation error.
-    #[error("shipyard error: {0}")]
-    Shipyard(String),
-    /// Build-menu operation error.
-    #[error("build menu error: {0}")]
-    BuildMenu(String),
 }
 
 /// Result alias for this module.
@@ -227,18 +166,6 @@ fn scale_if_not_percental(value: &str, percental: Option<&str>) -> Option<String
     } else {
         Some(format_autoit_number(number * 10.0))
     }
-}
-
-/// `$VAL / 1000` as displayed by the ship editor (59056–59059).
-fn divide_by_1000(value: &str) -> Option<String> {
-    let number = autoit_number(value)?;
-    Some(format_autoit_number(number / 1000.0))
-}
-
-/// `$VAL * 1000` for saving `CraftingTime` (59509–59510).
-fn multiply_by_1000(value: &str) -> Option<String> {
-    let number = autoit_number(value)?;
-    Some(format_autoit_number(number * 1000.0))
 }
 
 /// `SECTOMIN($INPUT)` (69385–69390): `ms` → `"m:ss"`, empty for `<= 0`.

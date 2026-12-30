@@ -330,12 +330,7 @@ impl BuildingApp {
             &self.resources,
             &app_root,
         );
-        crate::mod_export::attach_export_model(
-            &mut request,
-            &self.resources,
-            &app_root,
-            model.terrain_index > 0,
-        );
+        crate::mod_export::attach_export_model(&mut request, &app_root, model.terrain_index > 0);
         Ok(request)
     }
 }

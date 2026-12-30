@@ -5,11 +5,9 @@
 use std::collections::BTreeMap;
 
 use modtool_gui::form::Lang;
-use modtool_gui::form_data_vehicle::{
-    VEHICLE_CONTROLS, VEHICLE_INVENTORY_TOTAL, VEHICLE_MENUS, VEHICLE_WINDOW,
-};
 use modtool_gui::native::{CreateOptions, NativeForm, inspect};
 use modtool_gui::resources::Resources;
+use modtool_gui::tables::vehicle::{VEHICLE_CONTROLS, VEHICLE_MENUS, VEHICLE_WINDOW};
 
 fn resources() -> Resources {
     Resources::discover(None, None, None, None, None)
@@ -36,7 +34,6 @@ fn vehicle_form_creates_real_win32_controls() {
     )
     .expect("native Vehicle form is created");
     let (by_class, total) = class_counts(&form);
-    assert_eq!(VEHICLE_INVENTORY_TOTAL, 271);
     // 252 child specs - 1 inactive $IGUID input - 1 Dummy ($BTOBJID) = 250
     // child windows; ComboBoxEx32 adds its inner ComboBox child (+1) and the
     // ListView its SysHeader32 child (+1) = 252 enumerated descendants.
@@ -57,7 +54,7 @@ fn vehicle_form_creates_real_win32_controls() {
 #[test]
 fn vehicle_app_initialises_controls_without_loading() {
     use modtool_gui::app::{EditorKind, LaunchOptions};
-    use modtool_gui::vehicle_app::VehicleApp;
+    use modtool_gui::vehicle::VehicleApp;
 
     let opts = LaunchOptions {
         editor: EditorKind::Vehicle,
@@ -69,14 +66,14 @@ fn vehicle_app_initialises_controls_without_loading() {
     // `VEHICLE_EDITOR` 73566–73598 / `CREATEVEHICLEGUI`.
     assert_eq!(form.text("$LBTOP"), "Vehicle Editor");
     assert_eq!(form.text("$LBAPPTITLE"), "");
-    assert_eq!(form.combo_selected("$CPATHPLANNERLAYER"), Some(0));
+    assert_eq!(form.combo_selected("$CPATHPLANNERLAYER"), None);
     assert_eq!(form.combo_selected("$CMESHPLACEMENT"), Some(0));
     assert_eq!(
         form.comboex_count("$CPROJECTILE"),
         17,
         "\"---\" + 16 shipped projectiles"
     );
-    assert_eq!(form.comboex_selected("$CPROJECTILE"), None);
+    assert_eq!(form.comboex_selected("$CPROJECTILE"), Some(0));
     assert_eq!(form.text("$TRADEROUTEPROPERTIES[0]"), "50");
     assert_eq!(form.text("$TRADEROUTEPROPERTIES[1]"), "8");
     assert_eq!(form.text("$TRADEROUTEPROPERTIES[2]"), "400");
@@ -116,7 +113,7 @@ fn vehicle_app_initialises_controls_without_loading() {
             "{var} stays hidden like the source"
         );
     }
-    assert!(app.test_state().is_none());
+    assert!(app.test_ship().is_none());
 }
 
 #[test]

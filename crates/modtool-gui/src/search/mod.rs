@@ -1,7 +1,7 @@
 //! `FILTERXML` (70818): find objects by a value in their XML.
 
 mod presets;
-mod query;
+pub(crate) mod query;
 mod window;
 
 use windows_sys::Win32::Foundation::HWND;

@@ -13,8 +13,8 @@
 //! | `MODGETTEMPLATE` / `FILEFULLNAME` | 66930–66939 / 69726–69732 | [`mod_get_template`], [`AssetLookups`] |
 //! | `ICONCOPY` | 74711–74724 | [`icon_copy`], [`IconCopyMode`], [`IconCopyReport`] |
 //! | `TOPNG` | 74725–74746 | [`topng`], [`PngConversion`] (pure-Rust DDS decode) |
-//! | `_GDIBLENDIMAGESGETBITMAP` (resize back/icon, draw front over back) | 43666–43681 | [`blend_icon_rgba`], [`blend_icon_over_base_files`] (pure-Rust RGBA blend; GUI wrapper in `native.rs`/`icon_ui.rs`) |
-//! | `_GDIBLENDIMAGES` / `ADDTOIMAGELIST` / `_CREATEIMAGELIST` | 43695–43699 / 43185–43200 / 43201–43254 | blend helper here; Win32 image-list plumbing in `crates/modtool-gui/src/native.rs` (`listview_enable_icon_images`, `listview_add_item_icon_rgba`, `listview_set_item_icon_index`) |
+//! | `_GDIBLENDIMAGESGETBITMAP` (resize back/icon, draw front over back) | 43666–43681 | [`blend_icon_rgba`], [`blend_icon_over_base_files`] (pure-Rust RGBA blend; GUI wrapper in `native/mod.rs`/`icon_ui.rs`) |
+//! | `_GDIBLENDIMAGES` / `ADDTOIMAGELIST` / `_CREATEIMAGELIST` | 43695–43699 / 43185–43200 / 43201–43254 | blend helper here; Win32 image-list plumbing in `crates/modtool-gui/src/native/mod.rs` (`listview_enable_icon_images`, `listview_add_item_icon_rgba`, `listview_set_item_icon_index`) |
 //! | `$__TEMPLATES_*` arrays | 38229–38234 | [`TEMPLATES_PRODUCTS`], [`TEMPLATES_FARMS`], [`TEMPLATES_FACTORIES`], [`TEMPLATES_ITEMS`], [`TEMPLATES_VEHICLES`], [`TEMPLATES_PUBLIC`], [`icon_category`] |
 //! | `DICTREPLACE` / `DICTAPPENDITEM` | 38189–38212 | [`IconLibrary::replace_region`], [`IconLibrary::replace_inputs`], [`IconLibrary::append_output`], [`IconLibrary::add_free_area_type`] |
 //! | cache bootstrap (`$ODICTREGIONS`, `$ODICTINPUTS`, `$ODICTOUTPUTS`, `$ODICTICONS`, `$ARRFREEAREATYPES`, 44356–44515) | 44356–44515 | [`IconLibrary::load_modtool_caches`] |
@@ -143,7 +143,7 @@
 //!   operations they call (`ADDICON`, `ICONFORID`, `$ODICTICONS`) are exposed
 //!   by [`IconLibrary`]; [`blend_icon_over_base_files`] produces the
 //!   `icon_empty.bmp` + per-GUID icon RGBA blend, and
-//!   `crates/modtool-gui/src/native.rs` provides the Win32 image-list
+//!   `crates/modtool-gui/src/native/mod.rs` provides the Win32 image-list
 //!   plumbing (`listview_enable_icon_images`, `listview_add_item_icon_rgba`,
 //!   `listview_set_item_icon_rgba`, `listview_set_item_icon_index`). GUI
 //!   consumers wired to these calls include `quickload.rs` (`UPDATELVICONS`

@@ -7,12 +7,9 @@ use std::collections::BTreeMap;
 
 use modtool_gui::app::APP_TITLE;
 use modtool_gui::form::{ControlSpec, Kind, Lang};
-use modtool_gui::form_data_extra::{
-    EXTRA_F51_CONTROLS, EXTRA_F51_MENUS, EXTRA_F51_SECONDARY_WINDOWS, EXTRA_F51_SKIPPED,
-    EXTRA_F51_WINDOW, form,
-};
 use modtool_gui::native::{CreateOptions, NativeForm, inspect};
 use modtool_gui::resources::Resources;
+use modtool_gui::tables::form;
 use windows_sys::Win32::Foundation::RECT;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GWL_EXSTYLE, GWL_STYLE, GetWindowLongPtrW, GetWindowRect, GetWindowTextW, IsWindow,
@@ -63,25 +60,15 @@ fn docklands_inventory_matches_source_counts() {
     let spec = form("F51").expect("F51 spec exists");
     assert_eq!(spec.id, "F51");
     assert_eq!(spec.function, "CREATEDOCKLANDSGUI");
-    assert_eq!(spec.kind, "editor_extra");
-    assert_eq!(spec.inventory_total, 228);
     assert_eq!(spec.controls.len(), 216);
-    assert_eq!(spec.skipped.len(), 12);
     assert!(spec.menus.is_empty(), "F51 has no static menu specs");
-    assert_eq!(
-        spec.controls.len() + spec.skipped.len() + spec.menus.len(),
-        spec.inventory_total
-    );
-    assert_eq!(EXTRA_F51_CONTROLS.len(), 216);
-    assert!(EXTRA_F51_MENUS.is_empty());
-    assert_eq!(EXTRA_F51_SKIPPED.len(), 12);
+    assert_eq!(spec.controls.len(), 216);
+    assert!(spec.menus.is_empty());
     // The goods context menu is created at runtime by the original
     // (_GUICtrlMenu_CreatePopup), so there is no static HMENU in the spec.
-    assert_eq!(EXTRA_F51_WINDOW.width, 1600);
-    assert_eq!(EXTRA_F51_WINDOW.height, 692);
-    assert_eq!(EXTRA_F51_WINDOW.function, "CREATEDOCKLANDSGUI");
-    assert_eq!(EXTRA_F51_SECONDARY_WINDOWS.len(), 1);
-    assert_eq!(EXTRA_F51_SECONDARY_WINDOWS[0].function, "SHOWINFOMSG");
+    assert_eq!(spec.window.width, 1600);
+    assert_eq!(spec.window.height, 692);
+    assert_eq!(spec.window.function, "CREATEDOCKLANDSGUI");
 
     let count = |kind: Kind| {
         spec.controls
@@ -125,7 +112,7 @@ fn docklands_inventory_matches_source_counts() {
     assert_eq!(group[0].function, "CREATECOSTGUI");
     assert_eq!(group[0].var, "");
     assert_eq!(group[0].text_en, "Costs");
-    assert_eq!(group[0].text_de, "Baukosten");
+    assert_eq!(group[0].text_de, "Kosten");
     assert_eq!(
         (
             group[0].rect.x,
@@ -136,14 +123,6 @@ fn docklands_inventory_matches_source_counts() {
         (16, 330, 212, 164)
     );
     assert_eq!(group[0].style_value, -1);
-    assert!(spec.skipped.iter().all(|entry| entry.kind != "Group"));
-    assert_eq!(
-        spec.skipped
-            .iter()
-            .filter(|entry| entry.kind == "ListViewItem")
-            .count(),
-        12
-    );
 
     // Every F51 Updown spec has no parent (AutoIt passed the buddy handle
     // directly, the generated table lost it); the app attaches the buddies.

@@ -6,8 +6,8 @@ use std::fs;
 
 use modtool_core::asset_xml::Document;
 use modtool_tools::assetfix::{
-    AssetFix, AssetFixLanguage, AssetFixLayout, AssetFixRequest, calc_z, calc_z_string, find_all_nodes, 
-    read_dictionary, read_properties, translate,
+    AssetFix, AssetFixLanguage, AssetFixLayout, AssetFixRequest, calc_z, calc_z_string,
+    find_all_nodes, read_dictionary, read_properties, translate,
 };
 use modtool_tools::common::ToolsError;
 use support::{

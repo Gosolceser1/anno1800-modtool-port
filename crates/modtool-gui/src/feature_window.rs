@@ -14,7 +14,6 @@ use modtool_features::triggers;
 use crate::app::{APP_TITLE, LaunchOptions};
 use crate::editor_tools::{Tools, trigger_output_state_from_ui, trigger_state_from_output};
 use crate::form::{COL_BACKCOLOR, COL_BLUE, COL_GREEN, Lang, translate};
-use crate::form_data_extra;
 use crate::loader::{CatalogLoader, LoadedCatalog, LoaderEvent};
 use crate::messages::Messages;
 use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, pump_messages};
@@ -24,6 +23,7 @@ use crate::paths;
 use crate::quickload::QuickRequest;
 use crate::resources::Resources;
 use crate::session::remember_editor_session;
+use crate::tables;
 use crate::texts::GameTexts;
 use crate::trigger_output::AssetPoolScope;
 use crate::trigger_panel::{self, TriggerPanel};
@@ -159,7 +159,7 @@ impl FeatureWindow {
         cost_files: (PathBuf, PathBuf),
     ) -> Result<Self, String> {
         let lang = opts.lang;
-        let spec = form_data_extra::form(feature.form)
+        let spec = tables::form(feature.form)
             .ok_or_else(|| format!("form {} is missing", feature.form))?;
         let mut window = spec.window;
         window.title = APP_TITLE;

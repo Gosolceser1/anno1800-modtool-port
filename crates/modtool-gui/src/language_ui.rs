@@ -62,53 +62,8 @@ fn save_language(language: Lang, resources: &Resources) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use windows_sys::Win32::Foundation::{LPARAM, RECT};
-    use windows_sys::Win32::System::Threading::GetCurrentThreadId;
-    use windows_sys::Win32::UI::Controls::{
-        LVIF_STATE, LVIS_FOCUSED, LVIS_SELECTED, LVITEMW, LVM_SETITEMSTATE,
-    };
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        BM_CLICK, EnumThreadWindows, FindWindowExW, GetWindowRect, KillTimer, PostMessageW,
-        SendMessageW, SetTimer,
-    };
-
-    unsafe extern "system" fn find_choice(window: HWND, found: LPARAM) -> i32 {
-        unsafe {
-            let mut rect: RECT = std::mem::zeroed();
-            GetWindowRect(window, &mut rect);
-            if (rect.right - rect.left, rect.bottom - rect.top) == (300, 400) {
-                *(found as *mut HWND) = window;
-            }
-        }
-        1
-    }
-
-    /// Select the third language and press OK, as soon as the window is open.
-    unsafe extern "system" fn press(_: HWND, _: u32, timer: usize, _: u32) {
-        let class = |name: &str| crate::native::wide(name);
-        unsafe {
-            let mut window: HWND = std::ptr::null_mut();
-            EnumThreadWindows(
-                GetCurrentThreadId(),
-                Some(find_choice),
-                &raw mut window as LPARAM,
-            );
-            if window.is_null() {
-                return;
-            }
-            KillTimer(std::ptr::null_mut(), timer);
-            let child = |after: HWND, name: &str| {
-                FindWindowExW(window, after, class(name).as_ptr(), std::ptr::null())
-            };
-            let list = child(std::ptr::null_mut(), "SysListView32");
-            let mut item: LVITEMW = std::mem::zeroed();
-            item.mask = LVIF_STATE;
-            item.state = LVIS_SELECTED | LVIS_FOCUSED;
-            item.stateMask = item.state;
-            SendMessageW(list, LVM_SETITEMSTATE, 2, &raw mut item as LPARAM);
-            PostMessageW(child(std::ptr::null_mut(), "Button"), BM_CLICK, 0, 0);
-        }
-    }
+    use crate::native::UiEvent;
+    use crate::test_drive::{then, then_click};
 
     #[test]
     fn the_chosen_language_is_saved_and_modtool_starts_again() {
@@ -121,7 +76,12 @@ mod tests {
         std::fs::write(&unsaved, "").unwrap();
         let _ = crate::app::take_in_process_restart();
 
-        unsafe { SetTimer(std::ptr::null_mut(), 0, 200, Some(press)) };
+        then(|form| {
+            form.listview_select("$QPICKLIST2", 2);
+            let window = form.hwnd as isize;
+            Some(UiEvent::MouseUp { window })
+        });
+        then_click("$OK");
         let chosen = choose_language(std::ptr::null_mut(), Lang::English, &resources);
 
         assert_eq!(chosen, Some(Lang::French));

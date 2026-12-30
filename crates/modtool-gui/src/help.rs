@@ -10,11 +10,11 @@ use windows_sys::Win32::Foundation::HWND;
 
 use crate::browser::Browser;
 use crate::form::{Lang, Rect};
-use crate::form_data_extra::form as window_table;
 use crate::native::{
     CreateOptions, NativeForm, UiEvent, editor_origin, handle_events, message_box,
 };
 use crate::resources::Resources;
+use crate::tables::form as window_table;
 
 /// Where the browser is in the window (68363).
 const PAGE: Rect = Rect {

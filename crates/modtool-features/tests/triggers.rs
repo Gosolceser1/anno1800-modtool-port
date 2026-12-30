@@ -1562,10 +1562,16 @@ fn load_state_restores_all_fields_and_reports_corruption() {
         let guid = g(1_500_000_000 + mode.cache_type().parse::<u32>().unwrap());
         store.save_state(guid, &state, false).expect("save");
         let restore = store.load_state(guid).expect("load").expect("some");
-        assert_eq!(
-            restore.state, state,
-            "mode {mode:?} must round-trip all fields"
-        );
+        // Only the values of the chosen type come back.
+        let mut shown = TriggerState::new(mode);
+        if mode == TriggerMode::Population {
+            shown.unhide_population = state.unhide_population;
+            shown.unlock_population = state.unlock_population;
+        } else {
+            shown.unhide_object = state.unhide_object;
+            shown.unlock_object = state.unlock_object;
+        }
+        assert_eq!(restore.state, shown, "{mode:?}");
         assert!(
             restore.warnings.is_empty(),
             "warnings: {:?}",
@@ -1588,9 +1594,7 @@ fn load_state_restores_all_fields_and_reports_corruption() {
     assert_eq!(restore.state.mode, TriggerMode::AlwaysTrue);
     assert!(!restore.warnings.is_empty());
 
-    // The real cache 1800000306.xml stores type 0 (always true) together with
-    // pop and object values. The port restores every field (the 5.5 code
-    // dropped them because the radio type did not match).
+    // The real cache 1800000306.xml: type 0 (always true) hides the values.
     fs::write(
         store.cache_path(g(1_800_000_306)),
         b"0\r\n5\r\n1\r\n15000002\r\n0\r\n4\r\n1\r\n15000002\r\n1\r\n100780\r\n1\r\n100780\r\n",
@@ -1601,23 +1605,7 @@ fn load_state_restores_all_fields_and_reports_corruption() {
         .expect("load")
         .expect("some");
     assert!(restore.warnings.is_empty(), "{:?}", restore.warnings);
-    assert_eq!(restore.state.mode, TriggerMode::AlwaysTrue);
-    assert_eq!(
-        restore.state.unhide_population,
-        TriggerTarget::with_amount(g(15_000_002), 1)
-    );
-    assert_eq!(
-        restore.state.unlock_population,
-        TriggerTarget::with_amount(g(15_000_002), 1)
-    );
-    assert_eq!(
-        restore.state.unhide_object,
-        TriggerTarget::with_amount(g(100_780), 1)
-    );
-    assert_eq!(
-        restore.state.unlock_object,
-        TriggerTarget::with_amount(g(100_780), 1)
-    );
+    assert_eq!(restore.state, TriggerState::default());
 
     // Corrupt fields produce warnings and fall back to empty/AlwaysTrue.
     fs::write(
@@ -1632,25 +1620,22 @@ fn load_state_restores_all_fields_and_reports_corruption() {
     assert_eq!(restore.state.mode, TriggerMode::AlwaysTrue);
     assert!(restore.state.unhide_population.guid.is_none());
     assert!(restore.state.unhide_population.amount.is_none());
-    assert!(restore.warnings.len() >= 5, "{:?}", restore.warnings);
+    assert!(restore.warnings.len() >= 4, "{:?}", restore.warnings);
 
-    // Unlock type with a missing unlock object target falls back to always
-    // true, as in the legacy StringLen checks.
-    fs::write(
-        store.cache_path(g(1_500_000_096)),
-        b"2\r\n5\r\n\r\n\r\n2\r\n4\r\n\r\n\r\n\r\n100780\r\n\r\n\r\n",
-    )
-    .expect("write incomplete cache");
-    let restore = store
-        .load_state(g(1_500_000_096))
-        .expect("load")
-        .expect("some");
-    assert_eq!(restore.state.mode, TriggerMode::AlwaysTrue);
+    // Without an unlock target the mode is always true; the unhide side is
+    // shown on its own, and gets the unlock values when it has none.
+    let path = store.cache_path(g(1_500_000_096));
+    let object = target(Some(100_780), Some(2));
+    fs::write(&path, "2\n5\n\n\n2\n4\n\n\n2\n100780\n\n\n").expect("write");
+    let state = store.load_state(g(1_500_000_096)).unwrap().unwrap().state;
     assert_eq!(
-        restore.state.unhide_object.guid,
-        Some(g(100_780)),
-        "present fields are still restored"
+        (state.mode, state.unhide_object),
+        (TriggerMode::AlwaysTrue, object)
     );
+    fs::write(&path, "0\n5\n\n\n2\n4\n\n\n\n\n2\n100780\n").expect("write");
+    let state = store.load_state(g(1_500_000_096)).unwrap().unwrap().state;
+    assert_eq!(state.unhide_object, object);
+    assert_eq!(state.unlock_object, object);
 }
 
 #[test]
@@ -2312,113 +2297,47 @@ fn find_triggers_uses_the_chosen_unlock_trigger_for_both_conditions() {
 }
 
 #[test]
-fn import_trigger_generalizes_to_object_unlock_and_always_true_conditions() {
+fn only_population_conditions_change_the_editor() {
     let temp = tempfile::tempdir().expect("tempdir");
+    let path = temp.path().join("trigger.xml");
+    let import = |condition: &str| {
+        let asset = trigger_definition_asset(160_001, "T", condition, "UnlockAssets", 601_470);
+        fs::write(&path, wrap_asset(&asset)).expect("write");
+        import_trigger_file(&path, TriggerRole::Unlock).expect("import")
+    };
+    for (template, value) in [
+        (
+            "ConditionEvent",
+            "<ConditionEvent><ConditionEvent>ObjectBuilt</ConditionEvent><ContextAsset>1010052</ContextAsset><EventCount>4</EventCount></ConditionEvent>",
+        ),
+        (
+            "ConditionUnlocked",
+            "<ConditionUnlocked><UnlockNeeded>1010520</UnlockNeeded></ConditionUnlocked>",
+        ),
+        ("ConditionAlwaysTrue", ""),
+        (
+            "ConditionIsDLCActive",
+            "<ConditionIsDLCActive><DLC>10</DLC></ConditionIsDLCActive>",
+        ),
+    ] {
+        let imported = import(&format!(
+            "<Template>{template}</Template><Values><Condition/>{value}</Values>"
+        ));
+        assert_eq!(imported.template.as_deref(), Some(template));
+        assert_eq!(imported.trigger_guid, Some(g(160_001)));
+        assert!(
+            imported.update.is_none() && imported.info.is_none(),
+            "{template}"
+        );
+    }
 
-    // ConditionEvent: first condition's ContextAsset/EventCount are imported.
-    let event_condition = "<Template>ConditionEvent</Template>\n<Values>\n<Condition/>\n<ConditionEvent>\n<ConditionEvent>ObjectBuilt</ConditionEvent>\n<ContextAsset>1010052</ContextAsset>\n<EventCount>4</EventCount>\n</ConditionEvent>\n<ConditionPropsNegatable/>\n</Values>";
-    let event_asset =
-        trigger_definition_asset(160_001, "Event", event_condition, "UnlockAssets", 601_470);
-    let event_path = temp.path().join("event.xml");
-    fs::write(&event_path, wrap_asset(&event_asset)).expect("write event");
-    let imported = import_trigger_file(&event_path, TriggerRole::Unlock).expect("import event");
-    assert_eq!(imported.template.as_deref(), Some("ConditionEvent"));
-    assert_eq!(imported.trigger_guid, Some(g(160_001)));
-    let info = imported.update.expect("event update");
-    assert_eq!(info.mode, Some(TriggerMode::Objects));
-    assert_eq!(
-        info.unhide_object,
-        TriggerTargetUpdate {
-            guid: Some(g(1_010_052)),
-            amount: Some(4)
-        }
-    );
-    assert_eq!(
-        info.unlock_object, info.unhide_object,
-        "mode 0 binds both halves"
-    );
+    // With one value missing only the radio button changes.
+    let partial = "<Template>ConditionPlayerCounter</Template><Values><Condition/><ConditionPlayerCounter><PlayerCounter>PopulationByLevel</PlayerCounter><Context>15000002</Context></ConditionPlayerCounter></Values>";
+    let imported = import(partial);
     assert!(imported.info.is_none());
-    let mut state = TriggerState::new(TriggerMode::AlwaysTrue);
+    let mut state = TriggerState::default();
     imported.apply_to(&mut state);
-    assert_eq!(state.mode, TriggerMode::Objects);
-    assert_eq!(state.unhide_object, target(Some(1_010_052), Some(4)));
-    assert_eq!(state.unlock_object, target(Some(1_010_052), Some(4)));
-
-    // Mode 1 sets only the unhide half.
-    let mut state = TriggerState::new(TriggerMode::Objects);
-    state.unlock_object = target(Some(1_010_115), Some(9));
-    let imported = import_trigger_file(&event_path, TriggerRole::Unhide).expect("import unhide");
-    imported.apply_to(&mut state);
-    assert_eq!(state.unhide_object, target(Some(1_010_052), Some(4)));
-    assert_eq!(state.unlock_object, target(Some(1_010_115), Some(9)));
-
-    // ConditionUnlocked -> Unlock mode with the UnlockNeeded target.
-    let unlocked_condition = "<Template>ConditionUnlocked</Template>\n<Values>\n<Condition/>\n<ConditionUnlocked>\n<UnlockNeeded>1010520</UnlockNeeded>\n</ConditionUnlocked>\n<ConditionPropsNegatable/>\n</Values>";
-    let unlocked_asset = trigger_definition_asset(
-        160_002,
-        "Unlocked",
-        unlocked_condition,
-        "UnlockAssets",
-        601_470,
-    );
-    let unlocked_path = temp.path().join("unlocked.xml");
-    fs::write(&unlocked_path, wrap_asset(&unlocked_asset)).expect("write unlocked");
-    let imported =
-        import_trigger_file(&unlocked_path, TriggerRole::Unlock).expect("import unlocked");
-    let update = imported.update.expect("unlocked update");
-    assert_eq!(update.mode, Some(TriggerMode::Unlock));
-    assert_eq!(update.unhide_object.guid, Some(g(1_010_520)));
-    assert_eq!(update.unlock_object.guid, Some(g(1_010_520)));
-    assert_eq!(update.unhide_object.amount, None);
-    assert!(imported.info.is_none());
-
-    // ConditionAlwaysTrue -> mode only.
-    let always_asset = trigger_definition_asset(
-        160_003,
-        "Always",
-        "<Template>ConditionAlwaysTrue</Template>\n<Values>\n<Condition/>\n</Values>",
-        "UnlockAssets",
-        601_470,
-    );
-    let always_path = temp.path().join("always.xml");
-    fs::write(&always_path, wrap_asset(&always_asset)).expect("write always");
-    let imported = import_trigger_file(&always_path, TriggerRole::Unlock).expect("import always");
-    let update = imported.update.expect("always update");
-    assert_eq!(update.mode, Some(TriggerMode::AlwaysTrue));
-    assert!(update.unhide_object.is_empty());
-    assert!(update.unhide_population.is_empty());
-
-    // Population with a missing amount: radio is still set (legacy did
-    // HANDLETRIGGERRADIO before checking values) but no legacy info is
-    // produced because both values are required.
-    let partial_pop = "<Template>ConditionPlayerCounter</Template>\n<Values>\n<Condition/>\n<ConditionPlayerCounter>\n<PlayerCounter>PopulationByLevel</PlayerCounter>\n<Context>15000002</Context>\n</ConditionPlayerCounter>\n</Values>";
-    let partial_asset =
-        trigger_definition_asset(160_004, "Partial", partial_pop, "UnlockAssets", 601_470);
-    let partial_path = temp.path().join("partial.xml");
-    fs::write(&partial_path, wrap_asset(&partial_asset)).expect("write partial");
-    let imported = import_trigger_file(&partial_path, TriggerRole::Unlock).expect("import partial");
-    let update = imported.update.expect("partial update");
-    assert_eq!(update.mode, Some(TriggerMode::Population));
-    assert_eq!(update.unhide_population.guid, Some(g(15_000_002)));
-    assert_eq!(update.unhide_population.amount, None);
-    assert_eq!(update.unlock_population.guid, Some(g(15_000_002)));
-    assert!(imported.info.is_none());
-
-    // Unknown template -> no update, but the template is reported.
-    let unknown_condition = "<Template>ConditionIsDLCActive</Template>\n<Values><Condition/><ConditionIsDLCActive><DLC>10</DLC></ConditionIsDLCActive></Values>";
-    let unknown_asset = trigger_definition_asset(
-        160_005,
-        "Unknown",
-        unknown_condition,
-        "UnlockAssets",
-        601_470,
-    );
-    let unknown_path = temp.path().join("unknown.xml");
-    fs::write(&unknown_path, wrap_asset(&unknown_asset)).expect("write unknown");
-    let imported = import_trigger_file(&unknown_path, TriggerRole::Unlock).expect("import unknown");
-    assert_eq!(imported.template.as_deref(), Some("ConditionIsDLCActive"));
-    assert!(imported.update.is_none());
-    assert!(imported.info.is_none());
+    assert_eq!(state, TriggerState::new(TriggerMode::Population));
 }
 
 #[test]

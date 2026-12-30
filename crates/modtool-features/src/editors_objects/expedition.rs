@@ -52,34 +52,6 @@ impl ExpeditionFields {
         out
     }
 
-    /// Display text for each attribute (`XMLREADEXPEDITION` 61463–61467):
-    /// known attributes map to their display name, unknown ones render as
-    /// `<<GUID>>`.
-    pub fn display_attributes<F: Fn(&str) -> Option<String>>(
-        &self,
-        name_of: F,
-    ) -> Vec<(String, String)> {
-        self.attributes
-            .iter()
-            .filter_map(|entry| {
-                let attribute = entry.attribute.as_deref()?;
-                let display = match name_of(attribute) {
-                    Some(name) if !name.is_empty() => name,
-                    _ => format!("<<{attribute}>>"),
-                };
-                Some((display, entry.amount.clone().unwrap_or_default()))
-            })
-            .collect()
-    }
-
-    /// Return the first six attribute slots in the GUI's fixed six-row form
-    /// (values beyond six are preserved in the model but are not editable).
-    pub fn six_slots(&self) -> Vec<Option<ExpeditionAttribute>> {
-        (0..6)
-            .map(|idx| self.attributes.get(idx).cloned())
-            .collect()
-    }
-
     fn is_empty(&self) -> bool {
         self.base_morale.is_none()
             && self.attributes.is_empty()

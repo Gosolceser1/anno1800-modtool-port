@@ -10,10 +10,10 @@ use windows_sys::Win32::Foundation::HWND;
 use crate::app::EditorKind;
 use crate::desaturate::ModalDesaturation;
 use crate::form::{ControlSpec, Lang, Rect};
-use crate::form_data_extra::form as window_table;
 use crate::native::{CreateOptions, NativeForm, WaitCursor, editor_origin, pump_messages};
 use crate::pictures;
 use crate::resources::Resources;
+use crate::tables::form as window_table;
 
 struct LoadingScreen {
     // The old editor gets its colours back before this window goes away.

@@ -26,7 +26,6 @@ use modtool_mods::{ANNO_1800, GuidRangeRegistry, GuidRegistry};
 
 use crate::app::{EditorKind, LaunchOptions};
 use crate::form::{COL_BACKCOLOR, COL_GREEN, COL_YELLOW, ControlSpec, Lang, translate};
-use crate::form_data_extra;
 use crate::guid_allocator::guid_allocator_from_options;
 use crate::messages::Messages;
 use crate::native::{
@@ -36,6 +35,7 @@ use crate::native::{
 use crate::packaging::{zip_pack, zip_unpack};
 use crate::popups::{ask_new_session, choose_file};
 use crate::resources::Resources;
+use crate::tables;
 use crate::{guids, paths};
 
 const FORM_ID: &str = "F60";
@@ -73,7 +73,7 @@ fn window_controls() -> &'static WindowControls {
                 other: leak(format!("$WMEXPEDITIONS[{n}]")),
             })
             .collect();
-        let form = form_data_extra::form(FORM_ID).expect("form F60");
+        let form = tables::form(FORM_ID).expect("form F60");
         let mut specs = Vec::with_capacity(form.controls.len() + 3 * MAX_SESSIONS);
         for spec in form.controls {
             let mut add = |name: fn(&MarkerVars) -> &'static str| {
@@ -215,7 +215,7 @@ impl WorldMapApp {
     fn create(parent: HWND, opts: LaunchOptions, layout: WorldMapLayout) -> Result<Self, String> {
         let resources = Self::resources(&opts);
         let lang = opts.lang;
-        let spec = form_data_extra::form(FORM_ID).ok_or("form F60 is missing")?;
+        let spec = tables::form(FORM_ID).ok_or("form F60 is missing")?;
         let form = NativeForm::create(
             &spec.window,
             &window_controls().specs,

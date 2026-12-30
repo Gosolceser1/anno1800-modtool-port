@@ -799,7 +799,7 @@ fn needs_follow_arrneedfiles_order_and_line_scanner() {
     let jornaleros = demand::needs_for_index(&f.layout, 6).unwrap();
     assert_eq!(jornaleros.basic, ["900003"]);
     assert!(jornaleros.luxury.is_empty());
-    assert_eq!(jornaleros.both().join("|"), "900003|");
+    assert_eq!(jornaleros.both(), ["900003"]);
     // No legacy file for Farmers → still falls back to the database.
     assert_eq!(demand::needs_for_index(&f.layout, 0).unwrap(), farmers);
     // Files with the characters of Windows 1252 are read as well.

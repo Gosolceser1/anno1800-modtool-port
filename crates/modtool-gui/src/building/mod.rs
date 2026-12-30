@@ -15,18 +15,12 @@ use modtool_features::translation::GameTextDictionary;
 use modtool_features::triggers::participant_for_key;
 use modtool_mods::compiler::LegacyEditor;
 use windows_sys::Win32::Foundation::HWND;
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL};
 
 use crate::app::{APP_TITLE, EditorKind, LaunchOptions};
 use crate::createmod_ui::CreateModRequest;
 use crate::desaturate::ModalDesaturation;
 use crate::editor_tools::*;
 use crate::form::{COL_GREEN, Kind, Lang, translate};
-use crate::form_data_buildings::{
-    FACTORY_CONTROLS, FACTORY_EXTRAS_CONTROLS, FACTORY_EXTRAS_WINDOW, FACTORY_MENUS,
-    FACTORY_WINDOW, FARM_CONTROLS, FARM_EXTRAS_CONTROLS, FARM_EXTRAS_WINDOW, FARM_MENUS,
-    FARM_WINDOW,
-};
 use crate::guid_allocator::{GuidAllocator, free_guid_with_extra};
 use crate::history::HistoryHost;
 use crate::load_helpers::{object_file, show_guid};
@@ -44,6 +38,11 @@ use crate::related::Relation;
 use crate::resources::Resources;
 use crate::save_tools::{self, ExportTriggers, SavedMod};
 use crate::search::{FilterXmlResult, find_by_xml};
+use crate::tables::buildings::{
+    FACTORY_CONTROLS, FACTORY_EXTRAS_CONTROLS, FACTORY_EXTRAS_WINDOW, FACTORY_MENUS,
+    FACTORY_WINDOW, FARM_CONTROLS, FARM_EXTRAS_CONTROLS, FARM_EXTRAS_WINDOW, FARM_MENUS,
+    FARM_WINDOW,
+};
 use crate::texts::GameTexts;
 use crate::trigger_output::AssetPoolScope;
 use crate::trigger_state::{TriggerMode, TriggerState, TriggerTarget};
@@ -238,10 +237,6 @@ fn tables(
             FACTORY_EXTRAS_CONTROLS,
         ),
     }
-}
-
-fn ctrl_pressed() -> bool {
-    unsafe { GetKeyState(i32::from(VK_CONTROL)) < 0 }
 }
 
 impl HistoryHost for BuildingApp {

@@ -189,13 +189,6 @@ pub fn fert_update(
     Ok(checks)
 }
 
-/// `FERTCLOSEFARMFIXMOD` (58031–58034): serialize the farm-fix document with
-/// its closing `</ModOps>`. (The original appended the closing tag to an open
-/// file handle; the DOM already owns the tag.)
-pub fn fert_close_farm_fix_mod(doc: &Document) -> String {
-    doc.to_string()
-}
-
 /// Build the per-field farm-fix ModOps and region strings
 /// (`FERTSAVE` 58096–58131, 58041–58093).
 fn build_farm_fix(
@@ -231,36 +224,40 @@ fn build_farm_fix(
             value.pop();
         }
     }
-    // The original wrote the farm-fix file line by line; generate exactly
-    // that layout, then parse it so it is a real DOM document.
-    let mut xml = String::from("<?xml version=\"1.0\"?>\n<ModOps>\n");
+    // FERTCREATEFARMFIXMOD (58023) to FERTCLOSEFARMFIXMOD (58031): written line
+    // by line and not passed through BEAUTIFYXML.
+    let mut farm_fix = String::from("<?xml version=\"1.0\"?>\r\n<ModOps>\r\n");
     for row in 0..FERTILITY_ROWS {
-        if region_strings[row].is_empty() || FERTILITY_FIELDS[row].is_empty() {
+        let field = FERTILITY_FIELDS[row];
+        if region_strings[row].is_empty() || field.is_empty() {
             continue;
         }
-        let field = FERTILITY_FIELDS[row];
         let comment = text_for_id_cleaned(names, field, 2).replace(['\r', '\n'], " ");
-        let bit = if irrigation[row] { "1" } else { "0" };
-        xml.push_str(&format!("  <!-- {} -->\n", safe_comment(&comment)));
-        xml.push_str(&format!(
-            "  <ModOp GUID=\"{}\" Type=\"replace\" Path=\"//AssociatedRegions\">\n    <AssociatedRegions>{FARM_FIELD_REGIONS}</AssociatedRegions>\n  </ModOp>\n",
-            xml_escape_text(field)
-        ));
-        xml.push_str(&format!(
-            "  <ModOp GUID=\"{}\" Type=\"add\" Path=\"/Values\">\n    <ModuleIrrigation>\n    </ModuleIrrigation>\n  </ModOp>\n",
-            xml_escape_text(field)
-        ));
-        xml.push_str(&format!(
-            "  <ModOp GUID=\"{}\" Type=\"remove\" Path=\"/Values/ModuleIrrigation\">\n  </ModOp>\n",
-            xml_escape_text(field)
-        ));
-        xml.push_str(&format!(
-            "  <ModOp GUID=\"{}\" Type=\"add\" Path=\"/Values\">\n    <ModuleIrrigation>\n      <BoostedByIrrigation>{bit}</BoostedByIrrigation>\n      <RequiresIrrigation>{bit}</RequiresIrrigation>\n    </ModuleIrrigation>\n  </ModOp>\n",
-            xml_escape_text(field)
-        ));
+        let comment = safe_comment(&comment);
+        let bit = u8::from(irrigation[row]);
+        for line in [
+            format!("<!-- {comment} -->"),
+            format!("  <ModOp GUID=\"{field}\" Type=\"replace\" Path=\"//AssociatedRegions\">"),
+            format!("    <AssociatedRegions>{FARM_FIELD_REGIONS}</AssociatedRegions>"),
+            "  </ModOp>".to_owned(),
+            format!("  <ModOp GUID=\"{field}\" Type=\"add\" Path=\"/Values\">"),
+            "    <ModuleIrrigation>".to_owned(),
+            "    </ModuleIrrigation>".to_owned(),
+            "  </ModOp>".to_owned(),
+            format!("  <ModOp GUID=\"{field}\" Type=\"remove\" Path=\"/Values/ModuleIrrigation\">"),
+            "  </ModOp>".to_owned(),
+            format!("  <ModOp GUID=\"{field}\" Type=\"add\" Path=\"/Values\">"),
+            "    <ModuleIrrigation>".to_owned(),
+            format!("      <BoostedByIrrigation>{bit}</BoostedByIrrigation>"),
+            format!("      <RequiresIrrigation>{bit}</RequiresIrrigation>"),
+            "    </ModuleIrrigation>".to_owned(),
+            "  </ModOp>".to_owned(),
+        ] {
+            farm_fix.push_str(&line);
+            farm_fix.push_str("\r\n");
+        }
     }
-    xml.push_str("</ModOps>\n");
-    let farm_fix = Document::parse(&xml)?;
+    farm_fix.push_str("</ModOps>\r\n");
     Ok(FertilitySaveOutcome {
         region_strings,
         irrigation,
@@ -269,47 +266,41 @@ fn build_farm_fix(
     })
 }
 
+/// The original deletes the entry and appends it again (58060-58089), so ticked
+/// goods stand at the end in the order of the table.
 fn set_allowed_fertility(
     doc: &mut Document,
     fertility: &str,
     present: bool,
-) -> Result<bool, EditorError> {
+) -> Result<(), EditorError> {
     let Some(container) = doc
         .descendants_named(doc.root(), "AllowedFertilities")
         .next()
     else {
-        if present {
-            return Err(EditorError::MissingAllowedFertilities);
-        }
-        return Ok(false);
+        return if present {
+            Err(EditorError::MissingAllowedFertilities)
+        } else {
+            Ok(())
+        };
     };
     let matching: Vec<NodeId> = doc
         .children_named(container, "Item")
         .filter(|item| {
             doc.child_text(*item, "Fertility")
-                .map(|value| value.trim() == fertility)
-                .unwrap_or(false)
+                .is_some_and(|value| value.trim() == fertility)
         })
         .collect();
+    for item in matching {
+        doc.remove(item)?;
+    }
     if present {
-        if !matching.is_empty() {
-            return Ok(false);
-        }
         let item = doc.new_element("Item")?;
         doc.append_child(container, item)?;
         let value = doc.new_element("Fertility")?;
         doc.set_text_content(value, fertility)?;
         doc.append_child(item, value)?;
-        Ok(true)
-    } else {
-        if matching.is_empty() {
-            return Ok(false);
-        }
-        for item in matching {
-            doc.remove(item)?;
-        }
-        Ok(true)
     }
+    Ok(())
 }
 
 /// Result of `FERTSAVE` (58035–58139) without the GUI/packaging steps.
@@ -321,30 +312,15 @@ pub struct FertilitySaveOutcome {
     /// `$FERTIRRIGATION[$T] <> ""`: whether the row was checked as
     /// irrigation-boosted on the Africa tab.
     pub irrigation: [bool; FERTILITY_ROWS],
-    /// Complete `000000 [FarmFix].xml` document built from the states.
-    pub farm_fix: Document,
+    /// Text of `000000 [FarmFix].xml`.
+    pub farm_fix: String,
     /// Number of region documents found and patched.
     pub patched_regions: usize,
 }
 
-/// `FERTSAVE(ByRef $CFERTILITIES)` (58035–58139) data part.
-///
-/// Diffs the four region fertility-set documents in place
-/// (`AllowedFertilities/Item/Fertility`, preserving order, comments and
-/// unknown fertilities such as 6250/6251 — deviation 13) and builds the
-/// farm-fix ModOps document (`Moderate;Colony01;Africa;Arctic` region
-/// replacement plus `ModuleIrrigation` add/remove/add per field, 58096–58131).
-///
-/// Not performed here (GUI/packaging, as in the original): `GETUSERVALUE` mod
-/// name, `CLEANSTRING`/`0fert_` prefix, `ASKOVERWRITE`, `PACKMOD`,
-/// `CREATEMODTAG`, `ASKAUTOINSTALL`, `SHOWINFOMSG`, `CURSORWAIT`. The caller
-/// writes the patched region docs and
-/// [`fert_close_farm_fix_mod`]`(&outcome.farm_fix)` into the pack directory.
-///
-/// Deviation 13: absent region documents skip that tab exactly like the
-/// original `ContinueLoop`; unknown fertility GUIDs are ignored; existing
-/// allowed entries are never delete/re-appended, so an unchanged selection
-/// leaves the region documents byte-identical.
+/// `FERTSAVE` (58035–58139), data part: puts the ticks into the four region
+/// documents and builds the farm fix. A missing region document is skipped;
+/// goods that the window does not know (6250, 6251) stay.
 pub fn fert_save(
     checks: &FertilityChecks,
     region_docs: &mut [Document],

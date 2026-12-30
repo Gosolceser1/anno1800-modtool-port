@@ -33,6 +33,13 @@ pub(super) fn write_document(path: &Path, doc: &Document) -> Result<(), BuildMen
     fs::write(path, doc.to_bytes()).map_err(|source| io_error(path, source))
 }
 
+/// Writes a file that the original passes through `BEAUTIFYXML` (44109).
+pub(super) fn write_beautified(path: &Path, doc: &Document) -> Result<(), BuildMenuError> {
+    let text = modtool_tools::beautify::beautify_modops(&doc.to_string())
+        .map_err(|error| BuildMenuError::Invalid(format!("{}: {error}", path.display())))?;
+    write_text_file(path, &text)
+}
+
 pub(super) fn element_children(doc: &Document, parent: NodeId) -> Vec<NodeId> {
     doc.children(parent)
         .filter(|child| doc.node_kind(*child) == Some(NodeKind::Element))

@@ -5,6 +5,7 @@ use std::path::Path;
 
 use modtool_anno::splitter::serialize_asset_xml;
 use modtool_core::asset_xml::{Document, NodeId};
+use modtool_features::settings::Settings;
 use modtool_features::translation::{GameTextDictionary, SaveLanguageInput};
 use windows_sys::Win32::Foundation::HWND;
 
@@ -31,7 +32,7 @@ impl Tools<'_> {
     /// Writable sandbox root for the tool dialogs (`@ScriptDir` equivalent;
     /// never the read-only shipped `ModTool_5.5/ModTool` tree).
     pub(crate) fn tool_sandbox_root(&self) -> std::path::PathBuf {
-        crate::settings_ui::settings_app_root(self.resources)
+        crate::paths::home(self.resources)
     }
 
     /// Tools menu `$M_DEFSPLITTER`: native `CREATESPLITASSETSGUI` (F50,
@@ -103,29 +104,13 @@ impl Tools<'_> {
 
     /// Tools menu `$M_DEFGLOBAL`: native `CREATEGLOBALGUI` (F43, 65044–65471).
     pub(crate) fn open_global_settings_dialog(&self) {
-        let app_dir = crate::settings_ui::settings_app_root(self.resources);
-        let game_dir = modtool_features::settings::Settings::load(&app_dir)
-            .map(|load| load.settings.game_path)
-            .unwrap_or_default();
-        let options = crate::settings_ui::GlobalSettingsOptions {
-            texts: Some(self.texts),
+        let icons = IconContext {
             loaded: self.loaded,
-            ..crate::settings_ui::GlobalSettingsOptions::new(
-                self.hwnd,
-                self.lang,
-                self.resources,
-                &app_dir,
-                &game_dir,
-            )
+            resources: self.resources,
+            texts: self.texts,
+            lang: self.lang,
         };
-        if let Err(error) = crate::settings_ui::open_global_settings(options) {
-            message_box(
-                self.hwnd,
-                &format!("Could not open the start options: {error}"),
-                APP_TITLE,
-                0x30,
-            );
-        }
+        crate::settings::edit_start_options(self.hwnd, &icons);
     }
 
     /// Tools menu `$M_DEFFERTILITY`: native `CREATEFERTILITYGUI` (F29,
@@ -217,7 +202,7 @@ impl Tools<'_> {
             .collect();
         let _wait = WaitCursor::new();
         let hide = crate::quickload::hide_unsupported(self.resources);
-        let compatible = crate::modman_ui::icon_compatibility(self.resources);
+        let compatible = self.resources.compatibility();
         let mut rows: Vec<[String; 2]> = Vec::new();
         for folder in folders {
             let Some(folder) = self
@@ -640,6 +625,17 @@ impl Drop for WaitCursor {
     }
 }
 
+/// `CHECKKEYBOARD` (52123): F1-F10, Ctrl+O and Ctrl+S need `use_f_keys=1`.
+pub(crate) fn shortcut_allowed(resources: &Resources, vk: u32, ctrl: bool) -> bool {
+    // Tests press the keys; the setting has its own test.
+    crate::paths::is_test_run() || key_allowed(&crate::paths::home(resources), vk, ctrl)
+}
+
+fn key_allowed(home: &Path, vk: u32, ctrl: bool) -> bool {
+    let shortcut = (0x70..=0x79).contains(&vk) || (ctrl && matches!(vk, 0x4F | 0x53));
+    !shortcut || Settings::load(home).is_ok_and(|load| load.settings.use_f_keys)
+}
+
 /// Right click on a control (`GUIHANDLERCLICK` 52394), except the build-menu
 /// buttons. Returns the controls that were cleared; the editor reads them back.
 pub(crate) fn right_click(
@@ -652,7 +648,7 @@ pub(crate) fn right_click(
         return Vec::new();
     };
     if var == "$BTFINDER" {
-        crate::settings_ui::choose_text_editor(form.hwnd, icons.lang, icons.resources);
+        crate::settings::choose_text_editor(form.hwnd, icons.lang, icons.resources);
         return Vec::new();
     }
     let cleared = crate::mouse::cleared_by_right_click(appmode, var, shift_pressed());
@@ -680,10 +676,25 @@ pub(crate) fn alt_click(
     crate::mouse::object_behind_button(loaded, &form.text(var))
 }
 
+/// `ISPRESSED(11)`
+pub(crate) fn ctrl_pressed() -> bool {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL};
+    unsafe { GetKeyState(i32::from(VK_CONTROL)) < 0 }
+}
+
 /// `ISPRESSED(10)`
 pub(crate) fn shift_pressed() -> bool {
-    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_SHIFT};
-    unsafe { GetKeyState(i32::from(VK_SHIFT)) < 0 }
+    key_pressed(windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_SHIFT)
+}
+
+/// `ISPRESSED(11)`
+pub(crate) fn control_pressed() -> bool {
+    key_pressed(windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_CONTROL)
+}
+
+fn key_pressed(key: u16) -> bool {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetKeyState;
+    unsafe { GetKeyState(i32::from(key)) < 0 }
 }
 
 /// Whether the left mouse button is held on the control `var`.
@@ -783,7 +794,7 @@ pub(crate) fn copy_sandbox_tree(
 }
 
 /// Writable working `EditorFiles` root for `FINDTRIGGERS` / `IMPORTTRIGGERS`:
-/// `<settings_app_root>/trigger-work/EditorFiles` seeded with the small
+/// `<home>/trigger-work/EditorFiles` seeded with the small
 /// read-only caches from the shipped `EditorFiles` (`Trigger/`, `_tTriggers/`,
 /// `_lAssets/`, `_lAssets_Items/`). Cache writes (`SAVETRIGGERS`) therefore land
 /// in the sandbox, never in `ModTool_5.5/`.
@@ -912,6 +923,20 @@ pub(crate) fn clear_quick_sandbox(resources: &Resources) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn function_keys_need_the_setting() {
+        let home = tempfile::tempdir().unwrap();
+        for (value, allowed) in [("0", false), ("1", true)] {
+            let ini = format!("[ModTool]\r\nuse_f_keys={value}\r\n");
+            fs::write(home.path().join("AssetEditor.ini"), ini).unwrap();
+            assert_eq!(key_allowed(home.path(), 0x70, false), allowed);
+            assert_eq!(key_allowed(home.path(), 0x53, true), allowed);
+            // S without Ctrl and Enter
+            assert!(key_allowed(home.path(), 0x53, false));
+            assert!(key_allowed(home.path(), 0x0D, false));
+        }
+    }
 
     #[test]
     fn the_working_copy_keeps_changes_made_in_a_text_editor() {
