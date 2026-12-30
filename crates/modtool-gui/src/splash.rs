@@ -13,11 +13,11 @@ use image::{AnimationDecoder, RgbaImage, imageops};
 use windows_sys::Win32::Foundation::HWND;
 
 use crate::form::Lang;
-use crate::form_data_extra::form as window_table;
 use crate::icon_ui::decode_image;
 use crate::native::{CreateOptions, NativeForm, editor_origin};
 use crate::pictures;
 use crate::resources::Resources;
+use crate::tables::form as window_table;
 
 /// Title of the program.
 pub const TITLE: &str = "bigback3.bmp";

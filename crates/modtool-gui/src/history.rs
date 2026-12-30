@@ -157,7 +157,7 @@ pub(crate) trait HistoryHost {
 
 impl Window {
     fn open(objects: &IconContext<'_>) -> Result<Self, String> {
-        let spec = crate::form_data_extra::form("F28").ok_or("form F28 is not defined")?;
+        let spec = crate::tables::form("F28").ok_or("form F28 is not defined")?;
         let (x, y) = editor_origin();
         let options = CreateOptions {
             position: Some((x + EDITOR_WIDTH, y)),

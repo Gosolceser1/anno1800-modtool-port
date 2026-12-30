@@ -18,7 +18,6 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 use modtool_features::icons::IconLibrary;
 use modtool_gui::form::{Lang, translate};
-use modtool_gui::form_data_extra;
 use modtool_gui::icon_ui::{
     GenIconOptions, GenIconStage, IMPORT_IMAGE_HEIGHT, IMPORT_IMAGE_WIDTH, IconChooserOptions,
     ImportImageDialog, ImportImageOptions, ItemImageAction, apply_key_transparency,
@@ -28,6 +27,7 @@ use modtool_gui::icon_ui::{
 use modtool_gui::native::{CONTROL_ID_BASE, CreateOptions, NativeForm, UiEvent, inspect};
 use modtool_gui::popups::{ProgressKind, ProgressOverlay};
 use modtool_gui::resources::Resources;
+use modtool_gui::tables;
 
 const BM_GETIMAGE: u32 = 0x00F6;
 const STM_GETIMAGE: u32 = 0x0173;
@@ -150,11 +150,9 @@ fn class_counts(form: &modtool_gui::native::NativeForm) -> (BTreeMap<String, usi
 
 #[test]
 fn f06_inventory_and_real_controls() {
-    let extra = form_data_extra::form("F06").expect("F06 inventory");
+    let extra = tables::form("F06").expect("F06 inventory");
     assert_eq!(extra.function, "IMPORTIMAGE");
     assert_eq!(extra.controls.len(), 22);
-    assert_eq!(extra.inventory_total, 22);
-    assert!(extra.skipped.is_empty());
     assert_eq!(extra.window.width, IMPORT_IMAGE_WIDTH);
     assert_eq!(extra.window.height, IMPORT_IMAGE_HEIGHT);
     assert_eq!(extra.window.style, 0x8000_0000);
@@ -348,7 +346,7 @@ fn f06_inventory_and_real_controls() {
     assert_eq!(german.form.text("$RIRESTORE"), "Wiederherstellen");
     assert_eq!(german.form.text("$RICLEAR"), "Löschen");
     assert_eq!(german.form.text("$BTICLOSE"), "Abbruch");
-    assert_eq!(german.form.text("$BTISAVE"), "Sichern");
+    assert_eq!(german.form.text("$BTISAVE"), "Speichern");
     assert_eq!(german.form.text("$TITLE"), "Simple Icon Editor");
     german.done = true;
     dialog.done = true;
@@ -638,7 +636,7 @@ fn import_image_editor_shift_adds_colors_and_input_events() {
     assert_eq!(dialog.form.text("$BTCHOOSEPENSIZE"), "1");
 
     // UpDown notifications read the buddy fields (instances F06-I0017 / I0020).
-    let form_extra = form_data_extra::form("F06").unwrap();
+    let form_extra = tables::form("F06").unwrap();
     let instance_index = |instance: &str| {
         form_extra
             .controls
@@ -925,8 +923,6 @@ fn geniconlib_ui_wiring_with_resources() {
     let report = generate(Lang::German, &destination).expect("GENICONLIB runs");
     assert_eq!(report.copied.len(), 3, "{:?}", report.failed);
     assert!(report.failed.is_empty());
-    assert!(report.skipped_no_text.is_empty());
-    assert!(report.skipped_no_template.is_empty());
     assert!(
         destination
             .join("Produkte/5001 [Testprodukt].png")
@@ -1152,7 +1148,6 @@ fn geniconlib_progress_overlay_drives_updates_and_closes_on_success() {
         "{:?}",
         outcome.report.failed
     );
-    assert!(outcome.report.skipped_no_text.is_empty());
     assert!(destination.join("Products/1000000 [Name 0].png").is_file());
     assert!(destination.join("Farms/1000001 [Name 1].png").is_file());
     assert!(destination.join("Vehicles/1000002 [Name 2].png").is_file());

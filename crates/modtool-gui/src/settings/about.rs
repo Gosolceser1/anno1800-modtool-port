@@ -64,7 +64,7 @@ struct About<'a> {
 
 /// What the table of the form cannot know.
 fn controls(editor: &str) -> Option<&'static [ControlSpec]> {
-    let mut controls = crate::form_data_extra::form(FORM)?.controls.to_vec();
+    let mut controls = crate::tables::form(FORM)?.controls.to_vec();
     let editor: &'static str = Box::leak(editor.to_owned().into_boxed_str());
     for control in &mut controls {
         match control.instance {

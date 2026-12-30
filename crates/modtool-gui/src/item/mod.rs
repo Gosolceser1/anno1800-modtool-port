@@ -38,7 +38,6 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, SendMessa
 use crate::app::{APP_TITLE, EditorKind, LaunchOptions, open_external_xml_editor};
 use crate::editor_tools::*;
 use crate::form::{COL_BACKCOLOR, Kind, Lang, translate};
-use crate::form_data_item::{ITEM_CONTROLS, ITEM_MENUS, ITEM_WINDOW};
 use crate::guid_allocator::{GuidAllocator, free_guid_with_extra};
 use crate::history::HistoryHost;
 use crate::item_preview::ItemPreview;
@@ -57,6 +56,7 @@ use crate::quickload::QuickRequest;
 use crate::resources::Resources;
 use crate::save_tools::{self, ExportTriggers, SavedMod};
 use crate::search::{FilterXmlResult, find_by_xml};
+use crate::tables::item::{ITEM_CONTROLS, ITEM_MENUS, ITEM_WINDOW};
 use crate::texts::GameTexts;
 use crate::trigger_output::AssetPoolScope;
 use crate::trigger_state::TriggerState;

@@ -6,10 +6,10 @@ use std::collections::BTreeMap;
 
 use modtool_gui::app::{EditorKind, LaunchOptions};
 use modtool_gui::form::{ControlSpec, Kind, Lang};
-use modtool_gui::form_data_extra::form;
 use modtool_gui::native::{CreateOptions, NativeForm, inspect};
 use modtool_gui::research_app::ResearchApp;
 use modtool_gui::resources::Resources;
+use modtool_gui::tables::form;
 
 fn resources() -> Resources {
     Resources::discover(None, None, None, None, None)
@@ -29,18 +29,10 @@ fn research_f52_form_creates_real_win32_controls() {
     let spec = form("F52").expect("F52 spec is registered");
     assert_eq!(spec.id, "F52");
     assert_eq!(spec.function, "CREATERESEARCHGUI");
-    assert_eq!(spec.inventory_total, 105);
     assert_eq!(spec.controls.len(), 93);
-    assert_eq!(spec.skipped.len(), 12);
     assert_eq!(spec.menus.len(), 0);
-    assert_eq!(spec.secondary_windows.len(), 1);
-    assert_eq!(spec.secondary_windows[0].function, "SHOWINFOMSG");
     // 105 = 93 controls (incl. the 2 native BS_GROUPBOX groups) + 12 runtime
     // ListViewItem rows.
-    assert_eq!(
-        spec.controls.len() + spec.skipped.len(),
-        spec.inventory_total
-    );
     let group_controls: Vec<&ControlSpec> = spec
         .controls
         .iter()
@@ -49,7 +41,7 @@ fn research_f52_form_creates_real_win32_controls() {
     assert_eq!(group_controls.len(), 2);
     assert_eq!(group_controls[0].instance, "F52-I0035");
     assert_eq!(group_controls[0].text_en, "Costs");
-    assert_eq!(group_controls[0].text_de, "Baukosten");
+    assert_eq!(group_controls[0].text_de, "Kosten");
     assert_eq!(
         (
             group_controls[0].rect.x,
@@ -71,13 +63,6 @@ fn research_f52_form_creates_real_win32_controls() {
         ),
         (600, 56, 300, 446)
     );
-    assert!(spec.skipped.iter().all(|row| row.kind != "Group"));
-    let list_rows = spec
-        .skipped
-        .iter()
-        .filter(|row| row.kind == "ListViewItem")
-        .count();
-    assert_eq!(list_rows, 12);
     assert_eq!(spec.window.width, 1600);
     assert_eq!(spec.window.height, 692);
 

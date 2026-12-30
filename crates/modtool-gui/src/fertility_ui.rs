@@ -46,7 +46,7 @@ fn controls(texts: &GameTexts) -> Vec<ControlSpec> {
     });
     let leak = |text: String| -> &'static str { Box::leak(text.into_boxed_str()) };
     let names = FERTILITY_GUIDS.map(|guid| leak(texts.text_for_id(guid)));
-    let table = crate::form_data_extra::EXTRA_F29_CONTROLS;
+    let table = crate::tables::form("F29").expect("window F29").controls;
     let mut controls = Vec::with_capacity(table.len() + vars.len());
     let mut region = 0;
     for spec in table {
