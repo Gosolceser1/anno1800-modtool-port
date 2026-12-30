@@ -17,25 +17,22 @@ fn value(text: &str) -> Option<String> {
     (!text.is_empty()).then(|| text.to_owned())
 }
 
-/// Merge the rows of a list into the entries the object had. The lists are
-/// sorted by name, so entries that are still there keep their old order and
-/// the values the list does not show; `row` is what the list shows of one.
+/// The entries of a list in the order it shows them. Entries the object had
+/// keep the values the list does not show; `row` is what it shows of one.
 fn merge<T>(
-    old: Vec<T>,
-    mut rows: Vec<Vec<String>>,
+    mut old: Vec<T>,
+    rows: Vec<Vec<String>>,
     row: impl Fn(&T) -> Vec<String>,
     new: impl Fn(&[String]) -> T,
 ) -> Vec<T> {
-    let mut merged = Vec::with_capacity(rows.len());
-    for entry in old {
-        let shown = row(&entry);
-        if let Some(index) = rows.iter().position(|cells| *cells == shown) {
-            rows.remove(index);
-            merged.push(entry);
-        }
-    }
-    merged.extend(rows.iter().map(|cells| new(cells)));
-    merged
+    let entries =
+        rows.iter().map(
+            |cells| match old.iter().position(|entry| row(entry) == *cells) {
+                Some(index) => old.remove(index),
+                None => new(cells),
+            },
+        );
+    entries.collect()
 }
 
 fn replace_row(entry: &ReplaceInput) -> Vec<String> {
@@ -235,16 +232,14 @@ pub(crate) fn read(form: &NativeForm, model: &mut ItemModel, benefit: &InputBene
 /// The goods of the harbour activity. Another selection gets amounts and
 /// chances of its own when it is saved (57069).
 pub(crate) fn set_passive_goods(model: &mut ItemModel, goods: &[String]) {
-    let sorted = |mut goods: Vec<String>| {
-        goods.sort();
-        goods
-    };
-    let old = model.passive_trade.pool_items.iter();
-    let old = sorted(old.map(|item| text(&item.item_link)).collect());
-    if old == sorted(goods.to_vec()) {
+    let items = &mut model.passive_trade.pool_items;
+    let place =
+        |item: &RewardPoolItem| goods.iter().position(|good| *good == text(&item.item_link));
+    if items.len() == goods.len() && items.iter().all(|item| place(item).is_some()) {
+        items.sort_by_key(place);
         return;
     }
-    model.passive_trade.pool_items = goods
+    *items = goods
         .iter()
         .map(|guid| RewardPoolItem {
             item_link: value(guid),
@@ -258,7 +253,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn rows_keep_order_and_hidden_values() {
+    fn rows_keep_hidden_values() {
         let good = |product: &str, supply: &str| InputBenefit {
             product: value(product),
             additional_supply: value(supply),
@@ -272,7 +267,7 @@ mod tests {
             benefit_row,
             |cells| good(&cells[0], "5"),
         );
-        assert_eq!(merged, [good("3", "30"), good("1", "10"), good("4", "5")]);
+        assert_eq!(merged, [good("1", "10"), good("3", "30"), good("4", "5")]);
     }
 
     #[test]
@@ -285,7 +280,7 @@ mod tests {
         let mut model = ItemModel::default();
         model.passive_trade.pool_items = vec![item("2"), item("1")];
         set_passive_goods(&mut model, &["1".into(), "2".into()]);
-        assert_eq!(model.passive_trade.pool_items, [item("2"), item("1")]);
+        assert_eq!(model.passive_trade.pool_items, [item("1"), item("2")]);
         set_passive_goods(&mut model, &["1".into()]);
         let items = &model.passive_trade.pool_items;
         assert_eq!((items.len(), &items[0].weight), (1, &None));
