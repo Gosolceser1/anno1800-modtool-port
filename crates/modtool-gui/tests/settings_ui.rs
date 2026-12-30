@@ -17,8 +17,8 @@ use std::path::{Path, PathBuf};
 use modtool_features::settings::{
     ANNO_REGISTRY_KEY, ANNO_REGISTRY_VALUE, APP_VERSION, CargoEntry, FirstRunSetup, FleetRow,
     GAME_PATH_ENV, GLOBAL_CARGO_SLOTS, GLOBAL_START_TAG, GUID_RELEASED_SUFFIX, GlobalSwitchState,
-    HelpAnchor, MaintenanceAction, NoRegistry, RegistryLookup, Settings, SettingsError,
-    TextureQuality, WELCOME_HINT_ENGLISH, WELCOME_HINT_GERMAN, execute_maintenance, first_run_due,
+    HelpAnchor, MaintenanceAction, NoRegistry, RegistryLookup, Settings, TextureQuality,
+    WELCOME_HINT_ENGLISH, WELCOME_HINT_GERMAN, execute_maintenance, first_run_due,
     load_global_start, read_welcome_marker, update_global_lv,
 };
 use modtool_features::translation::Language;
@@ -28,12 +28,11 @@ use modtool_gui::native::{CreateOptions, NativeForm, UiEvent, inspect};
 use modtool_gui::resources::Resources;
 use modtool_gui::settings_ui::{
     AboutClose, AboutDialog, AboutOptions, AboutRequest, EDIT_CARGO_AMOUNT_NOTICE, GlobalClose,
-    GlobalDialogParams, GlobalRequest, GlobalSettingsDialog, GlobalSettingsOptions, IconTable,
-    IniLoadDialog, IniLoadOptions, IniLoadOutcome, IniLoadRequest, PICK_CARGO_NOTICE,
-    PICK_SHIP_NOTICE, Win32Registry, about_request_notice,
-    dialog_help_target, global_request_notice, ini_save, open_about,
-    open_global_settings, open_ini_load, settings_app_root, startup_config, take_restart_request,
-    welcome_if_due,
+    GlobalDialogParams, GlobalRequest, GlobalSettingsDialog, GlobalSettingsOptions, IniLoadDialog,
+    IniLoadOptions, IniLoadOutcome, IniLoadRequest, PICK_CARGO_NOTICE, PICK_SHIP_NOTICE,
+    Win32Registry, about_request_notice, dialog_help_target, global_request_notice, ini_save,
+    open_about, open_global_settings, open_ini_load, settings_app_root, startup_config,
+    take_restart_request, welcome_if_due,
 };
 use modtool_gui::texts::GameTexts;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT};
@@ -2772,38 +2771,3 @@ fn open_about_with_shipped_game_path_reports_errors_without_writing_shipped_tree
     assert!(!app_dir.join("new_mods/NewMod").exists());
     drop(parent);
 }
-
-const UI_TEMP_MENU_BASE: &str = r#"<ModOps>
-  <ModOp GUID="112790" Type="Replace" Path="/">
-    <Asset>
-      <Template>ConstructionCategory</Template>
-      <Values>
-        <Standard><GUID>112790</GUID><Name>Base Menu</Name></Standard>
-        <ConstructionCategory>
-          <BuildingList>
-            <Item><Building>1</Building></Item>
-            <Item><Building>2</Building></Item>
-          </BuildingList>
-        </ConstructionCategory>
-      </Values>
-    </Asset>
-  </ModOp>
-</ModOps>
-"#;
-
-const UI_TEMP_MENU_MOD: &str = r#"<ModOps>
-  <ModOp Type="addPrevSibling" GUID="112790" Path="/Values/ConstructionCategory/BuildingList/Item[Building=2 or (position()=2 and (not(../Item[Building='2'])))]">
-    <Item><Building>1400000001</Building></Item>
-  </ModOp>
-  <ModOp Type="addnextsibling" GUID="112790">
-    <Asset>
-      <Template>ProductionChain</Template>
-      <Values>
-        <Standard><GUID>1400000001</GUID><Name>new chain</Name></Standard>
-        <ProductionChain><Building>500</Building></ProductionChain>
-      </Values>
-    </Asset>
-  </ModOp>
-</ModOps>
-"#;
-

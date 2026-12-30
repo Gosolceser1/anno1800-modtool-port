@@ -239,7 +239,7 @@
 //!   `CREATEFERTILITYGUI`, `CREATEINCIDENTINFECTABLEGUI`, `FARM_EDITOR`,
 //!   `FACTORY7_EDITOR`, `FARMCREATE*`, `CLONEFARMFIELD`'s modal dialog and
 //!   `FERT*` button handlers. Their data/state logic is in this module; the
-//!   native forms live in `modtool-gui` (`building_app.rs`, `fertility_ui.rs`,
+//!   native forms live in `modtool-gui` (`building/`, `fertility_ui.rs`,
 //!   `clonefarmfield_ui.rs`, `dialogs.rs`). The GUI apps and F14
 //!   `createmod_ui`/`packaging` wire the export/install steps below.
 //! * External file/packaging steps called inside `LOAD*`/`SAVE*`:

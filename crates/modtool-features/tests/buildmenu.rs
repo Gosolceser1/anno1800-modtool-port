@@ -1559,13 +1559,6 @@ fn output_build_menu_writes_modops_and_menu_string() {
     assert_eq!(output.rows_written, 0);
     assert!(output.xml.is_empty());
     assert!(output.menu_string.is_empty());
-
-    // Seed rows from MENUSUSING are sorted by menu name and use replace mode.
-    let names = NameTable::from_pairs([
-        ("112790", "Arctic Menu"),
-        ("112791", "Temperate Menu"),
-        ("1400000005", "My Object"),
-    ]);
 }
 
 #[test]

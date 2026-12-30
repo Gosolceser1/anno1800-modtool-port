@@ -9,7 +9,6 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Instant;
 
-pub use modtool_features::buildmenu::IconTable;
 use modtool_features::settings::{
     ABOUT_HELP_ANCHOR, APP_ROOT_ENV, APP_VERSION, AboutToggle, AnnoPathSelection, AppPaths,
     BaseGuidValidation, CargoEntry, FirstRunOutcome, FirstRunSetup, FirstRunValidation, FleetKind,
