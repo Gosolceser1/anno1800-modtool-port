@@ -247,10 +247,12 @@ impl VehicleApp {
         ];
         let mut texts = Vec::new();
         for skin in &bundle.skins {
-            texts.extend(skin.text_guids().into_iter().filter_map(|guid| {
-                let text = self.texts.text_for_id(&guid);
-                (text != guid).then_some((guid, text))
-            }));
+            for (guid, source) in skin.texts() {
+                let text = self.texts.text_for_id(&source);
+                if text != source {
+                    texts.push((guid, text));
+                }
+            }
             export.extra_resources.extend(
                 graphics
                     .iter()

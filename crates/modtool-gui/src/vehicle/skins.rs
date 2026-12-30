@@ -81,18 +81,15 @@ impl Skin {
         self.value("Skin", "SkinDescription")
     }
 
-    /// Name texts of a mod's skin, which the ship's mod needs as well. The
-    /// game has the texts of its own skins.
-    pub fn text_guids(&self) -> Vec<String> {
-        [
-            Some(self.guid.clone()),
-            self.value("Skin", "SkinName"),
-            self.description_guid(),
-        ]
-        .into_iter()
-        .flatten()
-        .filter(|guid| is_mod_guid(guid))
-        .collect()
+    /// The texts of `SAVELANGUAGE` (53908) as (text GUID, object with the
+    /// text): the name is that of the skin itself.
+    pub fn texts(&self) -> Vec<(String, String)> {
+        let name = self.value("Skin", "SkinName");
+        let name = name.map(|guid| (guid, self.guid.clone()));
+        let description = self.description_guid();
+        name.into_iter()
+            .chain(description.map(|guid| (guid.clone(), guid)))
+            .collect()
     }
 
     /// The ModOp that adds or replaces the skin.
@@ -171,14 +168,17 @@ mod tests {
         assert_eq!(all_skins(&loaded), ["133344"]);
         let mut skin = Skin::read(&loaded, "133344").unwrap();
         assert_eq!(skin.description_guid().as_deref(), Some("5002"));
-        assert!(skin.text_guids().is_empty());
+        assert_eq!(
+            skin.texts(),
+            [("5001", "133344"), ("5002", "5002")].map(|(a, b)| (a.to_owned(), b.to_owned()))
+        );
         let xml = skin.modop_xml().unwrap();
         assert!(xml.starts_with("<ModOp GUID='133344' Type=\"Replace\" Path=\"/\">"));
         assert!(xml.contains("<DefaultLockedState>0</DefaultLockedState>"));
 
         let ids = ["1400000001", "1400000002", "1400000003"];
         skin.make_clone(ids, "Red & Gold").unwrap();
-        assert_eq!(skin.text_guids(), ids);
+        assert_eq!(skin.texts()[0], (ids[1].to_owned(), ids[0].to_owned()));
         let xml = skin.modop_xml().unwrap();
         assert!(xml.starts_with("<ModOp GUID='130248' Type=\"addNextSibling\">"));
         let document = Document::parse(&format!("<ModOps>{xml}</ModOps>")).unwrap();
