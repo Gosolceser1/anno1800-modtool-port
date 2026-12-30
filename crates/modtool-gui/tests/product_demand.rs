@@ -1276,14 +1276,10 @@ fn add_and_delete_consumer_flow() {
     assert_eq!(add.rows[1].colour, Some(COL_BACKCOLOR));
     assert_eq!(editor.rows().len(), 2);
 
-    // Only the last added GUID was saved (QuickLoad multi-select quirk).
-    let db = DemandsDatabase::load(&working_path).unwrap();
-    assert!(
-        db.inputs("15000001")
-            .iter()
-            .all(|input| input.product != "424242")
-    );
+    // Both were saved; the original loses all but the last one.
     let doc = parse_valid_xml(&fs::read(&working_path).unwrap());
+    let item = item_element(&doc, "15000001", "424242").expect("new workers item");
+    assert_eq!(doc.child_text(item, "HappinessValue").as_deref(), Some("5"));
     let item = item_element(&doc, "601379", "424242").expect("new tourists item");
     assert_eq!(
         item_child_names(&doc, item),
@@ -1297,6 +1293,11 @@ fn add_and_delete_consumer_flow() {
     assert_eq!(doc.child_text(item, "HappinessValue").as_deref(), Some("5"));
     assert!(doc.child(item, "RequiredToBeBuilding").is_none());
     assert!(doc.child(item, "SupplyWeight").is_none());
+
+    let report = editor.refresh_demand().unwrap();
+    assert_eq!(report.rows.len(), 2);
+    assert!(editor.select_population("15000001"));
+    assert!(editor.delete_consumer().unwrap().removed_from_xml);
 
     // Caller then runs REFRESHDEMAND(0) (71675): only Tourists remains and
     // the amount override is Round(1/0.00555556) = 180 (no ×20).
@@ -1455,6 +1456,32 @@ fn add_and_delete_consumer_flow() {
     let empty = editor.add_consumer_selection(" ; ").unwrap();
     assert!(empty.added.is_empty());
     assert!(empty.save.is_none());
+}
+
+#[test]
+fn a_new_product_takes_over_the_demands_of_its_source() {
+    let Some(f) = fixture() else {
+        return;
+    };
+    let mut editor = editor_for(&f, "1010200");
+    let source = editor.refresh_demand().unwrap().rows;
+    assert!(!source.is_empty());
+    editor.copy_product("1010200", "1400000005").unwrap();
+    let working_path = f.layout.working_demands_path();
+    let once = fs::read(&working_path).unwrap();
+    editor.copy_product("1010200", "1400000005").unwrap();
+    assert_eq!(fs::read(&working_path).unwrap(), once, "copied only once");
+
+    let doc = parse_valid_xml(&once);
+    for row in &source {
+        let population = &row.population_guid;
+        let old = item_element(&doc, population, "1010200").expect("source item");
+        let new = item_element(&doc, population, "1400000005").expect("copied item");
+        assert_eq!(item_child_names(&doc, old), item_child_names(&doc, new));
+        assert_eq!(doc.child_text(old, "Amount"), doc.child_text(new, "Amount"));
+    }
+    editor.set_product_guid("1400000005");
+    assert_eq!(editor.refresh_demand().unwrap().rows.len(), source.len());
 }
 
 // ---------------------------------------------------------------------------

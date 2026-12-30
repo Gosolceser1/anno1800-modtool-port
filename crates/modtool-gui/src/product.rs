@@ -60,59 +60,6 @@
 //! last rendered tail slot; and `If $MENUARR[$T] = 0 Then ExitLoop` (57593)
 //! checks control index `T`, so the loop stops after `T = 20` (index 19 is
 //! the last written slot; further writes are no-ops).
-//!
-//! # app.rs wiring notes (Product editor)
-//!
-//! `app.rs` is owned by the editor owner; this module exposes the complete
-//! testable core. Wiring steps:
-//!
-//! 1. Keep `warehouse_grid: WarehouseGrid`, `warehouse_offset: i32` and
-//!    `warehouse_drawn: usize` on `App`. After filling/selecting
-//!    `$LPRODUCTLISTS` in `sync_form_from_model`, after product loads/editor
-//!    switches and after warehouse list add/import/delete/clear, reset
-//!    `warehouse_offset = 0` and call `refresh_warehouse_grid(-1)`.
-//! 2. `refresh_warehouse_grid(offset)` resolves the selected row from
-//!    `form.listview_selected("$LPRODUCTLISTS")`; column 1 is the list GUID,
-//!    column 2 is `Pos`. Build [`WarehouseListPayload`] from
-//!    `self.loaded` via [`warehouse_list_products_from_catalog`] (fallback
-//!    [`load_warehouse_grid_payload`] for a resolved XML file; missing
-//!    asset/file → `WarehouseListPayload::MissingFile(format!("{list_guid}.xml"))`).
-//!    Call [`update_warehouse_grid`] with the current `model.guid`, the
-//!    selected row's `Pos`, `offset`, `|id| self.texts.text_for_id(id)` and an
-//!    `icon_lookup` returning [`WarehouseProductLookup`]:
-//!    `region_raw` from [`catalog_region_raw`] (or
-//!    `IconLibrary::region(id)`), `region_label` from
-//!    [`warehouse_region_label`] + `translate(self.lang, token)`, `icon_path`
-//!    from `IconLibrary::icon_path(id)` when the file exists, `current_icon`
-//!    from `$CURRENTICON`, `backdrop_exists` from
-//!    `resources.res_file(warehouse_region_backdrop(&region_raw)).is_some()`
-//!    and `empty_tip` from `translate(self.lang, "empty")`. Store
-//!    `warehouse_offset = update.offset as i32`, `warehouse_drawn =
-//!    update.return_count`, and surface `update.notice`
-//!    (`SHOWINFOMSG("error: missing list file")`).
-//! 3. Paint `$MENUARR[0..19]` from `warehouse_grid.slots[i]`:
-//!    `Some(slot)` → `form.set_text(var, &slot.button_data)`,
-//!    `form.update_tip(var, &slot.tooltip)`, and blend
-//!    `slot.icon_path`/`slot.fallback_icon_path` (or the backdrop as front)
-//!    over `resources.res_file(&slot.backdrop_file)` with
-//!    `modtool_features::icons::blend_icon_over_base_files(base, front,
-//!    WAREHOUSE_GRID_ICON_SIZE, WAREHOUSE_GRID_ICON_SIZE)` →
-//!    `RgbaImage::from_raw` → `form.set_image_rgba(var, &image)` (fallback
-//!    `form.set_image` with the backdrop or `WAREHOUSE_EMPTY_IMAGE`). `None`
-//!    → `form.set_text(var, "")`, `form.update_tip(var, "")`,
-//!    `form.set_image(var, &resources, WAREHOUSE_EMPTY_IMAGE)`.
-//! 4. `handle_notify` for `$LPRODUCTLISTS` (`IDDBLCLK = 912`, 71639-71642):
-//!    set `warehouse_offset = 0` and call `refresh_warehouse_grid(-1)`.
-//! 5. `handle_command` for `$MENUARR[i]` (replaces the app.rs ~2895 notice):
-//!    parse `i`, call [`check_warehouse_click`] with the selected row index
-//!    and `&mut model.warehouse_rows`; on `Some(outcome)` call
-//!    `form.listview_set_cell("$LPRODUCTLISTS", row, 2, &outcome.value)` when
-//!    `outcome.row_updated`, repaint step 3 with `outcome.update`, and show
-//!    `outcome.update.notice`.
-//! 6. Mouse wheel over the grid (71519-71540): up → `warehouse_offset =
-//!    (warehouse_offset - 5).max(0)` then refresh; down when
-//!    `warehouse_offset + 5 < warehouse_drawn as i32` → `warehouse_offset =
-//!    (warehouse_offset + 5).min(warehouse_drawn as i32 - 1)` then refresh.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -255,8 +202,6 @@ pub struct ProductModel {
     pub expedition: [ExpeditionSlot; 6],
     pub warehouse_rows: Vec<WarehouseRow>,
     pub trigger: TriggerState,
-    /// True after `$BTGETFRESHGUID` allocated a fresh GUID.
-    pub cloned: bool,
 }
 
 impl ProductModel {
@@ -455,7 +400,6 @@ impl ProductModel {
             expedition,
             warehouse_rows,
             trigger,
-            cloned: false,
         })
     }
 
@@ -653,13 +597,10 @@ impl ProductModel {
                     .append_child(attribute, attributes)
                     .map_err(|error| error.to_string())?;
                 for slot in &self.expedition {
-                    let amount_is_zero = slot
-                        .amount
-                        .trim()
-                        .parse::<i64>()
-                        .map(|value| value == 0)
-                        .unwrap_or(false);
-                    if slot.attribute.trim().is_empty() || amount_is_zero {
+                    // 56077: only effects with an amount.
+                    if slot.attribute.trim().is_empty()
+                        || modtool_features::editors::autoit_int(&slot.amount) == 0
+                    {
                         continue;
                     }
                     let item = new_element(document, "Item")?;
@@ -932,12 +873,10 @@ pub fn expedition_attribute_for_guid(editor_files: Option<&Path>, guid: &str) ->
 // Warehouse usage lists
 // ---------------------------------------------------------------------------
 
-/// Best-effort equivalent of `UPDATEPRODUCTUSAGELIST` / `GETUSAGELISTS`
-/// (50560-50578 / 47483-47530): scan `ProductList` assets whose list contains
-/// this product, falling back to the original `EditorFiles/_lProductlists`
-/// cache. List names use `TEXTFORID(list GUID)`; `Pos` starts empty and is set
-/// by clicking a cell in the Product editor (CHECKWAREHOUSE).
-fn collect_warehouse_rows(
+/// `UPDATEPRODUCTUSAGELIST` / `GETUSAGELISTS` (50560 / 47483): the product
+/// lists that contain this product. `Pos` starts empty and is set by clicking
+/// a cell in the Product editor (`CHECKWAREHOUSE`).
+pub fn collect_warehouse_rows(
     loaded: &LoadedCatalog,
     product_guid: &str,
     editor_files: Option<&Path>,
@@ -1037,7 +976,10 @@ fn legacy_warehouse_rows(
 }
 
 fn find_list_cache_file(editor_files: &Path, file_name: &str) -> Option<String> {
-    let mut directories = vec![editor_files.join(PRODUCT_LIST_CACHE_DIR)];
+    let mut directories = vec![
+        editor_files.join(PRODUCT_LIST_CACHE_DIR),
+        editor_files.join("_tAll"),
+    ];
     if let Ok(entries) = fs::read_dir(editor_files) {
         for entry in entries.flatten() {
             let path = entry.path();

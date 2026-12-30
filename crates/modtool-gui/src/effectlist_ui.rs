@@ -445,19 +445,17 @@ pub fn trace_guid_rows(rows: &[String], editor_files: Option<&Path>) -> Vec<Stri
 /// intercepted as [`UiEvent::Key`], every other message is dispatched, and
 /// `owner` is re-enabled + foregrounded after the dialog is dropped. Returns
 /// when the dialog is done (OK/Close button, `Esc`, double-click, `WM_CLOSE`
-/// or `WM_QUIT`).
-fn run_choice_until_done(mut choice: QuickChoice, owner: HWND) {
+/// or `WM_QUIT`) with the accepted rows.
+pub(crate) fn run_choice_until_done(mut choice: QuickChoice, owner: HWND) -> Option<String> {
     let owner = live_parent(owner);
     if let Some(owner) = owner {
         unsafe {
             EnableWindow(owner, 0);
         }
     }
-    let mut quit = false;
     while !choice.done {
-        let (q, events) = crate::native::pump_shortcuts(&[VK_RETURN, VK_ESCAPE], 10);
-        if q {
-            quit = true;
+        let (quit, events) = crate::native::pump_shortcuts(&[VK_RETURN, VK_ESCAPE], 10);
+        if quit {
             break;
         }
         for event in events {
@@ -466,7 +464,7 @@ fn run_choice_until_done(mut choice: QuickChoice, owner: HWND) {
             }
         }
     }
-    let _ = quit;
+    let result = choice.result.take().filter(|_| choice.accepted);
     drop(choice);
     if let Some(owner) = owner {
         unsafe {
@@ -474,6 +472,7 @@ fn run_choice_until_done(mut choice: QuickChoice, owner: HWND) {
             SetForegroundWindow(owner);
         }
     }
+    result
 }
 
 /// Opens the read-only `QUICKCHOICE` contents viewer (45681–45827) for
@@ -576,7 +575,7 @@ fn object_name(texts: &GameTexts, guid: &str) -> String {
 /// `GETOBJ` region column (47233–47248): `Values/Building/AssociatedRegions`,
 /// else `Values/Product/AssociatedRegion`, else `Arctic` for `_arc`
 /// templates; parts are `GUI_TRANSLATE`d and joined with ", ".
-fn object_region(lang: Lang, loaded: Option<&LoadedCatalog>, guid: &str) -> String {
+pub(crate) fn object_region(lang: Lang, loaded: Option<&LoadedCatalog>, guid: &str) -> String {
     let Some(loaded) = loaded else {
         return String::new();
     };

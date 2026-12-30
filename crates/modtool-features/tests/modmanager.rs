@@ -4,11 +4,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use modtool_features::modmanager::{
-    AnnoModsFilter, CompatibilityList, ModFixOutcome, ModFixSkip, ModListIcon, ModManager,
-    ModManagerError, ModOrigin, NameGuid, PickupLayout, anno_mods, assets_xml_in,
-    filter_split_mod_xml, get_anno_mods, get_mod_type, is_sep_mod, list_icon, mod_collect_fix_mod,
+    AnnoModsFilter, CompatibilityList, ModListIcon, ModManager,
+    ModManagerError, ModOrigin, NameGuid, PickupLayout, anno_mods, assets_xml_in, composer_type,
+    get_anno_mods, get_mod_type, is_sep_mod, list_icon, 
     mod_delete, mod_find, mod_get_guid, mod_name_guid, mod_read_tag, pickup_folder, pickup_mods,
-    pickup_mods_internal, read_mod_tag, refresh_modman_lists, sorter, split_mod, underscore_mods,
+    pickup_mods_internal, read_mod_tag, refresh_modman_lists, sorter, underscore_mods,
     underscore_mods_dir, underscore_rename_target, validate_mod_folder_name,
 };
 use modtool_features::translation::GameTextDictionary;
@@ -369,7 +369,7 @@ fn refresh_modman_lists_modes_and_sorting() {
         .iter()
         .map(|entry| entry.folder_name.as_str())
         .collect();
-    assert_eq!(active, ["_modB", "modA"]);
+    assert_eq!(active, ["modA", "_modB"], "folder order of Windows");
     assert_eq!(passive, ["-modC", "-modD"]);
     assert!(lists.source.is_none());
     assert_eq!(
@@ -677,10 +677,10 @@ fn underscore_mods_plans_and_applies_renames() {
         [
             ("-pkg_c", "-__pkg_c"),
             ("-prod4", "-_prod4"),
-            ("__prod3", "_prod3"),
-            ("_pkg_b", "__pkg_b"),
             ("pkg_a", "__pkg_a"),
             ("prod", "_prod"),
+            ("_pkg_b", "__pkg_b"),
+            ("__prod3", "_prod3"),
         ]
     );
     assert!(
@@ -1133,7 +1133,6 @@ fn modmanager_active_passive_source_operations() {
     let anno = temp.path().join("Anno");
     let mgr = ModManager::new(&app, &anno);
     assert_eq!(mgr.sorter(), "_");
-    assert_eq!(mgr.language, "german");
     assert_eq!(mgr.new_mods_dir, app.join("new_mods"));
     assert_eq!(mgr.packages_dir, app.join("new_mods_packages"));
     assert_eq!(mgr.bonus_mods_dir, app.join("res/BonusMods"));
@@ -1155,51 +1154,26 @@ fn modmanager_active_passive_source_operations() {
     );
     write_file(&pkg_mod.join("data/file.txt"), b"hello");
 
-    // BTADDMOD: inactive copy gets '-' plus the ModTool-first package prefix.
-    let outcome = mgr
-        .add_mod_from_source(packages, "pkg_plain", false, false)
-        .unwrap();
-    assert_eq!(outcome.destination, mgr.mods_dir().join("-__pkg_plain"));
-    assert!(outcome.files_copied >= 3);
-    assert!(
-        outcome
-            .destination
-            .join("data/config/export/main/asset/assets.xml")
-            .is_file()
+    // Names in the game's mods folder: packages load before single mods.
+    assert_eq!(mgr.target_name(&pkg_plain, false), "-__pkg_plain");
+    assert_eq!(mgr.target_name(&pkg_plain, true), "__pkg_plain");
+    assert_eq!(mgr.target_name(&pkg_mod, true), "_pkg_mod");
+    assert_eq!(mgr.target_name(&packages.join("__pkg_mod"), true), "_pkg_mod");
+    let unsorted = mgr.clone().with_modtool_first(false);
+    assert_eq!(unsorted.target_name(&pkg_plain, false), "-pkg_plain");
+    assert_eq!(unsorted.target_name(&packages.join("_x"), true), "x");
+    let package = [("modtool.tag", "[ModTool]\nMOD package\n"), ("package_dir.txt", "pkg_plain\n")];
+    for name in ["-__pkg_plain", "__pkg_plain"] {
+        for (file, text) in package {
+            write_file(&mgr.mods_dir().join(name).join(file), text.as_bytes());
+        }
+    }
+    make_mod(
+        &mgr.mods_dir(),
+        "_pkg_mod",
+        Some("[ModTool]\nProduct\n"),
+        Some("<ModOps/>"),
     );
-    assert!(matches!(
-        mgr.add_mod_from_source(packages, "pkg_plain", false, false),
-        Err(ModManagerError::DestinationExists(_))
-    ));
-
-    // IDDBLCLK 3002: active copy gets '__' for packages and '_' otherwise.
-    let outcome = mgr
-        .add_mod_from_source(packages, "pkg_plain", true, false)
-        .unwrap();
-    assert_eq!(outcome.destination, mgr.mods_dir().join("__pkg_plain"));
-    let outcome = mgr
-        .add_mod_from_source(packages, "pkg_mod", true, false)
-        .unwrap();
-    assert_eq!(outcome.destination, mgr.mods_dir().join("_pkg_mod"));
-    // Overwrite merges over an existing active folder (DirCopy(..., 1)).
-    write_file(&outcome.destination.join("extra.txt"), b"keep");
-    let merged = mgr
-        .add_mod_from_source(packages, "pkg_mod", true, true)
-        .unwrap();
-    assert_eq!(merged.destination, outcome.destination);
-    assert!(merged.destination.join("extra.txt").is_file());
-    assert!(matches!(
-        mgr.add_mod_from_source(packages, "pkg_mod", true, false),
-        Err(ModManagerError::DestinationExists(_))
-    ));
-    assert!(matches!(
-        mgr.add_mod_from_source(packages, "../escape", true, false),
-        Err(ModManagerError::InvalidFolderName(_))
-    ));
-    assert!(matches!(
-        mgr.add_mod_from_source(packages, "missing", true, false),
-        Err(ModManagerError::ModNotFound(_))
-    ));
 
     // Deactivate / activate moves between `name` and `-name`.
     let moved = mgr.set_mod_active("_pkg_mod", false, false).unwrap();
@@ -1258,6 +1232,15 @@ fn modmanager_active_passive_source_operations() {
         mgr.rename_mod(&mgr.mods_dir(), "renamed_mod", "__pkg_plain"),
         Err(ModManagerError::DestinationExists(_))
     ));
+    mgr.rename_mod(&mgr.mods_dir(), "renamed_mod", "Renamed_Mod")
+        .unwrap();
+    assert!(
+        fs::read_dir(mgr.mods_dir())
+            .unwrap()
+            .flatten()
+            .any(|entry| entry.file_name() == "Renamed_Mod"),
+        "only the case changes"
+    );
     assert!(matches!(
         mgr.rename_mod(&mgr.mods_dir(), "renamed_mod", "../escape"),
         Err(ModManagerError::InvalidFolderName(_))
@@ -1310,7 +1293,7 @@ fn modmanager_active_passive_source_operations() {
         .iter()
         .map(|entry| entry.folder_name.as_str())
         .collect();
-    assert_eq!(active, ["__pkg_plain", "pkg_swap"]);
+    assert_eq!(active, ["pkg_swap", "__pkg_plain"]);
     let passive: Vec<&str> = lists
         .passive
         .as_ref()
@@ -1349,165 +1332,6 @@ fn modmanager_active_passive_source_operations() {
     write_file(&mgr.res_dir().join("unsupported.guid"), b"24116\n");
     let compatibility = mgr.compatibility().unwrap();
     assert!(!compatibility.is_compatible("24116"));
-}
-
-#[test]
-fn mod_collect_fix_mod_rewrites_all_occurrences_and_keeps_backups() {
-    let temp = tempfile::tempdir().unwrap();
-    let root = temp.path();
-    let folder = root.join("alien");
-    let texts_path = folder.join("data/config/gui/texts_english.xml");
-    let texts_original =
-        b"<Translations><Text><GUID>1400000001</GUID><Text>Old \xE4</Text></Text><Text><GUID>1400000001</GUID><Text>Again</Text></Text><Text><GUID>1400000002</GUID><Text>Two</Text></Text></Translations>".to_vec();
-    write_file(&texts_path, &texts_original);
-    let assets_path = assets_xml_in(&folder);
-    let assets_original = r#"<ModOps><ModOp GUID="1400000001" Type="Replace"><Asset><Values><Standard><GUID>1400000001</GUID></Standard></Values></Asset></ModOp><ModOp GUID='1400000002' Type="add"><Asset><Values><X>1400000002</X></Values></Asset></ModOp></ModOps>"#;
-    write_file(&assets_path, assets_original.as_bytes());
-
-    let mapping = vec![
-        ("1400000001".to_owned(), "2000100001".to_owned()),
-        ("1400000002".to_owned(), "2000100002".to_owned()),
-        ("1400000003".to_owned(), "2000100003".to_owned()),
-    ];
-    let outcome = mod_collect_fix_mod(root, "alien", &mapping, "english").unwrap();
-    let ModFixOutcome::Fixed(report) = outcome else {
-        panic!("expected Fixed, got {outcome:?}");
-    };
-    assert_eq!(report.texts_file, texts_path);
-    assert_eq!(
-        report.texts_replacements, 3,
-        "all occurrences, not just first line"
-    );
-    assert_eq!(report.assets_file.as_ref(), Some(&assets_path));
-    assert_eq!(report.assets_replacements, 4);
-    let texts_backup = PathBuf::from(format!("{}.guid", texts_path.display()));
-    let assets_backup = PathBuf::from(format!("{}.guid", assets_path.display()));
-    assert_eq!(
-        report.backups_created,
-        [texts_backup.clone(), assets_backup.clone()]
-    );
-    assert_eq!(fs::read(&texts_backup).unwrap(), texts_original);
-    assert_eq!(
-        fs::read(&assets_backup).unwrap(),
-        assets_original.as_bytes()
-    );
-
-    let expected_texts = b"<Translations><Text><GUID>2000100001</GUID><Text>Old \xE4</Text></Text><Text><GUID>2000100001</GUID><Text>Again</Text></Text><Text><GUID>2000100002</GUID><Text>Two</Text></Text></Translations>";
-    assert_eq!(
-        fs::read(&texts_path).unwrap(),
-        expected_texts,
-        "0xE4 byte preserved"
-    );
-    let expected_assets = r#"<ModOps><ModOp GUID="2000100001" Type="Replace"><Asset><Values><Standard><GUID>2000100001</GUID></Standard></Values></Asset></ModOp><ModOp GUID='2000100002' Type="add"><Asset><Values><X>2000100002</X></Values></Asset></ModOp></ModOps>"#;
-    assert_eq!(fs::read_to_string(&assets_path).unwrap(), expected_assets);
-
-    // No `.in` scratch files remain in the gui/asset folders.
-    for folder_path in [
-        folder.join("data/config/gui"),
-        folder.join("data/config/export/main/asset"),
-    ] {
-        for entry in fs::read_dir(&folder_path).unwrap() {
-            let name = entry.unwrap().file_name().to_string_lossy().into_owned();
-            assert!(!name.ends_with(".in"), "leftover .in file: {name}");
-        }
-    }
-
-    // Second run: replacements are zero and existing backups stay untouched.
-    let outcome = mod_collect_fix_mod(root, "alien", &mapping, "english").unwrap();
-    let ModFixOutcome::Fixed(report) = outcome else {
-        panic!("expected Fixed on second run");
-    };
-    assert_eq!(report.texts_replacements, 0);
-    assert_eq!(report.assets_replacements, 0);
-    assert!(report.backups_created.is_empty());
-    assert_eq!(fs::read(&texts_backup).unwrap(), texts_original);
-
-    // Skip paths.
-    make_mod(
-        root,
-        "tagged",
-        Some("[ModTool]\nProduct\n"),
-        Some(assets_original),
-    );
-    write_file(
-        &root.join("tagged/data/config/gui/texts_english.xml"),
-        b"<Translations/>",
-    );
-    assert_eq!(
-        mod_collect_fix_mod(root, "tagged", &mapping, "english").unwrap(),
-        ModFixOutcome::Skipped(ModFixSkip::HasModToolTag)
-    );
-    for name in ["-disabled", ".hidden"] {
-        let folder = make_mod(root, name, None, Some(assets_original));
-        write_file(
-            &folder.join("data/config/gui/texts_english.xml"),
-            b"<Translations/>",
-        );
-        assert_eq!(
-            mod_collect_fix_mod(root, name, &mapping, "english").unwrap(),
-            ModFixOutcome::Skipped(ModFixSkip::HiddenOrDisabled)
-        );
-        assert_eq!(
-            fs::read_to_string(assets_xml_in(&folder)).unwrap(),
-            assets_original
-        );
-    }
-    let notexts = make_mod(root, "notexts", None, Some(assets_original));
-    assert_eq!(
-        mod_collect_fix_mod(root, "notexts", &mapping, "english").unwrap(),
-        ModFixOutcome::Skipped(ModFixSkip::MissingTexts)
-    );
-    assert_eq!(
-        fs::read_to_string(assets_xml_in(&notexts)).unwrap(),
-        assets_original,
-        "assets untouched when texts are missing"
-    );
-
-    // Missing assets.xml: texts are still fixed and reported.
-    let texts_only = make_mod(root, "texts_only", None, None);
-    write_file(
-        &texts_only.join("data/config/gui/texts_english.xml"),
-        b"<Translations><Text><GUID>1400000001</GUID></Text></Translations>",
-    );
-    let outcome = mod_collect_fix_mod(root, "texts_only", &mapping, "english").unwrap();
-    let ModFixOutcome::Fixed(report) = outcome else {
-        panic!("expected Fixed without assets");
-    };
-    assert_eq!(report.texts_replacements, 1);
-    assert!(report.assets_file.is_none());
-    assert_eq!(report.assets_replacements, 0);
-    assert_eq!(report.backups_created.len(), 1);
-
-    assert!(matches!(
-        mod_collect_fix_mod(root, "../escape", &mapping, "english"),
-        Err(ModManagerError::InvalidFolderName(_))
-    ));
-    assert!(matches!(
-        mod_collect_fix_mod(root, "texts_only", &mapping, "../english"),
-        Err(ModManagerError::InvalidFolderName(_))
-    ));
-
-    // ModManager::fix_mod_guids uses the configured language.
-    let mgr = ModManager::new(temp.path().join("app"), temp.path().join("anno"))
-        .with_language("english")
-        .with_modtool_first(false);
-    assert_eq!(mgr.sorter(), "");
-    let other = make_mod(root, "mgrmod", None, None);
-    write_file(
-        &other.join("data/config/gui/texts_english.xml"),
-        b"<Translations><Text><GUID>1400000001</GUID></Text></Translations>",
-    );
-    let outcome = mgr.fix_mod_guids(root, "mgrmod", &mapping).unwrap();
-    match outcome {
-        ModFixOutcome::Fixed(report) => {
-            assert_eq!(report.texts_replacements, 1);
-            assert_eq!(
-                fs::read_to_string(&report.texts_file).unwrap(),
-                "<Translations><Text><GUID>2000100001</GUID></Text></Translations>"
-            );
-        }
-        ModFixOutcome::Skipped(reason) => panic!("unexpected skip {reason:?}"),
-    }
 }
 
 #[test]
@@ -1586,164 +1410,34 @@ fn get_anno_mods_filters_hidden_disabled_and_modtool_tags() {
     }
 }
 
-const SPLITMOD_ASSETS_XML: &str = "<?xml version=\"1.0\"?>\r\n\
-<ModOps>\r\n\
-  <!-- <ModOp GUID=\"114341\" Type=\"addNextSibling\" Path=\"/Values/ConstructionCategory\" /> -->\r\n\
-  <!-- comment block\r\n\
-  <ModOp GUID=\"1\" Type=\"addNextSibling\" Path=\"/Values/ConstructionCategory\" />\r\n\
-  -->\r\n\
-  <ModOp GUID=\"114341\" Type=\"addNextSibling\" Path=\"/Values/Building/ConstructionCategory\" />\r\n\
-  <ModOp GUID=\"601470\" Type=\"add\" Path=\"/Values/PopulationLevel7/PopulationInputs\" />\r\n\
-  <ModOp GUID=\"999\" Type=\"add\" Path=\"/Values/Building/SomethingElse\" />\r\n\
-  <ModOp GUID=\"114341\" Type=\"addNextSibling\">\r\n\
-    <Asset>\r\n\
-      <Template>Product</Template>\r\n\
-      <Values><Standard><GUID>2000000001</GUID></Standard></Values>\r\n\
-    </Asset>\r\n\
-  </ModOp>\r\n\
-  <ModOp GUID=\"114341\" Type=\"addNextSibling\">\r\n\
-    <Asset>\r\n\
-      <Template>PopulationLevel7</Template>\r\n\
-      <Values><Standard><GUID>7001</GUID></Standard></Values>\r\n\
-    </Asset>\r\n\
-  </ModOp>\r\n\
-  <ModOp GUID=\"601470\" Type=\"add\" Path=\"/Values/PopulationLevel7/PopulationInputs\">one-line payload</ModOp>\r\n\
-  <ModOp GUID=\"601470\" Type=\"add\" Path=\"/Values/PopulationLevel7/PopulationInputs\">\r\n\
-    <Item><Product>1010253</Product></Item>\r\n\
-  </ModOp>\r\n\
-</ModOps>\r\n";
-
 #[test]
-fn split_mod_filters_probes_and_writes_temp_files_only() {
-    let filtered = filter_split_mod_xml(SPLITMOD_ASSETS_XML);
-    assert_eq!(filtered.kept.len(), 5, "{filtered:?}");
-    assert_eq!(filtered.dropped, 2);
-    assert_eq!(filtered.unparsed, 0);
-    assert_eq!(filtered.comment_blocks_skipped, 2);
-    for document in &filtered.kept {
-        assert!(document.starts_with("<ModOps>\n"), "{document}");
-        assert!(document.ends_with("</ModOps>\n"), "{document}");
-    }
-    assert!(filtered.kept[0].contains("ConstructionCategory"));
-    assert!(filtered.kept[1].contains(
-        "<ModOp GUID=\"601470\" Type=\"add\" Path=\"/Values/PopulationLevel7/PopulationInputs\" />"
-    ));
-    assert!(filtered.kept[2].contains("<Template>PopulationLevel7</Template>"));
-    assert!(filtered.kept[2].contains("<GUID>7001</GUID>"));
-    // Fixed: a non-self-closing single-line ModOp keeps its payload instead
-    // of being truncated to a lone </ModOp>.
-    assert!(filtered.kept[3].contains("one-line payload"));
-    assert!(filtered.kept[4].contains("<Item><Product>1010253</Product></Item>"));
-    assert!(
-        filtered
-            .kept
-            .iter()
-            .all(|document| !document.contains("SomethingElse")
-                && !document.contains("<Template>Product</Template>"))
-    );
-
-    let temp = tempfile::tempdir().unwrap();
-    let mods_root = temp.path().join("Anno/mods");
-    let mod_dir = mods_root.join("testmod");
-    let assets = assets_xml_in(&mod_dir);
-    write_file(&assets, SPLITMOD_ASSETS_XML.as_bytes());
-    let report = split_mod(&mods_root, "testmod", temp.path(), None).unwrap();
-    assert_eq!(report.mod_folder, "testmod");
-    assert_eq!(report.assets_path, assets);
-    assert_eq!(report.output_dir, temp.path().join("splitmods"));
-    assert_eq!(report.kept, 5);
-    assert_eq!(report.dropped, 2);
-    assert_eq!(report.unparsed, 0);
-    assert_eq!(report.comment_blocks_skipped, 2);
-    assert_eq!(report.files.len(), 5);
-    for (index, path) in report.files.iter().enumerate() {
-        assert_eq!(
-            path.file_name().unwrap().to_string_lossy(),
-            format!("testmod{index:04}.xml")
-        );
-        assert!(path.starts_with(temp.path().join("splitmods")));
-        assert_eq!(fs::read_to_string(path).unwrap(), filtered.kept[index]);
-    }
-    assert!(!report.output_dir.join("testmod0005.xml").exists());
-    // Source assets.xml is only read, never modified.
-    assert_eq!(fs::read_to_string(&assets).unwrap(), SPLITMOD_ASSETS_XML);
-
-    // Unparsed candidate (DTD is refused by the tolerant parser): counted and
-    // never written as a stray file.
-    let bad_xml = "<ModOps>\n<ModOp GUID=\"1\" Path=\"/Values/PopulationInputs\" /><!DOCTYPE ModOps>\n</ModOps>\n";
-    let bad = filter_split_mod_xml(bad_xml);
-    assert_eq!(bad.kept.len(), 0);
-    assert_eq!(bad.unparsed, 1);
-    assert_eq!(bad.dropped, 0);
-
-    // Missing assets.xml -> ModNotFound (legacy returned 0).
-    fs::create_dir_all(mods_root.join("empty_mod")).unwrap();
-    assert!(matches!(
-        split_mod(&mods_root, "empty_mod", temp.path(), None),
-        Err(ModManagerError::ModNotFound(_))
-    ));
-    // Path traversal / non-component folder names are rejected.
-    for bad_name in ["../escape", "a/b", "a\\b", "", "."] {
-        assert!(
-            matches!(
-                split_mod(&mods_root, bad_name, temp.path(), None),
-                Err(ModManagerError::InvalidFolderName(_))
-            ),
-            "{bad_name:?}"
-        );
-    }
+fn composer_type_uses_the_name_then_the_template() {
+    let dir = tempfile::tempdir().unwrap();
+    let assets = |name: &str, xml: &str| make_mod(dir.path(), name, None, Some(xml));
+    let product = "<ModOps><ModOp><Asset><Template>Product</Template></Asset></ModOp></ModOps>";
+    assert_eq!(composer_type(&assets("_yard_ships", product)), "Ship yard");
+    assert_eq!(composer_type(&assets("_bread", product)), "Product");
+    let fertility = "<ModOps><ModOp><AllowedFertilities><Item><Fertility>1</Fertility></Item></AllowedFertilities></ModOp></ModOps>";
+    assert_eq!(composer_type(&assets("_soil", fertility)), "Fertility");
+    assert_eq!(composer_type(&dir.path().join("missing")), "");
 }
 
 #[test]
-fn split_mod_patches_org_file_in_process_instead_of_xmltest() {
-    let temp = tempfile::tempdir().unwrap();
-    let mods_root = temp.path().join("Anno/mods");
-    let assets_xml = "<?xml version=\"1.0\"?>\n\
-<ModOps>\n\
-  <ModOp GUID=\"601470\" Type=\"add\" Path=\"/Values/PopulationLevel7/PopulationInputs\">\n\
-    <Item><Product>1010253</Product></Item>\n\
-  </ModOp>\n\
-  <ModOp GUID=\"999\" Type=\"add\" Path=\"/Values/Unrelated\" />\n\
-</ModOps>\n";
-    write_file(
-        &assets_xml_in(&mods_root.join("patchmod")),
-        assets_xml.as_bytes(),
-    );
-    let org_path = temp.path().join("000000 BuildMenus.xml");
-    let org_xml = "<ModOps>\n\
-  <ModOp GUID=\"114341\" Type=\"replace\" Path=\"/\">\n\
-    <Asset>\n\
-      <Template>PopulationLevel7</Template>\n\
-      <Values>\n\
-        <Standard><GUID>601470</GUID></Standard>\n\
-        <PopulationLevel7><PopulationInputs></PopulationInputs></PopulationLevel7>\n\
-      </Values>\n\
-    </Asset>\n\
-  </ModOp>\n\
-</ModOps>\n";
-    write_file(&org_path, org_xml.as_bytes());
-    let report = split_mod(&mods_root, "patchmod", temp.path(), Some(&org_path)).unwrap();
-    assert_eq!(report.kept, 1);
-    assert_eq!(report.files.len(), 1);
-    assert_eq!(report.org_file.as_deref(), Some(org_path.as_path()));
-    assert_eq!(report.ops_applied, 1, "{report:?}");
-    assert_eq!(report.ops_skipped_no_match, 0);
-    assert_eq!(report.ops_skipped_unsupported, 0);
-    assert!(report.patch_warnings.is_empty(), "{report:?}");
-    let patched = fs::read_to_string(&org_path).unwrap();
-    assert!(patched.contains("<Product>1010253</Product>"), "{patched}");
-    assert!(patched.contains("<GUID>601470</GUID>"), "{patched}");
-
-    // Unreadable/missing ORGFILE: split files are still produced and the
-    // patch problem is reported as a warning.
-    let report = split_mod(
-        &mods_root,
-        "patchmod",
-        temp.path(),
-        Some(&temp.path().join("missing-buildmenu.xml")),
-    )
-    .unwrap();
-    assert_eq!(report.kept, 1);
-    assert_eq!(report.ops_applied, 0);
-    assert!(!report.patch_warnings.is_empty(), "{report:?}");
+fn underscore_mods_continues_after_a_mod_that_is_in_use() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    for name in ["a", "b"] {
+        make_mod(dir.path(), name, Some("[ModTool]\nProduct\n"), None);
+    }
+    let in_use = dir.path().join("a/open.txt");
+    write_file(&in_use, b"");
+    let _open = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(in_use)
+        .unwrap();
+    let report = underscore_mods_dir(dir.path(), true, false).unwrap();
+    assert_eq!(report.conflicts, [modmanager_rename("a", "_a")]);
+    assert_eq!(report.renamed, [modmanager_rename("b", "_b")]);
+    assert!(dir.path().join("a").is_dir());
 }

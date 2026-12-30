@@ -323,8 +323,6 @@ use crate::form::{
     Condition, ControlSpec, FontSpec, Kind, Lang, Rect, WindowSpec, translate, translation_de,
 };
 use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, wide};
-// Until every window uses `desaturate` itself.
-pub use crate::desaturate::ModalDesaturation;
 use crate::resources::Resources;
 use crate::text_size::string_size;
 

@@ -10,18 +10,16 @@ use std::path::{Path, PathBuf};
 use modtool_core::asset_xml::{Document, NodeId, NodeKind};
 use modtool_features::buildmenu::{
     AssetFiles, BuildMenuEditor, BuildMenuLayout, BuildMenuList, BuildMenuRow, ChainMode,
-    CustomAssetKind, CustomMenuCommand, CustomMenuOutcome, FactoryTierData, IconTable, InsertMode,
-    ModeLabels, NameTable, NewMenuPart, NewMenuWrite, NewProdChainPart, NewProdChainWrite,
-    PoolListRow, ProductionChainExport, Tier1Branch, Tier2Branch, TierSlots,
-    UpdateBuildMenusOptions, append_new_menu_xml_part, append_new_prodchain_xml_part,
-    apply_menu_modops, arr_to_lv, bm_load, bm_refresh_label_text, bm_scroll, bm_update,
-    check_custom_menu_command, clean_string, compose_menu_preview, decal_option_enabled,
-    delete_custom_asset, delete_custom_menu, fix_build_menus, get_custom_mods, get_prodchain_mode,
-    insert_new_menu, insert_new_prodchain, is_custom_menu, load_menu_from_db,
-    load_region_menu_categories, menu_in_use, menu_show_selected, menus_using,
-    merge_modops_fragment, new_menu_btn_delete, new_menu_btn_insert, new_menu_btn_load,
-    new_menu_btn_move, new_menu_get_mods, new_menu_write_file, new_prodchain_load,
-    new_prodchain_write_file, new_prodchains_get_mods, output_build_menu, output_pool_lists,
+    CustomAssetEntry, CustomAssetKind, FactoryTierData, IconTable, InsertMode, ModeLabels,
+    NameTable, NewMenuPart, NewMenuWrite, NewProdChainPart, NewProdChainWrite, PoolListRow,
+    ProductionChainExport, Tier1Branch, Tier2Branch, TierSlots, UpdateBuildMenusOptions,
+    append_new_menu_xml_part, append_new_prodchain_xml_part, apply_menu_modops, arr_to_lv, bm_load,
+    bm_refresh_label_text, bm_scroll, bm_update, clean_string, compose_menu_preview, custom_assets,
+    decal_option_enabled, delete_custom_asset, delete_custom_menu, fix_build_menus,
+    get_prodchain_mode, host_menus, is_custom_menu, load_menu_from_db, load_region_menu_categories,
+    menu_show_selected, menus_using, merge_modops_fragment, new_menu_btn_delete,
+    new_menu_btn_insert, new_menu_btn_load, new_menu_btn_move, new_menu_write_file,
+    new_prodchain_load, new_prodchain_write_file, output_build_menu, output_pool_lists,
     output_production_chain, production_chains_for_building, refresh_global_build_menu_copy,
     remove_all_custom_assets, remove_empty_modops, render_tier_data, unhook_menu,
     update_build_menus,
@@ -671,21 +669,20 @@ fn custom_menu_usage_unhook_and_delete() {
 
     assert!(is_custom_menu(&layout, "1400000001").unwrap());
     assert!(!is_custom_menu(&layout, "1400000099").unwrap());
-    assert!(menu_in_use(&menu_path, "1400000001").unwrap());
-    assert!(!menu_in_use(&menu_path, "1400000099").unwrap());
-    assert!(!menu_in_use(&temp.path().join("missing.xml"), "1400000001").unwrap());
+    assert!(!host_menus(&menu_path, "1400000001").unwrap().is_empty());
+    assert!(host_menus(&menu_path, "1400000099").unwrap().is_empty());
 
     // Host-scoped unhook removes both insertion rows for 112790, not 112791.
     let report = unhook_menu(&menu_path, "1400000001", Some("112790")).unwrap();
     assert_eq!(report.removed, 2);
     assert!(report.changed);
-    assert!(menu_in_use(&menu_path, "1400000001").unwrap());
+    assert!(!host_menus(&menu_path, "1400000001").unwrap().is_empty());
     let doc = parse_file(&menu_path);
     assert_eq!(modops(&doc).len(), 2);
     // Global unhook removes the remaining insertion; the asset definition stays.
     let report = unhook_menu(&menu_path, "1400000001", None).unwrap();
     assert_eq!(report.removed, 1);
-    assert!(!menu_in_use(&menu_path, "1400000001").unwrap());
+    assert!(host_menus(&menu_path, "1400000001").unwrap().is_empty());
     assert!(is_custom_menu(&layout, "1400000001").unwrap());
     assert_eq!(std_guids(&parse_file(&menu_path)), vec!["1400000001"]);
     let again = unhook_menu(&menu_path, "1400000001", None).unwrap();
@@ -833,24 +830,14 @@ fn custom_mods_listing_pairs_assets_and_marks_usage() {
   <ModOp Type="addPrevSibling" GUID="112790" Path="/x"><Item><Building>1400000001</Building></Item></ModOp>
 </ModOps>"#,
     );
-    let names = NameTable::from_pairs([("1400000001", "Custom One"), ("1400000003", "Chain One")]);
-    let list = new_menu_get_mods(&layout, &names, None, false).unwrap();
-    assert_eq!(list.entries.len(), 1);
-    assert_eq!(list.entries[0].guid, "1400000001");
-    assert_eq!(list.entries[0].name, "Custom One");
-    assert_eq!(list.entries[0].folder, "0Menus");
-    assert!(list.entries[0].used);
-    assert_eq!(list.row_texts, vec!["Custom One|1400000001|0Menus"]);
-    let count_only = new_menu_get_mods(&layout, &names, None, true).unwrap();
-    assert_eq!(count_only.count(), 1);
-    assert!(count_only.row_texts.is_empty());
-    // A file without the matching template yields an empty list.
-    assert!(
-        new_prodchains_get_mods(&layout, &names, None, false)
-            .unwrap()
-            .entries
-            .is_empty()
-    );
+    let entry = |guid: &str, used| CustomAssetEntry {
+        guid: guid.to_owned(),
+        used,
+    };
+    let menus = custom_assets(&layout, CustomAssetKind::Menu).unwrap();
+    assert_eq!(menus, [entry("1400000001", true)]);
+    let chains = custom_assets(&layout, CustomAssetKind::Chain).unwrap();
+    assert!(chains.is_empty(), "no file");
 
     let chains = layout.custom_assets_path(CustomAssetKind::Chain);
     write_file(
@@ -860,26 +847,8 @@ fn custom_mods_listing_pairs_assets_and_marks_usage() {
   <ModOp Type="addPrevSibling" GUID="112790" Path="/x"><Item><Building>1400000003</Building></Item></ModOp>
 </ModOps>"#,
     );
-    let list = new_prodchains_get_mods(&layout, &names, None, false).unwrap();
-    assert_eq!(list.entries.len(), 1);
-    assert_eq!(list.entries[0].guid, "1400000003");
-    assert_eq!(list.entries[0].name, "Chain One");
-    assert_eq!(list.entries[0].folder, "0Chains");
-    assert!(list.entries[0].used);
-    assert_eq!(list.row_texts, vec!["Chain One|1400000003|0Chains"]);
-    // Explicit mod_root override behaves like the default root.
-    let overridden = new_menu_get_mods(&layout, &names, Some(&layout.mods_root), false).unwrap();
-    assert_eq!(overridden.entries.len(), 1);
-    let empty_root =
-        new_menu_get_mods(&layout, &names, Some(&temp.path().join("none")), false).unwrap();
-    assert!(empty_root.entries.is_empty());
-    assert_eq!(
-        get_custom_mods(&layout, CustomAssetKind::Menu, "Other", &names, None, false)
-            .unwrap()
-            .entries
-            .len(),
-        0
-    );
+    let chains = custom_assets(&layout, CustomAssetKind::Chain).unwrap();
+    assert_eq!(chains, [entry("1400000003", true)]);
 }
 
 // ---------------------------------------------------------------------------
@@ -1623,10 +1592,9 @@ fn new_menu_write_file_and_insert_roundtrip() {
     assert_eq!(modops(&agg_doc).len(), 2);
     assert_eq!(menu_items(&agg_doc, "1400000001"), ["1", "2"]);
     assert!(is_custom_menu(&layout, "1400000001").unwrap());
-    let listing = new_menu_get_mods(&layout, &NameTable::new(), None, false).unwrap();
-    assert_eq!(listing.entries.len(), 1);
-    assert!(listing.entries[0].used);
-    assert_eq!(listing.row_texts, vec!["1400000001|1400000001|0Menus"]);
+    let listing = custom_assets(&layout, CustomAssetKind::Menu).unwrap();
+    assert_eq!(listing.len(), 1);
+    assert!(listing[0].used);
     let icon_dest = layout
         .custom_mod_dir(CustomAssetKind::Menu)
         .join("data/modgraphics/icons/icon_test.png");
@@ -1654,14 +1622,24 @@ fn new_menu_write_file_and_insert_roundtrip() {
     assert_eq!(report2.stale_modops_removed, 1);
     let agg_doc = parse_file(&report2.aggregate_file);
     assert_eq!(modops(&agg_doc).len(), 2);
-    assert!(menu_in_use(&report2.aggregate_file, "1400000001").unwrap());
+    assert!(
+        !host_menus(&report2.aggregate_file, "1400000001")
+            .unwrap()
+            .is_empty()
+    );
 
     // BTINSERT flow: unhook old insertion, then write a new insertion.
     let write3 = NewMenuWrite {
         insert_mode: InsertMode::Before,
         ..write.clone()
     };
-    let report3 = insert_new_menu(&layout, &write3, &icons).unwrap();
+    unhook_menu(
+        &layout.custom_assets_path(CustomAssetKind::Menu),
+        "1400000001",
+        None,
+    )
+    .unwrap();
+    let report3 = new_menu_write_file(&layout, &write3, &icons).unwrap();
     let agg_doc = parse_file(&report3.aggregate_file);
     assert_eq!(modops(&agg_doc).len(), 2);
     let insertion: Vec<_> = modops(&agg_doc)
@@ -1785,16 +1763,14 @@ fn new_prodchain_write_file_merges_triggers_and_replaces_old_entries() {
         .as_deref(),
         Some("My Chain 1.0")
     );
-    let listing = new_prodchains_get_mods(&layout, &NameTable::new(), None, false).unwrap();
-    assert_eq!(listing.entries.len(), 2);
+    let listing = custom_assets(&layout, CustomAssetKind::Chain).unwrap();
+    assert_eq!(listing.len(), 2);
     let mine = listing
-        .entries
         .iter()
         .find(|entry| entry.guid == "1400000010")
         .unwrap();
     assert!(mine.used);
     let other = listing
-        .entries
         .iter()
         .find(|entry| entry.guid == "1400000011")
         .unwrap();
@@ -1806,7 +1782,13 @@ fn new_prodchain_write_file_merges_triggers_and_replaces_old_entries() {
         triggers_xml: None,
         ..write.clone()
     };
-    let report2 = insert_new_prodchain(&layout, &write2, &icons).unwrap();
+    unhook_menu(
+        &layout.custom_assets_path(CustomAssetKind::Chain),
+        "1400000010",
+        None,
+    )
+    .unwrap();
+    let report2 = new_prodchain_write_file(&layout, &write2, &icons).unwrap();
     assert_eq!(report2.asset_modops_removed, 1);
     let agg_doc = parse_file(&report2.aggregate_file);
     let insertions: Vec<_> = modops(&agg_doc)
@@ -2616,195 +2598,6 @@ fn fix_build_menus_collects_menu_modops_from_target() {
     let doc = parse_file(&output_path);
     assert_eq!(modops(&doc).len(), 3);
     assert!(output_path.exists());
-}
-
-// ---------------------------------------------------------------------------
-// CHECKCUSTOMMENU
-// ---------------------------------------------------------------------------
-
-#[test]
-fn custom_menu_command_dispatch() {
-    let temp = tempfile::TempDir::new().unwrap();
-    let layout = temp_layout(&temp);
-    let t_all = layout.t_all_dir();
-    write_file(
-        &t_all.join("1400000003 [Menu].xml"),
-        r#"<ModOps><ModOp Type="addnextsibling" GUID="112790"><Asset><Template>ConstructionCategory</Template><Values><Standard><GUID>1400000003</GUID><Name>Menu</Name></Standard></Values></Asset></ModOp></ModOps>"#,
-    );
-    write_file(
-        &t_all.join("1400000004 [Chain].xml"),
-        r#"<ModOps><ModOp Type="addnextsibling" GUID="112790"><Asset><Template>ProductionChain</Template><Values><Standard><GUID>1400000004</GUID><Name>Chain</Name></Standard></Values></Asset></ModOp></ModOps>"#,
-    );
-    write_file(
-        &t_all.join("1400000005 [Weird].xml"),
-        r#"<ModOps><ModOp Type="addnextsibling" GUID="112790"><Asset><Template>Product</Template><Values><Standard><GUID>1400000005</GUID><Name>Weird</Name></Standard></Values></Asset></ModOp></ModOps>"#,
-    );
-    let assets = AssetFiles::single(&t_all);
-
-    let outcome = check_custom_menu_command(
-        &layout,
-        &assets,
-        CustomMenuCommand::AddSubMenu,
-        "112790",
-        "1400000003",
-        "1400000099",
-    )
-    .unwrap();
-    let CustomMenuOutcome::Plan(plan) = outcome else {
-        panic!("expected a dialog plan");
-    };
-    assert_eq!(plan.kind, CustomAssetKind::Menu);
-    assert_eq!(plan.host_menu, "112790");
-    assert_eq!(plan.host_item, "1400000003");
-    assert_eq!(plan.force_guid.as_deref(), Some("1400000099"));
-    assert!(plan.new);
-    assert!(!plan.exclusive);
-    assert_eq!(plan.template_filter, "ConstructionCategory");
-    assert_eq!(plan.current_object, "1400000099");
-    assert!(!CustomMenuOutcome::Plan(plan.clone()).needs_refresh());
-
-    // Existing custom menu flips NEW to false.
-    write_file(
-        &layout.custom_assets_path(CustomAssetKind::Menu),
-        r#"<ModOps><ModOp Type="addnextsibling" GUID="112790"><Asset><Template>ConstructionCategory</Template><Values><Standard><GUID>1400000001</GUID><Name>Existing</Name></Standard></Values></Asset></ModOp></ModOps>"#,
-    );
-    let outcome = check_custom_menu_command(
-        &layout,
-        &assets,
-        CustomMenuCommand::AddSubMenu,
-        "112790",
-        "1400000003",
-        "1400000099",
-    )
-    .unwrap();
-    let CustomMenuOutcome::Plan(plan) = outcome else {
-        panic!("expected a dialog plan");
-    };
-    assert!(!plan.new);
-
-    // AddProdChain: new chain dialog with the current object loaded.
-    let outcome = check_custom_menu_command(
-        &layout,
-        &assets,
-        CustomMenuCommand::AddProdChain,
-        "112790",
-        "1400000003",
-        "1400000099",
-    )
-    .unwrap();
-    let CustomMenuOutcome::Plan(plan) = outcome else {
-        panic!("expected a dialog plan");
-    };
-    assert_eq!(plan.kind, CustomAssetKind::Chain);
-    assert_eq!(plan.template_filter, "ProductionChain");
-    assert!(plan.new);
-
-    // EditMenu resolves the clicked object's template.
-    let outcome = check_custom_menu_command(
-        &layout,
-        &assets,
-        CustomMenuCommand::EditMenu,
-        "112790",
-        "1400000003",
-        "1400000099",
-    )
-    .unwrap();
-    let CustomMenuOutcome::Plan(plan) = outcome else {
-        panic!("expected a dialog plan");
-    };
-    assert_eq!(plan.kind, CustomAssetKind::Menu);
-    assert_eq!(plan.force_guid.as_deref(), Some("1400000003"));
-    let outcome = check_custom_menu_command(
-        &layout,
-        &assets,
-        CustomMenuCommand::EditMenu,
-        "112790",
-        "1400000004",
-        "1400000099",
-    )
-    .unwrap();
-    let CustomMenuOutcome::Plan(plan) = outcome else {
-        panic!("expected a dialog plan");
-    };
-    assert_eq!(plan.kind, CustomAssetKind::Chain);
-    let outcome = check_custom_menu_command(
-        &layout,
-        &assets,
-        CustomMenuCommand::EditMenu,
-        "112790",
-        "1400000005",
-        "1400000099",
-    )
-    .unwrap();
-    assert_eq!(outcome, CustomMenuOutcome::Nothing);
-
-    // SubMenus / ProdChains start from the current editor object.
-    let outcome = check_custom_menu_command(
-        &layout,
-        &assets,
-        CustomMenuCommand::SubMenus,
-        "112790",
-        "1400000003",
-        "1400000099",
-    )
-    .unwrap();
-    let CustomMenuOutcome::Plan(plan) = outcome else {
-        panic!("expected a dialog plan");
-    };
-    assert_eq!(plan.kind, CustomAssetKind::Menu);
-    assert!(plan.force_guid.is_none());
-    assert_eq!(plan.host_item, "1400000003");
-    assert!(!plan.new);
-    let outcome = check_custom_menu_command(
-        &layout,
-        &assets,
-        CustomMenuCommand::ProdChains,
-        "112790",
-        "1400000003",
-        "1400000099",
-    )
-    .unwrap();
-    let CustomMenuOutcome::Plan(plan) = outcome else {
-        panic!("expected a dialog plan");
-    };
-    assert_eq!(plan.kind, CustomAssetKind::Chain);
-    assert!(plan.force_guid.is_none());
-    assert!(plan.new);
-
-    // DeleteCustomMenu removes insertion items from the aggregate.
-    write_file(
-        &layout.custom_assets_path(CustomAssetKind::Menu),
-        r#"<ModOps>
-  <ModOp Type="addnextsibling" GUID="112790"><Asset><Template>ConstructionCategory</Template><Values><Standard><GUID>1400000001</GUID><Name>Existing</Name></Standard></Values></Asset></ModOp>
-  <ModOp Type="addPrevSibling" GUID="112790" Path="/Values/ConstructionCategory/BuildingList/Item[Building=2]"><Item><Building>1400000003</Building></Item></ModOp>
-</ModOps>"#,
-    );
-    let outcome = check_custom_menu_command(
-        &layout,
-        &assets,
-        CustomMenuCommand::DeleteCustomMenu,
-        "112790",
-        "1400000003",
-        "1400000099",
-    )
-    .unwrap();
-    let CustomMenuOutcome::Deleted(report) = &outcome else {
-        panic!("expected a delete outcome");
-    };
-    assert!(report.menus_updated);
-    assert_eq!(report.items_removed, 1);
-    assert!(outcome.needs_refresh());
-    // Empty selection yields Nothing for click-driven commands.
-    let outcome = check_custom_menu_command(
-        &layout,
-        &assets,
-        CustomMenuCommand::DeleteCustomMenu,
-        "112790",
-        "",
-        "1400000099",
-    )
-    .unwrap();
-    assert_eq!(outcome, CustomMenuOutcome::Nothing);
 }
 
 // ---------------------------------------------------------------------------

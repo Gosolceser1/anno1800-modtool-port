@@ -317,6 +317,7 @@ use windows_sys::Win32::UI::Shell::ShellExecuteW;
 
 use crate::form::{ControlSpec, FontSpec, Kind, Lang, translate};
 use crate::form_data_extra;
+use crate::messages::Messages;
 use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages};
 use crate::resources::Resources;
 use crate::texts::GameTexts;
@@ -1717,11 +1718,29 @@ pub fn open_about(options: AboutOptions<'_>) -> Result<AboutOutcome, String> {
                         Err(error) => Some(format!("Release unused GUIDs failed: {error}")),
                     },
                     None => match dialog.release_unused_guids() {
-                        Ok(outcome) => Some(format!(
-                            "{}{}",
-                            outcome.released_count(),
-                            translate(lang, GUID_RELEASED_SUFFIX)
-                        )),
+                        Ok(outcome) => {
+                            crate::guids::start_session(
+                                &outcome.registry,
+                                dialog.settings.base_guid,
+                            );
+                            let text = format!(
+                                "{}{}",
+                                outcome.released_count(),
+                                translate(lang, GUID_RELEASED_SUFFIX)
+                            );
+                            if on_notice.is_some() {
+                                Some(text)
+                            } else {
+                                // Green, with an OK button (47994).
+                                Messages::new(resources, lang, false).info(
+                                    dialog.form.hwnd,
+                                    &text,
+                                    0,
+                                    COL_GREEN,
+                                );
+                                None
+                            }
+                        }
                         Err(error) => Some(format!("Release unused GUIDs failed: {error}")),
                     },
                 },

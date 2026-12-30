@@ -3,13 +3,12 @@
 use std::fs;
 use std::path::Path;
 
-use modtool_core::asset_xml::Document;
 use modtool_features::guid::{
     ASSETS_XML_RELATIVE, CACHE_FILE_NAME, FixScope, GUID_MIN, GuidCache, GuidField,
     GuidManagerError, LANGUAGE_TEXT_FILES, PARTICIPANTS, Region, ReleaseRoots, UsedGuidsSource,
-    add_guids_from_texts_file, add_used_guid, convert_guid, default_workforce_catalog,
+    add_guids_from_texts_file, add_used_guid, change_mod_guid, convert_guid, default_workforce_catalog,
     fix_double_guids, guid_check, is_free_guid, is_sep_mod, load_used_guids, read_xml_list_guids,
-    release_unused_guids, replace_guid_references, resolve_mod_folder, scan_double_guids,
+    mod_guids, release_unused_guids, resolve_mod_folder, scan_double_guids,
     valid_guid,
 };
 use modtool_mods::guid::{DEFAULT_BASE_GUID, Guid, GuidRegistry, LEGACY_RESERVED_GUIDS};
@@ -379,10 +378,6 @@ fn fix_renumbers_cross_mod_and_same_mod_duplicates() {
     assert_eq!(b_assign.new_guid, BASE);
     assert_eq!(b_assign.scope, FixScope::WholeMod);
     assert_eq!(b_assign.fields, vec![GuidField::StandardGuid]);
-    assert_eq!(
-        b_assign.references, 2,
-        "GUID + Asset reference; comment untouched"
-    );
 
     let c_assign = report
         .assignments
@@ -448,27 +443,23 @@ fn fix_renumbers_cross_mod_and_same_mod_duplicates() {
 }
 
 #[test]
-fn replace_guid_references_is_xml_aware() {
-    let mut doc = Document::parse(
-        "<Root a=\"1500000000\" b=\"other\"><GUID>1500000000</GUID><Ref> 1500000000 </Ref><!-- 1500000000 --><![CDATA[1500000000]]><Text>1500000000x</Text></Root>",
-    )
-    .unwrap();
-    let replaced = replace_guid_references(&mut doc, "1500000000", "1400000000");
-    assert_eq!(
-        replaced, 4,
-        "attribute, text node, trimmed text node and CDATA GUID value"
-    );
-    let out = doc.to_string();
-    assert!(out.contains("a=\"1400000000\""), "{out}");
-    assert!(out.contains("<GUID>1400000000</GUID>"));
-    assert!(out.contains("<Ref>1400000000</Ref>"));
-    assert!(
-        out.contains("<!-- 1500000000 -->"),
-        "comments are untouched"
-    );
-    assert!(out.contains("<![CDATA[1400000000]]>"));
-    assert!(out.contains("<Text>1500000000x</Text>"));
-    assert!(out.contains("b=\"other\""));
+fn a_changed_guid_is_replaced_everywhere_in_its_mod() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("_Beer");
+    let xml = "\u{feff}<ModOps>\r\n<ModOp Path=\"//Asset[Values/Standard/GUID='1500000000']\" GUID='1500000000'/>\r\n<GUID>1500000000</GUID><Icon>1500000000.png</Icon></ModOps>";
+    fs::create_dir_all(folder.join(ASSETS).parent().unwrap()).unwrap();
+    fs::write(folder.join(ASSETS), xml).unwrap();
+    texts(&folder, "texts_german.xml", &[1_500_000_000, 1_500_000_001]);
+    assert_eq!(change_mod_guid(&folder, 1_500_000_000, BASE).unwrap(), 4);
+    let new = read(&folder.join(ASSETS));
+    let expected = xml
+        .replace("'1500000000'", "'1400000000'")
+        .replace(">1500000000<", ">1400000000<");
+    assert_eq!(new, expected, "nothing else changes");
+    let texts = read(&folder.join("data/config/gui/texts_german.xml"));
+    assert!(texts.contains("<GUID>1400000000</GUID>") && texts.contains("<GUID>1500000001</GUID>"));
+    let guids = mod_guids(&folder).unwrap();
+    assert!(guids.is_empty(), "no Standard element: {guids:?}");
 }
 
 #[test]

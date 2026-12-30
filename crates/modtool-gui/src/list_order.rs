@@ -75,12 +75,17 @@ pub(crate) fn row_at(list: HWND, position: usize) -> usize {
 
 /// A new row, shown at `position` (Windows puts it in the middle of a list
 /// with `LVS_SORTASCENDING`); in a sorted list it gets the next free number.
-pub(crate) fn added(list: HWND, position: usize) {
+/// Returns `false` for a list without own numbers: there the later rows move
+/// down.
+pub(crate) fn added(list: HWND, position: usize) -> bool {
     SHOWN.with(|shown| {
-        if let Some(rows) = shown.borrow_mut().get_mut(&(list as isize)) {
-            rows.insert(position.min(rows.len()), rows.len());
-        }
-    });
+        let mut shown = shown.borrow_mut();
+        let Some(rows) = shown.get_mut(&(list as isize)) else {
+            return false;
+        };
+        rows.insert(position.min(rows.len()), rows.len());
+        true
+    })
 }
 
 /// The rows with these numbers were deleted; the ones after them move up.
@@ -256,8 +261,9 @@ mod tests {
             [row_at(list, 0), row_at(list, 1), row_at(list, 2)],
             [1, 2, 0]
         );
-        added(list, 3);
-        assert_eq!(position(list, 3), 3);
+        added(list, 1);
+        assert_eq!(position(list, 3), 1);
+        assert_eq!(row_at(list, 2), 2);
         reset(list);
         assert_eq!(position(list, 2), 2);
     }
