@@ -142,15 +142,7 @@ impl Tools<'_> {
     /// Tools menu `$M_DEFFERTILITY`: native `CREATEFERTILITYGUI` (F29,
     /// 58707–58795).
     pub(crate) fn open_fertility_dialog(&self) {
-        let options = fertility_options(self.hwnd, self.lang, self.resources);
-        if let Err(error) = crate::fertility_ui::create_fertility_gui(options, self.resources) {
-            message_box(
-                self.hwnd,
-                &format!("Could not open the Fertility Editor: {error}"),
-                APP_TITLE,
-                0x30,
-            );
-        }
+        crate::fertility_ui::edit_fertilities(self.hwnd, self.lang, self.resources);
     }
 
     /// Emergency trigger (`$M_DEFEMERGENCY`).
@@ -349,7 +341,7 @@ impl Tools<'_> {
         message_box(self.hwnd, text, APP_TITLE, YES_NO) == ID_YES
     }
 
-    fn settings(&self) -> modtool_features::settings::Settings {
+    pub(crate) fn settings(&self) -> modtool_features::settings::Settings {
         modtool_features::settings::Settings::load(&crate::paths::home(self.resources))
             .map(|load| load.settings)
             .unwrap_or_default()
@@ -517,7 +509,7 @@ pub(crate) fn model_guid_for_file(
         .iter()
         .find(|guid| {
             editor_files.is_some_and(|files| {
-                crate::clonefarmfield_ui::find_field_wrapper(files, guid, false).is_some()
+                crate::load_helpers::object_file(files, guid, false).is_some()
             })
         })
         .or(guids.first())
@@ -764,31 +756,6 @@ pub(crate) fn mod_tools_manager(resources: &Resources) -> modtool_features::modm
     modtool_features::modmanager::ModManager::new(&home, crate::paths::game_dir(resources))
         .with_new_mods_dir(crate::paths::new_mods_dir(resources))
         .with_modtool_first(settings.modtool_first)
-}
-
-/// Opening options for `CREATEFERTILITYGUI` (F29): the module's sandbox
-/// layout keeps the pristine `EditorFiles/Fertility` template read-only from
-/// the resources, while the working copy, `new_mods` and the auto-install game
-/// `mods` folder live in the writable `<settings-app-root>/mod-tools` sandbox
-/// (deviation: the original installed into `$GGANNOPATH\mods`; the shipped
-/// tree and the user's game folder stay untouched).
-pub(crate) fn fertility_options(
-    parent: HWND,
-    lang: Lang,
-    resources: &Resources,
-) -> crate::fertility_ui::FertilityOptions {
-    let root = crate::paths::home(resources);
-    let mut options = crate::fertility_ui::FertilityOptions::sandbox(parent, lang, resources);
-    options.layout.work_dir = root.join("Temp").join("Fertility");
-    options.layout.new_mods_dir = crate::paths::new_mods_dir(resources);
-    options.layout.game_mods_dir = Some(crate::paths::game_mods_dir(resources));
-    // `$G_AUTOINSTALL` (38377, default 1) from the settings INI.
-    options.auto_install = modtool_features::settings::Settings::load(
-        &crate::settings_ui::settings_app_root(resources),
-    )
-    .map(|load| load.settings.auto_install)
-    .unwrap_or(true);
-    options
 }
 
 /// Recursive copy used to seed the writable tool sandbox from read-only

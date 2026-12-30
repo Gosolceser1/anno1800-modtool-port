@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use modtool_anno::splitter::serialize_asset_xml;
 use modtool_core::autoit::autoit_int;
 use modtool_features::buildmenu::{BuildMenuLayout, InsertMode};
-use modtool_features::editors::{FactoryIndex, fix_main_factory};
+use modtool_features::editors::{FactoryIndex, clone_farm_field_wrapper, fix_main_factory};
 use modtool_features::export::{ExportRequest, LanguagesRequest, ModToolData};
 use modtool_features::settings::Settings;
 use modtool_features::translation::GameTextDictionary;
@@ -25,14 +25,14 @@ use crate::createmod_ui::CreateModRequest;
 use crate::desaturate::ModalDesaturation;
 use crate::editor_tools::*;
 use crate::finder_ui::FinderCatalog;
-use crate::form::{Kind, Lang, translate};
+use crate::form::{COL_GREEN, Kind, Lang, translate};
 use crate::form_data_buildings::{
     FACTORY_CONTROLS, FACTORY_EXTRAS_CONTROLS, FACTORY_EXTRAS_WINDOW, FACTORY_MENUS,
     FACTORY_WINDOW, FARM_CONTROLS, FARM_EXTRAS_CONTROLS, FARM_EXTRAS_WINDOW, FARM_MENUS,
     FARM_WINDOW,
 };
 use crate::history_side::HistoryHost;
-use crate::load_helpers::show_guid;
+use crate::load_helpers::{object_file, show_guid};
 use crate::loader::{CatalogLoader, LoadTarget, LoadedCatalog, LoaderEvent, load_object};
 use crate::menu_panel::{self, MenuPanel, PanelHost, PanelObject, menu_use, set_rows_mode};
 use crate::model_viewer::{

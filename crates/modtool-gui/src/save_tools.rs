@@ -392,7 +392,7 @@ pub(crate) fn append_export_triggers(
 /// the game's own objects.
 pub(crate) fn load_modtool_block(editor_files: Option<&Path>, guid: &str) -> Option<ModToolBlock> {
     let prefer_mods = crate::quickload::quickload_memory().prefer_mods;
-    let file = crate::clonefarmfield_ui::find_field_wrapper(editor_files?, guid, prefer_mods)?;
+    let file = crate::load_helpers::object_file(editor_files?, guid, prefer_mods)?;
     if !file.to_string_lossy().contains("_MOD].xml") {
         return None;
     }
@@ -411,7 +411,7 @@ pub(crate) fn keep_working_copy(resources: &Resources, guid: &str) {
     }
     let prefer_mods = crate::quickload::quickload_memory().prefer_mods;
     let Some(file) = resources.editor_files.as_deref().and_then(|dir| {
-        crate::clonefarmfield_ui::find_field_wrapper(dir, guid.trim(), prefer_mods)
+        crate::load_helpers::object_file(dir, guid.trim(), prefer_mods)
     }) else {
         return;
     };
