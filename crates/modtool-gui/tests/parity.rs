@@ -893,8 +893,8 @@ fn native_style_rules_match_autoit_documentation() {
         !is_drag_handle(spec("I0010")),
         "button is not a drag handle"
     );
-    // Updown: UDS_ALIGNLEFT|UDS_SETBUDDYINT.
-    assert_eq!(native_style(spec("I0140")), 0xA | 0x5000_0000);
+    // Updown: UDS_ALIGNLEFT|UDS_SETBUDDYINT and, not in the original, UDS_NOTHOUSANDS.
+    assert_eq!(native_style(spec("I0140")), 0x8A | 0x5000_0000);
     // ListView $LPRODUCTLISTS: LVS_REPORT|LVS_SHOWSELALWAYS|LVS_SORTASCENDING. WS_TABSTOP is
     // not in the documentation, but the running original has it.
     assert_eq!(
