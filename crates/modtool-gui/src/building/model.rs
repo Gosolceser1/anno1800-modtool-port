@@ -33,13 +33,6 @@ impl BuildingKind {
         }
     }
 
-    pub fn editor_title(self) -> &'static str {
-        match self {
-            BuildingKind::Farm => "Farm Editor",
-            BuildingKind::Factory => "Factory Editor",
-        }
-    }
-
     pub fn appmode(self) -> &'static str {
         match self {
             BuildingKind::Farm => "Farm",
@@ -155,10 +148,6 @@ pub struct BuildingModel {
 }
 
 impl BuildingModel {
-    pub fn icon_for_participant(&self) -> Option<&'static str> {
-        let index = self.participant_index?;
-        Some(participant_image(index))
-    }
 
     pub fn display_name(&self) -> &str {
         if self.name.trim().is_empty() {

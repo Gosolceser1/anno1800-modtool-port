@@ -26,8 +26,6 @@ use crate::tables;
 
 /// `$GUIW` (74585).
 pub const TRANSLATOR_WIDTH: i32 = 400;
-/// `$GUIH = $G_GUI_H` (74586).
-pub const TRANSLATOR_HEIGHT: i32 = 692;
 /// `$G_GUI_W` of the main shell used for `$GX = $G_GUI_X + $G_GUI_W` (74597).
 const MAIN_W: i32 = 1600;
 const VK_ESCAPE: u32 = 0x1B;

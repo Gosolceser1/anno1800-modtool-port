@@ -418,11 +418,3 @@ pub(super) fn is_real_input() -> bool {
     let mut source: INPUT_MESSAGE_SOURCE = unsafe { std::mem::zeroed() };
     unsafe { GetCurrentInputMessageSource(&mut source) != 0 && source.originId == IMO_HARDWARE }
 }
-
-/// Block until at least one message arrives (used for tests/smoke where the
-/// caller explicitly pumps).
-pub fn wait_message() {
-    unsafe {
-        MsgWaitForMultipleObjects(0, std::ptr::null(), 0, 100, QS_ALLINPUT);
-    }
-}

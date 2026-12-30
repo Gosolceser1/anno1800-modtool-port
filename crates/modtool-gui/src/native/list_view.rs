@@ -491,23 +491,6 @@ impl NativeForm {
         }
     }
 
-    /// Add or remove `LVS_SINGLESEL`.
-    pub fn listview_allow_multi_select(&self, var: &str, allow: bool) {
-        const LVS_SINGLESEL: isize = 0x0004;
-        let Some(hwnd) = self.hwnd_by_var(var) else {
-            return;
-        };
-        unsafe {
-            let style = GetWindowLongPtrW(hwnd, GWL_STYLE);
-            let style = if allow {
-                style & !LVS_SINGLESEL
-            } else {
-                style | LVS_SINGLESEL
-            };
-            SetWindowLongPtrW(hwnd, GWL_STYLE, style);
-        }
-    }
-
     /// All rows with `LVIS_SELECTED` set, in ascending order.
     pub fn listview_selected_rows(&self, var: &str) -> Vec<usize> {
         let Some(hwnd) = self.hwnd_by_var(var) else {
@@ -603,16 +586,6 @@ impl NativeForm {
         });
         unsafe {
             InvalidateRect(hwnd, std::ptr::null(), 0);
-        }
-    }
-
-    /// Draw the rows with one of `values` in `column` bold and dark blue.
-    pub fn listview_strong_rows(&self, var: &str, column: usize, values: HashSet<String>) {
-        if let Some(list) = self.hwnd_by_var(var) {
-            strong_rows::set(list, column, values);
-            unsafe {
-                InvalidateRect(list, std::ptr::null(), 0);
-            }
         }
     }
 

@@ -64,13 +64,6 @@ impl PopulationDemandEditor {
         }
     }
 
-    /// New editor state with a loaded `TEXTFORID` dictionary.
-    pub fn with_texts(layout: DemandLayout, texts: GameTexts) -> Self {
-        let mut editor = Self::new(layout);
-        editor.texts = texts;
-        editor
-    }
-
     /// Working paths (`Temp/Population`, `EditorFiles/Population`).
     pub fn layout(&self) -> &DemandLayout {
         &self.layout

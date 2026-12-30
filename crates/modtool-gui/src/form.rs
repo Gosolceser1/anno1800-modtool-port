@@ -195,10 +195,6 @@ pub const DEFMAINCOLOR: u32 = 15_261_865;
 /// `_WINAPI_SETLAYEREDWINDOWATTRIBUTES($GUI, 16711935)` — magenta colour key
 /// (`#FF00FF`) on every `WS_EX_LAYERED` window.
 pub const LAYERED_COLOR_KEY: u32 = 0x00FF_00FF;
-/// `$GUI_BKCOLOR_TRANSPARENT` marker stored in [`ControlSpec::bg`].
-pub const BKCOLOR_TRANSPARENT: i32 = -2;
-/// Generated-spec marker for the inherited/default background ([`ControlSpec::bg`]).
-pub const BKCOLOR_DEFAULT: i32 = -3;
 
 /// Convert an AutoIt RGB value (`0xRRGGBB`, as used by `$COL_*` and
 /// `GUICtrlSetBkColor`) to `#RRGGBB` upper-case hex (evidence/debug helper).
@@ -306,11 +302,6 @@ impl ControlSpec {
         } else {
             self.image
         }
-    }
-
-    /// Tooltip shown by the original after the `SET*TIPS` pass.
-    pub fn effective_tooltip(self, lang: Lang) -> &'static str {
-        self.tooltip(lang)
     }
 }
 
@@ -627,11 +618,6 @@ pub fn language_button_image(lang: Lang) -> &'static str {
         Lang::Spanish => "bt_glang_spa.bmp",
         Lang::Taiwanese => "bt_glang_taiwanese.bmp",
     }
-}
-
-/// `$G_LANG_SUFFIX` / language index for the language flag image and trans file.
-pub fn lang_suffix(lang: Lang) -> &'static str {
-    lang.suffix()
 }
 
 #[cfg(test)]

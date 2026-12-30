@@ -316,7 +316,7 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let form = window();
         form.set_text("$INAME", "Käse");
-        form.set_check_state("$CEUROPE", 1);
+        form.set_check_state("$CMODERATE", 1);
         let row = ["Food", "120035", "3"].map(str::to_owned);
         form.listview_add_row(LIST, &row);
         save(&form, folder.path(), EditorKind::Product, Some("a/b.png"));
@@ -336,7 +336,7 @@ mod tests {
         let icon = restore(&other, folder.path(), EditorKind::Product);
         assert_eq!(icon.as_deref(), Some("a\\b.png"));
         assert_eq!(other.text("$INAME"), "Käse");
-        assert!(other.is_checked("$CEUROPE"));
+        assert!(other.is_checked("$CMODERATE"));
         assert_eq!(other.listview_count(LIST), 1);
         assert_eq!(other.listview_cells(LIST, 0, 3), row);
         assert!(files(folder.path()).is_empty());

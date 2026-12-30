@@ -13,8 +13,6 @@ use crate::resources::Resources;
 
 /// `$G_ASSETXML` — compiled/generated asset patches path inside a mod.
 pub const ASSETS_XML_RELATIVE_PATH: &str = "data/config/export/main/asset/assets.xml";
-/// `data/config/gui/` — localization files (Anno 1800 mod loader path).
-pub const TEXTS_RELATIVE_DIR: &str = "data/config/gui";
 /// Legacy ModTool tag sidecar.
 pub const MODTOOL_TAG_FILE: &str = "modtool.tag";
 /// `$G_BASEGUIDLOWEST` (38958).

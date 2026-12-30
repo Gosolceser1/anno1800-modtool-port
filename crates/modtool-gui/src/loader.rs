@@ -696,28 +696,6 @@ impl CatalogLoader {
 // Small shared helpers
 // ---------------------------------------------------------------------------
 
-/// Wait for a loader to finish, for headless tests and smoke checks.
-///
-/// Returns `None` if `timeout` elapses first. Progress events are discarded.
-pub fn wait_for_loader(
-    loader: &mut CatalogLoader,
-    timeout: Duration,
-) -> Option<Result<LoadedCatalog, LoadError>> {
-    let deadline = Instant::now() + timeout;
-    loop {
-        for event in loader.poll() {
-            if let LoaderEvent::Finished(result) = event {
-                return Some(*result);
-            }
-        }
-        if Instant::now() >= deadline {
-            loader.cancel();
-            return None;
-        }
-        thread::sleep(Duration::from_millis(10));
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

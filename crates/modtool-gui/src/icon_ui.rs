@@ -457,11 +457,6 @@ impl ImportImageDialog {
         &self.destination
     }
 
-    /// `$ORG` – the resized (128×128) original.
-    pub fn original_image(&self) -> &RgbaImage {
-        &self.original
-    }
-
     /// `$IMG` – the editable 128×128 image.
     pub fn current_image(&self) -> &RgbaImage {
         &self.image
@@ -470,11 +465,6 @@ impl ImportImageDialog {
     /// `$IMGB` – `back_empty.bmp` resized to 128×128.
     pub fn background_image(&self) -> &RgbaImage {
         &self.background
-    }
-
-    /// Last composed 128×128 preview.
-    pub fn preview_image(&self) -> &RgbaImage {
-        &self.preview
     }
 
     /// Preview pixel at the 128×128 image coordinates.
@@ -631,13 +621,6 @@ impl ImportImageDialog {
         self.recompute_key_range();
         self.key_active = true;
         self.refresh_preview();
-    }
-
-    /// Pen size input (clamped to 1..128, deviation 3).
-    pub fn set_pen_size(&mut self, pen_size: i32) {
-        self.pen_size = pen_size.clamp(1, 128);
-        self.form
-            .set_text("$BTCHOOSEPENSIZE", &self.pen_size.to_string());
     }
 
     /// `$CBIUSEMAGENTA` (preview background: solid magenta vs `back_empty`).

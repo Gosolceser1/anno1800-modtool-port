@@ -11,10 +11,6 @@ impl PublicApp {
         self.read_form()
     }
 
-    pub fn test_report(&self) -> String {
-        self.build_report()
-    }
-
     pub fn test_bind_guid(&mut self, guid: &str) -> bool {
         self.loaded
             .as_ref()

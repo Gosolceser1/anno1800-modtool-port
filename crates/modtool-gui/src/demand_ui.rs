@@ -115,22 +115,6 @@ pub const POPULATION_GUIDS: [&str; 13] = [
     "15000000", "15000001", "15000002", "15000003", "15000004", "118745", "601379", "15000005",
     "15000006", "112642", "112643", "114329", "114330",
 ];
-/// `$POPPOPULATIONFILENAMES[32]` (38142).
-pub const POPULATION_FILENAMES: [&str; 13] = [
-    "15000000 [Bauern].xml",
-    "15000001 [Arbeiter].xml",
-    "15000002 [Handwerker].xml",
-    "15000003 [Ingenieure].xml",
-    "15000004 [Investoren].xml",
-    "118745 [Gelehrte].xml",
-    "601379 [Touristen].xml",
-    "15000005 [Jornaleros].xml",
-    "15000006 [Obreros].xml",
-    "112642 [Entdecker].xml",
-    "112643 [Techniker].xml",
-    "114329 [Hirten].xml",
-    "114330 [Aelteste].xml",
-];
 /// `$POPBUILDINGSFILENAME[32]` (38143).
 pub const POPULATION_BUILDING_FILENAMES: [&str; 13] = [
     "1010343 [Bauernhaus].xml",
@@ -161,8 +145,6 @@ pub const POP_XML_TAGS: [&str; 10] = [
     "RequiredFloorLevel",
     "RequiredToBeBuilding",
 ];
-/// `$POPVAL_PRODUCT` (38161).
-pub const POPVAL_PRODUCT: usize = 0;
 /// `$POPVAL_AMOUNT`.
 pub const POPVAL_AMOUNT: usize = 1;
 /// `$POPVAL_SUPPLYWEIGHT`.
