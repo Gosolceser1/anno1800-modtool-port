@@ -1,5 +1,5 @@
-//! Vehicle (ship) editor: UI-side state over the new Rust engine and the
-//! backend ported in `modtool_features::editors_objects`.
+//! Vehicle (ship) editor: UI-side state over the backend in
+//! `modtool_features::editors_objects`.
 //!
 //! Source mapping (`_research/autoit/AssetEditor.decoded.au3`):
 //!
@@ -9,21 +9,18 @@
 //! * `XMLREADEXPEDITION` 61446–61470 (six expedition slots).
 //! * `XMLGETCOSTSFARMSFACTORIES` 51196–51256 (costs, maintenance, influence).
 //! * `UPDATEAUTOCARGO` 58913–58926 + `RESETGLOBALSETTINGS` 73540–73551.
-//! * `SAVEVEHICLE` 59389–59602 (export through `VehicleEditor::save_node` /
-//!   `render_new_asset`, ModOps wrapper and anchor `114341`).
-//!
-//! Data parsing/saving lives in `modtool_features::editors_objects::VehicleEditor`
-//! (task-27); this module only holds the GUI-facing lookups (localized labels,
-//! combo item lists, projectile cache, free GUIDs, ModOps wrapper).
+//! * `SAVEVEHICLE` 59389–59602 (export through `VehicleEditor::save_node`,
+//!   ModOps wrapper and anchor `114341`).
 
 use std::fs;
 use std::path::Path;
 
+use modtool_anno::splitter::serialize_asset_xml;
 use modtool_features::editors_objects::{
-    GlobalTradeSettings, ModOpRequest, VEHICLE_ANCHOR_GUID, VEHICLE_TEMPLATES, VehicleEditor,
-    mod_icon_filename,
+    GlobalTradeSettings, ModOpRequest, VEHICLE_ANCHOR_GUID, VehicleEditor,
 };
 
+use crate::editor_tools::{asset_copy, model_guid_for_file};
 use crate::form::{Lang, translate};
 use crate::loader::LoadedCatalog;
 use crate::product::{
@@ -41,19 +38,11 @@ pub const MOD_GUID_BASE: u64 = 1_400_000_000;
 /// `$MYARDCONTEXT` owner default (`SHIPYARDSELECT` 73595).
 pub const DEFAULT_SHIPYARD_GUID: &str = "1010520";
 
-/// `$LISTSHIPYARDS` built-ins (LISTSHIPYARDMODS 73507–73511).
-pub const BUILTIN_SHIPYARDS: [&str; 5] = ["1010520", "1010521", "101277", "635", "112689"];
-
 /// Whether the GUID is a mod-range GUID (`UPDATEGUIDLABEL` 50552–50558).
 pub fn is_mod_guid(guid: &str) -> bool {
     guid.trim()
         .parse::<u64>()
         .is_ok_and(|value| value >= MOD_GUID_BASE)
-}
-
-/// The template is one of `$__TEMPLATES_VEHICLES` (38233).
-pub fn template_supported(template: &str) -> bool {
-    VEHICLE_TEMPLATES.contains(&template)
 }
 
 /// `$CPATHPLANNERLAYER` items (VEHICLE_EDITOR 73580–73581):
@@ -156,35 +145,6 @@ pub fn projectile_entries(editor_files: Option<&Path>, lang: Lang) -> Vec<Projec
     out
 }
 
-/// `GETMODELID` 47529–47547: find `<GUID> [name].xml` under
-/// `EditorFiles/_tAll` whose XML contains `<Filename>{filename}</Filename>`.
-/// Returns the model asset GUID when the cache exists.
-pub fn resolve_model_guid(editor_files: Option<&Path>, filename: &str) -> Option<String> {
-    let editor_files = editor_files?;
-    let dir = editor_files.join("_tAll");
-    let entries = fs::read_dir(&dir).ok()?;
-    let needle = format!("<Filename>{filename}</Filename>");
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.extension().and_then(|ext| ext.to_str()) != Some("xml") {
-            continue;
-        }
-        let Some(name) = path
-            .file_name()
-            .map(|name| name.to_string_lossy().to_string())
-        else {
-            continue;
-        };
-        let Ok(contents) = fs::read_to_string(&path) else {
-            continue;
-        };
-        if contents.contains(&needle) {
-            return parse_list_file_name(&name).map(|(guid, _)| guid);
-        }
-    }
-    None
-}
-
 /// `OUTPUTMODEL`/`XGETMODELSTRING` 54613–54667: the first
 /// `Object/Variations/Item/Filename` in an `EditorFiles/_tAll/<GUID> [*` cache
 /// file for a selected model GUID.
@@ -246,16 +206,20 @@ pub fn display_name(
     guid.to_owned()
 }
 
-/// `SAVEVEHICLE` ModOps wrapper (59389–59602 + `SAVETRIGGER...` companions).
+/// `SAVEVEHICLE` ModOps wrapper (59411–59431).
 ///
 /// * original GUID: `<ModOp GUID='{guid}' Type="Replace" Path="/">` (59412–59413)
 /// * mod-range GUID: `<ModOp GUID='114341' Type="addNextSibling">` (59414–59415)
-/// * followed by the asset XML and the companion ModOps returned by the
-///   backend (`ShipyardState::reposition_modops`, `580` etc.).
-pub fn modops_wrapper(guid: &str, asset_xml: &str, companion: &[ModOpRequest]) -> String {
+/// * followed by the asset XML and the shipyard ModOps (`XMLSAVESHIPYARDS`).
+pub fn modops_wrapper(
+    author: &str,
+    guid: &str,
+    asset_xml: &str,
+    companion: &[ModOpRequest],
+) -> String {
     let mut output = String::new();
     output.push_str("<?xml version=\"1.0\"?>\n");
-    output.push_str("<!-- Author: Pogobuckel -->\n");
+    output.push_str(&format!("<!-- Author: {author} -->\n"));
     output.push_str("<ModOps>\n");
     if is_mod_guid(guid) {
         output.push_str(&format!(
@@ -277,45 +241,16 @@ pub fn modops_wrapper(guid: &str, asset_xml: &str, companion: &[ModOpRequest]) -
     output
 }
 
-/// Avatar icon file for an icon button (`ICONFORID`/`GUICTRLSETPNG` 49200):
-/// `modgraphics/icons/icon_<clean name>.png`. Returns the relative path under
-/// the `modgraphics` folder when the icon file is shipped.
-pub fn icon_for_guid(modtool_dir: Option<&Path>, texts: &GameTexts, guid: &str) -> Option<String> {
-    let modtool_dir = modtool_dir?;
-    let name = texts.text_for_id(guid);
-    if name.trim().is_empty() || name == guid {
-        return None;
-    }
-    let dirty = format!("icon_{}.png", name.trim().to_lowercase());
-    let cleaned: String = dirty
-        .chars()
-        .map(|c| {
-            if c.is_control()
-                || c == ' '
-                || matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*')
-            {
-                '_'
-            } else {
-                c
-            }
-        })
-        .collect();
-    let candidate = modtool_dir.join("modgraphics").join("icons").join(&cleaned);
-    if candidate.is_file() {
-        Some(format!("icons/{cleaned}"))
-    } else {
-        let _ = mod_icon_filename(&name);
-        None
-    }
-}
-
 /// Complete GUI state of one bound Vehicle editor session.
 #[derive(Debug, Clone)]
 pub struct VehicleState {
-    /// Backend model + frozen baseline (task-27 `VehicleEditor`).
+    /// Backend model + frozen baseline.
     pub editor: VehicleEditor,
-    /// Catalog record index of the loaded asset (`None` for a clone).
-    pub record_index: Option<usize>,
+    /// The complete `<Asset>` the ship is saved from (`Temp\export\current\
+    /// assets.xml`). A clone keeps the one of its source, so nothing is lost.
+    pub source_xml: String,
+    /// Object `$BTRELOAD` reads again.
+    pub source_guid: String,
     /// Localized display name shown in `$INAME` (also synced to
     /// `editor.model.standard.name` when edited).
     pub name: String,
@@ -344,51 +279,23 @@ pub struct VehicleState {
 }
 
 impl VehicleState {
-    /// `ZEROVEHICLE` + editor defaults for a fresh ship before any asset is
-    /// loaded (`--no-load` path).
-    pub fn empty(loaded: Option<&LoadedCatalog>) -> Self {
-        let description_guid = loaded.map(free_guid).unwrap_or_default();
-        Self {
-            editor: VehicleEditor::new("", ""),
-            record_index: None,
-            name: String::new(),
-            description: String::new(),
-            description_guid,
-            baseline_description: String::new(),
-            model_guid: String::new(),
-            model_label: String::new(),
-            fixed_cargo_label: String::new(),
-            projectile_guid: None,
-            trigger: TriggerState::default(),
-            trade: GlobalTradeSettings::defaults(),
-            cloned: false,
-        }
-    }
-
-    /// Bind one catalog record with the `__LOADVEHICLEXML` field mapping.
+    /// `LOADVEHICLEXML` (58927) with the `__LOADVEHICLEXML` field mapping.
     pub fn load(
         loaded: &LoadedCatalog,
-        record_index: usize,
+        guid: &str,
         editor_files: Option<&Path>,
         texts: &GameTexts,
         lang: Lang,
     ) -> Result<Self, String> {
-        let record = loaded
-            .catalog
-            .assets
-            .get(record_index)
-            .ok_or_else(|| format!("asset #{record_index} is outside the catalog"))?;
-        let editor = VehicleEditor::load_with_model_lookup(&loaded.document, &record.guid, |f| {
-            resolve_model_guid(editor_files, f)
-        })
-        .map_err(|error| error.to_string())?;
-        let guid = editor.model.guid.clone();
-        let name = display_name(
-            &guid,
-            editor.model.standard.name.as_deref(),
-            &record.name,
-            texts,
-        );
+        let (document, node) = asset_copy(loaded, editor_files, guid)?;
+        let mut editor =
+            VehicleEditor::load_node(&document, node).map_err(|error| error.to_string())?;
+        if let Some(filename) = &editor.model.model_filename {
+            editor.model.model_guid = model_guid_for_file(loaded, editor_files, filename);
+            editor.baseline = editor.model.clone();
+        }
+        let source_xml = serialize_asset_xml(&document, node).map_err(|error| error.to_string())?;
+        let name = display_name(guid, editor.model.standard.name.as_deref(), "", texts);
         let xml_description_guid = editor
             .model
             .standard
@@ -419,11 +326,12 @@ impl VehicleState {
         } else {
             texts.text_for_id(&fixed_guid)
         };
-        let trigger = load_trigger_state(editor_files, &guid, texts);
+        let trigger = load_trigger_state(editor_files, guid, texts);
         let projectile_guid = editor.model.projectile_asset.clone();
         Ok(Self {
             editor,
-            record_index: Some(record_index),
+            source_xml,
+            source_guid: guid.to_owned(),
             name,
             baseline_description: description.clone(),
             description,
@@ -524,10 +432,10 @@ mod tests {
 
     #[test]
     fn modops_wrapper_uses_replace_and_anchor_114341() {
-        let original = modops_wrapper("100438", "<Asset/>", &[]);
+        let original = modops_wrapper("Pogobuckel", "100438", "<Asset/>", &[]);
         assert!(original.contains("<ModOp GUID='100438' Type=\"Replace\" Path=\"/\">"));
         assert!(original.ends_with("</ModOps>\n"));
-        let cloned = modops_wrapper("1400000000", "<Asset/>", &[]);
+        let cloned = modops_wrapper("Pogobuckel", "1400000000", "<Asset/>", &[]);
         assert!(cloned.contains("<ModOp GUID='114341' Type=\"addNextSibling\">"));
         assert!(!cloned.contains("Path="));
     }

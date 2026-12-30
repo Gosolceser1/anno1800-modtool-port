@@ -1,5 +1,12 @@
 //! Tool windows and folder helpers used by every editor.
 
+use std::fs;
+use std::path::Path;
+
+use modtool_anno::splitter::serialize_asset_xml;
+use modtool_core::asset_xml::{Document, NodeId};
+use modtool_features::translation::{GameTextDictionary, SaveLanguageInput};
+use modtool_mods::{Guid, ModMetadata};
 use windows_sys::Win32::Foundation::HWND;
 
 use crate::app::APP_TITLE;
@@ -7,6 +14,7 @@ use crate::finder_ui::{FinderCatalog, FinderEntry};
 use crate::form::Lang;
 use crate::loader::LoadedCatalog;
 use crate::native::message_box;
+use crate::packaging::{ASSETS_XML_RELATIVE_PATH, LANGUAGE_TEXT_FILES, MODTOOL_TAG_FILE};
 use crate::resources::Resources;
 use crate::texts::GameTexts;
 
@@ -397,65 +405,116 @@ impl Tools<'_> {
             }
         }
     }
+}
 
-    /// `FINDTRIGGERS($GUID, $FORCE)` (63313) into the trigger panel state.
-    /// Without `force` a saved `_tTriggers` file is used; the search over all
-    /// asset pools and triggers shows "Searching...". `None`: keep the panel.
-    pub(crate) fn find_triggers(
-        &self,
-        guid: &str,
-        force: bool,
-        scope: crate::trigger_output::AssetPoolScope,
-        current: &crate::product::TriggerState,
-    ) -> Option<crate::product::TriggerState> {
-        let target = guid.trim().parse::<modtool_mods::Guid>().ok()?;
-        let root = trigger_editor_files(self.resources)?;
-        let store = crate::trigger_output::TriggerCacheStore::new(&root)
-            .with_base_guid(modtool_features::export::BASE_GUID_LOWEST);
-        let cached = !force && store.cache_path(target).is_file();
-        let mut progress = None;
-        let mut pools = Default::default();
-        if !cached {
-            let mut options = crate::infomsg_ui::ProgressOptions::main(
-                crate::form::translate(self.lang, "Searching..."),
-                "",
-            );
-            options.parent = Some(self.hwnd);
-            progress = crate::infomsg_ui::ProgressOverlay::open(&options, self.resources).ok();
-            if let Some(progress) = progress.as_mut() {
-                progress.set_percent(10);
-            }
-            pools = trigger_asset_pools(self.resources, scope).0;
-            if let Some(progress) = progress.as_mut() {
-                progress.set_percent(50);
-            }
-        }
-        let found = crate::trigger_ui::find_triggers_with_picker(
-            self.hwnd,
-            self.lang,
-            self.resources,
-            &store,
-            &pools,
-            target,
-            force,
-            &trigger_output_state_from_ui(current),
-            self.texts,
-        );
-        if let Some(progress) = progress.as_mut() {
-            progress.close();
-        }
-        match found {
-            Ok(report) => report.state.map(|state| {
-                let mut state = trigger_state_from_output(&state, self.texts);
-                state.bind = current.bind;
-                state
-            }),
-            Err(error) => {
-                message_box(self.hwnd, &error, APP_TITLE, 0x30);
-                None
-            }
-        }
+/// A separate copy of an asset to edit (`Temp\export\current\assets.xml`): the
+/// merged `EditorFiles\_tAll` file or, without it, the catalog entry.
+pub(crate) fn asset_copy(
+    loaded: &LoadedCatalog,
+    editor_files: Option<&Path>,
+    guid: &str,
+) -> Result<(Document, NodeId), String> {
+    if let Some(copy) = crate::loader::merged_asset(editor_files, guid) {
+        return Ok(copy);
     }
+    let node = loaded
+        .index
+        .node_by_guid(guid)
+        .ok_or_else(|| format!("FileNameFromID: {guid}"))?;
+    let xml = serialize_asset_xml(&loaded.document, node).map_err(|error| error.to_string())?;
+    let document = Document::parse(&xml).map_err(|error| error.to_string())?;
+    let node = document
+        .root_element()
+        .ok_or_else(|| "empty asset".to_owned())?;
+    Ok((document, node))
+}
+
+/// `GETMODELID` (47529): the first asset, in the order of the `_tAll` file
+/// names, that uses this model file.
+pub(crate) fn model_guid_for_file(
+    loaded: &LoadedCatalog,
+    editor_files: Option<&Path>,
+    filename: &str,
+) -> Option<String> {
+    let document = &loaded.document;
+    let filename = filename.trim();
+    let mut guids: Vec<String> = document
+        .descendants_named(document.root_element()?, "Filename")
+        .filter(|&node| {
+            document
+                .text_content(node)
+                .is_some_and(|text| text.trim().eq_ignore_ascii_case(filename))
+        })
+        .filter_map(|node| {
+            let asset = document
+                .ancestors(node)
+                .find(|&parent| document.name(parent) == Some("Asset"))?;
+            document
+                .path_text(asset, &["Values", "Standard", "GUID"])
+                .map(|guid| guid.trim().to_owned())
+        })
+        .collect();
+    guids.sort_by_key(|guid| format!("{guid} ["));
+    guids
+        .iter()
+        .find(|guid| {
+            editor_files.is_some_and(|files| {
+                crate::clonefarmfield_ui::find_field_wrapper(files, guid, false).is_some()
+            })
+        })
+        .or(guids.first())
+        .cloned()
+}
+
+/// A mod with one cloned object (`MODCLONE` 57907): the folders of
+/// `CREATEMODROOT` (69417), `assets.xml`, `modtool.tag` and the language files
+/// with its name and `texts`. An older mod of that name is replaced. Returns
+/// the files written.
+pub(crate) fn write_object_mod(
+    mod_dir: &Path,
+    mod_type: &str,
+    xml: &[u8],
+    guid: &str,
+    name: &str,
+    texts: &[(&str, &str)],
+) -> Result<Vec<String>, String> {
+    let failed =
+        |path: &Path, error: std::io::Error| format!("cannot write {}: {error}", path.display());
+    if mod_dir.is_dir() {
+        fs::remove_dir_all(mod_dir).map_err(|error| failed(mod_dir, error))?;
+    } else if mod_dir.exists() {
+        fs::remove_file(mod_dir).map_err(|error| failed(mod_dir, error))?;
+    }
+    for folder in [
+        "data/config/export/main/asset",
+        "data/config/gui",
+        "data/modgraphics/icons",
+        "data/modgraphics/models",
+    ] {
+        let folder = mod_dir.join(folder);
+        fs::create_dir_all(&folder).map_err(|error| failed(&folder, error))?;
+    }
+    let id = Guid::parse(guid).map_err(|_| format!("invalid GUID {guid:?}"))?;
+    let tag = ModMetadata::new(mod_type).tag_contents(&[id]);
+    let mut files = vec![
+        ASSETS_XML_RELATIVE_PATH.to_owned(),
+        MODTOOL_TAG_FILE.to_owned(),
+    ];
+    for (file, bytes) in files.iter().zip([xml, tag.as_bytes()]) {
+        let path = mod_dir.join(file);
+        fs::write(&path, bytes).map_err(|error| failed(&path, error))?;
+    }
+    // SAVELANGUAGES (53899)
+    let input = SaveLanguageInput {
+        extra_entries: texts,
+        ..SaveLanguageInput::new("", name, "0", "0", guid, "0")
+    };
+    GameTextDictionary::new()
+        .save_languages_in_dir(&mod_dir.join("data/config/gui"), &input)
+        .map_err(|error| error.to_string())?;
+    files.extend(LANGUAGE_TEXT_FILES.map(|file| format!("data/config/gui/{file}")));
+    files.sort();
+    Ok(files)
 }
 
 /// Read-only `SOURCE_XML` inputs for the Asset Splitter when the sandbox has no
