@@ -8,7 +8,8 @@ use serde::{Deserialize, Serialize};
 use crate::catalog::{AssetCatalog, AssetFamily, family_for_template};
 
 use super::TypedError;
-use super::model::{AssetProjection, FieldValue, project_asset};
+use super::fields::{AssetProjection, FieldValue};
+use super::model::project_asset;
 use super::path::{AssetPath, path_of, resolve_node};
 use super::util::{is_scalar, parse_bool, parse_f64, parse_i64, scalar_text};
 use super::validate::{ValidationReport, validate_asset};
