@@ -12,6 +12,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use modtool_core::asset_xml::{Document, NodeId};
+use modtool_core::files::atomic_write;
 use modtool_mods::guid::{
     DEFAULT_BASE_GUID, GUID_RANGE_HIGH, GUID_RANGE_LOW, Guid, GuidError, GuidRegistry,
 };
@@ -1335,32 +1336,6 @@ fn gui_texts_files(gui_dir: &Path) -> Vec<PathBuf> {
         }
     }
     found
-}
-
-fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let parent = path.parent().unwrap_or_else(|| Path::new("."));
-    let file_name = path
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "file".to_owned());
-    let unique = format!(
-        ".{file_name}.{}.{}.tmp",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|elapsed| elapsed.as_nanos())
-            .unwrap_or(0)
-    );
-    let temp = parent.join(unique);
-    let result = (|| -> io::Result<()> {
-        fs::write(&temp, bytes)?;
-        fs::rename(&temp, path)?;
-        Ok(())
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&temp);
-    }
-    result
 }
 
 #[cfg(test)]

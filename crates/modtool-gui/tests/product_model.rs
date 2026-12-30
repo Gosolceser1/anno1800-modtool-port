@@ -6,11 +6,11 @@ use std::fs;
 use std::path::Path;
 
 use modtool_gui::form::Lang;
+use modtool_gui::guid_allocator::free_guid;
 use modtool_gui::loader::load_assets_file;
-use modtool_gui::product::{
-    ProductField, ProductModel, TriggerMode, expedition_label, free_guid, load_trigger_state,
-};
+use modtool_gui::product::{ProductField, ProductModel, expedition_label};
 use modtool_gui::texts::GameTexts;
+use modtool_gui::trigger_state::{TriggerMode, load_trigger_state};
 
 const ASSETS: &str = r#"<?xml version="1.0" encoding="utf-8"?>
 <AssetList>

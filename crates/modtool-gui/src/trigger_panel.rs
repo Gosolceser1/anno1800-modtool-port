@@ -4,15 +4,15 @@
 
 use std::cell::Cell;
 
-use crate::app::{PickerSeam, apply_trigger_target_pick, pick_quick, trigger_target_kind_for_var};
 use crate::form::Lang;
 use crate::loader::LoadedCatalog;
 use crate::native::NativeForm;
-use crate::product::{TriggerMode, TriggerState, TriggerTarget};
+use crate::object_picks::{PickerSeam, pick_quick};
 use crate::quickload::QuickRequest;
 use crate::resources::Resources;
 use crate::texts::GameTexts;
 use crate::trigger_output::{AssetPoolScope, TriggerTargetKind, trigger_target_vars};
+use crate::trigger_state::{TriggerMode, TriggerState, TriggerTarget};
 
 const TRIGGER_POPULATION_FILTER: &str = "_lPopulation";
 /// 52263, 52281
@@ -271,4 +271,71 @@ impl TriggerPanel<'_> {
         )
         .unwrap_or(state)
     }
+}
+
+/// Trigger target row of one of the four AutoIt button variables
+/// (`$BTTRIGGERUNHIDEPOPULATION` … `$BTTRIGGERUNLOCKOBJECT`).
+pub(crate) fn trigger_target_kind_for_var(var: &str) -> Option<TriggerTargetKind> {
+    match var {
+        "$BTTRIGGERUNHIDEPOPULATION" => Some(TriggerTargetKind::UnhidePopulation),
+        "$BTTRIGGERUNLOCKPOPULATION" => Some(TriggerTargetKind::UnlockPopulation),
+        "$BTTRIGGERUNHIDEOBJECT" => Some(TriggerTargetKind::UnhideObject),
+        "$BTTRIGGERUNLOCKOBJECT" => Some(TriggerTargetKind::UnlockObject),
+        _ => None,
+    }
+}
+
+/// Apply a picked trigger target GUID to the editors' string-based trigger
+/// panel state (`CHECKTRIGGERRADIO` 52262–52321): the chosen row gets the
+/// GUID with amount `"1"`; object rows copy to the paired row when its GUID
+/// was empty, and `$G_BIND_TRIGGERS` copies to the paired row for both
+/// object and population pairs. Labels come from `TEXTFORID`.
+pub(crate) fn apply_trigger_target_pick(
+    state: &TriggerState,
+    kind: TriggerTargetKind,
+    guid: &str,
+    texts: &GameTexts,
+) -> TriggerState {
+    let guid = guid.trim();
+    if guid.is_empty() {
+        return state.clone();
+    }
+    let label = texts.text_for_id(guid);
+    let target = |label: String| TriggerTarget {
+        label,
+        amount: "1".to_owned(),
+        guid: guid.to_owned(),
+    };
+    let bind = state.bind;
+    let mut next = state.clone();
+    match kind {
+        TriggerTargetKind::UnhidePopulation => {
+            next.unhide_population = target(label.clone());
+            if bind {
+                next.unlock_population = target(label);
+            }
+        }
+        TriggerTargetKind::UnlockPopulation => {
+            next.unlock_population = target(label.clone());
+            if bind {
+                next.unhide_population = target(label);
+            }
+        }
+        TriggerTargetKind::UnhideObject => {
+            let other_empty = state.unlock_object.guid.trim().is_empty();
+            next.unhide_object = target(label.clone());
+            if other_empty || bind {
+                next.unlock_object = target(label);
+            }
+        }
+        TriggerTargetKind::UnlockObject => {
+            let other_empty = state.unhide_object.guid.trim().is_empty();
+            next.unlock_object = target(label.clone());
+            if other_empty || bind {
+                next.unhide_object = target(label);
+            }
+        }
+    }
+    next.bind = bind;
+    next
 }

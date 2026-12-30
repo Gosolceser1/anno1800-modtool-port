@@ -1076,7 +1076,7 @@ impl CreateModDialog {
         }
     }
 
-    /// `$BTHELPSAVE` (53216)
+    /// `$BTHELPSAVE` (53216): `INFOBOX("#savemod")`.
     fn open_help(&mut self) {
         crate::help::show("#savemod", self.lang, &self.resources);
     }

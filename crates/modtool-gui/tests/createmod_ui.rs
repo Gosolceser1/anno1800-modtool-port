@@ -1392,8 +1392,9 @@ fn help_and_invalid_save_xml_are_reported_honestly() {
     let mut dialog =
         CreateModDialog::open(std::ptr::null_mut(), Lang::English, &resources, &request)
             .expect("dialog opens");
-    // The help window is separate: the export stays as it is.
+    // The shared help window (INFOBOX "#savemod") leaves the dialog open.
     assert!(!dialog.test_click("$BTHELPSAVE"));
+    assert!(!dialog.done);
     assert!(dialog.take_notices().is_empty());
 
     // Invalid save XML fails the preflight instead of opening a broken form.

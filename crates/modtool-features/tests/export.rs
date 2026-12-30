@@ -1,11 +1,5 @@
-//! English integration tests for the AutoIt export/output builder and
-//! splitter-export port (`modtool_features::export`).
-//!
-//! Synthetic fixtures cover every ported function and the defect fixes.
-//! Real-data tests use the read-only retail extraction in `target/retail-live`
-//! and the shipped `ModTool_5.5/ModTool` distributions and skip gracefully
-//! when those folders are absent.  Nothing is written outside `tempfile`
-//! directories (or the test-local scratch folder `target/tmp/export-port/`).
+//! Saving mods: `export::build_mod` and what it is made of, and the backend of
+//! the asset splitter window. Writes only into temporary folders.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -21,13 +15,12 @@ use modtool_features::export::{
     ExportRequest, ExportTemplatesOptions, ExtraResource, InstallOptions, LanguagesRequest,
     ModInfo, ModInfoRequest, ModToolData, ModelDimensions, ModelRequest, OverwritePolicy,
     PRODUCT_STORAGE_LIST_GUID, SaveXml, SplitAssetsOptions, SplitTemplateList,
-    TriggerExportRequest, add_file, add_file_documents, asset_type, build_mod, derive_export_names,
-    export_templates, find_t_all_wrapper, fix_model, get2_val, is_asset_valid, make_json,
-    make_json_file, merge_xml, modtool_xml, output_model, plan_export, product_icon_filename,
-    product_list_modops, region_string, region_suffix, render_export_outputs,
-    restore_standard_template_filter, scan_duplicate_guids, sorter_prefix, split_assets,
-    split_template_filter_path, vehicle_skin_language_entries, write_modinfo_file,
-    write_modtool_data, xget_model_string,
+    TriggerExportRequest, add_file_documents, asset_type, build_mod, derive_export_names,
+    export_templates, find_t_all_wrapper, fix_model, get2_val, make_json, modtool_xml, plan_export,
+    product_icon_filename, product_list_modops, region_string, region_suffix,
+    render_export_outputs, restore_standard_template_filter, scan_duplicate_guids, sorter_prefix,
+    split_assets, split_template_filter_path, vehicle_skin_language_entries, write_modinfo_file,
+    write_modtool_data,
 };
 use modtool_features::translation::{GameTextDictionary, MOD_GUI_DIR};
 use modtool_features::triggers::{
@@ -523,24 +516,6 @@ fn asset_type_classifies_original_modified_and_mod_assets() {
     assert!(find_t_all_wrapper(&t_all, "1003", true).unwrap().is_none());
 }
 
-#[test]
-fn is_asset_valid_dead_helper_semantics() {
-    let filters = vec![
-        "Guildhouse".to_owned(),
-        "FactoryBuilding*".to_owned(),
-        "Trade*".to_owned(),
-    ];
-    assert!(is_asset_valid("Guildhouse", &filters, false));
-    assert!(!is_asset_valid("Guildhouse", &filters, true));
-    assert!(is_asset_valid("FactoryBuilding7", &filters, false));
-    assert!(is_asset_valid("SlotFactoryBuilding7", &filters, false));
-    assert!(!is_asset_valid("Product", &filters, false));
-    assert!(is_asset_valid("Product", &filters, true));
-    // Empty filter array returns $EXCLUDE (68746).
-    assert!(is_asset_valid("Anything", &[], true));
-    assert!(!is_asset_valid("Anything", &[], false));
-}
-
 // ---------------------------------------------------------------------------
 // MAKEJSON
 // ---------------------------------------------------------------------------
@@ -799,106 +774,6 @@ fn make_json_on_shipped_zzz_trigger_assets() {
 // ---------------------------------------------------------------------------
 // OUTPUTMODEL / XGETMODELSTRING
 // ---------------------------------------------------------------------------
-
-#[test]
-fn output_model_and_xget_model_string_prefer_mod_and_fall_back() {
-    let temp = tempfile::TempDir::new().unwrap();
-    let app = test_app(&temp);
-    let layout = layout_for(&app, &temp.path().join("new_mods"));
-    let t_all = app.join("EditorFiles/_tAll");
-    let wrapper = |filename: &str, model: &str| {
-        format!(
-            "<ModOps>\n  <ModOp GUID=\"100\" Type=\"Replace\" Path=\"/\">\n    <Asset>\n      <Values>\n        <Object>\n          <Variations>\n            <Item>\n              <Filename>{model}</Filename>\n            </Item>\n            <Item>\n              <Filename>data/graphics/second.cfg</Filename>\n            </Item>\n          </Variations>\n        </Object>\n      </Values>\n    </Asset>\n  </ModOp>\n</ModOps>\n"
-        )
-        .replace("__NAME__", filename)
-    };
-    write_file(
-        &t_all.join("500 [Original].xml"),
-        wrapper("Original", "data/graphics/old.cfg"),
-    );
-    write_file(
-        &t_all.join("500 [Original_MOD].xml"),
-        wrapper("Original_MOD", "data/graphics/new&mod.cfg"),
-    );
-    // Same GUID with a non-_MOD name that would sort before the original.
-    write_file(
-        &t_all.join("500 [Aaa].xml"),
-        wrapper("Aaa", "data/graphics/aaa.cfg"),
-    );
-    write_file(
-        &t_all.join("600 [Only].xml"),
-        wrapper("Only", "data/graphics/only.cfg"),
-    );
-
-    // Prefer the _MOD wrapper deterministically (also over sorted-first files).
-    assert_eq!(
-        xget_model_string(&layout, "500", None).unwrap().as_deref(),
-        Some("data/graphics/new&mod.cfg")
-    );
-    // Fallback GUID is used when the primary GUID has no wrapper.
-    assert_eq!(
-        xget_model_string(&layout, "777", Some("600"))
-            .unwrap()
-            .as_deref(),
-        Some("data/graphics/only.cfg")
-    );
-    // Unknown GUID: no error, no value.
-    assert!(
-        xget_model_string(&layout, "999", Some("998"))
-            .unwrap()
-            .is_none()
-    );
-    // A wrapper without Object/Filename returns None instead of crashing.
-    write_file(
-        &t_all.join("700 [NoObject].xml"),
-        "<ModOps><ModOp><Asset><Values/></Asset></ModOp></ModOps>",
-    );
-    assert!(xget_model_string(&layout, "700", None).unwrap().is_none());
-
-    // OUTPUTMODEL writes the escaped <Filename> value and returns it.
-    let out = temp.path().join("tmp_model.xml");
-    let model = output_model(&layout, "500", &out).unwrap();
-    assert_eq!(model.as_deref(), Some("data/graphics/new&mod.cfg"));
-    let written = read_text(&out);
-    assert_eq!(
-        written,
-        "<Filename>data/graphics/new&amp;mod.cfg</Filename>\n"
-    );
-    assert!(
-        parse_text(&format!("<Root>{written}</Root>"))
-            .root_element()
-            .is_some()
-    );
-    // No wrapper -> None and no output file (the previous file is untouched).
-    let missing = temp.path().join("missing_model.xml");
-    assert!(output_model(&layout, "123", &missing).unwrap().is_none());
-    assert!(!missing.exists());
-}
-
-#[test]
-fn xget_model_string_real_fertility_wrapper() {
-    let Some(app) = real_app_dir() else {
-        return;
-    };
-    let source = app.join("EditorFiles/Fertility_old/100656 [Paprikafeld].xml");
-    if !source.is_file() {
-        return;
-    }
-    let temp = tempfile::TempDir::new().unwrap();
-    let layout = layout_for(&temp.path().join("app"), &temp.path().join("new_mods"));
-    let t_all = layout.t_all_dir();
-    fs::create_dir_all(&t_all).unwrap();
-    fs::copy(&source, t_all.join("100656 [Paprikafeld].xml")).unwrap();
-    let model = xget_model_string(&layout, "100656", None).unwrap();
-    assert_eq!(
-        model.as_deref(),
-        Some("data/graphics/buildings/production/agriculture_11/agriculture_11_field_01.cfg")
-    );
-    let out = temp.path().join("tmp_model.xml");
-    let written = output_model(&layout, "100656", &out).unwrap();
-    assert_eq!(written, model);
-    assert!(read_text(&out).contains("agriculture_11_field_01.cfg"));
-}
 
 // ---------------------------------------------------------------------------
 // FIXMODEL
@@ -1191,7 +1066,7 @@ fn write_modtool_data_replaces_existing_block() {
 }
 
 // ---------------------------------------------------------------------------
-// XMLADDFILE / MERGEXML
+// XMLADDFILE
 // ---------------------------------------------------------------------------
 
 fn modop_xml(guid: &str, name: &str) -> String {
@@ -1237,26 +1112,36 @@ fn add_file_replaces_guids_and_appends_patch() {
     assert!(xml.contains("<!-- patch comment -->"));
 }
 
+/// `SAVEITEM` 57235-57248: the item's mod contains the effect lists it uses.
 #[test]
-fn add_file_creates_missing_base_and_ignores_nested_standard_guids() {
+fn an_item_takes_its_own_effect_lists_along() {
     let temp = tempfile::TempDir::new().unwrap();
-    let patch = temp.path().join("patch.xml");
+    let app = test_app(&temp);
+    let layout = layout_for(&app, &temp.path().join("new_mods"));
     write_file(
-        &patch,
-        format!("<ModOps>{}</ModOps>", modop_xml("300", "Patched")),
+        &app.join("EditorFiles/_lEffectsMODs/1400000077 [my_list_MOD].xml"),
+        "<ModOps>\r\n  <ModOp GUID=\"6000018\" Type=\"AddNextSibling\">\r\n    <Asset>\r\n      <Template>ItemEffectTargetPool</Template>\r\n      <Values>\r\n        <Standard>\r\n          <GUID>1400000077</GUID>\r\n          <Name>my_list</Name>\r\n        </Standard>\r\n      </Values>\r\n    </Asset>\r\n  </ModOp>\r\n</ModOps>",
     );
-    // Missing base: created as <ModOps> with the <!-- MENU --> comment.
-    let base = temp.path().join("new/assets.xml");
-    let report = add_file(&base, &patch).unwrap();
-    assert!(report.created_base);
-    assert_eq!(report.appended_modops, 1);
-    let created = read_text(&base);
-    assert!(created.contains("<!-- MENU -->"));
-    assert!(created.contains("<GUID>300</GUID>"));
-    assert!(parse_file(&base).root_element().is_some());
-    // The patch file is only read, never modified.
-    assert!(read_text(&patch).contains("Patched"));
+    let save = "<ModOps><ModOp GUID='191388' Type=\"addNextSibling\"><Asset><Template>GuildhouseItem</Template><Values><Standard><GUID>1400001600</GUID><Name>Item</Name></Standard><ItemEffect><EffectTargets><Item><GUID>190677</GUID></Item><Item><GUID>1400000077</GUID></Item><Item><GUID>1400000088</GUID></Item></EffectTargets></ItemEffect></Values></Asset></ModOp></ModOps>";
+    let request = |editor| {
+        ExportRequest::new(layout.clone(), editor, "Item", "1400001600")
+            .with_save_xml(save)
+            .with_overwrite(OverwritePolicy::Replace)
+    };
+    let result = build_mod(&request(LegacyEditor::Item)).unwrap();
+    let xml = read_text(&result.assets_xml_path());
+    assert!(xml.ends_with(
+        "    </Asset>\r\n  </ModOp>\r\n  <ModOp GUID=\"6000018\" Type=\"AddNextSibling\">\r\n    <Asset>\r\n      <Template>ItemEffectTargetPool</Template>\r\n      <Values>\r\n        <Standard>\r\n          <GUID>1400000077</GUID>\r\n          <Name>my_list</Name>\r\n        </Standard>\r\n      </Values>\r\n    </Asset>\r\n  </ModOp>\r\n</ModOps>\r\n"
+    ), "{xml}");
+    let texts = read_text(&result.mod_dir.join("data/config/gui/texts_german.xml"));
+    assert!(texts.contains("<GUID>1400000077</GUID>") && texts.contains("<Text>my_list</Text>"));
+    // Other editors have no such step.
+    let result = build_mod(&request(LegacyEditor::Vehicle)).unwrap();
+    assert!(!read_text(&result.assets_xml_path()).contains("6000018"));
+}
 
+#[test]
+fn add_file_ignores_nested_standard_guids() {
     // Defect test: a base ModOp whose *nested* Standard/GUID equals the patch
     // asset GUID (e.g. a trigger asset inside another ModOp) must not be
     // deleted; the original `//ModOp[//Standard/GUID=...]` XPath did that.
@@ -1284,86 +1169,6 @@ fn add_file_creates_missing_base_and_ignores_nested_standard_guids() {
     let bad_patch = parse_text("<Asset><Template>X</Template></Asset>");
     let error = add_file_documents(&mut fresh, &bad_patch).unwrap_err();
     assert!(matches!(error, ExportError::InvalidInput(_)));
-}
-
-#[test]
-fn merge_xml_appends_without_losing_target_ops() {
-    let temp = tempfile::TempDir::new().unwrap();
-    let target = temp.path().join("target.xml");
-    let patch = temp.path().join("patch.xml");
-    write_file(
-        &target,
-        format!("<ModOps>\n  {}\n</ModOps>\n", modop_xml("10", "Target A")),
-    );
-    write_file(
-        &patch,
-        format!(
-            "<ModOps>\n  {}\n  {}\n</ModOps>\n",
-            modop_xml("20", "Patch B"),
-            modop_xml("30", "Patch C")
-        ),
-    );
-    let report = merge_xml(&patch, &target).unwrap();
-    assert_eq!(report.appended_modops, 2);
-    assert_eq!(report.target_modops, 3);
-    let document = parse_file(&target);
-    let guids: Vec<String> = modops_of(&document)
-        .iter()
-        .filter_map(|&op| asset_guid_of(&document, op))
-        .collect();
-    assert_eq!(guids, vec!["10", "20", "30"]);
-
-    // Defect: a patch without any <ModOp> line used to wipe the target's ops.
-    write_file(
-        &target,
-        format!("<ModOps>\n  {}\n</ModOps>\n", modop_xml("10", "Target A")),
-    );
-    write_file(&patch, "<ModOps></ModOps>\n");
-    let report = merge_xml(&patch, &target).unwrap();
-    assert_eq!(report.appended_modops, 0);
-    assert_eq!(report.target_modops, 1);
-    let document = parse_file(&target);
-    assert_eq!(
-        asset_guid_of(&document, modops_of(&document)[0]).as_deref(),
-        Some("10")
-    );
-
-    // Missing inputs are structured errors; a non-ModOps patch is rejected.
-    assert!(matches!(
-        merge_xml(&temp.path().join("nope.xml"), &target),
-        Err(ExportError::MissingInput(_))
-    ));
-    write_file(&patch, "<Asset/>");
-    assert!(matches!(
-        merge_xml(&patch, &target),
-        Err(ExportError::InvalidInput(_))
-    ));
-}
-
-#[test]
-fn merge_xml_with_real_shipped_trigger_patch() {
-    let Some(app) = real_app_dir() else {
-        return;
-    };
-    let patch = app.join("res/zzzTrigger/data/config/export/main/asset/assets.xml");
-    if !patch.is_file() {
-        return;
-    }
-    let temp = tempfile::TempDir::new().unwrap();
-    let target = temp.path().join("target.xml");
-    write_file(
-        &target,
-        "<ModOps>\n  <ModOp GUID='1' Type=\"Replace\" Path=\"/\"><Asset><Values><Standard><GUID>1</GUID></Standard></Values></Asset></ModOp>\n</ModOps>\n",
-    );
-    let report = merge_xml(&patch, &target).unwrap();
-    assert_eq!(report.appended_modops, 2);
-    assert_eq!(report.target_modops, 3);
-    let document = parse_file(&target);
-    let templates: Vec<String> = modops_of(&document)
-        .iter()
-        .filter_map(|&op| path_text_of(&document, op, &["Asset", "Template"]))
-        .collect();
-    assert_eq!(templates, vec!["Trigger", "Trigger"]);
 }
 
 // ---------------------------------------------------------------------------
@@ -3619,67 +3424,6 @@ fn build_mod_vehicle_skin_languages_follow_savelanguage() {
 }
 
 #[test]
-fn xml_merge_and_add_file_preserve_legacy_encodings() {
-    let temp = tempfile::TempDir::new().unwrap();
-    // ISO-8859-1 base with a Latin-1 umlaut (0xE4) and declaration.
-    let mut base_bytes =
-        b"<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?>\n<ModOps>\n<ModOp GUID='1' Type=\"Replace\" Path=\"/\"><Asset><Values><Standard><GUID>1</GUID><Name>B".to_vec();
-    base_bytes.push(0xE4);
-    base_bytes.extend_from_slice(b"ckerei</Name></Standard></Values></Asset></ModOp>\n</ModOps>\n");
-
-    let patch = temp.path().join("patch.xml");
-    write_file(
-        &patch,
-        format!("<ModOps>{}</ModOps>", modop_xml("2", "Patched")),
-    );
-    let base = temp.path().join("base.xml");
-    fs::write(&base, &base_bytes).unwrap();
-    let report = add_file(&base, &patch).unwrap();
-    assert!(!report.created_base);
-    let after = fs::read(&base).unwrap();
-    // Defect fix: the file keeps its declaration, encoding and Latin-1 bytes.
-    assert!(after.starts_with(b"<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?>"));
-    assert!(
-        after
-            .windows(3)
-            .any(|window| window == b"B\xe4c".as_slice()),
-        "Latin-1 bytes must survive XMLADDFILE"
-    );
-    assert!(
-        std::str::from_utf8(&after).is_err(),
-        "ISO-8859-1 bytes are not UTF-8"
-    );
-    let document = Document::parse_bytes(&after).unwrap();
-    let ops = modops_of(&document);
-    assert_eq!(ops.len(), 2);
-    assert_eq!(asset_guid_of(&document, ops[0]).as_deref(), Some("1"));
-    assert_eq!(
-        path_text_of(&document, ops[0], &["Asset", "Values", "Standard", "Name"]).as_deref(),
-        Some("Bäckerei")
-    );
-    assert!(report.base_xml.contains("Bäckerei"));
-
-    // MERGEXML keeps the target encoding too.
-    let target = temp.path().join("target.xml");
-    fs::write(&target, &base_bytes).unwrap();
-    write_file(
-        &patch,
-        format!("<ModOps>{}</ModOps>", modop_xml("3", "Merged")),
-    );
-    let report = merge_xml(&patch, &target).unwrap();
-    assert_eq!(report.appended_modops, 1);
-    let after = fs::read(&target).unwrap();
-    assert!(after.starts_with(b"<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?>"));
-    assert!(
-        after
-            .windows(3)
-            .any(|window| window == b"B\xe4c".as_slice())
-    );
-    let document = Document::parse_bytes(&after).unwrap();
-    assert_eq!(modops_of(&document).len(), 2);
-}
-
-#[test]
 fn build_mod_normalizes_legacy_encoding_to_utf8() {
     let temp = tempfile::TempDir::new().unwrap();
     let app = test_app(&temp);
@@ -3701,10 +3445,7 @@ fn build_mod_normalizes_legacy_encoding_to_utf8() {
     let output = fs::read(result.assets_xml_path()).unwrap();
     let text = String::from_utf8(output).expect("generated assets.xml must be UTF-8");
     // BEAUTIFYXML drops the declaration, so the file is read as UTF-8.
-    assert!(
-        text.starts_with("<ModOps>\r\n  <!-- Author: Test Author -->\r\n  <ModOp "),
-        "{text}"
-    );
+    assert!(text.starts_with("<ModOps>\r\n  <ModOp "), "{text}");
     assert!(text.contains("<Name>B\u{e4}ckerei</Name>"), "{text}");
     let document = parse_file(&result.assets_xml_path());
     let ops = modops_of(&document);
@@ -3717,37 +3458,6 @@ fn build_mod_normalizes_legacy_encoding_to_utf8() {
         text_entries(&english),
         vec![("1400001600".to_owned(), "Bäckerei".to_owned())]
     );
-}
-
-#[test]
-fn make_json_file_operates_on_a_mod_folder() {
-    let temp = tempfile::TempDir::new().unwrap();
-    let assets = r#"<ModOps><ModOp GUID='114341' Type="addNextSibling"><Asset><Template>Product</Template><Values><Standard><GUID>1400000610</GUID></Standard></Values></Asset></ModOp></ModOps>"#;
-    write_file(
-        &temp.path().join("data/config/export/main/asset/assets.xml"),
-        assets,
-    );
-    let report = make_json_file(
-        temp.path(),
-        "Mod Folder Mod",
-        "Author",
-        &dictionary(&[("1400000610", "Mod Folder Mod")]),
-    )
-    .unwrap();
-    assert_eq!(report.path, temp.path().join("modinfo.Json"));
-    assert_eq!(report.info.mod_id, "modtool_1400000610");
-    assert_eq!(
-        report.info.description.english.as_deref(),
-        Some("Mod Folder Mod")
-    );
-    assert_eq!(report.info.mod_name.english, "Mod Folder Mod");
-    assert_eq!(report.info.category.english.as_deref(), Some("Product"));
-    // Missing assets.xml is a structured error instead of a silent 0.
-    let missing = temp.path().join("missing");
-    assert!(matches!(
-        make_json_file(&missing, "X", "Y", &dictionary(&[])),
-        Err(ExportError::MissingInput(_))
-    ));
 }
 
 #[test]

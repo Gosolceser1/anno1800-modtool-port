@@ -37,6 +37,7 @@
 //!   reports errors as values.
 
 use modtool_core::autoit::autoit_int;
+use modtool_core::files::atomic_write;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -747,32 +748,6 @@ fn remove_children_named(doc: &mut Document, parent: NodeId, name: &str) {
     for child in doomed {
         let _ = doc.remove(child);
     }
-}
-
-fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let parent = path.parent().unwrap_or_else(|| Path::new("."));
-    let file_name = path
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "costs".to_owned());
-    let unique = format!(
-        ".{file_name}.{}.{}.tmp",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|elapsed| elapsed.as_nanos())
-            .unwrap_or(0)
-    );
-    let temp = parent.join(unique);
-    let result = (|| -> io::Result<()> {
-        fs::write(&temp, bytes)?;
-        fs::rename(&temp, path)?;
-        Ok(())
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&temp);
-    }
-    result
 }
 
 #[cfg(test)]

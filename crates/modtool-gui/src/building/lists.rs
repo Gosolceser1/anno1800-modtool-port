@@ -5,7 +5,8 @@ use std::path::Path;
 
 use super::model::BuildingKind;
 use crate::form::{Lang, translate};
-use crate::product::{MOD_GUID_BASE, parse_list_file_name};
+use crate::guid_allocator::MOD_GUID_BASE;
+use crate::product::parse_list_file_name;
 use crate::texts::GameTexts;
 
 pub const REGION_NAMES: [&str; 4] = ["Moderate", "Colony01", "Arctic", "Africa"];

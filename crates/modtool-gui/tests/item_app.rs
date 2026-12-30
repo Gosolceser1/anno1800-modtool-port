@@ -9,7 +9,7 @@ use modtool_features::export::SaveXml;
 use modtool_gui::app::{EditorKind, LaunchOptions, take_pending_load_guid};
 use modtool_gui::form::Lang;
 use modtool_gui::item::{DEFAULT_ITEM_GUID, ItemApp};
-use modtool_gui::product::TriggerMode;
+use modtool_gui::trigger_state::TriggerMode;
 
 const TARGETS: &str = "$LTARGETLIST";
 const ORIGINS: &str = "$LORIGINSLIST";
