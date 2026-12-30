@@ -481,43 +481,6 @@ fn has_picker_lists(editor_files: &Path) -> bool {
             .unwrap_or(false)
 }
 
-/// `IconLibrary` constructor for `$M_DEFICONLIB` (`GENICONLIB`): loads the
-/// ModTool `Temp` caches and `modgraphics` placeholder paths from the
-/// discovered app directory, falling back to its parent (`EditorFiles`/`res`)
-/// or `IconLibrary::new` when no app directory is known.
-pub(crate) fn icon_library_from_resources(
-    resources: &Resources,
-) -> modtool_features::icons::IconLibrary {
-    let compatibility = modtool_features::modmanager::CompatibilityList::default();
-    let app_dir = resources
-        .modtool_dir
-        .clone()
-        .or_else(|| {
-            resources
-                .editor_files
-                .as_ref()
-                .and_then(|path| path.parent().map(Path::to_path_buf))
-        })
-        .or_else(|| {
-            resources
-                .res_dir
-                .as_ref()
-                .and_then(|path| path.parent().map(Path::to_path_buf))
-        })
-        .or_else(|| {
-            resources
-                .workspace_root
-                .as_ref()
-                .map(|root| root.join("ModTool_5.5").join("ModTool"))
-        });
-    match app_dir {
-        Some(dir) => {
-            modtool_features::icons::IconLibrary::load_modtool_caches(&dir, &compatibility)
-        }
-        None => modtool_features::icons::IconLibrary::new(),
-    }
-}
-
 /// `$ODICTICONS` (`ICONFORID`) for the Research editor: builds the icon
 /// table from the discovered ModTool caches (`Temp/icons.cache` +
 /// `modgraphics` placeholders via `IconLibrary::load_modtool_caches`). Only
@@ -525,11 +488,10 @@ pub(crate) fn icon_library_from_resources(
 /// (the shipped distribution has an empty `Temp/`, so `ICONFORID` returns the
 /// GUID itself and `GUICTRLSETPNG` falls back to the backdrop bitmap).
 fn research_icon_table(resources: &Resources) -> IconTable {
-    let library = icon_library_from_resources(resources);
     IconTable::from_pairs(
-        library
+        resources
+            .icon_library()
             .icons()
-            .filter(|(_, path)| path.is_file())
             .map(|(id, path)| (id.to_owned(), path.to_string_lossy().into_owned())),
     )
 }
@@ -1762,7 +1724,7 @@ impl ResearchApp {
 
     /// Tools menu `$M_DEFICONLIB`: native `GENICONLIB` (52234-52237).
     fn open_icon_library_dialog(&mut self) {
-        let library = icon_library_from_resources(&self.resources);
+        let library = self.resources.icon_library();
         if let Some(report) = crate::icon_ui::select_and_generate_icon_library(
             self.form.hwnd,
             self.lang,

@@ -104,6 +104,12 @@ fn fixture(trigger_cache: bool) -> Fixture {
     let editor_files = dir.path().join("EditorFiles");
     fs::create_dir_all(editor_files.join("_tTriggers")).unwrap();
     fs::create_dir_all(editor_files.join("_lExpeditionAll")).unwrap();
+    fs::create_dir_all(editor_files.join("_lProductLists")).unwrap();
+    fs::write(
+        editor_files.join("_lProductLists/xml.list"),
+        "501954 [All].xml\n501955 [EmptyList].xml\n",
+    )
+    .unwrap();
     fs::write(
         editor_files.join("_lExpeditionAll/xml.list"),
         "12260 [PerkJackOfAllTraits].xml\n3924 [Medicine].xml\n",

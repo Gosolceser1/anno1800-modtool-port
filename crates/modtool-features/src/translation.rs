@@ -1746,6 +1746,15 @@ impl GameTextDictionary {
         Self::default()
     }
 
+    /// Dictionary of the given `(GUID, text)` entries.
+    pub fn from_pairs(pairs: impl IntoIterator<Item = (String, String)>) -> Self {
+        let mut dictionary = Self::new();
+        for (guid, text) in pairs {
+            dictionary.texts.replace(&guid, &text);
+        }
+        dictionary
+    }
+
     /// Port of `CREATELANGUAGE` (44220–44264).
     ///
     /// Reads `Temp\texts_original.cache` (required) and

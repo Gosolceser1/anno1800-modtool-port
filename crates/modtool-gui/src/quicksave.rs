@@ -2302,6 +2302,23 @@ impl PartialEq for ModToolBlock {
 
 impl Eq for ModToolBlock {}
 
+impl ModToolBlock {
+    /// A mod without the `<ModTool>` block (48867-48890).
+    pub(crate) fn without_data(guid: &str) -> Self {
+        let own = autoit_int(guid) >= i64::from(BASE_GUID_LOWEST);
+        Self {
+            asset_guid: guid.to_owned(),
+            data: ModToolData::default(),
+            loaded_version: DEFAULT_LOADED_VERSION.to_owned(),
+            version_date: ModToolVersionDate::from_dot_version(DEFAULT_LOADED_VERSION),
+            old_version_warning: own,
+            menu_fields: if own { 3 } else { 4 },
+            menu: Vec::new(),
+            origins_legacy_format: true,
+        }
+    }
+}
+
 fn child_text_trimmed(doc: &Document, parent: NodeId, name: &str) -> Option<String> {
     doc.child(parent, name).map(|node| {
         doc.text_content(node)

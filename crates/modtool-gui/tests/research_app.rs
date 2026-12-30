@@ -1178,8 +1178,8 @@ fn research_help_panel_finder_catalog_and_pickers() {
     app.test_set_picker_result("114330");
     app.test_click("$BTRESEARCHPOPULATION");
     assert_eq!(app.test_form().text("$IRESEARCHPOPULATION"), "114330");
-    // F7 earlier in this test switched the form to German.
-    assert_eq!(app.test_form().text("$BTRESEARCHPOPULATION"), "Älteste");
+    // F7 is the model viewer (52157), so the texts stay English.
+    assert_eq!(app.test_form().text("$BTRESEARCHPOPULATION"), "Elders");
     assert_eq!(
         app.test_editor().unwrap().data.research_population,
         "114330"
