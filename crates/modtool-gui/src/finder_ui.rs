@@ -244,7 +244,7 @@ impl FinderCatalog {
     /// `texts_<lang>.xml` and templates through `icons::mod_get_template`.
     pub fn from_resources(resources: &Resources, lang: Lang, global_search: bool) -> Self {
         let texts = resources.load_texts(lang).unwrap_or_default();
-        let dictionary = GameTextDictionary::from_pairs(texts.pairs());
+        let dictionary = texts.dictionary();
         let editor_files = resources.editor_files.clone().or_else(|| {
             resources
                 .modtool_dir

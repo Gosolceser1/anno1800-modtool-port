@@ -534,7 +534,7 @@ impl<'a> Stage<'a> {
 }
 
 /// The saved place of the editor window, if it is still on a screen.
-fn saved_origin(settings: &Settings) -> Option<(i32, i32)> {
+pub(crate) fn saved_origin(settings: &Settings) -> Option<(i32, i32)> {
     let (x, y) = (settings.window_x, settings.window_y);
     // A point in the title bar.
     let title = POINT {

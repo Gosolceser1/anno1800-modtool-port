@@ -190,7 +190,7 @@ use image::{Rgba, RgbaImage};
 use modtool_features::icons::{
     AssetLookups, IconLibrary, IconLibraryReport, generate_icon_library_with_progress, topng,
 };
-use modtool_features::translation::{GameTextDictionary, GuiTranslations};
+use modtool_features::translation::GuiTranslations;
 
 use crate::form::{Condition, ControlSpec, FontSpec, Kind, Lang, Rect, WindowSpec, translate};
 use crate::form_data_extra;
@@ -2487,7 +2487,7 @@ pub fn generate_icon_library_with_options(
     options: GenIconOptions,
 ) -> Result<GenIconLibraryOutcome, String> {
     let texts = resources.load_texts(lang).unwrap_or_default();
-    let texts = GameTextDictionary::from_pairs(texts.pairs());
+    let texts = texts.dictionary();
     let gui = resources.modtool_dir.as_ref().and_then(|dir| {
         // GUI_TRANSLATE loads `local\trans_<language suffix>.xml` for the
         // current UI language (English has no dictionary in the shipped

@@ -1517,6 +1517,9 @@ pub fn run(options: LaunchOptions) -> Result<(), String> {
             if std::mem::take(&mut options.last_editor) {
                 options.editor = editor_for_app_mode(started.settings.app_mode);
             }
+            if options.x.is_none() || options.y.is_none() {
+                (options.x, options.y) = crate::startup::saved_origin(&started.settings).unzip();
+            }
             options.welcome_help |= first_editor && started.welcome;
             crate::history_side::restore(&home);
             // Start-up wrote Temp/app_running (42987): every exit path below

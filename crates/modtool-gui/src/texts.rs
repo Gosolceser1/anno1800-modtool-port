@@ -203,11 +203,7 @@ impl GameTexts {
 
     /// The same texts for the parts of the program that change them.
     pub fn dictionary(&self) -> modtool_features::translation::GameTextDictionary {
-        let mut dictionary = modtool_features::translation::GameTextDictionary::new();
-        for (id, text) in self.map().iter() {
-            dictionary.add_text(id, text);
-        }
-        dictionary
+        modtool_features::translation::GameTextDictionary::from_pairs(self.pairs())
     }
 
     /// Whether an explicit text exists for this GUID.
