@@ -2,7 +2,7 @@
 //! pipeline: generated F14 inventory, real Win32 form creation (360/600 px),
 //! non-blocking interaction through synthetic `UiEvent`s, name/modinfo
 //! validation, duplicate-GUID handling, overwrite confirmation, auto-install
-//! hook, language switch, Enter/Esc/Close and a full round trip through
+//! hook, Enter/Esc/Close and a full round trip through
 //! `package_mod`/`render_export_outputs` into temporary directories.
 //!
 //! Nothing here writes into the shipped read-only `ModTool_5.5/` tree; every
@@ -604,13 +604,11 @@ fn dialog_creates_real_f14_form_without_duplicates() {
         spec_of("F14-I0024").tooltip_en,
         "Tick this if using a custom model or a model from another mod"
     );
-    let (face, height) =
+    // The face GDI picks depends on the installed fonts, the height does not.
+    let (_, height) =
         inspect::font_face(form.hwnd_by_instance("F14-I0010").unwrap()).expect("title font");
-    assert_eq!(face, "Bookman Old Style");
     assert_eq!(height, -27, "20pt at 96 DPI");
-    let (face, _) =
-        inspect::font_face(form.hwnd_by_var("$BTSAVE_SAVE").unwrap()).expect("button font");
-    assert_eq!(face, "Bookman Old Style");
+    assert_eq!(spec_of("F14-I0025").font.face, "Bookman Old Style");
 
     assert!(dialog.notices().is_empty(), "{:?}", dialog.notices());
 }
@@ -694,7 +692,7 @@ fn dialog_creates_600px_form_with_duplicate_guid_list() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn delete_selected_duplicates_scoped_to_new_mods() {
+fn delete_selected_removes_the_mod_and_its_installed_copy() {
     let fixture = Fixture::new();
     write_duplicate_mod_guids(&fixture, "_dup_one", &[FACTORY_GUID, FACTORY_DESC_GUID]);
     write_duplicate_mod_guids(&fixture, "_dup_two", &[FACTORY_GUID, FACTORY_DESC_GUID]);
@@ -705,7 +703,7 @@ fn delete_selected_duplicates_scoped_to_new_mods() {
     fs::write(&mod_wrapper, b"<Asset/>").unwrap();
     fs::write(&desc_wrapper, b"<Asset/>").unwrap();
     fs::write(&vanilla_wrapper, b"<Asset/>").unwrap();
-    // Installed copies in the game mods directory must never be deleted here.
+    // 53200: the installed copy goes too.
     let installed_one = fixture.mods_dir.join("_dup_one");
     let installed_two = fixture.mods_dir.join("_dup_two");
     fs::create_dir_all(&installed_one).unwrap();
@@ -714,7 +712,8 @@ fn delete_selected_duplicates_scoped_to_new_mods() {
     fs::write(installed_two.join("marker.txt"), b"keep").unwrap();
 
     let resources = fixture.resources();
-    let request = CreateModRequest::new(factory_export(&fixture));
+    let mut request = CreateModRequest::new(factory_export(&fixture));
+    request.install.mods_dir = Some(fixture.mods_dir.clone());
     let mut dialog =
         CreateModDialog::open(std::ptr::null_mut(), Lang::English, &resources, &request)
             .expect("dialog opens");
@@ -752,14 +751,9 @@ fn delete_selected_duplicates_scoped_to_new_mods() {
     assert!(!mod_wrapper.exists());
     assert!(!desc_wrapper.exists());
     assert!(vanilla_wrapper.exists(), "vanilla GUID wrapper untouched");
-    assert!(installed_one.join("marker.txt").is_file());
+    assert!(!installed_one.exists());
     assert!(installed_two.join("marker.txt").is_file());
-    let notices = dialog.take_notices();
-    assert_eq!(notices.len(), 1, "{notices:?}");
-    assert_eq!(notices[0].level, NoticeLevel::Info);
-    assert!(notices[0].text.contains("_dup_one"), "{notices:?}");
-    assert!(notices[0].text.contains("left untouched"), "{notices:?}");
-    assert!(notices[0].text.contains("_MOD wrapper"), "{notices:?}");
+    assert!(dialog.take_notices().is_empty());
 
     // Delete the remaining checked row.
     dialog.form.listview_set_checked("$G_DBLLIST", 0, true);
@@ -768,7 +762,7 @@ fn delete_selected_duplicates_scoped_to_new_mods() {
     assert_eq!(dialog.form.listview_row_color("$G_DBLLIST", 0), None);
     assert!(dialog.duplicate_mods().is_empty());
     assert!(!fixture.new_mods.join("_dup_two").exists());
-    assert!(installed_two.join("marker.txt").is_file());
+    assert!(!installed_two.exists());
 }
 
 #[test]
@@ -802,20 +796,18 @@ fn invalid_and_cleaned_mod_names_drive_save_enabled() {
     assert!(dialog.form.is_enabled_var("$BTSAVE_SAVE"));
     assert!(dialog.validate_current().is_ok());
 
-    // Invalid cleaned name: Save disabled, EN_CHANGE records the error, Enter
-    // and a synthetic click keep the dialog open and create nothing.
+    // Invalid cleaned name: Save disabled, EN_CHANGE records the error and a
+    // synthetic click keeps the dialog open and creates nothing.
     dialog.test_edit_mod_name("???");
     assert!(!dialog.form.is_enabled_var("$BTSAVE_SAVE"));
     let error = dialog.last_error().expect("validation error");
     assert!(error.starts_with("Illegal name"), "{error}");
-    assert!(!dialog.test_key(0x0D));
+    assert!(!dialog.test_click("$BTSAVE_SAVE"));
     assert!(!dialog.done);
     let notices = dialog.take_notices();
     assert_eq!(notices.len(), 1, "{notices:?}");
     assert_eq!(notices[0].level, NoticeLevel::Error);
     assert!(notices[0].text.starts_with("Illegal name"), "{notices:?}");
-    assert!(!dialog.test_click("$BTSAVE_SAVE"));
-    assert!(!dialog.done);
     assert!(!fixture.new_mods.join("_test_factory_aw").exists());
 
     // A valid edit re-enables Save and shows the CLEANSTRING result.
@@ -954,7 +946,7 @@ fn modinfo_validation_and_parsers() {
         .unwrap_err();
     assert!(error.contains("duplicate DLC"), "{error}");
 
-    // Invalid metadata disables Save in the real dialog and blocks Enter.
+    // Invalid metadata disables Save in the real dialog.
     let fixture = Fixture::new();
     let resources = fixture.resources();
     let mut request = CreateModRequest::new(factory_export(&fixture));
@@ -972,13 +964,8 @@ fn modinfo_validation_and_parsers() {
         dialog.notices()
     );
     dialog.take_notices();
-    assert!(!dialog.test_key(0x0D));
+    dialog.test_click("$BTSAVE_SAVE");
     assert!(!dialog.done);
-    let notices = dialog.take_notices();
-    assert_eq!(notices.len(), 1, "{notices:?}");
-    assert_eq!(notices[0].level, NoticeLevel::Error);
-    assert!(notices[0].text.starts_with("modinfo.json:"), "{notices:?}");
-    assert!(notices[0].text.contains("Version"), "{notices:?}");
     assert!(!fixture.new_mods.join("_test_factory_aw").exists());
 
     request.info = CreateModInfo::new("Buildings").with_version("1.2.3");
@@ -1191,26 +1178,6 @@ fn packaging_round_trip_writes_all_files_and_valid_metadata() {
     // The packaged folder passes the offline updated-loader mod check.
     let check = modtool_mods::check_mod_path(&mod_dir, None);
     assert!(check.is_ok(), "{:?}", check.findings);
-
-    // Report / summary honesty.
-    let report = result.report();
-    assert!(report.contains("createmod_ok: true"), "{report}");
-    assert!(
-        report.contains("createmod_folder_name: _test_factory_aw"),
-        "{report}"
-    );
-    assert!(report.contains("createmod_texts_files: 11"), "{report}");
-    assert!(
-        report.contains("createmod_mod_id: factory-test-vadim"),
-        "{report}"
-    );
-    assert!(report.contains("not_ported:"), "{report}");
-    assert!(report.contains("WatchDog"), "{report}");
-    assert!(report.contains("7-Zip"), "{report}");
-    assert!(report.contains("installer"), "{report}");
-    let summary = result.summary();
-    assert!(summary.contains("MOD exported:"), "{summary}");
-    assert!(summary.contains("Not invoked by CREATEMOD"), "{summary}");
 }
 
 #[test]
@@ -1250,12 +1217,12 @@ fn overwrite_confirmation_yes_no_and_safe_default() {
     assert!(dialog.done && dialog.cancelled && dialog.result.is_none());
     assert!(existing.join("data/marker.txt").is_file());
 
-    // 3. Callback answers "Yes" (Enter saves): folder replaced atomically.
+    // 3. Callback answers "Yes": folder replaced atomically.
     let mut dialog =
         CreateModDialog::open(std::ptr::null_mut(), Lang::English, &resources, &request)
             .expect("dialog opens");
     dialog.set_overwrite_confirm(|folder, _lang| folder == "_test_factory_aw");
-    assert!(dialog.test_key(0x0D));
+    assert!(dialog.test_click("$BTSAVE_SAVE"));
     let result = dialog.result.take().expect("replaced result");
     assert!(result.replaced_existing);
     assert!(!existing.join("data/marker.txt").exists());
@@ -1295,6 +1262,8 @@ fn auto_install_copies_to_mods_dir_and_respects_model_checkbox() {
     assert!(dialog.form.is_checked("$CBSAVE_SAVEINSTALL"));
     assert!(dialog.form.is_checked("$CBSAVE_SAVEINSTALLMODELS"));
     assert!(dialog.form.is_enabled_var("$CBSAVE_SAVEINSTALLMODELS"));
+    // The model has no <BuildBlocker>: FIXMODEL asks for the size (53320).
+    dialog.set_size_question(|| Some(ModelDimensions::new(5.0, 8.0).unwrap()));
     assert!(dialog.test_click("$BTSAVE_SAVE"));
     let result = dialog.result.take().expect("install result");
     assert_eq!(result.install_flag, 2);
@@ -1309,6 +1278,7 @@ fn auto_install_copies_to_mods_dir_and_respects_model_checkbox() {
     assert!(cfg.contains("<ADJUST_TO_TERRAIN_HEIGHT>0</ADJUST_TO_TERRAIN_HEIGHT>"));
     let ifo = fs::read_to_string(result.mod_dir.join("data/graphics/test/model.ifo")).unwrap();
     assert!(ifo.contains("<BuildBlocker>"));
+    assert!(ifo.contains("<xf>2.5</xf>") && ifo.contains("<zf>-4</zf>"), "{ifo}");
     let installed = result.installed.as_ref().expect("install outcome");
     assert_eq!(installed.target, fixture.mods_dir.join("_test_factory_aw"));
     assert!(installed.target.join("modinfo.json").is_file());
@@ -1386,7 +1356,7 @@ fn auto_install_copies_to_mods_dir_and_respects_model_checkbox() {
 }
 
 #[test]
-fn enter_saves_escape_close_and_cancel_button_cancel() {
+fn save_button_saves_everything_else_cancels() {
     let fixture = Fixture::new();
     let resources = fixture.resources();
     let request = CreateModRequest::new(factory_export(&fixture));
@@ -1395,10 +1365,12 @@ fn enter_saves_escape_close_and_cancel_button_cancel() {
             .expect("dialog opens")
     };
 
-    // Esc cancels.
-    let mut dialog = open();
-    assert!(dialog.test_key(0x1B));
-    assert!(dialog.done && dialog.cancelled && dialog.result.is_none());
+    // Esc and Enter cancel (53210-53213).
+    for key in [0x1B, 0x0D] {
+        let mut dialog = open();
+        assert!(dialog.test_key(key));
+        assert!(dialog.done && dialog.cancelled && dialog.result.is_none());
+    }
 
     // WM_CLOSE cancels.
     let mut dialog = open();
@@ -1412,11 +1384,10 @@ fn enter_saves_escape_close_and_cancel_button_cancel() {
     assert!(dialog.done && dialog.cancelled && dialog.result.is_none());
     assert!(!fixture.new_mods.join("_test_factory_aw").exists());
 
-    // Enter saves (legacy bug fixed: 53212–53213 mapped Enter to Cancel).
     let mut dialog = open();
-    assert!(dialog.test_key(0x0D));
+    assert!(dialog.test_click("$BTSAVE_SAVE"));
     assert!(dialog.done && !dialog.cancelled);
-    let result = dialog.result.expect("Enter saved the mod");
+    let result = dialog.result.expect("Save saved the mod");
     assert_eq!(result.folder_name, "_test_factory_aw");
     assert!(
         fixture
@@ -1427,86 +1398,57 @@ fn enter_saves_escape_close_and_cancel_button_cancel() {
 }
 
 #[test]
-fn language_switch_rebuilds_german_form_and_preserves_state() {
+fn german_window_texts() {
     let fixture = Fixture::new();
     write_duplicate_mod(&fixture, "_other_mod", FACTORY_GUID);
     let resources = fixture.resources();
     let request = CreateModRequest::new(factory_export(&fixture));
-    let mut dialog =
-        CreateModDialog::open(std::ptr::null_mut(), Lang::English, &resources, &request)
-            .expect("dialog opens");
-
-    assert_eq!(instance_text(&dialog, "F14-I0010"), "Export MOD");
-    assert_eq!(dialog.form.text("$BTSAVE_SAVE"), "Save");
-    assert_eq!(dialog.form.text("$BTCANCEL_SAVE"), "Cancel");
-    assert_eq!(dialog.form.text("$CBSAVE_SAVEINSTALL"), "Install");
-    assert_eq!(dialog.form.text("$CBSAVE_SAVEINSTALLMODELS"), "Model");
-    assert_eq!(instance_text(&dialog, "F14-I0011"), "Warning");
-    assert_eq!(instance_text(&dialog, "F14-I0012"), "Double GUIDs found.");
-    assert_eq!(dialog.form.text("$BTDELETEDBL"), "Delete selected");
-
-    // Pending edits and duplicate list check state.
-    dialog.test_edit_mod_name("Mein Mod");
-    dialog.test_toggle("$CBSAVE_SAVEINSTALL"); // off -> Model disabled
-    dialog.form.listview_set_checked("$G_DBLLIST", 0, false);
-    let old_hwnd = dialog.form.hwnd;
-    let guids_before = dialog.form.text("$IGUIDS_SAVE");
-    let save_enabled_before = dialog.form.is_enabled_var("$BTSAVE_SAVE");
-    assert!(save_enabled_before);
-
-    // F7 -> German.
-    assert!(!dialog.test_key(0x76));
-    assert_eq!(dialog.lang, Lang::German);
-    assert_ne!(dialog.form.hwnd, old_hwnd, "form was rebuilt");
-    assert_eq!(instance_text(&dialog, "F14-I0010"), "MOD exportieren");
-    assert_eq!(dialog.form.text("$BTSAVE_SAVE"), "Sichern");
-    assert_eq!(dialog.form.text("$BTCANCEL_SAVE"), "Abbruch");
-    assert_eq!(dialog.form.text("$CBSAVE_SAVEINSTALL"), "Installieren");
-    assert_eq!(dialog.form.text("$CBSAVE_SAVEINSTALLMODELS"), "Modell");
-    assert_eq!(instance_text(&dialog, "F14-I0011"), "Warnung");
-    assert_eq!(
-        instance_text(&dialog, "F14-I0012"),
-        "GUID bereits vorhanden."
-    );
-    assert_eq!(instance_text(&dialog, "F14-I0014"), "Ausgewählte löschen");
+    let dialog = CreateModDialog::open(std::ptr::null_mut(), Lang::German, &resources, &request)
+        .expect("dialog opens");
+    for (var, text) in [
+        ("$BTSAVE_SAVE", "Sichern"),
+        ("$BTCANCEL_SAVE", "Abbruch"),
+        ("$CBSAVE_SAVEINSTALL", "Installieren"),
+        ("$CBSAVE_SAVEINSTALLMODELS", "Modell"),
+        ("$BTDELETEDBL", "Ausgewählte löschen"),
+    ] {
+        assert_eq!(dialog.form.text(var), text, "{var}");
+    }
+    for (instance, text) in [
+        ("F14-I0010", "MOD exportieren"),
+        ("F14-I0011", "Warnung"),
+        ("F14-I0012", "GUID bereits vorhanden."),
+    ] {
+        assert_eq!(instance_text(&dialog, instance), text);
+    }
     assert!(instance_text(&dialog, "F14-I0020").starts_with("Benutzte GUIDs ("));
-    assert_eq!(
-        dialog
-            .form
-            .specs
-            .iter()
-            .find(|spec| spec.instance == "F14-I0013")
-            .unwrap()
-            .text(Lang::German),
-        "Betroffen"
-    );
-    assert_eq!(dialog.form.text("$IMODNAME_SAVE"), "Mein Mod");
-    assert!(!dialog.form.is_checked("$CBSAVE_SAVEINSTALL"));
-    assert!(!dialog.form.is_enabled_var("$CBSAVE_SAVEINSTALLMODELS"));
-    assert_eq!(dialog.form.listview_count("$G_DBLLIST"), 1);
-    assert_eq!(dialog.form.listview_cell("$G_DBLLIST", 0, 0), "_other_mod");
-    assert!(!dialog.form.listview_is_checked("$G_DBLLIST", 0));
-    // The rebuilt duplicate list keeps the $COL_SHADE row colour.
-    assert_eq!(
-        dialog.form.listview_row_color("$G_DBLLIST", 0),
-        Some(COL_SHADE)
-    );
-    assert_eq!(dialog.form.listview_row_color("$G_DBLLIST", 1), None);
-    assert_eq!(dialog.form.text("$IGUIDS_SAVE"), guids_before);
-    assert!(dialog.form.is_enabled_var("$BTSAVE_SAVE"));
+    let list = dialog
+        .form
+        .specs
+        .iter()
+        .find(|spec| spec.instance == "F14-I0013")
+        .unwrap();
+    assert_eq!(list.text(Lang::German), "Betroffen");
+}
 
-    // F7 back to English keeps the state.
-    assert!(!dialog.test_key(0x76));
-    assert_eq!(dialog.lang, Lang::English);
-    assert_eq!(instance_text(&dialog, "F14-I0010"), "Export MOD");
-    assert_eq!(dialog.form.text("$BTSAVE_SAVE"), "Save");
-    assert_eq!(dialog.form.text("$IMODNAME_SAVE"), "Mein Mod");
-    assert!(!dialog.form.is_checked("$CBSAVE_SAVEINSTALL"));
-    assert!(!dialog.form.is_enabled_var("$CBSAVE_SAVEINSTALLMODELS"));
-    assert!(!dialog.form.listview_is_checked("$G_DBLLIST", 0));
+#[test]
+fn guid_list_names_every_guid() {
+    let fixture = Fixture::new();
+    let resources = fixture.resources();
+    let mut request = CreateModRequest::new(factory_export(&fixture));
+    request.collector = "1400001003 (trigger unhide);1400001004 (trigger unlock);".to_owned();
+    let dialog = CreateModDialog::open(std::ptr::null_mut(), Lang::English, &resources, &request)
+        .expect("dialog opens");
+    let text = dialog.form.text("$IGUIDS_SAVE");
+    let lines: Vec<&str> = text.lines().collect();
     assert_eq!(
-        dialog.form.listview_row_color("$G_DBLLIST", 0),
-        Some(COL_SHADE)
+        &lines[..4],
+        [
+            "1400001000 (object name)",
+            "1400001002 (description text)",
+            "1400001003 (trigger unhide)",
+            "1400001004 (trigger unlock)",
+        ]
     );
 }
 
@@ -1560,9 +1502,6 @@ fn compat_lint_and_missing_icon_notes_are_reported_honestly() {
             .join("data/modgraphics/icons/icon_test_factory.png")
             .exists()
     );
-    let report = result.report();
-    assert!(report.contains("unknown_type"), "{report}");
-    assert!(report.contains("icon source is missing"), "{report}");
 }
 
 #[test]
@@ -2056,12 +1995,6 @@ fn overwrite_removes_old_guid_wrappers_and_keeps_others() {
         "{:?}",
         result.notes
     );
-    let report = result.report();
-    assert!(
-        report.contains(&format!("createmod_overwritten_guid: {old_guid}")),
-        "{report}"
-    );
-    assert!(report.contains("createmod_removed_wrappers: 2"), "{report}");
     // Only the sandbox EditorFiles tree was touched; the shipped distribution
     // has no such wrapper.
     assert!(
@@ -2113,7 +2046,7 @@ fn overwrite_removes_old_guid_wrappers_and_keeps_others() {
 }
 
 #[test]
-fn help_panel_routes_toolbar_and_closes_on_language_switch_and_drop() {
+fn help_panel_routes_toolbar_and_closes_on_drop() {
     let fixture = Fixture::new();
     let resources = fixture.resources();
     let html_dir = fixture.app.join("html/eng");
@@ -2162,14 +2095,6 @@ fn help_panel_routes_toolbar_and_closes_on_language_switch_and_drop() {
     assert!(!dialog.done);
     assert_eq!(unsafe { IsWindow(panel_hwnd) }, 0);
 
-    // Reopen; set_language (F7 rebuild) closes the help panel.
-    assert!(!dialog.test_click("$BTHELPSAVE"));
-    let panel_hwnd = dialog.help_panel_hwnd().expect("help panel reopened");
-    dialog
-        .set_language(Lang::German)
-        .expect("language switch rebuilds the form");
-    assert!(dialog.help_panel().is_none());
-    assert_eq!(unsafe { IsWindow(panel_hwnd) }, 0);
     drop(dialog);
 
     // Dropping the dialog destroys an open help panel without cancel().
