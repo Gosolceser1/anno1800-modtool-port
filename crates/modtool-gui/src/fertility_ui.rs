@@ -137,9 +137,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use windows_sys::Win32::Foundation::HWND;
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    IsWindow, PostMessageW, SetForegroundWindow, WM_CLOSE,
+    IsWindow, PostMessageW, WM_CLOSE,
 };
 
 use modtool_core::asset_xml::Document;
@@ -153,7 +152,8 @@ use modtool_features::settings::HelpAnchor;
 use crate::APP_TITLE;
 use crate::app::build_prompt;
 use crate::choice::{QuickChoice, QuickChoiceParams};
-use crate::dialogs::{ModalDesaturation, YesNoOptions, YesNoResult, yes_no};
+use crate::desaturate::ModalDesaturation;
+use crate::dialogs::{YesNoOptions, YesNoResult, yes_no};
 use crate::form::{Condition, ControlSpec, FontSpec, Kind, Lang, Rect, translate};
 use crate::form_data_extra;
 use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages};
@@ -1454,24 +1454,11 @@ impl FertilityDialog {
         }
     }
 
-    /// Blocking modal loop: create the `DESATURATEGUI_ON` guard (58708),
-    /// disable the parent, pump messages until the dialog closes, drop the
-    /// form and guard, re-enable and foreground the parent.
+    /// Runs until the window is closed.
     pub fn run(mut self) {
         let parent = self.opts.parent;
         let parent_alive = !parent.is_null() && unsafe { IsWindow(parent) != 0 };
-        // DESATURATEGUI_ON($PARENT, $G_DESATURATE_VALUE) (58708), gated by the
-        // INI desaturate_value setting (0 = no-op like 74560).
-        let desaturation = if parent_alive {
-            Some(ModalDesaturation::on(parent, &self.resources))
-        } else {
-            None
-        };
-        if parent_alive {
-            unsafe {
-                EnableWindow(parent, 0);
-            }
-        }
+        let desaturation = ModalDesaturation::on(parent, &self.resources);
         let _ = drain_events();
         self.form.show();
         self.form.foreground();
@@ -1496,17 +1483,10 @@ impl FertilityDialog {
                 break;
             }
         }
-        drop(self);
-        // DESATURATEGUI_OFF($ISDESAT, 1, $FERTILITYGUI) (58779) on every exit.
         drop(desaturation);
-        if parent_alive {
-            unsafe {
-                EnableWindow(parent, 1);
-                SetForegroundWindow(parent);
-                if parent_close {
-                    PostMessageW(parent, WM_CLOSE, 0, 0);
-                }
-            }
+        drop(self);
+        if parent_close {
+            unsafe { PostMessageW(parent, WM_CLOSE, 0, 0) };
         }
     }
 }

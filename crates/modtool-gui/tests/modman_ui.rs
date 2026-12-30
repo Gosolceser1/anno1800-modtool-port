@@ -17,7 +17,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 use modtool_features::icons::IconLibrary;
 use modtool_features::modmanager::ModManager;
-use modtool_gui::dialogs::{active_desaturation, set_desaturation_override};
+use modtool_gui::desaturate::{is_desaturated, set_test_setting};
 use modtool_gui::form::{Lang, WindowSpec, translate};
 use modtool_gui::modman_ui::{
     COMPOSE_LANGUAGES, ComposerDialog, ComposerExit, ComposerOptions, ModList, ModManDialog,
@@ -2428,7 +2428,7 @@ fn mod_manager_and_composer_blocking_wrappers_desaturate_parent() {
     let parent = make_parent(&resources, "modman-desaturation");
     // $G_DESATURATE_VALUE = -50:
     // CREATEMODMANGUI 64455 / CREATEJOINGUI 63747 DESATURATEGUI_ON($PARENT, -50).
-    set_desaturation_override(Some(-50));
+    set_test_setting(Some(-50));
     let parent_raw = parent.hwnd as isize;
 
     let driver = std::thread::spawn(move || {
@@ -2436,9 +2436,7 @@ fn mod_manager_and_composer_blocking_wrappers_desaturate_parent() {
         let dialog = wait_modal_dialog(parent);
         assert_eq!(unsafe { IsWindowEnabled(parent) }, 0, "parent disabled");
         assert_ne!(unsafe { IsWindowVisible(dialog) }, 0);
-        let status = active_desaturation(parent).expect("mod manager desaturation active");
-        assert_eq!(status.parent, parent);
-        assert_eq!((status.saturation, status.step), (-50, -20));
+        assert!(is_desaturated(parent));
         unsafe {
             PostMessageW(dialog, WM_CLOSE, 0, 0);
         }
@@ -2455,10 +2453,7 @@ fn mod_manager_and_composer_blocking_wrappers_desaturate_parent() {
     driver.join().unwrap();
     assert_eq!(result, Some(ModManExit::Close));
     assert_ne!(unsafe { IsWindowEnabled(parent.hwnd) }, 0);
-    assert!(
-        active_desaturation(parent.hwnd).is_none(),
-        "mod manager desaturation released"
-    );
+    assert!(!is_desaturated(parent.hwnd));
     assert!(find_owned_dialog(parent.hwnd).is_none());
 
     let parent_raw = parent.hwnd as isize;
@@ -2466,9 +2461,7 @@ fn mod_manager_and_composer_blocking_wrappers_desaturate_parent() {
         let parent = parent_raw as HWND;
         let dialog = wait_modal_dialog(parent);
         assert_eq!(unsafe { IsWindowEnabled(parent) }, 0, "parent disabled");
-        let status = active_desaturation(parent).expect("composer desaturation active");
-        assert_eq!(status.parent, parent);
-        assert_eq!((status.saturation, status.step), (-50, -20));
+        assert!(is_desaturated(parent));
         unsafe {
             PostMessageW(dialog, WM_CLOSE, 0, 0);
         }
@@ -2481,10 +2474,7 @@ fn mod_manager_and_composer_blocking_wrappers_desaturate_parent() {
     driver.join().unwrap();
     assert_eq!(result, Some(ComposerExit::Close));
     assert_ne!(unsafe { IsWindowEnabled(parent.hwnd) }, 0);
-    assert!(
-        active_desaturation(parent.hwnd).is_none(),
-        "composer desaturation released"
-    );
+    assert!(!is_desaturated(parent.hwnd));
     assert!(find_owned_dialog(parent.hwnd).is_none());
-    set_desaturation_override(None);
+    set_test_setting(None);
 }

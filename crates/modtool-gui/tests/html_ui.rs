@@ -25,8 +25,8 @@ use windows_sys::Win32::Graphics::Gdi::{
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_DOWN, VK_END, VK_HOME, VK_NEXT};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GWL_EXSTYLE, GWL_STYLE, GetSystemMetrics, GetWindowLongPtrW, GetWindowRect, GetWindowTextW,
-    IsWindow, IsWindowVisible, SB_LINEDOWN, SB_LINERIGHT, SM_CXSCREEN, SM_CYSCREEN, SendMessageW,
+    GWL_EXSTYLE, GWL_STYLE, GetWindowLongPtrW, GetWindowRect, GetWindowTextW,
+    IsWindow, IsWindowVisible, SB_LINEDOWN, SB_LINERIGHT, SendMessageW,
     WM_HSCROLL, WM_KEYDOWN, WM_LBUTTONDOWN, WM_MOUSEWHEEL, WM_VSCROLL, WS_EX_LAYERED,
     WS_EX_TOPMOST,
 };
@@ -158,12 +158,6 @@ fn class_counts(hwnd: HWND) -> (BTreeMap<String, usize>, usize) {
     (by_class, children.len())
 }
 
-fn centered_editor_origin() -> (i32, i32) {
-    let sw = unsafe { GetSystemMetrics(SM_CXSCREEN) };
-    let sh = unsafe { GetSystemMetrics(SM_CYSCREEN) };
-    ((sw - 1600) / 2, (sh - 692) / 2)
-}
-
 // ---------------------------------------------------------------------------
 // Layout
 // ---------------------------------------------------------------------------
@@ -177,7 +171,7 @@ fn init_html_creates_f49_native_panel_layout_and_reports_skipped_obj() {
     let (wx, wy, w, h) = window_rect(hwnd);
     assert_eq!((w, h), (HTML_DEFAULT_WIDTH, HTML_DEFAULT_HEIGHT));
     assert_eq!((w, h), (640, 590));
-    let (editor_x, editor_y) = centered_editor_origin();
+    let (editor_x, editor_y) = modtool_gui::native::editor_origin();
     assert_eq!(
         (wx, wy),
         (editor_x + (1600 - 640) / 2, editor_y + (692 - 590) / 2)
@@ -337,7 +331,6 @@ fn custom_size_position_and_german_captions_follow_autoit_formulas() {
             y: Some(20),
             width: Some(800),
             height: Some(470),
-            editor_origin: None,
         },
         &res,
     )
@@ -371,14 +364,8 @@ fn custom_size_position_and_german_captions_follow_autoit_formulas() {
     panel.close();
 
     // Centred on an explicit editor origin (100, 50): +480, +51.
-    let centred = HtmlPanel::open(
-        HtmlPanelOptions {
-            editor_origin: Some((100, 50)),
-            ..HtmlPanelOptions::default()
-        },
-        &res,
-    )
-    .unwrap();
+    modtool_gui::native::set_editor_origin((100, 50));
+    let centred = HtmlPanel::open(HtmlPanelOptions::default(), &res).unwrap();
     assert_eq!(
         window_rect(centred.hwnd()),
         (100 + (1600 - 640) / 2, 50 + (692 - 590) / 2, 640, 590)
@@ -778,14 +765,7 @@ fn move_to_repositions_without_resizing() {
     let temp = tempfile::tempdir().unwrap();
     write_help(temp.path(), "eng", SYNTHETIC_HELP);
     let res = resources_with_modtool_dir(temp.path());
-    let mut panel = HtmlPanel::open(
-        HtmlPanelOptions {
-            editor_origin: Some((0, 0)),
-            ..HtmlPanelOptions::default()
-        },
-        &res,
-    )
-    .unwrap();
+    let mut panel = HtmlPanel::open(HtmlPanelOptions::default(), &res).unwrap();
     let hwnd = panel.hwnd();
     panel.move_to(222, 111);
     assert_eq!(window_rect(hwnd), (222, 111, 640, 590));

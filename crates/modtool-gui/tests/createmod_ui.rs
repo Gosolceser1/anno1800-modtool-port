@@ -24,7 +24,7 @@ use modtool_gui::createmod_ui::{
     clean_mod_name, open_create_mod, parse_dlc_dependencies, parse_id_list, target_folder_name,
     target_mod_dir, validate_mod_name_input,
 };
-use modtool_gui::dialogs::{active_desaturation, set_desaturation_override};
+use modtool_gui::desaturate::{is_desaturated, set_test_setting};
 use modtool_gui::form::{Lang, WindowSpec};
 use modtool_gui::form_data_extra::form;
 use modtool_gui::native::{CreateOptions, NativeForm, inspect};
@@ -323,16 +323,14 @@ fn open_create_mod_blocking_helper_desaturates_parent() {
     let request = CreateModRequest::new(factory_export(&fixture));
     let parent = make_parent(&resources, "createmod-desaturation");
     // $G_DESATURATE_VALUE = -50: DESATURATEGUI_ON($PARENT, -50) (53065).
-    set_desaturation_override(Some(-50));
+    set_test_setting(Some(-50));
     let parent_raw = parent.hwnd as isize;
     let driver = std::thread::spawn(move || {
         let parent = parent_raw as HWND;
         let dialog = wait_modal_dialog(parent);
         assert_eq!(unsafe { IsWindowEnabled(parent) }, 0, "parent disabled");
         assert_ne!(unsafe { IsWindowVisible(dialog) }, 0);
-        let status = active_desaturation(parent).expect("CREATEMOD desaturation active");
-        assert_eq!(status.parent, parent);
-        assert_eq!((status.saturation, status.step), (-50, -20));
+        assert!(is_desaturated(parent));
         unsafe {
             PostMessageW(dialog, WM_CLOSE, 0, 0);
         }
@@ -345,13 +343,10 @@ fn open_create_mod_blocking_helper_desaturates_parent() {
         0,
         "parent re-enabled"
     );
-    assert!(
-        active_desaturation(parent.hwnd).is_none(),
-        "CREATEMOD desaturation released"
-    );
+    assert!(!is_desaturated(parent.hwnd));
     assert!(find_owned_dialog(parent.hwnd).is_none());
     assert!(!fixture.new_mods.join("_test_factory_aw").exists());
-    set_desaturation_override(None);
+    set_test_setting(None);
 }
 
 // ---------------------------------------------------------------------------

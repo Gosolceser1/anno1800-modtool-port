@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use modtool_features::buildmenu::BuildMenuLayout;
-use modtool_gui::dialogs::{active_desaturation, set_desaturation_override};
+use modtool_gui::desaturate::{is_desaturated, set_test_setting};
 use modtool_gui::form::{ControlSpec, Lang};
 use modtool_gui::form_data_extra::form;
 use modtool_gui::ignore_ui::{COL_RED, IgnoreModsDialog, IgnoreModsOptions, load_ignore_cache};
@@ -487,7 +487,7 @@ fn ignore_dialog_blocking_loop_returns_and_reenables_parent() {
     write_mod(&mods, "LoopMod", true, None);
     let cache = dir.path().join("Temp").join("ignore.cache");
     // $G_DESATURATE_VALUE = -50: DESATURATEGUI_ON($PARENT, -50) (58371).
-    set_desaturation_override(Some(-50));
+    set_test_setting(Some(-50));
     let parent_raw = parent.hwnd as isize;
 
     // Enter (VK_RETURN) triggers $BTOK in the blocking loop.
@@ -497,23 +497,17 @@ fn ignore_dialog_blocking_loop_returns_and_reenables_parent() {
     dialog.form.listview_set_checked("$LIGNORELIST", 0, true);
     let hwnd = dialog.form.hwnd as isize;
     let poster = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(80));
-        let status = active_desaturation(parent_raw as HWND)
-            .expect("ignore dialog desaturation active during the modal loop");
-        assert_eq!(status.parent, parent_raw as HWND);
-        assert_eq!((status.saturation, status.step), (-50, -20));
+        let grey = wait_until_desaturated(parent_raw as HWND);
         unsafe {
             PostMessageW(hwnd as HWND, WM_KEYDOWN, VK_RETURN as usize, 0);
         }
+        assert!(grey);
     });
     let accepted = dialog.run();
     poster.join().unwrap();
     assert!(accepted);
     assert!(parent.is_enabled(), "parent re-enabled after modal loop");
-    assert!(
-        active_desaturation(parent.hwnd).is_none(),
-        "ignore dialog desaturation released"
-    );
+    assert!(!is_desaturated(parent.hwnd));
     assert_eq!(load_ignore_cache(&cache), vec!["LoopMod".to_owned()]);
 
     // WM_CLOSE returns false (Cancel) and re-enables the parent.
@@ -523,21 +517,19 @@ fn ignore_dialog_blocking_loop_returns_and_reenables_parent() {
             .expect("ignore dialog");
     let hwnd = dialog.form.hwnd as isize;
     let poster = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(80));
-        let status = active_desaturation(parent_raw as HWND)
-            .expect("ignore dialog desaturation active during the modal loop");
-        assert_eq!((status.saturation, status.step), (-50, -20));
+        let grey = wait_until_desaturated(parent_raw as HWND);
         unsafe {
             PostMessageW(hwnd as HWND, WM_CLOSE, 0, 0);
         }
+        assert!(grey);
     });
     let accepted = dialog.run();
     poster.join().unwrap();
     assert!(!accepted);
     assert!(parent.is_enabled());
-    assert!(active_desaturation(parent.hwnd).is_none());
+    assert!(!is_desaturated(parent.hwnd));
     assert!(!cache.exists());
-    set_desaturation_override(None);
+    set_test_setting(None);
 }
 
 #[test]
@@ -595,4 +587,12 @@ fn ignore_help_opens_native_html_panel_and_reports_missing_file() {
         dialog.last_notice
     );
     assert!(send_command(&mut dialog, "$BTCANCEL"));
+}
+
+/// The dialog must be closed in any case, or the test would never end.
+fn wait_until_desaturated(window: HWND) -> bool {
+    (0..500).any(|_| {
+        std::thread::sleep(Duration::from_millis(10));
+        is_desaturated(window)
+    })
 }

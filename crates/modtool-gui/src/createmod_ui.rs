@@ -45,7 +45,7 @@ use modtool_mods::{
 };
 
 use crate::app::APP_TITLE;
-use crate::dialogs::ModalDesaturation;
+use crate::desaturate::ModalDesaturation;
 use crate::form::{ControlSpec, Lang, WindowSpec, translate};
 use crate::form_data_extra::form as extra_form;
 use crate::infomsg_ui::{InfoMsg, InfoMsgOptions};
@@ -2196,15 +2196,7 @@ pub fn open_create_mod(
             height: number(height)?,
         })
     });
-    // DESATURATEGUI_ON($PARENT, $G_DESATURATE_VALUE) (53065); gated by the
-    // INI `desaturate_value` setting (74560).
     let desaturation = ModalDesaturation::on(parent, resources);
-    let parent_disabled = !parent.is_null();
-    if parent_disabled {
-        unsafe {
-            windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow(parent, 0);
-        }
-    }
     loop {
         if !pump_messages(15) {
             dialog.cancel();
@@ -2236,15 +2228,7 @@ pub fn open_create_mod(
         );
     }
     pump_info_overlay(&mut dialog);
-    // DESATURATEGUI_OFF (53219/53241/53255/53263/53281) before the result
-    // message box; the explicit EnableWindow below remains the fallback when
-    // the guard is inactive (setting 0 / nested slot / dead parent).
     drop(desaturation);
-    if parent_disabled {
-        unsafe {
-            windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow(parent, 1);
-        }
-    }
     if let Some(result) = &dialog.result {
         for warning in &result.warnings {
             eprintln!("warning: {warning}");

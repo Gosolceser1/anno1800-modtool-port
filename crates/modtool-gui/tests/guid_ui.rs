@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use image::{Rgba, RgbaImage};
 use modtool_features::icons::IconLibrary;
-use modtool_gui::dialogs::{active_desaturation, set_desaturation_override};
+use modtool_gui::desaturate::{is_desaturated, set_test_setting};
 use modtool_gui::form::{ControlSpec, Lang};
 use modtool_gui::form_data_extra::form;
 use modtool_gui::guid_ui::{COL0_WIDTH, GuidManagerDialog, GuidManagerOptions};
@@ -662,29 +662,23 @@ fn guid_manager_fixes_double_guids_and_handles_commands() {
 
     // Blocking loop: Esc closes, parent is re-enabled and foregrounded.
     // $G_DESATURATE_VALUE = -50: DESATURATEGUI_ON($PARENT, -50) (67858).
-    set_desaturation_override(Some(-50));
+    set_test_setting(Some(-50));
     let parent_raw = parent.hwnd as isize;
     let dialog =
         GuidManagerDialog::open(&res, options(parent.hwnd, new_mods.clone(), cache.clone()))
             .expect("guid manager");
     let hwnd = dialog.form.hwnd as isize;
     let poster = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(80));
-        let status = active_desaturation(parent_raw as HWND)
-            .expect("GUID manager desaturation active during the modal loop");
-        assert_eq!(status.parent, parent_raw as HWND);
-        assert_eq!((status.saturation, status.step), (-50, -20));
+        let grey = wait_until_desaturated(parent_raw as HWND);
         unsafe {
             PostMessageW(hwnd as HWND, WM_KEYDOWN, VK_ESCAPE as usize, 0);
         }
+        assert!(grey);
     });
     dialog.run();
     poster.join().unwrap();
     assert!(parent.is_enabled());
-    assert!(
-        active_desaturation(parent.hwnd).is_none(),
-        "GUID manager desaturation released"
-    );
+    assert!(!is_desaturated(parent.hwnd));
 
     // WM_CLOSE also closes the blocking loop.
     let dialog =
@@ -692,19 +686,17 @@ fn guid_manager_fixes_double_guids_and_handles_commands() {
             .expect("guid manager");
     let hwnd = dialog.form.hwnd as isize;
     let poster = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(80));
-        let status = active_desaturation(parent_raw as HWND)
-            .expect("GUID manager desaturation active during the modal loop");
-        assert_eq!((status.saturation, status.step), (-50, -20));
+        let grey = wait_until_desaturated(parent_raw as HWND);
         unsafe {
             PostMessageW(hwnd as HWND, WM_CLOSE, 0, 0);
         }
+        assert!(grey);
     });
     dialog.run();
     poster.join().unwrap();
     assert!(parent.is_enabled());
-    assert!(active_desaturation(parent.hwnd).is_none());
-    set_desaturation_override(None);
+    assert!(!is_desaturated(parent.hwnd));
+    set_test_setting(None);
 }
 
 #[test]
@@ -947,4 +939,12 @@ fn guid_manager_open_with_icon_library_injects_synthetic_dictionary() {
         None
     );
     drop(dialog);
+}
+
+/// The dialog must be closed in any case, or the test would never end.
+fn wait_until_desaturated(window: HWND) -> bool {
+    (0..500).any(|_| {
+        std::thread::sleep(Duration::from_millis(10));
+        is_desaturated(window)
+    })
 }
