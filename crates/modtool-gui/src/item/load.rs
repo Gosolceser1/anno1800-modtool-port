@@ -266,16 +266,11 @@ impl ItemApp {
         }
     }
 
-    /// `$BTRELOAD` (72197): forget the quick files and load the object again.
-    pub(super) fn reload_current(&mut self) {
+    /// `$BTRELOAD` (72197): open the editor again without the saved input.
+    pub(super) fn reload(&mut self) {
         clear_quick_sandbox(&self.resources);
-        let record = self
-            .item
-            .as_ref()
-            .and_then(|item| self.loaded.as_ref()?.find_object(&item.source_guid));
-        if let Some(record) = record {
-            self.load_record(record);
-        }
+        self.next_editor = Some(EditorKind::Item);
+        self.quit = true;
     }
 
     /// `DEFSAVE` (72056)

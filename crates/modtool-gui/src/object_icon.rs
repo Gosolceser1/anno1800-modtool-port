@@ -4,8 +4,8 @@
 
 use std::path::{Path, PathBuf};
 
+use image::{Rgba, RgbaImage};
 use modtool_core::asset_xml::NodeId;
-use image::RgbaImage;
 use modtool_features::icons::{IconCategory, icon_category, safe_icon_relative};
 
 use crate::form::{Lang, translate};
@@ -228,8 +228,8 @@ fn existing_icon_file(path: PathBuf) -> Option<PathBuf> {
     None
 }
 
-/// Find the file of an `IconFilename` or a path: below `modgraphics`, of own
-/// mods first (53272), with `.dds` instead of a missing `.png`.
+/// The file of an icon: a full path, or a name below the own `modgraphics`,
+/// the ModTool folder, `EditorFiles` or `res`.
 pub(crate) fn resolve_icon_path(resources: &Resources, icon: &str) -> Option<PathBuf> {
     let raw = icon.trim();
     if raw.is_empty() {
@@ -262,10 +262,7 @@ pub(crate) fn resolve_icon_path(resources: &Resources, icon: &str) -> Option<Pat
             return Some(found);
         }
     }
-    if let Some(found) = resources.res_file(raw) {
-        return Some(found);
-    }
-    None
+    resources.res_file(raw)
 }
 
 /// High-quality bicubic resize (`_GDIPlus_ImageResize` default
@@ -295,7 +292,7 @@ pub(crate) fn alpha_blend_over(dst: &mut RgbaImage, src: &RgbaImage) {
             }
             let bottom = dst.get_pixel(x, y).0;
             if sa == 255 {
-                dst.put_pixel(x, y, image::Rgba([top[0], top[1], top[2], 255]));
+                dst.put_pixel(x, y, Rgba([top[0], top[1], top[2], 255]));
                 continue;
             }
             let da = u32::from(bottom[3]);
@@ -308,7 +305,7 @@ pub(crate) fn alpha_blend_over(dst: &mut RgbaImage, src: &RgbaImage) {
             dst.put_pixel(
                 x,
                 y,
-                image::Rgba([
+                Rgba([
                     blend(top[0], bottom[0]),
                     blend(top[1], bottom[1]),
                     blend(top[2], bottom[2]),

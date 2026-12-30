@@ -182,7 +182,7 @@ impl ItemApp {
                 }
             }
             "$BTSWITCHLANG" => self.switch_language(),
-            "$BTRELOAD" => self.reload_current(),
+            "$BTRELOAD" => self.reload(),
             "$BTHELP" => self.open_help("#itemeditor"),
             "$BTHELPTRIGGER" => self.open_help("#trigger"),
             "$BTHELPTARGETLIST" => self.open_help("#targetlist"),
