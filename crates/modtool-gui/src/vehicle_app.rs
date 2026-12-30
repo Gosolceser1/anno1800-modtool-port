@@ -380,7 +380,11 @@ impl crate::history_side::HistoryHost for VehicleApp {
             resources: &self.resources,
             loaded: self.loaded.as_ref(),
             texts: &self.texts,
-            guid: self.state.as_ref().map(|m| m.guid().to_owned()).unwrap_or_default(),
+            guid: self
+                .state
+                .as_ref()
+                .map(|m| m.guid().to_owned())
+                .unwrap_or_default(),
         }
     }
 
@@ -1288,13 +1292,7 @@ impl VehicleApp {
                 }
             }
             "$BTFINDER" => {
-                if let Err(error) = crate::settings_ui::choose_text_editor(
-                    self.form.hwnd,
-                    self.lang,
-                    &self.resources,
-                ) {
-                    self.notice_status(&error.to_string());
-                }
+                crate::settings_ui::choose_text_editor(self.form.hwnd, self.lang, &self.resources);
             }
             _ => self.clear_by_right_click(var),
         }
@@ -2786,90 +2784,15 @@ impl VehicleApp {
         }
     }
 
-    /// `GUISWITCHLANG`: rebuild the native form in the other language while
-    /// preserving the in-memory model and edits (same approach as
-    /// `building_app`).
+    /// `$BTSWITCHLANG` (72187): ModTool starts again in the chosen language.
     fn switch_language(&mut self) {
-        // The help panel holds translated chrome/content; close it so the
-        // next `INFOBOX` reopens it in the new language (source SETLANG).
-        if let Some(panel) = self.help_panel.take() {
-            panel.close();
+        let chosen =
+            crate::language_ui::choose_language(self.form.hwnd, self.lang, &self.resources);
+        if let Some(lang) = chosen {
+            self.lang = lang;
+            self.next_editor = None;
+            self.quit = true;
         }
-        let new_lang = match self.lang {
-            Lang::English => Lang::German,
-            _ => Lang::English,
-        };
-        let new_texts = self.resources.load_texts(new_lang).unwrap_or_default();
-        let mut window = VEHICLE_WINDOW;
-        window.title = APP_TITLE;
-        let new_form = match NativeForm::create(
-            &window,
-            VEHICLE_CONTROLS,
-            VEHICLE_MENUS,
-            &self.resources,
-            new_lang,
-            CreateOptions {
-                position: match (self.opts.x, self.opts.y) {
-                    (Some(x), Some(y)) => Some((x, y)),
-                    _ => None,
-                },
-                owner: None,
-                manual_guid: self.opts.manual_guid,
-                hidden: true,
-                initial_text: &[],
-                owner_offset: None,
-            },
-        ) {
-            Ok(form) => form,
-            Err(error) => {
-                self.notice_status(&format!("Language switch failed: {error}"));
-                return;
-            }
-        };
-        let old_form = std::mem::replace(&mut self.form, new_form);
-        drop(old_form);
-        self.lang = new_lang;
-        self.texts = new_texts;
-        if let Some(viewer) = self.model_viewer.as_mut() {
-            if let Err(error) = viewer.set_language(&self.resources, new_lang) {
-                if let Some(mut viewer) = self.model_viewer.take() {
-                    viewer.close();
-                }
-                self.form.set_image(
-                    "$BTMODELVIEW",
-                    &self.resources,
-                    model_viewer_button_image(false),
-                );
-                message_box(
-                    self.form.hwnd,
-                    &format!("Could not update the model viewer language: {error}"),
-                    APP_TITLE,
-                    0x30,
-                );
-            }
-        }
-        self.form.show();
-        self.initialise_controls();
-        if self.model_viewer.is_some() {
-            self.form.set_image(
-                "$BTMODELVIEW",
-                &self.resources,
-                model_viewer_button_image(true),
-            );
-        }
-        if let Some(state) = self.state.as_mut() {
-            // Refresh localized derived labels.
-            state.model_label = if state.model_guid.is_empty() {
-                String::new()
-            } else {
-                self.texts.text_for_id(&state.model_guid)
-            };
-            state.fixed_cargo_label = match state.editor.model.fixed_slot_content.as_deref() {
-                Some(guid) if !guid.trim().is_empty() => self.texts.text_for_id(guid),
-                _ => translate(new_lang, "All"),
-            };
-        }
-        self.sync_form_from_model();
     }
 
     fn notice_status(&self, message: &str) {

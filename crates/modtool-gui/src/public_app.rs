@@ -192,22 +192,22 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     GWL_EXSTYLE, GWL_STYLE, GetClientRect, GetWindowLongPtrW, GetWindowRect, SendMessageW,
 };
 
-use crate::editor_tools::*;
 use crate::app::{
     APP_TITLE, EditorKind, LaunchOptions, PickerSeam, Prompt, apply_export_modtool_block,
     apply_trigger_target_pick, base_modtool_data, build_prompt, modtool_author, pick_filter,
     pick_id_cache, pick_model, pick_trigger_target, trigger_target_kind_for_var,
     trigger_target_var_names,
 };
+use crate::editor_tools::*;
 use crate::finder_ui::{FinderCatalog, FinderOptions};
 use crate::form::{Kind, Lang, MenuItemSpec, MenuSpec, translate};
 use crate::form_data_public::{PUBLIC_CONTROLS, PUBLIC_MENUS, PUBLIC_WINDOW};
+use crate::history_side::HistoryHost;
 use crate::html_ui::{HtmlCommand, HtmlPanel, HtmlPanelOptions};
 use crate::loader::{CatalogLoader, LoadTarget, LoadedCatalog, LoaderEvent, load_object};
 use crate::model_viewer::{
     ModelViewer, ModelViewerOptions, model_viewer_button_image, open_model_viewer,
 };
-use crate::history_side::HistoryHost;
 use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages};
 use crate::product::{
     GuidAllocator, TriggerMode, TriggerState, TriggerTarget, find_text_element,
@@ -906,7 +906,11 @@ impl crate::history_side::HistoryHost for PublicApp {
             resources: &self.resources,
             loaded: self.loaded.as_ref(),
             texts: &self.texts,
-            guid: self.state.as_ref().map(|m| m.editor.model.guid.clone()).unwrap_or_default(),
+            guid: self
+                .state
+                .as_ref()
+                .map(|m| m.editor.model.guid.clone())
+                .unwrap_or_default(),
         }
     }
 
@@ -2433,6 +2437,10 @@ impl PublicApp {
             .as_ref()
             .map(|state| state.editor.model.template.clone())
             .unwrap_or_default();
+        if hwnd == "$BTFINDER" {
+            crate::settings_ui::choose_text_editor(self.form.hwnd, self.lang, &self.resources);
+            return;
+        }
         let command = if hwnd == "$BTFINDERCUR" {
             self.form.show_menu_at("$BTFINDERCUR", true)
         } else if hwnd == "$DEFTOOLS" {
@@ -4653,95 +4661,14 @@ impl PublicApp {
     // Language switch
     // -----------------------------------------------------------------
 
+    /// `$BTSWITCHLANG` (72187): ModTool starts again in the chosen language.
     fn switch_language(&mut self) {
-        // The help panel holds translated chrome/content; close it so the
-        // next `INFOBOX` reopens it in the new language (source SETLANG).
-        if let Some(panel) = self.help_panel.take() {
-            panel.close();
-        }
-        // GUISWITCHLANG: the original saves the quick state, rebuilds the GUI
-        // in the other language and reloads.  Edits are preserved in state.
-        let new_lang = match self.lang {
-            Lang::English => Lang::German,
-            _ => Lang::English,
-        };
-        let new_texts = self.resources.load_texts(new_lang).unwrap_or_default();
-        let mut window = PUBLIC_WINDOW;
-        window.title = APP_TITLE;
-        let new_form = match NativeForm::create(
-            &window,
-            PUBLIC_CONTROLS,
-            app_menus(),
-            &self.resources,
-            new_lang,
-            CreateOptions {
-                position: match (self.opts.x, self.opts.y) {
-                    (Some(x), Some(y)) => Some((x, y)),
-                    _ => None,
-                },
-                owner: None,
-                manual_guid: self.opts.manual_guid,
-                hidden: true,
-                initial_text: &[],
-                owner_offset: None,
-            },
-        ) {
-            Ok(form) => form,
-            Err(error) => {
-                self.notice_status(&format!("Language switch failed: {error}"));
-                return;
-            }
-        };
-        let old_form = std::mem::replace(&mut self.form, new_form);
-        drop(old_form);
-        self.lang = new_lang;
-        self.texts = new_texts;
-        if let Some(viewer) = self.model_viewer.as_mut() {
-            if let Err(error) = viewer.set_language(&self.resources, new_lang) {
-                if let Some(mut viewer) = self.model_viewer.take() {
-                    viewer.close();
-                }
-                self.form.set_image(
-                    "$BTMODELVIEW",
-                    &self.resources,
-                    model_viewer_button_image(false),
-                );
-                message_box(
-                    self.form.hwnd,
-                    &format!("Could not update the model viewer language: {error}"),
-                    APP_TITLE,
-                    0x30,
-                );
-            }
-        }
-        self.form.show();
-        // Refresh localized trigger labels from their GUIDs.
-        if let Some(state) = self.state.as_mut() {
-            for target in [
-                &mut state.trigger.unhide_population,
-                &mut state.trigger.unlock_population,
-                &mut state.trigger.unhide_object,
-                &mut state.trigger.unlock_object,
-            ] {
-                if !target.guid.is_empty() {
-                    target.label = self.texts.text_for_id(&target.guid);
-                }
-            }
-        }
-        let preview_enabled = self.preview_enabled;
-        self.initialise_controls();
-        if self.model_viewer.is_some() {
-            self.form.set_image(
-                "$BTMODELVIEW",
-                &self.resources,
-                model_viewer_button_image(true),
-            );
-        }
-        // `$G_MENUMODE` is global in the original and survives the rebuild.
-        self.preview_enabled = preview_enabled;
-        self.form.set_checked("$CBUILDMENUMODE", preview_enabled);
-        if self.state.is_some() {
-            self.sync_form_from_model();
+        let chosen =
+            crate::language_ui::choose_language(self.form.hwnd, self.lang, &self.resources);
+        if let Some(lang) = chosen {
+            self.lang = lang;
+            self.next_editor = None;
+            self.quit = true;
         }
     }
 
@@ -5817,4 +5744,3 @@ fn shell_open(target: &str) {
         )
     };
 }
-

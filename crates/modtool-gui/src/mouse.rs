@@ -56,7 +56,10 @@ pub fn cleared_by_right_click(
         (PRODUCT, "$BTOBJID") => clear(&["$BTOBJID"]),
         (PRODUCT, "$ISTORAGELEVEL") => clear(&["$ISTORAGELEVEL"]),
         (PUBLIC, "$IWAREHOUSEUPGRADE") => {
-            vec![("$IWAREHOUSEUPGRADE", "---"), ("$IWAREHOUSEUPGRADEGUID", "")]
+            vec![
+                ("$IWAREHOUSEUPGRADE", "---"),
+                ("$IWAREHOUSEUPGRADEGUID", ""),
+            ]
         }
         (PUBLIC, "$IPICKINGASSET") => {
             vec![("$IPICKINGASSET", "---"), ("$IPICKINGASSETGUID", "")]
@@ -89,7 +92,11 @@ pub fn cleared_by_right_click(
         }
         (FACTORY, "$BTTIER0") => clear(&["$IOUTPUTGUID", "$IOUTPUTAMOUNT", "$IOUTPUTMAX"]),
         (FARM, "$BTBOOSTER") => {
-            vec![("$IBOOSTERTYPE", ""), ("$BTBOOSTER", "---"), ("$IBOOSTERGUID", "")]
+            vec![
+                ("$IBOOSTERTYPE", ""),
+                ("$BTBOOSTER", "---"),
+                ("$IBOOSTERGUID", ""),
+            ]
         }
         (FARM, "$BTOBJFERTI") => vec![("$BTOBJFERTI", "---"), ("$IOBJFERTIGUID", "")],
         _ => Vec::new(),
@@ -132,15 +139,23 @@ pub fn object_behind_button(loaded: Option<&LoadedCatalog>, text: &str) -> Optio
         return None;
     }
     let loaded = loaded?;
-    let asset = loaded.catalog.assets.iter().find(|asset| asset.guid == guid)?;
+    let asset = loaded
+        .catalog
+        .assets
+        .iter()
+        .find(|asset| asset.guid == guid)?;
     match asset.template.as_str() {
-        "ProductionChain" => {
-            value(loaded, guid, &["Values", "ProductionChain", "Building"])
-        }
+        "ProductionChain" => value(loaded, guid, &["Values", "ProductionChain", "Building"]),
         "ConstructionCategory" => value(
             loaded,
             guid,
-            &["Values", "ConstructionCategory", "BuildingList", "Item", "Building"],
+            &[
+                "Values",
+                "ConstructionCategory",
+                "BuildingList",
+                "Item",
+                "Building",
+            ],
         ),
         _ => Some(guid.to_owned()),
     }
@@ -159,7 +174,10 @@ mod tests {
         assert!(cleared_by_right_click(VEHICLE, "$BTINGREDIENT5", false).is_empty());
         assert!(cleared_by_right_click(PRODUCT, "$BTINGREDIENT1", false).is_empty());
         assert!(cleared_by_right_click(FACTORY, "$BTTIER1_1", true).is_empty());
-        assert_eq!(cleared_by_right_click(FACTORY, "$BTTIER1_1", false).len(), 3);
+        assert_eq!(
+            cleared_by_right_click(FACTORY, "$BTTIER1_1", false).len(),
+            3
+        );
         assert_eq!(
             cleared_by_right_click(FARM, "$BTBOOSTER", false)[1],
             ("$BTBOOSTER", "---")

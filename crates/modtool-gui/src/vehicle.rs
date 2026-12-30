@@ -219,6 +219,8 @@ pub fn modops_wrapper(
 ) -> String {
     let mut output = String::new();
     output.push_str("<?xml version=\"1.0\"?>\n");
+    // "--" is not allowed in an XML comment.
+    let author = author.replace("--", "-");
     output.push_str(&format!("<!-- Author: {author} -->\n"));
     output.push_str("<ModOps>\n");
     if is_mod_guid(guid) {

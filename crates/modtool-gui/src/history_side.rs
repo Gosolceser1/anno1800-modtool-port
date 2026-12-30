@@ -9,6 +9,7 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::fs;
+use std::path::Path;
 
 use modtool_features::history::{History, asset_origin};
 use windows_sys::Win32::Foundation::HWND;
@@ -20,6 +21,7 @@ use crate::history_ui::{HistoryOptions, HistoryPanel, MemoryLookup};
 use crate::loader::LoadedCatalog;
 use crate::native::{UiEvent, message_box};
 use crate::resources::Resources;
+use crate::startup::{HISTORY_CACHE_FILE, write_temp_history_cache};
 use crate::texts::GameTexts;
 
 #[derive(Default)]
@@ -221,6 +223,23 @@ pub fn close() {
     drop(panel);
 }
 
+/// Take over the list of the last session (`CREATEDICTIONARIES` 44441).
+pub(crate) fn restore(home: &Path) {
+    let file = home.join("Temp").join(HISTORY_CACHE_FILE);
+    if let Ok(text) = fs::read_to_string(file) {
+        let (history, _, _) = History::from_cache(&text);
+        SIDE.with_borrow_mut(|side| side.history = history);
+    }
+}
+
+/// Keep the list for the next session (`CACHEFILES` 61355).
+pub(crate) fn store(home: &Path) {
+    let history = SIDE.with_borrow(|side| side.history().clone());
+    if let Err(error) = write_temp_history_cache(home, &history, 0) {
+        eprintln!("warning: {error}");
+    }
+}
+
 /// Name, template, region and origin of every entry (`REFRESHHISTORY`
 /// 58610–58627).
 fn lookup(context: &HistoryContext<'_>, history: &History) -> MemoryLookup {
@@ -275,9 +294,8 @@ fn region(loaded: &LoadedCatalog, index: usize) -> String {
 
 /// Game objects that have a `<GUID> …_MOD].xml` file (`ASSETTYPE` 67514).
 fn edited_originals(resources: &Resources, wanted: &HashSet<&str>) -> HashSet<String> {
-    let is_original = |guid: &&str| {
-        asset_origin(guid, true) == modtool_features::history::AssetOrigin::Edited
-    };
+    let is_original =
+        |guid: &&str| asset_origin(guid, true) == modtool_features::history::AssetOrigin::Edited;
     if !wanted.iter().any(is_original) {
         return HashSet::new();
     }

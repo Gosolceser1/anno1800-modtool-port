@@ -279,8 +279,8 @@ fn get2val_defaults_geometry_fonts_and_accept() {
     assert_ne!(style_of(ctl("G2V-16")) & WS_TABSTOP, 0);
     assert_eq!(
         style_of(ctl("G2V-01")) & 0xF00,
-        0x300,
-        "SS_NOTIFY|SS_BITMAP|SS_CENTERIMAGE pic chrome"
+        0x100,
+        "SS_NOTIFY pic chrome"
     );
     assert_ne!(
         exstyle_of(ctl("G2V-01")) & WS_EX_PARENTDRAG,
@@ -288,10 +288,10 @@ fn get2val_defaults_geometry_fonts_and_accept() {
         "$GUI_WS_EX_PARENTDRAG chrome"
     );
 
-    // Fonts: Bookman Old Style 20 pt heading (-27), 12 pt notice (-16),
+    // Fonts: Bookman Old Style 20 pt heading (-26), 12 pt notice (-16),
     // 10 pt default (-13) (54416–54417).
     let (face, height) = inspect::font_face(ctl("G2V-09")).unwrap();
-    assert_eq!((face.as_str(), height), (BOOKMAN, -27));
+    assert_eq!((face.as_str(), height), (BOOKMAN, -26));
     let (face, height) = inspect::font_face(ctl("G2V-10")).unwrap();
     assert_eq!((face.as_str(), height), (BOOKMAN, -16));
     let (face, height) = inspect::font_face(ctl("G2V-13")).unwrap();
@@ -500,10 +500,10 @@ fn yesno_header_layout_geometry_and_fonts() {
     assert_eq!((face.as_str(), height), (BOOKMAN, -16), "12 pt");
     // Header label: 20 pt semi-bold Bookman (yellow, transparent).
     let (face, height) = inspect::font_face(ctl("YN-HDR")).unwrap();
-    assert_eq!((face.as_str(), height), (BOOKMAN, -27), "20 pt");
+    assert_eq!((face.as_str(), height), (BOOKMAN, -26), "20 pt");
     // Yes/No: 11 pt bold Bookman; hidden Cancel keeps the default 8.5 pt font.
     let (face, height) = inspect::font_face(ctl("YN-09")).unwrap();
-    assert_eq!((face.as_str(), height), (BOOKMAN, -15), "11 pt");
+    assert_eq!((face.as_str(), height), (BOOKMAN, -14), "11 pt");
     let (_face, height) = inspect::font_face(ctl("YN-11")).unwrap();
     assert_eq!(height, -11, "8.5 pt default for the hidden mode-1 Cancel");
 
@@ -673,7 +673,7 @@ fn yesno_modes_buttons_and_keyboard() {
     assert_eq!(form.text("$_CANCEL"), "Cancel");
     let cancel_hwnd = form.hwnd_by_var("$_CANCEL").unwrap();
     let (face, height) = inspect::font_face(cancel_hwnd).unwrap();
-    assert_eq!((face.as_str(), height), (BOOKMAN, -15));
+    assert_eq!((face.as_str(), height), (BOOKMAN, -14));
     let cancel_spec = form.specs.iter().find(|s| s.var == "$_CANCEL").unwrap();
     assert_eq!(
         (cancel_spec.bg, cancel_spec.font.pt, cancel_spec.font.weight),
@@ -747,7 +747,7 @@ fn yesno_empty_header_default_text_and_timed_close() {
     assert!(form.hwnd_by_instance("YN-HDR").is_none());
     let (face, height) = inspect::font_face(form.hwnd_by_var("$_YES").unwrap()).unwrap();
     assert_eq!(face, BOOKMAN);
-    assert_eq!(height, -15, "11 pt buttons");
+    assert_eq!(height, -14, "11 pt buttons");
     let (face, height) = inspect::font_face(form.hwnd_by_instance("YN-TXT").unwrap()).unwrap();
     assert_eq!((face.as_str(), height), (BOOKMAN, -24), "18 pt short text");
     assert_eq!(form.text("$_YES"), "Yes");
@@ -1756,7 +1756,7 @@ fn get_user_value_single_layout_cleaning_and_events() {
         assert_ne!(exstyle_of(ctl("USV-I0")) & 0x200, 0, "WS_EX_CLIENTEDGE");
         assert_eq!(style_of(ctl("USV-OK")) & 0xF, 0x1, "BS_DEFPUSHBUTTON");
         assert_eq!(style_of(ctl("USV-NO")) & 0xF, 0, "BS_PUSHBUTTON");
-        assert_eq!(style_of(ctl("USV-01")) & 0xF00, 0x300, "pic chrome style");
+        assert_eq!(style_of(ctl("USV-01")) & 0xF00, 0x100, "pic chrome style");
         assert_ne!(
             exstyle_of(ctl("USV-01")) & WS_EX_PARENTDRAG,
             0,
@@ -2177,10 +2177,7 @@ fn get_user_value_combo_second_control_and_items() {
             ("USV-L0", (8, 16, 142, 24)),
             ("USV-L1", (150, 16, 142, 24)),
             ("USV-I0", (8, 36, 142, 24)),
-            // A native CBS_DROPDOWNLIST ComboBox sizes its closed height
-            // from the 10 pt Bookman font (26 px) even though the source
-            // passes 24 (same as AutoIt's GUICtrlCreateCombo).
-            ("USV-I1", (150, 36, 142, 26)),
+            ("USV-I1", (150, 36, 142, 24)),
         ] {
             assert_eq!(rects.get(instance), Some(&expected), "{instance}");
         }

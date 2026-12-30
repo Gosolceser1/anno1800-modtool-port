@@ -274,14 +274,6 @@ fn docklands_keyboard_and_sidebar_request_editors() {
     assert_eq!(app.test_next_editor(), None);
     assert_eq!(app.run_loop(), None);
 
-    // The flag toggles the language and rebuilds the form.
-    let mut app = make();
-    app.test_click("$BTSWITCHLANG");
-    assert_eq!(app.test_form().text("$LABEL21"), "Händler");
-    app.test_click("$BTSWITCHLANG");
-    assert_eq!(app.test_form().text("$LABEL21"), "Traders");
-    assert_eq!(app.run_loop(), None);
-
     // F9/Ctrl+O route through quickload::pick_import_object; with no working
     // set loaded (`--no-load`), a picked GUID reports the honest "not
     // available" notice (F8 opens the native XML search dialog, covered by
@@ -338,18 +330,10 @@ fn docklands_keyboard_and_sidebar_request_editors() {
     });
     assert!(app.test_help_panel().is_none());
     assert_eq!(unsafe { IsWindow(panel_hwnd) }, 0);
-    // Reopen, F7 closes it; the next help click creates a German panel.
-    app.test_click("$BTHELPDOCKLANDS");
-    assert!(app.test_help_panel().is_some());
-    app.test_switch_language();
-    assert!(app.test_help_panel().is_none());
+    // Reopen it, and close it with its own button.
     app.test_click("$BTHELPDOCKLANDS");
     let exit_id = {
-        let panel = app
-            .test_help_panel()
-            .expect("help panel reopened after language switch");
-        assert_eq!(panel.lang, Lang::German);
-        assert_eq!(panel.form.text("$LBHTMLTOP"), "Hilfe");
+        let panel = app.test_help_panel().expect("help panel reopened");
         assert_eq!(panel.current_tag(), "#docklands");
         panel.form.control_id_for_var("$IDBUTTON_EXIT").unwrap()
     };
@@ -976,59 +960,6 @@ fn docklands_editor_bind_edit_save_export_roundtrip() {
     app.test_click("$BTTRIGGERUNLOCKOBJECT");
     assert!(app.test_quickload_accept("Tattershire Farms->131819"));
     assert_eq!(app.test_state().trigger_state.unlock_object.amount, Some(1));
-
-    // ------------------------------------------------------------------
-    // C. Language switch preserves unsaved state and relocalizes names
-    // ------------------------------------------------------------------
-    assert_eq!(app.test_form().text("$ICONTEXTTEXT"), "Wood");
-    app.test_switch_language();
-    let form = app.test_form();
-    assert_eq!(form.text("$LABEL21"), "Händler");
-    assert_eq!(form.text("$LABEL22"), "Freischaltungen");
-    assert_eq!(form.text("$BTADDNEWTRADER"), "Neuer Händler");
-    assert_eq!(form.text("$BTTRADERSAVE"), "Speichern");
-    assert_eq!(form.text("$BTCLOSE"), "Schließen");
-    assert_eq!(form.text("$BTEXPORT"), "MOD exportieren");
-    // Unsaved edits survived the rebuild.
-    assert_eq!(app.test_state().modules.values[0][4], 7);
-    assert_eq!(app.test_state().modules.values[1][0], 3);
-    assert_eq!(form.text("$ADDMODULES[0][4]"), "7");
-    assert_eq!(form.text("$TRADELEVELS[4][0]"), "1.25");
-    assert_eq!(form.text("$IWAITTIME"), "12:30");
-    assert_eq!(app.test_state().costs.slots[0].amount, Some(42));
-    assert_eq!(form.text("$COST_AMOUNTS[0]"), "42");
-    assert_eq!(
-        app.test_state().trigger_editor.context_text,
-        "Holz",
-        "context label re-localized"
-    );
-    assert_eq!(form.text("$ICONTEXTTEXT"), "Holz");
-    assert_eq!(form.text("$IPLAYERCOUNTER"), "ImportedGoodAmount");
-    assert_eq!(
-        app.test_state().trigger_state.mode,
-        modtool_features::triggers::TriggerMode::Objects
-    );
-    assert!(form.is_checked("$CTRIGGEROBJECT"));
-    assert_eq!(form.text("$BTTRIGGERUNLOCKOBJECT"), "Tattershire Farms");
-    assert_eq!(form.listview_count("$LTRADERLIST"), 9);
-    // Updown buddies were re-attached on the rebuilt form.
-    for module in 0..MODULE_COUNT {
-        for row in 0..MODULE_ROWS {
-            assert_eq!(
-                updown_buddy(form, module, row),
-                form.hwnd_by_var(&format!("$ADDMODULES[{module}][{row}]"))
-                    .unwrap() as isize
-            );
-        }
-    }
-    // Back to English.
-    app.test_switch_language();
-    let form = app.test_form();
-    assert_eq!(form.text("$LABEL21"), "Traders");
-    assert_eq!(form.text("$ICONTEXTTEXT"), "Wood");
-    assert_eq!(app.test_state().trigger_editor.context_text, "Wood");
-    assert_eq!(app.test_state().modules.values[0][4], 7);
-    assert_eq!(form.text("$ADDMODULES[0][4]"), "7");
 
     // ------------------------------------------------------------------
     // D. Goods slot click (CHECKGOODSBUTTONS) and context-menu commands

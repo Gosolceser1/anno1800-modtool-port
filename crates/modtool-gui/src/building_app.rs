@@ -93,7 +93,6 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     GWL_STYLE, GetClientRect, GetWindowLongPtrW, GetWindowRect,
 };
 
-use crate::editor_tools::*;
 use crate::app::{
     APP_TITLE, EditorKind, LaunchOptions, PickerSeam, Prompt, apply_export_modtool_block,
     apply_trigger_target_pick, base_modtool_data, build_prompt, modtool_author, pick_filter,
@@ -105,6 +104,7 @@ use crate::building::{
     fertility_combo_items, participant_combo_items, participant_image, terrain_combo_items,
     work_area_combo_items,
 };
+use crate::editor_tools::*;
 use crate::finder_ui::{FinderCatalog, FinderOptions};
 use crate::form::{Kind, Lang, translate};
 use crate::form_data_buildings::{
@@ -112,13 +112,13 @@ use crate::form_data_buildings::{
     FACTORY_WINDOW, FARM_CONTROLS, FARM_EXTRAS_CONTROLS, FARM_EXTRAS_WINDOW, FARM_MENUS,
     FARM_WINDOW,
 };
+use crate::history_side::HistoryHost;
 use crate::html_ui::{HtmlCommand, HtmlPanel, HtmlPanelOptions};
 use crate::loader::{CatalogLoader, LoadTarget, LoadedCatalog, LoaderEvent, load_object};
 use crate::menu_panel::{CurrentObject, HOST_MENU_FILTER, MenuPanel, menu_use, set_rows_mode};
 use crate::model_viewer::{
     ModelViewer, ModelViewerOptions, model_viewer_button_image, open_model_viewer,
 };
-use crate::history_side::HistoryHost;
 use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages};
 use crate::product::{GuidAllocator, TriggerMode, TriggerState, free_guid_with};
 use crate::resources::Resources;
@@ -251,7 +251,11 @@ impl crate::history_side::HistoryHost for BuildingApp {
             resources: &self.resources,
             loaded: self.loaded.as_ref(),
             texts: &self.texts,
-            guid: self.model.as_ref().map(|m| m.guid.clone()).unwrap_or_default(),
+            guid: self
+                .model
+                .as_ref()
+                .map(|m| m.guid.clone())
+                .unwrap_or_default(),
         }
     }
 
@@ -1905,6 +1909,10 @@ impl BuildingApp {
         let Some(hwnd) = self.form.var_by_hwnd(target as HWND) else {
             return;
         };
+        if hwnd == "$BTFINDER" {
+            crate::settings_ui::choose_text_editor(self.form.hwnd, self.lang, &self.resources);
+            return;
+        }
         let command = if hwnd == "$BTFINDERCUR" {
             self.form.show_menu_at("$BTFINDERCUR", true)
         } else if hwnd == "$DEFTOOLS" {
@@ -3468,113 +3476,14 @@ impl BuildingApp {
     // Language switch
     // -----------------------------------------------------------------
 
+    /// `$BTSWITCHLANG` (72187): ModTool starts again in the chosen language.
     fn switch_language(&mut self) {
-        // The help panel holds translated chrome/content; close it so the
-        // next `INFOBOX` reopens it in the new language (source SETLANG).
-        if let Some(panel) = self.help_panel.take() {
-            panel.close();
-        }
-        // GUISWITCHLANG: the original saves the quick state, rebuilds the GUI in
-        // the other language and reloads. Edits are preserved in the model.
-        let new_lang = match self.lang {
-            Lang::English => Lang::German,
-            _ => Lang::English,
-        };
-        let new_texts = self.resources.load_texts(new_lang).unwrap_or_default();
-        let (main_window, main_controls, menus, extras_window, extras_controls) = tables(self.kind);
-        let mut window = *main_window;
-        window.title = APP_TITLE;
-        let extras_visible = self.extras.is_visible();
-        let new_form = match NativeForm::create(
-            &window,
-            main_controls,
-            menus,
-            &self.resources,
-            new_lang,
-            CreateOptions {
-                position: match (self.opts.x, self.opts.y) {
-                    (Some(x), Some(y)) => Some((x, y)),
-                    _ => None,
-                },
-                owner: None,
-                manual_guid: self.opts.manual_guid,
-                hidden: true,
-                initial_text: &[],
-                owner_offset: None,
-            },
-        ) {
-            Ok(form) => form,
-            Err(error) => {
-                self.notice_status(&format!("Language switch failed: {error}"));
-                return;
-            }
-        };
-        let new_extras = match NativeForm::create(
-            extras_window,
-            extras_controls,
-            &[],
-            &self.resources,
-            new_lang,
-            CreateOptions {
-                position: None,
-                owner: Some(new_form.hwnd),
-                manual_guid: false,
-                hidden: true,
-                initial_text: &[],
-                owner_offset: Some(((1600 - 362) / 2, (692 - 372) / 2)),
-            },
-        ) {
-            Ok(form) => form,
-            Err(error) => {
-                drop(new_form);
-                self.notice_status(&format!("Language switch failed: {error}"));
-                return;
-            }
-        };
-        let old_extras = std::mem::replace(&mut self.extras, new_extras);
-        drop(old_extras);
-        let old_form = std::mem::replace(&mut self.form, new_form);
-        drop(old_form);
-        self.lang = new_lang;
-        self.texts = new_texts;
-        if let Some(viewer) = self.model_viewer.as_mut() {
-            if let Err(error) = viewer.set_language(&self.resources, new_lang) {
-                if let Some(mut viewer) = self.model_viewer.take() {
-                    viewer.close();
-                }
-                self.form.set_image(
-                    "$BTMODELVIEW",
-                    &self.resources,
-                    model_viewer_button_image(false),
-                );
-                message_box(
-                    self.form.hwnd,
-                    &format!("Could not update the model viewer language: {error}"),
-                    APP_TITLE,
-                    0x30,
-                );
-            }
-        }
-        self.form.show();
-        self.initialise_controls();
-        if self.model_viewer.is_some() {
-            self.form.set_image(
-                "$BTMODELVIEW",
-                &self.resources,
-                model_viewer_button_image(true),
-            );
-        }
-        if let Some(model) = self.model.as_mut() {
-            // Refresh the localized derived labels shown on buttons.
-            model.output_name = if model.output.guid.is_empty() {
-                String::new()
-            } else {
-                self.texts.text_for_id(&model.output.guid)
-            };
-        }
-        self.sync_form_from_model();
-        if extras_visible {
-            self.extras.show();
+        let chosen =
+            crate::language_ui::choose_language(self.form.hwnd, self.lang, &self.resources);
+        if let Some(lang) = chosen {
+            self.lang = lang;
+            self.next_editor = None;
+            self.quit = true;
         }
     }
 
@@ -4676,8 +4585,14 @@ mod tests {
         assert_eq!(app.test_model().expect("model").name, "Second Farm");
 
         // Persistent $G_HISTORY recorded every loaded Farm GUID.
-        assert!(crate::history_side::entries().contains(&"1010262".to_owned()), "initial bind recorded");
-        assert!(crate::history_side::entries().contains(&"1010268".to_owned()), "import/load recorded");
+        assert!(
+            crate::history_side::entries().contains(&"1010262".to_owned()),
+            "initial bind recorded"
+        );
+        assert!(
+            crate::history_side::entries().contains(&"1010268".to_owned()),
+            "import/load recorded"
+        );
 
         // Cross-editor handoff: an Item GUID from the Farm editor queues the
         // GUID and requests the Item editor.

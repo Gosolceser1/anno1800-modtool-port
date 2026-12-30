@@ -1443,35 +1443,7 @@ fn vehicle_clone_language_reset_buttons_and_clicks() {
     assert_eq!(app.test_form().listview_count("$LSKINS"), 0);
     assert!(app.test_state().unwrap().editor.model.skins.is_empty());
 
-    // --- Language switch rebuilds the form and preserves model edits.
     app.test_edit_text("$INAME", "Mein Schiff");
-    app.test_click("$BTSWITCHLANG");
-    assert_eq!(app.test_form().text("$LBTOP"), "Schiffe");
-    assert_eq!(app.test_form().text("$INAME"), "Mein Schiff");
-    assert_eq!(app.test_form().text("$IGUID"), "100438");
-    assert_eq!(app.test_form().text("$IEXPBASEMORALE"), "12");
-    assert_eq!(app.test_form().text("$ATTACKABLEPROPERTIES[5]"), "1");
-    assert_eq!(app.test_form().text("$INUMITEMSLOTS"), "3");
-    assert_eq!(app.test_form().combo_selected("$CMESHPLACEMENT"), Some(1));
-    assert_eq!(app.test_form().comboex_count("$CPROJECTILE"), 17);
-    assert_eq!(app.test_form().text("$TRADEROUTEPROPERTIES[0]"), "50");
-    assert!(app.test_form().is_checked("$AUTOSHIPCARGO"));
-    assert_eq!(
-        app.test_state()
-            .unwrap()
-            .editor
-            .model
-            .walking
-            .deceleration
-            .as_deref(),
-        Some("3.5")
-    );
-    assert_eq!(app.test_state().unwrap().name, "Mein Schiff");
-    // The flag switches back to English.
-    app.test_click("$BTSWITCHLANG");
-    assert_eq!(app.test_form().text("$LBTOP"), "Vehicle Editor");
-    assert_eq!(app.test_form().text("$INAME"), "Mein Schiff");
-    assert_eq!(app.test_state().unwrap().editor.model.skins.len(), 0);
 
     // --- Reload discards unsaved edits and restores the catalog asset.
     app.test_click("$BTRELOAD");

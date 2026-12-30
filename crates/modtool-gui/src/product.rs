@@ -461,10 +461,7 @@ impl ProductModel {
 
     /// The product's own copy of its asset, for saving. The loaded catalog
     /// stays unchanged.
-    pub fn export_copy(
-        &self,
-        loaded: &LoadedCatalog,
-    ) -> Result<(Document, NodeId), String> {
+    pub fn export_copy(&self, loaded: &LoadedCatalog) -> Result<(Document, NodeId), String> {
         let xml = modtool_anno::splitter::serialize_asset_xml(&loaded.document, self.node)
             .map_err(|error| error.to_string())?;
         let document = Document::parse(&xml).map_err(|error| error.to_string())?;
@@ -953,9 +950,7 @@ fn collect_warehouse_rows(
     let document = &loaded.document;
     // GETUSAGELISTS (47483) only looks at the lists named in `xml.list`.
     let listed: Vec<String> = editor_files
-        .and_then(|dir| {
-            fs::read_to_string(dir.join(PRODUCT_LIST_CACHE_DIR).join("xml.list")).ok()
-        })
+        .and_then(|dir| fs::read_to_string(dir.join(PRODUCT_LIST_CACHE_DIR).join("xml.list")).ok())
         .map(|text| {
             text.lines()
                 .filter_map(|line| parse_list_file_name(line.trim()))
@@ -964,9 +959,7 @@ fn collect_warehouse_rows(
         })
         .unwrap_or_default();
     for (record_index, asset) in loaded.catalog.assets.iter().enumerate() {
-        if asset.template != "ProductList"
-            || !listed.is_empty() && !listed.contains(&asset.guid)
-        {
+        if asset.template != "ProductList" || !listed.is_empty() && !listed.contains(&asset.guid) {
             continue;
         }
         let Some(node) = loaded.index.node_for_record(record_index, asset) else {
@@ -1985,7 +1978,11 @@ pub fn free_guid_with_extra(
         let mut used = extra_used.to_vec();
         if crate::dialogs::guid_session_base().is_some() {
             let known = crate::dialogs::used_guids();
-            used.extend(known.into_iter().filter_map(|guid| u32::try_from(guid).ok()));
+            used.extend(
+                known
+                    .into_iter()
+                    .filter_map(|guid| u32::try_from(guid).ok()),
+            );
         }
         if let Some(guid) = allocator.allocate(loaded, &used) {
             if let Ok(value) = guid.parse() {

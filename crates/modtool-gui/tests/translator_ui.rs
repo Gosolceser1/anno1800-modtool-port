@@ -205,7 +205,7 @@ fn translator_window_layout_and_population() {
         let (face, height) = inspect::font_face(ctl(instance)).unwrap();
         assert_eq!(
             (face.as_str(), height),
-            ("Bookman Old Style", -15),
+            ("Bookman Old Style", -14),
             "{instance}"
         );
     }

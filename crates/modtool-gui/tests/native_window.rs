@@ -109,10 +109,9 @@ fn product_form_creates_real_win32_controls() {
         "WS_CHILD|WS_VISIBLE|SS_NOTIFY"
     );
     let (x, y, w, h, style, _) = rel("I0203");
-    // Windows adjusts a ComboBox's closed height to its item height (26px for
-    // 10pt Bookman at 96 DPI); the source rectangle is 192,254,290,25.
+    // Windows sets a ComboBox's closed height after its font (10 pt).
     assert_eq!((x, y, w), (192, 254, 290), "category combo x/y/w");
-    assert!(h == 25 || h == 26, "combo native height {h}");
+    assert_eq!(h, 24, "category combo height");
     assert_eq!(style & 0x10000, 0x10000, "WS_TABSTOP forced on combos");
     assert_eq!(
         style & 0x43,
@@ -192,7 +191,7 @@ fn product_form_creates_real_win32_controls() {
     let title_hwnd = form.hwnd_by_var("$LBTOP").unwrap();
     let (face, height) = inspect::font_face(title_hwnd).unwrap();
     assert_eq!(face, "Bookman Old Style");
-    assert_eq!(height, -27, "20pt at 96 DPI");
+    assert_eq!(height, -26, "20pt at 96 DPI");
 
     // Menu handles / item map created from the two GUICtrlCreateContextMenu calls.
     assert_eq!(form.menu_handles.len(), 2);
@@ -279,4 +278,91 @@ fn german_language_uses_original_translations() {
     assert_eq!(form.text("$CMODERATE"), "Alte Welt");
     assert!(!form.is_visible(), "hidden option keeps the form hidden");
     drop(form);
+}
+
+/// The names of a list from top to bottom, as Windows shows them.
+fn shown_names(list: windows_sys::Win32::Foundation::HWND) -> Vec<String> {
+    use windows_sys::Win32::UI::Controls::{LVITEMW, LVM_GETITEMCOUNT, LVM_GETITEMTEXTW};
+    use windows_sys::Win32::UI::WindowsAndMessaging::SendMessageW;
+    let count = unsafe { SendMessageW(list, LVM_GETITEMCOUNT, 0, 0) } as usize;
+    (0..count)
+        .map(|row| unsafe {
+            let mut buffer = [0u16; 64];
+            let mut item: LVITEMW = std::mem::zeroed();
+            item.pszText = buffer.as_mut_ptr();
+            item.cchTextMax = buffer.len() as i32;
+            let length = SendMessageW(list, LVM_GETITEMTEXTW, row, (&raw mut item) as isize);
+            String::from_utf16_lossy(&buffer[..length as usize])
+        })
+        .collect()
+}
+
+/// A real mouse click on the header, `x` pixels from the left.
+fn click_header(list: windows_sys::Win32::Foundation::HWND, x: i32) {
+    use windows_sys::Win32::UI::Controls::LVM_GETHEADER;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SendMessageW, WM_LBUTTONDOWN, WM_LBUTTONUP};
+    let at = ((8 << 16) | x) as isize;
+    unsafe {
+        let header =
+            SendMessageW(list, LVM_GETHEADER, 0, 0) as windows_sys::Win32::Foundation::HWND;
+        SendMessageW(header, WM_LBUTTONDOWN, 1, at);
+        SendMessageW(header, WM_LBUTTONUP, 0, at);
+    }
+}
+
+#[test]
+fn a_click_on_a_column_header_sorts_the_list() {
+    let form = NativeForm::create(
+        &PRODUCT_WINDOW,
+        PRODUCT_CONTROLS,
+        PRODUCT_MENUS,
+        &english_resources(),
+        Lang::English,
+        CreateOptions::default(),
+    )
+    .expect("Product form");
+    let var = "$LPRODUCTLISTS";
+    let list = form.hwnd_by_var(var).unwrap();
+    form.listview_clear(var);
+    for (name, guid) in [("Soap", "30"), ("beer", "4"), ("Bread", "100")] {
+        form.listview_add_row(var, &[name.to_owned(), guid.to_owned()]);
+    }
+    // Windows keeps this list in alphabetical order (`LVS_SORTASCENDING`).
+    assert_eq!(shown_names(list), ["beer", "Bread", "Soap"]);
+    form.listview_set_row_color(var, 2, 0x00_FF_00);
+    form.listview_select(var, 1);
+
+    click_header(list, 20);
+    assert_eq!(shown_names(list), ["beer", "Bread", "Soap"]);
+
+    // The next click turns the order around, also in another column; numbers
+    // are compared by value.
+    unsafe {
+        use windows_sys::Win32::UI::{Controls::LVM_SETCOLUMNWIDTH, WindowsAndMessaging};
+        WindowsAndMessaging::SendMessageW(list, LVM_SETCOLUMNWIDTH, 0, 100);
+    }
+    click_header(list, 120);
+    assert_eq!(shown_names(list), ["Bread", "Soap", "beer"]);
+    // The editor still finds every row under its number.
+    assert_eq!(form.listview_cell(var, 0, 0), "beer");
+    assert_eq!(form.listview_cell(var, 1, 0), "Bread");
+    assert_eq!(form.listview_selected(var), Some(1));
+    assert_eq!(form.listview_row_color(var, 2), Some(0x00_FF_00));
+
+    form.listview_delete_selected(var);
+    form.listview_add_row(var, &["Fish".to_owned(), "7".to_owned()]);
+    let names: Vec<_> = (0..3).map(|row| form.listview_cell(var, row, 0)).collect();
+    assert_eq!(names, ["beer", "Soap", "Fish"]);
+    assert_eq!(form.listview_cell(var, 2, 1), "7");
+    assert_eq!(form.listview_row_color(var, 1), Some(0x00_FF_00));
+
+    // The residents list keeps its order (44917).
+    let var = "$PRODPOP_LRESIDENTSLIST";
+    form.listview_clear(var);
+    for name in ["b", "c", "a"] {
+        form.listview_add_row(var, &[name.to_owned()]);
+    }
+    let list = form.hwnd_by_var(var).unwrap();
+    click_header(list, 5);
+    assert_eq!(shown_names(list), ["b", "c", "a"]);
 }

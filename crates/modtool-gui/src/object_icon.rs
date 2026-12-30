@@ -111,9 +111,11 @@ impl IconContext<'_> {
     }
 
     /// `GUICTRLSETPNG($CONTROL, $ID, $BACKFILE)`: region backdrop, icon and
-    /// the tooltip name / region / GUID ("empty" without a GUID).
+    /// the tooltip name / region / GUID ("empty" without a GUID). The GUID is
+    /// also the button's text, which Alt+click reads (49229).
     pub fn set_png(&self, form: &NativeForm, var: &str, guid: &str, backdrop: &str) {
         let guid = guid.trim();
+        form.set_text(var, guid);
         if guid.parse::<i64>().unwrap_or(0) <= 0 {
             self.blend(form, var, None, backdrop);
             form.update_tip(var, &translate(self.lang, "empty"));
