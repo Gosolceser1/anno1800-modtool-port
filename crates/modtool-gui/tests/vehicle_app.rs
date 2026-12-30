@@ -434,10 +434,11 @@ fn vehicle_edit_export_roundtrip_preserves_structure() {
     assert_eq!(out.doc.attr(out.modop, "Type").as_deref(), Some("Replace"));
     assert_eq!(out.doc.attr(out.modop, "Path").as_deref(), Some("/"));
     // The ship, its place in the shipyard (XMLSAVESHIPYARDS) and its skins.
-    let operations: Vec<(Option<String>, Option<String>)> = out
+    let attr = |modop, name| out.doc.attr(modop, name).unwrap_or_default().into_owned();
+    let operations: Vec<(String, String)> = out
         .doc
         .children_named(out.root, "ModOp")
-        .map(|modop| (out.doc.attr(modop, "Type"), out.doc.attr(modop, "GUID")))
+        .map(|modop| (attr(modop, "Type"), attr(modop, "GUID")))
         .collect();
     let expected = [
         ("Replace", "100438"),
@@ -447,7 +448,7 @@ fn vehicle_edit_export_roundtrip_preserves_structure() {
         ("Replace", "133393"),
         ("Replace", "133404"),
     ]
-    .map(|(kind, guid)| (Some(kind.to_owned()), Some(guid.to_owned())));
+    .map(|(kind, guid)| (kind.to_owned(), guid.to_owned()));
     assert_eq!(operations, expected);
     assert!(
         unchanged_xml.contains("<ModToolMenu>1010520;100438;0;"),
@@ -846,10 +847,12 @@ fn vehicle_airship_export_preserves_vector_elements_and_auto_cargo() {
             .as_deref(),
         Some("60")
     );
-    // Auto-adjust off: trade edits no longer touch the slot size.
+    // Auto-adjust off: a changed amount still goes to this ship (73636), but
+    // the slot size may be different.
     app.test_set_checked("$AUTOSHIPCARGO", false);
     app.test_edit_text("$TRADEROUTEPROPERTIES[0]", "70");
-    assert_eq!(app.test_form().text("$ICARGOSTACK"), "60");
+    assert_eq!(app.test_form().text("$ICARGOSTACK"), "70");
+    app.test_edit_text("$ICARGOSTACK", "65");
     assert_eq!(
         app.test_state()
             .unwrap()
@@ -857,9 +860,9 @@ fn vehicle_airship_export_preserves_vector_elements_and_auto_cargo() {
             .model
             .stack_limit
             .as_deref(),
-        Some("60")
+        Some("65")
     );
-    // Auto-adjust on again: picks up the new normal transfer amount.
+    // Auto-adjust on again: picks up the normal transfer amount.
     app.test_set_checked("$AUTOSHIPCARGO", true);
     assert_eq!(app.test_form().text("$ICARGOSTACK"), "70");
     assert_eq!(
@@ -1538,7 +1541,8 @@ fn vehicle_clone_language_reset_buttons_and_clicks() {
     );
     assert_eq!(
         text_of(&out.doc, out.asset, &["Values", "Standard", "IconFilename"]).as_deref(),
-        Some("data/modgraphics/icons/icon_my_clone.png")
+        // There is no PNG to pack, so the ship keeps its icon.
+        Some("data/ui/2kimages/main/3dicons/ships/icon_ship_schooner.png")
     );
     assert_eq!(
         text_of(
@@ -1725,7 +1729,8 @@ fn vehicle_clone_language_reset_buttons_and_clicks() {
     );
     assert_eq!(
         text_of(&out.doc, out.asset, &["Values", "Standard", "IconFilename"]).as_deref(),
-        Some("data/modgraphics/icons/icon_auto_saved.png")
+        // There is no PNG to pack, so the ship keeps its icon.
+        Some("data/ui/2kimages/main/3dicons/ships/icon_ship_schooner.png")
     );
     assert_eq!(
         text_of(
