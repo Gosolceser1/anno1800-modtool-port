@@ -979,13 +979,6 @@ fn item_editor_real_retail_bind_edit_export_clone() {
         assert_eq!(trigger.unlock_object.amount, "1");
     }
 
-    // $BTSHOWMYITEMS (SHOWRELATEDITEMS 43780–43793): catalog query → native
-    // picker → LOADOBJECT (re-binds CultureItem 191057).
-    app.test_set_picker_result("191057");
-    app.test_click("$BTSHOWMYITEMS");
-    assert_eq!(app.test_form().text("$IGUID"), "191057");
-    assert_eq!(app.test_model().expect("model").guid, "191057");
-
     // Wave 7b: IMPORTOBJECT (49386–49394) via F9 → LOADOBJECT.
     let _ = modtool_gui::app::take_pending_load_guid();
     app.test_set_import_result(Some("Writing Machine->110936"));

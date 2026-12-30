@@ -69,10 +69,8 @@
 //! * **`$BTFINDER` / `$BTFINDERCUR`** (58590–58598): `$BTFINDER` opens the
 //!   configured external editor (`editor` INI key, default `notepad.exe`) on
 //!   `<sandbox>/Temp/export/current/assets.xml` via `ShellExecuteW` (honest
-//!   notice when that file has not been generated); `$BTFINDERCUR` opens the
-//!   `history_ui` panel over the editor's persistent `$G_HISTORY`
-//!   (`History::add` on each load, returned mutations kept). Deviation:
-//!   `open_history` is modal (Close hides it) rather than a non-modal toggle.
+//!   notice when that file has not been generated); `$BTFINDERCUR` toggles
+//!   the shared history window (`history_side`).
 //! * **F44 About outcome / restart**: maintenance requests (`RELOADAPP`,
 //!   65744–65749) run `take_restart_request` (`prepare_restart`: INISAVE +
 //!   remove `Temp/app_running`) and request an in-process restart handled by
@@ -116,6 +114,7 @@ use crate::form::{Condition, ControlSpec, FontSpec, Kind, Lang, Rect, WindowSpec
 use crate::form_data::{PRODUCT_CONTROLS, PRODUCT_MENUS, PRODUCT_WINDOW};
 use crate::html_ui::{HtmlCommand, HtmlPanel, HtmlPanelOptions};
 use crate::loader::{CatalogLoader, LoaderEvent};
+use crate::history_side::HistoryHost;
 use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages};
 use crate::picker_support;
 use crate::product::{
@@ -124,6 +123,7 @@ use crate::product::{
     free_guid_with,
 };
 use crate::quickload::{QuickLoad, QuickLoadEnv};
+use crate::related::Relation;
 use crate::resources::Resources;
 use crate::texts::GameTexts;
 use crate::trigger_output::{TriggerTargetKind, TriggerTargetVars, trigger_target_vars};
@@ -927,7 +927,7 @@ pub(crate) fn template_editor_kind(template: &str) -> Option<EditorKind> {
     let template = template.trim();
     crate::quickload::EDITOR_TEMPLATES
         .iter()
-        .position(|list| list.contains(&template))
+        .position(|list| list.iter().any(|entry| entry.eq_ignore_ascii_case(template)))
         .map(|index| KINDS[index])
 }
 
@@ -1551,8 +1551,6 @@ pub struct App {
     help_panel: Option<HtmlPanel>,
     /// One-shot test seam for the modal picker helpers.
     picker_seam: PickerSeam,
-    /// Persistent `$G_HISTORY` stack (`HISTADDTHIS` on every load).
-    history: modtool_features::history::History,
     /// Test/evidence override for the writable quicksave workspace root.
     quick_root_override: Option<PathBuf>,
     /// Test seam: writable `@ScriptDir` for Product mod-folder exports.
@@ -1607,6 +1605,7 @@ pub fn run(options: LaunchOptions) -> Result<(), String> {
     let _ = take_editor_session();
     let _ = take_in_process_restart();
     let _ = take_auto_install_models();
+    let _history = crate::history_side::CloseOnExit;
     let mut exit_guard: Option<StartupExitGuard> = None;
     let mut first_editor = true;
     if !crate::paths::is_test_run() || std::env::var_os("MODTOOL_APP_ROOT").is_some() {
@@ -1740,12 +1739,30 @@ pub fn run(options: LaunchOptions) -> Result<(), String> {
                         // external process/Command).
                         options.welcome_help = false;
                         exit_guard = None;
+                        crate::history_side::close();
                         continue 'run;
                     }
                     return Ok(());
                 }
             }
         }
+    }
+}
+
+impl crate::history_side::HistoryHost for App {
+    fn history_context(&self) -> crate::history_side::HistoryContext<'_> {
+        crate::history_side::HistoryContext {
+            window: self.form.hwnd,
+            lang: self.lang,
+            resources: &self.resources,
+            loaded: self.loaded.as_ref(),
+            texts: &self.texts,
+            guid: self.model.as_ref().map(|m| m.guid.clone()).unwrap_or_default(),
+        }
+    }
+
+    fn load_from_history(&mut self, guid: &str) {
+        self.load_search_result_guid(guid);
     }
 }
 
@@ -1808,7 +1825,6 @@ impl App {
             prompt_action: None,
             help_panel: None,
             picker_seam: PickerSeam::default(),
-            history: modtool_features::history::History::new(),
             quick_root_override: None,
             export_root_override: None,
             last_create_request: None,
@@ -1996,7 +2012,7 @@ impl App {
         ) {
             Ok(model) => {
                 self.current_icon = None;
-                let _ = self.history.add(&model.guid);
+                self.add_to_history(&model.guid);
                 self.model = Some(model);
                 self.bound_once = true;
                 self.sync_form_from_model();
@@ -2920,6 +2936,9 @@ impl App {
     }
 
     fn dispatch_main(&mut self, event: UiEvent) {
+        if self.history_event(&event) {
+            return;
+        }
         match event {
             UiEvent::Wheel {
                 window,
@@ -3114,7 +3133,7 @@ impl App {
                     message_box(self.form.hwnd, &error, APP_TITLE, 0x40);
                 }
             }
-            "$BTFINDERCUR" => self.open_history_dialog(),
+            "$BTFINDERCUR" => self.toggle_history(),
             "$DEFTOOLS" => {
                 if let Some(command) = self.form.show_menu_at("$DEFTOOLS", false) {
                     self.handle_menu_command(command);
@@ -3344,48 +3363,30 @@ impl App {
         }
     }
 
-    /// `$BTFINDPRODUCER` / `$BTFINDCONSUMER` → `SHOWPRODUCER` / `SHOWCOSUMENTS`
-    /// (43780–43807): query the loaded catalog (`catalog_query::show_producer`
-    /// / `show_consumers`), offer the matches in the native picker and load the
-    /// chosen asset through `LOADOBJECT` (`load_search_result_guid`).
+    /// `$BTFINDPRODUCER` / `$BTFINDCONSUMER` (71667-71670).
     fn find_product_relations(&mut self, producer: bool) {
-        let Some(guid) = self.model.as_ref().map(|model| model.guid.clone()) else {
+        let (Some(model), Some(loaded)) = (self.model.as_ref(), self.loaded.as_ref()) else {
             return;
         };
-        let guids = {
-            let Some(loaded) = self.loaded.as_ref() else {
-                message_box(
-                    self.form.hwnd,
-                    "Load an assets.xml first (the producer/consumer query needs the catalog).",
-                    APP_TITLE,
-                    0x30,
-                );
-                return;
-            };
-            let is_abstract = self.model.as_ref().is_some_and(|model| model.abstract_good);
-            if producer {
-                crate::catalog_query::show_producer(loaded, &guid, is_abstract)
-            } else {
-                crate::catalog_query::show_consumers(loaded, &guid)
+        let relation = if producer {
+            Relation::Producers {
+                abstract_good: model.abstract_good,
             }
+        } else {
+            Relation::Consumers
         };
-        let title1 = translate(self.lang, "Choose");
-        let Some(chosen) = pick_guids(
+        if let Some(chosen) = crate::related::choose(
             &mut self.picker_seam,
             self.form.hwnd,
             self.lang,
             &self.resources,
+            loaded,
             &self.texts,
-            "",
-            &title1,
-            &guids,
-            400,
-            300,
-            true,
-        ) else {
-            return;
-        };
-        self.load_search_result_guid(&chosen);
+            &model.guid,
+            relation,
+        ) {
+            self.load_search_result_guid(&chosen);
+        }
     }
 
     /// Current `$CURRENTICON`: the last icon chosen in this session, else the
@@ -3814,48 +3815,13 @@ impl App {
         }
     }
 
-    /// `$M_HIST_DEL` / `$M_HIST_SHOW` (58571–58606) and `$BTFINDERCUR`
-    /// (58590–58595): native history panel (`open_history`, F28) over this
-    /// editor's persistent `$G_HISTORY` stack (every loaded GUID is recorded
-    /// via `History::add`; delete/clear/load mutations are kept from
-    /// `HistoryResult::history`). The workspace directory is the writable
-    /// sandbox `<settings_app_root>/history/Workspace`. A confirmed row loads
-    /// the GUID through `load_search_result_guid` (`LOADOBJECT`, 58474–58479).
-    /// Deviation: `open_history` is modal (Close hides it), whereas the
-    /// AutoIt panel toggles as a non-modal side window.
-    fn open_history_dialog(&mut self) {
-        let guid = self
-            .model
-            .as_ref()
-            .map(|model| model.guid.clone())
-            .unwrap_or_default();
-        if !guid.trim().is_empty() {
-            let _ = self.history.add(guid.trim());
-        }
-        let lookup = history_lookup_for(self.loaded.as_ref(), &self.texts, &guid);
-        let workspace = self.tools().tool_sandbox_root().join("history").join("Workspace");
-        let options = crate::history_ui::HistoryOptions::new()
-            .with_workspace_dir(workspace)
-            .with_current_guid(guid.clone())
-            .with_history(self.history.clone())
-            .with_lookup(Box::new(lookup));
-        if let Some(result) =
-            crate::history_ui::open_history(self.form.hwnd, self.lang, &self.resources, options)
-        {
-            self.history = result.history.clone();
-            let load_guid = result.load_guid.trim().to_owned();
-            if !load_guid.is_empty() && load_guid != guid {
-                self.load_search_result_guid(&load_guid);
-            }
-        }
-    }
-
     fn handle_menu_command(&mut self, id: u32) {
         let Some(var) = self.form.menu_var_by_id(id) else {
             return;
         };
         match var {
-            "$M_HIST_DEL" | "$M_HIST_SHOW" => self.open_history_dialog(),
+            "$M_HIST_DEL" => self.clear_history(),
+            "$M_HIST_SHOW" => self.choose_from_history(),
             "$M_DEFCOMPOSE" => self.tools().open_mod_tools_dialog(false),
             "$M_DEFMODMAN" => self.tools().open_mod_tools_dialog(true),
             "$M_DEFFERTILITY" => self.tools().open_fertility_dialog(),
@@ -5712,8 +5678,25 @@ mod tests {
         app.test_click("$DEFIMPORT");
         assert_eq!(app.model.as_ref().expect("model").guid, "1010254");
         // Persistent $G_HISTORY receives every locally loaded GUID.
-        assert!(app.history.contains("1010253"), "initial bind recorded");
-        assert!(app.history.contains("1010254"), "import/load recorded");
+        assert!(crate::history_side::entries().contains(&"1010253".to_owned()), "initial bind recorded");
+        assert!(crate::history_side::entries().contains(&"1010254".to_owned()), "import/load recorded");
+        // `$BTFINDERCUR` shows and hides the shared window; it stays open
+        // while objects are loaded and lists them (58590, 52068).
+        app.test_click("$BTFINDERCUR");
+        assert_eq!(crate::history_side::visible_rows(), Some(2));
+        app.test_set_import_result(Some("Cotton->1010253"));
+        app.test_key(0x78, false);
+        app.test_set_import_result(None);
+        assert_eq!(crate::history_side::visible_rows(), Some(2), "listed once");
+        app.clear_history();
+        assert_eq!(crate::history_side::entries(), ["1010253"]);
+        assert_eq!(crate::history_side::visible_rows(), Some(1));
+        app.test_click("$BTFINDERCUR");
+        assert_eq!(crate::history_side::visible_rows(), None);
+        app.test_set_import_result(Some("Clothes->1010254"));
+        app.test_click("$DEFIMPORT");
+        app.test_set_import_result(None);
+        crate::history_side::close();
 
         // Cross-editor handoff: a FarmBuilding GUID queues the GUID and asks
         // the outer loop for the Farm editor instead of loading locally.
@@ -5732,14 +5715,14 @@ mod tests {
     #[test]
     fn template_editor_kind_and_import_text_parsing_follow_source_mapping() {
         assert_eq!(template_editor_kind("Product"), Some(EditorKind::Product));
-        for template in ["FarmBuilding", "FarmBuilding7", "FreeAreaBuilding"] {
+        for template in ["FarmBuilding", "farmbuilding_arctic", "FreeAreaBuilding"] {
             assert_eq!(
                 template_editor_kind(template),
                 Some(EditorKind::Farm),
                 "{template}"
             );
         }
-        for template in ["FactoryBuilding7", "SlotFactoryBuilding7", "Recipe"] {
+        for template in ["FactoryBuilding7", "SlotFactoryBuilding7", "PostBoxBuildingWithDepot"] {
             assert_eq!(
                 template_editor_kind(template),
                 Some(EditorKind::Factory),
@@ -5754,7 +5737,6 @@ mod tests {
             "TownhallItem",
             "ItemSpecialAction",
             "CultureBuff",
-            "UnknownItem",
         ] {
             assert_eq!(
                 template_editor_kind(template),

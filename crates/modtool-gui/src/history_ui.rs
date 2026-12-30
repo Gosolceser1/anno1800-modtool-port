@@ -26,9 +26,9 @@
 //! | `$BTFINDER` | 58596-58598 | editor-level `Run($G_EDITOR … assets.xml)` (not the panel) |
 //! | `$M_HIST_SHOW` | 58599-58606 | [`HistoryPanel::choice_entries`] (editor opens `QUICKCHOICE`) |
 //! | `HISTADDTHIS` | 52068-52074 | [`HistoryPanel::add_guid`] |
-//! | `UPDATEHISTORYBUTTONS` | 52089-52090 | [`HistoryPanel::buttons`] / `apply_buttons` (fixed stub) |
+//! | `UPDATEHISTORYBUTTONS` | 52089-52090 | empty in 5.5, nothing to port |
 //! | `LVTOARR` (GUID column) | 52096-52106 (call 58561) | row → history index map in `refresh` / `delete_selected` |
-//! | `FILEDLG` | 45616-45680 (calls 58505, 58531) | [`NativeWorkspaceDialog`] (Win32 common dialogs) |
+//! | `FILEDLG` | 45616-45680 (calls 58505, 58531) | the `FILEDLG` window (Win32 common dialogs) |
 //! | `YESNO` overwrite prompt | 55523-55645 (call 58511) | `confirm_overwrite` (`message_box` `MB_YESNO`) |
 //! | `STATUS` | 53406-53412 (calls 58518, 58528, 58534, 58558) | [`HistoryPanel::last_status`] + `notify` |
 //! | `GUISWITCHLANG` / `RELOADAPP` | 52936-52953 | [`HistoryPanel::set_language`] (in-place rebuild) |
@@ -39,7 +39,7 @@
 //! * [`HistoryPanel::open`] — the non-blocking panel, used like the original
 //!   `SHOWHISTORY` window: feed [`UiEvent`]s from the editor's event loop into
 //!   [`HistoryPanel::handle_event`], poll [`HistoryPanel::take_load_request`]
-//!   for double-click / Enter `LOADOBJECT` requests, and call
+//!   for double-click `LOADOBJECT` requests, and call
 //!   [`HistoryPanel::add_guid`] after loading an object (`HISTADDTHIS`).
 //!   `handle_event` returns `true` when the current interaction finished
 //!   (closed/cancelled or a row was confirmed); the panel window stays alive
@@ -56,15 +56,11 @@
 //!    second one. The port drops the first, unstyled duplicate (`F28-I0018`)
 //!    and renders the three legend entries once each (backend
 //!    `history.rs` module note).
-//! 2. **`$BTHLEGEND` inverted branches** (58482-58493): the source wrote the
-//!    `$G_GUI_H - 192` (legend shown) height into the `$H_LEGEND = 0` branch and
-//!    the `- 100` height into the `$H_LEGEND = 1` branch, never hid the legend
-//!    labels, and called `WinSetOnTop` from this branch (copy-paste from
-//!    `$BTHONTOP`). The port shows the legend with the list at
-//!    `editor_height - 192` and hides it with `editor_height - 100`
-//!    (`HistoryUiState::list_inset`), and only `$BTHONTOP` changes topmost.
-//! 3. **`UPDATEHISTORYBUTTONS` empty stub** (52089-52090): the port applies
-//!    `History::buttons()` (Delete/Save disabled while the history is empty).
+//! 2. **`$BTHLEGEND`** (58482-58493): the window starts with the list at full
+//!    height covering the legend; the button shortens the list, and hiding
+//!    the legend again also raises the window above all others, as in the
+//!    source.
+//! 3. **`UPDATEHISTORYBUTTONS`** (52089-52090) is empty: no button is greyed.
 //! 4. **`$BTHDELETE` rebuilt `$G_HISTORY` from the visible list rows**
 //!    (58559-58570), which silently dropped entries hidden because their
 //!    template lookup was empty, and did not refresh the list/buttons. The
@@ -78,9 +74,7 @@
 //! 6. **`$BTHLOAD` cancel** (58531-58534): the source passed an empty `FILEDLG`
 //!    result to `FileOpen` and showed `ERROR reading from `. The port treats a
 //!    cancelled dialog as a no-op and keeps the current history on read errors.
-//! 7. **`FILEDLG`** (F08) is a separate AutoIt form; this dialog uses the real
-//!    Win32 common dialogs (`GetSaveFileNameW` / `GetOpenFileNameW`). A native
-//!    F08 port can be plugged in through [`WorkspaceFileDialog`].
+//! 7. **`FILEDLG`** (F08) is `pickers::file_dlg`.
 //! 8. **Per-row background colour** (`COLORCTRL`, 67504-67512): `refresh`
 //!    paints every `$LHHISTORYLIST` row with [`origin_color`] through the
 //!    native ListView row-colour custom draw (`listview_set_row_color`, RGB);
@@ -115,14 +109,10 @@ use std::sync::OnceLock;
 
 use modtool_features::history::{
     AssetOrigin, HISTORY_LIST_WIDTH, HISTORY_LIST_X, HISTORY_LIST_Y, HISTORY_MAX,
-    HISTORY_WINDOW_WIDTH, History, HistoryButtons, HistoryLookup, HistoryRow, HistoryUiState,
+    HISTORY_WINDOW_WIDTH, History, HistoryLookup, HistoryRow, HistoryUiState,
     LIST_INSET_DEFAULT, WorkspaceError, WorkspaceParse, ensure_workspace_extension, workspace_dir,
 };
 use windows_sys::Win32::Foundation::{HWND, RECT};
-use windows_sys::Win32::UI::Controls::Dialogs::{
-    GetOpenFileNameW, GetSaveFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR,
-    OFN_PATHMUSTEXIST, OPENFILENAMEW,
-};
 use windows_sys::Win32::UI::Controls::{LVITEMW, LVM_SETITEMSTATE};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -133,8 +123,9 @@ use crate::app::APP_TITLE;
 use crate::form::{ControlSpec, Kind, Lang, Rect, WindowSpec, translate};
 use crate::form_data_extra::{self, ExtraFormSpec};
 use crate::native::{
-    CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages, wide,
+    CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages,
 };
+use crate::pickers::{FileDlgOptions, file_dlg};
 use crate::resources::Resources;
 
 /// Inventory id of the history panel (`CREATEHISTORYGUI`).
@@ -389,10 +380,8 @@ impl HistoryLookup for MemoryLookup {
 
 /// Workspace file chooser used by `$BTHSAVE` (58505) and `$BTHLOAD` (58531).
 ///
-/// The default implementation, [`NativeWorkspaceDialog`], shows the real Win32
-/// common dialogs. Tests and embedders can supply their own implementation via
-/// [`HistoryOptions::with_workspace_dialog`] (for example the F08 `FILEDLG`
-/// native dialog once wired).
+/// Without one, the original's own `FILEDLG` window is used; tests supply
+/// theirs via [`HistoryOptions::with_workspace_dialog`].
 pub trait WorkspaceFileDialog {
     /// `save == true`: `FILEDLG(title, dir, "*.wsp")`; `save == false`:
     /// `FILEDLG(title, dir, "*.wsp", 1)` (must exist). Returns the chosen path
@@ -400,48 +389,6 @@ pub trait WorkspaceFileDialog {
     fn choose(&self, owner: HWND, save: bool, dir: &Path, title: &str) -> Option<PathBuf>;
 }
 
-/// Default [`WorkspaceFileDialog`] using `GetSaveFileNameW` /
-/// `GetOpenFileNameW` with a `*.wsp` filter and initial directory `dir`.
-pub struct NativeWorkspaceDialog;
-
-impl WorkspaceFileDialog for NativeWorkspaceDialog {
-    fn choose(&self, owner: HWND, save: bool, dir: &Path, title: &str) -> Option<PathBuf> {
-        let mut file = [0u16; 1024];
-        let filter: Vec<u16> = "Workspace (*.wsp)\0*.wsp\0\0".encode_utf16().collect();
-        let title = wide(title);
-        let initial_dir = wide(&dir.to_string_lossy());
-        let extension = wide("wsp");
-        let mut ofn: OPENFILENAMEW = unsafe { std::mem::zeroed() };
-        ofn.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32;
-        ofn.hwndOwner = owner;
-        ofn.lpstrFilter = filter.as_ptr();
-        ofn.nFilterIndex = 1;
-        ofn.lpstrFile = file.as_mut_ptr();
-        ofn.nMaxFile = file.len() as u32;
-        ofn.lpstrInitialDir = initial_dir.as_ptr();
-        ofn.lpstrTitle = title.as_ptr();
-        ofn.lpstrDefExt = extension.as_ptr();
-        ofn.Flags = OFN_EXPLORER
-            | OFN_NOCHANGEDIR
-            | OFN_PATHMUSTEXIST
-            | if save { 0 } else { OFN_FILEMUSTEXIST };
-        let ok = unsafe {
-            if save {
-                GetSaveFileNameW(&mut ofn)
-            } else {
-                GetOpenFileNameW(&mut ofn)
-            }
-        };
-        if ok == 0 {
-            return None;
-        }
-        let len = file
-            .iter()
-            .position(|&unit| unit == 0)
-            .unwrap_or(file.len());
-        Some(PathBuf::from(String::from_utf16_lossy(&file[..len])))
-    }
-}
 
 // ---------------------------------------------------------------------------
 // Options / result
@@ -480,7 +427,7 @@ pub struct HistoryOptions {
     /// `parent` is non-null, else [`DEFAULT_EDITOR_RECT`].
     pub editor_rect: Option<(i32, i32, i32, i32)>,
     /// Workspace file chooser (`FILEDLG`, 45616-45680); `None` uses
-    /// [`NativeWorkspaceDialog`].
+    /// the `FILEDLG` window.
     pub workspace_dialog: Option<Box<dyn WorkspaceFileDialog>>,
     /// `YESNO("", GT("Overwrite"))` confirmation (58510-58513) for an existing
     /// workspace file; `None` uses `message_box(MB_YESNO | MB_ICONQUESTION)`
@@ -522,6 +469,12 @@ impl HistoryOptions {
 
     pub fn with_editor_rect(mut self, x: i32, y: i32, width: i32, height: i32) -> Self {
         self.editor_rect = Some((x, y, width, height));
+        self
+    }
+
+    /// Place the panel beside `editor` (`$G_GUI_X + $G_GUI_W`, 58644).
+    pub fn with_editor_window(mut self, editor: HWND) -> Self {
+        self.editor_rect = Some(editor_rect_from_parent(editor));
         self
     }
 
@@ -647,13 +600,14 @@ impl HistoryPanel {
         let mut panel = Self {
             form,
             lang,
-            // Globals $H_ONTOP = 0, $H_LEGEND = 1 (source 39602-39603);
+            // $H_ONTOP = 0; $H_LEGEND = 1 means "list at full height, legend
+            // covered" (58659 creates it that way, 58482-58493 toggles);
             // $G_SHOW_HISTORY starts 0 and is set after the initial refresh
             // (SHOWHISTORY 58630-58634).
             ui: HistoryUiState {
                 visible: false,
                 on_top: false,
-                legend: true,
+                legend: false,
             },
             done: false,
             accepted: false,
@@ -724,11 +678,11 @@ impl HistoryPanel {
 
     /// `$BTHLEGEND` / `$BTHONTOP` button images for the current state.
     fn apply_state_images(&self) {
-        // 58484 / 58489: H_LEGEND = 1 ↔ bt_help_24.bmp, 0 ↔ bt_onlinehelp_24.bmp.
+        // 58484 / 58489.
         let legend_image = if self.ui.legend {
-            "bt_help_24.bmp"
-        } else {
             "bt_onlinehelp_24.bmp"
+        } else {
+            "bt_help_24.bmp"
         };
         self.form
             .set_image("$BTHLEGEND", &self.resources, legend_image);
@@ -741,22 +695,10 @@ impl HistoryPanel {
         self.form.set_image("$BTHONTOP", &self.resources, pin_image);
     }
 
-    /// `UPDATEHISTORYBUTTONS` replacement (52089-52090 + backend
-    /// `History::buttons`): Delete/Save are disabled while `$G_HISTORY` is
-    /// empty, Clear/Load stay enabled.
-    fn apply_buttons(&self) {
-        let buttons = self.history.buttons();
-        self.form.set_enabled_var("$BTHDELETE", buttons.can_delete);
-        self.form.set_enabled_var("$BTHCLEAR", buttons.can_clear);
-        self.form.set_enabled_var("$BTHSAVE", buttons.can_save);
-        self.form.set_enabled_var("$BTHLOAD", buttons.can_load);
-    }
-
     /// `REFRESHHISTORY($LHHISTORYLIST)` (58610-58627): clear the list, insert
     /// `TEXTFORID(guid)|guid|MODGETTEMPLATE(guid)|MODGETREGION(guid)` rows for
     /// every entry with a non-empty template, keep the previous selection
-    /// index while visible (`_GUICtrlListView_ClickItem($LV, $SEL)`, 58626),
-    /// and refresh the button states.
+    /// index while visible (`_GUICtrlListView_ClickItem($LV, $SEL)`, 58626).
     pub fn refresh(&mut self) {
         let previous = self.form.listview_selected("$LHHISTORYLIST");
         let rows = self.history.rows(self.lookup.as_ref());
@@ -790,7 +732,6 @@ impl HistoryPanel {
         {
             self.form.listview_select("$LHHISTORYLIST", index);
         }
-        self.apply_buttons();
     }
 
     /// `SHOWHISTORY` (58628-58635): show the panel and set `$G_SHOW_HISTORY`.
@@ -821,6 +762,11 @@ impl HistoryPanel {
             self.show();
         }
         self.ui.visible
+    }
+
+    /// Replace the names, templates and regions; call `refresh` afterwards.
+    pub fn set_lookup(&mut self, lookup: Box<dyn HistoryLookup>) {
+        self.lookup = lookup;
     }
 
     /// `HISTADDTHIS` (52068-52074): add the current editor GUID
@@ -961,7 +907,7 @@ impl HistoryPanel {
 
     // ---- event handling ------------------------------------------------
 
-    fn is_panel_window(&self, window: isize) -> bool {
+    pub(crate) fn is_panel_window(&self, window: isize) -> bool {
         if window == 0 {
             return false;
         }
@@ -990,21 +936,6 @@ impl HistoryPanel {
                 self.accepted = false;
                 self.result = None;
                 true
-            }
-            UiEvent::Key { vk, window, .. } if self.ui.visible && self.is_panel_window(window) => {
-                match vk {
-                    // Esc → HIDEHISTORY (cancelled).
-                    0x1B => {
-                        self.cancel();
-                        true
-                    }
-                    // Enter → confirm the selected row (LOADOBJECT).
-                    0x0D => {
-                        let row = self.form.listview_selected("$LHHISTORYLIST");
-                        self.activate_row(row)
-                    }
-                    _ => false,
-                }
             }
             UiEvent::Command { window, id, .. } if window == hwnd => {
                 if !self.ui.visible {
@@ -1041,7 +972,10 @@ impl HistoryPanel {
                         false
                     }
                     "$BTHLEGEND" => {
-                        self.ui.toggle_legend();
+                        // 58485 / 58490: hiding the legend also raises the
+                        // window above all others, showing it lowers it.
+                        let legend = self.ui.toggle_legend();
+                        self.form.set_topmost(!legend);
                         self.apply_legend_layout();
                         self.apply_state_images();
                         false
@@ -1100,7 +1034,18 @@ impl HistoryPanel {
     fn choose_workspace_file(&self, save: bool, title: &str) -> Option<PathBuf> {
         match &self.dialog {
             Some(dialog) => dialog.choose(self.form.hwnd, save, &self.workspace_dir, title),
-            None => NativeWorkspaceDialog.choose(self.form.hwnd, save, &self.workspace_dir, title),
+            None => file_dlg(
+                self.form.hwnd,
+                self.lang,
+                &self.resources,
+                &FileDlgOptions {
+                    title,
+                    folder: &self.workspace_dir.to_string_lossy(),
+                    filter: "*.wsp",
+                    must_exist: !save,
+                },
+            )
+            .map(PathBuf::from),
         }
     }
 
@@ -1126,9 +1071,6 @@ impl HistoryPanel {
 
     /// `$BTHSAVE` branch (58504-58529).
     fn save_workspace_interactive(&mut self) {
-        if !self.history.buttons().can_save {
-            return;
-        }
         let title = translate(self.lang, "Save workspace");
         let Some(chosen) = self.choose_workspace_file(true, &title) else {
             return;
@@ -1224,10 +1166,6 @@ impl HistoryPanel {
 
     pub fn state(&self) -> HistoryUiState {
         self.ui
-    }
-
-    pub fn buttons(&self) -> HistoryButtons {
-        self.history.buttons()
     }
 
     pub fn history(&self) -> &History {
