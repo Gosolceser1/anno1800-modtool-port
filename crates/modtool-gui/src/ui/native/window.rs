@@ -191,7 +191,9 @@ pub(super) unsafe extern "system" fn wnd_proc(
                 0
             }
             FOCUS_CONTROL => {
-                if GetFocus() == hwnd {
+                // Not a window that waits for a dialog.
+                let blocked = active_modal_window().is_some_and(|active| active != hwnd);
+                if GetFocus() == hwnd && !blocked {
                     focus_control(hwnd);
                 }
                 0
@@ -220,7 +222,7 @@ unsafe fn remember_focus(form: HWND) {
 }
 
 /// `control` gets the keyboard when the window becomes active.
-pub(super) fn keep_focus(form: HWND, control: HWND) {
+pub(crate) fn keep_focus(form: HWND, control: HWND) {
     LAST_FOCUS.with_borrow_mut(|focus| focus.insert(form as isize, control as isize));
 }
 
@@ -241,11 +243,6 @@ unsafe fn focus_control(form: HWND) {
             return;
         }
         SetFocus(control);
-        // Like the dialog manager: a plain button with the keyboard gets the
-        // frame of the default button.
-        if SendMessageW(control, WM_GETDLGCODE, 0, 0) as u32 & DLGC_UNDEFPUSHBUTTON != 0 {
-            SendMessageW(control, BM_SETSTYLE, 1 /* BS_DEFPUSHBUTTON */, 1);
-        }
     }
 }
 

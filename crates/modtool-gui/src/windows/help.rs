@@ -13,7 +13,7 @@ use crate::tables::form as window_table;
 use crate::ui::browser::Browser;
 use crate::ui::form::{Lang, Rect};
 use crate::ui::native::{
-    CreateOptions, NativeForm, UiEvent, editor_origin, handle_events, message_box,
+    CreateOptions, NativeForm, UiEvent, editor_origin, handle_events, keep_focus, message_box,
 };
 
 /// Where the browser is in the window (68363).
@@ -129,6 +129,8 @@ fn open(lang: Lang, resources: &Resources) -> Result<Help, String> {
         options,
     )?;
     let browser = Browser::open(form.hwnd, PAGE).ok_or("no browser control")?;
+    // The page gets the keyboard, not the first button.
+    keep_focus(form.hwnd, browser.window());
     handle_events(form.hwnd, on_event);
     Ok(Help {
         browser,

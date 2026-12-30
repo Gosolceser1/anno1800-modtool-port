@@ -1195,7 +1195,8 @@ fn panel_overflow_and_compose_helpers() {
     let front = RgbaImage::from_pixel(4, 4, Rgba([200, 0, 0, 255]));
     let composed = compose_button_image(&background, &front);
     assert_eq!(composed.dimensions(), (40, 40));
-    assert_eq!(composed.get_pixel(20, 20).0, [200, 0, 0, 255]);
+    // 210: the overshoot of the bicubic filter of GDI+.
+    assert_eq!(composed.get_pixel(20, 20).0, [210, 0, 0, 255]);
     let half = RgbaImage::from_pixel(2, 2, Rgba([200, 0, 0, 128]));
     let blended = compose_button_image(&background, &half);
     let pixel = blended.get_pixel(5, 5).0;

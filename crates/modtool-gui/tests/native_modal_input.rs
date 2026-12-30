@@ -327,7 +327,15 @@ fn modal_pump_filters_owner_input_and_routes_active_dialog() {
     let dialog_edit = dialog.hwnd_by_var("$DLGEDIT").unwrap();
     let dialog_btn = dialog.hwnd_by_var("$BTN").unwrap();
 
-    let _ = drain_events();
+    // The dialog that opened, not its owner, gets the keyboard.
+    assert!(pump_messages_for(dialog.hwnd, 0));
+    assert_eq!(unsafe { GetFocus() }, dialog_edit);
+    for event in drain_events() {
+        let UiEvent::Command { window, .. } = event else {
+            panic!("{event:?}")
+        };
+        assert_eq!(window, dialog.hwnd as isize, "{event:?}");
+    }
     // While the dialog is the active modal scope, a key posted to the owner's
     // EDIT is dropped: no UiEvent::Key and no forwarded WM_CHAR (text stays
     // empty), even though the owner has not been disabled yet.

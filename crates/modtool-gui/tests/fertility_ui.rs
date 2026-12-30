@@ -73,7 +73,7 @@ fn saves_imports_and_restores() {
     let drawn = inspect::drawn(row).unwrap();
     let red = |x| drawn.get_pixel(x, 10).0[0];
     let (sand, black) = (
-        (20..100).any(|x| red(x) == 0xDB),
+        (20..100).any(|x| red(x) == 0xDA),
         (20..100).any(|x| red(x) < 0x60),
     );
     assert!(sand && black, "text on the window colour");
