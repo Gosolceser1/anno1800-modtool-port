@@ -5,10 +5,9 @@
 use std::path::{Path, PathBuf};
 
 use modtool_anno::progress::parallel;
-use modtool_features::settings::{Settings, is_valid_game_folder};
+use modtool_features::settings::{APP_ROOT_ENV, Settings, is_valid_game_folder};
 
 use crate::resources::Resources;
-use crate::settings_ui::settings_app_root;
 
 /// Folder name below `%LOCALAPPDATA%` for settings and working files.
 const USER_DATA_DIR: &str = "ModTool 5.5";
@@ -73,7 +72,7 @@ fn game_dir_for(settings_root: &Path, test_run: bool) -> PathBuf {
 /// Anno 1800 folder used by every tool (`$GGANNOPATH`). Until a valid game
 /// folder is configured this is a private folder below the settings folder.
 pub fn game_dir(resources: &Resources) -> PathBuf {
-    game_dir_for(&settings_app_root(resources), is_test_run())
+    game_dir_for(&home(resources), is_test_run())
 }
 
 /// `$GGANNOPATH\\mods`: exports install here and the mod tools manage it.
@@ -84,20 +83,41 @@ pub fn game_mods_dir(resources: &Resources) -> PathBuf {
 /// Where an export installs its mod. `None` until a valid game folder is
 /// configured, so the export dialog does not claim the game has the mod.
 pub fn install_dir(resources: &Resources) -> Option<PathBuf> {
-    (is_test_run() || configured_game_dir(&settings_app_root(resources)).is_some())
+    (is_test_run() || configured_game_dir(&home(resources)).is_some())
         .then(|| game_mods_dir(resources))
 }
 
 /// `$GGTARGET`: where exports are written and the mod tools read them.
 pub fn new_mods_dir(resources: &Resources) -> PathBuf {
-    settings_app_root(resources).join("new_mods")
+    home(resources).join("new_mods")
 }
 
 /// The writable ModTool folder (`@ScriptDir`): settings, `Temp`, `EditorFiles`,
 /// `new_mods`, `modgraphics` and `source_xml`. The shipped folder stays
 /// read-only and provides `res`, `bin` and `html`.
+///
+/// `MODTOOL_APP_ROOT`, else `%LOCALAPPDATA%\\ModTool 5.5`; tests use the
+/// workspace's `target` folder. Settings that an older version saved there stay
+/// in use.
 pub fn home(resources: &Resources) -> PathBuf {
-    settings_app_root(resources)
+    if let Ok(root) = std::env::var(APP_ROOT_ENV)
+        && !root.trim().is_empty()
+    {
+        return PathBuf::from(root.trim());
+    }
+    let workspace = resources
+        .workspace_root
+        .as_ref()
+        .map(|root| root.join("target/tmp/settings-app"));
+    if !is_test_run() {
+        let old = workspace
+            .clone()
+            .filter(|folder| folder.join("AssetEditor.ini").is_file());
+        if let Some(folder) = old.or_else(user_data_dir) {
+            return folder;
+        }
+    }
+    workspace.unwrap_or_else(|| std::env::temp_dir().join("modtool-settings-app"))
 }
 
 /// Marker for a complete copy of the shipped working files.

@@ -1051,7 +1051,7 @@ impl VehicleApp {
 
     /// `CHECKKEYBOARD` (52123).
     fn handle_key(&mut self, vk: u32, ctrl: bool) {
-        if !crate::settings_ui::shortcut_allowed(&self.resources, vk, ctrl) {
+        if !crate::editor_tools::shortcut_allowed(&self.resources, vk, ctrl) {
             return;
         }
         match vk {
@@ -1082,7 +1082,7 @@ impl VehicleApp {
                 }
             }
             "$BTFINDER" => {
-                crate::settings_ui::choose_text_editor(self.form.hwnd, self.lang, &self.resources);
+                crate::settings::choose_text_editor(self.form.hwnd, self.lang, &self.resources);
             }
             _ => self.clear_by_right_click(var),
         }
@@ -1104,31 +1104,9 @@ impl VehicleApp {
 
     /// Tools menu `$M_DEFSETTINGS`: native `CREATEABOUTGUI` (F44, 65472–65743).
     fn open_about_dialog(&mut self) {
-        let app_dir = crate::settings_ui::settings_app_root(&self.resources);
-        let options = crate::settings_ui::AboutOptions::new(
-            self.form.hwnd,
-            self.lang,
-            &self.resources,
-            &app_dir,
-        );
-        match crate::settings_ui::open_about(options) {
-            Ok(outcome) => {
-                let hwnd = self.form.hwnd;
-                if crate::app::apply_about_outcome(&self.resources, &outcome, |notice| {
-                    message_box(hwnd, notice, APP_TITLE, 0x30);
-                }) {
-                    self.quit = true;
-                    self.next_editor = None;
-                }
-            }
-            Err(error) => {
-                message_box(
-                    self.form.hwnd,
-                    &format!("Could not open the configuration: {error}"),
-                    APP_TITLE,
-                    0x30,
-                );
-            }
+        if crate::settings::configure(self.form.hwnd, self.lang, &self.resources) {
+            self.quit = true;
+            self.next_editor = None;
         }
     }
 
@@ -2105,7 +2083,7 @@ impl VehicleApp {
         }
     }
 
-    /// Writable quicksave workspace (`<settings_app_root>/quicksave`, or the
+    /// Writable quicksave workspace (`<home>/quicksave`, or the
     /// test override).
     fn quick_workspace(&self) -> crate::quicksave::QuickSaveWorkspace {
         crate::quick_files::quick_workspace(&self.resources, self.quick_root_override.as_deref())
@@ -2546,6 +2524,7 @@ impl VehicleApp {
         }
         let mut request = crate::createmod_ui::CreateModRequest::new(export);
         request.collector = bundle.collector.clone();
+        request.install.has_skins = !bundle.skins.is_empty();
         crate::mod_export::apply_create_mod_install_defaults(
             &mut request,
             &self.resources,

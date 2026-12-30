@@ -428,6 +428,7 @@ mod tests {
     use super::*;
     use crate::form::Lang;
     use crate::resources::Resources;
+    use crate::test_drive::{Drive, ENTER, ESCAPE, TAB, then_choose, then_click};
     use crate::texts::GameTexts;
 
     fn write(path: PathBuf, text: &str) {
@@ -453,8 +454,20 @@ mod tests {
         resources.workspace_root = Some(dir.path().to_path_buf());
         resources.res_dir = Some(dir.path().join("shipped"));
         resources.editor_files = Some(dir.path().join("EditorFiles"));
+        let object = |guid, level| {
+            format!(
+                "<Asset><Template>Product</Template><Values><Standard><GUID>{guid}</GUID></Standard>\
+                 <Product><StorageLevel>{level}</StorageLevel></Product></Values></Asset>"
+            )
+        };
+        let xml = [object(101, 3), object(102, 3), object(205, 4)].concat();
+        let xml = format!(
+            "<AssetList><Groups><Group><Assets>{xml}</Assets></Group></Groups></AssetList>"
+        );
+        let document = modtool_core::asset_xml::Document::parse(&xml).expect("xml");
+        let loaded = crate::loader::LoadedCatalog::from_document("assets.xml".into(), document);
         let icons = IconContext {
-            loaded: None,
+            loaded: Some(&loaded),
             resources: &resources,
             texts: &texts,
             lang: Lang::English,
@@ -464,23 +477,69 @@ mod tests {
         assert_eq!(window.form.text("$IVALUE"), "0");
         assert_eq!(window.form.comboex_count("$CBCOMMAND"), 4);
 
+        // Objects by a number
+        window.messages = Messages::new(&resources, Lang::English, true);
+        window.form.set_text("$IVALUE", "7");
+        assert!(!window.press(ENTER));
+        assert_eq!(window.messages.last(), Some("No matching assets."));
+        window.form.set_text("$IVALUE", "3");
+        then_click("$CANCEL");
+        assert!(!window.click_on("$BTSEARCHXML"));
+        then_choose("$QPICKLIST1", 1);
+        assert!(window.click_on("$BTSEARCHXML"));
+        assert_eq!(window.result, FilterXmlResult::OpenAsset("102".to_owned()));
+        window.form.comboex_select("$CBCOMMAND", 3);
+        then_choose("$QPICKLIST1", 0);
+        assert!(window.press(ENTER));
+        assert_eq!(window.result, FilterXmlResult::OpenAsset("205".to_owned()));
+        window.form.set_text("$IVALUEXML", "[");
+        assert!(!window.click_on("$BTSEARCHXML"));
+        assert_eq!(window.messages.last(), Some("Bad XML format."));
+        assert!(window.click_on("$BTQUICK"));
+        assert_eq!(window.result, FilterXmlResult::ImportObject);
+        assert!(window.click_on("$BTCANCEL") && window.press(ESCAPE) && window.close_window());
+
+        // Yes or no
+        window.form.comboex_select("$CBPROPERTY", 2);
+        window.changed("$CBPROPERTY", CBN_SELCHANGE);
+        assert!(!window.form.is_enabled_var("$IVALUE"));
+        assert_eq!(window.form.comboex_count("$CBCOMMAND"), 2);
+
         window.form.comboex_select("$CBPROPERTY", 1);
-        window.show_property();
+        window.changed("$CBPROPERTY", CBN_SELCHANGE);
         assert_eq!(window.kind, 3);
         window.form.set_text("$IVALUELABEL", "wood");
-        window.old_value = "0".to_owned();
+        window.old_value = window.form.text("$IVALUE");
         window.look_up();
         assert_eq!(window.form.text("$IVALUE"), "101");
         assert_eq!(window.form.text(CHOOSE), "2");
-        window.form.set_text("$IVALUE", "205");
-        window.look_up();
+        then_choose("$QPICKLIST2", 1);
+        assert!(!window.click_on(CHOOSE));
+        assert_eq!(window.form.text("$IVALUE"), "102");
+        assert_eq!(window.form.text(CHOOSE), "...");
+        window.found.clear();
+        then_choose("$QPICKLIST1", 0);
+        assert!(!window.press(TAB));
         assert_eq!(window.form.text("$IVALUELABEL"), "Fish");
+        window.form.set_text("$IVALUE", "101");
+        window.type_in("$IVALUELABEL", "wood");
+        assert!(window.typed.is_some());
+        window.form.set_text("$IVALUE", "102");
+        window.look_up();
+        assert_eq!(window.form.text("$IVALUELABEL"), "Woodwork");
         assert_eq!(window.form.text(CHOOSE), "...");
 
         window.messages.answer(Some("My search|guid"));
         window.change_presets("$M_DEFFLTSAVE");
         let saved = std::fs::read_to_string(&window.presets_file).expect("saved");
         assert!(saved.contains("My search;Costs;guid\r\n"), "{saved}");
+        let count = window.properties.len();
+        window.messages.answer(Some("yes"));
+        window.change_presets("$M_DEFFLTDELETE");
+        assert_eq!(window.properties.len(), count - 1);
+        window.messages.answer(None);
+        window.change_presets("$M_DEFFLTRESTORE");
+        assert_eq!(window.properties.len(), count - 1);
         window.messages.answer(Some("yes"));
         window.change_presets("$M_DEFFLTRESTORE");
         let restored = std::fs::read_to_string(&window.presets_file).expect("restored");

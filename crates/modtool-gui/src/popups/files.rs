@@ -173,6 +173,7 @@ impl ToolDialog for FileWindow {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_drive::{Drive, ESCAPE};
 
     #[test]
     fn a_file_is_chosen_typed_or_deleted() {
@@ -195,20 +196,17 @@ mod tests {
                 .collect()
         };
         assert_eq!(rows(&window), ["A.WSP", "b.wsp"]);
-        let click = |window: &FileWindow, code| UiEvent::Notify {
-            window: window.form.hwnd as isize,
-            id: window.form.control_id_for_var(LIST).expect("list"),
-            code,
-        };
-        window.form.listview_select(LIST, 1);
-        let event = click(&window, NM_CLICK);
-        assert!(!window.handle_event(event));
+        assert!(!window.click_on("$BT_OK"), "no name");
+        assert!(!window.click_row(LIST, 1));
         assert_eq!(window.form.text(INPUT), "b.wsp");
-        let event = click(&window, NM_DBLCLK);
-        assert!(window.handle_event(event));
-        assert_eq!(window.chosen, Some(dir.path().join("b.wsp")));
-        window.delete();
+        assert!(window.double_click(LIST, 1));
+        assert_eq!(window.chosen.take(), Some(dir.path().join("b.wsp")));
+        assert!(!window.click_on("$BT_DELETE"));
         assert_eq!(rows(&window), ["A.WSP"]);
-        assert!(!window.accept(""));
+        window.type_in(INPUT, "new.wsp");
+        assert!(window.click_on("$BT_CANCEL") && window.press(ESCAPE));
+        assert_eq!(window.chosen, None);
+        assert!(window.click_on("$BT_OK"));
+        assert_eq!(window.chosen, Some(dir.path().join("new.wsp")));
     }
 }

@@ -35,9 +35,7 @@ use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetFocus;
 use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, SendMessageW};
 
-use crate::app::{
-    APP_TITLE, EditorKind, LaunchOptions, apply_about_outcome, open_external_xml_editor,
-};
+use crate::app::{APP_TITLE, EditorKind, LaunchOptions, open_external_xml_editor};
 use crate::editor_tools::*;
 use crate::form::{COL_BACKCOLOR, Kind, Lang, translate};
 use crate::form_data_item::{ITEM_CONTROLS, ITEM_MENUS, ITEM_WINDOW};

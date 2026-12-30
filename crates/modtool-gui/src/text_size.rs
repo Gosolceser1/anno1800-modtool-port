@@ -4,7 +4,7 @@ use std::ptr::null_mut;
 
 use windows_sys::Win32::Foundation::SIZE;
 use windows_sys::Win32::Graphics::Gdi::{
-    GetDC, GetTextExtentPoint32W, HDC, ReleaseDC, SelectObject,
+    ANSI_CHARSET, GetDC, GetTextExtentPoint32W, HDC, ReleaseDC, SelectObject,
 };
 
 /// Width and height of `text`. When a line is wider than `max_width` (0 for no
@@ -12,7 +12,9 @@ use windows_sys::Win32::Graphics::Gdi::{
 pub fn string_size(text: &str, pt: f32, weight: u16, face: &str, max_width: i32) -> (i32, i32) {
     let text = text.replace("\r\n", "\n").replace('\r', "\n");
     let screen = unsafe { GetDC(null_mut()) };
-    let old_font = unsafe { SelectObject(screen, crate::native::font(pt, weight, face)) };
+    // Labels have the default character set, the original measures with this one.
+    let font = crate::native::font_of(pt, weight, face, ANSI_CHARSET);
+    let old_font = unsafe { SelectObject(screen, font) };
     let sizes: Vec<SIZE> = text.split('\n').map(|line| extent(screen, line)).collect();
     let widest = sizes.iter().map(|size| size.cx).max().unwrap_or(0);
     let line_height = extent(screen, "X").cy;

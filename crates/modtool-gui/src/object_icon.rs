@@ -83,14 +83,15 @@ impl IconContext<'_> {
         Some(record.effective_template.clone())
     }
 
-    /// Rarity of an item (`GETRARITY_INTERNAL` 47274); its template when the
+    /// Rarity of an item (`GETRARITY_INTERNAL` 47274), "Common" when the
     /// game does not say. `None` for all other objects.
     fn rarity(&self, guid: &str) -> Option<String> {
         let template = self.template(guid)?;
         if icon_category(&template) != Some(IconCategory::Items) {
             return None;
         }
-        value(self.loaded?, guid, &["Values", "Item", "Rarity"]).or(Some(template))
+        value(self.loaded?, guid, &["Values", "Item", "Rarity"])
+            .or_else(|| Some("Common".to_owned()))
     }
 
     /// `GETREGION_INTERNAL($ID, 0)` (47290).

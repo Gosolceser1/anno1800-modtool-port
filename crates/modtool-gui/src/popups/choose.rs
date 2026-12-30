@@ -8,7 +8,7 @@ use crate::form::{COL_BACKCOLOR, COL_MODCOLOR, ControlSpec, FontSpec, Kind, Rect
 use crate::native::{CreateOptions, NativeForm, UiEvent};
 use crate::object_icon::IconContext;
 use crate::packaging::MOD_GUID_BASE;
-use crate::tool_dialog::{NM_DBLCLK, ToolDialog, run_blocking};
+use crate::tool_dialog::{NM_CLICK, NM_DBLCLK, ToolDialog, run_blocking};
 
 const LIST: &str = "$QPICKLIST2";
 /// From this number on any count of ticked rows is accepted.
@@ -110,7 +110,7 @@ fn controls(choice: &Choice<'_>) -> &'static [ControlSpec] {
         let rect = Rect::new((width - 160) / 2, y, 64, 24);
         let ok = table.button_tip("$OK", "OK", rect, font);
         ok.style_value = 1;
-        ok.enabled = !choice.checkboxes;
+        ok.enabled = false;
         table.button_tip(
             "$CANCEL",
             "Cancel",
@@ -130,6 +130,8 @@ struct ChoiceWindow {
     form: NativeForm,
     numsel: i32,
     checkboxes: bool,
+    /// `QUICKCHOICE` enables "OK" with the first click into the window.
+    clicked: bool,
     only_shows: bool,
     chosen: Vec<String>,
 }
@@ -168,6 +170,7 @@ impl ChoiceWindow {
             form,
             numsel: choice.numsel,
             checkboxes: choice.checkboxes,
+            clicked: matches!(choice.rows, Rows::Plain | Rows::Templates),
             only_shows: only_shows(choice),
             chosen: Vec::new(),
         })
@@ -188,7 +191,8 @@ impl ChoiceWindow {
     }
 
     fn can_accept(&self) -> bool {
-        !self.checkboxes || self.numsel >= ANY || self.marked().len() as i32 == self.numsel
+        self.clicked
+            && (!self.checkboxes || self.numsel >= ANY || self.marked().len() as i32 == self.numsel)
     }
 
     fn accept(&mut self) -> bool {
@@ -247,8 +251,13 @@ impl ToolDialog for ChoiceWindow {
             UiEvent::Close { .. } | UiEvent::ContextMenu { .. } => true,
             UiEvent::Key { vk: 0x1B, .. } => true,
             UiEvent::Key { vk: 0x0D, .. } => self.accept(),
+            UiEvent::MouseUp { .. } => {
+                self.clicked = true;
+                false
+            }
             UiEvent::Notify { id, code, .. } => {
                 let on_list = self.form.var_by_control_id(id) == Some(LIST);
+                self.clicked |= on_list && matches!(code, NM_CLICK | NM_DBLCLK);
                 on_list && code == NM_DBLCLK && !self.checkboxes && self.accept()
             }
             UiEvent::Command { id, code: 0, .. } => match self.form.var_by_control_id(id) {
@@ -269,9 +278,12 @@ impl ToolDialog for ChoiceWindow {
 
 #[cfg(test)]
 mod tests {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SendMessageW, WM_LBUTTONUP};
+
     use super::*;
     use crate::form::Lang;
     use crate::resources::Resources;
+    use crate::test_drive::{Drive, ENTER, ESCAPE};
     use crate::texts::GameTexts;
 
     fn with_window(choice: &Choice<'_>, test: impl FnOnce(&mut ChoiceWindow)) {
@@ -301,9 +313,26 @@ mod tests {
                 .map(|row| window.form.listview_cell(LIST, row, 0))
                 .collect();
             assert_eq!(names, ["Fish", "New", "Wood"]);
+            let color = |row| window.form.listview_row_color(LIST, row);
+            assert_eq!(color(1), Some(COL_MODCOLOR));
+            assert_ne!(color(0), Some(COL_MODCOLOR));
             window.form.listview_select(LIST, 2);
-            assert!(window.accept());
+            window.idle();
+            assert!(!window.form.is_enabled_var("$OK") && !window.press(ENTER));
+            assert!(!window.click_row(LIST, 2));
+            window.idle();
+            assert!(window.click_on("$OK"));
             assert_eq!(window.chosen, ["1"]);
+            assert!(window.double_click(LIST, 0));
+            assert_eq!(window.chosen, ["2"]);
+            window.form.listview_select(LIST, 1);
+            assert!(window.press(ENTER));
+            assert_eq!(window.chosen, ["1400000001"]);
+        });
+        with_window(&Choice::new(&entries), |window| {
+            assert!(window.click_on("$CANCEL") && window.press(ESCAPE));
+            assert!(window.right_click() && window.close_window());
+            assert!(window.chosen.is_empty());
         });
     }
 
@@ -318,10 +347,33 @@ mod tests {
         };
         with_window(&choice, |window| {
             window.form.listview_set_checked(LIST, 0, true);
-            assert!(!window.accept());
+            window.click_row(LIST, 0);
+            window.idle();
+            assert!(!window.form.is_enabled_var("$OK"));
+            assert!(!window.press(ENTER) && !window.double_click(LIST, 0));
             window.form.listview_set_checked(LIST, 2, true);
-            assert!(window.accept());
+            window.idle();
+            assert!(window.click_on("$OK"));
             assert_eq!(window.chosen, ["1", "1400000001"]);
+        });
+    }
+
+    #[test]
+    fn a_click_beside_the_list_enables_ok() {
+        let entries = entries();
+        let choice = Choice {
+            numsel: ANY,
+            checkboxes: true,
+            ..Choice::new(&entries)
+        };
+        with_window(&choice, |window| {
+            unsafe { SendMessageW(window.form.hwnd, WM_LBUTTONUP, 0, 0) };
+            let events = crate::native::drain_events();
+            for event in events {
+                assert!(!window.handle_event(event));
+            }
+            window.idle();
+            assert!(window.click_on("$OK") && window.chosen.is_empty());
         });
     }
 
@@ -339,12 +391,10 @@ mod tests {
                 ..Choice::new(&entries)
             };
             with_window(&choice, |window| {
+                window.idle();
                 assert_eq!(window.form.hwnd_by_var("$OK").is_none(), single);
-                assert!(window.handle_event(UiEvent::Key {
-                    window: 0,
-                    vk: 0x1B,
-                    ctrl: false,
-                }));
+                assert_ne!(window.form.is_enabled_var("$OK"), single);
+                assert!(window.click_on("$CANCEL") && window.press(ESCAPE));
                 assert!(window.chosen.is_empty());
             });
         }

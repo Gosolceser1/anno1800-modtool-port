@@ -70,8 +70,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, TPM_RETURNCMD, TPM_RIGHTBUTTON,
     TrackPopupMenu, TranslateMessage, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_CTLCOLORBTN,
     WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_DESTROY, WM_ERASEBKGND, WM_KEYDOWN,
-    WM_MOUSEWHEEL, WM_MOVE, WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDOWN, WM_NOTIFY, WM_QUIT,
-    WM_SETCURSOR, WM_SETFONT, WM_SETTEXT, WNDCLASSEXW, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
+    WM_LBUTTONUP, WM_MOUSEWHEEL, WM_MOVE, WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDOWN, WM_NOTIFY,
+    WM_QUIT, WM_SETCURSOR, WM_SETFONT, WM_SETTEXT, WNDCLASSEXW, WS_EX_TOPMOST, WS_POPUP,
+    WS_VISIBLE,
 };
 
 use crate::form::{
@@ -134,6 +135,8 @@ pub enum UiEvent {
     Notify { window: isize, id: u32, code: u32 },
     /// Right-click; `target` is the control under the mouse.
     ContextMenu { window: isize, target: isize },
+    /// The left button went up over the window or a disabled control.
+    MouseUp { window: isize },
     /// `WM_CLOSE`.
     Close { window: isize },
     /// `WM_DESTROY`.
@@ -161,6 +164,7 @@ impl UiEvent {
             | Self::Notify { window, .. }
             | Self::ContextMenu { window, .. }
             | Self::AltClick { window, .. }
+            | Self::MouseUp { window }
             | Self::Close { window }
             | Self::Destroyed { window }
             | Self::Wheel { window, .. }
@@ -176,7 +180,7 @@ thread_local! {
     static EVENTS: RefCell<Vec<UiEvent>> = const { RefCell::new(Vec::new()) };
     /// Amount inputs whose font follows the length of the number.
     static AMOUNT_INPUTS: RefCell<HashSet<isize>> = RefCell::new(HashSet::new());
-    static FONTS: RefCell<HashMap<(u32, u16, String), isize>> = RefCell::new(HashMap::new());
+    static FONTS: RefCell<HashMap<(u32, u16, String, u8), isize>> = RefCell::new(HashMap::new());
     /// The last created editor window.
     static EDITOR_WINDOW: Cell<isize> = const { Cell::new(0) };
     /// Windows that move with another one: `(window, moves with, dx, dy)`.
@@ -853,8 +857,14 @@ impl Drop for NativeForm {
 /// `GUICtrlSetFont`. The height in pixels is rounded down as in AutoIt: 20 pt
 /// is 26 px and 11 pt is 14 px at 96 DPI. All windows share the fonts.
 pub(crate) fn font(pt: f32, weight: u16, face: &str) -> HFONT {
+    font_of(pt, weight, face, DEFAULT_CHARSET)
+}
+
+/// Without the font `face`, Windows chooses another one, which depends on the
+/// character set.
+pub(crate) fn font_of(pt: f32, weight: u16, face: &str, charset: u8) -> HFONT {
     FONTS.with_borrow_mut(|fonts| {
-        let key = (pt.to_bits(), weight, face.to_owned());
+        let key = (pt.to_bits(), weight, face.to_owned(), charset);
         *fonts.entry(key).or_insert_with(|| unsafe {
             let screen = GetDC(std::ptr::null_mut());
             let dpi = GetDeviceCaps(screen, LOGPIXELSY as i32);
@@ -873,7 +883,7 @@ pub(crate) fn font(pt: f32, weight: u16, face: &str) -> HFONT {
                 italic,
                 underline,
                 strikeout,
-                DEFAULT_CHARSET.into(),
+                charset.into(),
                 precision,
                 clipping,
                 PROOF_QUALITY.into(),

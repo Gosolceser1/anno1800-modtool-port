@@ -90,7 +90,7 @@ pub trait FolderPicker {
 
 // `SHBrowseForFolderW` / `BROWSEINFOW` live behind the
 // `Win32_UI_Shell_Common` feature which this crate does not enable; declare the
-// stable shell32 ABI directly (pure Rust FFI, same approach as settings_ui).
+// stable shell32 ABI directly.
 #[repr(C)]
 struct BrowseInfoW {
     hwnd_owner: HWND,
@@ -730,7 +730,7 @@ impl SplitAssetsDialog {
         if !self.show_progress {
             return None;
         }
-        const SIZE: (i32, i32) = (460, 85);
+        const SIZE: (i32, i32) = (460, 87);
         let mut options = ProgressOptions::main(main_text, sub_text);
         options.parent = Some(self.form.hwnd);
         if center_on_dialog {

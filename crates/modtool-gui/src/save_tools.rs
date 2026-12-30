@@ -38,9 +38,7 @@ use crate::popups::{
 use crate::quicksave::ModToolBlock;
 use crate::resources::Resources;
 use crate::texts::GameTexts;
-use crate::trigger_output::{
-    AssetPoolScope, OutputTriggersOptions, ResetTriggerMode, TriggerCacheStore,
-};
+use crate::trigger_output::{AssetPoolScope, TriggerCacheStore};
 use crate::trigger_state::{TriggerMode, TriggerState, TriggerTarget};
 use modtool_features::triggers::{TriggerDefinitionFile, TriggerRole};
 
@@ -368,10 +366,9 @@ pub(crate) fn append_reset_trigger(
             registry.insert(Guid::new(guid), "exported");
         }
     }
-    let report =
-        crate::trigger_output::apply_trigger_reset(&xml, &mut registry, ResetTriggerMode::Append)?;
+    let xml = crate::trigger_output::append_reset(xml, &mut registry)?;
     remember_used_guids(&registry);
-    Ok(report.xml)
+    Ok(xml)
 }
 
 /// Input of [`append_export_triggers`].
@@ -414,9 +411,6 @@ pub(crate) fn append_export_triggers(
         return Ok(unchanged());
     }
     let state = trigger_output_state_from_ui(triggers.state);
-    let mut options = OutputTriggersOptions::new();
-    options.output.chain_guid = chain;
-    let names = crate::trigger_output::trigger_names_for(asset, &state, &options.output, texts);
     let mut registry = used_guid_registry(loaded);
     registry.insert(asset, "exported asset");
     let extra = triggers
@@ -431,8 +425,8 @@ pub(crate) fn append_export_triggers(
         &mut registry,
         asset,
         &state,
-        &options,
-        &names,
+        chain,
+        texts,
     )?;
     remember_used_guids(&registry);
     let xml = if triggers.reset {
@@ -440,7 +434,7 @@ pub(crate) fn append_export_triggers(
     } else {
         report.xml
     };
-    Ok((xml, report.lint_findings, report.collector))
+    Ok((xml, report.notes, report.collector))
 }
 
 // ---------------------------------------------------------------------------

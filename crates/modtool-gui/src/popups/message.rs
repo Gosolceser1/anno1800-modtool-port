@@ -359,7 +359,10 @@ pub fn yes_no(
 
 #[cfg(test)]
 mod tests {
+    use std::ptr::null_mut;
+
     use super::*;
+    use crate::test_drive::{Drive, ESCAPE};
 
     fn size(form: &NativeForm) -> (i32, i32) {
         use windows_sys::Win32::{Foundation::RECT, UI::WindowsAndMessaging::GetWindowRect};
@@ -383,17 +386,14 @@ mod tests {
         let mut waits = open(0, false);
         assert!(waits.form.hwnd_by_var("$_CANCEL").is_some());
         assert!(!waits.tick_at(waits.opened + Duration::from_secs(60)));
-        let escape = UiEvent::Key {
-            vk: 0x1B,
-            ctrl: false,
-            window: 0,
-        };
-        assert!(waits.handle_event(escape));
+        assert!(waits.press(ESCAPE) && waits.right_click() && waits.close_window());
+        assert!(waits.click_on("$_CANCEL"));
+        assert!(!waits.is_visible());
 
         let mut timed = open(800, false);
         assert!(timed.form.hwnd_by_var("$_CANCEL").is_none());
         assert_eq!(size(&timed.form).1, size(&waits.form).1 - 60);
-        assert!(!timed.handle_event(escape));
+        assert!(!timed.press(ESCAPE) && !timed.right_click());
         assert!(!timed.tick_at(timed.opened + Duration::from_millis(799)));
         assert!(timed.tick_at(timed.opened + Duration::from_millis(800)));
 
@@ -403,18 +403,14 @@ mod tests {
     }
 
     #[test]
-    fn keys_answer_a_question() {
+    fn a_question_is_answered() {
         let options = YesNoOptions {
             text: "Delete?",
             ..YesNoOptions::default()
         };
-        let mut question = Question::open(
-            std::ptr::null_mut(),
-            Lang::German,
-            &Resources::default(),
-            &options,
-        )
-        .expect("question");
+        let mut question =
+            Question::open(null_mut(), Lang::German, &Resources::default(), &options)
+                .expect("question");
         assert_eq!(question.form.text("$_YES"), "Ja");
         assert!(question.form.hwnd_by_var("$_CANCEL").is_none());
         for (vk, answer) in [
@@ -424,11 +420,26 @@ mod tests {
             (0x4A, YesNoResult::Yes),
             (0x4E, YesNoResult::No),
         ] {
-            assert!(question.handle_event(UiEvent::Key {
-                vk,
-                ctrl: false,
-                window: 0,
-            }));
+            assert!(question.press(vk));
+            assert_eq!(question.answer, answer);
+        }
+        assert!(question.click_on("$_YES"));
+        assert_eq!(question.answer, YesNoResult::Yes);
+        assert!(question.right_click());
+        assert_eq!(question.answer, YesNoResult::Cancel);
+        let options = YesNoOptions {
+            cancel: true,
+            ..options
+        };
+        let mut question =
+            Question::open(null_mut(), Lang::English, &Resources::default(), &options)
+                .expect("question");
+        for (var, answer) in [
+            ("$_YES", YesNoResult::Yes),
+            ("$_NO", YesNoResult::No),
+            ("$_CANCEL", YesNoResult::Cancel),
+        ] {
+            assert!(question.click_on(var));
             assert_eq!(question.answer, answer);
         }
     }

@@ -13,7 +13,7 @@ use crate::quicksave::{
 };
 use crate::resources::Resources;
 
-/// Writable quicksave workspace root (`<settings_app_root>/quicksave`, where
+/// Writable quicksave workspace root (`<home>/quicksave`, where
 /// `QuickSaveWorkspace` writes `Temp/<editor>.quick`). Never the shipped tree.
 pub(crate) fn quick_workspace(
     resources: &Resources,

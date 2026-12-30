@@ -91,6 +91,8 @@ impl ToolDialog for GuidWindow {
     fn handle_event(&mut self, event: UiEvent) -> bool {
         match event {
             UiEvent::Close { .. } | UiEvent::ContextMenu { .. } => true,
+            // OK is the default button.
+            UiEvent::Key { vk: 0x0D, .. } => self.accept(),
             UiEvent::Command { id, code: 0, .. } => match self.form.var_by_control_id(id) {
                 Some("$_OK") => self.accept(),
                 Some("$_NO") => true,
@@ -98,5 +100,40 @@ impl ToolDialog for GuidWindow {
             },
             _ => false,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_drive::{ENTER, then, then_click, then_press};
+
+    #[test]
+    fn only_a_valid_guid_is_accepted() {
+        let resources = Resources::default();
+        let ask = |suggested: &str| {
+            let parent = std::ptr::null_mut();
+            ask_guid(parent, Lang::English, &resources, "GUID", suggested)
+        };
+        then(|form| {
+            assert_eq!(form.text(INPUT), "12");
+            Some(crate::test_drive::click(form, "$_OK"))
+        });
+        then(|form| {
+            assert_eq!(form.text(TEXT), "GUID");
+            form.set_text(INPUT, &GUID_MIN.to_string());
+            None
+        });
+        then_click("$_OK");
+        assert_eq!(ask("12"), Some(GUID_MIN));
+        then_press(ENTER);
+        assert_eq!(ask(&GUID_MAX.to_string()), Some(GUID_MAX));
+        then_click("$_NO");
+        assert_eq!(ask("1500000000"), None);
+        then(|form| {
+            let (window, target) = (form.hwnd as isize, 0);
+            Some(UiEvent::ContextMenu { window, target })
+        });
+        assert_eq!(ask("1500000000"), None);
     }
 }

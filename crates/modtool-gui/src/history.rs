@@ -401,6 +401,7 @@ pub(crate) fn visible_rows() -> Option<usize> {
 mod tests {
     use super::*;
     use crate::form::Lang;
+    use crate::test_drive::{ESCAPE, then, then_choose, then_click};
     use crate::texts::GameTexts;
 
     struct Host {
@@ -479,8 +480,16 @@ mod tests {
             texts: GameTexts::default(),
             loaded: Vec::new(),
         };
+        host.resources.workspace_root = Some(dir.path().to_owned());
         host.add_to_history("101");
         host.toggle_history();
+        let label_visible = || {
+            with_list(|form| {
+                let label = form.hwnd_by_instance("F28-I0020").expect("label");
+                unsafe { windows_sys::Win32::UI::WindowsAndMessaging::IsWindowVisible(label) != 0 }
+            })
+        };
+        assert!(label_visible(), "it is below the list");
         // Without a file there is no template, so 999 is not listed.
         for guid in ["102", "999", "1500000001", "102"] {
             host.add_to_history(guid);
@@ -498,8 +507,33 @@ mod tests {
         });
         host.send(LIST, true);
         assert_eq!(host.loaded, ["102"]);
+        then_choose("$QPICKLIST2", 0);
+        host.choose_from_history();
+        assert_eq!(host.loaded, ["102", "101"]);
+
+        // A workspace keeps the list.
+        let type_name = || {
+            then(|form| {
+                form.set_text("$INPUT", "mine");
+                None
+            });
+        };
+        type_name();
+        then_click("$BT_OK");
+        host.send("$BTHSAVE", false);
+        type_name();
+        then_click("$BT_OK");
+        then_click("$_NO");
+        host.send("$BTHSAVE", false);
         host.send("$BTHDELETE", false);
         assert_eq!(entries(), ["101", "999", "1500000001"]);
+        then(|form| {
+            form.set_text("$INPUT", "mine.wsp");
+            None
+        });
+        then_click("$BT_OK");
+        host.send("$BTHLOAD", false);
+        assert_eq!(entries(), ["101", "102", "999", "1500000001"]);
         host.send("$BTHLEGEND", false);
         host.send("$BTHONTOP", false);
         host.send("$BTHCLEAR", false);
@@ -507,6 +541,26 @@ mod tests {
         assert_eq!(visible_rows(), Some(1));
         host.send("$BTHCLOSE", false);
         assert_eq!(visible_rows(), None);
+        host.toggle_history();
+        assert_eq!(visible_rows(), Some(1));
+        let window = with_list(|form| form.hwnd as isize);
+        for event in [
+            UiEvent::Close { window },
+            UiEvent::Key {
+                vk: ESCAPE,
+                ctrl: false,
+                window,
+            },
+        ] {
+            host.toggle_history();
+            host.toggle_history();
+            assert!(host.history_event(&event));
+            assert_eq!(visible_rows(), None);
+            host.toggle_history();
+        }
+        host.toggle_history();
+        assert_eq!(visible_rows(), None);
+        assert!(!host.history_event(&UiEvent::Close { window: 1 }));
         close();
     }
 }

@@ -140,6 +140,12 @@ pub(super) unsafe extern "system" fn wnd_proc(
                 });
                 0
             }
+            WM_LBUTTONUP => {
+                push_event(UiEvent::MouseUp {
+                    window: hwnd as isize,
+                });
+                0
+            }
             WM_MOUSEWHEEL => {
                 let mut point = POINT {
                     x: (lparam & 0xFFFF) as i16 as i32,
