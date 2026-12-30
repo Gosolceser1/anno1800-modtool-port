@@ -269,7 +269,7 @@
 //! * **Restart hook adoption**: [`open_about`] returns `restart_requested`
 //!   and [`take_restart_request`] provides the `RELOADAPP` backend plan, but
 //!   the production editors' `open_about_dialog` / `$BTDONATE` call sites
-//!   (`app.rs`, `building_app.rs`, `item_app.rs`, `public_app.rs`,
+//!   (`app.rs`, `building_app.rs`, `item_app.rs`, `public/`,
 //!   `research_app.rs`, `vehicle_app.rs`, `worldmap_app.rs`, `menu_ui.rs`)
 //!   currently discard the outcome; they must call
 //!   [`take_restart_request`] and re-exec the Rust engine when it returns
@@ -307,13 +307,13 @@ pub use modtool_features::settings::{
     path_in_shipped_distribution,
 };
 use modtool_features::translation::Language;
-use windows_sys::Win32::Foundation::HWND;
+use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::UI::Controls::Dialogs::{
     GetOpenFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR, OFN_PATHMUSTEXIST,
     OPENFILENAMEW,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
-use windows_sys::Win32::UI::Shell::ShellExecuteW;
+use windows_sys::Win32::UI::WindowsAndMessaging::GetWindowRect;
 
 use crate::form::{ControlSpec, FontSpec, Kind, Lang, translate};
 use crate::form_data_extra;
@@ -373,23 +373,6 @@ fn is_item_click(code: u16) -> bool {
 // Native helpers: external opener, confirm box, file/folder pickers, registry
 // ---------------------------------------------------------------------------
 
-/// `ShellExecuteW("open", target)` (documented external call for the website
-/// and the local help page).
-fn open_external(target: &str) {
-    let operation = wide_utf16("open");
-    let file = wide_utf16(target);
-    unsafe {
-        ShellExecuteW(
-            std::ptr::null_mut(),
-            operation.as_ptr(),
-            file.as_ptr(),
-            std::ptr::null(),
-            std::ptr::null(),
-            1,
-        );
-    }
-}
-
 fn wide_utf16(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(std::iter::once(0)).collect()
 }
@@ -402,85 +385,6 @@ fn confirm_yes_no(owner: HWND, prompt: &str) -> bool {
         MESSAGE_TITLE,
         0x0000_0004 /* MB_YESNO */ | 0x20, /* ICONQUESTION */
     ) == 6 /* IDYES */
-}
-
-/// Open a resolved local help target in the system browser (legacy external
-/// helper retained for callers outside the F43/F44 dialogs, e.g. `menu_ui`;
-/// the settings dialogs use the in-process F49 [`open_help_target_panel`] /
-/// [`show_help_target_panel`]). Returns the honest notice when the HTML file
-/// is missing.
-pub fn open_help_target(target: &HelpTarget) -> Result<(), String> {
-    if !target.file.is_file() {
-        return Err(format!(
-            "Help viewer (INFOBOX): the help file {} is missing; expected html/<lang>/modtool.htm.",
-            target.file.display()
-        ));
-    }
-    open_external(&target.uri);
-    Ok(())
-}
-
-/// Resources with `modtool_dir` pointing at the distribution root of `target`
-/// (`<root>/html/<lang>/modtool.htm`), so `html_ui::help_file_path` resolves
-/// the same page the `HelpTarget` names.
-fn help_resources_for_target(target: &HelpTarget, resources: &Resources) -> Resources {
-    let mut help_resources = resources.clone();
-    if let Some(root) = target
-        .file
-        .parent()
-        .and_then(Path::parent)
-        .and_then(Path::parent)
-    {
-        help_resources.modtool_dir = Some(root.to_path_buf());
-    }
-    help_resources
-}
-
-fn help_tag_for_target(target: &HelpTarget) -> String {
-    if target.tag.is_empty() {
-        String::new()
-    } else {
-        format!("#{}", target.tag)
-    }
-}
-
-fn show_help_target_panel(
-    slot: &mut Option<crate::html_ui::HtmlPanel>,
-    target: &HelpTarget,
-    parent: HWND,
-    lang: Lang,
-    resources: &Resources,
-) -> Result<(), String> {
-    if !target.file.is_file() {
-        return Err(format!(
-            "Help viewer (INFOBOX): the help file {} is missing; expected html/<lang>/modtool.htm.",
-            target.file.display()
-        ));
-    }
-    let help_resources = help_resources_for_target(target, resources);
-    let tag = help_tag_for_target(target);
-    crate::html_ui::show_info_box(slot, &help_resources, lang, &tag, parent)
-}
-
-/// Open a resolved `INFOBOX` help target (`#settings`, `#startoptions`, …) in
-/// a new in-process native F49 `HtmlPanel` (F49 `html_ui`). The returned
-/// panel is already visible/topmost; the caller owns it and routes `UiEvent`s
-/// through `html_ui::dispatch_info_box` (or `HtmlPanel::handle_event`).
-pub fn open_help_target_panel(
-    target: &HelpTarget,
-    parent: HWND,
-    lang: Lang,
-    resources: &Resources,
-) -> Result<crate::html_ui::HtmlPanel, String> {
-    if !target.file.is_file() {
-        return Err(format!(
-            "Help viewer (INFOBOX): the help file {} is missing; expected html/<lang>/modtool.htm.",
-            target.file.display()
-        ));
-    }
-    let help_resources = help_resources_for_target(target, resources);
-    let tag = help_tag_for_target(target);
-    crate::html_ui::open_info_box(&help_resources, lang, &tag, parent)
 }
 
 /// Resolve `INFOBOX` help for a dialog: `app_dir\html` if present, otherwise
@@ -891,9 +795,8 @@ fn run_modal<D: ModalDialog>(
     dialog: &mut D,
     parent: HWND,
     auto_close_ms: Option<u64>,
-    help_panel: &mut Option<crate::html_ui::HtmlPanel>,
     show_notice: &mut dyn FnMut(&str),
-    mut handle: impl FnMut(&mut D, D::Request, &mut Option<crate::html_ui::HtmlPanel>) -> Option<String>,
+    mut handle: impl FnMut(&mut D, D::Request) -> Option<String>,
 ) -> Vec<String> {
     let mut notices: Vec<String> = Vec::new();
     let has_parent = !parent.is_null();
@@ -908,13 +811,10 @@ fn run_modal<D: ModalDialog>(
             break;
         }
         for event in drain_events() {
-            if crate::html_ui::dispatch_info_box(help_panel, event) {
-                continue;
-            }
             dialog.handle_event(event);
         }
         while let Some(request) = dialog.take_request() {
-            if let Some(notice) = handle(dialog, request, help_panel) {
+            if let Some(notice) = handle(dialog, request) {
                 show_notice(&notice);
                 notices.push(notice);
             }
@@ -934,7 +834,6 @@ fn run_modal<D: ModalDialog>(
             break;
         }
     }
-    crate::html_ui::close_info_box(help_panel);
     if has_parent {
         unsafe {
             EnableWindow(parent, 1);
@@ -1651,7 +1550,6 @@ pub fn open_about(options: AboutOptions<'_>) -> Result<AboutOutcome, String> {
         }
     };
     let mut dialog = AboutDialog::open(resources, lang, parent, &app_dir, settings)?;
-    let mut help_panel: Option<crate::html_ui::HtmlPanel> = None;
     let dialog_hwnd = dialog.form.hwnd;
     let mut show_notice = |notice: &str| match on_notice {
         Some(hook) => hook(notice),
@@ -1664,15 +1562,14 @@ pub fn open_about(options: AboutOptions<'_>) -> Result<AboutOutcome, String> {
         &mut dialog,
         parent,
         auto_close_ms,
-        &mut help_panel,
         &mut show_notice,
-        |dialog, request, help_panel| {
+        |dialog, request| {
             handled_requests.push(request.clone());
             match request {
                 AboutRequest::OpenUrl(url) => {
                     match open_target {
                         Some(open) => open(&url),
-                        None => open_external(&url),
+                        None => crate::shell::open(&url),
                     }
                     None
                 }
@@ -1681,14 +1578,12 @@ pub fn open_about(options: AboutOptions<'_>) -> Result<AboutOutcome, String> {
                         open(&target.uri);
                         None
                     } else {
-                        show_help_target_panel(
-                            help_panel,
-                            &target,
-                            dialog.form.hwnd,
-                            lang,
-                            resources,
-                        )
-                        .err()
+                        // Next to the window (65662).
+                        let mut window: RECT = unsafe { std::mem::zeroed() };
+                        unsafe { GetWindowRect(dialog.form.hwnd, &mut window) };
+                        let place = Some((window.right, window.top - 80));
+                        crate::help::show_at(&target.tag, place, lang, resources);
+                        None
                     }
                 }
                 AboutRequest::ChooseEditor => {
@@ -2688,7 +2583,6 @@ pub fn open_global_settings(options: GlobalSettingsOptions<'_>) -> Result<Global
         modtool_first,
         texts,
     })?;
-    let mut help_panel: Option<crate::html_ui::HtmlPanel> = None;
     let dialog_hwnd = dialog.form.hwnd;
     let mut show_notice = |notice: &str| {
         message_box(dialog_hwnd, notice, MESSAGE_TITLE, 0x40);
@@ -2697,9 +2591,8 @@ pub fn open_global_settings(options: GlobalSettingsOptions<'_>) -> Result<Global
         &mut dialog,
         parent,
         auto_close_ms,
-        &mut help_panel,
         &mut show_notice,
-        |dialog, request, help_panel| match request {
+        |dialog, request| match request {
             GlobalRequest::ConfirmReset => {
                 let prompt = translate(lang, GLOBAL_RESET_CONFIRM);
                 let confirmed = match confirm {
@@ -2710,7 +2603,8 @@ pub fn open_global_settings(options: GlobalSettingsOptions<'_>) -> Result<Global
                 None
             }
             GlobalRequest::ShowHelp(target) => {
-                show_help_target_panel(help_panel, &target, dialog.form.hwnd, lang, resources).err()
+                crate::help::show(&target.tag, lang, resources);
+                None
             }
             other => global_request_notice(&other),
         },
@@ -3307,7 +3201,6 @@ pub fn open_ini_load(options: IniLoadOptions<'_>) -> Result<IniLoadResult, Strin
         });
     }
     let mut dialog = IniLoadDialog::open(resources, lang, parent, &app_dir, base_settings, setup)?;
-    let mut help_panel: Option<crate::html_ui::HtmlPanel> = None;
     let dialog_hwnd = dialog.form.hwnd;
     let mut show_notice = |notice: &str| {
         message_box(dialog_hwnd, notice, MESSAGE_TITLE, 0x40);
@@ -3316,9 +3209,8 @@ pub fn open_ini_load(options: IniLoadOptions<'_>) -> Result<IniLoadResult, Strin
         &mut dialog,
         parent,
         auto_close_ms,
-        &mut help_panel,
         &mut show_notice,
-        |dialog, request, _help_panel| match request {
+        |dialog, request| match request {
             IniLoadRequest::BrowseAnnoPath => {
                 let title = dialog.picker_title();
                 let selected = open_folder_dialog(dialog.form.hwnd, &title);

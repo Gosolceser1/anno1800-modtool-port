@@ -129,8 +129,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use windows_sys::Win32::Foundation::HWND;
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
-use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, SetForegroundWindow, WM_CLOSE};
+use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
 
 use modtool_features::editors_objects::{ObjectPercent, ObjectReplace};
 use modtool_features::worldmap::{
@@ -138,7 +137,7 @@ use modtool_features::worldmap::{
     WorldMapLayout,
 };
 
-use crate::dialogs::ModalDesaturation;
+use crate::desaturate::ModalDesaturation;
 use crate::form::{Condition, ControlSpec, FontSpec, Kind, Lang, Rect, WindowSpec, translation_de};
 use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, pump_messages};
 use crate::resources::Resources;
@@ -318,31 +317,10 @@ trait ModalCore {
     fn take_result(&mut self) -> Self::Output;
 }
 
-/// Blocking modal event loop shared by the `pub fn` wrappers.
-///
-/// * holds the optional `DESATURATEGUI_ON` guard (`desaturate`, created by the
-///   blocking wrappers whose AutoIt functions dim the parent) and disables
-///   `parent` while the dialog is open (`modal` and non-null parent);
-/// * pumps native messages (`pump_messages(15)`) and feeds drained
-///   [`UiEvent`]s to the dialog until `process_event` reports completion;
-/// * a `WM_CLOSE` on the parent cancels the dialog and is re-posted after the
-///   parent has been re-enabled (so editor `quit` handling still runs);
-/// * drops the dialog (destroying its HWND), releases the desaturation guard
-///   (`DESATURATEGUI_OFF`), re-enables the parent and brings it to the
-///   foreground.
-fn run_modal<D: ModalCore>(
-    mut dialog: D,
-    parent: HWND,
-    modal: bool,
-    desaturate: Option<ModalDesaturation>,
-) -> D::Output {
+/// Runs a window until it is closed. Closing the editor meanwhile closes the
+/// window first.
+fn run_modal<D: ModalCore>(mut dialog: D, parent: HWND, blocked: ModalDesaturation) -> D::Output {
     let dialog_hwnd = dialog.form_ref().hwnd;
-    let has_parent = modal && !parent.is_null();
-    if has_parent {
-        unsafe {
-            EnableWindow(parent, 0);
-        }
-    }
     let mut parent_close = false;
     let mut finished = false;
     while !finished {
@@ -350,8 +328,7 @@ fn run_modal<D: ModalCore>(
             break; // WM_QUIT
         }
         for event in drain_events() {
-            if has_parent && matches!(event, UiEvent::Close { window } if window == parent as isize)
-            {
+            if matches!(event, UiEvent::Close { window } if window == parent as isize) {
                 parent_close = true;
                 finished = dialog.process_event(UiEvent::Close {
                     window: dialog_hwnd as isize,
@@ -368,16 +345,10 @@ fn run_modal<D: ModalCore>(
         }
     }
     let output = dialog.take_result();
+    drop(blocked);
     drop(dialog);
-    drop(desaturate);
-    if has_parent {
-        unsafe {
-            EnableWindow(parent, 1);
-            SetForegroundWindow(parent);
-            if parent_close {
-                PostMessageW(parent, WM_CLOSE, 0, 0);
-            }
-        }
+    if parent_close {
+        unsafe { PostMessageW(parent, WM_CLOSE, 0, 0) };
     }
     output
 }
@@ -898,7 +869,7 @@ pub fn quick_from_dict(
     options: &QuickFromDictOptions<'_>,
 ) -> Option<String> {
     let dialog = QuickFromDictDialog::open(resources, lang, parent, options).ok()?;
-    run_modal(dialog, parent, true, None)
+    run_modal(dialog, parent, ModalDesaturation::block(parent))
 }
 
 /// `QUICKDICT($TITLE0, $TITLE1, $CHOICESDICT, $PARENT, $NUMSEL, $CHECKBOXES,
@@ -1279,7 +1250,7 @@ pub fn file_dlg(
     options: &FileDlgOptions<'_>,
 ) -> Option<String> {
     let dialog = FileDlgDialog::open(resources, lang, parent, options).ok()?;
-    run_modal(dialog, parent, true, None)
+    run_modal(dialog, parent, ModalDesaturation::block(parent))
 }
 
 // ===========================================================================
@@ -1598,9 +1569,8 @@ pub fn get_object_percent(
     options: &ObjectPercentOptions<'_>,
 ) -> Option<ObjectPercent> {
     let dialog = ObjectPercentDialog::open(resources, lang, parent, options).ok()?;
-    // DESATURATEGUI_ON($PARENT, -50) (55653), gated by $G_DESATURATE_VALUE.
     let desaturation = ModalDesaturation::on(parent, resources);
-    run_modal(dialog, parent, true, Some(desaturation))
+    run_modal(dialog, parent, desaturation)
 }
 
 // ===========================================================================
@@ -1921,9 +1891,8 @@ pub fn get_object_replace(
     options: &ObjectReplaceOptions<'_>,
 ) -> Option<ObjectReplace> {
     let dialog = ObjectReplaceDialog::open(resources, lang, parent, options).ok()?;
-    // DESATURATEGUI_ON($PARENT, -50) (55721), gated by $G_DESATURATE_VALUE.
     let desaturation = ModalDesaturation::on(parent, resources);
-    run_modal(dialog, parent, true, Some(desaturation))
+    run_modal(dialog, parent, desaturation)
 }
 
 // ===========================================================================
@@ -2233,7 +2202,7 @@ impl ModalCore for StringToBinaryDialog {
 /// conversion took place.
 pub fn string_to_binary(parent: HWND, lang: Lang, resources: &Resources) -> Option<String> {
     let dialog = StringToBinaryDialog::open(resources, lang, parent).ok()?;
-    run_modal(dialog, parent, true, None)
+    run_modal(dialog, parent, ModalDesaturation::block(parent))
 }
 
 // ===========================================================================
@@ -2789,5 +2758,5 @@ pub fn get_session_name(
     };
     let options = SessionNameOptions { seed, ..*options };
     let dialog = SessionNameDialog::open(resources, lang, parent, &options).ok()?;
-    run_modal(dialog, parent, true, None)
+    run_modal(dialog, parent, ModalDesaturation::block(parent))
 }

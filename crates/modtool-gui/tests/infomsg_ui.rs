@@ -10,10 +10,12 @@ use modtool_gui::form::{Lang, Rect};
 use modtool_gui::form_data_extra::form;
 use modtool_gui::infomsg_ui::{
     COL_BACK, COL_GREEN, COL_RED, COL_YELLOW, InfoMsg, InfoMsgLayout, InfoMsgOptions, InfoOverlay,
-    ProgressKind, ProgressOptions, ProgressOverlay, centered_editor_origin, hide_info_msg,
-    is_window_topmost, layout_info_msg, show_info,
+    ProgressKind, ProgressOptions, ProgressOverlay, hide_info_msg, is_window_topmost,
+    layout_info_msg, show_info,
 };
-use modtool_gui::native::{CreateOptions, NativeForm, UiEvent, inspect};
+use modtool_gui::native::{
+    CreateOptions, NativeForm, UiEvent, editor_origin, inspect, set_editor_origin,
+};
 use modtool_gui::resources::Resources;
 use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
@@ -29,6 +31,7 @@ fn workspace_root() -> PathBuf {
 }
 
 fn resources() -> Resources {
+    set_editor_origin((0, 0));
     let res = workspace_root().join("ModTool_5.5/ModTool/res");
     Resources::discover(None, Some(&res), None, None, None)
 }
@@ -181,7 +184,7 @@ fn f17_spec_and_layout_follow_showinfomsg() {
         layout.ok_rect,
         Some(Rect::new(160, layout.height - 40, 80, 24))
     );
-    let origin = centered_editor_origin();
+    let origin = editor_origin();
     // Legacy quirk (55451–55456): the centre is computed before the 40 px
     // header cut, so the no-header window sits 20 px higher than exact
     // centring of its final height.
@@ -235,15 +238,14 @@ fn f17_spec_and_layout_follow_showinfomsg() {
     // Explicit origin / position overrides.
     let positioned = InfoMsgOptions {
         text: "Pos".to_owned(),
-        editor_origin: Some((0, 0)),
         position: Some((10, 20)),
         ..Default::default()
     };
     let layout = layout_info_msg(&positioned);
     assert_eq!(layout.default_position, (10, 20));
+    set_editor_origin((0, 0));
     let origin_layout = layout_info_msg(&InfoMsgOptions {
         text: "Pos".to_owned(),
-        editor_origin: Some((0, 0)),
         ..Default::default()
     });
     assert_eq!(
@@ -276,7 +278,6 @@ fn info_overlay_real_win32_modal_update_keys_and_hide() {
         header: "Saved".to_owned(),
         text: "All good".to_owned(),
         color: COL_GREEN,
-        editor_origin: Some((0, 0)),
         ..Default::default()
     };
     assert!(overlay.show(&options, &resources).expect("overlay opens"));
@@ -395,7 +396,6 @@ fn info_overlay_real_win32_modal_update_keys_and_hide() {
     let toast = InfoMsgOptions {
         text: "Toast".to_owned(),
         forget: true,
-        editor_origin: Some((0, 0)),
         ..Default::default()
     };
     assert!(overlay.show(&toast, &resources).unwrap());
@@ -509,7 +509,6 @@ fn progress_overlay_main_real_win32_set_and_off() {
     let parent = dummy_parent(&resources);
     let mut options = ProgressOptions::main("Scanning...", "in .\\Icons");
     options.parent = Some(parent.hwnd);
-    options.editor_origin = Some((0, 0));
     let mut progress = ProgressOverlay::open(&options, &resources).expect("F38 opens");
 
     assert_eq!(progress.kind, ProgressKind::Main);
@@ -612,7 +611,6 @@ fn progress_overlay_start_real_win32() {
     let parent = dummy_parent(&resources);
     let mut options = ProgressOptions::start("", "");
     options.parent = Some(parent.hwnd);
-    options.editor_origin = Some((0, 0));
     let mut progress = ProgressOverlay::open(&options, &resources).expect("F39 opens");
 
     assert_eq!(progress.kind, ProgressKind::Start);

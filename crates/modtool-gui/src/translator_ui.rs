@@ -104,7 +104,7 @@ use modtool_features::translation::{
     reset_language_file,
 };
 
-use crate::dialogs::ModalDesaturation;
+use crate::desaturate::ModalDesaturation;
 use crate::form::{Lang, translate};
 use crate::form_data_extra;
 use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, message_box};
@@ -522,20 +522,9 @@ impl<'a> TranslatorUi<'a> {
     /// Blocking modal loop; returns the same value as [`gui_translator`].
     pub fn run(mut self) -> TranslatorOutcome {
         let parent = self.parent;
-        let parent_alive = !parent.is_null() && unsafe { IsWindow(parent) != 0 };
         let _ = drain_events();
-        // 74593–74611: disable parent, capture + desaturate 0 → -100 step -5
-        // (unconditional; GUITRANSLATOR never checks $G_DESATURATE_VALUE).
-        let desaturation = if parent_alive {
-            Some(ModalDesaturation::unconditional(parent, -100, -5))
-        } else {
-            None
-        };
-        if parent_alive {
-            unsafe {
-                EnableWindow(parent, 0);
-            }
-        }
+        // 74593-74611
+        let desaturation = ModalDesaturation::unconditional(parent, -100, -5);
         self.form.show();
         self.form.foreground();
         let mut quit = false;
@@ -563,14 +552,8 @@ impl<'a> TranslatorUi<'a> {
             resets: self.resets,
             file: self.local_file.clone(),
         };
-        drop(self);
         drop(desaturation);
-        if parent_alive {
-            unsafe {
-                EnableWindow(parent, 1);
-                SetForegroundWindow(parent);
-            }
-        }
+        drop(self);
         outcome
     }
 }

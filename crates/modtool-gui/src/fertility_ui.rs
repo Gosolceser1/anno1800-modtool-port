@@ -137,22 +137,19 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use windows_sys::Win32::Foundation::HWND;
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
-use windows_sys::Win32::UI::WindowsAndMessaging::{
-    IsWindow, PostMessageW, SetForegroundWindow, WM_CLOSE,
-};
+use windows_sys::Win32::UI::WindowsAndMessaging::{IsWindow, PostMessageW, WM_CLOSE};
 
 use modtool_core::asset_xml::Document;
 use modtool_features::editors::{
     FERTILITY_FIELDS, FERTILITY_GUIDS, FERTILITY_REGION_RIDS, FERTILITY_ROWS, FertilityCheck,
     FertilityChecks, NameMap, fert_close_farm_fix_mod, fert_restore, fert_save, fert_update,
 };
-use modtool_features::settings::HelpAnchor;
 
 use crate::APP_TITLE;
 use crate::app::build_prompt;
 use crate::choice::{QuickChoice, QuickChoiceParams};
-use crate::dialogs::{ModalDesaturation, YesNoOptions, YesNoResult, yes_no};
+use crate::desaturate::ModalDesaturation;
+use crate::dialogs::{YesNoOptions, YesNoResult, yes_no};
 use crate::form::{Condition, ControlSpec, FontSpec, Kind, Lang, Rect, translate};
 use crate::form_data_extra;
 use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages};
@@ -714,8 +711,6 @@ pub struct FertilityDialog {
     pub queued_import_choice: Option<String>,
     pub done: bool,
     pub warnings: Vec<String>,
-    /// In-process `INFOBOX` help panel (`#fertilities`), F49 `html_ui`.
-    help_panel: Option<crate::html_ui::HtmlPanel>,
 }
 
 impl FertilityDialog {
@@ -764,7 +759,6 @@ impl FertilityDialog {
             queued_import_choice: None,
             done: false,
             warnings: Vec::new(),
-            help_panel: None,
         };
         dialog.form.select_tab("$TABFRT", 0);
         if let Err(error) = dialog.reload_checks_from_work_dir() {
@@ -1328,23 +1322,7 @@ impl FertilityDialog {
     /// F49 `HtmlPanel` at `#fertilities`; a missing help file records an
     /// honest notice (no browser fallback).
     fn show_help(&mut self) {
-        if let Err(error) = crate::html_ui::show_info_box(
-            &mut self.help_panel,
-            &self.resources,
-            self.lang,
-            "#fertilities",
-            self.form.hwnd,
-        ) {
-            self.notice(&format!(
-                "Help {} is not available: {error}",
-                HelpAnchor::Fertilities
-            ));
-        }
-    }
-
-    /// Active native `INFOBOX` help panel (F49), when open.
-    pub fn help_panel(&self) -> Option<&crate::html_ui::HtmlPanel> {
-        self.help_panel.as_ref()
+        crate::help::show("#fertilities", self.lang, &self.resources);
     }
 
     /// Rebuild the form in `lang`, preserving all checkbox states and the
@@ -1379,7 +1357,6 @@ impl FertilityDialog {
                 owner_offset: Some(OWNER_OFFSET),
             },
         )?;
-        crate::html_ui::close_info_box(&mut self.help_panel);
         let old = std::mem::replace(&mut self.form, new_form);
         drop(old);
         self.lang = lang;
@@ -1395,19 +1372,14 @@ impl FertilityDialog {
         if self.done {
             return true;
         }
-        if crate::html_ui::dispatch_info_box(&mut self.help_panel, event) {
-            return false;
-        }
         let hwnd = self.form.hwnd as isize;
         match event {
             UiEvent::Close { window } if window == hwnd => {
-                crate::html_ui::close_info_box(&mut self.help_panel);
                 self.done = true;
                 true
             }
             UiEvent::Key { vk, .. } => {
                 if vk == 0x1B {
-                    crate::html_ui::close_info_box(&mut self.help_panel);
                     self.done = true;
                 }
                 self.done
@@ -1419,7 +1391,6 @@ impl FertilityDialog {
                 match var {
                     "$BTHELPFERT" => self.show_help(),
                     "$BTCANCELFRT" => {
-                        crate::html_ui::close_info_box(&mut self.help_panel);
                         self.done = true;
                     }
                     "$BTRESTOREALLFRT" => {
@@ -1445,24 +1416,11 @@ impl FertilityDialog {
         }
     }
 
-    /// Blocking modal loop: create the `DESATURATEGUI_ON` guard (58708),
-    /// disable the parent, pump messages until the dialog closes, drop the
-    /// form and guard, re-enable and foreground the parent.
+    /// Runs until the window is closed.
     pub fn run(mut self) {
         let parent = self.opts.parent;
         let parent_alive = !parent.is_null() && unsafe { IsWindow(parent) != 0 };
-        // DESATURATEGUI_ON($PARENT, $G_DESATURATE_VALUE) (58708), gated by the
-        // INI desaturate_value setting (0 = no-op like 74560).
-        let desaturation = if parent_alive {
-            Some(ModalDesaturation::on(parent, &self.resources))
-        } else {
-            None
-        };
-        if parent_alive {
-            unsafe {
-                EnableWindow(parent, 0);
-            }
-        }
+        let desaturation = ModalDesaturation::on(parent, &self.resources);
         let _ = drain_events();
         self.form.show();
         self.form.foreground();
@@ -1487,17 +1445,10 @@ impl FertilityDialog {
                 break;
             }
         }
-        drop(self);
-        // DESATURATEGUI_OFF($ISDESAT, 1, $FERTILITYGUI) (58779) on every exit.
         drop(desaturation);
-        if parent_alive {
-            unsafe {
-                EnableWindow(parent, 1);
-                SetForegroundWindow(parent);
-                if parent_close {
-                    PostMessageW(parent, WM_CLOSE, 0, 0);
-                }
-            }
+        drop(self);
+        if parent_close {
+            unsafe { PostMessageW(parent, WM_CLOSE, 0, 0) };
         }
     }
 }

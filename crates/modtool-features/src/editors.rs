@@ -271,6 +271,7 @@
 //! * `CREATETIERS`'s tier-icon refresh, `FERT*` badge images, `CLONEFARMFIELD`
 //!   list-dialog and the `FERTUPDATE`-driven checkbox controls are GUI work.
 
+pub use modtool_core::autoit::autoit_int;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -484,43 +485,6 @@ pub type ProductionChainResolver<'a> = &'a dyn Fn(&str) -> Option<String>;
 
 /// One `(field name, target value)` pair of an incident factor group.
 type FactorField<'a> = (&'a str, Option<&'a str>);
-
-/// AutoIt `Int()` semantics: leading optional sign + digits, else `0`.
-///
-/// Used where the original passed a text field to `Int()` (participant
-/// thresholds, tier depth guard, `GETMODELID` IDs, region/fertility lists).
-pub fn autoit_int(value: &str) -> i64 {
-    let trimmed = value.trim_start();
-    let mut chars = trimmed.chars().peekable();
-    let mut sign = 1i64;
-    match chars.peek() {
-        Some('-') => {
-            sign = -1;
-            chars.next();
-        }
-        Some('+') => {
-            chars.next();
-        }
-        _ => {}
-    }
-    let mut digits = String::new();
-    while let Some(&ch) = chars.peek() {
-        if ch.is_ascii_digit() {
-            digits.push(ch);
-            chars.next();
-        } else {
-            break;
-        }
-    }
-    if digits.is_empty() {
-        return 0;
-    }
-    match digits.parse::<i64>() {
-        Ok(number) => number.saturating_mul(sign),
-        Err(_) if sign > 0 => i64::MAX,
-        Err(_) => i64::MIN,
-    }
-}
 
 /// `CLEANSTRING($NAME, $LOW = 1)` (44131–44182).
 ///

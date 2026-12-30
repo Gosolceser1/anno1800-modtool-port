@@ -1,5 +1,6 @@
 //! Messages and questions of one window: `SHOWINFOMSG` (55416), `SHOWINFO`
-//! (55405), `YESNO` (55523) and `GETUSERVALUE` (70586).
+//! (55405), `YESNO` (55523), `GETUSERVALUE` (70586), `GETUSERVALUES` (55786)
+//! and `QUICKCHOICE` (45681).
 
 use std::collections::VecDeque;
 
@@ -9,8 +10,10 @@ use windows_sys::Win32::Graphics::Gdi::{
 };
 
 use crate::dialogs::{
-    GetUserValueOptions, YesNoOptions, get_user_value, run_info_msg, yes_no,
+    GetUserValueOptions, GetUserValuesOptions, YesNoOptions, get_user_value, get_user_values,
+    run_info_msg, yes_no,
 };
+use crate::editor_tools::{Choice, Tools};
 use crate::form::{COL_RED, Lang, translate};
 use crate::infomsg_ui::{InfoMsgOptions, InfoOverlay};
 use crate::native::test_popup_ms;
@@ -73,7 +76,12 @@ impl Messages {
             parent: Some(owner),
             ..InfoMsgOptions::default()
         };
-        if self.silent || !self.overlay.show(&options, &self.resources).unwrap_or(false) {
+        if self.silent
+            || !self
+                .overlay
+                .show(&options, &self.resources)
+                .unwrap_or(false)
+        {
             return;
         }
         // Paint it now: the work that follows does not handle messages.
@@ -136,7 +144,13 @@ impl Messages {
     }
 
     /// `None` when cancelled or left empty. `clean` runs `CLEANSTRING`.
-    pub fn prompt(&mut self, owner: HWND, info: &str, default: &str, clean: bool) -> Option<String> {
+    pub fn prompt(
+        &mut self,
+        owner: HWND,
+        info: &str,
+        default: &str,
+        clean: bool,
+    ) -> Option<String> {
         self.record(info);
         let value = if let Some(answer) = self.answers.pop_front() {
             answer
@@ -153,5 +167,63 @@ impl Messages {
                 .and_then(|result| result.into_values().into_iter().next())
         };
         value.filter(|value| !value.is_empty())
+    }
+
+    /// Ask for a name and a description. A queued answer is `name|description`.
+    pub fn prompt_two(
+        &mut self,
+        owner: HWND,
+        info: &str,
+        default: &str,
+    ) -> Option<(String, String)> {
+        self.record(info);
+        let values = if let Some(answer) = self.answers.pop_front() {
+            answer.map(|answer| match answer.split_once('|') {
+                Some((name, description)) => (name.to_owned(), description.to_owned()),
+                None => (answer, String::new()),
+            })
+        } else if self.silent {
+            None
+        } else {
+            let options = GetUserValuesOptions {
+                text: info,
+                default_name: default,
+                clean: false,
+                ..GetUserValuesOptions::default()
+            };
+            get_user_values(owner, self.lang, &self.resources, &options)
+        };
+        values.filter(|(name, _)| !name.is_empty())
+    }
+
+    /// Let the user choose one of `entries`.
+    pub(crate) fn choose(
+        &mut self,
+        tools: &Tools<'_>,
+        title: &str,
+        subtitle: &str,
+        entries: &[String],
+    ) -> Option<String> {
+        self.record(title);
+        if let Some(answer) = self.answers.pop_front() {
+            return answer;
+        }
+        if self.silent {
+            return None;
+        }
+        tools
+            .choose(&Choice {
+                title: &translate(self.lang, title),
+                subtitle: &translate(self.lang, subtitle),
+                entries,
+                numsel: 1,
+                checkboxes: 0,
+                width: 400,
+                height: 300,
+                sort: true,
+                regions: false,
+            })?
+            .into_iter()
+            .next()
     }
 }

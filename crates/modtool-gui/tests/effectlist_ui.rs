@@ -5,9 +5,8 @@ use std::fs;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use modtool_gui::dialogs::{
-    active_desaturation, set_desaturation_override, set_used_guids, used_guids,
-};
+use modtool_gui::desaturate::{is_desaturated, set_test_setting};
+use modtool_gui::dialogs::{set_used_guids, used_guids};
 use modtool_gui::effectlist_ui::{
     ADD_OBJECTS_FILTER, EFFECT_LISTS_FILTER, EffectListDialog, EffectListOptions,
     effect_list_dialog, peek_guids_choice, peek_list_rows, read_effect_targets, trace_guid_rows,
@@ -838,15 +837,12 @@ fn read_effect_targets_and_blocking_dialog_close() {
     let parent = make_parent("effectlist-blocking");
     let parent_raw = parent.hwnd as isize;
     let texts = GameTexts::default();
-    set_desaturation_override(Some(-50));
+    set_test_setting(Some(-50));
     let driver = std::thread::spawn(move || {
         let parent = parent_raw as HWND;
         let dialog = wait_modal_dialog(parent);
         assert_eq!(unsafe { IsWindowEnabled(parent) }, 0);
-        let status = active_desaturation(parent)
-            .expect("effect-list desaturation active during the modal loop");
-        assert_eq!(status.parent, parent);
-        assert_eq!((status.saturation, status.step), (-50, -25));
+        assert!(is_desaturated(parent));
         assert_ne!(unsafe { IsWindowVisible(dialog) }, 0);
         unsafe {
             PostMessageW(dialog, WM_CLOSE, 0, 0);
@@ -860,22 +856,19 @@ fn read_effect_targets_and_blocking_dialog_close() {
     driver.join().unwrap();
     assert_eq!(result, None);
     assert_ne!(unsafe { IsWindowEnabled(parent.hwnd) }, 0);
-    assert!(active_desaturation(parent.hwnd).is_none());
+    assert!(!is_desaturated(parent.hwnd));
     assert!(find_owned_dialog(parent.hwnd).is_none());
 
     // $G_DESATURATE_VALUE = 0 makes DESATURATEGUI_ON a no-op (74560) even for
     // the fixed -50/-25 call site; the parent is still disabled by the modal
     // fallback.
-    set_desaturation_override(Some(0));
+    set_test_setting(Some(0));
     let parent_raw = parent.hwnd as isize;
     let driver = std::thread::spawn(move || {
         let parent = parent_raw as HWND;
         let dialog = wait_modal_dialog(parent);
         assert_eq!(unsafe { IsWindowEnabled(parent) }, 0);
-        assert!(
-            active_desaturation(parent).is_none(),
-            "setting 0 → no guard"
-        );
+        assert!(!is_desaturated(parent));
         unsafe {
             PostMessageW(dialog, WM_CLOSE, 0, 0);
         }
@@ -885,7 +878,7 @@ fn read_effect_targets_and_blocking_dialog_close() {
     assert_eq!(result, None);
     assert_ne!(unsafe { IsWindowEnabled(parent.hwnd) }, 0);
     assert!(find_owned_dialog(parent.hwnd).is_none());
-    set_desaturation_override(None);
+    set_test_setting(None);
 }
 
 // ---------------------------------------------------------------------------

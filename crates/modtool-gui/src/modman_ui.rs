@@ -8,7 +8,6 @@ use windows_sys::Win32::Foundation::HWND;
 
 use crate::app::APP_TITLE;
 use crate::form::{COL_BACKCOLOR, COL_BLUE, COL_GREEN, Lang, translate};
-use crate::html_ui::{HtmlPanel, close_info_box, dispatch_info_box, show_info_box};
 use crate::messages::Messages;
 use crate::native::{NativeForm, UiEvent, message_box};
 use crate::paths::replace_mod;
@@ -80,7 +79,6 @@ pub struct ModManDialog {
     /// Mod whose description each edit field shows.
     shown: [Option<PathBuf>; 3],
     drag: RowDrag,
-    help: Option<HtmlPanel>,
 }
 
 impl ModManDialog {
@@ -111,7 +109,6 @@ impl ModManDialog {
             source: Source::Packages,
             shown: [None, None, None],
             drag: RowDrag::default(),
-            help: None,
         };
         dialog.refresh(List::Inactive);
         dialog.refresh(List::Active);
@@ -362,23 +359,13 @@ impl ModManDialog {
         if let Err(error) = self.manager.underscore(false) {
             eprintln!("warning: {error}");
         }
-        close_info_box(&mut self.help);
         true
     }
 
     fn click(&mut self, var: &str) -> bool {
         match var {
             "$BTHELPMODMAN" => {
-                let hwnd = self.form.hwnd;
-                if let Err(error) = show_info_box(
-                    &mut self.help,
-                    &self.resources,
-                    self.lang,
-                    "#modmanager",
-                    hwnd,
-                ) {
-                    self.messages.error(hwnd, &error);
-                }
+                crate::help::show("#modmanager", self.lang, &self.resources);
             }
             "$BTADDMOD" => self.add(List::Inactive),
             "$BTACTIVATEMOD" => self.set_active(true),
@@ -408,7 +395,7 @@ impl ToolDialog for ModManDialog {
     }
 
     fn handle_event(&mut self, event: UiEvent) -> bool {
-        if dispatch_info_box(&mut self.help, event) || event.window() != self.form.hwnd as isize {
+        if event.window() != self.form.hwnd as isize {
             return false;
         }
         match event {

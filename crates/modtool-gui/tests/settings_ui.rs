@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use modtool_features::settings::{
     ANNO_REGISTRY_KEY, ANNO_REGISTRY_VALUE, APP_VERSION, CargoEntry, FirstRunSetup, FleetRow,
     GAME_PATH_ENV, GLOBAL_CARGO_SLOTS, GLOBAL_START_TAG, GUID_RELEASED_SUFFIX, GlobalSwitchState,
-    HelpAnchor, HelpTarget, MaintenanceAction, NoRegistry, RegistryLookup, Settings, SettingsError,
+    HelpAnchor, MaintenanceAction, NoRegistry, RegistryLookup, Settings, SettingsError,
     TextureQuality, WELCOME_HINT_ENGLISH, WELCOME_HINT_GERMAN, execute_maintenance, first_run_due,
     load_global_start, read_welcome_marker, update_global_lv,
 };
@@ -32,8 +32,8 @@ use modtool_gui::settings_ui::{
     IniLoadDialog, IniLoadOptions, IniLoadOutcome, IniLoadRequest, PICK_CARGO_NOTICE,
     PICK_SHIP_NOTICE, Win32Registry, about_request_notice, create_temp_menu,
     create_temp_menu_for_settings, dialog_help_target, global_request_notice, ini_save, open_about,
-    open_global_settings, open_help_target, open_help_target_panel, open_ini_load,
-    settings_app_root, startup_config, take_restart_request, welcome_if_due,
+    open_global_settings, open_ini_load, settings_app_root, startup_config, take_restart_request,
+    welcome_if_due,
 };
 use modtool_gui::texts::GameTexts;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT};
@@ -889,14 +889,6 @@ fn about_dialog_editor_requests_help_notices_and_intro() {
     // a missing file yields an honest notice.
     let target = dialog_help_target(&app_dir, &resources, Lang::English, HelpAnchor::Settings);
     assert_eq!(target.tag, "settings");
-    let missing_target = HelpTarget {
-        file: dir.path().join("missing.htm"),
-        anchor: Some(HelpAnchor::Settings),
-        tag: "settings".to_owned(),
-        uri: "file:///missing.htm#settings".to_owned(),
-    };
-    let error = open_help_target(&missing_target).unwrap_err();
-    assert!(error.contains("Help viewer (INFOBOX)"), "{error}");
 }
 
 #[test]
@@ -2206,15 +2198,6 @@ fn startup_helpers_and_honest_notices() {
     );
     assert!(global_request_notice(&GlobalRequest::ConfirmReset).is_none());
 
-    // Missing help file → honest notice from open_help_target.
-    let missing = HelpTarget {
-        file: app_dir.join("html/eng/modtool.htm"),
-        anchor: Some(HelpAnchor::Settings),
-        tag: "settings".to_owned(),
-        uri: "file:///missing#settings".to_owned(),
-    };
-    assert!(open_help_target(&missing).is_err());
-
     // Writable app root default is outside the read-only distribution.
     let root = settings_app_root(&resources);
     assert!(root.ends_with("settings-app"));
@@ -2222,87 +2205,6 @@ fn startup_helpers_and_honest_notices() {
         assert_ne!(&root, modtool);
         assert!(!root.starts_with(modtool));
     }
-}
-
-#[test]
-fn help_target_panel_opens_native_html_panel_for_settings_and_startoptions() {
-    let dir = tempfile::tempdir().unwrap();
-    let app_dir = dir.path().join("app");
-    fs::create_dir_all(&app_dir).unwrap();
-    let resources = resources();
-
-    // #settings (F44 $BTHELPABOUT, 65661-65662): in-process F49 HtmlPanel.
-    let target = dialog_help_target(&app_dir, &resources, Lang::English, HelpAnchor::Settings);
-    assert_eq!(target.tag, "settings");
-    let panel = open_help_target_panel(&target, std::ptr::null_mut(), Lang::English, &resources)
-        .expect("native help panel");
-    assert!(panel.is_visible());
-    assert!(panel.is_topmost());
-    assert!(panel.help_on());
-    assert_eq!(panel.current_tag(), "#settings");
-    assert!(
-        panel
-            .current_target()
-            .to_ascii_lowercase()
-            .ends_with("modtool.htm#settings"),
-        "{}",
-        panel.current_target()
-    );
-    let mut slot = Some(panel);
-    let panel_hwnd = slot.as_ref().unwrap().hwnd() as isize;
-    let exit_id = slot
-        .as_ref()
-        .unwrap()
-        .form
-        .control_id_for_var("$IDBUTTON_EXIT")
-        .unwrap();
-    assert!(modtool_gui::html_ui::dispatch_info_box(
-        &mut slot,
-        UiEvent::Command {
-            window: panel_hwnd,
-            id: exit_id,
-            code: 0,
-        }
-    ));
-    assert!(slot.is_none());
-
-    // #startoptions (F43 $BTHELPGLOBAL, 65059): same native panel.
-    let start = dialog_help_target(
-        &app_dir,
-        &resources,
-        Lang::English,
-        HelpAnchor::StartOptions,
-    );
-    assert_eq!(start.tag, "startoptions");
-    let mut slot = Some(
-        open_help_target_panel(&start, std::ptr::null_mut(), Lang::English, &resources)
-            .expect("native help panel"),
-    );
-    assert_eq!(slot.as_ref().unwrap().current_tag(), "#startoptions");
-    // Esc hides the panel through the shared dispatcher.
-    assert!(modtool_gui::html_ui::dispatch_info_box(
-        &mut slot,
-        UiEvent::Key {
-            vk: 0x1B,
-            ctrl: false,
-            window: 0,
-        }
-    ));
-    assert!(slot.is_none());
-
-    // Missing HTML file → honest error (no browser fallback).
-    let missing = HelpTarget {
-        file: app_dir.join("html/eng/modtool.htm"),
-        anchor: Some(HelpAnchor::Settings),
-        tag: "settings".to_owned(),
-        uri: "file:///missing#settings".to_owned(),
-    };
-    let error =
-        match open_help_target_panel(&missing, std::ptr::null_mut(), Lang::English, &resources) {
-            Err(error) => error,
-            Ok(_) => panic!("missing help file must not open a panel"),
-        };
-    assert!(error.contains("missing"), "{error}");
 }
 
 // ---------------------------------------------------------------------------

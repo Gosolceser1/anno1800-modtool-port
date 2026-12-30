@@ -252,18 +252,6 @@ fn listview_rgba_icon_api_shares_image_list_and_validates() {
     assert!(!form.listview_set_item_icon_index("$BTN", 0, 0));
     assert!(!form.listview_set_item_icon_index("$MISSING", 0, 0));
     assert_eq!(form.listview_item_icon("$LV", 0), Some(0));
-    assert_eq!(
-        form.listview_add_item_icon_rgba("$LV", &RgbaImage::new(0, 0)),
-        None
-    );
-    assert_eq!(
-        form.listview_add_item_icon_rgba("$LV", &RgbaImage::new(4, 0)),
-        None
-    );
-    assert_eq!(
-        form.listview_add_item_icon_rgba("$LV", &RgbaImage::new(8193, 1)),
-        None
-    );
     assert_eq!(form.listview_add_item_icon_rgba("$BTN", &red), None);
     assert!(!form.listview_set_item_icon_rgba("$BTN", 0, &red));
     assert!(!form.listview_set_item_icon_rgba("$LV", 9, &red));

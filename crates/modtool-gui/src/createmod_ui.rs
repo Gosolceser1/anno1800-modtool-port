@@ -45,7 +45,7 @@ use modtool_mods::{
 };
 
 use crate::app::APP_TITLE;
-use crate::dialogs::ModalDesaturation;
+use crate::desaturate::ModalDesaturation;
 use crate::form::{ControlSpec, Lang, WindowSpec, translate};
 use crate::form_data_extra::form as extra_form;
 use crate::infomsg_ui::{InfoMsg, InfoMsgOptions};
@@ -888,8 +888,6 @@ pub struct CreateModDialog {
     /// Result of a successful Save.
     pub result: Option<CreateModResult>,
     last_error: Option<String>,
-    /// In-process `INFOBOX` help panel (`#savemod`), F49 `html_ui`.
-    help_panel: Option<crate::html_ui::HtmlPanel>,
     /// Live native F17 `SHOWINFOMSG` overlay (`"Saving..."`, `"MOD
     /// installed."`, `"Error installing MOD!"`); non-blocking: tick/handle
     /// events or drop it.
@@ -935,7 +933,6 @@ impl CreateModDialog {
             cancelled: false,
             result: None,
             last_error: None,
-            help_panel: None,
             info_overlay: None,
             overlay_history: Vec::new(),
         };
@@ -1136,21 +1133,10 @@ impl CreateModDialog {
     }
 
     fn cancel(&mut self) {
-        crate::html_ui::close_info_box(&mut self.help_panel);
         self.hide_info_overlay();
         self.cancelled = true;
         self.done = true;
         self.result = None;
-    }
-
-    /// Active native `INFOBOX` help panel (F49), when open.
-    pub fn help_panel(&self) -> Option<&crate::html_ui::HtmlPanel> {
-        self.help_panel.as_ref()
-    }
-
-    /// HWND of the active native F49 help panel, when open.
-    pub fn help_panel_hwnd(&self) -> Option<HWND> {
-        self.help_panel.as_ref().map(|panel| panel.hwnd())
     }
 
     /// Live native F17 `SHOWINFOMSG` overlay, when open.
@@ -1274,9 +1260,6 @@ impl CreateModDialog {
     /// Website and Esc-while-visible work; an open F17 `SHOWINFOMSG` overlay
     /// receives its own close/OK/Esc/right-click events next.
     pub fn handle_event(&mut self, event: UiEvent) -> bool {
-        if crate::html_ui::dispatch_info_box(&mut self.help_panel, event) {
-            return false;
-        }
         if let Some(overlay) = self.info_overlay.as_mut() {
             let closed = overlay.handle_event(event);
             if closed {
@@ -1400,7 +1383,6 @@ impl CreateModDialog {
             install_flag,
         ) {
             Ok(result) => {
-                crate::html_ui::close_info_box(&mut self.help_panel);
                 if install_checked {
                     if result.install_error.is_none() && result.installed.is_some() {
                         // AUTOINSTALL 54398–54401.
@@ -1441,20 +1423,7 @@ impl CreateModDialog {
     /// HTML help in the in-process native F49 `HtmlPanel`; missing help
     /// produces an honest notice (no external browser is launched).
     fn open_help(&mut self) {
-        if let Err(error) = crate::html_ui::show_info_box(
-            &mut self.help_panel,
-            &self.resources,
-            self.lang,
-            "#savemod",
-            self.form.hwnd,
-        ) {
-            self.push_notice(
-                NoticeLevel::Info,
-                format!(
-                    "Help viewer (INFOBOX #savemod) is not available: {error}; no external help opened."
-                ),
-            );
-        }
+        crate::help::show("#savemod", self.lang, &self.resources);
     }
 
     /// `$BTDELETEDBL` (53187–53208): delete the ticked mods from `new_mods`,
@@ -2196,15 +2165,7 @@ pub fn open_create_mod(
             height: number(height)?,
         })
     });
-    // DESATURATEGUI_ON($PARENT, $G_DESATURATE_VALUE) (53065); gated by the
-    // INI `desaturate_value` setting (74560).
     let desaturation = ModalDesaturation::on(parent, resources);
-    let parent_disabled = !parent.is_null();
-    if parent_disabled {
-        unsafe {
-            windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow(parent, 0);
-        }
-    }
     loop {
         if !pump_messages(15) {
             dialog.cancel();
@@ -2236,15 +2197,7 @@ pub fn open_create_mod(
         );
     }
     pump_info_overlay(&mut dialog);
-    // DESATURATEGUI_OFF (53219/53241/53255/53263/53281) before the result
-    // message box; the explicit EnableWindow below remains the fallback when
-    // the guard is inactive (setting 0 / nested slot / dead parent).
     drop(desaturation);
-    if parent_disabled {
-        unsafe {
-            windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow(parent, 1);
-        }
-    }
     if let Some(result) = &dialog.result {
         for warning in &result.warnings {
             eprintln!("warning: {warning}");

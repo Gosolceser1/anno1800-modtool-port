@@ -275,6 +275,7 @@
 //!     `CLEANUP` discarded `_FILEDELETE`'s return value; the port exposes the
 //!     counts.
 
+use modtool_core::autoit::autoit_int;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -440,30 +441,6 @@ fn normalize_declaration_encoding(xml: &str) -> String {
     output.push_str("utf-8");
     output.push_str(&xml[start + value_start + value_len..]);
     output
-}
-
-/// AutoIt `Int()`-style integer parsing (leading whitespace, optional sign,
-/// leading ASCII digits; anything else is `0`).
-fn autoit_int(value: &str) -> i64 {
-    let trimmed = value.trim_start();
-    let mut chars = trimmed.chars().peekable();
-    let mut sign = 1i64;
-    if let Some(&first) = chars.peek() {
-        if first == '-' {
-            sign = -1;
-            chars.next();
-        } else if first == '+' {
-            chars.next();
-        }
-    }
-    let digits: String = chars.take_while(char::is_ascii_digit).collect();
-    if digits.is_empty() {
-        return 0;
-    }
-    digits
-        .parse::<i64>()
-        .map(|value| value.saturating_mul(sign))
-        .unwrap_or(if sign < 0 { i64::MIN } else { i64::MAX })
 }
 
 // ---------------------------------------------------------------------------

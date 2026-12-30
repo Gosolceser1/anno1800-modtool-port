@@ -220,9 +220,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 use modtool_core::asset_xml::{Document, NodeId, NodeKind};
 
+use crate::desaturate::ModalDesaturation;
 use crate::dialogs::{
-    GetUserValueOptions, GetUserValueResult, ModalDesaturation, YesNoOptions, YesNoResult,
-    get_user_value, yes_no,
+    GetUserValueOptions, GetUserValueResult, YesNoOptions, YesNoResult, get_user_value, yes_no,
 };
 use crate::form::{
     Condition, ControlSpec, FontSpec, Kind, Lang, MenuSpec, Rect, WindowSpec, translate,
@@ -3147,21 +3147,8 @@ impl<'a> FilterXmlDialog<'a> {
     /// Blocking modal loop; returns the same value as [`filter_xml`].
     pub fn run(mut self) -> FilterXmlResult {
         let parent = self.parent;
-        let parent_alive = !parent.is_null() && unsafe { IsWindow(parent) != 0 };
         let _ = drain_events();
-        // DESATURATEGUI_ON($PARENT, $G_DESATURATE_VALUE) (70826), gated by the
-        // INI desaturate_value setting (0 = no-op like 74560).
-        let resources = self.resources;
-        let desaturation = if parent_alive {
-            Some(ModalDesaturation::on(parent, resources))
-        } else {
-            None
-        };
-        if parent_alive {
-            unsafe {
-                EnableWindow(parent, 0);
-            }
-        }
+        let desaturation = ModalDesaturation::on(parent, self.resources);
         self.form.show();
         self.form.foreground();
         let mut quit = false;
@@ -3186,15 +3173,8 @@ impl<'a> FilterXmlDialog<'a> {
             self.done = true;
         }
         let result = self.result.clone();
-        drop(self);
-        // DESATURATEGUI_OFF (71102/71133/71280) on every exit.
         drop(desaturation);
-        if parent_alive {
-            unsafe {
-                EnableWindow(parent, 1);
-                SetForegroundWindow(parent);
-            }
-        }
+        drop(self);
         result
     }
 }

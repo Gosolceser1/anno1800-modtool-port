@@ -125,14 +125,13 @@ use windows_sys::Win32::Graphics::Gdi::{
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, GetAsyncKeyState, VK_SHIFT};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GWL_EXSTYLE, GetSystemMetrics, GetWindowLongPtrW, HWND_TOPMOST, IsWindow, SM_CXSCREEN,
-    SM_CYSCREEN, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SendMessageW, SetForegroundWindow,
-    SetWindowPos, WM_SETTEXT, WS_EX_TOPMOST,
+    GWL_EXSTYLE, GetWindowLongPtrW, HWND_TOPMOST, IsWindow, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SendMessageW, SetForegroundWindow, SetWindowPos, WM_SETTEXT, WS_EX_TOPMOST,
 };
 
 use crate::form::{ControlSpec, FontSpec, Lang, Rect, WindowSpec};
 use crate::form_data_extra::form as extra_form;
-use crate::native::{CreateOptions, NativeForm, UiEvent, wide};
+use crate::native::{CreateOptions, NativeForm, UiEvent, editor_origin, wide};
 use crate::resources::Resources;
 use crate::text_size::string_size;
 
@@ -165,16 +164,6 @@ const VK_ESCAPE: u32 = 0x1B;
 const BN_CLICKED: u16 = 0;
 /// GDI+ fill colour `-9202600` (`0xFF738F58`).
 const PROGRESS_FILL_ARGB: u32 = -9_202_600i32 as u32;
-
-/// Centred 1600×692 editor origin on the primary monitor (`$G_GUI_X/Y`).
-pub fn centered_editor_origin() -> (i32, i32) {
-    if let Some(origin) = crate::native::editor_origin() {
-        return origin;
-    }
-    let screen_w = unsafe { GetSystemMetrics(SM_CXSCREEN) };
-    let screen_h = unsafe { GetSystemMetrics(SM_CYSCREEN) };
-    ((screen_w - G_GUI_W) / 2, (screen_h - G_GUI_H) / 2)
-}
 
 /// Whether `WS_EX_TOPMOST` is set on `hwnd`.
 pub fn is_window_topmost(hwnd: HWND) -> bool {
@@ -257,8 +246,6 @@ pub struct InfoMsgOptions {
     pub forget: bool,
     /// `$SHIFTED`: only show while Shift is held (55432).
     pub shifted: bool,
-    /// `$G_GUI_X/$G_GUI_Y` editor origin; `None` = centred 1600×692 origin.
-    pub editor_origin: Option<(i32, i32)>,
     /// Explicit screen position override (tests/repositioning).
     pub position: Option<(i32, i32)>,
     /// `$PARENT` owner window.
@@ -274,7 +261,6 @@ impl Default for InfoMsgOptions {
             color: COL_BACK,
             forget: false,
             shifted: false,
-            editor_origin: None,
             position: None,
             parent: None,
         }
@@ -363,7 +349,7 @@ pub fn layout_info_msg(options: &InfoMsgOptions) -> InfoMsgLayout {
     if ok_button {
         height += 60;
     }
-    let origin = options.editor_origin.unwrap_or_else(centered_editor_origin);
+    let origin = editor_origin();
     let mut x = origin.0 + (G_GUI_W - width) / 2;
     // Position is computed before `$GUIH -= 40` for the header-less variant
     // (55451–55456), reproduced.
@@ -896,8 +882,6 @@ pub struct ProgressOptions {
     pub parent: Option<HWND>,
     /// Explicit position override (`$XPOS`, `$YPOS`).
     pub position: Option<(i32, i32)>,
-    /// `$G_GUI_X/$G_GUI_Y`; `None` = centred 1600×692 origin.
-    pub editor_origin: Option<(i32, i32)>,
 }
 
 impl ProgressOptions {
@@ -909,7 +893,6 @@ impl ProgressOptions {
             sub_text: sub_text.into(),
             parent: None,
             position: None,
-            editor_origin: None,
         }
     }
 
@@ -922,7 +905,6 @@ impl ProgressOptions {
             sub_text: sub_text.into(),
             parent: None,
             position: None,
-            editor_origin: None,
         }
     }
 }
@@ -1024,7 +1006,7 @@ impl ProgressOverlay {
         let table = extra_form(options.kind.form_id())
             .unwrap_or_else(|| panic!("{} spec missing", options.kind.form_id()));
         let (width, height) = (table.window.width, table.window.height);
-        let origin = options.editor_origin.unwrap_or_else(centered_editor_origin);
+        let origin = editor_origin();
         let mut x = origin.0 + (G_GUI_W - width) / 2;
         let mut y = origin.1 + (G_GUI_H - height) / 2 - 46;
         if let Some((px, py)) = options.position {

@@ -1,5 +1,0 @@
-﻿PRODUCT bound guid=1010253 name=Cotton
-FARM bound title='Farm Editor' guid=1010262 name=Grain Farm
-FACTORY bound title='Factory Editor' guid=1010280 name=Concrete Factory
-PRODUCT returned title='Product Editor' guid=1010253 name=Cotton
-EXIT_CODE=0

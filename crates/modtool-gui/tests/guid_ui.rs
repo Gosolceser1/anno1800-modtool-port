@@ -28,7 +28,9 @@ fn make_mod(root: &Path, name: &str, guid: &str, description: &str) {
     );
     write(
         &folder.join(TEXTS),
-        &format!("<ModOps><ModOp><Text><GUID>{guid}</GUID><Text>Bier</Text></Text></ModOp></ModOps>"),
+        &format!(
+            "<ModOps><ModOp><Text><GUID>{guid}</GUID><Text>Bier</Text></Text></ModOp></ModOps>"
+        ),
     );
 }
 
@@ -77,7 +79,10 @@ fn lists_changes_and_repairs_guids() {
     dialog.change_guid(1400000050);
     let assets = fs::read_to_string(mods.join("_Rum").join(ASSETS)).unwrap();
     assert!(assets.contains("<GUID>1400000050</GUID>"));
-    assert!(assets.contains("GUID='1400000050'"), "also in paths: {assets}");
+    assert!(
+        assets.contains("GUID='1400000050'"),
+        "also in paths: {assets}"
+    );
     assert!(assets.contains("11400000001.png"), "only whole GUIDs");
     let texts = fs::read_to_string(mods.join("_Rum").join(TEXTS)).unwrap();
     assert!(texts.contains("<GUID>1400000050</GUID>"));
@@ -89,7 +94,11 @@ fn lists_changes_and_repairs_guids() {
     dialog.change_guid(1400000001);
     dialog.messages.answer(None);
     dialog.fix_doubles();
-    assert_eq!(names(&dialog.form, "$LVDBLGUIDS", 0), ["_Rum"], "No keeps it");
+    assert_eq!(
+        names(&dialog.form, "$LVDBLGUIDS", 0),
+        ["_Rum"],
+        "No keeps it"
+    );
     dialog.fix_doubles();
     assert_eq!(dialog.messages.last(), Some("1 double GUIDs fixed"));
     let fixed = names(&dialog.form, "$LVGUIDS", 0);

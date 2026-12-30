@@ -14,6 +14,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 use modtool_anno::splitter::serialize_asset_xml;
 use modtool_core::asset_xml::Document;
+use modtool_features::costs::MATERIAL_DEFAULT;
 use modtool_features::docklands::TradeRouteSettings;
 use modtool_features::editors_objects::{
     CostItem, GlobalTradeSettings, MaintenanceItem, ShipyardState, VEHICLE_TEMPLATES, VehicleModel,
@@ -32,7 +33,6 @@ use crate::finder_ui::FinderCatalog;
 use crate::form::{Kind, Lang, translate};
 use crate::form_data_vehicle::{VEHICLE_CONTROLS, VEHICLE_MENUS, VEHICLE_WINDOW};
 use crate::history_side::HistoryHost;
-use crate::html_ui::{HtmlCommand, HtmlPanel, HtmlPanelOptions};
 use crate::infomsg_ui::{COL_BACK, COL_GREEN, COL_RED, COL_YELLOW};
 use crate::loader::{CatalogLoader, LoadTarget, LoadedCatalog, LoaderEvent, load_object};
 use crate::model_viewer::{
@@ -105,8 +105,6 @@ pub struct VehicleApp {
     allocator: Option<GuidAllocator>,
     prompt: Option<Prompt>,
     prompt_action: Option<PromptAction>,
-    /// In-process native help panel (`INFOBOX` → `HtmlPanel`, F49).
-    help_panel: Option<HtmlPanel>,
     /// In-process model viewer (`$BTMODELVIEW` toggle).
     model_viewer: Option<ModelViewer>,
     /// One-shot test seam for the modal picker helpers.
@@ -255,6 +253,24 @@ fn attackable_field(model: &VehicleModel, index: usize) -> Option<&Option<String
         5 => Some(&attackable.can_be_attacked_by_player),
         _ => None,
     }
+}
+
+/// Ingredient and amount shown in a cost slot (51218-51245): empty without an
+/// amount, a default material without an ingredient, no amount for 0.
+fn cost_slot(costs: &[CostItem], index: usize) -> (&str, &str) {
+    let Some(item) = costs.get(index) else {
+        return ("", "");
+    };
+    let Some(amount) = item.amount.as_deref().filter(|amount| !amount.is_empty()) else {
+        return ("", "");
+    };
+    let ingredient = item
+        .ingredient
+        .as_deref()
+        .filter(|ingredient| !ingredient.is_empty())
+        .unwrap_or(MATERIAL_DEFAULT[index]);
+    let zero = autoit_int(amount) == 0;
+    (ingredient, if zero { "" } else { amount })
 }
 
 /// Write `model.costs[index]` field, extending with empty `CostItem`s only
@@ -444,7 +460,6 @@ impl VehicleApp {
             allocator,
             prompt: None,
             prompt_action: None,
-            help_panel: None,
             model_viewer: None,
             picker_seam: PickerSeam::default(),
             quick_root_override: None,
@@ -468,13 +483,10 @@ impl VehicleApp {
             // LOADTRADEROUTE(0): silent at the start.
             app.load_trade(false);
         }
-        app.form.show();
-        if app.opts.welcome_help
-            && let Some(anchor) = crate::app::welcome_anchor_if_due(&app.resources, app.lang)
-        {
-            app.open_help(&anchor);
-        }
         app.start_loading();
+        if !app.loader.is_loading() {
+            app.reveal();
+        }
         Ok(app)
     }
 
@@ -617,15 +629,18 @@ impl VehicleApp {
         if let Some(prompt) = self.prompt.take() {
             drop(prompt);
         }
-        if let Some(panel) = self.help_panel.take() {
-            panel.close();
-        }
         if let Some(mut viewer) = self.model_viewer.take() {
             viewer.close();
         }
         self.write_report();
         crate::app::remember_editor_session(self.form.hwnd, self.lang);
         self.next_editor
+    }
+
+    /// Shows the editor once it has its object (`HIDEEMPTYGUI` 66000).
+    fn reveal(&mut self) {
+        let welcome = std::mem::take(&mut self.opts.welcome_help);
+        crate::loading_screen::reveal(&self.form, welcome, self.lang, &self.resources);
     }
 
     fn poll_loader(&mut self) {
@@ -642,9 +657,11 @@ impl VehicleApp {
                         self.texts = self.resources.load_texts(self.lang).unwrap_or_default();
                         self.bind_default();
                         self.form.set_text("$LBAPPTITLE", "");
+                        self.reveal();
                     }
                     Err(error) => {
                         self.form.set_text("$LBAPPTITLE", "");
+                        self.reveal();
                         if !self.load_error_reported {
                             self.load_error_reported = true;
                             message_box(
@@ -777,7 +794,11 @@ impl VehicleApp {
 
     /// `SAVESHIPYARDS` (59448).
     fn save_yard(&self) {
-        let Some(requests) = self.yard.as_ref().and_then(|yard| yard.replace_modops().ok()) else {
+        let Some(requests) = self
+            .yard
+            .as_ref()
+            .and_then(|yard| yard.replace_modops().ok())
+        else {
             return;
         };
         let path = self.last_yard_path();
@@ -831,7 +852,7 @@ impl VehicleApp {
             });
             match selected {
                 Some(index) => form.comboex_select("$CPROJECTILE", index + 1),
-                None => form.comboex_clear_selection("$CPROJECTILE"),
+                None => form.comboex_select("$CPROJECTILE", 0),
             }
 
             // Skins list (`Object/Skins/SkinList/Item/SkinAssetGuid`).
@@ -905,35 +926,18 @@ impl VehicleApp {
                 }
             }
 
-            // Costs: 4 visible amount inputs, 6 hidden ingredient GUIDs.
-            for index in 0..4 {
-                let amount = model
-                    .costs
-                    .get(index)
-                    .and_then(|item| item.amount.as_deref())
-                    .unwrap_or("");
-                form.set_text(&format!("$IAMOUNT{}", index + 1), amount);
-            }
+            // XMLGETCOSTSFARMSFACTORIES (51196): 4 visible slots, 6 hidden GUIDs.
             for index in 0..6 {
-                let ingredient = model
-                    .costs
-                    .get(index)
-                    .and_then(|item| item.ingredient.as_deref())
-                    .unwrap_or("");
-                form.set_text(&format!("$IINGREDIENTGUID{}", index + 1), ingredient);
-            }
-            for index in 0..4 {
-                let ingredient = model
-                    .costs
-                    .get(index)
-                    .and_then(|item| item.ingredient.as_deref())
-                    .unwrap_or("");
-                self.icons().set_png(
-                    form,
-                    &format!("$BTINGREDIENT{}", index + 1),
-                    ingredient,
-                    "back_factory.bmp",
-                );
+                let (ingredient, amount) = cost_slot(&model.costs, index);
+                let slot = index + 1;
+                form.set_text(&format!("$IINGREDIENTGUID{slot}"), ingredient);
+                if index < 4 {
+                    form.set_text(&format!("$IAMOUNT{slot}"), amount);
+                    let picture = if amount.is_empty() { "" } else { ingredient };
+                    let button = format!("$BTINGREDIENT{slot}");
+                    self.icons()
+                        .set_png(form, &button, picture, "back_factory.bmp");
+                }
             }
             // Hidden maintenance GUID inputs.
             for index in 0..2 {
@@ -1127,9 +1131,6 @@ impl VehicleApp {
         if self.dispatch_model_viewer(event) {
             return;
         }
-        if self.dispatch_help(event) {
-            return;
-        }
         self.dispatch_main(event);
     }
 
@@ -1152,44 +1153,6 @@ impl VehicleApp {
                     &self.resources,
                     model_viewer_button_image(false),
                 );
-            }
-            return true;
-        }
-        false
-    }
-
-    /// Route events for the in-process help panel (`INFOBOX` → `HtmlPanel`):
-    /// panel button clicks/close go through `HtmlPanel::handle_event`; `Esc`
-    /// while the panel is visible closes it; the panel is dropped when hidden.
-    /// Returns `true` when the event was consumed by the panel.
-    fn dispatch_help(&mut self, event: UiEvent) -> bool {
-        let Some(panel) = self.help_panel.as_mut() else {
-            return false;
-        };
-        let panel_hwnd = panel.hwnd() as isize;
-        let belongs = matches!(
-            event,
-            UiEvent::Command { window, .. }
-                | UiEvent::Close { window }
-                | UiEvent::Destroyed { window }
-                if window == panel_hwnd
-        );
-        if belongs {
-            let command = panel.handle_event(event);
-            let website = matches!(command, Some(HtmlCommand::Website));
-            let hide = matches!(command, Some(HtmlCommand::Hide))
-                || matches!(event, UiEvent::Destroyed { .. });
-            if website {
-                let _ = panel.open_website();
-            }
-            if hide && let Some(panel) = self.help_panel.take() {
-                panel.close();
-            }
-            return true;
-        }
-        if panel.is_visible() && matches!(event, UiEvent::Key { vk, .. } if vk == 0x1B) {
-            if let Some(panel) = self.help_panel.take() {
-                panel.close();
             }
             return true;
         }
@@ -1239,8 +1202,7 @@ impl VehicleApp {
                     .var_by_hwnd(target as HWND)
                     .map(|var| self.form.text(var))
                     .unwrap_or_default();
-                if let Some(guid) =
-                    crate::mouse::object_behind_button(self.loaded.as_ref(), &text)
+                if let Some(guid) = crate::mouse::object_behind_button(self.loaded.as_ref(), &text)
                 {
                     self.load_search_result_guid(&guid);
                 }
@@ -1535,7 +1497,7 @@ impl VehicleApp {
             }
             "$M_DEFFERTILITY" => self.tools().open_fertility_dialog(),
             "$M_DEFGLOBAL" => self.tools().open_global_settings_dialog(),
-            "$M_DEFWORLDMAPPER" => self.request_editor(EditorKind::WorldMap),
+            "$M_DEFWORLDMAPPER" => crate::worldmap_app::open(self.form.hwnd, &self.opts),
             "$M_DEFGUIDMGR" => self.tools().open_guid_manager_dialog(),
             "$M_DEFEMERGENCY" => self.tools().open_emergency_dialog(),
             "$M_IGNOREMODS" => drop(self.tools().open_ignore_mods()),
@@ -1852,7 +1814,7 @@ impl VehicleApp {
             "$BTRESTORETRADE" => self.reset_all_trade(),
             "$BTLOADTRADE" => self.load_trade(true),
             "$BTSAVETRADE" => self.save_trade_dialog(),
-            "$BTSESSIONEDITOR" => self.request_editor(EditorKind::WorldMap),
+            "$BTSESSIONEDITOR" => crate::worldmap_app::open(self.form.hwnd, &self.opts),
             "$BTSTARTOPTIONS" => self.tools().open_global_settings_dialog(),
             // The 3x3 shipyard grid and its buttons are created hidden and
             // never shown in this editor (61567, 61791-61802).
@@ -2234,8 +2196,8 @@ impl VehicleApp {
                 .map(|guid| format!("{guid} [{}].xml\r\n", self.text_for(guid)))
                 .collect();
             let folder = editor_files.join("_lTemp");
-            if let Err(error) = fs::create_dir_all(&folder)
-                .and_then(|()| fs::write(folder.join("xml.list"), list))
+            if let Err(error) =
+                fs::create_dir_all(&folder).and_then(|()| fs::write(folder.join("xml.list"), list))
             {
                 eprintln!("warning: {}: {error}", folder.display());
             }
@@ -2685,33 +2647,9 @@ impl VehicleApp {
         self.quit = true;
     }
 
-    /// `INFOBOX($TAG, $_X, $_Y)` (68268–68274): in-process native `HtmlPanel`
-    /// (F49 `html_ui`), opened lazily and reused for later anchors. The panel
-    /// renders the shipped `html/<lang>/modtool.htm` (German fallback) as plain
-    /// text and keeps its own honest fallback message when the file is missing;
-    /// no external browser is launched.
-    fn open_help(&mut self, anchor: &str) {
-        if self.help_panel.is_none() {
-            let options = HtmlPanelOptions {
-                lang: self.lang,
-                ..HtmlPanelOptions::default()
-            };
-            match HtmlPanel::open(options, &self.resources) {
-                Ok(panel) => self.help_panel = Some(panel),
-                Err(error) => {
-                    message_box(
-                        self.form.hwnd,
-                        &format!("Could not open the help viewer (INFOBOX): {error}"),
-                        APP_TITLE,
-                        0x30,
-                    );
-                    return;
-                }
-            }
-        }
-        if let Some(panel) = self.help_panel.as_mut() {
-            panel.info_box(anchor);
-        }
+    /// `INFOBOX` (68268)
+    fn open_help(&self, chapter: &str) {
+        crate::help::show(chapter, self.lang, &self.resources);
     }
 
     // -----------------------------------------------------------------
@@ -2866,7 +2804,11 @@ impl VehicleApp {
         bundle: &VehicleExportBundle,
     ) -> Result<(), String> {
         let written = fs::write(path, &bundle.output).map_err(|error| error.to_string());
-        let mut report = format!("export_path: {}\nexport_ok: {}\n", path.display(), written.is_ok());
+        let mut report = format!(
+            "export_path: {}\nexport_ok: {}\n",
+            path.display(),
+            written.is_ok()
+        );
         match &written {
             Ok(()) => report.push_str(&format!(
                 "export_is_new: {}\nexport_changed: {}\nexport_description_guid: {}\nexport_notes: {:?}\n",
@@ -2888,6 +2830,10 @@ impl VehicleApp {
         let (Some(loaded), Some(state)) = (self.loaded.as_ref(), self.state.as_mut()) else {
             return Err("no ship loaded".to_owned());
         };
+        let source = read_current_asset(&self.resources);
+        if let Some(source) = source {
+            state.source_xml = source;
+        }
         let outcome = build_export(
             state,
             loaded,
@@ -2898,6 +2844,8 @@ impl VehicleApp {
         self.form.set_text("$IGUID_D", &state.description_guid);
         let mut notes = outcome.notes;
         let guid = state.guid().to_owned();
+        // The next save starts from what is saved now.
+        write_current_asset(&self.resources, &guid, &state.source_xml);
         let (mut output, lint, collector) = save_tools::append_export_triggers(
             &modops_wrapper(&author, &guid, &outcome.asset_xml, &[]),
             &ExportTriggers {
@@ -3131,12 +3079,6 @@ impl VehicleApp {
     pub fn test_export_to(&mut self, path: &Path) -> Result<(), String> {
         let bundle = self.build_export_bundle()?;
         self.write_export_file(path, &bundle)
-    }
-
-    /// Test/evidence instrumentation: the in-process help panel, if open.
-    #[doc(hidden)]
-    pub fn test_help_panel(&self) -> Option<&HtmlPanel> {
-        self.help_panel.as_ref()
     }
 
     /// Test/evidence instrumentation: the `GLOBALFINDER` catalog built from
@@ -3693,10 +3635,6 @@ mod tests {
         assert_eq!(xml.matches("<Template>Skin</Template>").count(), 2);
         assert!(!xml.contains("<ID>red</ID>"));
         assert!(texts.contains("Blue &amp; White") && texts.contains("A new look"));
-
-        // The session editor button switches editors.
-        app.handle_click("$BTSESSIONEDITOR");
-        assert_eq!(app.next_editor, Some(EditorKind::WorldMap));
     }
 
     #[test]
@@ -3728,7 +3666,10 @@ mod tests {
         assert!(!xml.contains("addnextsibling"));
         app.edit_yard(true);
         let (xml, _) = exported(&mut app);
-        assert!(xml.contains("AssemblyOptions/Item[Vehicle='100438']"), "{xml}");
+        assert!(
+            xml.contains("AssemblyOptions/Item[Vehicle='100438']"),
+            "{xml}"
+        );
 
         // The catalog still has the untouched ship.
         app.handle_click("$BTRELOAD");

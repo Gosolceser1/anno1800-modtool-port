@@ -13,7 +13,6 @@ use windows_sys::Win32::Foundation::HWND;
 
 use crate::app::{APP_TITLE, template_for_guid};
 use crate::form::{COL_GREEN, Lang, translate};
-use crate::html_ui::{HtmlPanel, close_info_box, dispatch_info_box, show_info_box};
 use crate::loader::LoadedCatalog;
 use crate::messages::Messages;
 use crate::native::{NativeForm, UiEvent, message_box};
@@ -27,8 +26,7 @@ const INPUT: &str = "$IASSETMANUAL";
 const TEMPLATE: &str = "zzzTrigger";
 const ASSETS: &str = "data/config/export/main/asset/assets.xml";
 
-const OBJECTS: &str =
-    "_pProductsAll;_tFarmsAll;_tFactoriesAll;_iItemsAll;_sShipsAll;_tPublicAll";
+const OBJECTS: &str = "_pProductsAll;_tFarmsAll;_tFactoriesAll;_iItemsAll;_sShipsAll;_tPublicAll";
 const MOD_OBJECTS: &str =
     "_pProductsMODS;_tFarmsMODS;_tFactoriesMODS;_iItemsMODS;_sShipsMODS;_tPublicMODS";
 const GROUPS: &str = "_lMenuAll;_lMenuConsumable;_lMenuGoods;_lMenuResidents;_lMenuTown;_lProdChainAll;_lProdChainMODs";
@@ -42,7 +40,6 @@ pub struct EmergencyDialog<'a> {
     lang: Lang,
     texts: &'a GameTexts,
     loaded: Option<&'a LoadedCatalog>,
-    help: Option<HtmlPanel>,
 }
 
 impl<'a> EmergencyDialog<'a> {
@@ -66,7 +63,6 @@ impl<'a> EmergencyDialog<'a> {
             lang,
             texts,
             loaded,
-            help: None,
         })
     }
 
@@ -147,7 +143,14 @@ impl<'a> EmergencyDialog<'a> {
             ..QuickRequest::new(filter, tag)
         };
         let owner = self.form.hwnd;
-        quick_load(owner, self.lang, &self.resources, self.loaded, self.texts, &request)
+        quick_load(
+            owner,
+            self.lang,
+            &self.resources,
+            self.loaded,
+            self.texts,
+            &request,
+        )
     }
 
     fn create_trigger(&mut self) {
@@ -207,16 +210,9 @@ impl<'a> EmergencyDialog<'a> {
                 self.form.listview_delete_selected(LIST);
             }
             "$BTHELPEMERGENCY" => {
-                let (lang, hwnd) = (self.lang, self.form.hwnd);
-                let anchor = "#emergency_trigger";
-                if let Err(error) =
-                    show_info_box(&mut self.help, &self.resources, lang, anchor, hwnd)
-                {
-                    self.messages.error(hwnd, &error);
-                }
+                crate::help::show("#emergency_trigger", self.lang, &self.resources);
             }
             "$BTCLOSEMODMAN" => {
-                close_info_box(&mut self.help);
                 return true;
             }
             _ => {}
@@ -231,7 +227,7 @@ impl ToolDialog for EmergencyDialog<'_> {
     }
 
     fn handle_event(&mut self, event: UiEvent) -> bool {
-        if dispatch_info_box(&mut self.help, event) || event.window() != self.form.hwnd as isize {
+        if event.window() != self.form.hwnd as isize {
             return false;
         }
         match event {

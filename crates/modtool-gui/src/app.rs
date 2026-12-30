@@ -18,7 +18,6 @@ use crate::finder_ui::FinderCatalog;
 use crate::form::{Condition, ControlSpec, FontSpec, Kind, Lang, Rect, WindowSpec, translate};
 use crate::form_data::{PRODUCT_CONTROLS, PRODUCT_MENUS, PRODUCT_WINDOW};
 use crate::history_side::HistoryHost;
-use crate::html_ui::{HtmlCommand, HtmlPanel, HtmlPanelOptions};
 use crate::loader::{CatalogLoader, LoadTarget, LoaderEvent, load_object};
 use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages};
 use crate::picker_support;
@@ -837,20 +836,6 @@ pub(crate) fn template_editor_kind(template: &str) -> Option<EditorKind> {
         .map(|index| KINDS[index])
 }
 
-/// If `guid` belongs to another one of the five main editors, return that
-/// editor kind (caller queues the GUID with [`request_load_guid`] and asks the
-/// loop to switch). `current` is the editor performing the lookup.
-pub(crate) fn cross_editor_kind_for_guid(
-    loaded: Option<&crate::loader::LoadedCatalog>,
-    editor_files: Option<&Path>,
-    guid: &str,
-    current: EditorKind,
-) -> Option<EditorKind> {
-    let template = template_for_guid(loaded, editor_files, guid)?;
-    let kind = template_editor_kind(&template)?;
-    (kind != current).then_some(kind)
-}
-
 /// True when [`run`] should execute the startup orchestration before entering
 /// the editor loop: normal interactive launches only; `--skip-startup`, the
 /// evidence/test helpers and `--no-load` skip it.
@@ -1186,7 +1171,7 @@ pub(crate) fn finish_startup_session(
     resources: &Resources,
     lang: Lang,
     editor: EditorKind,
-    window_origin: Option<(i32, i32)>,
+    (window_x, window_y): (i32, i32),
 ) -> Result<modtool_features::settings::ExitPlan, String> {
     if is_shipped_app_dir(app_dir, resources) {
         return Err(format!(
@@ -1215,10 +1200,8 @@ pub(crate) fn finish_startup_session(
     if let Some(mode) = app_mode_for_editor(editor) {
         settings.app_mode = mode;
     }
-    if let Some((x, y)) = window_origin {
-        settings.window_x = x;
-        settings.window_y = y;
-    }
+    settings.window_x = window_x;
+    settings.window_y = window_y;
     modtool_features::settings::prepare_exit(&mut settings, app_dir).map_err(|error| {
         // Even when INISAVE fails, never leave the crash marker behind.
         let _ = modtool_features::settings::clear_app_running(app_dir);
@@ -1246,34 +1229,18 @@ fn take_auto_install_models() -> Option<bool> {
 
 #[derive(Debug, Clone, Copy)]
 struct SessionObservation {
+    window: isize,
     lang: Lang,
-    window_origin: Option<(i32, i32)>,
 }
 
 static SESSION_OBSERVATION: Mutex<Option<SessionObservation>> = Mutex::new(None);
 
-/// Position of a window, unless it is minimized.
-fn hwnd_origin(hwnd: HWND) -> Option<(i32, i32)> {
-    if hwnd.is_null() || unsafe { windows_sys::Win32::UI::WindowsAndMessaging::IsIconic(hwnd) } != 0
-    {
-        return None;
-    }
-    let mut rect: windows_sys::Win32::Foundation::RECT = unsafe { std::mem::zeroed() };
-    if unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetWindowRect(hwnd, &mut rect) } != 0 {
-        Some((rect.left, rect.top))
-    } else {
-        None
-    }
-}
-
-/// Called at the end of each main editor's `run_loop`: remember the live
-/// window origin (`WM_MOVE` 66033–66040: `$G_GUI_X`/`$G_GUI_Y`) and active UI
-/// language for [`StartupExitGuard`].
-pub(crate) fn remember_editor_session(hwnd: HWND, lang: Lang) {
+/// The window and language of an editor that is closing.
+pub(crate) fn remember_editor_session(window: HWND, lang: Lang) {
     if let Ok(mut guard) = SESSION_OBSERVATION.lock() {
         *guard = Some(SessionObservation {
+            window: window as isize,
             lang,
-            window_origin: hwnd_origin(hwnd),
         });
     }
 }
@@ -1293,7 +1260,6 @@ struct StartupExitGuard {
     resources: Resources,
     lang: Lang,
     editor: EditorKind,
-    window_origin: Option<(i32, i32)>,
     /// `RELOADAPP` (65744) starts again without writing the caches.
     restart: bool,
     armed: bool,
@@ -1306,7 +1272,6 @@ impl StartupExitGuard {
             resources,
             lang,
             editor,
-            window_origin: None,
             restart: false,
             armed: true,
         }
@@ -1314,7 +1279,6 @@ impl StartupExitGuard {
 
     fn observe_session(&mut self, session: SessionObservation) {
         self.lang = session.lang;
-        self.window_origin = session.window_origin.or(self.window_origin);
     }
 
     fn set_editor(&mut self, editor: EditorKind) {
@@ -1327,7 +1291,6 @@ impl StartupExitGuard {
             text: translate(self.lang, "Writing cache..."),
             color: crate::infomsg_ui::COL_BLUE,
             forget: true,
-            editor_origin: self.window_origin,
             ..Default::default()
         };
         let _message = crate::infomsg_ui::show_info_msg(&options, &self.resources);
@@ -1348,7 +1311,7 @@ impl Drop for StartupExitGuard {
             &self.resources,
             self.lang,
             self.editor,
-            self.window_origin,
+            crate::native::editor_origin(),
         ) {
             Ok(plan) if plan.write_caches && !self.restart => self.write_caches(),
             Ok(_) => {}
@@ -1456,8 +1419,6 @@ pub struct App {
     demand_preview: Option<crate::demand_ui::DemandPreviewPanel>,
     choice: Option<crate::choice::QuickChoice>,
     choice_action: Option<ChoiceAction>,
-    /// In-process native help panel (`INFOBOX` → `HtmlPanel`, F49).
-    help_panel: Option<HtmlPanel>,
     /// One-shot test seam for the modal picker helpers.
     picker_seam: PickerSeam,
     /// Test/evidence override for the writable quicksave workspace root.
@@ -1511,12 +1472,16 @@ fn editor_after_close(closed: EditorKind, main: Option<EditorKind>) -> Option<Ed
 /// `DELETEGUIS` + `CREATE*GUI` switch.
 pub fn run(options: LaunchOptions) -> Result<(), String> {
     let mut options = options;
+    if let Some(origin) = options.x.take().zip(options.y.take()) {
+        crate::native::set_editor_origin(origin);
+    }
     let _ = take_editor_session();
     let _ = take_in_process_restart();
     let _ = take_auto_install_models();
     let _history = crate::history_side::CloseOnExit;
     let mut exit_guard: Option<StartupExitGuard> = None;
     let mut first_editor = true;
+    let mut old_editor: OldEditor = None;
     let mut main_editor: Option<EditorKind> = None;
     'run: loop {
         let resources = Resources::discover(
@@ -1552,9 +1517,6 @@ pub fn run(options: LaunchOptions) -> Result<(), String> {
             if std::mem::take(&mut options.last_editor) {
                 options.editor = editor_for_app_mode(started.settings.app_mode);
             }
-            if options.x.is_none() || options.y.is_none() {
-                (options.x, options.y) = crate::startup::saved_origin(&started.settings).unzip();
-            }
             options.welcome_help |= first_editor && started.welcome;
             crate::history_side::restore(&home);
             // Start-up wrote Temp/app_running (42987): every exit path below
@@ -1575,6 +1537,13 @@ pub fn run(options: LaunchOptions) -> Result<(), String> {
         if crate::paths::uses_home() {
             crate::save_tools::start_session(&resources);
         }
+        crate::loading_screen::show(
+            options.editor,
+            old_window(&old_editor),
+            options.lang,
+            &resources,
+        );
+        drop(old_editor.take());
         // Closes the title splash.
         drop(started);
         loop {
@@ -1594,44 +1563,18 @@ pub fn run(options: LaunchOptions) -> Result<(), String> {
             let mut editor_options = options.clone();
             editor_options.welcome_help = first_editor && options.welcome_help;
             first_editor = false;
-            let next = match editor_options.editor {
-                EditorKind::Product => App::new(editor_options)?.run_loop(),
-                EditorKind::Farm => crate::building_app::BuildingApp::new(
-                    editor_options,
-                    crate::building::BuildingKind::Farm,
-                )?
-                .run_loop(),
-                EditorKind::Factory => crate::building_app::BuildingApp::new(
-                    editor_options,
-                    crate::building::BuildingKind::Factory,
-                )?
-                .run_loop(),
-                EditorKind::Item => crate::item_app::ItemApp::new(editor_options)?.run_loop(),
-                EditorKind::Vehicle => {
-                    crate::vehicle_app::VehicleApp::new(editor_options)?.run_loop()
-                }
-                EditorKind::Public => crate::public_app::PublicApp::new(editor_options)?.run_loop(),
-                EditorKind::Docklands => {
-                    crate::docklands_app::DocklandsApp::new(editor_options)?.run_loop()
-                }
-                EditorKind::Research => {
-                    crate::research_app::ResearchApp::new(editor_options)?.run_loop()
-                }
-                EditorKind::WorldMap => {
-                    crate::worldmap_app::WorldMapApp::new(editor_options)?.run_loop()
-                }
-            };
-            if let Some(session) = take_editor_session() {
-                // `WM_MOVE` (66033): the next editor opens at the same place.
-                if let Some((x, y)) = session.window_origin {
-                    (options.x, options.y) = (Some(x), Some(y));
-                }
-                if let Some(guard) = exit_guard.as_mut() {
-                    guard.observe_session(session);
-                }
+            let kind = editor_options.editor;
+            let (editor, next) = run_editor(editor_options)?;
+            let session = take_editor_session();
+            let window = session.map_or(0, |session| session.window);
+            old_editor = Some((editor, window));
+            if let Some(session) = session
+                && let Some(guard) = exit_guard.as_mut()
+            {
+                guard.observe_session(session);
             }
-            if app_mode_for_editor(options.editor).is_some() {
-                main_editor = Some(options.editor);
+            if app_mode_for_editor(kind).is_some() {
+                main_editor = Some(kind);
             }
             if take_in_process_restart() {
                 // `RELOADAPP` (65744): the start-up runs again and opens the
@@ -1644,6 +1587,8 @@ pub fn run(options: LaunchOptions) -> Result<(), String> {
                     guard.restart = true;
                 }
                 crate::history_side::close();
+                // It is in the old language (52970).
+                crate::help::close();
                 continue 'run;
             }
             let next = next.or_else(|| {
@@ -1659,6 +1604,13 @@ pub fn run(options: LaunchOptions) -> Result<(), String> {
                     }
                     options.editor = editor;
                     options.guid = take_pending_load_guid();
+                    crate::loading_screen::show(
+                        editor,
+                        old_window(&old_editor),
+                        options.lang,
+                        &resources,
+                    );
+                    drop(old_editor.take());
                 }
                 None => {
                     let _ = take_pending_load_guid();
@@ -1667,6 +1619,60 @@ pub fn run(options: LaunchOptions) -> Result<(), String> {
             }
         }
     }
+}
+
+/// An editor that was left, with its window: it stays on the screen until the
+/// loading window covers it.
+type OldEditor = Option<(Box<dyn std::any::Any>, isize)>;
+
+fn old_window(editor: &OldEditor) -> HWND {
+    editor.as_ref().map_or(0, |(_, window)| *window) as HWND
+}
+
+type Left = (Box<dyn std::any::Any>, Option<EditorKind>);
+
+/// Opens an editor; returns it with the next one when it is left.
+fn run_editor(options: LaunchOptions) -> Result<Left, String> {
+    fn run<E: 'static>(mut editor: E, run_loop: fn(&mut E) -> Option<EditorKind>) -> Left {
+        let next = run_loop(&mut editor);
+        (Box::new(editor), next)
+    }
+    use crate::building_app::BuildingApp;
+    let kind = options.editor;
+    Ok(match kind {
+        EditorKind::Product => run(App::new(options)?, App::run_loop),
+        EditorKind::Farm | EditorKind::Factory => {
+            let kind = match kind {
+                EditorKind::Farm => crate::building::BuildingKind::Farm,
+                _ => crate::building::BuildingKind::Factory,
+            };
+            run(BuildingApp::new(options, kind)?, BuildingApp::run_loop)
+        }
+        EditorKind::Item => {
+            use crate::item_app::ItemApp as Editor;
+            run(Editor::new(options)?, Editor::run_loop)
+        }
+        EditorKind::Vehicle => {
+            use crate::vehicle_app::VehicleApp as Editor;
+            run(Editor::new(options)?, Editor::run_loop)
+        }
+        EditorKind::Public => {
+            use crate::public::PublicApp as Editor;
+            run(Editor::new(options)?, Editor::run_loop)
+        }
+        EditorKind::Docklands => {
+            use crate::docklands_app::DocklandsApp as Editor;
+            run(Editor::new(options)?, Editor::run_loop)
+        }
+        EditorKind::Research => {
+            use crate::research_app::ResearchApp as Editor;
+            run(Editor::new(options)?, Editor::run_loop)
+        }
+        EditorKind::WorldMap => {
+            use crate::worldmap_app::WorldMapApp as Editor;
+            run(Editor::new(options)?, Editor::run_loop)
+        }
+    })
 }
 
 impl crate::history_side::HistoryHost for App {
@@ -1768,7 +1774,6 @@ impl App {
             demand_preview: None,
             choice: None,
             choice_action: None,
-            help_panel: None,
             picker_seam: PickerSeam::default(),
             quick_root_override: None,
             export_root_override: None,
@@ -1782,13 +1787,10 @@ impl App {
             _menu_owner: MenuOwner::Main,
         };
         app.initialise_product_controls();
-        app.form.show();
-        if app.opts.welcome_help
-            && let Some(anchor) = welcome_anchor_if_due(&app.resources, app.lang)
-        {
-            app.open_help(&anchor);
-        }
         app.start_loading();
+        if !app.loader.is_loading() {
+            app.reveal();
+        }
         Ok(app)
     }
 
@@ -1868,9 +1870,6 @@ impl App {
         if let Some(choice) = self.choice.take() {
             drop(choice);
         }
-        if let Some(panel) = self.help_panel.take() {
-            panel.close();
-        }
         if self.demand.is_some() && self.model.is_some() {
             self.save_demand_values();
         }
@@ -1879,6 +1878,12 @@ impl App {
         self.write_report();
         remember_editor_session(self.form.hwnd, self.lang);
         self.next_editor
+    }
+
+    /// Shows the editor once it has its object (`HIDEEMPTYGUI` 66000).
+    fn reveal(&mut self) {
+        let welcome = std::mem::take(&mut self.opts.welcome_help);
+        crate::loading_screen::reveal(&self.form, welcome, self.lang, &self.resources);
     }
 
     fn poll_loader(&mut self) {
@@ -1895,9 +1900,11 @@ impl App {
                         self.texts = self.resources.load_texts(self.lang).unwrap_or_default();
                         self.bind_default_product();
                         self.form.set_text("$LBAPPTITLE", "");
+                        self.reveal();
                     }
                     Err(error) => {
                         self.form.set_text("$LBAPPTITLE", "");
+                        self.reveal();
                         if !self.load_error_reported {
                             self.load_error_reported = true;
                             message_box(
@@ -2376,48 +2383,7 @@ impl App {
                 return;
             }
         }
-        if self.dispatch_help(event) {
-            return;
-        }
         self.dispatch_main(event);
-    }
-
-    /// Route events for the in-process help panel (`INFOBOX` → `HtmlPanel`):
-    /// panel button clicks/close go through `HtmlPanel::handle_event`; `Esc`
-    /// while the panel is visible closes it; the panel is dropped when hidden.
-    /// Returns `true` when the event was consumed by the panel.
-    fn dispatch_help(&mut self, event: UiEvent) -> bool {
-        let Some(panel) = self.help_panel.as_mut() else {
-            return false;
-        };
-        let panel_hwnd = panel.hwnd() as isize;
-        let belongs = matches!(
-            event,
-            UiEvent::Command { window, .. }
-                | UiEvent::Close { window }
-                | UiEvent::Destroyed { window }
-                if window == panel_hwnd
-        );
-        if belongs {
-            let command = panel.handle_event(event);
-            let website = matches!(command, Some(HtmlCommand::Website));
-            let hide = matches!(command, Some(HtmlCommand::Hide))
-                || matches!(event, UiEvent::Destroyed { .. });
-            if website {
-                let _ = panel.open_website();
-            }
-            if hide && let Some(panel) = self.help_panel.take() {
-                panel.close();
-            }
-            return true;
-        }
-        if panel.is_visible() && matches!(event, UiEvent::Key { vk, .. } if vk == 0x1B) {
-            if let Some(panel) = self.help_panel.take() {
-                panel.close();
-            }
-            return true;
-        }
-        false
     }
 
     /// Events while the modal `QUICKCHOICE` dialog is open.
@@ -2578,18 +2544,19 @@ impl App {
     }
 
     fn handle_notify(&mut self, id: u32, code: u32) {
+        const NM_CLICK: i32 = -2;
         const NM_DBLCLK: i32 = -3;
         match self.form.var_by_control_id(id) {
             // 71639: a click or a new selection
             Some("$LPRODUCTLISTS") if matches!(code as i32, -2 | -101) => {
                 self.select_warehouse_row();
             }
-            Some("$PRODPOP_LRESIDENTSLIST") => {
-                self.select_demand_row_from_list();
-                if code as i32 == NM_DBLCLK {
-                    self.ask_residents_max();
-                }
-            }
+            // 45096: only a click shows the values
+            Some("$PRODPOP_LRESIDENTSLIST") => match code as i32 {
+                NM_CLICK => self.select_demand_row_from_list(),
+                NM_DBLCLK => self.ask_residents_max(),
+                _ => {}
+            },
             _ => {}
         }
     }
@@ -2990,8 +2957,8 @@ impl App {
         crate::demand_ui::DemandLayout::new(root)
     }
 
-    /// `LOADPRODUCTXML` → `REFRESHDEMAND(0)` (50421) + `REFRESHDEMANDVALUES`
-    /// (50199–50270): rebuild the demand editor for the current model.
+    /// `LOADPRODUCTXML` → `REFRESHDEMAND(0)` (50421): the consumers of the
+    /// loaded product.
     fn refresh_demand_panel(&mut self) {
         let Some(model) = self.model.as_ref() else {
             self.demand = None;
@@ -3034,8 +3001,9 @@ impl App {
         }
     }
 
-    /// `REFRESHDEMAND(0)` (50327–50369): rebuild `$PRODPOP_LRESIDENTSLIST`,
-    /// select the first row and run `REFRESHDEMANDVALUES`.
+    /// `REFRESHDEMAND(0)` (50327–50369): rebuild `$PRODPOP_LRESIDENTSLIST` and
+    /// select the first row. Its values are shown when it is clicked; until
+    /// then the amount is the one of the last population.
     fn reload_demand_rows(&mut self) {
         let result = {
             let Some(demand) = self.demand.as_mut() else {
@@ -3063,12 +3031,14 @@ impl App {
                 if let Some(index) = selected {
                     self.form.listview_select("$PRODPOP_LRESIDENTSLIST", index);
                 }
+                if let Some(amount) = &report.amount_override {
+                    self.form.set_text("$PRODPOPVALUES[1]", amount);
+                }
             }
             Err(_) => {
                 self.render_demand_rows(&[]);
             }
         }
-        self.render_demand_values();
     }
 
     /// `REFRESHDEMANDVALUES()` (50199–50270): caption, inputs, enable state
@@ -3262,6 +3232,7 @@ impl App {
             crate::save_tools::refresh_build_menus(&self.resources, &home);
         }
         self.reload_demand_rows();
+        self.render_demand_values();
         self.update_demand_preview();
     }
 
@@ -3367,7 +3338,7 @@ impl App {
             }
             "$M_DEFFERTILITY" => self.tools().open_fertility_dialog(),
             "$M_DEFGLOBAL" => self.tools().open_global_settings_dialog(),
-            "$M_DEFWORLDMAPPER" => self.request_editor(EditorKind::WorldMap),
+            "$M_DEFWORLDMAPPER" => crate::worldmap_app::open(self.form.hwnd, &self.opts),
             "$M_DEFGUIDMGR" => self.tools().open_guid_manager_dialog(),
             "$M_DEFEMERGENCY" => self.tools().open_emergency_dialog(),
             "$M_IGNOREMODS" => drop(self.tools().open_ignore_mods()),
@@ -3446,33 +3417,9 @@ impl App {
         self.quit = true;
     }
 
-    /// `INFOBOX($TAG, $_X, $_Y)` (68268–68274): in-process native `HtmlPanel`
-    /// (F49 `html_ui`), opened lazily and reused for later anchors. The panel
-    /// renders the shipped `html/<lang>/modtool.htm` (German fallback) as plain
-    /// text and keeps its own honest fallback message when the file is missing;
-    /// no external browser is launched.
-    fn open_help(&mut self, anchor: &str) {
-        if self.help_panel.is_none() {
-            let options = HtmlPanelOptions {
-                lang: self.lang,
-                ..HtmlPanelOptions::default()
-            };
-            match HtmlPanel::open(options, &self.resources) {
-                Ok(panel) => self.help_panel = Some(panel),
-                Err(error) => {
-                    message_box(
-                        self.form.hwnd,
-                        &format!("Could not open the help viewer (INFOBOX): {error}"),
-                        APP_TITLE,
-                        0x30,
-                    );
-                    return;
-                }
-            }
-        }
-        if let Some(panel) = self.help_panel.as_mut() {
-            panel.info_box(anchor);
-        }
+    /// `INFOBOX` (68268)
+    fn open_help(&self, chapter: &str) {
+        crate::help::show(chapter, self.lang, &self.resources);
     }
 
     /// `IMPORTOBJECT()` (49386–49394): blocking native `QUICKLOAD("", "*", 2,
@@ -3729,7 +3676,9 @@ impl App {
         let mut notes: Vec<String> = Vec::new();
         // The original edits `Temp\\export\\current\\assets.xml`, a copy of the
         // loaded object with its template values (50405).
-        let (mut document, node) = match model.export_copy(loaded) {
+        let working_copy = crate::editor_tools::read_current_asset(&self.resources)
+            .and_then(|xml| modtool_core::asset_xml::Document::parse(&xml).ok());
+        let (mut document, node) = match model.export_copy(loaded, working_copy) {
             Ok(copy) => copy,
             Err(error) => {
                 message_box(self.form.hwnd, &error, "ERROR", 0x30);
@@ -4146,12 +4095,6 @@ impl App {
     // -----------------------------------------------------------------
     // Test / evidence instrumentation
     // -----------------------------------------------------------------
-
-    /// Test/evidence instrumentation: the in-process help panel, if open.
-    #[doc(hidden)]
-    pub fn test_help_panel(&self) -> Option<&HtmlPanel> {
-        self.help_panel.as_ref()
-    }
 
     /// Test/evidence instrumentation: the `GLOBALFINDER` catalog built from
     /// the loaded catalog.
@@ -5088,7 +5031,7 @@ mod tests {
             &resources,
             Lang::English,
             EditorKind::Public,
-            Some((2633, 73)),
+            (2633, 73),
         )
         .expect("finish startup session");
         assert!(plan.running_marker_removed);
@@ -5153,7 +5096,7 @@ mod tests {
             &shipped_resources,
             Lang::English,
             EditorKind::Public,
-            Some((1, 2)),
+            (1, 2),
         )
         .expect_err("shipped tree refused");
         assert!(error.contains("read-only shipped ModTool tree"), "{error}");

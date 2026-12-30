@@ -160,6 +160,7 @@
 //!   from [`generate_icon_library_with_progress`] is driven by
 //!   `crates/modtool-gui/src/icon_ui.rs`) and `SHOWINFOMSG` feedback.
 
+use modtool_core::autoit::autoit_int;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
@@ -401,30 +402,6 @@ fn replace_ci(haystack: &str, needle: &str, replacement: &str) -> String {
     }
     result.push_str(&haystack[start..]);
     result
-}
-
-/// AutoIt `Int()`-style integer conversion: leading whitespace, optional sign
-/// and leading ASCII digits (no digits → `0`).
-fn autoit_int(value: &str) -> i64 {
-    let trimmed = value.trim_start();
-    let mut chars = trimmed.chars().peekable();
-    let mut sign = 1i64;
-    if let Some(&first) = chars.peek() {
-        if first == '-' {
-            sign = -1;
-            chars.next();
-        } else if first == '+' {
-            chars.next();
-        }
-    }
-    let digits: String = chars.take_while(char::is_ascii_digit).collect();
-    if digits.is_empty() {
-        return 0;
-    }
-    digits
-        .parse::<i64>()
-        .map(|value| value.saturating_mul(sign))
-        .unwrap_or(if sign < 0 { i64::MIN } else { i64::MAX })
 }
 
 fn is_windows_reserved_stem(stem: &str) -> bool {
@@ -2844,16 +2821,6 @@ pub fn blend_icon_over_base_files(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn autoit_int_matches_leading_number_parsing() {
-        assert_eq!(autoit_int("123"), 123);
-        assert_eq!(autoit_int("  -45abc"), -45);
-        assert_eq!(autoit_int("+7"), 7);
-        assert_eq!(autoit_int("abc"), 0);
-        assert_eq!(autoit_int(""), 0);
-        assert_eq!(autoit_int("0"), 0);
-    }
 
     #[test]
     fn template_arrays_contain_source_values_and_classify_case_insensitively() {

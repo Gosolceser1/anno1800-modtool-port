@@ -28,7 +28,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetFocus, IsWindowEnabled}
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AdjustWindowRectEx, EnumChildWindows, EnumWindows, GW_OWNER, GWL_EXSTYLE, GWL_STYLE,
     GetClassNameW, GetClientRect, GetDlgCtrlID, GetLayeredWindowAttributes, GetSystemMetrics,
-    GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW, IsWindow,
+    GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
     IsWindowVisible, LWA_COLORKEY, PostMessageW, SendMessageW, WM_CHAR, WM_CLOSE, WM_GETTEXT,
     WM_KEYDOWN, WM_SETTEXT,
 };
@@ -3034,112 +3034,4 @@ fn dialog_windows_are_visible_children_of_owner_and_real_close_notifies() {
     assert!(unsafe { IsWindowVisible(yes) } != 0);
     assert_eq!(unsafe { IsWindowVisible(cancel) }, 0);
     assert_eq!(style_of(yes) & 0x4000_0000, 0x4000_0000, "WS_CHILD");
-}
-
-#[test]
-fn modal_desaturation_helper_matches_desaturategui_on_off() {
-    use image::{Rgba, RgbaImage};
-    use modtool_gui::dialogs::{
-        DESATURATE_DEFAULT, ModalDesaturation, active_desaturation, desaturation_value,
-        desaturation_value_in, set_desaturation_override,
-    };
-
-    // INI loader: missing AssetEditor.ini → default 0 (INILOAD 55134), and
-    // `desaturate_value=-50` is read from the file.
-    let temp = tempfile::tempdir().unwrap();
-    assert_eq!(desaturation_value_in(temp.path()), DESATURATE_DEFAULT);
-    assert_eq!(desaturation_value_in(temp.path()), 0);
-    std::fs::write(
-        temp.path().join("AssetEditor.ini"),
-        "desaturate_value=-50\r\n",
-    )
-    .unwrap();
-    assert_eq!(desaturation_value_in(temp.path()), -50);
-
-    let resources = resources();
-    let parent = make_parent("dialogs-desaturation");
-
-    // $G_DESATURATE_VALUE = 0: DESATURATEGUI_ON returns 0 (74560), no guard,
-    // parent stays enabled.
-    set_desaturation_override(Some(0));
-    assert_eq!(desaturation_value(&resources), 0);
-    let inactive = ModalDesaturation::on(parent.hwnd, &resources);
-    assert!(!inactive.enabled());
-    assert!(!inactive.active());
-    assert_eq!(unsafe { IsWindowEnabled(parent.hwnd) }, 1);
-    drop(inactive);
-
-    // Non-zero setting: guard disables the parent for its lifetime, restores
-    // it on off()/Drop and is visible through active_desaturation().
-    set_desaturation_override(Some(-50));
-    assert_eq!(desaturation_value(&resources), -50);
-    let guard = ModalDesaturation::on(parent.hwnd, &resources);
-    assert!(guard.enabled() && guard.active());
-    assert_eq!(guard.parent(), parent.hwnd);
-    assert_eq!(guard.saturation(), -50);
-    assert_eq!(guard.step(), -20);
-    assert_eq!(unsafe { IsWindowEnabled(parent.hwnd) }, 0);
-    let status = active_desaturation(parent.hwnd).expect("guard registered");
-    assert_eq!(
-        (status.parent, status.saturation, status.step),
-        (parent.hwnd, -50, -20)
-    );
-    // Off-screen parents may capture or fall back to guard-only; both are valid.
-    if guard.painted() {
-        assert!(guard.overlay_hwnd().is_some());
-    } else {
-        assert!(guard.last_error().is_some());
-    }
-    guard.off();
-    assert_eq!(unsafe { IsWindowEnabled(parent.hwnd) }, 1);
-    assert!(active_desaturation(parent.hwnd).is_none());
-
-    // Fixed call site DESATURATEGUI_ON($PARENT, -50, -25): still gated by the
-    // setting (74560) and reports the explicit step.
-    set_desaturation_override(Some(0));
-    let gated = ModalDesaturation::fixed(parent.hwnd, &resources, -50, -25);
-    assert!(!gated.active());
-    assert_eq!(unsafe { IsWindowEnabled(parent.hwnd) }, 1);
-    drop(gated);
-    set_desaturation_override(Some(-50));
-    let fixed = ModalDesaturation::fixed(parent.hwnd, &resources, -50, -25);
-    assert!(fixed.active());
-    assert_eq!((fixed.saturation(), fixed.step()), (-50, -25));
-    assert_eq!(unsafe { IsWindowEnabled(parent.hwnd) }, 0);
-    assert_eq!(active_desaturation(parent.hwnd).unwrap().step, -25);
-    drop(fixed);
-    assert_eq!(unsafe { IsWindowEnabled(parent.hwnd) }, 1);
-    assert!(active_desaturation(parent.hwnd).is_none());
-
-    // GUITRANSLATOR's own dimming is unconditional (does not check
-    // $G_DESATURATE_VALUE) and uses -100 step -5.
-    set_desaturation_override(Some(0));
-    let translator = ModalDesaturation::unconditional(parent.hwnd, -100, -5);
-    assert!(translator.active());
-    assert_eq!((translator.saturation(), translator.step()), (-100, -5));
-    assert_eq!(unsafe { IsWindowEnabled(parent.hwnd) }, 0);
-    drop(translator);
-    assert_eq!(unsafe { IsWindowEnabled(parent.hwnd) }, 1);
-
-    // Desaturation::on_with_capture seam: a synthetic non-blank frame paints
-    // the overlay; off() destroys it and restores the parent.
-    let painted = ModalDesaturation::with_capture(parent.hwnd, -50, -25, &|_, rect| {
-        let (width, height) = (rect.2.max(1) as u32, rect.3.max(1) as u32);
-        Ok(RgbaImage::from_pixel(
-            width,
-            height,
-            Rgba([220, 40, 30, 255]),
-        ))
-    });
-    assert!(painted.active());
-    assert!(painted.painted(), "last_error={:?}", painted.last_error());
-    let overlay = painted.overlay_hwnd().expect("overlay child created");
-    assert_ne!(unsafe { IsWindow(overlay) }, 0);
-    assert!(active_desaturation(parent.hwnd).unwrap().painted);
-    painted.off();
-    assert_eq!(unsafe { IsWindow(overlay) }, 0, "overlay destroyed on off");
-    assert_eq!(unsafe { IsWindowEnabled(parent.hwnd) }, 1);
-    assert!(active_desaturation(parent.hwnd).is_none());
-
-    set_desaturation_override(None);
 }

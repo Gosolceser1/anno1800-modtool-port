@@ -1733,7 +1733,9 @@ pub fn host_menus(menu_xml: &Path, guid: &str) -> Result<Vec<String>, BuildMenuE
     let doc = parse_document(menu_xml)?;
     let mut hosts: Vec<String> = Vec::new();
     for modop in doc.descendants_named(doc.root(), "ModOp") {
-        if modop_item_buildings(&doc, modop).iter().any(|item| item == guid)
+        if modop_item_buildings(&doc, modop)
+            .iter()
+            .any(|item| item == guid)
             && let Some(host) = doc.attr(modop, "GUID").map(|host| host.trim().to_owned())
             && !hosts.contains(&host)
         {
@@ -1885,11 +1887,7 @@ pub fn export_custom_assets(
     let root = root_modops(&target)?;
     let of = |doc: &Document| -> Vec<NodeId> {
         doc.descendants_named(doc.root(), "ModOp")
-            .filter(|modop| {
-                guids
-                    .iter()
-                    .any(|guid| modop_belongs_to(doc, *modop, guid))
-            })
+            .filter(|modop| guids.iter().any(|guid| modop_belongs_to(doc, *modop, guid)))
             .collect()
     };
     for modop in of(&target) {
@@ -4237,7 +4235,8 @@ enum OpOutcome {
 enum SegmentPredicate {
     None,
     Position(usize),
-    BuildingEquals(String),
+    /// `Name=X`: a child element with this text.
+    ChildEquals(String, String),
     /// `Building=X or (position()=N and (not(../Item[Building='X'])))`, the
     /// predicate emitted by `OUTPUTBUILDMENU` and the new-menu writers.
     Fallback {
@@ -4288,8 +4287,12 @@ fn parse_predicate(predicate: &str) -> Option<SegmentPredicate> {
             },
         });
     }
-    if let Some(value) = strip_field(predicate, "Building") {
-        return Some(SegmentPredicate::BuildingEquals(value.to_owned()));
+    if let Some((name, value)) = predicate.split_once('=') {
+        let name = name.trim();
+        if !name.is_empty() && name.chars().all(char::is_alphanumeric) {
+            let value = strip_quotes(value).to_owned();
+            return Some(SegmentPredicate::ChildEquals(name.to_owned(), value));
+        }
     }
     if let Some(rest) = predicate.strip_prefix("position()=") {
         return rest
@@ -4327,7 +4330,7 @@ fn parse_segment(segment: &str) -> Option<(String, SegmentPredicate)> {
 /// Evaluate the XPath subset used by build-menu ModOps.
 ///
 /// Supported: absolute or relative `/A/B/...` steps, exact child names (and
-/// `*`), `[N]`, `[position()=N]`, `[Building=X]`, and the generated
+/// `*`), `[N]`, `[position()=N]`, `[Name=X]`, and the generated
 /// `[Building=X or (position()=N and (not(../Item[Building='X'])))]`
 /// predicate.  Returns `None` for unsupported syntax (including general
 /// XPath expressions), `Some(vec![])` when the path is valid but matches
@@ -4387,9 +4390,9 @@ fn eval_path(doc: &Document, scope: NodeId, path: &str) -> Option<Vec<NodeId>> {
                         next.push(candidates[*position - 1]);
                     }
                 }
-                SegmentPredicate::BuildingEquals(value) => {
+                SegmentPredicate::ChildEquals(name, value) => {
                     next.extend(candidates.into_iter().filter(|candidate| {
-                        child_text(doc, *candidate, "Building").as_deref() == Some(value.as_str())
+                        child_text(doc, *candidate, name).as_deref() == Some(value.as_str())
                     }));
                 }
                 SegmentPredicate::Fallback { position, building } => {

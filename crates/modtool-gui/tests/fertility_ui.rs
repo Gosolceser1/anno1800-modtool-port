@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use modtool_features::editors::{FERTILITY_ROWS, FertilityCheck};
-use modtool_gui::dialogs::{active_desaturation, set_desaturation_override};
+use modtool_gui::desaturate::{is_desaturated, set_test_setting};
 use modtool_gui::fertility_ui::{FertilityDialog, FertilityLayout, FertilityOptions, checkbox_var};
 use modtool_gui::form::{ControlSpec, Kind, Lang};
 use modtool_gui::form_data_extra::form;
@@ -454,31 +454,6 @@ fn fertility_dialog_creates_real_win32_controls() {
 }
 
 #[test]
-fn fertility_help_missing_file_is_honest_notice() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let texts_dir = dir.path().join("texts");
-    write_texts(&texts_dir);
-    let mut res = resources(&texts_dir);
-    res.modtool_dir = Some(dir.path().join("missing_modtool"));
-    let parent = parent_window(&res);
-    let layout = layout(dir.path());
-    let mut dialog =
-        FertilityDialog::open(&res, options(parent.hwnd, Lang::English, layout)).expect("dialog");
-    assert!(!send_command(&mut dialog, "$BTHELPFERT"));
-    assert!(dialog.help_panel().is_none());
-    assert!(
-        dialog
-            .last_notice
-            .as_deref()
-            .is_some_and(|notice| notice.contains("#fertilities") && notice.contains("not found")),
-        "{:?}",
-        dialog.last_notice
-    );
-    assert!(send_command(&mut dialog, "$BTCANCELFRT"));
-    assert!(dialog.done);
-}
-
-#[test]
 fn fertility_dialog_edits_restore_save_and_import_round_trip() {
     let dir = tempfile::tempdir().expect("tempdir");
     let texts_dir = dir.path().join("texts");
@@ -502,20 +477,8 @@ fn fertility_dialog_edits_restore_save_and_import_round_trip() {
     assert_eq!(dialog.last_notice.as_deref(), Some("No mods found."));
     assert!(!dialog.done);
 
-    // Help button: INFOBOX("#fertilities") opens the native F49 HtmlPanel at
-    // #fertilities; Esc closes the help panel only, the dialog stays open.
-    let notice_before_help = dialog.last_notice.clone();
     assert!(!send_command(&mut dialog, "$BTHELPFERT"));
-    let help = dialog.help_panel().expect("native help panel");
-    assert!(help.is_visible());
-    assert_eq!(help.current_tag(), "#fertilities");
-    assert_eq!(dialog.last_notice, notice_before_help);
-    assert!(!dialog.handle_event(UiEvent::Key {
-        vk: 0x1B,
-        ctrl: false,
-        window: 0,
-    }));
-    assert!(dialog.help_panel().is_none());
+    assert!(modtool_gui::help::window().is_some());
     assert!(!dialog.done);
 
     // Edits: remove potato from Old World, add it to New World, add 114236 to
@@ -751,8 +714,9 @@ fn fertility_dialog_blocking_loop_closes_and_reenables_parent() {
     write_texts(&texts_dir);
     let res = resources(&texts_dir);
     let parent = parent_window(&res);
+    parent.show();
     // $G_DESATURATE_VALUE = -50: DESATURATEGUI_ON($PARENT, -50) (58708).
-    set_desaturation_override(Some(-50));
+    set_test_setting(Some(-50));
     let parent_raw = parent.hwnd as isize;
 
     // Esc closes the blocking loop.
@@ -763,22 +727,16 @@ fn fertility_dialog_blocking_loop_closes_and_reenables_parent() {
     .expect("fertility dialog");
     let hwnd = dialog.form.hwnd as isize;
     let poster = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(80));
-        let status = active_desaturation(parent_raw as HWND)
-            .expect("fertility desaturation active during the modal loop");
-        assert_eq!(status.parent, parent_raw as HWND);
-        assert_eq!((status.saturation, status.step), (-50, -20));
+        let grey = wait_until_desaturated(parent_raw as HWND);
         unsafe {
             PostMessageW(hwnd as HWND, WM_KEYDOWN, VK_ESCAPE as usize, 0);
         }
+        assert!(grey);
     });
     dialog.run();
     poster.join().unwrap();
     assert!(parent.is_enabled(), "parent re-enabled after modal loop");
-    assert!(
-        active_desaturation(parent.hwnd).is_none(),
-        "fertility desaturation released"
-    );
+    assert!(!is_desaturated(parent.hwnd));
 
     // WM_CLOSE closes the blocking loop too.
     let dialog = FertilityDialog::open(
@@ -788,19 +746,17 @@ fn fertility_dialog_blocking_loop_closes_and_reenables_parent() {
     .expect("fertility dialog");
     let hwnd = dialog.form.hwnd as isize;
     let poster = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(80));
-        let status = active_desaturation(parent_raw as HWND)
-            .expect("fertility desaturation active during the modal loop");
-        assert_eq!((status.saturation, status.step), (-50, -20));
+        let grey = wait_until_desaturated(parent_raw as HWND);
         unsafe {
             PostMessageW(hwnd as HWND, WM_CLOSE, 0, 0);
         }
+        assert!(grey);
     });
     dialog.run();
     poster.join().unwrap();
     assert!(parent.is_enabled());
-    assert!(active_desaturation(parent.hwnd).is_none());
-    set_desaturation_override(None);
+    assert!(!is_desaturated(parent.hwnd));
+    set_test_setting(None);
 
     // Non-blocking close event and $BTCANCELFRT.
     let mut dialog = FertilityDialog::open(
@@ -819,4 +775,12 @@ fn fertility_dialog_blocking_loop_closes_and_reenables_parent() {
     .expect("fertility dialog");
     assert!(send_command(&mut dialog, "$BTCANCELFRT"));
     assert!(dialog.done);
+}
+
+/// The dialog must be closed in any case, or the test would never end.
+fn wait_until_desaturated(window: HWND) -> bool {
+    (0..500).any(|_| {
+        std::thread::sleep(Duration::from_millis(10));
+        is_desaturated(window)
+    })
 }

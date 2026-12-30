@@ -5,7 +5,7 @@ use std::fs;
 use std::time::{Duration, Instant};
 
 use modtool_features::translation::{ControlEditOutcome, GuiTranslations};
-use modtool_gui::dialogs::{active_desaturation, set_desaturation_override};
+use modtool_gui::desaturate::{is_desaturated, set_test_setting};
 use modtool_gui::form::{Lang, WindowSpec};
 use modtool_gui::native::{CreateOptions, NativeForm, UiEvent, inspect};
 use modtool_gui::resources::Resources;
@@ -550,15 +550,13 @@ fn blocking_gui_translator_disables_parent_and_pumps_real_messages() {
     let expected_local = app_dir.join("local").join("trans_eng.xml");
     // GUITRANSLATOR dims unconditionally (74593–74611), independent of
     // $G_DESATURATE_VALUE = 0.
-    set_desaturation_override(Some(0));
+    set_test_setting(Some(0));
 
     let driver = std::thread::spawn(move || {
         let parent = parent_raw as HWND;
         let dialog = wait_modal_dialog(parent);
         assert_eq!(unsafe { IsWindowEnabled(parent) }, 0, "parent disabled");
-        let status = active_desaturation(parent).expect("translator dimming active");
-        assert_eq!(status.parent, parent);
-        assert_eq!((status.saturation, status.step), (-100, -5));
+        assert!(is_desaturated(parent));
         // Click Reset ($RELOAD = first control -> id 1000) with BM_CLICK.
         let reload = unsafe { GetDlgItem(dialog, 1000) };
         assert!(!reload.is_null(), "$RELOAD button exists");
@@ -583,10 +581,7 @@ fn blocking_gui_translator_disables_parent_and_pumps_real_messages() {
         0,
         "parent re-enabled"
     );
-    assert!(
-        active_desaturation(parent.hwnd).is_none(),
-        "translator dimming released"
-    );
+    assert!(!is_desaturated(parent.hwnd));
     assert!(find_owned_dialog(parent.hwnd).is_none(), "panel destroyed");
     let local_text = fs::read_to_string(&expected_local).unwrap();
     assert!(local_text.contains("<Translations>"));
@@ -596,8 +591,7 @@ fn blocking_gui_translator_disables_parent_and_pumps_real_messages() {
     let driver = std::thread::spawn(move || {
         let parent = parent_raw as HWND;
         let dialog = wait_modal_dialog(parent);
-        let status = active_desaturation(parent).expect("translator dimming active");
-        assert_eq!((status.saturation, status.step), (-100, -5));
+        assert!(is_desaturated(parent));
         unsafe {
             PostMessageW(dialog, WM_KEYDOWN, VK_ESCAPE, 0);
         }
@@ -606,7 +600,7 @@ fn blocking_gui_translator_disables_parent_and_pumps_real_messages() {
     driver.join().unwrap();
     assert_eq!(outcome.resets, 0);
     assert!(!outcome.changed);
-    assert!(active_desaturation(parent.hwnd).is_none());
+    assert!(!is_desaturated(parent.hwnd));
     assert!(find_owned_dialog(parent.hwnd).is_none());
-    set_desaturation_override(None);
+    set_test_setting(None);
 }
