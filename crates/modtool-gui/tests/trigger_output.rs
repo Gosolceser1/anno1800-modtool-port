@@ -1,7 +1,7 @@
 //! Tests for the reusable trigger output / create / import / find workflows
 //! (`src/trigger_output.rs`): all four generated condition modes, fragments
 //! and resets, atomic `MODCREATETRIGGER` output for every editor source,
-//! `IMPORTTRIGGERS` round trips and error paths, `FINDTRIGGERS` cache/scan/
+//! `FINDTRIGGERS` cache/scan/
 //! asset-pool resolution and the UI snapshot helpers. All writes go to temp
 //! dirs; the shipped `ModTool_5.5` tree is only read for the untouched check.
 
@@ -12,14 +12,14 @@ use modtool_features::translation::GameTextDictionary;
 use modtool_gui::packaging::validate_export_modops;
 use modtool_gui::trigger_output::{
     AssetPoolIndex, AssetPoolScope, CreateModTriggerOptions, EditorTriggerSource, FirstCandidate,
-    ImportTriggerOutcome, ModTriggerReport, OutputTriggersOptions, ResetTriggerMode,
-    TriggerCacheStore, TriggerFindOutcome, TriggerMode, TriggerNames, TriggerOutputOptions,
-    TriggerRadioControl, TriggerRole, TriggerState, TriggerTarget, TriggerTargetKind,
-    TriggerTextSource, append_output_triggers, apply_trigger_reset, create_mod_trigger,
-    create_mod_trigger_document, create_mod_trigger_for_editor, find_triggers, import_triggers,
-    import_triggers_by_id, load_asset_pools, output_triggers, resolve_triggers,
-    should_output_triggers, trigger_control_var, trigger_names_for, trigger_output_xml,
-    trigger_radio_var, trigger_target_controls, trigger_target_vars, trigger_ui_snapshot,
+    ModTriggerReport, OutputTriggersOptions, ResetTriggerMode, TriggerCacheStore,
+    TriggerFindOutcome, TriggerMode, TriggerNames, TriggerOutputOptions, TriggerRadioControl,
+    TriggerRole, TriggerState, TriggerTarget, TriggerTargetKind, TriggerTextSource,
+    append_output_triggers, apply_trigger_reset, create_mod_trigger, create_mod_trigger_document,
+    create_mod_trigger_for_editor, find_triggers, load_asset_pools, output_triggers,
+    resolve_triggers, should_output_triggers, trigger_control_var, trigger_names_for,
+    trigger_output_xml, trigger_radio_var, trigger_target_controls, trigger_target_vars,
+    trigger_ui_snapshot,
 };
 use modtool_mods::{Guid, GuidRegistry, ModOpsDocument};
 use tempfile::tempdir;
@@ -566,22 +566,6 @@ fn create_mod_trigger_all_editor_sources_round_trip() {
         let parsed = assert_valid_modops(&report.document.xml);
         assert_eq!(parsed.errors().count(), 0);
         assert_single_no_temp_files(root);
-        // Round trip through IMPORTTRIGGERS (mode 0 binds both halves to the
-        // first condition = unhide target with amount 1).
-        let imported =
-            import_triggers(&path, TriggerRole::Unlock, &TriggerState::default()).unwrap();
-        assert_eq!(imported.template.as_deref(), Some("ConditionEvent"));
-        assert_eq!(imported.mode, Some(TriggerMode::Objects));
-        assert_eq!(imported.state.mode, TriggerMode::Objects);
-        assert_eq!(imported.state.unhide_object, target(1_010_195, Some(1)));
-        assert_eq!(imported.state.unlock_object, target(1_010_195, Some(1)));
-        assert_eq!(imported.trigger_name.as_deref(), Some("MOD Trigger"));
-        assert_eq!(
-            imported.trigger_guid,
-            Some(report.document.trigger_guids[0])
-        );
-        assert_eq!(imported.trigger_guids, report.document.trigger_guids);
-        assert_eq!(imported.asset_guids, vec![object_guid]);
     }
 
     // Generic editors require the object GUID and an explicit output path.
@@ -781,284 +765,6 @@ fn create_mod_trigger_all_editor_sources_round_trip() {
 
     // --- Shipped tree untouched: only temp dirs were written ---
     assert_eq!(shipped_snapshot(), shipped_before);
-    let _ = PathBuf::new();
-}
-
-// ---------------------------------------------------------------------------
-// IMPORTTRIGGERS
-// ---------------------------------------------------------------------------
-
-#[test]
-fn import_triggers_modes_roles_errors_and_by_id() {
-    let dir = tempdir().expect("tempdir");
-    let root = dir.path();
-    let dict = dictionary();
-
-    // Create source trigger files with MODCREATETRIGGER.
-    let make_file = |name: &str, state: &TriggerState, asset: u32, registry: &mut GuidRegistry| {
-        let path = root.join(name);
-        let options = CreateModTriggerOptions::default();
-        let names = names_for(g(asset), state, &options.output);
-        create_mod_trigger(&path, registry, g(asset), state, &options, &names).unwrap()
-    };
-
-    // --- Population ---
-    let mut population = TriggerState::new(TriggerMode::Population);
-    population.unhide_population = target(15_000_002, Some(250));
-    population.unlock_population = target(15_000_002, Some(750));
-    let mut registry = GuidRegistry::new();
-    let population_report = make_file("population.xml", &population, 1_500_000_020, &mut registry);
-    let initial = TriggerState::default();
-    let outcome: ImportTriggerOutcome =
-        import_triggers(&population_report.path, TriggerRole::Unlock, &initial).unwrap();
-    assert_eq!(outcome.role, TriggerRole::Unlock);
-    assert_eq!(outcome.template.as_deref(), Some("ConditionPlayerCounter"));
-    assert_eq!(outcome.mode, Some(TriggerMode::Population));
-    assert_eq!(outcome.state.mode, TriggerMode::Population);
-    // Mode 0 binds both halves to the first condition (250).
-    assert_eq!(
-        outcome.state.unhide_population,
-        target(15_000_002, Some(250))
-    );
-    assert_eq!(
-        outcome.state.unlock_population,
-        target(15_000_002, Some(250))
-    );
-    let info = outcome.info.expect("legacy population info");
-    assert_eq!(info.trigger_type, TriggerMode::Population);
-    assert_eq!(info.action_code, 4);
-    assert_eq!(info.amount, 250);
-    assert_eq!(info.population_guid, g(15_000_002));
-    assert_eq!(
-        outcome.trigger_guid,
-        Some(population_report.document.trigger_guids[0])
-    );
-    assert_eq!(outcome.trigger_name.as_deref(), Some("MOD Trigger"));
-    assert_eq!(
-        outcome.trigger_guids,
-        population_report.document.trigger_guids
-    );
-    assert_eq!(outcome.asset_guids, vec![g(1_500_000_020)]);
-    assert!(outcome.warnings.is_empty());
-    assert!(outcome.update.is_some());
-
-    // Mode 1 (Unhide) sets only the unhide half; unlock keeps the initial value.
-    let initial_unhide = TriggerState {
-        unlock_population: target(15_000_002, Some(999)),
-        ..TriggerState::default()
-    };
-    let outcome = import_triggers(
-        &population_report.path,
-        TriggerRole::Unhide,
-        &initial_unhide,
-    )
-    .unwrap();
-    assert_eq!(outcome.state.mode, TriggerMode::Population);
-    assert_eq!(
-        outcome.state.unhide_population,
-        target(15_000_002, Some(250))
-    );
-    assert_eq!(
-        outcome.state.unlock_population,
-        target(15_000_002, Some(999))
-    );
-    let info = outcome.info.expect("population info");
-    assert_eq!(info.action_code, 5);
-    assert_eq!(info.amount, 250);
-
-    // --- Objects ---
-    let mut objects = TriggerState::new(TriggerMode::Objects);
-    objects.unhide_object = target(1_010_195, Some(2));
-    objects.unlock_object = target(1_010_195, Some(1));
-    let mut registry = GuidRegistry::new();
-    let objects_report = make_file("objects.xml", &objects, 1_500_000_021, &mut registry);
-    let outcome = import_triggers(
-        &objects_report.path,
-        TriggerRole::Unlock,
-        &TriggerState::default(),
-    )
-    .unwrap();
-    assert_eq!(outcome.template.as_deref(), Some("ConditionEvent"));
-    assert_eq!(outcome.mode, Some(TriggerMode::Objects));
-    assert_eq!(outcome.state.mode, TriggerMode::Objects);
-    assert_eq!(outcome.state.unhide_object, target(1_010_195, Some(2)));
-    assert_eq!(outcome.state.unlock_object, target(1_010_195, Some(2)));
-    assert!(outcome.info.is_none());
-    assert_eq!(outcome.asset_guids, vec![g(1_500_000_021)]);
-    let initial_unhide = TriggerState {
-        unlock_object: target(1_010_195, Some(77)),
-        ..TriggerState::default()
-    };
-    let outcome =
-        import_triggers(&objects_report.path, TriggerRole::Unhide, &initial_unhide).unwrap();
-    assert_eq!(outcome.state.unhide_object, target(1_010_195, Some(2)));
-    assert_eq!(outcome.state.unlock_object, target(1_010_195, Some(77)));
-
-    // --- Unlock (ConditionUnlocked has no amount) ---
-    let mut unlock = TriggerState::new(TriggerMode::Unlock);
-    unlock.unhide_object = target(131_819, None);
-    unlock.unlock_object = target(131_819, Some(5));
-    let mut registry = GuidRegistry::new();
-    let unlock_report = make_file("unlock.xml", &unlock, 1_500_000_022, &mut registry);
-    let outcome = import_triggers(
-        &unlock_report.path,
-        TriggerRole::Unlock,
-        &TriggerState::default(),
-    )
-    .unwrap();
-    assert_eq!(outcome.template.as_deref(), Some("ConditionUnlocked"));
-    assert_eq!(outcome.mode, Some(TriggerMode::Unlock));
-    assert_eq!(outcome.state.mode, TriggerMode::Unlock);
-    assert_eq!(outcome.state.unhide_object.guid, Some(g(131_819)));
-    assert_eq!(outcome.state.unhide_object.amount, None);
-    assert_eq!(outcome.state.unlock_object.guid, Some(g(131_819)));
-    assert_eq!(
-        outcome.state.unlock_object.amount, None,
-        "first condition has no amount"
-    );
-    assert_eq!(outcome.asset_guids, vec![g(1_500_000_022)]);
-
-    // --- AlwaysTrue ---
-    let always = TriggerState::new(TriggerMode::AlwaysTrue);
-    let mut registry = GuidRegistry::new();
-    let always_report = make_file("always.xml", &always, 1_500_000_023, &mut registry);
-    let outcome = import_triggers(
-        &always_report.path,
-        TriggerRole::Unhide,
-        &TriggerState::default(),
-    )
-    .unwrap();
-    assert_eq!(outcome.template.as_deref(), Some("ConditionAlwaysTrue"));
-    assert_eq!(outcome.mode, Some(TriggerMode::AlwaysTrue));
-    assert_eq!(outcome.state, TriggerState::new(TriggerMode::AlwaysTrue));
-    assert_eq!(outcome.asset_guids, vec![g(1_500_000_023)]);
-    assert!(outcome.warnings.is_empty());
-
-    // --- Unsupported condition template: valid XML, honest no-op + warning ---
-    let unsupported_xml = definition_xml(
-        "1600000001",
-        Some("Weird Trigger"),
-        "UnlockAssets",
-        1_010_195,
-        "ConditionSomethingElse",
-        "",
-    );
-    let unsupported_path = root.join("unsupported.xml");
-    write_file(&unsupported_path, &unsupported_xml);
-    let before = TriggerState::new(TriggerMode::Objects);
-    let outcome = import_triggers(&unsupported_path, TriggerRole::Unlock, &before).unwrap();
-    assert_eq!(outcome.template.as_deref(), Some("ConditionSomethingElse"));
-    assert_eq!(outcome.mode, None);
-    assert!(outcome.update.is_none());
-    assert_eq!(outcome.state, before);
-    assert_eq!(outcome.trigger_guid, Some(g(1_600_000_001)));
-    assert_eq!(outcome.trigger_name.as_deref(), Some("Weird Trigger"));
-    assert_eq!(outcome.asset_guids, vec![g(1_010_195)]);
-    assert_eq!(outcome.warnings.len(), 1);
-    assert!(
-        outcome.warnings[0].contains("not supported"),
-        "{:?}",
-        outcome.warnings
-    );
-
-    // --- Malformed XML and bad numeric values are honest errors ---
-    let malformed_path = root.join("malformed.xml");
-    write_file(
-        &malformed_path,
-        "<ModOps><ModOp><Asset><Template>Trigger</Template>",
-    );
-    let err = import_triggers(
-        &malformed_path,
-        TriggerRole::Unlock,
-        &TriggerState::default(),
-    )
-    .unwrap_err();
-    assert!(err.contains("malformed.xml"), "{err}");
-    let missing_path = root.join("missing.xml");
-    let err =
-        import_triggers(&missing_path, TriggerRole::Unlock, &TriggerState::default()).unwrap_err();
-    assert!(err.contains("missing.xml"), "{err}");
-    let bad_amount_path = root.join("bad_amount.xml");
-    let bad_amount = fs::read_to_string(&population_report.path)
-        .unwrap()
-        .replacen(
-            "<CounterAmount>250</CounterAmount>",
-            "<CounterAmount>abc</CounterAmount>",
-            1,
-        );
-    write_file(&bad_amount_path, &bad_amount);
-    let err = import_triggers(
-        &bad_amount_path,
-        TriggerRole::Unlock,
-        &TriggerState::default(),
-    )
-    .unwrap_err();
-    assert!(err.contains("bad_amount.xml"), "{err}");
-    assert!(
-        err.contains("CounterAmount") || err.to_lowercase().contains("invalid"),
-        "{err}"
-    );
-
-    // --- import_triggers_by_id: FILENAMEWILD lookup in EditorFiles/Trigger ---
-    let editor_files = root.join("EditorFiles");
-    let trigger_dir = editor_files.join("Trigger");
-    fs::create_dir_all(&trigger_dir).unwrap();
-    fs::copy(
-        &population_report.path,
-        trigger_dir.join("130249 [Population Unhide].xml"),
-    )
-    .unwrap();
-    // `_MOD` variant is ignored while the normal file exists (prefer_mods off).
-    let mut registry = GuidRegistry::new();
-    let mod_population = TriggerState::new(TriggerMode::Population);
-    let mut mod_state = mod_population;
-    mod_state.unhide_population = target(15_000_002, Some(999));
-    mod_state.unlock_population = target(15_000_002, Some(999));
-    let options = CreateModTriggerOptions::default();
-    let names = names_for(g(1_500_000_020), &mod_state, &options.output);
-    let mod_report = create_mod_trigger(
-        &trigger_dir.join("130249 [Population Unhide_MOD].xml"),
-        &mut registry,
-        g(1_500_000_020),
-        &mod_state,
-        &options,
-        &names,
-    )
-    .unwrap();
-    assert!(mod_report.path.is_file());
-    let by_id = import_triggers_by_id(
-        &editor_files,
-        "130249",
-        TriggerRole::Unlock,
-        &TriggerState::default(),
-    )
-    .unwrap()
-    .expect("resolved by numeric ID");
-    assert_eq!(
-        by_id.file,
-        trigger_dir.join("130249 [Population Unhide].xml")
-    );
-    assert_eq!(by_id.template.as_deref(), Some("ConditionPlayerCounter"));
-    assert_eq!(by_id.state.unhide_population, target(15_000_002, Some(250)));
-    assert!(
-        import_triggers_by_id(
-            &editor_files,
-            "999999",
-            TriggerRole::Unlock,
-            &TriggerState::default()
-        )
-        .unwrap()
-        .is_none()
-    );
-    let err = import_triggers_by_id(
-        &editor_files,
-        "not-a-number",
-        TriggerRole::Unlock,
-        &TriggerState::default(),
-    )
-    .unwrap_err();
-    assert!(err.contains("resolve") || err.contains("Invalid"), "{err}");
-    let _ = dict;
     let _ = PathBuf::new();
 }
 

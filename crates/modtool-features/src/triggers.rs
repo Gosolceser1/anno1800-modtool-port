@@ -72,17 +72,10 @@
 //!    selects from the correct lists independently. The unrelated
 //!    `ProductionChain/*.xml` early-return guard is removed (only trigger
 //!    definitions matter); the dead `FeatureUnlock` loop is omitted.
-//! 3. Cache restore (`FINDTRIGGERS` 63336–63392) silently dropped cached
-//!    targets that did not match the saved radio type. The port restores every
-//!    cached target and reports malformed cache fields as warnings instead of
-//!    ignoring them.
-//! 4. `IMPORTTRIGGERS` only handled `ConditionPlayerCounter`, used a
-//!    line-oriented path parser, and re-resolved the chosen file by ID (which
-//!    could load a different `_MOD` variant than the one selected). The port
-//!    imports all four condition kinds with the tolerant DOM and imports the
-//!    exact candidate file chosen by `FINDTRIGGERS`; a missing file/`Other`
-//!    template is explicit (`Ok(None)`/`update: None`) instead of an empty
-//!    array with no explanation.
+//! 3. Malformed fields of a cache file are reported as warnings.
+//! 4. `IMPORTTRIGGERS` re-resolved the chosen file by ID, which could load
+//!    another `_MOD` variant than the one selected; the port imports the file
+//!    that `FINDTRIGGERS` chose.
 //! 5. `FINDINASSETPOOL` compared numeric strings with `Int()` (lossy for
 //!    non-numeric values) and looked up `xml.List` case-sensitively. The port
 //!    uses typed GUIDs and a case-insensitive list lookup (plus `xml.list`).
@@ -103,10 +96,6 @@
 //!    of being silent, and amount `0`/empty still means `1`.
 //! 10. Every file operation is checked and returns structured errors; cache
 //!     and output writes are atomic temp-file renames.
-//! 11. `IMPORTTRIGGERS`/`FINDTRIGGERS` radio selection now also covers
-//!     `ConditionEvent`, `ConditionUnlocked` and `ConditionAlwaysTrue`; the
-//!     legacy mode-0 "set both sides" / mode-1 "set unhide side only" binding
-//!     intended for population triggers is applied uniformly.
 //!
 //! # GUI-only operations left for the native GUI
 //!
@@ -454,14 +443,6 @@ impl TriggerTargetUpdate {
         }
         if let Some(amount) = self.amount {
             target.amount = Some(amount);
-        }
-    }
-
-    /// Copy an existing target into an update (both parts are always set).
-    fn from_target(target: TriggerTarget) -> Self {
-        Self {
-            guid: target.guid,
-            amount: target.amount,
         }
     }
 }
@@ -2811,8 +2792,7 @@ pub fn read_trigger_state_file(path: &Path) -> Result<TriggerFileRead, TriggerEr
 
 /// Legacy `$TRIGGERINFO` result of `IMPORTTRIGGERS` for population triggers:
 /// `[G_TRIGGER_TYPE_POPULATION, G_TRIGGER_ACTION_UNHIDE|UNLOCK, amount,
-/// population GUID]` (lines 63502–63516). Other condition kinds have richer
-/// state in [`TriggerImport::update`] and leave `info` as `None`.
+/// population GUID]` (lines 63502–63516).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ImportedTriggerInfo {
     /// `$G_TRIGGER_TYPE_POPULATION` (always [`TriggerMode::Population`] here).
@@ -2839,7 +2819,7 @@ pub struct TriggerImport {
     pub trigger_guid: Option<Guid>,
     /// Effective template of the first condition.
     pub template: Option<String>,
-    /// State update; `None` when the file has no supported condition.
+    /// State update; `None` when the file has no population condition.
     pub update: Option<TriggerStateUpdate>,
     /// Legacy four-field population info, when applicable.
     pub info: Option<ImportedTriggerInfo>,
@@ -2869,43 +2849,26 @@ fn import_from_read(read: &TriggerFileRead, path: &Path, role: TriggerRole) -> T
     let Some(mode) = update.mode else {
         return base;
     };
+    if mode != TriggerMode::Population {
+        return base;
+    }
     let mut imported = TriggerStateUpdate {
         mode: Some(mode),
         ..TriggerStateUpdate::default()
     };
     let mut info = None;
-    match mode {
-        TriggerMode::AlwaysTrue => {}
-        TriggerMode::Objects | TriggerMode::Unlock => {
-            // The first condition describes the target; mode 0 binds both
-            // halves, mode 1 only overrides the unhide half.
-            let target = TriggerTargetUpdate::from_target(TriggerTarget {
-                guid: update.unhide_object.guid,
-                amount: update.unhide_object.amount,
-            });
-            imported.unhide_object = target;
-            if role == TriggerRole::Unlock {
-                imported.unlock_object = target;
-            }
+    let target = update.unhide_population;
+    if let (Some(population_guid), Some(amount)) = (target.guid, target.amount) {
+        imported.unhide_population = target;
+        if role == TriggerRole::Unlock {
+            imported.unlock_population = target;
         }
-        TriggerMode::Population => {
-            let target = TriggerTargetUpdate::from_target(TriggerTarget {
-                guid: update.unhide_population.guid,
-                amount: update.unhide_population.amount,
-            });
-            imported.unhide_population = target;
-            if role == TriggerRole::Unlock {
-                imported.unlock_population = target;
-            }
-            if let (Some(population_guid), Some(amount)) = (target.guid, target.amount) {
-                info = Some(ImportedTriggerInfo {
-                    trigger_type: TriggerMode::Population,
-                    action_code: role.cache_action_code(),
-                    amount,
-                    population_guid,
-                });
-            }
-        }
+        info = Some(ImportedTriggerInfo {
+            trigger_type: TriggerMode::Population,
+            action_code: role.cache_action_code(),
+            amount,
+            population_guid,
+        });
     }
     TriggerImport {
         update: Some(imported),
@@ -2917,19 +2880,10 @@ fn import_from_read(read: &TriggerFileRead, path: &Path, role: TriggerRole) -> T
 /// `IMPORTTRIGGERS` (lines 63483–63519) for an explicit trigger definition
 /// file.
 ///
-/// The legacy function only imported `ConditionPlayerCounter` from the first
-/// condition; the port imports all supported kinds:
-///
-/// * `Unlock` (mode 0): sets both unhide and unlock targets from the first
-///   condition (legacy bind semantics).
-/// * `Unhide` (mode 1): sets only the unhide target.
-/// * `AlwaysTrue`: sets the mode only.
-/// * Unsupported/`Other` templates: `update: None`, `template` still reported.
-///
-/// The radio is always set for a recognized condition, even if some values
-/// are missing (matching the legacy `HANDLETRIGGERRADIO` call before the
-/// value checks). The line-oriented `GETVALUEXML` parser is replaced by the
-/// tolerant DOM, so single-line XML and wrapped `<ModOps>` files work.
+/// Only a population condition (`ConditionPlayerCounter`) changes the editor:
+/// it chooses the radio button, and with both values it fills the targets.
+/// `Unlock` (mode 0) sets both sides, `Unhide` (mode 1) the unhide side. For
+/// every other condition `update` is `None`.
 pub fn import_trigger_file(path: &Path, role: TriggerRole) -> Result<TriggerImport, TriggerError> {
     let read = read_trigger_state_file(path)?;
     Ok(import_from_read(&read, path, role))
@@ -3599,11 +3553,9 @@ impl TriggerCacheStore {
     /// Load `_tTriggers/<GUID>.xml` (`FINDTRIGGERS` cache branch, lines
     /// 63334–63393). Returns `Ok(None)` when no cache exists.
     ///
-    /// All eight fields are restored into the state. The mode is derived from
-    /// the saved unlock trigger type and the presence of its required target
-    /// (population: context + amount; objects/unlock: object GUID + amount),
-    /// falling back to `AlwaysTrue` exactly like the legacy switch. Malformed
-    /// fields produce warnings instead of being dropped silently.
+    /// The unlock side decides the mode. Only values that fit their saved type
+    /// are shown; a missing unhide side gets the unlock values. Malformed
+    /// fields produce warnings.
     pub fn load_state(&self, guid: Guid) -> Result<Option<TriggerCacheRestore>, TriggerError> {
         let path = self.cache_path(guid);
         let bytes = match fs::read(&path) {
@@ -3646,61 +3598,40 @@ impl TriggerCacheStore {
 
         let unhide_type = cache_type_field(field(0), 0, &mut warnings);
         let unlock_type = cache_type_field(field(4), 4, &mut warnings);
-        if let (Some(unhide), Some(unlock)) = (unhide_type, unlock_type)
-            && unhide != unlock
-        {
-            warnings.push(format!(
-                "trigger cache stores different unhide/unlock trigger types ({unhide:?} vs {unlock:?}); the unlock type decides the mode"
-            ));
-        }
         check_cache_action(field(1), 1, TRIGGER_ACTION_UNHIDE, &mut warnings);
         check_cache_action(field(5), 5, TRIGGER_ACTION_UNLOCK, &mut warnings);
 
-        let unhide_population = TriggerTarget {
-            guid: cache_guid_field(field(3), 3, &mut warnings),
-            amount: cache_amount_field(field(2), 2, &mut warnings),
+        let mut target = |guid: usize, amount: usize| {
+            let target = TriggerTarget {
+                guid: cache_guid_field(field(guid), guid, &mut warnings),
+                amount: cache_amount_field(field(amount), amount, &mut warnings),
+            };
+            (target.guid.is_some() && target.amount.is_some()).then_some(target)
         };
-        let unlock_population = TriggerTarget {
-            guid: cache_guid_field(field(7), 7, &mut warnings),
-            amount: cache_amount_field(field(6), 6, &mut warnings),
+        let is_population = |mode: Option<TriggerMode>| mode == Some(TriggerMode::Population);
+        let is_object = |mode: Option<TriggerMode>| {
+            matches!(mode, Some(TriggerMode::Objects | TriggerMode::Unlock))
         };
-        let unhide_object = TriggerTarget {
-            guid: cache_guid_field(field(9), 9, &mut warnings),
-            amount: cache_amount_field(field(8), 8, &mut warnings),
-        };
-        let unlock_object = TriggerTarget {
-            guid: cache_guid_field(field(11), 11, &mut warnings),
-            amount: cache_amount_field(field(10), 10, &mut warnings),
-        };
+        let unhide_population = target(3, 2).filter(|_| is_population(unhide_type));
+        let unlock_population = target(7, 6).filter(|_| is_population(unlock_type));
+        let unhide_object = target(9, 8).filter(|_| is_object(unhide_type));
+        let unlock_object = target(11, 10).filter(|_| is_object(unlock_type));
 
-        let mode = match unlock_type {
-            Some(TriggerMode::Population)
-                if unlock_population.guid.is_some() && unlock_population.amount.is_some() =>
-            {
-                TriggerMode::Population
+        let mut state = TriggerState::default();
+        if let (Some(target), Some(mode)) = (unlock_population.or(unlock_object), unlock_type) {
+            state.mode = mode;
+            if is_population(unlock_type) {
+                state.unlock_population = target;
+            } else {
+                state.unlock_object = target;
             }
-            Some(TriggerMode::Objects)
-                if unlock_object.guid.is_some() && unlock_object.amount.is_some() =>
-            {
-                TriggerMode::Objects
-            }
-            Some(TriggerMode::Unlock)
-                if unlock_object.guid.is_some() && unlock_object.amount.is_some() =>
-            {
-                TriggerMode::Unlock
-            }
-            _ => TriggerMode::AlwaysTrue,
-        };
-        Ok(Some(TriggerCacheRestore {
-            state: TriggerState {
-                mode,
-                unhide_object,
-                unlock_object,
-                unhide_population,
-                unlock_population,
-            },
-            warnings,
-        }))
+        }
+        if let Some(target) = unhide_population.or(unlock_population) {
+            state.unhide_population = target;
+        } else if let Some(target) = unhide_object.or(unlock_object) {
+            state.unhide_object = target;
+        }
+        Ok(Some(TriggerCacheRestore { state, warnings }))
     }
 
     /// Resolve `FILENAMEWILD(@ScriptDir & "\\EditorFiles\\Trigger\\" & $GUID)`
