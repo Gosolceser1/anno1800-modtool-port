@@ -243,6 +243,11 @@
 //!   `CREATELANGUAGE`/`CREATEDICTIONARIES` dictionary layer.
 //! * The `$QUIET = 0` `SHOWINFOMSG("", "Writing cache...")` overlay is GUI
 //!   state and not shown by the helper.
+//! * `CACHEFILES` also terminates a running `ModelView.exe` helper
+//!   (61325–61329; the port spawns no helper processes) and refreshes the
+//!   in-memory `$G_MODSACTIVE`/`$G_MODSMODTOOL` folder-name arrays from
+//!   `<game>\mods` and `new_mods` (61430–61442). Those arrays have no file
+//!   output; editor mod lists are owned by the editors/mod manager.
 //!
 //! # Exact phase labels (observed + AutoIt)
 //!
@@ -1773,7 +1778,11 @@ pub fn write_temp_valid_cache(
     app_dir: &Path,
     report: &ValidAssetsReport,
 ) -> Result<PathBuf, String> {
-    write_temp_cache_bytes(app_dir, VALID_CACHE_FILE, report.valid_cache_text().as_bytes())
+    write_temp_cache_bytes(
+        app_dir,
+        VALID_CACHE_FILE,
+        report.valid_cache_text().as_bytes(),
+    )
 }
 
 /// `CACHEFILES` 61355–61360: write `<app_dir>/Temp/history.cache` (first line
@@ -1890,7 +1899,10 @@ fn run_cache_files(app_dir: &Path, resources: &Resources, exit: bool) -> CacheFi
     let settings = Settings::load(app_dir)
         .map(|load| load.settings)
         .unwrap_or_default();
-    let language = settings.effective_game_language(app_dir).as_str().to_owned();
+    let language = settings
+        .effective_game_language(app_dir)
+        .as_str()
+        .to_owned();
     report.preserved_cachebuilder_files = editor_cache_file_names(&language)
         .into_iter()
         .filter(|name| !(exit && name == USED_GUIDS_CACHE_FILE))
@@ -2035,9 +2047,10 @@ fn write_id_cache(
         if let Some(path) = find_res_cache_file(app_dir, resources, name) {
             match fs::read(&path) {
                 Ok(bytes) => source_text = Some(decode_legacy_text(&bytes)),
-                Err(error) => report
-                    .warnings
-                    .push(format!("CACHEFILES: cannot read {}: {error}", path.display())),
+                Err(error) => report.warnings.push(format!(
+                    "CACHEFILES: cannot read {}: {error}",
+                    path.display()
+                )),
             }
         }
     }
@@ -2189,10 +2202,7 @@ fn ensure_temp_cache_dir(app_dir: &Path) -> Result<PathBuf, String> {
                 ));
             }
             if !metadata.is_dir() {
-                return Err(format!(
-                    "app dir is not a directory: {}",
-                    app_dir.display()
-                ));
+                return Err(format!("app dir is not a directory: {}", app_dir.display()));
             }
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
@@ -2208,10 +2218,7 @@ fn ensure_temp_cache_dir(app_dir: &Path) -> Result<PathBuf, String> {
                 ));
             }
             if !metadata.is_dir() {
-                return Err(format!(
-                    "Temp path is not a directory: {}",
-                    temp.display()
-                ));
+                return Err(format!("Temp path is not a directory: {}", temp.display()));
             }
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {

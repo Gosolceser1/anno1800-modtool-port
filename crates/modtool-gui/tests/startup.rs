@@ -27,12 +27,12 @@ use modtool_gui::quicksave::CleanupReport;
 use modtool_gui::resources::Resources;
 use modtool_gui::settings_ui::{IniLoadOutcome, IniLoadResult};
 use modtool_gui::startup::{
-    CACHE_INTACT_FILES, CRASH_PROMPT_TEXT, CacheFilesReport, DEFAULT_SESSION_NAME,
-    FAMILY_ID_CACHE_FILES, GLOBAL_IMAGE_FILES, HISTORY_CACHE_FILE, IGNORE_CACHE_FILE,
-    MOD_PROD_CHAINS_CACHE_FILE, PHASE_CLEANING_UP, PHASE_COMPLETE_INHERITANCES,
-    PHASE_CONVERTING_ICONS, PHASE_CREATE_COLLECTION, PHASE_CREATING_CACHE, PHASE_CREATING_ICONS,
-    PHASE_EXTRACT_XML, PHASE_FORMAT_XML, PHASE_GETTING_READY, PHASE_MERGE_TEMPLATES,
-    PHASE_RDA_EXTRACT, PHASE_RDA_MODELS, PHASE_RDA_MOVING, PHASE_READ_TEXTS, PHASE_SORTING_FILES,
+    CACHE_INTACT_FILES, CRASH_PROMPT_TEXT, DEFAULT_SESSION_NAME, FAMILY_ID_CACHE_FILES,
+    GLOBAL_IMAGE_FILES, HISTORY_CACHE_FILE, IGNORE_CACHE_FILE, MOD_PROD_CHAINS_CACHE_FILE,
+    PHASE_CLEANING_UP, PHASE_COMPLETE_INHERITANCES, PHASE_CONVERTING_ICONS,
+    PHASE_CREATE_COLLECTION, PHASE_CREATING_CACHE, PHASE_CREATING_ICONS, PHASE_EXTRACT_XML,
+    PHASE_FORMAT_XML, PHASE_GETTING_READY, PHASE_MERGE_TEMPLATES, PHASE_RDA_EXTRACT,
+    PHASE_RDA_MODELS, PHASE_RDA_MOVING, PHASE_READ_TEXTS, PHASE_SORTING_FILES,
     RESERVED_USED_GUID_COUNT, SEED_DOCKLANDS, SEED_POPULATION, SEED_RESEARCH, StartupHotkeys,
     StartupOptions, StartupPhase, StartupPhaseKind, T_ALL_DONE_CONTENT, USED_GUIDS_CACHE_FILE,
     VALID_CACHE_FILE, ValidAsset, ValidAssetSource, ValidAssetsReport, apply_startup_language,
@@ -40,7 +40,6 @@ use modtool_gui::startup::{
     get_used_guids_from_cache, get_used_guids_from_cache_with, init_valid_assets,
     init_valid_assets_from_roots, load_global_images, load_session_names, plan_startup,
     render_valid_cache, restore_global_build_menu_org, run_startup, startup_report_lines,
-    write_temp_history_cache, write_temp_ignore_cache, write_temp_used_guids_cache,
     write_temp_valid_cache,
 };
 use modtool_gui::texts::GameTexts;
@@ -2998,14 +2997,26 @@ fn run_startup_populates_used_guids_valid_assets_and_tail_report_lines() {
         startup_caches.preserved_cachebuilder_files,
         editor_cache_file_names("english")
     );
-    assert_eq!(fs::metadata(app_dir.join("Temp/valid.cache")).unwrap().len(), 0);
+    assert_eq!(
+        fs::metadata(app_dir.join("Temp/valid.cache"))
+            .unwrap()
+            .len(),
+        0
+    );
     assert_eq!(
         fs::read_to_string(app_dir.join("Temp/history.cache")).unwrap(),
         History::new().to_cache(0)
     );
-    assert_eq!(fs::metadata(app_dir.join("Temp/ignore.cache")).unwrap().len(), 0);
     assert_eq!(
-        fs::metadata(app_dir.join("Temp/modProdChains.cache")).unwrap().len(),
+        fs::metadata(app_dir.join("Temp/ignore.cache"))
+            .unwrap()
+            .len(),
+        0
+    );
+    assert_eq!(
+        fs::metadata(app_dir.join("Temp/modProdChains.cache"))
+            .unwrap()
+            .len(),
         0
     );
     assert_eq!(
@@ -3139,11 +3150,7 @@ fn run_startup_populates_used_guids_valid_assets_and_tail_report_lines() {
     let guids_before = fs::read(app_dir.join("Temp/guids.cache")).unwrap();
     let exit_again = cache_files_at_exit(&app_dir, &resources);
     assert_eq!(exit_again.files_written, exit_report.files_written);
-    assert!(
-        exit_again.warnings.is_empty(),
-        "{:?}",
-        exit_again.warnings
-    );
+    assert!(exit_again.warnings.is_empty(), "{:?}", exit_again.warnings);
     assert_eq!(
         fs::read(app_dir.join("Temp/valid.cache")).unwrap(),
         valid_before
@@ -3216,10 +3223,7 @@ fn write_temp_valid_cache_matches_source_format_refuses_shipped_tree_and_handles
         ..ValidAssetsReport::default()
     };
     write_temp_valid_cache(&app, &single).unwrap();
-    assert_eq!(
-        fs::read_to_string(&path).unwrap(),
-        "1010196->Potatoes\r\n"
-    );
+    assert_eq!(fs::read_to_string(&path).unwrap(), "1010196->Potatoes\r\n");
 
     // Non-directory app / Temp are refused.
     let file_app = dir.path().join("not-a-dir");
@@ -3283,10 +3287,7 @@ fn write_temp_valid_cache_matches_source_format_refuses_shipped_tree_and_handles
         .flatten()
         .map(|entry| entry.file_name())
         .collect();
-    assert_eq!(
-        temp_before, temp_after,
-        "shipped Temp must stay untouched"
-    );
+    assert_eq!(temp_before, temp_after, "shipped Temp must stay untouched");
 }
 
 #[test]
@@ -3303,11 +3304,7 @@ fn cache_files_at_startup_writes_cachefiles_outputs_and_preserves_cachebuilder_f
     let cachebuilder_names = editor_cache_file_names("english");
     assert_eq!(cachebuilder_names.len(), 11);
     for name in &cachebuilder_names {
-        fs::write(
-            app.join("Temp").join(name),
-            format!("sentinel-{name}"),
-        )
-        .unwrap();
+        fs::write(app.join("Temp").join(name), format!("sentinel-{name}")).unwrap();
     }
 
     let report = cache_files_at_startup(&app, &resources);
@@ -3356,9 +3353,14 @@ fn cache_files_at_startup_writes_cachefiles_outputs_and_preserves_cachebuilder_f
     assert_eq!(history_content, History::new().to_cache(0));
     assert_eq!(history_content.len(), 1283);
     assert_eq!(history_content.lines().count(), HISTORY_MAX + 1);
-    assert_eq!(fs::metadata(app.join("Temp/ignore.cache")).unwrap().len(), 0);
     assert_eq!(
-        fs::metadata(app.join("Temp/modProdChains.cache")).unwrap().len(),
+        fs::metadata(app.join("Temp/ignore.cache")).unwrap().len(),
+        0
+    );
+    assert_eq!(
+        fs::metadata(app.join("Temp/modProdChains.cache"))
+            .unwrap()
+            .len(),
         0
     );
     // The seven ID caches match the bundled res/cache files byte-for-byte.
@@ -3370,7 +3372,9 @@ fn cache_files_at_startup_writes_cachefiles_outputs_and_preserves_cachebuilder_f
         );
     }
     assert_eq!(
-        fs::read(app.join("Temp/freeAreaTypes.cache")).unwrap().len(),
+        fs::read(app.join("Temp/freeAreaTypes.cache"))
+            .unwrap()
+            .len(),
         64
     );
     assert_eq!(
@@ -3451,7 +3455,10 @@ fn cache_files_at_startup_writes_cachefiles_outputs_and_preserves_cachebuilder_f
             "{name}"
         );
     }
-    assert_eq!(fs::metadata(app3.join("Temp/valid.cache")).unwrap().len(), 0);
+    assert_eq!(
+        fs::metadata(app3.join("Temp/valid.cache")).unwrap().len(),
+        0
+    );
     assert_eq!(
         fs::read_to_string(app3.join("Temp/history.cache")).unwrap(),
         History::new().to_cache(0)
@@ -3471,22 +3478,12 @@ fn cache_files_at_exit_writes_valid_cache_used_guids_and_is_idempotent() {
     fs::create_dir_all(res_dir.join("cache")).unwrap();
     for entry in fs::read_dir(&shipped_cache).unwrap().flatten() {
         if entry.path().is_file() {
-            fs::copy(
-                entry.path(),
-                res_dir.join("cache").join(entry.file_name()),
-            )
-            .unwrap();
+            fs::copy(entry.path(), res_dir.join("cache").join(entry.file_name())).unwrap();
         }
     }
     let fake_modtool = dir.path().join("fake-modtool");
     fs::create_dir_all(&fake_modtool).unwrap();
-    let fake_resources = Resources::discover(
-        None,
-        Some(&res_dir),
-        None,
-        None,
-        Some(&fake_modtool),
-    );
+    let fake_resources = Resources::discover(None, Some(&res_dir), None, None, Some(&fake_modtool));
     assert!(fake_resources.editor_files.is_none());
 
     let app = dir.path().join("app");
@@ -3514,11 +3511,7 @@ fn cache_files_at_exit_writes_valid_cache_used_guids_and_is_idempotent() {
     // Stale valid.cache (as created empty by startup) and synthetic guids +
     // Docklands texts.
     fs::write(app.join("Temp/valid.cache"), b"").unwrap();
-    fs::write(
-        app.join("Temp/guids.cache"),
-        "1400000001\r\n1500000002\r\n",
-    )
-    .unwrap();
+    fs::write(app.join("Temp/guids.cache"), "1400000001\r\n1500000002\r\n").unwrap();
     write_str(
         &app,
         "Temp/Docklands/data/config/gui/texts_english.xml",
@@ -3600,10 +3593,7 @@ fn cache_files_at_exit_writes_valid_cache_used_guids_and_is_idempotent() {
     // count header.
     let guids_text = fs::read_to_string(app.join("Temp/guids.cache")).unwrap();
     assert_eq!(guids_text, expected_guids.to_text());
-    assert_eq!(
-        guids_text.lines().count(),
-        2 + RESERVED_USED_GUID_COUNT + 1
-    );
+    assert_eq!(guids_text.lines().count(), 2 + RESERVED_USED_GUID_COUNT + 1);
     assert!(guids_text.contains("1400000001\r\n"));
     assert!(guids_text.contains("1500000002\r\n"));
     assert!(guids_text.contains("1400000003\r\n"));
@@ -3618,9 +3608,14 @@ fn cache_files_at_exit_writes_valid_cache_used_guids_and_is_idempotent() {
         fs::read_to_string(app.join("Temp/history.cache")).unwrap(),
         History::new().to_cache(0)
     );
-    assert_eq!(fs::metadata(app.join("Temp/ignore.cache")).unwrap().len(), 0);
     assert_eq!(
-        fs::metadata(app.join("Temp/modProdChains.cache")).unwrap().len(),
+        fs::metadata(app.join("Temp/ignore.cache")).unwrap().len(),
+        0
+    );
+    assert_eq!(
+        fs::metadata(app.join("Temp/modProdChains.cache"))
+            .unwrap()
+            .len(),
         0
     );
     for name in FAMILY_ID_CACHE_FILES {
@@ -3634,12 +3629,7 @@ fn cache_files_at_exit_writes_valid_cache_used_guids_and_is_idempotent() {
     // Idempotent: second exit call produces identical bytes and reports.
     let written: Vec<(String, Vec<u8>)> = relative
         .iter()
-        .map(|name| {
-            (
-                name.clone(),
-                fs::read(app.join("Temp").join(name)).unwrap(),
-            )
-        })
+        .map(|name| (name.clone(), fs::read(app.join("Temp").join(name)).unwrap()))
         .collect();
     let report_again = cache_files_at_exit(&app, &fake_resources);
     assert_eq!(report_again, report);
@@ -3692,7 +3682,10 @@ fn cache_files_at_exit_writes_valid_cache_used_guids_and_is_idempotent() {
         "{:?}",
         missing.warnings
     );
-    assert_eq!(fs::metadata(app2.join("Temp/valid.cache")).unwrap().len(), 0);
+    assert_eq!(
+        fs::metadata(app2.join("Temp/valid.cache")).unwrap().len(),
+        0
+    );
     assert_eq!(
         fs::read_to_string(app2.join("Temp/history.cache")).unwrap(),
         History::new().to_cache(0)
@@ -3738,20 +3731,18 @@ fn startup_hotkeys_alt_clears_quick_files_and_shift_purges_temp_before_crash_che
     assert!(!alt.hotkeys.temp_purged);
     assert!(alt.hotkeys.warnings.is_empty());
     assert!(!app_alt.join("Temp/products.quick").exists());
-    assert!(
-        !app_alt
-            .join("Temp/farms_SysListView32_1.quick")
-            .exists()
-    );
+    assert!(!app_alt.join("Temp/farms_SysListView32_1.quick").exists());
     assert!(app_alt.join("Temp/keep.txt").is_file());
     assert!(app_alt.join("Temp/keep.cache").is_file());
     // Intact-cache path was kept: no CLEANUP/cache phases.
     assert!(alt.cleanup_report.is_none());
     assert!(alt.progress_phases.is_empty());
     let lines = startup_report_lines(&alt);
-    assert!(lines.iter().any(|line| {
-        line == "hotkeys: alt=true shift=false quick_deleted=2 temp_purged=false"
-    }));
+    assert!(
+        lines.iter().any(|line| {
+            line == "hotkeys: alt=true shift=false quick_deleted=2 temp_purged=false"
+        })
+    );
 
     // Shift (ISPRESSED(10) = VK_SHIFT): purges Temp before the crash check, so
     // a pre-existing Temp/app_running is removed without a crash prompt, the

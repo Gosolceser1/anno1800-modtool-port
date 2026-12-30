@@ -1026,6 +1026,71 @@ fn parse_shipped_help_document_extracts_anchors_links_images_and_styles() {
     assert_eq!(doc.link_color, Some(0x05_63C1), "body link colour");
     assert_eq!(doc.text_color, None, "default black text colour");
 
+    // In-document Word CSS from the real <style> blocks: p.MsoNormal,
+    // list paragraph classes, a:link, span.MsoHyperlink, table style.
+    assert!(
+        doc.stylesheet.len() >= 30,
+        "CSS rules parsed: {}",
+        doc.stylesheet.len()
+    );
+    let css_rule = |selector: &str| {
+        doc.stylesheet
+            .iter()
+            .find(|rule| rule.selector == selector)
+            .unwrap_or_else(|| panic!("missing CSS rule {selector}"))
+    };
+    let normal = css_rule("p.MsoNormal");
+    assert_eq!(normal.style.margin_top_pt, Some(0.0));
+    assert_eq!(normal.style.margin_bottom_pt, Some(8.0));
+    assert_eq!(normal.style.margin_left_pt, Some(0.0));
+    assert_eq!(normal.style.line_height, Some(1.05));
+    assert_eq!(normal.style.font_size_pt, Some(11.0));
+    assert_eq!(
+        normal.style.font_family.as_deref(),
+        Some("\"Calibri\",sans-serif")
+    );
+    assert_eq!(normal.compound.specificity, 11);
+    let list_first = css_rule("p.MsoListParagraphCxSpFirst");
+    assert_eq!(list_first.style.margin_left_pt, Some(36.0));
+    assert_eq!(list_first.style.margin_bottom_pt, Some(0.0));
+    assert_eq!(
+        css_rule("p.MsoListParagraphCxSpMiddle")
+            .style
+            .margin_bottom_pt,
+        Some(0.0)
+    );
+    assert_eq!(
+        css_rule("p.MsoListParagraphCxSpLast")
+            .style
+            .margin_bottom_pt,
+        Some(8.0)
+    );
+    let link_rule = css_rule("a:link");
+    assert!(link_rule.compound.link_pseudo);
+    assert_eq!(link_rule.style.color, Some(0x05_63C1));
+    assert_eq!(link_rule.style.underline, Some(true));
+    assert!(
+        css_rule("a:visited").compound.never_matches,
+        "no visited state"
+    );
+    let hyperlink = css_rule("span.MsoHyperlink");
+    assert_eq!(hyperlink.style.color, Some(0x05_63C1));
+    assert_eq!(hyperlink.style.underline, Some(true));
+    // Word-only conditional-comment style blocks are hidden from IE (the VML
+    // behavior block inside <!--[if !mso]> and table.MsoNormalTable inside
+    // <!--[if gte mso 10]>), while the main CSS block is inside a plain
+    // <style><!-- … --></style> wrapper and therefore applies.
+    assert!(
+        !doc.stylesheet.iter().any(|rule| rule.selector == ".shape"),
+        "the VML behavior <style> is inside an IE conditional comment"
+    );
+    assert!(
+        !doc.stylesheet
+            .iter()
+            .any(|rule| rule.selector == "table.MsoNormalTable"),
+        "table.MsoNormalTable is inside <!--[if gte mso 10]> (Word-only)"
+    );
+
     let mut anchors: Vec<String> = Vec::new();
     let mut hrefs: Vec<String> = Vec::new();
     let mut image_count = 0usize;
@@ -1173,6 +1238,45 @@ fn shipped_help_renders_styled_view_with_headings_links_images_anchors() {
     assert!(content_h > viewport_h, "document scrolls: {content_h}");
     assert!(content_w >= viewport_w);
     assert!(panel.max_scroll().1 > 0);
+
+    // Line wrapping matches the live reference screenshots word-for-word:
+    // IE fell back from the uninstalled "Bookman Old Style" to generic serif
+    // (Times New Roman), and the resolver reproduces that fallback.
+    let doc_text = panel.document_text();
+    let lines: Vec<&str> = doc_text.lines().collect();
+    assert_eq!(
+        &lines[..10],
+        &[
+            "Anno 1800 ModTool",
+            "Bitte lesen!",
+            "Neuerungen in dieser Version:",
+            "24.10.2022",
+            "Diverse Bugs behoben, unter anderem:",
+            "• Forschung: Werte wurden nicht gespeichert",
+            "• Radius der Handelskammer u.ä. mit aktiver Palastaufwertung",
+            "Im Import-Dialog lässt sich jetzt auswählen, ob global nach importierbaren Objekten gesucht werden",
+            "soll, oder lokal in der aktuellen Liste.",
+            "Ich habe eine spezielle Eigenschaft bei den Items hinzugefügt.",
+        ],
+        "reference r51 first-screen line breaks"
+    );
+    let product_line = lines
+        .iter()
+        .position(|line| line.starts_with("Als Produkte werden hier"))
+        .expect("Produkt-Editor paragraph");
+    assert_eq!(
+        &lines[product_line..product_line + 7],
+        &[
+            "Als Produkte werden hier die Waren bezeichnet, also Rum, Zigarren, usw. bezeichnet. Es gibt",
+            "diese Produkt-Kategorien: Baumaterial, Rohstoffe, Zwischenprodukte, Grundbedürfnisse und",
+            "Luxusbedürfnisse.",
+            "Importiere Bienenwachs über den Import-Button. Oben links steht die momentane GUID. Über",
+            "den [Klonen] Button „klonst“ du Bienenwachs, du erhältst eine neue, ungenutzte GUID. Das",
+            "Produkt wird genauso heißen und aussehen wie das Original, aber aufgrund der neuen GUID im",
+            "Spiel noch nicht benutzt. Wähle ein neues Icon und ändere Namen und Beschreibung. Dann legen",
+        ],
+        "reference r60 line breaks"
+    );
 
     // Headings: the Word page's 24pt bold editor titles + 18pt red notice.
     let headings = panel.headings();
@@ -1332,6 +1436,54 @@ fn shipped_help_renders_styled_view_with_headings_links_images_anchors() {
             .any(|run| run.text.contains("Bienenwachs") && run.italic),
         "italic run from <i>Bienenwachs</i>"
     );
+
+    // Word CSS list paragraph (MsoListParagraphCxSpFirst):
+    // margin-left 36pt + text-indent -18pt → Symbol bullet at 11 + 48 - 24 =
+    // 35 px, continuation lines at 11 + 48 = 59 px; the 8-nbsp spacer after
+    // the bullet uses the `font:7.0pt "Times New Roman"` shorthand.
+    let bullet = runs
+        .iter()
+        .find(|run| run.text == "·")
+        .expect("Symbol list bullet");
+    assert_eq!(bullet.face, "symbol");
+    assert_eq!(
+        bullet.rect.x, 35,
+        "CSS list indent 36pt - 18pt + 11px margin"
+    );
+    let list_text = runs
+        .iter()
+        .find(|run| run.text.starts_with("Erhebliche Veränderungen"))
+        .expect("list item text");
+    assert!(
+        list_text.rect.x > 50,
+        "text after bullet + 8 nbsp: {}",
+        list_text.rect.x
+    );
+    let continuation = runs
+        .iter()
+        .find(|run| run.text == "nicht gelöscht.")
+        .expect("wrapped list continuation");
+    assert_eq!(
+        continuation.rect.x, 59,
+        "continuation line at margin-left 36pt (11 + 48)"
+    );
+    let spacer = runs
+        .iter()
+        .find(|run| run.text.starts_with('\u{00A0}') && run.rect.x == 43)
+        .expect("7pt spacer run after bullet");
+    assert_eq!(spacer.face, "times new roman");
+    assert!(
+        (spacer.size_pt - 7.0).abs() < 0.6,
+        "font:7.0pt shorthand → {}pt",
+        spacer.size_pt
+    );
+    let body_run = runs
+        .iter()
+        .find(|run| run.text.starts_with("Als Produkte werden hier"))
+        .expect("body run");
+    assert_eq!(body_run.face, "times new roman");
+    assert!((body_run.size_pt - 12.0).abs() < 0.1);
+    assert_eq!(body_run.rect.x, 11, "page margin");
 
     // Navigating to another anchor scrolls the same styled page.
     let product_scroll = panel.scroll_offset();
@@ -2037,5 +2189,349 @@ fn english_german_help_files_and_plain_text_fallbacks() {
             .contains("Help page not available:")
     );
     missing_panel.close();
+    panel.close();
+}
+
+const TABLE_SPAN_HELP: &str = "<html><body>\
+<table border=\"1\" width=\"300\">\
+<tr><td width=\"100\">A</td><td>B</td><td>C</td></tr>\
+<tr><td colspan=\"2\">Wide AB</td><td rowspan=\"2\">Tall C</td></tr>\
+<tr><td>D</td><td>E</td></tr>\
+</table>\
+</body></html>";
+
+#[test]
+fn table_colspan_rowspan_geometry_is_laid_out_on_grid() {
+    let _guard = help_panel_guard();
+    let _topmost_guard = topmost_guard();
+    let temp = tempfile::tempdir().unwrap();
+    write_help(temp.path(), "eng", TABLE_SPAN_HELP);
+    let res = resources_with_modtool_dir(temp.path());
+    let mut panel = HtmlPanel::open(HtmlPanelOptions::default(), &res).unwrap();
+    let _ = panel.show_html("", "", true);
+    let tables = panel.tables();
+    assert_eq!(tables.len(), 1);
+    let table = &tables[0];
+    assert_eq!((table.rows, table.cols), (3, 3));
+    assert_eq!(table.rect.w, 300);
+    assert_eq!(table.cells.len(), 7);
+    let cell = |text: &str| {
+        table
+            .cells
+            .iter()
+            .find(|cell| cell.text == text)
+            .unwrap_or_else(|| {
+                panic!(
+                    "missing cell {text:?} in {:?}",
+                    table.cells.iter().map(|c| &c.text).collect::<Vec<_>>()
+                )
+            })
+    };
+    let a = cell("A");
+    let b = cell("B");
+    let c = cell("C");
+    let wide = cell("Wide AB");
+    let tall = cell("Tall C");
+    let d = cell("D");
+    let e = cell("E");
+    assert_eq!((a.row, a.col, a.rowspan, a.colspan), (0, 0, 1, 1));
+    assert_eq!((b.row, b.col, b.rowspan, b.colspan), (0, 1, 1, 1));
+    assert_eq!((c.row, c.col, c.rowspan, c.colspan), (0, 2, 1, 1));
+    assert_eq!(
+        (wide.row, wide.col, wide.rowspan, wide.colspan),
+        (1, 0, 1, 2)
+    );
+    assert_eq!(
+        (tall.row, tall.col, tall.rowspan, tall.colspan),
+        (1, 2, 2, 1)
+    );
+    assert_eq!((d.row, d.col, d.rowspan, d.colspan), (2, 0, 1, 1));
+    assert_eq!(
+        (e.row, e.col, e.rowspan, e.colspan),
+        (2, 1, 1, 1),
+        "E skips the column occupied by the rowspan cell"
+    );
+    assert_eq!((a.rect.w, b.rect.w, c.rect.w), (100, 100, 100));
+    assert_eq!(a.rect.x, table.rect.x);
+    assert_eq!(b.rect.x, a.rect.right());
+    assert_eq!(c.rect.x, b.rect.right());
+    assert_eq!(wide.rect.x, a.rect.x);
+    assert_eq!(wide.rect.w, 200, "colspan=2 spans columns 0+1");
+    assert_eq!(tall.rect.x, c.rect.x, "rowspan cell stays in column 2");
+    assert_eq!(e.rect.x, b.rect.x, "E sits in column 1");
+    assert_eq!(wide.rect.y, a.rect.bottom());
+    assert_eq!(d.rect.y, wide.rect.bottom());
+    assert_eq!(tall.rect.y, wide.rect.y);
+    assert_eq!(tall.rect.bottom(), e.rect.bottom());
+    assert_eq!(tall.rect.h, d.rect.bottom() - wide.rect.y);
+    assert!(
+        tall.rect.h > e.rect.h,
+        "rowspan cell is taller than one row: {} vs {}",
+        tall.rect.h,
+        e.rect.h
+    );
+    assert_eq!(e.rect.y, d.rect.y);
+    // Text runs of a colspan cell lie inside its widened rectangle.
+    let wide_run = panel
+        .text_runs()
+        .into_iter()
+        .find(|run| run.text == "Wide AB")
+        .expect("Wide AB run");
+    assert!(wide_run.rect.x >= wide.rect.x);
+    assert!(wide_run.rect.x < wide.rect.x + wide.rect.w);
+    panel.close();
+}
+
+const CSS_SYNTHETIC_HELP: &str = "<html><head><title>CSS</title><style>\
+/* comment */ @page Section1 { size: 21cm; } @font-face { font-family: X; }\
+p { color: #112233; }\
+#note { background-color: #FFFFE0; border: 2px solid #804000; padding: 6px; margin-left: 20px; width: 200px; }\
+table.grid { width: 240px; border-collapse: collapse; border: 2px solid #804000; background-color: #FAFAFA; }\
+.cell { padding: 8px; border: 1px solid #0070C0; background-color: #FFFFE0; }\
+th.head { background-color: #D8CDA4; color: #112233; }\
+.never .child { color: #FF00FF; }\
+</style></head>\
+<body bgcolor=\"#D8CDA4\" link=\"#0563C1\">\
+<table class=\"grid\">\
+<tr><th class=\"head\">H1</th><th class=\"head\">H2</th></tr>\
+<tr><td class=\"cell\">C1</td><td class=\"cell\">C2</td></tr>\
+</table>\
+<p id=\"note\" class=\"never child\">Boxed note</p>\
+<hr width=\"50%\" align=\"center\" size=\"4\" style=\"background-color:#FF0000\">\
+</body></html>";
+
+fn paint_view_pixels(panel: &HtmlPanel) -> (i32, i32, Vec<u8>) {
+    let content = panel.form.hwnd_by_var(HTML_CONTENT_VAR).unwrap();
+    let (width, height) = panel.viewport_size();
+    assert!(width > 100 && height > 100, "{width}x{height}");
+    let mut info: BITMAPINFO = unsafe { std::mem::zeroed() };
+    info.bmiHeader = BITMAPINFOHEADER {
+        biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+        biWidth: width,
+        biHeight: -height,
+        biPlanes: 1,
+        biBitCount: 32,
+        biCompression: BI_RGB,
+        biSizeImage: 0,
+        biXPelsPerMeter: 0,
+        biYPelsPerMeter: 0,
+        biClrUsed: 0,
+        biClrImportant: 0,
+    };
+    let mut bits: *mut c_void = std::ptr::null_mut();
+    let screen = unsafe { GetDC(std::ptr::null_mut()) };
+    let memory = unsafe { CreateCompatibleDC(screen) };
+    let dib = unsafe {
+        CreateDIBSection(
+            screen,
+            &info,
+            DIB_RGB_COLORS,
+            &mut bits,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    assert!(!screen.is_null() && !memory.is_null() && !dib.is_null() && !bits.is_null());
+    let old = unsafe { SelectObject(memory, dib) };
+    send_message(content, 0x0318, memory as usize, 4);
+    let pixels =
+        unsafe { std::slice::from_raw_parts(bits as *const u8, (width * height * 4) as usize) }
+            .to_vec();
+    unsafe {
+        SelectObject(memory, old);
+        DeleteObject(dib);
+        DeleteDC(memory);
+        ReleaseDC(std::ptr::null_mut(), screen);
+    }
+    (width, height, pixels)
+}
+
+fn bgr_at(width: i32, pixels: &[u8], x: i32, y: i32) -> (u8, u8, u8) {
+    assert!(x >= 0 && y >= 0, "probe ({x},{y})");
+    let index = ((y * width + x) * 4) as usize;
+    assert!(index + 3 < pixels.len(), "probe ({x},{y}) outside bitmap");
+    // pixels are BGRA; return (R, G, B) for readability.
+    (pixels[index + 2], pixels[index + 1], pixels[index])
+}
+
+fn color_near(actual: (u8, u8, u8), expected: (u8, u8, u8)) -> bool {
+    (i32::from(actual.0) - i32::from(expected.0)).abs() <= 3
+        && (i32::from(actual.1) - i32::from(expected.1)).abs() <= 3
+        && (i32::from(actual.2) - i32::from(expected.2)).abs() <= 3
+}
+
+#[test]
+fn css_selectors_box_styles_table_css_and_hr_attrs_render() {
+    let _guard = help_panel_guard();
+    let _topmost_guard = topmost_guard();
+    let temp = tempfile::tempdir().unwrap();
+    write_help(temp.path(), "eng", CSS_SYNTHETIC_HELP);
+    let res = resources_with_modtool_dir(temp.path());
+    let html =
+        html_ui::decode_html_bytes(&fs::read(temp.path().join("html/eng/modtool.htm")).unwrap());
+    let doc = parse_html(&html);
+    assert!(
+        doc.stylesheet
+            .iter()
+            .any(|rule| rule.selector == "table.grid")
+    );
+    assert!(doc.stylesheet.iter().any(|rule| rule.selector == ".cell"));
+    assert!(doc.stylesheet.iter().any(|rule| rule.selector == "th.head"));
+    assert!(
+        doc.stylesheet
+            .iter()
+            .find(|rule| rule.selector == ".never .child")
+            .unwrap()
+            .compound
+            .never_matches,
+        "descendant combinators are parsed but inert"
+    );
+    assert!(
+        !doc.stylesheet
+            .iter()
+            .any(|rule| rule.selector.contains("@page") || rule.selector.contains("font-face"))
+    );
+
+    let mut panel = HtmlPanel::open(HtmlPanelOptions::default(), &res).unwrap();
+    let _ = panel.show_html("", "", true);
+    let tables = panel.tables();
+    assert_eq!(tables.len(), 1);
+    let table = &tables[0];
+    assert_eq!(table.rect.w, 240, "CSS table width");
+    assert_eq!((table.rows, table.cols), (2, 2));
+    let cell = |text: &str| table.cells.iter().find(|cell| cell.text == text).unwrap();
+    let h1 = cell("H1");
+    let h2 = cell("H2");
+    let c1 = cell("C1");
+    let c2 = cell("C2");
+    assert_eq!(
+        (h1.rect.w, h2.rect.w, c1.rect.w, c2.rect.w),
+        (120, 120, 120, 120)
+    );
+    assert_eq!(h2.rect.x, table.rect.x + 120);
+    assert_eq!(c1.rect.y, h1.rect.bottom());
+    assert_eq!(c2.rect.x, c1.rect.right());
+
+    let runs = panel.text_runs();
+    let run = |text: &str| {
+        runs.iter()
+            .find(|run| run.text == text)
+            .unwrap_or_else(|| panic!("missing run {text:?}"))
+    };
+    let h1_run = run("H1");
+    assert!(h1_run.bold, "th is bold");
+    assert_eq!(h1_run.color, 0x11_2233, "th.head CSS colour");
+    // th defaults to centered text inside the default 4px cell padding.
+    let h1_inner_left = h1.rect.x + 4;
+    let h1_inner_width = h1.rect.w - 8;
+    let h1_centered = h1_inner_left + (h1_inner_width - h1_run.rect.w) / 2;
+    assert!(
+        (h1_run.rect.x - h1_centered).abs() <= 1,
+        "centered th text: {} vs {}",
+        h1_run.rect.x,
+        h1_centered
+    );
+    let c1_run = run("C1");
+    assert_eq!(
+        c1_run.color, 0x00_0000,
+        "p rule does not match td; default black text"
+    );
+    assert_eq!(c1_run.rect.x, c1.rect.x + 8, ".cell padding: 8px");
+    let note_run = run("Boxed note");
+    assert_eq!(note_run.color, 0x11_2233, "p rule colour");
+    assert_eq!(
+        note_run.rect.x,
+        11 + 20 + 6,
+        "page margin + #note margin-left 20px + padding 6px"
+    );
+    assert!(
+        !runs.iter().any(|run| run.color == 0xFF_00FF),
+        "unsupported descendant selector .never .child must not match"
+    );
+
+    // Painted pixels: CSS borders/backgrounds, table CSS, #note box, <hr>.
+    let (width, height, pixels) = paint_view_pixels(&panel);
+    let beige = (0xD8, 0xCD, 0xA4);
+    // Header cell th.head background (#D8CDA4) inside the top-left table edge.
+    let header_px = bgr_at(width, &pixels, h2.rect.x + 4, h2.rect.y + 4);
+    assert!(
+        color_near(header_px, beige),
+        "th.head background: {header_px:?}"
+    );
+    // .cell background #FFFFE0 inside cell C1 (away from its 1px border).
+    let cell_px = bgr_at(width, &pixels, c1.rect.x + 4, c1.rect.y + 4);
+    assert!(
+        color_near(cell_px, (0xFF, 0xFF, 0xE0)),
+        ".cell background: {cell_px:?}"
+    );
+    // .cell 1px border #0070C0 at C2's non-outer left edge.
+    let cell_border = bgr_at(width, &pixels, c2.rect.x, c2.rect.y + 10);
+    assert!(
+        color_near(cell_border, (0x00, 0x70, 0xC0)),
+        ".cell border: {cell_border:?}"
+    );
+    // Table CSS border 2px #804000 at the outer left edge.
+    let table_border = bgr_at(width, &pixels, table.rect.x + 1, table.rect.y + 20);
+    assert!(
+        color_near(table_border, (0x80, 0x40, 0x00)),
+        "table.grid border: {table_border:?}"
+    );
+    // #note box: 2px #804000 border, #FFFFE0 background, 200px width.
+    let note_y = note_run.rect.y + 4;
+    let note_bg = bgr_at(width, &pixels, note_run.rect.x - 3, note_y);
+    assert!(
+        color_near(note_bg, (0xFF, 0xFF, 0xE0)),
+        "#note background left padding: {note_bg:?}"
+    );
+    let note_border = bgr_at(width, &pixels, note_run.rect.x - 5, note_y);
+    assert!(
+        color_near(note_border, (0x80, 0x40, 0x00)),
+        "#note border: {note_border:?}"
+    );
+    let note_right_bg = bgr_at(width, &pixels, 11 + 20 + 200 - 3, note_y);
+    assert!(
+        color_near(note_right_bg, (0xFF, 0xFF, 0xE0)),
+        "#note background right padding (width 200px): {note_right_bg:?}"
+    );
+    let outside_note = bgr_at(width, &pixels, 11 + 20 + 200 + 6, note_y);
+    assert!(
+        color_near(outside_note, beige),
+        "page background outside #note width: {outside_note:?}"
+    );
+
+    // <hr width="50%" align="center" size="4" style="background-color:#FF0000">
+    let mut red_min_x = i32::MAX;
+    let mut red_max_x = -1;
+    let mut red_min_y = i32::MAX;
+    let mut red_max_y = -1;
+    let mut red_count = 0usize;
+    for y in 0..height {
+        for x in 0..width {
+            let (r, g, b) = bgr_at(width, &pixels, x, y);
+            if r > 240 && g < 15 && b < 15 {
+                red_count += 1;
+                red_min_x = red_min_x.min(x);
+                red_max_x = red_max_x.max(x);
+                red_min_y = red_min_y.min(y);
+                red_max_y = red_max_y.max(y);
+            }
+        }
+    }
+    assert!(red_count > 200, "red <hr> pixels painted: {red_count}");
+    let rule_width = red_max_x - red_min_x + 1;
+    let rule_height = red_max_y - red_min_y + 1;
+    let available = width - 2 * 11;
+    assert_eq!(rule_height, 4, "size=4 thickness");
+    assert!(
+        (rule_width - available / 2).abs() <= 2,
+        "50% width: {rule_width} vs {available}/2"
+    );
+    let left_gap = red_min_x - 11;
+    let right_gap = (width - 11) - (red_max_x + 1);
+    assert!(
+        (left_gap - right_gap).abs() <= 2,
+        "centered rule: gaps {left_gap} vs {right_gap}"
+    );
+    assert!(red_min_y > note_run.rect.y);
     panel.close();
 }

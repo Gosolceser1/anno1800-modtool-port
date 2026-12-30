@@ -672,6 +672,12 @@ fn vehicle_edit_export_roundtrip_preserves_structure() {
 
     // F14 CREATEMOD request built from the current Vehicle model (no modal):
     // name/GUID/XML/icon are carried; Vehicle names carry no region suffix.
+    let icon_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/tmp/wave7b-f14-vehicle");
+    std::fs::create_dir_all(&icon_dir).expect("icon scratch dir");
+    let icon = icon_dir.join("icon_vehicle.png");
+    std::fs::write(&icon, b"\x89PNG\r\n\x1a\n").expect("write icon");
+    app.test_set_current_icon(&icon.to_string_lossy());
     let request = app.build_create_mod_request().expect("vehicle F14 request");
     assert!(app.test_last_create_request().is_some());
     assert_eq!(
@@ -688,9 +694,8 @@ fn vehicle_edit_export_roundtrip_preserves_structure() {
         }
         other => panic!("expected inline save XML, got {other:?}"),
     }
-    if let Some(icon) = &request.export.icon_source {
-        assert!(icon.is_file(), "icon source {}", icon.display());
-    }
+    assert_eq!(request.export.icon_source.as_deref(), Some(icon.as_path()));
+    let _ = std::fs::remove_dir_all(&icon_dir);
     let plan = modtool_features::export::plan_export(&request.export).expect("preflight");
     assert!(plan.folder_name.starts_with("_"), "{}", plan.folder_name);
     assert!(!plan.folder_name.ends_with("_aw"), "{}", plan.folder_name);

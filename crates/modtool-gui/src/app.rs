@@ -45,8 +45,8 @@
 //!   (Product 56193, Factory 53700, Farm 54336, Item 57219, Vehicle 59566,
 //!   Public 61053): interactive exports open the native `MOD exportieren` /
 //!   `Export MOD` dialog (`createmod_ui::open_create_mod`) with a
-//!   `CreateModRequest` built from the live model (`build_create_mod_request`
-//!   + `test_last_create_request` test seams): name, object/description GUIDs,
+//!   `CreateModRequest` built from the live model (`build_create_mod_request` /
+//!   `test_last_create_request` test seams): name, object/description GUIDs,
 //!   save XML, `<ModTool>` data, region, icon, install defaults. The dialog
 //!   derives the final folder name (`derive_export_names` / `plan_export`),
 //!   asks `Mod exists. Overwrite?` about that final name, runs
@@ -1227,6 +1227,9 @@ pub(crate) fn finish_startup_session(
         )
     })?;
     let mut settings = load.settings;
+    if let Some(value) = take_auto_install_models() {
+        settings.auto_install_models = value;
+    }
     let language = ui_language(lang);
     let language_changed = settings.language != language;
     settings.language = language;
@@ -1247,6 +1250,24 @@ pub(crate) fn finish_startup_session(
         let _ = modtool_features::settings::clear_app_running(app_dir);
         format!("exit cleanup failed for {}: {error}", app_dir.display())
     })
+}
+
+/// Last F14 `$G_AUTOINSTALLMODELS` committed by Save (`CreateModResult`),
+/// persisted into the exit INI by [`finish_startup_session`].
+static AUTO_INSTALL_MODELS_STATE: Mutex<Option<bool>> = Mutex::new(None);
+
+/// Record the F14 dialog's committed `auto_install_models` checkbox.
+pub(crate) fn remember_auto_install_models(value: bool) {
+    if let Ok(mut guard) = AUTO_INSTALL_MODELS_STATE.lock() {
+        *guard = Some(value);
+    }
+}
+
+fn take_auto_install_models() -> Option<bool> {
+    AUTO_INSTALL_MODELS_STATE
+        .lock()
+        .ok()
+        .and_then(|mut guard| guard.take())
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -1493,6 +1514,7 @@ pub fn run(options: LaunchOptions) -> Result<(), String> {
     let mut options = options;
     let _ = take_editor_session();
     let _ = take_in_process_restart();
+    let _ = take_auto_install_models();
     let mut exit_guard: Option<StartupExitGuard> = None;
     let mut first_editor = true;
     'run: loop {
@@ -4448,12 +4470,14 @@ impl App {
             self.write_product_xml_file(&path, &bundle);
             return;
         }
-        let _ = crate::createmod_ui::open_create_mod(
+        if let Some(result) = crate::createmod_ui::open_create_mod(
             self.form.hwnd,
             self.lang,
             &self.resources,
             &request,
-        );
+        ) {
+            remember_auto_install_models(result.auto_install_models);
+        }
     }
 
     /// F14 `CREATEMOD` request built from the current Product model (also the
@@ -4482,9 +4506,7 @@ impl App {
         // 71753: SAVEDEMANDVALUES(0) before SAVEPRODUCT.
         self.demand_set_current();
         self.save_demand_values(true);
-        let Some(model) = self.model.clone() else {
-            return None;
-        };
+        let model = self.model.clone()?;
         let loaded = self.loaded.as_mut()?;
         let mut notes: Vec<String> = Vec::new();
         // Apply all fields to the working DOM (SAVEPRODUCT field writes).
@@ -4955,6 +4977,12 @@ impl App {
     #[doc(hidden)]
     pub fn test_set_export_root(&mut self, root: &Path) {
         self.export_root_override = Some(root.to_path_buf());
+    }
+
+    /// Test/evidence instrumentation: set `$CURRENTICON` for export requests.
+    #[doc(hidden)]
+    pub fn test_set_current_icon(&mut self, icon: &str) {
+        self.current_icon = Some(icon.to_owned());
     }
 
     /// Test/evidence instrumentation: trigger CHECKKEYBOARD handling (F9 etc.).
@@ -6191,7 +6219,11 @@ mod tests {
         // 1. The F14 request built from the current Product model derives the
         // final folder name with the Moderate region suffix (`_aw`, CREATEMOD
         // 53169–53174), not the unsuffixed object name checked at 56187.
+        let icon = scratch.join("icon_cotton.png");
+        fs::write(&icon, b"\x89PNG\r\n\x1a\n").expect("write icon");
+        app.test_set_current_icon(&icon.to_string_lossy());
         let mut request = app.build_create_mod_request().expect("build F14 request");
+        assert_eq!(request.export.icon_source.as_deref(), Some(icon.as_path()));
         assert!(app.test_last_create_request().is_some());
         assert_eq!(
             request.export.editor,
@@ -6246,6 +6278,14 @@ mod tests {
             first_folder
                 .join("data/config/gui/texts_english.xml")
                 .is_file()
+        );
+        assert!(
+            first
+                .files
+                .iter()
+                .any(|file| file == "data/modgraphics/icons/icon_cotton.png"),
+            "{:?}",
+            first.files
         );
         assert_eq!(first.texts_files, 11);
         assert!(!first.replaced_existing);

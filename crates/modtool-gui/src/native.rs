@@ -70,6 +70,13 @@
 //!   `DestroyWindow` for the tooltip/window, no double free, dynamic bitmaps,
 //!   menus, `DRAG_PROCS`/`PAINT` entries released). Subclassed drag handles
 //!   now release their `DRAG_PROCS` entry on `WM_NCDESTROY`.
+//! * **Fixed defect — drag-handle detection**: `form::is_drag_handle` tested
+//!   `spec.exstyle_value as u32 & 0x100000`, so the default sentinel `-1`
+//!   (`0xFFFF_FFFF`) marked *every* `Kind::Pic` as a `$GUI_WS_EX_PARENTDRAG`
+//!   handle: all pictures were subclassed by `drag_proc` (any click dragged
+//!   the window via `WM_NCLBUTTONDOWN` and `DRAG_PROCS` grew with every
+//!   picture). `create_control` now requires an explicit non-negative exstyle
+//!   with the drag bit, so only real frame/title pictures are drag handles.
 //!
 //! # `INPUTPOS1` (74800–74803)
 //!
@@ -83,8 +90,9 @@
 //!
 //! [`scale_file_to_hbitmap`] decodes BMP/PNG/JPEG/DDS (DDS through
 //! [`crate::icon_ui::decode_image`]), resizes to the requested `(x, y)` with
-//! the shared Triangle resize used by the icon scalers and returns a 32bpp
-//! top-down DIB `HBITMAP`. The handle is tracked in the runtime's dynamic
+//! the shared Triangle resize used by the icon scalers (deviation: GDI+
+//! `_GDIPLUS_IMAGERESIZE` defaults to HighQualityBicubic at 13153) and returns
+//! a 32bpp top-down DIB `HBITMAP`. The handle is tracked in the runtime's dynamic
 //! bitmap accounting (`inspect::dynamic_image_count`,
 //! `inspect::is_tracked_bitmap`) until [`delete_tracked_bitmap`].
 //! [`load_global_image_bitmaps`] builds the six `LOADGLOBALIMAGES` 32×32
@@ -93,8 +101,11 @@
 //! `BUILD_MENU_BITMAP_FILES`) to `(command id, HBITMAP)` pairs.
 //!
 //! [`set_menu_item_bitmaps`] wraps `_GUICTRLMENU_SETITEMBMP` (18968–18974,
-//! `SetMenuItemBitmaps` by command id). [`NativeForm::show_menu_var_with_bitmaps`]
-//! and [`NativeForm::show_menu_at_with_bitmaps`] apply those pairs before
+//! `MENUITEMINFO` `$MIIM_BITMAP` / `BmpItem` through `SetMenuItemInfoW`, by
+//! command id; the Win32 check-mark `SetMenuItemBitmaps` API sets
+//! `MIIM_CHECKMARKS` instead and is not what the AutoIt helper does).
+//! [`NativeForm::show_menu_var_with_bitmaps`] and
+//! [`NativeForm::show_menu_at_with_bitmaps`] apply those pairs before
 //! `TrackPopupMenu`, then clear the item bitmaps and delete the HBITMAPs after
 //! the popup closes (RAII cleanup; the old `show_menu_var`/`show_menu_at` are
 //! unchanged). [`NativeForm::menu_item_bitmap`] exposes the current
@@ -140,20 +151,19 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetParent, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
     HMENU, HTCAPTION, HWND_NOTOPMOST, HWND_TOPMOST, IDC_ARROW, IDI_APPLICATION, IsDialogMessageW,
     IsWindow, IsWindowVisible, LWA_ALPHA, LWA_COLORKEY, LoadCursorW, LoadIconW, MENUITEMINFOW,
-    MF_BYCOMMAND, MF_GRAYED, MF_SEPARATOR, MF_STRING, MIIM_BITMAP, MSG, MessageBoxW,
-    MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW, QS_ALLINPUT, RegisterClassExW, STM_GETIMAGE,
-    STM_SETIMAGE, SW_HIDE, SW_SHOW, SW_SHOWMINIMIZED, SW_SHOWNOACTIVATE, SWP_NOACTIVATE,
-    SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetForegroundWindow,
-    SetLayeredWindowAttributes, SetMenuItemBitmaps, SetWindowLongPtrW, SetWindowPos, ShowWindow,
-    TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WM_CLOSE, WM_COMMAND,
-    WM_CONTEXTMENU, WM_CTLCOLORBTN, WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC,
-    WM_DESTROY, WM_ERASEBKGND, WM_KEYDOWN, WM_NCDESTROY, WM_NCLBUTTONDOWN, WM_NOTIFY, WM_QUIT,
-    WM_SETFONT, WM_SETTEXT, WNDCLASSEXW, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
+    MF_GRAYED, MF_SEPARATOR, MF_STRING, MIIM_BITMAP, MSG, MessageBoxW, MsgWaitForMultipleObjects,
+    PM_REMOVE, PeekMessageW, QS_ALLINPUT, RegisterClassExW, STM_GETIMAGE, STM_SETIMAGE, SW_HIDE,
+    SW_SHOW, SW_SHOWMINIMIZED, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER,
+    SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetForegroundWindow, SetLayeredWindowAttributes,
+    SetMenuItemInfoW, SetWindowLongPtrW, SetWindowPos, ShowWindow, TPM_RETURNCMD, TPM_RIGHTBUTTON,
+    TrackPopupMenu, TranslateMessage, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_CTLCOLORBTN,
+    WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_DESTROY, WM_ERASEBKGND, WM_KEYDOWN,
+    WM_NCDESTROY, WM_NCLBUTTONDOWN, WM_NOTIFY, WM_QUIT, WM_SETFONT, WM_SETTEXT, WNDCLASSEXW,
+    WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
 };
 
 use crate::form::{
-    ControlSpec, Kind, Lang, MenuSpec, WindowSpec, is_drag_handle, listview_exstyle,
-    native_exstyle, native_style,
+    ControlSpec, Kind, Lang, MenuSpec, WindowSpec, listview_exstyle, native_exstyle, native_style,
 };
 use crate::resources::Resources;
 
@@ -274,7 +284,7 @@ thread_local! {
     /// Active modal window stack for this thread (top = active dialog). Nested
     /// dialogs push on top; input addressed outside the top window's hierarchy
     /// is ignored while a scope is active (no parent-input bleed).
-    static MODAL_STACK: RefCell<Vec<isize>> = RefCell::new(Vec::new());
+    static MODAL_STACK: RefCell<Vec<isize>> = const { RefCell::new(Vec::new()) };
 }
 
 fn push_event(event: UiEvent) {
@@ -377,7 +387,10 @@ pub fn edit_selection(hwnd: HWND) -> Option<(u16, u16)> {
         return None;
     }
     let selection = unsafe { SendMessageW(hwnd, EM_GETSEL, 0, 0) } as usize;
-    Some(((selection & 0xFFFF) as u16, ((selection >> 16) & 0xFFFF) as u16))
+    Some((
+        (selection & 0xFFFF) as u16,
+        ((selection >> 16) & 0xFFFF) as u16,
+    ))
 }
 
 // ---------------------------------------------------------------------------
@@ -836,11 +849,7 @@ fn load_hbitmap(path: &Path) -> Option<HBITMAP> {
 /// Resize `image` to `width × height` with the runtime's Triangle filter
 /// (`_GDIPLUS_IMAGERESIZE` replacement shared by `icon_rgba_hbitmap` and
 /// `SCALEFILETOHBITMAP`). Exact-size images are cloned unchanged.
-fn resize_rgba(
-    image: &image::RgbaImage,
-    width: u32,
-    height: u32,
-) -> image::RgbaImage {
+fn resize_rgba(image: &image::RgbaImage, width: u32, height: u32) -> image::RgbaImage {
     if image.width() == width && image.height() == height {
         image.clone()
     } else {
@@ -900,8 +909,9 @@ pub fn delete_tracked_bitmap(handle: HBITMAP) -> bool {
 ///
 /// * `_GDIPLUS_IMAGELOADFROMFILE($FNAME)` → decode BMP/PNG/JPEG through the
 ///   `image` crate and DDS through [`crate::icon_ui::decode_image`];
-/// * `_GDIPLUS_IMAGERESIZE($HIMAGE, $X, $Y)` → [`resize_rgba`] (Triangle
-///   filter; exact-size images are not resampled);
+/// * `_GDIPLUS_IMAGERESIZE($HIMAGE, $X, $Y)` → [`resize_rgba`] (the runtime's
+///   shared Triangle filter; the AutoIt wrapper defaults to
+///   `HighQualityBicubic` at line 13153, exact-size images are not resampled);
 /// * `_GDIPLUS_BITMAPCREATEHBITMAPFROMBITMAP($SCALED)` → 32bpp top-down DIB
 ///   (`rgba_to_hbitmap`, straight alpha, like `set_image_path`).
 ///
@@ -1541,7 +1551,15 @@ impl NativeForm {
             }
         }
         // Drag-handle pictures ($GUI_WS_EX_PARENTDRAG 0x100000).
-        if is_drag_handle(spec) {
+        // Fixed defect: `form::is_drag_handle` tests the raw `exstyle_value as
+        // u32`, so the default sentinel `-1` (0xFFFF_FFFF) matched every Pic
+        // and subclassed all of them as drag handles (clicking any picture
+        // dragged the form and leaked `DRAG_PROCS` entries). Only an explicit
+        // non-negative exstyle with the drag bit is a drag handle.
+        let drag_handle = spec.kind == Kind::Pic
+            && spec.exstyle_value >= 0
+            && (spec.exstyle_value as u32 & 0x10_0000) != 0;
+        if drag_handle {
             unsafe {
                 let old = SetWindowLongPtrW(control, GWLP_WNDPROC, drag_proc as *const () as isize);
                 DRAG_PROCS.with(|procs| {
@@ -2109,11 +2127,12 @@ impl NativeForm {
     }
 
     /// [`Self::show_menu_at`] with `_GUICTRLMENU_SETITEMBMP`
-    /// (`SetMenuItemBitmaps`) applied from `(command_id, HBITMAP)` pairs before
-    /// `TrackPopupMenu`; the bitmaps are owned by this call: after the popup
-    /// closes the item bitmaps are cleared and the handles are deleted (also
-    /// when the menu cannot be resolved or the popup is cancelled), so later
-    /// menus never reference freed handles. The old API is unchanged.
+    /// (`MENUITEMINFO` `MIIM_BITMAP` via [`set_menu_item_bitmaps`]) applied
+    /// from `(command_id, HBITMAP)` pairs before `TrackPopupMenu`; the bitmaps
+    /// are owned by this call: after the popup closes the item bitmaps are
+    /// cleared and the handles are deleted (also when the menu cannot be
+    /// resolved or the popup is cancelled), so later menus never reference
+    /// freed handles. The old API is unchanged.
     pub fn show_menu_at_with_bitmaps(
         &self,
         owner_var: &str,
@@ -2156,7 +2175,9 @@ impl NativeForm {
         let mut info: MENUITEMINFOW = unsafe { std::mem::zeroed() };
         info.cbSize = std::mem::size_of::<MENUITEMINFOW>() as u32;
         info.fMask = MIIM_BITMAP;
-        let ok = unsafe { GetMenuItemInfoW(menu, item_id, 0 /* MF_BYCOMMAND */, &mut info) };
+        let ok = unsafe {
+            GetMenuItemInfoW(menu, item_id, 0 /* MF_BYCOMMAND */, &mut info)
+        };
         if ok == 0 || info.hbmpItem.is_null() {
             None
         } else {
@@ -3703,10 +3724,13 @@ pub fn global_menu_bitmap_pairs(
 }
 
 /// `_GUICTRLMENU_SETITEMBMP($HMENU, $IITEM, $HBITMAP)` (18968–18974) for
-/// command-id pairs: `SetMenuItemBitmaps(menu, command_id, MF_BYCOMMAND,
-/// bitmap, bitmap)` (same bitmap for unchecked and checked states; item
-/// positions are addressed by command id via [`NativeForm::menu_items`]).
-/// Null handles are skipped. Returns the number of updated menu items.
+/// command-id pairs: fills `MENUITEMINFO` with `fMask = MIIM_BITMAP` and
+/// `hbmpItem = bitmap` and calls `SetMenuItemInfoW(menu, command_id,
+/// MF_BYCOMMAND, …)` (AutoIt's helper name notwithstanding, this is the
+/// item-bitmap field `BmpItem`/`$MIIM_BITMAP`; Win32 `SetMenuItemBitmaps`
+/// sets the check-mark bitmaps `MIIM_CHECKMARKS` instead). Item positions are
+/// addressed by command id via [`NativeForm::menu_items`]. Null handles are
+/// skipped. Returns the number of updated menu items.
 pub fn set_menu_item_bitmaps(menu: HMENU, bitmaps: &[(u32, HBITMAP)]) -> usize {
     if menu.is_null() {
         return 0;
@@ -3716,7 +3740,13 @@ pub fn set_menu_item_bitmaps(menu: HMENU, bitmaps: &[(u32, HBITMAP)]) -> usize {
         if bitmap.is_null() {
             continue;
         }
-        let ok = unsafe { SetMenuItemBitmaps(menu, item_id, MF_BYCOMMAND, bitmap, bitmap) };
+        let mut info: MENUITEMINFOW = unsafe { std::mem::zeroed() };
+        info.cbSize = std::mem::size_of::<MENUITEMINFOW>() as u32;
+        info.fMask = MIIM_BITMAP;
+        info.hbmpItem = bitmap;
+        let ok = unsafe {
+            SetMenuItemInfoW(menu, item_id, 0 /* MF_BYCOMMAND */, &info)
+        };
         if ok != 0 {
             applied += 1;
         }
@@ -3724,22 +3754,20 @@ pub fn set_menu_item_bitmaps(menu: HMENU, bitmaps: &[(u32, HBITMAP)]) -> usize {
     applied
 }
 
-/// Clear the item bitmaps set by [`set_menu_item_bitmaps`] (`SetMenuItemBitmaps`
-/// with null handles, so a menu never keeps a pointer to a freed HBITMAP).
+/// Clear the item bitmaps set by [`set_menu_item_bitmaps`] (`MIIM_BITMAP`
+/// with a null `hbmpItem`, so a menu never keeps a pointer to a freed HBITMAP).
 pub fn clear_menu_item_bitmaps(menu: HMENU, bitmaps: &[(u32, HBITMAP)]) {
     if menu.is_null() {
         return;
     }
     for &(item_id, bitmap) in bitmaps {
         if !bitmap.is_null() {
+            let mut info: MENUITEMINFOW = unsafe { std::mem::zeroed() };
+            info.cbSize = std::mem::size_of::<MENUITEMINFOW>() as u32;
+            info.fMask = MIIM_BITMAP;
+            info.hbmpItem = std::ptr::null_mut();
             let _ = unsafe {
-                SetMenuItemBitmaps(
-                    menu,
-                    item_id,
-                    MF_BYCOMMAND,
-                    std::ptr::null_mut(),
-                    std::ptr::null_mut(),
-                )
+                SetMenuItemInfoW(menu, item_id, 0 /* MF_BYCOMMAND */, &info)
             };
         }
     }
@@ -4211,7 +4239,7 @@ pub fn pump_modal_messages(
                     });
                     continue;
                 }
-                if !active.is_null() && IsDialogMessageW(active, &mut message) != 0 {
+                if !active.is_null() && IsDialogMessageW(active, &message) != 0 {
                     continue;
                 }
                 TranslateMessage(&message);

@@ -2882,11 +2882,17 @@ fn all_form_spec_images_resolve_against_shipped_res_with_documented_exceptions()
         "expected every distinct form_data image name, saw {}",
         names.len()
     );
-    // Dynamic ($BTSWITCHLANG) specs always resolve to the two language flags.
-    assert_eq!(
-        dynamic_names,
-        BTreeSet::from(["bt_glang_eng.bmp".to_owned(), "bt_glang_ger.bmp".to_owned()])
-    );
+    // Dynamic ($BTSWITCHLANG) specs use the two language flags; the Item
+    // editor's legacy `bt_lang_1.bmp` candidate is also flagged dynamic
+    // (CREATEITEMGUI 62608, missing from res/ like the original).
+    assert!(dynamic_names.contains("bt_glang_eng.bmp"));
+    assert!(dynamic_names.contains("bt_glang_ger.bmp"));
+    for name in &dynamic_names {
+        assert!(
+            name.starts_with("bt_glang_") || DOCUMENTED_MISSING.contains(&name.as_str()),
+            "unexpected dynamic image name {name}"
+        );
+    }
     let missing_names: BTreeSet<String> = missing
         .iter()
         .map(|entry| entry.split(' ').next().unwrap().to_owned())

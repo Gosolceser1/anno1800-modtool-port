@@ -1158,7 +1158,7 @@ fn composer_window_creation_lists_visuals_and_geometry() {
         },
     )
     .unwrap();
-    assert_eq!(dialog.form.text("$LBTOP"), "MOD Composer");
+    assert_eq!(dialog.form.text("$LBTOP"), "Mod-Composer");
     assert_eq!(dialog.form.text("$LBCOMPOSERSOURCE"), "Verfügbare MODs");
     assert_eq!(dialog.form.text("$LPACKAGES_LABEL"), "MOD-Pakete");
     assert_eq!(dialog.form.text("$COVERWRITE"), "Immer überschreiben");
@@ -2345,7 +2345,7 @@ fn make_parent(resources: &Resources, title: &'static str) -> NativeForm {
         style: 0x8000_0000, // WS_POPUP
         exstyle: 0,
         color_key: 0,
-        background: 0x00DA_CF_A7,
+        background: 0x00DA_CFA7,
         function: "MODMAN_TEST_PARENT",
         source_line: 0,
     };

@@ -8,15 +8,114 @@
 //! * `SAVEPRODUCT` (55985-56238)
 //! * `FINDTRIGGERS` trigger-cache reader (63313-63482)
 //! * `UPDATEPRODUCTUSAGELIST` / `GETUSAGELISTS` (50560-50578, 47483-47530)
+//! * `FARMCREATEWAREHOUSE` (66351-66388), `CHECKWAREHOUSE` (57552-57564),
+//!   `UPDATEWAREHOUSE` (57565-57603), `GUICTRLSETPNG` product slot metadata
+//!   (49200-49255) — the 20-slot warehouse icon grid
 //!
 //! Text is resolved from the game text cache (`TEXTFORID`, 44854-44866); the
 //! `Name` shown in the editor is the localized object text, not the raw
 //! `<Name>` (which is only a fallback id). Editing keeps the new value in the
 //! model; [`ProductModel::write_field`] writes it into the tolerant DOM (used
 //! by export and tests). Untouched XML nodes are never modified.
+//!
+//! # Warehouse icon grid (`$MENUARR[0..19]`)
+//!
+//! `FARMCREATEWAREHOUSE` (66351-66388; called as
+//! `FARMCREATEWAREHOUSE($DX, $DY, 4, 5)` at 57625) creates the 4×5 = 20
+//! `$MENUARR[0..19]` icon buttons plus `$LPRODUCTLISTS` (`List|ID|Pos`,
+//! 66364: column 0 = `TEXTFORID(list GUID)`, column 1 = list GUID used by
+//! `FILENAMEWILD`/`UPDATEWAREHOUSE`, column 2 = `Pos` = successor product GUID
+//! written by `CHECKWAREHOUSE` and consumed by `SAVEPRODUCT`
+//! `addprevsibling`, 56137-56160). The buttons start with
+//! `bt_res_empty_good.bmp` (66383) and no data/tip.
+//!
+//! * [`update_warehouse_grid`] mirrors `UPDATEWAREHOUSE($OFFSET)`
+//!   (57565-57603): `offset == -1` or an empty `$PRODUCT_WAREHOUSEARR` cache
+//!   reloads the selected list's `//Product` XML ([`WarehouseListPayload`]),
+//!   appends the current product GUID (`_ARRAYADD`, 57582), renders the
+//!   visible slice shifted by `OFFSET`, inserts the current-product icon
+//!   before the row's `Pos` product (57588-57591, shifting later slots),
+//!   clears leftover slots to `bt_empty_default.bmp` with data/tip `""`
+//!   (57595-57601), and returns `$PRODUCT_WAREHOUSEARR[0]`.
+//! * [`check_warehouse_click`] mirrors `CHECKWAREHOUSE($NMSG, $OFFSET)`
+//!   (57552-57564): reads the clicked slot's `GUICtrlRead` data, writes it
+//!   into the selected row's column 2 (`Pos`), runs `UPDATEWAREHOUSE`, and
+//!   returns `$RET`.
+//! * `GUICTRLSETPNG($CONTROL, $ID, Default, 1, 0, 1)` (49200-49255) fills the
+//!   slot metadata: `GUICtrlSetData($CONTROL, $ID)` (49229) → `GUICtrlRead`
+//!   yields the product GUID (or `""` after the clear branch at 57598);
+//!   `$TTIP` = `TEXTFORID($ID)` [+ `\r\n` + translated region] + `\r\nGUID: `
+//!   + `$ID` (49207-49227); backdrop `back_factory.bmp` by default or
+//!   `back_<Region>.bmp` (`Moderate` > `Colony01` > `Arctic` > `Africa`
+//!   `StringInStr` priority, 49211-49221), falling back to
+//!   `back_factory.bmp` when missing (49234-49236); front image `ICONFORID`
+//!   → `$CURRENTICON` (`$DEFCURRENT = 1`, 49230-49243) → backdrop.
+//!
+//! Source quirks preserved on purpose (see [`update_warehouse_grid`]):
+//! `$DEL_ME = _ARRAYSEARCH($PRODUCT_WAREHOUSEARR, $MYGUID)` (57581) is dead
+//! code and `_ARRAYADD` appends unconditionally, so the current product is
+//! always appended (duplicating it when the XML list already contains it);
+//! the clear loop (57596-57600) starts at the final `$T` without adding `$Z`,
+//! so a position insertion in a short list (< 20 visible entries) clears the
+//! last rendered tail slot; and `If $MENUARR[$T] = 0 Then ExitLoop` (57593)
+//! checks control index `T`, so the loop stops after `T = 20` (index 19 is
+//! the last written slot; further writes are no-ops).
+//!
+//! # app.rs wiring notes (Product editor)
+//!
+//! `app.rs` is owned by the editor owner; this module exposes the complete
+//! testable core. Wiring steps:
+//!
+//! 1. Keep `warehouse_grid: WarehouseGrid`, `warehouse_offset: i32` and
+//!    `warehouse_drawn: usize` on `App`. After filling/selecting
+//!    `$LPRODUCTLISTS` in `sync_form_from_model`, after product loads/editor
+//!    switches and after warehouse list add/import/delete/clear, reset
+//!    `warehouse_offset = 0` and call `refresh_warehouse_grid(-1)`.
+//! 2. `refresh_warehouse_grid(offset)` resolves the selected row from
+//!    `form.listview_selected("$LPRODUCTLISTS")`; column 1 is the list GUID,
+//!    column 2 is `Pos`. Build [`WarehouseListPayload`] from
+//!    `self.loaded` via [`warehouse_list_products_from_catalog`] (fallback
+//!    [`load_warehouse_grid_payload`] for a resolved XML file; missing
+//!    asset/file → `WarehouseListPayload::MissingFile(format!("{list_guid}.xml"))`).
+//!    Call [`update_warehouse_grid`] with the current `model.guid`, the
+//!    selected row's `Pos`, `offset`, `|id| self.texts.text_for_id(id)` and an
+//!    `icon_lookup` returning [`WarehouseProductLookup`]:
+//!    `region_raw` from [`catalog_region_raw`] (or
+//!    `IconLibrary::region(id)`), `region_label` from
+//!    [`warehouse_region_label`] + `translate(self.lang, token)`, `icon_path`
+//!    from `IconLibrary::icon_path(id)` when the file exists, `current_icon`
+//!    from `$CURRENTICON`, `backdrop_exists` from
+//!    `resources.res_file(warehouse_region_backdrop(&region_raw)).is_some()`
+//!    and `empty_tip` from `translate(self.lang, "empty")`. Store
+//!    `warehouse_offset = update.offset as i32`, `warehouse_drawn =
+//!    update.return_count`, and surface `update.notice`
+//!    (`SHOWINFOMSG("error: missing list file")`).
+//! 3. Paint `$MENUARR[0..19]` from `warehouse_grid.slots[i]`:
+//!    `Some(slot)` → `form.set_text(var, &slot.button_data)`,
+//!    `form.update_tip(var, &slot.tooltip)`, and blend
+//!    `slot.icon_path`/`slot.fallback_icon_path` (or the backdrop as front)
+//!    over `resources.res_file(&slot.backdrop_file)` with
+//!    `modtool_features::icons::blend_icon_over_base_files(base, front,
+//!    WAREHOUSE_GRID_ICON_SIZE, WAREHOUSE_GRID_ICON_SIZE)` →
+//!    `RgbaImage::from_raw` → `form.set_image_rgba(var, &image)` (fallback
+//!    `form.set_image` with the backdrop or `WAREHOUSE_EMPTY_IMAGE`). `None`
+//!    → `form.set_text(var, "")`, `form.update_tip(var, "")`,
+//!    `form.set_image(var, &resources, WAREHOUSE_EMPTY_IMAGE)`.
+//! 4. `handle_notify` for `$LPRODUCTLISTS` (`IDDBLCLK = 912`, 71639-71642):
+//!    set `warehouse_offset = 0` and call `refresh_warehouse_grid(-1)`.
+//! 5. `handle_command` for `$MENUARR[i]` (replaces the app.rs ~2895 notice):
+//!    parse `i`, call [`check_warehouse_click`] with the selected row index
+//!    and `&mut model.warehouse_rows`; on `Some(outcome)` call
+//!    `form.listview_set_cell("$LPRODUCTLISTS", row, 2, &outcome.value)` when
+//!    `outcome.row_updated`, repaint step 3 with `outcome.update`, and show
+//!    `outcome.update.notice`.
+//! 6. Mouse wheel over the grid (71519-71540): up → `warehouse_offset =
+//!    (warehouse_offset - 5).max(0)` then refresh; down when
+//!    `warehouse_offset + 5 < warehouse_drawn as i32` → `warehouse_offset =
+//!    (warehouse_offset + 5).min(warehouse_drawn as i32 - 1)` then refresh.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use modtool_core::asset_xml::{Document, NodeId};
 
@@ -60,8 +159,13 @@ pub struct ExpeditionSlot {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WarehouseRow {
+    /// Column 0: localized list name (`TEXTFORID(list GUID)`).
     pub list: String,
+    /// Column 1: list GUID (`_LVGETSELTEXT($LPRODUCTLISTS, 1)`).
     pub id: String,
+    /// Column 2: `Pos` — product GUID before which the current product is
+    /// inserted (`CHECKWAREHOUSE` 57559, `SAVEPRODUCT` `addprevsibling`
+    /// 56157); empty = append (56149-56154).
     pub pos: String,
 }
 
@@ -902,6 +1006,652 @@ pub fn parse_list_file_name(file_name: &str) -> Option<(String, String)> {
     } else {
         Some((stem.trim().to_owned(), stem.trim().to_owned()))
     }
+}
+
+// ---------------------------------------------------------------------------
+// Warehouse icon grid (FARMCREATEWAREHOUSE 66351, CHECKWAREHOUSE 57552,
+// UPDATEWAREHOUSE 57565, GUICTRLSETPNG 49200)
+// ---------------------------------------------------------------------------
+
+/// `$MENUARR[0..19]` icon slots created by
+/// `FARMCREATEWAREHOUSE($DX, $DY, 4, 5)` (57625, 66380-66387).
+pub const WAREHOUSE_GRID_SLOTS: usize = 20;
+/// Rows passed to `FARMCREATEWAREHOUSE` (57625).
+pub const WAREHOUSE_GRID_ROWS: usize = 4;
+/// Columns passed to `FARMCREATEWAREHOUSE` (57625).
+pub const WAREHOUSE_GRID_COLUMNS: usize = 5;
+/// Button dimensions of `$MENUARR[$Z]` (66382) / `GUICTRLSETPNG`
+/// `ControlGetPos` size (49247).
+pub const WAREHOUSE_GRID_ICON_SIZE: u32 = 48;
+/// Empty-slot image set by `UPDATEWAREHOUSE` (57597):
+/// `$APPRES & "bt_empty_default.bmp"`.
+pub const WAREHOUSE_EMPTY_IMAGE: &str = "bt_empty_default.bmp";
+/// `$G_STD_BTN_BACK` (38901) and default `$BACKFILE` of `GUICTRLSETPNG`
+/// (49200).
+pub const WAREHOUSE_DEFAULT_BACKDROP: &str = "back_factory.bmp";
+/// `SHOWINFOMSG` prefix for a failed `_XMLFILEOPEN` (57574).
+pub const WAREHOUSE_MISSING_LIST_NOTICE: &str = "error: missing list file";
+
+/// `GUICTRLSETPNG($CONTROL, $ID, Default, 1, 0, 1)` (49200-49255) data for
+/// one product GUID, supplied by the caller's `icon_lookup` closure.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct WarehouseProductLookup {
+    /// Raw `$ODICTREGIONS` entry for the product
+    /// (`GETREGION_INTERNAL($ID, 0)`, 47290-47305), e.g. `"Moderate"` or
+    /// `"Colony01;Africa"`; empty when absent or not applicable.
+    pub region_raw: String,
+    /// Translated region string (`GETREGION_INTERNAL($ID, 1)`, tokens
+    /// translated and joined with `", "` — see [`warehouse_region_label`]);
+    /// when empty, `region_raw` is used verbatim.
+    pub region_label: String,
+    /// Existing front image resolved from `ICONFORID($ID)` (49230-49233);
+    /// `None` falls through to `$CURRENTICON`/the backdrop.
+    pub icon_path: Option<PathBuf>,
+    /// `$CURRENTICON` fallback used because the source passes
+    /// `$DEFCURRENT = 1` (49237-49239, 57589/57592).
+    pub current_icon: Option<PathBuf>,
+    /// `FileExists($APPRES & <region/dflt backdrop>)` (49234-49236); `None`
+    /// treats the shipped backdrop files as present.
+    pub backdrop_exists: Option<bool>,
+    /// `GUI_TRANSLATE("empty")` tooltip used when `Int($ID) <= 0` (49226-49227);
+    /// `None` uses `"empty"`.
+    pub empty_tip: Option<String>,
+}
+
+/// One occupied `$MENUARR[z]` slot after `GUICTRLSETPNG` (49200-49255).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WarehouseGridSlot {
+    /// `$ID` passed to `GUICTRLSETPNG`: product GUID (also used by the
+    /// current-product insertion at 57589, and the appended current GUID at
+    /// 57592).
+    pub product_guid: String,
+    /// `TEXTFORID($ID)` (`$TTIP` first line, 49207).
+    pub display_name: String,
+    /// `GUICtrlSetTip` text (49207-49227): `display_name`, then `\r\n` +
+    /// translated region when the raw region is non-empty, then `\r\nGUID: `
+    /// + `product_guid`; or the translated `"empty"` text when
+    /// `Int($ID) <= 0`.
+    pub tooltip: String,
+    /// `GUICtrlSetData($CONTROL, $ID)` (49229). `GUICtrlRead($MENUARR[$Z])`
+    /// in `CHECKWAREHOUSE` (57558) returns this value; cleared slots are
+    /// `""` (57598). Equal to `product_guid` for occupied slots.
+    pub button_data: String,
+    /// Existing `ICONFORID($ID)` front image path (`None` when absent).
+    pub icon_path: Option<PathBuf>,
+    /// `$CURRENTICON` fallback path (`$DEFCURRENT = 1`, 49238-49239).
+    pub fallback_icon_path: Option<PathBuf>,
+    /// Backdrop BMP file name relative to `res/` (`back_factory.bmp` by
+    /// default, `back_moderate.bmp` / `back_colony01.bmp` /
+    /// `back_arctic.bmp` / `back_africa.bmp` by region, 49211-49221; falls
+    /// back to `back_factory.bmp` when `backdrop_exists == Some(false)`).
+    pub backdrop_file: String,
+    /// True for the `GUICtrlRead($IGUID)` icon inserted before `$PRODID`
+    /// (57588-57590); false for rendered `$PRODUCT_WAREHOUSEARR` entries
+    /// including the appended current GUID (57592).
+    pub current_product: bool,
+}
+
+/// Cached state of `UPDATEWAREHOUSE` (57565-57603): the persistent
+/// `$PRODUCT_WAREHOUSEARR` array and the 20 `$MENUARR` slot models.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WarehouseGrid {
+    /// `_LVGETSELTEXT($LPRODUCTLISTS, 1)` of the list whose `//Product`
+    /// payload is cached in `products`; empty before the first successful
+    /// load.
+    pub list_guid: String,
+    /// Cached `$PRODUCT_WAREHOUSEARR` values (AutoIt 1-based indices
+    /// `1..=count`, count header omitted). Includes the unconditionally
+    /// appended current product GUID (57581-57582).
+    pub products: Vec<String>,
+    /// `$MENUARR[0..19]`: `None` = cleared slot
+    /// (`bt_empty_default.bmp`, data `""`, tip `""`, 57597-57599).
+    pub slots: [Option<WarehouseGridSlot>; WAREHOUSE_GRID_SLOTS],
+}
+
+impl Default for WarehouseGrid {
+    fn default() -> Self {
+        Self {
+            list_guid: String::new(),
+            products: Vec::new(),
+            slots: std::array::from_fn(|_| None),
+        }
+    }
+}
+
+impl WarehouseGrid {
+    /// Empty grid (`$PRODUCT_WAREHOUSEARR = 0`, `$MENUARR` untouched).
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Convenience method wrapping [`update_warehouse_grid`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_warehouse(
+        &mut self,
+        selected_list_guid: &str,
+        list_products: WarehouseListPayload,
+        current_product_guid: &str,
+        selected_row_product_id: &str,
+        offset: i32,
+        text_for_id: &dyn Fn(&str) -> String,
+        icon_lookup: &dyn Fn(&str) -> WarehouseProductLookup,
+    ) -> WarehouseGridUpdate {
+        update_warehouse_grid(
+            self,
+            selected_list_guid,
+            list_products,
+            current_product_guid,
+            selected_row_product_id,
+            offset,
+            text_for_id,
+            icon_lookup,
+        )
+    }
+
+    /// Occupied slot at `index` (`0..20`), if any.
+    pub fn slot(&self, index: usize) -> Option<&WarehouseGridSlot> {
+        self.slots.get(index).and_then(Option::as_ref)
+    }
+
+    /// `GUICtrlRead($MENUARR[$index])` (57558): the slot's `button_data`
+    /// (product GUID), `Some("")` for a cleared slot, `None` for an invalid
+    /// index.
+    pub fn slot_button_data(&self, index: usize) -> Option<&str> {
+        self.slots
+            .get(index)
+            .map(|slot| slot.as_ref().map_or("", |slot| slot.button_data.as_str()))
+    }
+}
+
+/// Result of reading the selected ProductList XML for `UPDATEWAREHOUSE`
+/// (`FILENAMEWILD` / `_XMLFILEOPEN` / `_XMLGETVALUE("//Product")`,
+/// 57572-57579).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WarehouseListPayload {
+    /// `_XMLGETVALUE("//Product")` values in document order.
+    Products(Vec<String>),
+    /// The file opened but `//Product` matched no node (`_XMLGETVALUE`
+    /// returns `-1`, 57577-57579): cache cleared, early `Return`.
+    NoProducts,
+    /// `_XMLFILEOPEN($SFILE)` failed (57573-57575): notice
+    /// `"error: missing list file\r\n<path>"`, cache cleared, early `Return`.
+    MissingFile(String),
+}
+
+impl From<Vec<String>> for WarehouseListPayload {
+    fn from(products: Vec<String>) -> Self {
+        Self::Products(products)
+    }
+}
+
+impl From<Option<Vec<String>>> for WarehouseListPayload {
+    fn from(products: Option<Vec<String>>) -> Self {
+        match products {
+            Some(products) => Self::Products(products),
+            None => Self::NoProducts,
+        }
+    }
+}
+
+/// Outcome of one `UPDATEWAREHOUSE($OFFSET)` call.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct WarehouseGridUpdate {
+    /// `Return $PRODUCT_WAREHOUSEARR[0]` (57602): cached product count
+    /// including the appended current product; `0` on the early `Return`
+    /// paths (no selected list, missing list file, no `<Product>` node).
+    pub return_count: usize,
+    /// Effective `$OFFSET` used for this render (`0` after a `-1` reload, and
+    /// clamped to `0` for other negative values).
+    pub offset: usize,
+    /// True when the list payload was (re)loaded because `offset == -1` or
+    /// the cached product array was empty (`$PRODUCT_WAREHOUSEARR = 0`,
+    /// 57568).
+    pub reloaded: bool,
+    /// `SHOWINFOMSG("", "error: missing list file" & @CRLF & $SFILE)` text
+    /// (57574).
+    pub notice: Option<String>,
+}
+
+/// Outcome of `CHECKWAREHOUSE($NMSG, $OFFSET)` (57552-57564).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CheckWarehouseOutcome {
+    /// `$RET = GUICtrlRead($MENUARR[$Z])` (57558) returned by the function
+    /// (57561): product GUID, or `""` when an empty slot was clicked.
+    pub value: String,
+    /// Clicked slot index `z` (`0..20`).
+    pub slot_index: usize,
+    /// True when the selected row existed and its column 2 (`Pos`) was
+    /// rewritten to `value` (57559).
+    pub row_updated: bool,
+    /// Result of the `UPDATEWAREHOUSE($OFFSET)` call at 57560.
+    pub update: WarehouseGridUpdate,
+}
+
+/// Extract `_XMLGETVALUE("//Product")` from a ProductList XML document
+/// (57576): every `<Product>` element's text in document order, trimmed.
+///
+/// `Ok(None)` = no `<Product>` node matched (`_XMLGETVALUE` returns `-1`,
+/// 57577-57579); `Err` = document parse failure (`_XMLFILEOPEN` returns `-1`).
+pub fn warehouse_grid_payload(xml: &str) -> Result<Option<Vec<String>>, String> {
+    let document = Document::parse_bytes(xml.as_bytes()).map_err(|error| error.to_string())?;
+    let products: Vec<String> = document
+        .descendants_named(document.root(), "Product")
+        .filter_map(|node| document.text_content(node))
+        .map(|text| text.trim().to_owned())
+        .collect();
+    if products.is_empty() {
+        Ok(None)
+    } else {
+        Ok(Some(products))
+    }
+}
+
+/// Read a ProductList XML file exactly like `UPDATEWAREHOUSE`'s
+/// `_XMLFILEOPEN($SFILE)` + `_XMLGETVALUE("//Product")` step
+/// (57572-57579). Missing/unreadable/unparseable files yield
+/// [`WarehouseListPayload::MissingFile`] with the attempted path (the source
+/// shows `error: missing list file` for each of these).
+pub fn load_warehouse_grid_payload(path: &Path) -> WarehouseListPayload {
+    let path_text = path.display().to_string();
+    let Ok(bytes) = fs::read(path) else {
+        return WarehouseListPayload::MissingFile(path_text);
+    };
+    let Ok(document) = Document::parse_bytes(&bytes) else {
+        return WarehouseListPayload::MissingFile(path_text);
+    };
+    let products: Vec<String> = document
+        .descendants_named(document.root(), "Product")
+        .filter_map(|node| document.text_content(node))
+        .map(|text| text.trim().to_owned())
+        .collect();
+    if products.is_empty() {
+        WarehouseListPayload::NoProducts
+    } else {
+        WarehouseListPayload::Products(products)
+    }
+}
+
+/// Read the `//Product` payload of a `ProductList` asset from a loaded
+/// catalog (same values and order as reading its wrapper XML file).
+/// Missing asset / missing `Values/ProductList/List` yields
+/// [`WarehouseListPayload::MissingFile`] with `"<list_guid>.xml"`.
+pub fn warehouse_list_products_from_catalog(
+    loaded: &LoadedCatalog,
+    list_guid: &str,
+) -> WarehouseListPayload {
+    let list_guid = list_guid.trim();
+    let Some(record_index) = loaded
+        .catalog
+        .assets
+        .iter()
+        .position(|asset| asset.template == "ProductList" && asset.guid == list_guid)
+    else {
+        return WarehouseListPayload::MissingFile(format!("{list_guid}.xml"));
+    };
+    let asset = &loaded.catalog.assets[record_index];
+    let Some(node) = loaded.index.node_for_record(record_index, asset) else {
+        return WarehouseListPayload::MissingFile(format!("{list_guid}.xml"));
+    };
+    let Some(list) = loaded
+        .document
+        .find_path(node, &["Values", "ProductList", "List"])
+    else {
+        return WarehouseListPayload::MissingFile(format!("{list_guid}.xml"));
+    };
+    let products: Vec<String> = loaded
+        .document
+        .children_named(list, "Item")
+        .filter_map(|item| loaded.document.child_text(item, "Product"))
+        .map(|product| product.trim().to_owned())
+        .collect();
+    if products.is_empty() {
+        WarehouseListPayload::NoProducts
+    } else {
+        WarehouseListPayload::Products(products)
+    }
+}
+
+/// Raw associated-region string for `guid` from the loaded catalog: mirrors
+/// `MODGETREGION($ID, 0)` (43978-44007) / `GETREGION_INTERNAL($ID, 0)`
+/// (47290-47305) — `Values/Product/AssociatedRegion` for products,
+/// `Values/Building/AssociatedRegions` for buildings; empty when absent.
+pub fn catalog_region_raw(loaded: &LoadedCatalog, guid: &str) -> String {
+    let guid = guid.trim();
+    let Some(record_index) = loaded
+        .catalog
+        .assets
+        .iter()
+        .position(|asset| asset.guid == guid)
+    else {
+        return String::new();
+    };
+    let asset = &loaded.catalog.assets[record_index];
+    let Some(node) = loaded.index.node_for_record(record_index, asset) else {
+        return String::new();
+    };
+    loaded
+        .document
+        .find_path(node, &["Values", "Product", "AssociatedRegion"])
+        .or_else(|| {
+            loaded
+                .document
+                .find_path(node, &["Values", "Building", "AssociatedRegions"])
+        })
+        .and_then(|region| loaded.document.text_content(region))
+        .map(|text| text.trim().to_owned())
+        .unwrap_or_default()
+}
+
+/// `GETREGION_INTERNAL($ID, 1)` (47295-47301): split the raw `;`-separated
+/// region tokens, translate each with `translate` and join them with `", "`.
+pub fn warehouse_region_label(region_raw: &str, translate: &dyn Fn(&str) -> String) -> String {
+    if region_raw.is_empty() {
+        return String::new();
+    }
+    region_raw
+        .split(';')
+        .map(|token| translate(token.trim()))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// Backdrop BMP selected by `GUICTRLSETPNG`'s region branch (49211-49221):
+/// `StringInStr` priority `Moderate` > `Colony01` > `Arctic` > `Africa`,
+/// default [`WAREHOUSE_DEFAULT_BACKDROP`]. File names match the shipped
+/// lower-case `res/` files (`back_moderate.bmp` etc.; Windows is
+/// case-insensitive like the source's `back_Moderate.bmp`).
+pub fn warehouse_region_backdrop(region_raw: &str) -> &'static str {
+    if region_raw.contains("Moderate") {
+        "back_moderate.bmp"
+    } else if region_raw.contains("Colony01") {
+        "back_colony01.bmp"
+    } else if region_raw.contains("Arctic") {
+        "back_arctic.bmp"
+    } else if region_raw.contains("Africa") {
+        "back_africa.bmp"
+    } else {
+        WAREHOUSE_DEFAULT_BACKDROP
+    }
+}
+
+fn autoit_int_positive(text: &str) -> bool {
+    let trimmed = text.trim_start();
+    let mut chars = trimmed.chars().peekable();
+    let negative = match chars.peek() {
+        Some('+') => {
+            chars.next();
+            false
+        }
+        Some('-') => {
+            chars.next();
+            true
+        }
+        _ => false,
+    };
+    let digits: String = chars
+        .take_while(|character| character.is_ascii_digit())
+        .collect();
+    if digits.is_empty() {
+        return false;
+    }
+    if negative {
+        return false;
+    }
+    digits.parse::<u64>().is_ok_and(|value| value > 0)
+}
+
+/// Build one slot's `GUICTRLSETPNG` metadata (49200-49255) for `product_guid`
+/// with `$BACKFILE = Default` (`back_factory.bmp`), `$AUTOCOLOR = 1`,
+/// `$ISMOD = 0`, `$DEFCURRENT = 1`.
+fn make_warehouse_slot(
+    product_guid: &str,
+    current_product: bool,
+    text_for_id: &dyn Fn(&str) -> String,
+    icon_lookup: &dyn Fn(&str) -> WarehouseProductLookup,
+) -> WarehouseGridSlot {
+    let lookup = icon_lookup(product_guid);
+    let display_name = text_for_id(product_guid);
+    let region_raw = lookup.region_raw;
+    let region_label = if lookup.region_label.is_empty() {
+        region_raw.clone()
+    } else {
+        lookup.region_label
+    };
+    let chosen_backdrop = warehouse_region_backdrop(&region_raw);
+    let backdrop_file = if lookup.backdrop_exists.unwrap_or(true) {
+        chosen_backdrop
+    } else {
+        WAREHOUSE_DEFAULT_BACKDROP
+    }
+    .to_owned();
+    let tooltip = if autoit_int_positive(product_guid) {
+        let mut tip = display_name.clone();
+        if !region_raw.is_empty() {
+            tip.push_str("\r\n");
+            tip.push_str(&region_label);
+        }
+        tip.push_str("\r\nGUID: ");
+        tip.push_str(product_guid);
+        tip
+    } else {
+        lookup.empty_tip.unwrap_or_else(|| "empty".to_owned())
+    };
+    WarehouseGridSlot {
+        product_guid: product_guid.to_owned(),
+        display_name,
+        tooltip,
+        button_data: product_guid.to_owned(),
+        icon_path: lookup.icon_path,
+        fallback_icon_path: lookup.current_icon,
+        backdrop_file,
+        current_product,
+    }
+}
+
+/// `UPDATEWAREHOUSE($OFFSET = 0)` (57565-57603), source-exact.
+///
+/// * `selected_list_guid`: `_LVGETSELTEXT($LPRODUCTLISTS, 1)` (list GUID).
+///   Empty/`"0"` aborts the reload (`If $LIST = 0 Then Return`, 57571) while
+///   keeping the cached product array and slots.
+/// * `list_products`: result of reading the selected list file
+///   (`FILENAMEWILD` + `_XMLFILEOPEN` + `_XMLGETVALUE("//Product")`,
+///   57572-57579); ignored unless a reload happens.
+/// * `current_product_guid`: `GUICtrlRead($IGUID)` (`$MYGUID`), appended with
+///   `_ARRAYADD` and inserted before `selected_row_product_id`.
+/// * `selected_row_product_id`: `_LVGETSELTEXT($LPRODUCTLISTS, 2)` (`$PRODID`,
+///   the row's `Pos` column — product GUID before which the current product
+///   icon is inserted). Empty = no insertion.
+/// * `offset`: `$OFFSET`. `-1` forces a reload and resets the internal offset
+///   to `0` (57568-57569); `0` renders from the first cached product; positive
+///   values shift the visible slice (`arr[T + OFFSET]`, 57587-57592). Other
+///   negative values are clamped to `0` without reloading (AutoIt only
+///   special-cases `-1` and would index out of bounds).
+/// * `text_for_id`: `TEXTFORID($ID)`.
+/// * `icon_lookup`: `GUICTRLSETPNG` product metadata (region, icon, backdrop).
+///
+/// Exact source behaviours (including defects, see module docs): reload when
+/// `offset == -1 || grid.products.is_empty()`; missing list file notice
+/// `"error: missing list file\r\n<path>"` and cache cleared/early return;
+/// `NoProducts` clears cache/early return; `$DEL_ME = _ARRAYSEARCH` is dead
+/// and `_ARRAYADD` appends `current_product_guid` unconditionally; the loop
+/// stops after `T = 20` (`$MENUARR[20] = 0`, 57593), writes beyond slot 19
+/// are ignored like `GUICtrlSetPNG` on the null control; leftover cleanup
+/// (57595-57601) clears from index `final_T - 1` to 19 *without* adding
+/// `$Z`, reproducing the source's wiped tail when an insertion occurred while
+/// the loop ended before `T = 20`.
+#[allow(clippy::too_many_arguments)]
+pub fn update_warehouse_grid(
+    grid: &mut WarehouseGrid,
+    selected_list_guid: &str,
+    list_products: WarehouseListPayload,
+    current_product_guid: &str,
+    selected_row_product_id: &str,
+    offset: i32,
+    text_for_id: &dyn Fn(&str) -> String,
+    icon_lookup: &dyn Fn(&str) -> WarehouseProductLookup,
+) -> WarehouseGridUpdate {
+    let mut result = WarehouseGridUpdate::default();
+    let mut effective_offset = offset;
+    if offset == -1 || grid.products.is_empty() {
+        effective_offset = 0;
+        let list_guid = selected_list_guid.trim();
+        if list_guid.is_empty() || list_guid == "0" {
+            // 57570-57571: If $LIST = 0 Then Return (cache and slots keep
+            // their previous state).
+            return result;
+        }
+        match list_products {
+            WarehouseListPayload::MissingFile(path) => {
+                // 57572-57575: _XMLFILEOPEN fails -> SHOWINFOMSG and then
+                // _XMLGETVALUE returns -1 -> cache cleared, Return.
+                grid.products.clear();
+                result.notice = Some(format!("{WAREHOUSE_MISSING_LIST_NOTICE}\r\n{path}"));
+                return result;
+            }
+            WarehouseListPayload::NoProducts => {
+                // 57576-57580: _XMLGETVALUE returns -1 -> cache = 0, Return.
+                grid.products.clear();
+                return result;
+            }
+            WarehouseListPayload::Products(mut products) => {
+                if products.is_empty() {
+                    grid.products.clear();
+                    return result;
+                }
+                // 57581-57582: $DEL_ME = _ARRAYSEARCH(...) is never used;
+                // _ARRAYADD appends unconditionally (duplicates possible).
+                products.push(current_product_guid.to_owned());
+                grid.list_guid = list_guid.to_owned();
+                grid.products = products;
+                result.reloaded = true;
+            }
+        }
+    } else if effective_offset < 0 {
+        // AutoIt only special-cases -1; avoid a negative index panic.
+        effective_offset = 0;
+    }
+
+    let count = grid.products.len();
+    let offset_usize = effective_offset.max(0) as i64;
+    let upper = count as i64 - offset_usize;
+    let mut z: usize = 0;
+    let t_final: i64;
+    let mut t: i64 = 1;
+    if upper >= 1 {
+        loop {
+            if t > upper {
+                t_final = t;
+                break;
+            }
+            // $PRODUCT_WAREHOUSEARR[$T + $OFFSET] (1-based AutoIt index).
+            let product_index = (t + offset_usize - 1) as usize;
+            let product = grid.products[product_index].clone();
+            if selected_row_product_id == product {
+                // 57588-57591: insert current product icon, shift by $Z.
+                let slot_index = (t - 1 + z as i64) as usize;
+                if slot_index < WAREHOUSE_GRID_SLOTS {
+                    grid.slots[slot_index] = Some(make_warehouse_slot(
+                        current_product_guid,
+                        true,
+                        text_for_id,
+                        icon_lookup,
+                    ));
+                }
+                z += 1;
+            }
+            // 57592: render the list product at T - 1 + Z.
+            let slot_index = (t - 1 + z as i64) as usize;
+            if slot_index < WAREHOUSE_GRID_SLOTS {
+                grid.slots[slot_index] = Some(make_warehouse_slot(
+                    &product,
+                    false,
+                    text_for_id,
+                    icon_lookup,
+                ));
+            }
+            // 57593: If $MENUARR[$T] = 0 Then ExitLoop. Controls exist for
+            // indices 0..=19; $MENUARR[20] is the null entry (0), so the loop
+            // always exits after the T = 20 body.
+            if t >= WAREHOUSE_GRID_SLOTS as i64 {
+                t_final = t;
+                break;
+            }
+            t += 1;
+        }
+    } else {
+        // For loop body not entered; AutoIt leaves $T at its start value 1.
+        t_final = 1;
+    }
+    // 57595-57601: If $T < 20 Then For $T = $T To 20 clear slots T-1
+    // (without adding $Z, matching the source).
+    if t_final < WAREHOUSE_GRID_SLOTS as i64 {
+        let clear_from = (t_final - 1).max(0) as usize;
+        for slot in &mut grid.slots[clear_from..WAREHOUSE_GRID_SLOTS] {
+            *slot = None;
+        }
+    }
+    result.offset = effective_offset.max(0) as usize;
+    result.return_count = count;
+    result
+}
+
+/// `CHECKWAREHOUSE($NMSG, $OFFSET)` (57552-57564): the caller matched the
+/// clicked `$MENUARR[slot_index]` control; read its `GUICtrlRead` data
+/// (`$RET`, the slot's `button_data` — product GUID or `""` for a cleared
+/// slot), write it into column 2 (`Pos`) of the selected `$LPRODUCTLISTS` row
+/// (`selected_row_index`), run `UPDATEWAREHOUSE($OFFSET)`, and return
+/// `$RET` through [`CheckWarehouseOutcome::value`].
+///
+/// `slot_index >= 20` means no `$MENUARR[$Z]` matched (`None`). When
+/// `selected_row_index` is `None`/out of range the legacy
+/// `_GUICTRLLISTVIEW_SETITEMTEXT` would see AutoIt's `""`→`0` index
+/// coercion; the port leaves the rows untouched (`row_updated = false`) and
+/// still runs `UPDATEWAREHOUSE` with the empty `Pos`.
+#[allow(clippy::too_many_arguments)]
+pub fn check_warehouse_click(
+    grid: &mut WarehouseGrid,
+    slot_index: usize,
+    selected_row_index: Option<usize>,
+    rows: &mut [WarehouseRow],
+    selected_list_guid: &str,
+    list_products: WarehouseListPayload,
+    current_product_guid: &str,
+    offset: i32,
+    text_for_id: &dyn Fn(&str) -> String,
+    icon_lookup: &dyn Fn(&str) -> WarehouseProductLookup,
+) -> Option<CheckWarehouseOutcome> {
+    if slot_index >= WAREHOUSE_GRID_SLOTS {
+        return None;
+    }
+    let value = grid
+        .slot_button_data(slot_index)
+        .unwrap_or_default()
+        .to_owned();
+    let mut row_updated = false;
+    if let Some(row) = selected_row_index.and_then(|index| rows.get_mut(index)) {
+        row.pos = value.clone();
+        row_updated = true;
+    }
+    let selected_row_product_id = selected_row_index
+        .and_then(|index| rows.get(index))
+        .map(|row| row.pos.clone())
+        .unwrap_or_default();
+    let update = update_warehouse_grid(
+        grid,
+        selected_list_guid,
+        list_products,
+        current_product_guid,
+        &selected_row_product_id,
+        offset,
+        text_for_id,
+        icon_lookup,
+    );
+    Some(CheckWarehouseOutcome {
+        value,
+        slot_index,
+        row_updated,
+        update,
+    })
 }
 
 // ---------------------------------------------------------------------------

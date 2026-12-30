@@ -3565,6 +3565,7 @@ impl BuildingApp {
             &request,
         ) {
             Some(result) => {
+                crate::app::remember_auto_install_models(result.auto_install_models);
                 self.export_status = Some(crate::app::create_mod_export_status(&result));
             }
             None => {
@@ -4042,6 +4043,12 @@ impl BuildingApp {
     #[doc(hidden)]
     pub fn test_set_export_root(&mut self, root: &Path) {
         self.export_root_override = Some(root.to_path_buf());
+    }
+
+    /// Test/evidence instrumentation: set `$CURRENTICON` for export requests.
+    #[doc(hidden)]
+    pub fn test_set_current_icon(&mut self, icon: &str) {
+        self.current_icon = Some(icon.to_owned());
     }
 
     /// Test/evidence instrumentation: run `DEFLOAD` on the live form.
