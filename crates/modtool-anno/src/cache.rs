@@ -189,6 +189,8 @@ use std::path::{Path, PathBuf};
 use modtool_core::asset_xml::{Document, NodeId, NodeKind, XmlError};
 use modtool_core::path::SafeRelativePath;
 use serde::Serialize;
+
+use crate::progress::parallel;
 use thiserror::Error;
 
 // ---------------------------------------------------------------------------
@@ -1729,20 +1731,24 @@ impl EditorCache {
             files_seen: files.len(),
             ..InternalModsReport::default()
         };
-        for file in files {
-            match read_document(&file) {
-                Ok(document) => {
-                    report.files_loaded += 1;
-                    let integrated = self.integrate(&document, &context, log);
-                    report.integrated.accumulate(&integrated);
-                }
-                Err(error) => {
-                    report.files_failed += 1;
-                    log.warning(
-                        "internal_file_unreadable",
-                        format!("addInternalMods: {error}"),
-                        Some(&file),
-                    );
+        // In portions, because all documents together need a lot of memory.
+        for files in files.chunks(1000) {
+            let documents = parallel(files, |_| {}, |file| read_document(file));
+            for (file, document) in files.iter().zip(documents) {
+                match document {
+                    Ok(document) => {
+                        report.files_loaded += 1;
+                        let integrated = self.integrate(&document, &context, log);
+                        report.integrated.accumulate(&integrated);
+                    }
+                    Err(error) => {
+                        report.files_failed += 1;
+                        log.warning(
+                            "internal_file_unreadable",
+                            format!("addInternalMods: {error}"),
+                            Some(file),
+                        );
+                    }
                 }
             }
         }
@@ -2351,125 +2357,109 @@ pub fn create_collection(
     verbose: bool,
     log: &mut BuildLog,
 ) -> Result<CollectionFiles, CacheError> {
-    let t_all = editor_files_dir.join("_tAll");
-    let files = list_xml_files(&t_all)?;
-    let mut entries: Vec<(String, String)> =
-        Vec::with_capacity(files.len() + generated_mod_files.len());
-    for file in files {
-        let filename = file
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        match read_document(&file) {
-            Ok(document) => entries.push((filename, document_to_string(&document))),
-            Err(error) => log.warning(
-                "collection_file_unreadable",
-                format!("CreateCollection: {error}"),
-                Some(&file),
-            ),
+    let files = list_xml_files(&editor_files_dir.join("_tAll"))?;
+    let total = files.len();
+    let show = |done| {
+        if verbose {
+            log.status("", "Creating collection...", done, total);
         }
-    }
-    for generated in generated_mod_files {
-        entries.push((generated.filename.clone(), generated.xml.clone()));
-    }
-    Ok(merge_collection_entries(entries, verbose, log))
+    };
+    let parts = parallel(&files, show, |file| {
+        read_document(file)
+            .map(|document| collection_part(&document))
+            .map_err(|error| error.to_string())
+    });
+    let names = files.iter().map(|file| {
+        let name = file.file_name().unwrap_or_default();
+        name.to_string_lossy().into_owned()
+    });
+    let generated = generated_mod_files
+        .iter()
+        .map(|file| (file.filename.clone(), parse_collection_part(&file.xml)));
+    Ok(join_collection(
+        names.zip(parts).chain(generated).collect(),
+        log,
+    ))
 }
 
-/// Merge already-loaded `(filename, xml)` entries into the collection and menu
-/// documents. Generated mod files override existing `_tAll` files with the same
-/// name (case-insensitive), exactly like the C# saving over the file.
-fn merge_collection_entries(
-    entries: Vec<(String, String)>,
-    verbose: bool,
+/// The ModOps of one file.
+#[derive(Default)]
+struct CollectionPart {
+    /// Text of each ModOp and whether it is a construction menu.
+    modops: Vec<(String, bool)>,
+}
+
+fn parse_collection_part(xml: &str) -> Result<CollectionPart, String> {
+    Document::parse(xml)
+        .map(|document| collection_part(&document))
+        .map_err(|error| error.to_string())
+}
+
+/// Defect fix: the C# imported only the first //ModOp of a file and classified
+/// the whole file by the first //Asset/Template.
+fn collection_part(document: &Document) -> CollectionPart {
+    let modops = all_elements_named(document, "ModOp")
+        .into_iter()
+        .map(|modop| {
+            let template = first_asset_template_in(document, modop);
+            (
+                document.subtree_to_string(modop),
+                template.as_deref() == Some("ConstructionCategory"),
+            )
+        })
+        .collect();
+    CollectionPart { modops }
+}
+
+/// Merge the files into the collection and menu documents. The last file of a
+/// name (case-insensitive) counts, exactly like the C# saving over the file.
+fn join_collection(
+    files: Vec<(String, Result<CollectionPart, String>)>,
     log: &mut BuildLog,
 ) -> CollectionFiles {
-    let total = entries.len();
-    let mut ordered: std::collections::BTreeMap<String, (String, String)> =
-        std::collections::BTreeMap::new();
-    for (filename, xml) in entries {
-        ordered.insert(filename.to_lowercase(), (filename, xml));
-    }
-    let mut collection = Document::parse("<ModOps></ModOps>").expect("literal ModOps document");
-    let mut menus = Document::parse("<ModOps></ModOps>").expect("literal ModOps document");
-    let Some(collection_root) = collection.root_element() else {
-        return empty_collection();
+    let ordered: std::collections::BTreeMap<String, _> = files
+        .into_iter()
+        .map(|(name, part)| (name.to_lowercase(), (name, part)))
+        .collect();
+    let mut result = CollectionFiles {
+        collection_xml: "<ModOps>\n".to_owned(),
+        menus_xml: "<ModOps>\n".to_owned(),
+        modop_count: 0,
+        menu_modop_count: 0,
     };
-    let Some(menus_root) = menus.root_element() else {
-        return empty_collection();
-    };
-    let mut modop_count = 0usize;
-    let mut menu_modop_count = 0usize;
-    for (index, (_key, (filename, xml))) in ordered.into_iter().enumerate() {
-        if verbose && index % 100 == 0 {
-            log.status("", "Creating collection...", index, total);
-        }
-        let document = match Document::parse(&xml) {
-            Ok(document) => document,
+    for (name, part) in ordered.into_values() {
+        let part = match part {
+            Ok(part) => part,
             Err(error) => {
                 log.warning(
                     "collection_file_unreadable",
-                    format!("CreateCollection: {filename}: {error}"),
+                    format!("CreateCollection: {name}: {error}"),
                     None,
                 );
                 continue;
             }
         };
-        let modops = all_elements_named(&document, "ModOp");
-        if modops.is_empty() {
+        if part.modops.is_empty() {
             log.warning(
                 "collection_file_without_modop",
-                format!("CreateCollection: {filename} has no ModOp; skipped"),
+                format!("CreateCollection: {name} has no ModOp; skipped"),
                 None,
             );
-            continue;
         }
-        // Defect fix: the C# imported only the first //ModOp of a file and
-        // classified the whole file by the first //Asset/Template. Every ModOp
-        // is merged now and the menu classification is per ModOp.
-        for modop in modops {
-            if let Err(error) = copy_subtree(&document, modop, &mut collection, collection_root) {
-                log.warning(
-                    "collection_copy_failed",
-                    format!("CreateCollection: cannot import ModOp from {filename}: {error}"),
-                    None,
-                );
-                continue;
-            }
-            modop_count += 1;
-            let is_menu = first_asset_template_in(&document, modop)
-                .is_some_and(|template| template == "ConstructionCategory");
+        for (modop, is_menu) in part.modops {
+            result.collection_xml.push_str(&modop);
+            result.collection_xml.push('\n');
+            result.modop_count += 1;
             if is_menu {
-                match copy_subtree(&document, modop, &mut menus, menus_root) {
-                    Ok(()) => menu_modop_count += 1,
-                    Err(error) => log.warning(
-                        "collection_menu_copy_failed",
-                        format!(
-                            "CreateCollection: cannot import menu ModOp from {filename}: {error}"
-                        ),
-                        None,
-                    ),
-                }
+                result.menus_xml.push_str(&modop);
+                result.menus_xml.push('\n');
+                result.menu_modop_count += 1;
             }
         }
     }
-    if verbose {
-        log.status("", "Creating collection...", total, total);
-    }
-    CollectionFiles {
-        collection_xml: document_to_string(&collection),
-        menus_xml: document_to_string(&menus),
-        modop_count,
-        menu_modop_count,
-    }
-}
-
-fn empty_collection() -> CollectionFiles {
-    CollectionFiles {
-        collection_xml: "<ModOps></ModOps>".to_owned(),
-        menus_xml: "<ModOps></ModOps>".to_owned(),
-        modop_count: 0,
-        menu_modop_count: 0,
-    }
+    result.collection_xml.push_str("</ModOps>\n");
+    result.menus_xml.push_str("</ModOps>\n");
+    result
 }
 
 // ---------------------------------------------------------------------------
@@ -3745,21 +3735,16 @@ impl CacheBuilder {
 
         // original assets
         let (collection, raw_summary) = if let Some(prepared) = raw_prepared {
-            let summary = prepared.summary;
-            let mut entries: Vec<(String, String)> = prepared
+            let entries = prepared
                 .files
                 .into_iter()
-                .map(|file| (file.filename, file.xml))
+                .chain(log.generated_mod_files.iter().map(|file| EditorFile {
+                    filename: file.filename.clone(),
+                    xml: file.xml.clone(),
+                }))
+                .map(|file| (file.filename, parse_collection_part(&file.xml)))
                 .collect();
-            entries.extend(
-                log.generated_mod_files
-                    .iter()
-                    .map(|file| (file.filename.clone(), file.xml.clone())),
-            );
-            (
-                merge_collection_entries(entries, true, &mut log),
-                Some(summary),
-            )
+            (join_collection(entries, &mut log), Some(prepared.summary))
         } else {
             (
                 {
@@ -3803,16 +3788,12 @@ impl CacheBuilder {
         let mut cache = EditorCache::new(&self.language);
         let (collection, raw_summary) = if self.layout.raw_assets_xml.is_some() {
             let prepared = prepare_raw_editor_files(&self.layout, &mut log)?;
-            let summary = prepared.summary;
-            let entries: Vec<(String, String)> = prepared
+            let entries = prepared
                 .files
                 .into_iter()
-                .map(|file| (file.filename, file.xml))
+                .map(|file| (file.filename, parse_collection_part(&file.xml)))
                 .collect();
-            (
-                merge_collection_entries(entries, false, &mut log),
-                Some(summary),
-            )
+            (join_collection(entries, &mut log), Some(prepared.summary))
         } else {
             (
                 create_collection(&self.layout.editor_files_dir, &[], false, &mut log)?,
@@ -3859,12 +3840,11 @@ impl CacheBuilder {
                 ),
                 Some(&t_all),
             );
-            let entries: Vec<(String, String)> = log
-                .generated_mod_files
+            let files = generated
                 .iter()
-                .map(|file| (file.filename.clone(), file.xml.clone()))
+                .map(|file| (file.filename.clone(), parse_collection_part(&file.xml)))
                 .collect();
-            merge_collection_entries(entries, true, &mut log)
+            join_collection(files, &mut log)
         };
         let family_ids = if self.options.derive_family_ids {
             Document::parse(&collection.collection_xml)
