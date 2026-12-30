@@ -461,9 +461,9 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let all = dir.path().join("_tAll");
         fs::create_dir_all(&all).expect("folder");
-        let xml = "<Asset><Template>Product</Template><Values><Building>\
+        let xml = "<ModOps><ModOp><Asset><Template>Product</Template><Values><Building>\
                    <AssociatedRegions>Moderate;Colony01</AssociatedRegions>\
-                   </Building></Values></Asset>";
+                   </Building></Values></Asset></ModOp></ModOps>";
         for file in [
             "101 [A].xml",
             "102 [B].xml",

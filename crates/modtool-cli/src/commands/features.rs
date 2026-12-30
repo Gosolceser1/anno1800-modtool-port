@@ -1265,7 +1265,7 @@ pub(crate) fn run(args: &FeaturesArgs) -> Result<()> {
                     state.unhide_population = unhide;
                     state.unlock_population = unlock;
                 }
-                TriggerMode::AlwaysTrue => {}
+                TriggerMode::AlwaysTrue | TriggerMode::Unset => {}
             }
             let mut trigger_names = TriggerNames::new();
             for raw in names {
@@ -2906,7 +2906,7 @@ fn parse_trigger_target(
 
 fn trigger_mode_name(mode: TriggerMode) -> &'static str {
     match mode {
-        TriggerMode::AlwaysTrue => "always-true",
+        TriggerMode::AlwaysTrue | TriggerMode::Unset => "always-true",
         TriggerMode::Population => "population",
         TriggerMode::Objects => "objects",
         TriggerMode::Unlock => "unlock",
