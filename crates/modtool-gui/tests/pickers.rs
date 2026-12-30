@@ -679,21 +679,20 @@ fn file_dlg_populates_workspace_and_handles_all_actions() {
     dialog.form.set_text("$INPUT", "");
     assert!(!dialog.handle_event(click(&dialog.form, "$BT_OK")));
     assert!(!dialog.done);
-    assert!(!dialog.handle_event(key(dialog.form.hwnd as isize, 0x0D)));
     dialog.form.set_text("$INPUT", "new.wsp");
     assert!(dialog.handle_event(click(&dialog.form, "$BT_OK")));
     assert!(dialog.done && dialog.accepted);
     assert_eq!(dialog.result, Some(format!("{folder}new.wsp")));
     drop(dialog);
 
-    // Enter = OK on a fresh dialog; Enter on empty input stays open.
+    // FILEDLG handles no keys: neither Enter nor Esc closes it.
     let mut dialog =
         FileDlgDialog::open(&resources(), Lang::English, std::ptr::null_mut(), &options).unwrap();
     let hwnd = dialog.form.hwnd as isize;
-    assert!(!dialog.handle_event(key(hwnd, 0x0D)));
     dialog.form.set_text("$INPUT", "typed.wsp");
-    assert!(dialog.handle_event(key(hwnd, 0x0D)));
-    assert_eq!(dialog.result, Some(format!("{folder}typed.wsp")));
+    assert!(!dialog.handle_event(key(hwnd, 0x0D)));
+    assert!(!dialog.handle_event(key(hwnd, 0x1B)));
+    assert!(!dialog.done);
     drop(dialog);
 
     // Delete: removes the selected file and refreshes the list (45672–45674).
@@ -726,17 +725,11 @@ fn file_dlg_populates_workspace_and_handles_all_actions() {
     assert_eq!(dialog.result, Some(format!("{plain}\\x.wsp")));
     drop(dialog);
 
-    // Cancel / Esc / close.
+    // Cancel.
     let mut dialog =
         FileDlgDialog::open(&resources(), Lang::English, std::ptr::null_mut(), &options).unwrap();
     assert!(dialog.handle_event(click(&dialog.form, "$BT_CANCEL")));
     assert!(dialog.done && !dialog.accepted && dialog.result.is_none());
-    drop(dialog);
-    let mut dialog =
-        FileDlgDialog::open(&resources(), Lang::English, std::ptr::null_mut(), &options).unwrap();
-    let hwnd = dialog.form.hwnd as isize;
-    assert!(dialog.handle_event(key(hwnd, 0x1B)));
-    assert!(dialog.done && !dialog.accepted);
     drop(dialog);
     let mut dialog =
         FileDlgDialog::open(&resources(), Lang::German, std::ptr::null_mut(), &options).unwrap();

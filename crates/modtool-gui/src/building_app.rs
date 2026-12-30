@@ -57,9 +57,8 @@
 //! * First-run `#welcome` help (`settings_ui::welcome_if_due`).
 //! * `$BTFINDER` opens the configured external editor on
 //!   `Temp/export/current/assets.xml` via `ShellExecuteW` (honest notice when
-//!   missing); `$BTFINDERCUR` opens `history_ui::open_history` over the
-//!   persistent `History` stack (`History::add` on each load, returned
-//!   mutations kept; modal deviation). F44 About outcomes that request
+//!   missing); `$BTFINDERCUR` toggles
+//!   the shared history window (`history_side`). F44 About outcomes that request
 //!   `RELOADAPP` prepare the restart and re-enter `app::run` in-process.
 //! * `$DEFEXPORT` (SAVEFARM 54336 / SAVEFACTORY7 53700 → `CREATEMOD`)
 //!   opens the native F14 dialog (`createmod_ui::open_create_mod`) with a
@@ -119,6 +118,7 @@ use crate::menu_panel::{CurrentObject, HOST_MENU_FILTER, MenuPanel, menu_use, se
 use crate::model_viewer::{
     ModelViewer, ModelViewerOptions, model_viewer_button_image, open_model_viewer,
 };
+use crate::history_side::HistoryHost;
 use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages};
 use crate::product::{GuidAllocator, TriggerMode, TriggerState, free_guid_with};
 use crate::resources::Resources;
@@ -191,8 +191,6 @@ pub struct BuildingApp {
     picker_seam: PickerSeam,
     /// Test/evidence override for the writable quicksave workspace root.
     quick_root_override: Option<PathBuf>,
-    /// Persistent `$G_HISTORY` stack (`HISTADDTHIS` on every load).
-    history: modtool_features::history::History,
     /// Test seam: writable `@ScriptDir` for F14 exports.
     export_root_override: Option<PathBuf>,
     /// Last F14 `CREATEMOD` request built by an export (test seam).
@@ -242,6 +240,23 @@ fn tables(
             &FACTORY_EXTRAS_WINDOW,
             FACTORY_EXTRAS_CONTROLS,
         ),
+    }
+}
+
+impl crate::history_side::HistoryHost for BuildingApp {
+    fn history_context(&self) -> crate::history_side::HistoryContext<'_> {
+        crate::history_side::HistoryContext {
+            window: self.form.hwnd,
+            lang: self.lang,
+            resources: &self.resources,
+            loaded: self.loaded.as_ref(),
+            texts: &self.texts,
+            guid: self.model.as_ref().map(|m| m.guid.clone()).unwrap_or_default(),
+        }
+    }
+
+    fn load_from_history(&mut self, guid: &str) {
+        self.load_search_result_guid(guid);
     }
 }
 
@@ -326,7 +341,6 @@ impl BuildingApp {
             model_viewer: None,
             picker_seam: PickerSeam::default(),
             quick_root_override: None,
-            history: modtool_features::history::History::new(),
             export_root_override: None,
             last_create_request: None,
             last_guid: String::new(),
@@ -577,7 +591,7 @@ impl BuildingApp {
                 }
                 self.menu_panel = MenuPanel::default();
                 self.current_icon = None;
-                let _ = self.history.add(&model.guid);
+                self.add_to_history(&model.guid);
                 self.last_guid = model.guid.clone();
                 self.model = Some(model);
                 self.sync_form_from_model();
@@ -1764,41 +1778,26 @@ impl BuildingApp {
         self.show_menu_row(0);
     }
 
-    /// `$BTSHOWMYITEMS` (`SHOWRELATEDITEMS`, 43780–43793): related items via
-    /// `catalog_query::find_related_items` → native picker → `LOADOBJECT`.
+    /// `$BTSHOWMYITEMS` → `SHOWRELATEDITEMS` (52051, 43757-43779).
     fn show_related_items(&mut self) {
         let Some(guid) = self.model.as_ref().map(|model| model.guid.clone()) else {
             return;
         };
-        let guids = {
-            let Some(loaded) = self.loaded.as_ref() else {
-                message_box(
-                    self.form.hwnd,
-                    "Load an assets.xml first (the related-items query needs the catalog).",
-                    APP_TITLE,
-                    0x30,
-                );
-                return;
-            };
-            crate::catalog_query::find_related_items(loaded, &[guid]).merged_guids()
+        let Some(loaded) = self.loaded.as_ref() else {
+            return;
         };
-        let title1 = translate(self.lang, "Choose");
-        let Some(chosen) = crate::app::pick_guids(
+        if let Some(chosen) = crate::related::choose(
             &mut self.picker_seam,
             self.form.hwnd,
             self.lang,
             &self.resources,
+            loaded,
             &self.texts,
-            "",
-            &title1,
-            &guids,
-            400,
-            300,
-            true,
-        ) else {
-            return;
-        };
-        self.load_search_result_guid(&chosen);
+            &guid,
+            crate::related::Relation::Items,
+        ) {
+            self.load_search_result_guid(&chosen);
+        }
     }
 
     fn dispatch_prompt(&mut self, event: UiEvent) {
@@ -1827,6 +1826,9 @@ impl BuildingApp {
     }
 
     fn dispatch_main(&mut self, event: UiEvent) {
+        if self.history_event(&event) {
+            return;
+        }
         match event {
             UiEvent::Close { window } if window == self.form.hwnd as isize => self.quit = true,
             UiEvent::Destroyed { window } if window == self.form.hwnd as isize => self.quit = true,
@@ -2535,39 +2537,6 @@ impl BuildingApp {
         }
     }
 
-    /// `$M_HIST_DEL` / `$M_HIST_SHOW` (58571–58606) and `$BTFINDERCUR`
-    /// (58590–58595): native history panel (`open_history`, F28) over this
-    /// editor's persistent `$G_HISTORY` stack (every loaded GUID is recorded
-    /// via `History::add`; delete/clear/load mutations are kept from
-    /// `HistoryResult::history`). Deviation: `open_history` is modal (Close
-    /// hides it), whereas the AutoIt panel toggles as a non-modal side window.
-    fn open_history_dialog(&mut self) {
-        let guid = self
-            .model
-            .as_ref()
-            .map(|model| model.guid.clone())
-            .unwrap_or_default();
-        if !guid.trim().is_empty() {
-            let _ = self.history.add(guid.trim());
-        }
-        let lookup = history_lookup_for(self.loaded.as_ref(), &self.texts, &guid);
-        let workspace = self.tools().tool_sandbox_root().join("history").join("Workspace");
-        let options = crate::history_ui::HistoryOptions::new()
-            .with_workspace_dir(workspace)
-            .with_current_guid(guid.clone())
-            .with_history(self.history.clone())
-            .with_lookup(Box::new(lookup));
-        if let Some(result) =
-            crate::history_ui::open_history(self.form.hwnd, self.lang, &self.resources, options)
-        {
-            self.history = result.history.clone();
-            let load_guid = result.load_guid.trim().to_owned();
-            if !load_guid.is_empty() && load_guid != guid {
-                self.load_search_result_guid(&load_guid);
-            }
-        }
-    }
-
     /// Writable sandbox `ExportLayout` for `CLONEFARMFIELD`: the shipped
     /// `EditorFiles` is read-only; `_tFarmfieldsAll/xml.List` and the
     /// `_tAll/<id> *.xml` wrappers are materialised under
@@ -2706,7 +2675,8 @@ impl BuildingApp {
             return;
         };
         match var {
-            "$M_HIST_DEL" | "$M_HIST_SHOW" => self.open_history_dialog(),
+            "$M_HIST_DEL" => self.clear_history(),
+            "$M_HIST_SHOW" => self.choose_from_history(),
             "$M_DEFCOMPOSE" => self.tools().open_mod_tools_dialog(false),
             "$M_DEFMODMAN" => self.tools().open_mod_tools_dialog(true),
             "$M_DEFFERTILITY" => self.tools().open_fertility_dialog(),
@@ -2879,7 +2849,7 @@ impl BuildingApp {
                     self.notice_status(&error);
                 }
             }
-            "$BTFINDERCUR" => self.open_history_dialog(),
+            "$BTFINDERCUR" => self.toggle_history(),
             "$DEFPRODUCT" => self.request_editor(EditorKind::Product),
             "$DEFFARM" => {
                 if self.kind != BuildingKind::Farm {
@@ -4761,8 +4731,8 @@ mod tests {
         assert_eq!(app.test_model().expect("model").name, "Second Farm");
 
         // Persistent $G_HISTORY recorded every loaded Farm GUID.
-        assert!(app.history.contains("1010262"), "initial bind recorded");
-        assert!(app.history.contains("1010268"), "import/load recorded");
+        assert!(crate::history_side::entries().contains(&"1010262".to_owned()), "initial bind recorded");
+        assert!(crate::history_side::entries().contains(&"1010268".to_owned()), "import/load recorded");
 
         // Cross-editor handoff: an Item GUID from the Farm editor queues the
         // GUID and requests the Item editor.

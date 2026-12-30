@@ -558,43 +558,6 @@ pub(crate) fn trigger_output_state_from_ui(
     }
 }
 
-/// `HistoryLookup` for the history panel: every asset of the loaded catalog
-/// (name/template; region empty) plus the current object GUID, falling back to
-/// `TEXTFORID` names. Built per panel open as a `MemoryLookup` so the panel
-/// needs no borrowed catalog.
-pub(crate) fn history_lookup_for(
-    loaded: Option<&crate::loader::LoadedCatalog>,
-    texts: &GameTexts,
-    current_guid: &str,
-) -> crate::history_ui::MemoryLookup {
-    let mut lookup = crate::history_ui::MemoryLookup::new();
-    let current = current_guid.trim();
-    let mut current_found = false;
-    if let Some(loaded) = loaded {
-        for asset in &loaded.catalog.assets {
-            if asset.guid == current {
-                current_found = true;
-            }
-            let name = if asset.name.trim().is_empty() {
-                texts.text_for_id(&asset.guid)
-            } else {
-                asset.name.clone()
-            };
-            let template = if !asset.effective_template.is_empty() {
-                asset.effective_template.clone()
-            } else {
-                asset.template.clone()
-            };
-            lookup.insert(&asset.guid, &name, &template, "");
-        }
-    }
-    if !current.is_empty() && !current_found {
-        let name = texts.text_for_id(current);
-        lookup.insert(current, &name, "", "");
-    }
-    lookup
-}
-
 /// `BTRELOAD` (72197–72201): `FileDelete($APPTEMP & "*.quick")` in the
 /// writable quick-save sandbox (never the shipped `Temp/`).
 pub(crate) fn clear_quick_sandbox(resources: &Resources) {

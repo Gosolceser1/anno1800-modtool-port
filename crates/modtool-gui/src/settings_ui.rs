@@ -510,15 +510,31 @@ fn dialog_help_root(app_dir: &Path, resources: &Resources) -> PathBuf {
 }
 
 /// `FileOpenDialog(GUI_TRANSLATE("Choose your text editor"), "", "Executable
-/// (*.exe)|(*.cmd)|(*.bat)", 0, $G_EDITOR, $ABOUTGUI)` (65620): native
-/// `GetOpenFileNameW` picker.
-fn pick_editor_file(owner: HWND, current: &str) -> Option<PathBuf> {
+/// (*.exe)|(*.cmd)|(*.bat)", 0, $G_EDITOR, ...)` (52396, 65620).
+fn pick_editor_file(owner: HWND, lang: Lang, current: &str) -> Option<PathBuf> {
     open_file_dialog(
         owner,
-        &translate(Lang::English, "Choose your text editor"),
-        "Executable (*.exe)\0*.exe\0Command (*.cmd)\0*.cmd\0Batch (*.bat)\0*.bat\0All files (*.*)\0*.*\0\0",
+        &translate(lang, "Choose your text editor"),
+        "Executables (*.exe)\0*.exe\0(*.cmd)\0*.cmd\0(*.bat)\0*.bat\0\0",
         current,
     )
+}
+
+/// Right-click on `$BTFINDER` (52395-52400): choose the program that opens the
+/// XML of the current object.
+pub(crate) fn choose_text_editor(
+    owner: HWND,
+    lang: Lang,
+    resources: &Resources,
+) -> Result<(), SettingsError> {
+    let root = settings_app_root(resources);
+    let mut settings = Settings::load(&root)?.settings;
+    if let Some(path) = pick_editor_file(owner, lang, &settings.editor)
+        && settings.set_editor_if_exists(&path)
+    {
+        settings.save(&root)?;
+    }
+    Ok(())
 }
 
 fn open_file_dialog(owner: HWND, title: &str, filter: &str, initial: &str) -> Option<PathBuf> {
@@ -1676,7 +1692,8 @@ pub fn open_about(options: AboutOptions<'_>) -> Result<AboutOutcome, String> {
                     }
                 }
                 AboutRequest::ChooseEditor => {
-                    if let Some(path) = pick_editor_file(dialog.form.hwnd, &dialog.settings.editor)
+                    if let Some(path) =
+                        pick_editor_file(dialog.form.hwnd, lang, &dialog.settings.editor)
                     {
                         dialog.set_editor_path(&path);
                     }

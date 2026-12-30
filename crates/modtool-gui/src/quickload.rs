@@ -3876,6 +3876,8 @@ pub struct QuickRequest<'a> {
     pub all_assets: bool,
     /// Also list objects marked as unsupported (73435).
     pub show_unsupported: bool,
+    /// `EditorFiles` folder to read; `None` = `Resources::editor_files`.
+    pub editor_files: Option<&'a Path>,
 }
 
 impl<'a> QuickRequest<'a> {
@@ -3889,6 +3891,7 @@ impl<'a> QuickRequest<'a> {
             show_icon: true,
             all_assets: false,
             show_unsupported: false,
+            editor_files: None,
         }
     }
 
@@ -3919,7 +3922,7 @@ pub fn quick_load(
         parent,
         lang,
         resources,
-        resources.editor_files.as_deref(),
+        request.editor_files.or(resources.editor_files.as_deref()),
         loaded,
         texts,
         request,
