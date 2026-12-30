@@ -1253,12 +1253,6 @@ impl CreateModDialog {
 
     /// Feed one native event to the dialog. Returns `true` when the dialog is
     /// finished (`done`; inspect `result` and `cancelled`).
-    ///
-    /// Events belonging to the native F49 help panel (`#savemod`) are routed
-    /// through [`crate::html_ui::dispatch_info_box`] first, so Home / Content /
-    /// Back / Forward / topics / Hide/Close (`$IDBUTTON_EXIT`, window close),
-    /// Website and Esc-while-visible work; an open F17 `SHOWINFOMSG` overlay
-    /// receives its own close/OK/Esc/right-click events next.
     pub fn handle_event(&mut self, event: UiEvent) -> bool {
         if let Some(overlay) = self.info_overlay.as_mut() {
             let closed = overlay.handle_event(event);
@@ -1419,9 +1413,7 @@ impl CreateModDialog {
         }
     }
 
-    /// `$BTHELPSAVE` (53216–53217): `INFOBOX("#savemod")` opens the bundled
-    /// HTML help in the in-process native F49 `HtmlPanel`; missing help
-    /// produces an honest notice (no external browser is launched).
+    /// `$BTHELPSAVE` (53216)
     fn open_help(&mut self) {
         crate::help::show("#savemod", self.lang, &self.resources);
     }
@@ -1457,7 +1449,7 @@ impl CreateModDialog {
             };
             let folder = target_root.join(&safe_name);
             let assets = folder.join(ASSETS_XML_RELATIVE_PATH);
-            if let Ok(text) = fs::read_to_string(&assets)
+            if let Ok(text) = modtool_core::autoit::read_text(&assets)
                 && let Ok(document) = ModOpsDocument::parse(&text)
             {
                 for guid in document.standard_guids() {

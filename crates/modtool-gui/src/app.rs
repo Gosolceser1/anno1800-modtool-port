@@ -789,7 +789,7 @@ fn template_from_tall(editor_files: Option<&Path>, guid: &str) -> Option<String>
         .collect();
     paths.sort();
     for path in paths {
-        let Ok(contents) = fs::read_to_string(&path) else {
+        let Ok(contents) = modtool_core::autoit::read_text(&path) else {
             continue;
         };
         if let Ok(document) = modtool_core::asset_xml::Document::parse(&contents)
@@ -1094,7 +1094,7 @@ pub(crate) fn attach_export_model(
 /// Whether a game object uses this model (`Temp/modelsCFG.cache`, 44346);
 /// `None` without that file.
 fn is_game_model(app_root: &Path, model: &str) -> Option<bool> {
-    let cache = fs::read_to_string(app_root.join("Temp").join("modelsCFG.cache")).ok()?;
+    let cache = modtool_core::autoit::read_text(app_root.join("Temp").join("modelsCFG.cache")).ok()?;
     let mut entries = cache.lines().filter_map(|line| line.split_once("->"));
     Some(entries.any(|(guid, path)| {
         let game = guid
@@ -1517,6 +1517,9 @@ pub fn run(options: LaunchOptions) -> Result<(), String> {
             if std::mem::take(&mut options.last_editor) {
                 options.editor = editor_for_app_mode(started.settings.app_mode);
             }
+            if options.x.is_none() || options.y.is_none() {
+                (options.x, options.y) = crate::startup::saved_origin(&started.settings).unzip();
+            }
             options.welcome_help |= first_editor && started.welcome;
             crate::history_side::restore(&home);
             // Start-up wrote Temp/app_running (42987): every exit path below
@@ -1637,7 +1640,7 @@ fn run_editor(options: LaunchOptions) -> Result<Left, String> {
         let next = run_loop(&mut editor);
         (Box::new(editor), next)
     }
-    use crate::building_app::BuildingApp;
+    use crate::building::BuildingApp;
     let kind = options.editor;
     Ok(match kind {
         EditorKind::Product => run(App::new(options)?, App::run_loop),
@@ -1657,7 +1660,7 @@ fn run_editor(options: LaunchOptions) -> Result<Left, String> {
             run(Editor::new(options)?, Editor::run_loop)
         }
         EditorKind::Public => {
-            use crate::public_app::PublicApp as Editor;
+            use crate::public::PublicApp as Editor;
             run(Editor::new(options)?, Editor::run_loop)
         }
         EditorKind::Docklands => {
@@ -2124,6 +2127,7 @@ impl App {
                 None => {
                     self.icons()
                         .set_res_png(&self.form, &var, "bt_empty_default.bmp");
+                    self.form.set_text(&var, "");
                     self.form.update_tip(&var, "");
                 }
             }
@@ -2206,7 +2210,7 @@ impl App {
             .combo_set_items("$CBCIVLEVEL", &model.civ_options, Some(civ_index));
 
         // Standard object.
-        self.show_guid(&model.guid);
+        crate::load_helpers::show_guid(&self.form, &model.guid);
         self.form.set_text("$IGUID_D", &model.description_guid);
         self.form.set_text("$INAME", &model.name);
         self.form.set_text("$IDESC", &model.description);
@@ -2362,7 +2366,7 @@ impl App {
         model.trigger = crate::trigger_panel::read(form);
         crate::trigger_panel::show(form, &self.resources, &model.trigger);
         let guid = model.guid.clone();
-        self.show_guid(&guid);
+        crate::load_helpers::show_guid(&self.form, &guid);
     }
 
     // -----------------------------------------------------------------
@@ -2472,7 +2476,7 @@ impl App {
         let source = std::mem::replace(&mut model.guid, guid.clone());
         self.form.set_text("$INAME", &name);
         model.name = name;
-        self.show_guid(&guid);
+        crate::load_helpers::show_guid(&self.form, &guid);
         // The original keeps the listed consumers, but exports them without
         // their values.
         if let Some(demand) = self.demand.as_ref()
@@ -2483,16 +2487,16 @@ impl App {
         self.refresh_demand_panel();
     }
 
-    /// `UPDATEGUIDLABEL` (50552)
-    fn show_guid(&self, guid: &str) {
-        self.form.set_text("$IGUID", guid);
-        let own = guid.trim().parse::<u64>().unwrap_or(0) >= MOD_GUID_BASE;
-        self.form
-            .set_bk_color_var("$IGUID", Some(if own { 15_843_084 } else { 14_340_007 }));
-    }
-
     fn dispatch_main(&mut self, event: UiEvent) {
-        if self.history_event(&event) || event.window() != self.form.hwnd as isize {
+        if self.history_event(&event) {
+            return;
+        }
+        // A key press may name the control that has the focus.
+        if let UiEvent::Key { vk, ctrl, .. } = event {
+            self.handle_key(vk, ctrl);
+            return;
+        }
+        if event.window() != self.form.hwnd as isize {
             return;
         }
         match event {
@@ -2515,7 +2519,7 @@ impl App {
             }
             UiEvent::Command { id, code, .. } => self.handle_command(id, code),
             UiEvent::Notify { id, code, .. } => self.handle_notify(id, code),
-            UiEvent::Key { vk, ctrl, .. } => self.handle_key(vk, ctrl),
+            UiEvent::Key { .. } => {}
         }
     }
 
@@ -3528,15 +3532,8 @@ impl App {
     /// `$BTRELOAD` (72197): forget the quick files and open the editor again.
     fn reload_current(&mut self) {
         clear_quick_sandbox(&self.resources);
-        let Some(guid) = self.model.as_ref().map(|model| model.guid.clone()) else {
-            return;
-        };
-        let Some(loaded) = self.loaded.as_ref() else {
-            return;
-        };
-        if let Some(index) = loaded.find_object(&guid) {
-            self.load_product_record(index, &guid, false);
-        }
+        self.next_editor = Some(EditorKind::Product);
+        self.quit = true;
     }
 
     /// `$BTSWITCHLANG` (72187): ModTool starts again in the chosen language.
@@ -3563,6 +3560,7 @@ impl App {
         }
         crate::native::status(&translate(self.lang, "Saving..."), 0);
         let Some(bundle) = self.prepare_product_export() else {
+            crate::native::status("", 0);
             return;
         };
         let request = match self.create_mod_request_from_bundle(&bundle) {
@@ -3571,6 +3569,7 @@ impl App {
                 request
             }
             Err(error) => {
+                crate::native::status("", 0);
                 if self.opts.auto_save.is_none() {
                     message_box(
                         self.form.hwnd,
@@ -3583,6 +3582,7 @@ impl App {
             }
         };
         if let Some(path) = self.opts.auto_save.clone() {
+            crate::native::status("", 0);
             self.write_product_xml_file(&path, &bundle);
             return;
         }

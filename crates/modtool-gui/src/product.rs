@@ -1,65 +1,4 @@
 //! Product editor data binding to the new Rust engine.
-//!
-//! Field mapping follows the recovered AutoIt code:
-//! * `LOADPRODUCTXML_INTERNAL` (AssetEditor.decoded.au3 50429-50552)
-//! * `XMLREADEXPEDITION` (61446-61480)
-//! * `GETREGIONSTRING` (48226-48253) / `SETREGIONSTRING`
-//! * `UPDATEGUIDLABEL` (50552-50558) / `GETFREEGUID` (57401-57410)
-//! * `SAVEPRODUCT` (55985-56238)
-//! * `FINDTRIGGERS` trigger-cache reader (63313-63482)
-//! * `UPDATEPRODUCTUSAGELIST` / `GETUSAGELISTS` (50560-50578, 47483-47530)
-//! * `FARMCREATEWAREHOUSE` (66351-66388), `CHECKWAREHOUSE` (57552-57564),
-//!   `UPDATEWAREHOUSE` (57565-57603), `GUICTRLSETPNG` product slot metadata
-//!   (49200-49255) — the 20-slot warehouse icon grid
-//!
-//! Text is resolved from the game text cache (`TEXTFORID`, 44854-44866); the
-//! `Name` shown in the editor is the localized object text, not the raw
-//! `<Name>` (which is only a fallback id). Editing keeps the new value in the
-//! model; [`ProductModel::write_field`] writes it into the tolerant DOM (used
-//! by export and tests). Untouched XML nodes are never modified.
-//!
-//! # Warehouse icon grid (`$MENUARR[0..19]`)
-//!
-//! `FARMCREATEWAREHOUSE` (66351-66388; called as
-//! `FARMCREATEWAREHOUSE($DX, $DY, 4, 5)` at 57625) creates the 4×5 = 20
-//! `$MENUARR[0..19]` icon buttons plus `$LPRODUCTLISTS` (`List|ID|Pos`,
-//! 66364: column 0 = `TEXTFORID(list GUID)`, column 1 = list GUID used by
-//! `FILENAMEWILD`/`UPDATEWAREHOUSE`, column 2 = `Pos` = successor product GUID
-//! written by `CHECKWAREHOUSE` and consumed by `SAVEPRODUCT`
-//! `addprevsibling`, 56137-56160). The buttons start with
-//! `bt_res_empty_good.bmp` (66383) and no data/tip.
-//!
-//! * [`update_warehouse_grid`] mirrors `UPDATEWAREHOUSE($OFFSET)`
-//!   (57565-57603): `offset == -1` or an empty `$PRODUCT_WAREHOUSEARR` cache
-//!   reloads the selected list's `//Product` XML ([`WarehouseListPayload`]),
-//!   appends the current product GUID (`_ARRAYADD`, 57582), renders the
-//!   visible slice shifted by `OFFSET`, inserts the current-product icon
-//!   before the row's `Pos` product (57588-57591, shifting later slots),
-//!   clears leftover slots to `bt_empty_default.bmp` with data/tip `""`
-//!   (57595-57601), and returns `$PRODUCT_WAREHOUSEARR[0]`.
-//! * [`check_warehouse_click`] mirrors `CHECKWAREHOUSE($NMSG, $OFFSET)`
-//!   (57552-57564): reads the clicked slot's `GUICtrlRead` data, writes it
-//!   into the selected row's column 2 (`Pos`), runs `UPDATEWAREHOUSE`, and
-//!   returns `$RET`.
-//! * `GUICTRLSETPNG($CONTROL, $ID, Default, 1, 0, 1)` (49200-49255) fills the
-//!   slot metadata: `GUICtrlSetData($CONTROL, $ID)` (49229) → `GUICtrlRead`
-//!   yields the product GUID (or `""` after the clear branch at 57598);
-//!   `$TTIP` = `TEXTFORID($ID)` [+ `\r\n` + translated region] + `\r\nGUID: `
-//!   + `$ID` (49207-49227); backdrop `back_factory.bmp` by default or
-//!   `back_<Region>.bmp` (`Moderate` > `Colony01` > `Arctic` > `Africa`
-//!   `StringInStr` priority, 49211-49221), falling back to
-//!   `back_factory.bmp` when missing (49234-49236); front image `ICONFORID`
-//!   → `$CURRENTICON` (`$DEFCURRENT = 1`, 49230-49243) → backdrop.
-//!
-//! Source quirks preserved on purpose (see [`update_warehouse_grid`]):
-//! `$DEL_ME = _ARRAYSEARCH($PRODUCT_WAREHOUSEARR, $MYGUID)` (57581) is dead
-//! code and `_ARRAYADD` appends unconditionally, so the current product is
-//! always appended (duplicating it when the XML list already contains it);
-//! the clear loop (57596-57600) starts at the final `$T` without adding `$Z`,
-//! so a position insertion in a short list (< 20 visible entries) clears the
-//! last rendered tail slot; and `If $MENUARR[$T] = 0 Then ExitLoop` (57593)
-//! checks control index `T`, so the loop stops after `T = 20` (index 19 is
-//! the last written slot; further writes are no-ops).
 
 use modtool_core::autoit::autoit_int;
 use std::fs;
@@ -68,6 +7,7 @@ use std::path::{Path, PathBuf};
 use modtool_core::asset_xml::{Document, NodeId};
 
 use crate::form::Lang;
+use crate::load_helpers::usage_lists;
 use crate::loader::LoadedCatalog;
 use crate::texts::GameTexts;
 
@@ -84,9 +24,6 @@ pub const TRIGGER_TYPE_ALWAYS: &str = "0";
 pub const TRIGGER_TYPE_POPULATION: &str = "1";
 pub const TRIGGER_TYPE_OBJECTS: &str = "2";
 pub const TRIGGER_TYPE_UNLOCK: &str = "3";
-
-/// Destination asset for the warehouse-list cache scan (`EditorFiles/_lProductlists`).
-const PRODUCT_LIST_CACHE_DIR: &str = "_lProductlists";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CategoryOption {
@@ -314,7 +251,9 @@ impl ProductModel {
                 regions[2] = true;
             } else {
                 for (index, region) in REGION_NAMES.iter().enumerate() {
-                    regions[index] = region_string.contains(region);
+                    regions[index] = region_string
+                        .to_lowercase()
+                        .contains(&region.to_lowercase());
                 }
             }
         }
@@ -826,7 +765,7 @@ fn expedition_attribute_guids(editor_files: Option<&Path>) -> Vec<(String, Strin
     let mut entries = Vec::new();
     if let Some(editor_files) = editor_files {
         if let Ok(contents) =
-            fs::read_to_string(editor_files.join("_lExpeditionAll").join("xml.list"))
+            modtool_core::autoit::read_text(editor_files.join("_lExpeditionAll").join("xml.list"))
         {
             for line in contents.lines() {
                 let line = line.trim();
@@ -884,132 +823,34 @@ pub fn expedition_attribute_for_guid(editor_files: Option<&Path>, guid: &str) ->
 // Warehouse usage lists
 // ---------------------------------------------------------------------------
 
-/// `UPDATEPRODUCTUSAGELIST` / `GETUSAGELISTS` (50560 / 47483): the product
-/// lists that contain this product. `Pos` starts empty and is set by clicking
-/// a cell in the Product editor (`CHECKWAREHOUSE`).
+/// `UPDATEPRODUCTUSAGELIST` (50560): the product lists that contain this
+/// product. `Pos` starts empty and is set by clicking a cell in the Product
+/// editor (`CHECKWAREHOUSE`).
 pub fn collect_warehouse_rows(
     loaded: &LoadedCatalog,
     product_guid: &str,
     editor_files: Option<&Path>,
     texts: &GameTexts,
 ) -> Vec<WarehouseRow> {
-    let mut rows = Vec::new();
-    if product_guid.is_empty() {
-        return rows;
-    }
-    let document = &loaded.document;
-    // GETUSAGELISTS (47483) only looks at the lists named in `xml.list`.
-    let listed: Vec<String> = editor_files
-        .and_then(|dir| fs::read_to_string(dir.join(PRODUCT_LIST_CACHE_DIR).join("xml.list")).ok())
-        .map(|text| {
-            text.lines()
-                .filter_map(|line| parse_list_file_name(line.trim()))
-                .map(|(guid, _)| guid)
-                .collect()
-        })
-        .unwrap_or_default();
-    for (record_index, asset) in loaded.catalog.assets.iter().enumerate() {
-        if asset.template != "ProductList" || !listed.is_empty() && !listed.contains(&asset.guid) {
-            continue;
-        }
-        let Some(node) = loaded.index.node_for_record(record_index, asset) else {
-            continue;
-        };
-        let Some(list) = document.find_path(node, &["Values", "ProductList", "List"]) else {
-            continue;
-        };
-        let contains = document.children_named(list, "Item").any(|item| {
-            document
-                .child_text(item, "Product")
-                .is_some_and(|product| product.trim() == product_guid)
-        });
-        if contains {
-            let label = if texts.contains(&asset.guid) {
-                texts.text_for_id(&asset.guid)
-            } else if !asset.name.trim().is_empty() {
-                asset.name.clone()
-            } else {
-                asset.guid.clone()
-            };
-            rows.push(WarehouseRow {
-                list: label,
-                id: asset.guid.clone(),
-                pos: String::new(),
-            });
-        }
-    }
-    rows.sort_by_key(|row| listed.iter().position(|guid| *guid == row.id));
-    if rows.is_empty()
-        && let Some(editor_files) = editor_files
-    {
-        rows = legacy_warehouse_rows(editor_files, product_guid, texts);
-    }
-    rows
-}
-
-fn legacy_warehouse_rows(
-    editor_files: &Path,
-    product_guid: &str,
-    texts: &GameTexts,
-) -> Vec<WarehouseRow> {
-    let cache_dir = editor_files.join(PRODUCT_LIST_CACHE_DIR);
-    let Ok(xml_list) = fs::read_to_string(cache_dir.join("xml.list")) else {
+    let Some(editor_files) = editor_files else {
         return Vec::new();
     };
-    let needle = format!("<Product>{product_guid}</Product>");
-    let mut rows = Vec::new();
-    for line in xml_list.lines() {
-        let file_name = line.trim();
-        if file_name.is_empty() {
-            continue;
-        }
-        let Some(contents) = find_list_cache_file(editor_files, file_name) else {
-            continue;
-        };
-        if !contents.contains(&needle) {
-            continue;
-        }
-        let Some((list_guid, fallback_name)) = parse_list_file_name(file_name) else {
-            continue;
-        };
-        let label = if texts.contains(&list_guid) {
-            texts.text_for_id(&list_guid)
-        } else {
-            fallback_name
-        };
-        rows.push(WarehouseRow {
-            list: label,
-            id: list_guid,
-            pos: String::new(),
-        });
-    }
-    rows
-}
-
-fn find_list_cache_file(editor_files: &Path, file_name: &str) -> Option<String> {
-    let mut directories = vec![
-        editor_files.join(PRODUCT_LIST_CACHE_DIR),
-        editor_files.join("_tAll"),
-    ];
-    if let Ok(entries) = fs::read_dir(editor_files) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_dir()
-                && let Some(name) = path.file_name().and_then(|name| name.to_str())
-                && name.starts_with("_lList")
-                && !directories.contains(&path)
-            {
-                directories.push(path);
-            }
-        }
-    }
-    for directory in directories {
-        let path = directory.join(file_name);
-        if let Ok(contents) = fs::read_to_string(&path) {
-            return Some(contents);
-        }
-    }
-    None
+    usage_lists(
+        loaded,
+        editor_files,
+        texts,
+        product_guid,
+        "_lProductLists",
+        "Product",
+        None,
+    )
+    .into_iter()
+    .map(|list| WarehouseRow {
+        list: list.name,
+        id: list.guid,
+        pos: String::new(),
+    })
+    .collect()
 }
 
 /// Split `501994 [HeatGoods].xml` into `("501994", "HeatGoods")`.
@@ -1720,7 +1561,7 @@ pub fn load_trigger_state(
         return TriggerState::default();
     };
     let path = editor_files.join("_tTriggers").join(format!("{guid}.xml"));
-    let Ok(contents) = fs::read_to_string(&path) else {
+    let Ok(contents) = modtool_core::autoit::read_text(&path) else {
         return TriggerState::default();
     };
     let lines: Vec<&str> = contents.lines().collect();

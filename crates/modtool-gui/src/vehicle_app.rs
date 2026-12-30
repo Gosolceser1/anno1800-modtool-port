@@ -2313,7 +2313,14 @@ impl VehicleApp {
         ] {
             self.texts.insert(id, text);
         }
-        save_tools::pick_up_mod(&app_root, self.loaded.as_mut(), &folder, guid, name);
+        save_tools::pick_up_mod(
+            &self.resources,
+            &app_root,
+            self.loaded.as_mut(),
+            &folder,
+            guid,
+            name,
+        );
         self.add_skin_row(guid);
         let last = self.form.listview_count("$LSKINS") - 1;
         self.form.listview_select("$LSKINS", last);
@@ -2703,12 +2710,11 @@ impl VehicleApp {
         state.cloned = true;
     }
 
-    /// `$BTRELOAD`: load the ship again as it is on disk.
+    /// `$BTRELOAD` (72197): forget the quick files and open the editor again.
     fn reload(&mut self) {
         clear_quick_sandbox(&self.resources);
-        if let Some(guid) = self.state.as_ref().map(|state| state.source_guid.clone()) {
-            self.load_search_result_guid(&guid);
-        }
+        self.next_editor = Some(EditorKind::Vehicle);
+        self.quit = true;
     }
 
     /// `$BTSWITCHLANG` (72187): ModTool starts again in the chosen language.

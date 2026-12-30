@@ -496,7 +496,7 @@ fn parse_list_entry(line: &str) -> Option<(String, String)> {
 
 /// `xml.list` of an `EditorFiles` cache folder as `(guid, file name)`.
 fn read_xml_list(editor_files: &Path, folder: &str) -> Vec<(String, String)> {
-    let Ok(contents) = fs::read_to_string(editor_files.join(folder).join("xml.list")) else {
+    let Ok(contents) = modtool_core::autoit::read_text(editor_files.join(folder).join("xml.list")) else {
         return Vec::new();
     };
     contents.lines().filter_map(parse_list_entry).collect()
@@ -3357,7 +3357,7 @@ impl ItemApp {
         let store = crate::trigger_output::TriggerCacheStore::new(&root)
             .with_base_guid(modtool_features::export::BASE_GUID_LOWEST);
         let scope = self.trigger_pool_scope();
-        let (pools, mut warnings) = trigger_asset_pools(&self.resources, scope);
+        let (pools, mut warnings) = trigger_asset_pools(&self.resources, scope, &mut |_, _| {});
         let report = match crate::trigger_ui::resolve_triggers_with_picker(
             self.form.hwnd,
             self.lang,

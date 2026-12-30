@@ -20,18 +20,12 @@
 //!
 //! # Fixed original defects
 //!
-//! * `XMLGETCOSTSFARMSFACTORIES` ignored cost entries that had an
-//!   `Ingredient` but no `Amount` (real templates such as
-//!   `601470 [Speicherstadt].xml` contain them). Because `XMLSETCOSTS` then
-//!   rewrites the whole `Costs` block, saving silently dropped those entries.
-//!   They are now loaded with an empty amount and preserved.
 //! * A cost amount of `0` is cleared in the UI (original) — the new model keeps
 //!   the ingredient and records the cleared amount.
 //! * `XMLSETCOSTS` always emitted four (or six) `<Item>` elements with empty
 //!   `<Ingredient/>`/`<Amount/>` children, emitted `Maintenance` even when no
 //!   maintenance slot was set, and could write an empty `<Amount/>`. Empty
-//!   slots and empty containers are now omitted, so the saved ModOps is clean
-//!   and there is no data loss for ingredient-only items.
+//!   slots and empty containers are now omitted, so the saved ModOps is clean.
 //! * `XML_GET_COSTS` left UI slots from a previously loaded object untouched
 //!   when the new file was shorter. All slots are reset before loading.
 //! * `XML_SAVECOSTS` used the non-specific XPath `//Cost/Costs` and created
@@ -117,6 +111,29 @@ impl CostSlot {
     }
 }
 
+/// What a cost slot shows for the item at `index` (51218-51245): nothing
+/// without an amount, a default material without an ingredient, no amount for 0.
+pub fn shown_cost(ingredient: &str, amount: &str, africa: bool, index: usize) -> Option<CostSlot> {
+    if amount.is_empty() {
+        return None;
+    }
+    let default = if africa {
+        MATERIAL_AFRICA[index]
+    } else {
+        MATERIAL_DEFAULT[index]
+    };
+    let ingredient = if ingredient.is_empty() {
+        default
+    } else {
+        ingredient
+    };
+    let amount = if autoit_int(amount) == 0 { "" } else { amount };
+    Some(CostSlot {
+        ingredient: ingredient.to_owned(),
+        amount: amount.to_owned(),
+    })
+}
+
 /// One maintenance slot.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct MaintenanceSlot {
@@ -172,7 +189,6 @@ impl FarmFactoryCosts {
         let mut costs = Self::default();
         let root = doc.root();
         let read_limit = limit_ingredients.clamp(1, COST_SLOTS);
-        let clear_limit = limit_ingredients.min(COST_SLOTS);
         let mut assets: Vec<NodeId> = Vec::new();
         if let Some(root_element) = doc.root_element()
             && doc.name(root_element) == Some("Asset")
@@ -207,24 +223,8 @@ impl FarmFactoryCosts {
                         .child_text(*item, "Amount")
                         .map(|text| text.trim().to_owned())
                         .unwrap_or_default();
-                    if ingredient.is_empty() && amount.is_empty() {
-                        continue;
-                    }
-                    if ingredient.is_empty() {
-                        // Original fallback: the slot's default material for
-                        // the asset's region (51226-51236).
-                        let fallback = if costs.africa {
-                            MATERIAL_AFRICA[index]
-                        } else {
-                            MATERIAL_DEFAULT[index]
-                        };
-                        costs.ingredients[index].ingredient = fallback.to_owned();
-                        costs.ingredients[index].amount = amount;
-                    } else {
-                        // Fixed: ingredient-only entries are kept (original
-                        // ignored them and XMLSETCOSTS then dropped them).
-                        costs.ingredients[index].ingredient = ingredient;
-                        costs.ingredients[index].amount = amount;
+                    if let Some(slot) = shown_cost(&ingredient, &amount, costs.africa, index) {
+                        costs.ingredients[index] = slot;
                     }
                 }
             }
@@ -253,14 +253,6 @@ impl FarmFactoryCosts {
                 }
             }
             break;
-        }
-
-        // Zero amounts are cleared in the UI (51239-51244), keeping the
-        // ingredient that is still shown in its slot.
-        for slot in costs.ingredients.iter_mut().take(clear_limit) {
-            if autoit_int(&slot.amount) == 0 {
-                slot.amount.clear();
-            }
         }
         costs
     }

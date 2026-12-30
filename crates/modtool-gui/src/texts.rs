@@ -1,25 +1,29 @@
 //! Game text cache used by `TEXTFORID` (AssetEditor.decoded.au3 44854-44866).
 //!
-//! The original loads `Temp/texts_<language>.cache`, built from the game's
-//! `data/config/gui/texts_<language>.xml`. The Rust port parses the game XML
-//! directly with `quick-xml` (pure Rust streaming parser) and exposes the same
-//! `GUID -> text` lookup. English is the default language, German is opt-in.
+//! The original reads `Temp/texts_<language>.cache`, made of the texts that the
+//! editors need. The game's `texts_<language>.xml` is only read without it.
 
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::BufReader;
 use std::path::Path;
+use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard};
 
 use quick_xml::Reader;
 use quick_xml::events::Event;
 
-/// `GUID -> localized text` dictionary (TEXTFORID).
+/// `GUID -> localized text` dictionary (TEXTFORID). Copies share their
+/// entries like the original's `$ODICTIONARY`: a new text is known everywhere.
 #[derive(Debug, Default, Clone)]
 pub struct GameTexts {
-    map: HashMap<String, String>,
+    map: Arc<RwLock<HashMap<String, String>>>,
 }
 
 impl GameTexts {
+    fn map(&self) -> RwLockReadGuard<'_, HashMap<String, String>> {
+        self.map.read().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// Parse a `texts_<lang>.xml` file (`<TextExport><Texts><Text><GUID>..</GUID>
     /// <Text>..</Text></Text>`).
     pub fn load(path: &Path) -> Result<Self, String> {
@@ -98,19 +102,49 @@ impl GameTexts {
                 _ => {}
             }
         }
-        Ok(Self { map })
+        Ok(Self {
+            map: Arc::new(RwLock::new(map)),
+        })
+    }
+
+    /// The text table in `Temp` (`CREATELANGUAGE`, 44247).
+    pub fn load_table(path: &Path) -> std::io::Result<Self> {
+        let map = modtool_features::translation::read_text_table(path)?;
+        Ok(Self {
+            map: Arc::new(RwLock::new(map)),
+        })
     }
 
     /// `ADDTEXT` (53357): add or replace one text.
-    pub fn insert(&mut self, id: &str, text: &str) {
+    pub fn insert(&self, id: &str, text: &str) {
         self.map
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
             .insert(id.trim().to_owned(), text.replace('\u{200b}', ""));
+    }
+
+    /// Add a text unless the object already has one.
+    pub fn insert_missing(&self, id: &str, text: &str) {
+        if !self.contains(id) {
+            self.insert(id, text);
+        }
+    }
+
+    /// All `(GUID, text)` entries, sorted by GUID text.
+    pub fn pairs(&self) -> Vec<(String, String)> {
+        let map = self.map();
+        let mut pairs: Vec<_> = map
+            .iter()
+            .map(|(id, text)| (id.clone(), text.clone()))
+            .collect();
+        pairs.sort();
+        pairs
     }
 
     /// `READMODLANGTEXT` (44531): the texts of a mod replace the game's.
     /// `[AssetData(guid) Text]` means the text of that object.
-    pub fn overlay(&mut self, path: &Path) -> Result<(), String> {
-        for (id, text) in Self::load(path)?.map {
+    pub fn overlay(&self, path: &Path) -> Result<(), String> {
+        for (id, text) in Self::load(path)?.pairs() {
             let text = if text.contains("[AssetData(") {
                 self.text_for_id(&text.replace("[AssetData(", "").replace(") Text]", ""))
             } else {
@@ -122,7 +156,7 @@ impl GameTexts {
     }
 
     /// Texts of all active mods below `mods` (`CreateCache`).
-    pub fn overlay_mods(&mut self, mods: &Path, file: &str) {
+    pub fn overlay_mods(&self, mods: &Path, file: &str) {
         let mut folders: Vec<_> = std::fs::read_dir(mods)
             .into_iter()
             .flatten()
@@ -144,11 +178,11 @@ impl GameTexts {
 
     /// Number of loaded entries (for startup diagnostics/tests).
     pub fn len(&self) -> usize {
-        self.map.len()
+        self.map().len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.map.is_empty()
+        self.map().is_empty()
     }
 
     /// `TEXTFORID` (44854–44866): look up the localized text; fall back to the
@@ -160,7 +194,7 @@ impl GameTexts {
         if id.is_empty() {
             return String::new();
         }
-        match self.map.get(id) {
+        match self.map().get(id) {
             Some(text) => text.replace("&amp;", "&"),
             None if id == "0" => String::new(),
             None => id.to_owned(),
@@ -169,16 +203,12 @@ impl GameTexts {
 
     /// The same texts for the parts of the program that change them.
     pub fn dictionary(&self) -> modtool_features::translation::GameTextDictionary {
-        let mut dictionary = modtool_features::translation::GameTextDictionary::new();
-        for (id, text) in &self.map {
-            dictionary.add_text(id, text);
-        }
-        dictionary
+        modtool_features::translation::GameTextDictionary::from_pairs(self.pairs())
     }
 
     /// Whether an explicit text exists for this GUID.
     pub fn contains(&self, id: &str) -> bool {
-        self.map.contains_key(id.trim())
+        self.map().contains_key(id.trim())
     }
 }
 
@@ -235,5 +265,17 @@ mod tests {
         assert_eq!(empty.text_for_id("1010253"), "1010253");
         // Missing ids fall back to the trimmed id itself.
         assert_eq!(texts.text_for_id(" 424242 "), "424242");
+    }
+
+    /// The table names objects through their skin; a text that is not in it
+    /// belongs to nothing the editors show.
+    #[test]
+    fn the_table_decides_which_texts_exist() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("texts_English.cache");
+        std::fs::write(&path, "80154->Imperial Command Ship\r\n").unwrap();
+        let texts = GameTexts::load_table(&path).unwrap();
+        assert_eq!(texts.text_for_id("80154"), "Imperial Command Ship");
+        assert_eq!(texts.text_for_id("999"), "999");
     }
 }

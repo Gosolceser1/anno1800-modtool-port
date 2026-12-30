@@ -1,201 +1,10 @@
 //! Native demand preview panel (`CREATEDEMANDPREVIEW`, F57) + population
 //! demand helpers (wave 5B).
 //!
-//! Source: `_research/autoit/AssetEditor.decoded.au3` (5.5; unchanged in
-//! 5.55). Line ranges below refer to that file. The 480×428 layered panel is
-//! created from the generated F57 inventory (`form_data_extra::form("F57")`,
-//! 61 controls) on the generic [`NativeForm`] runtime; product icons and the
-//! legend/uncommon highlight backgrounds are composited in Rust with the
-//! `image` crate (same 40×40 source-over blend as `_GDIBLENDIMAGES` /
-//! `GUICtrlPurePng`).
-//!
-//! | AutoIt function / global | Lines | Rust entry point |
-//! |---|---|---|
-//! | `CREATEDEMANDPREVIEW` | 74999–75057 | [`DemandPreviewPanel::open`], [`demand_preview_specs`], [`ensure_population_copy`] |
-//! | `UPDATEDEMANDPREVIEW` | 74938–74998 | [`DemandPreviewPanel::update_population`], [`DemandPreviewPanel::refresh`], [`DemandsDatabase::preview_basics`], [`DemandsDatabase::preview_luxuries`] |
-//! | `CHECKDEMANDPREVIEW` | 74926–74936 | [`DemandPreviewPanel::handle_event`], [`DemandPreviewPanel::done`], [`DemandPreviewPanel::close`] |
-//! | `_GDIBLENDIMAGES` / `_GDIBLENDIMAGESGETBITMAP` | 43666–43699 | [`compose_button_image`] (used by [`DemandPreviewPanel::update_population`]) |
-//! | `GUICTRLPUREPNG` (icon part) | 49256–49285 | [`DemandPreviewPanel::update_population`] via `IconLibrary::icon_path` + [`compose_button_image`] |
-//! | `_GUICTRLCREATEBUTTONTIP` | 65910–65916 | [`demand_preview_specs`] placeholder tooltip + `GUICtrlSetTip` → [`NativeForm::update_tip`] |
-//! | `RESIDENTSMAX` | 50272–50297 | [`residents_max`], [`set_residents_max`] |
-//! | `DEMANDSUPPLYSUM` | 50298–50326 | [`DemandsDatabase::demand_supply_sum`] |
-//! | `GETLUXURYNEEDS` / `GETBASICNEEDS` / `GETBOTHNEEDS` | 72582–72669 | [`DemandsDatabase::luxury_needs`], [`DemandsDatabase::basic_needs`], [`DemandsDatabase::both_needs`], [`DemandsDatabase::both_needs_string`] |
-//! | `SAVEDEMANDVALUES` (preview refresh at 50149) | 50093–50155 | [`DemandPreviewPanel::update_population`] |
-//! | `REFRESHDEMAND` (Product demand list rows) | 50327–50369 | [`DemandsDatabase`], [`DemandSummary`], [`demand_summary`], [`demand_summary_from_db`] |
-//! | Product loop `CHECKDEMANDPREVIEW($NMSG, $PRODUCTGUI)` | 71662 | [`DemandPreviewPanel::handle_event`] |
-//! | `RESIDENTSMAX` double-click caller | 71615–71625 | [`residents_max`], [`set_residents_max`] |
-//! | `$DEFPOPULATION` caller (`CREATE` → `UPDATE` → `SHOW`) | 71704–71710 | [`DemandPreviewPanel::open`] (runs `update_population` when a population is given, then shows) |
-//! | `_GUIDELETE` (deletes `$DEMANDGUI` with `$PRODUCTGUI`) | 51891–51901 | dropping the editor's `Option<DemandPreviewPanel>` |
-//! | `$POPPOPULATIONGUIDS` / `$POPPOPULATIONFILENAMES` / `$POPBUILDINGSFILENAME` | 38141–38144 | [`POPULATION_GUIDS`], [`POPULATION_FILENAMES`], [`POPULATION_BUILDING_FILENAMES`], [`DemandLayout`] |
-//! | `$POP_XMLTAGS` / `$POPVAL_*` | 38160–38161 | [`POP_XML_TAGS`], [`POPVAL_*`] |
-//!
-//! # 5.5 source vs. feature brief
-//!
-//! The 5.5 `CREATEDEMANDPREVIEW` is **not** a population/need/want list with
-//! a factor: it is the 480×428 layered "Demand Preview" popup anchored to the
-//! bottom-right of the Product editor (`$G_GUI_X + $G_GUI_W - 480 - 160`,
-//! `$G_GUI_Y + $G_GUI_H - 428 - 10`, topmost) showing the selected
-//! population's **Basics** and **Luxury** goods as 24 + 24 bitmap buttons
-//! (tooltips: name, GUID, `+<SupplyWeight> Residents` for basics) with the
-//! product currently edited highlighted (`back_legendary.bmp` for basics,
-//! `back_uncommon.bmp` for luxury). `$POP_LNEEDSLIST`, `$POP_LWANTSLIST`,
-//! `$POP_LRESIDENTSLIST` (the latter belongs to the Product editor, not the
-//! preview), need/want toggles and population factors do not exist in the 5.5
-//! decoded source; the real behaviour is ported 1:1. The Product-editor
-//! demand computations (`DEMANDSUPPLYSUM`, `RESIDENTSMAX`, `GET*NEEDS`,
-//! `DemandSummary`) are provided here as a backend and are wired into
-//! `app.rs` through `product_demand::PopulationDemandEditor` and
-//! [`DemandPreviewPanel`].
-//!
-//! # How the Product editor should call it
-//!
-//! ```no_run
-//! use std::path::Path;
-//! use modtool_gui::demand_ui::{DemandLayout, DemandPreviewPanel};
-//! use modtool_gui::form::Lang;
-//! use modtool_gui::native::UiEvent;
-//! use modtool_gui::resources::Resources;
-//! # fn demo(app: &mut Option<DemandPreviewPanel>, lang: Lang, resources: &Resources,
-//! #         app_dir: &Path, selected_population: Option<&str>, product_guid: &str,
-//! #         events: Vec<UiEvent>, population_saved: bool) {
-//! // `$DEFPOPULATION` (71704–71709): CREATE + UPDATE(selected row) + SHOW.
-//! if app.is_none() {
-//!     let layout = DemandLayout::new(app_dir);
-//!     let parent = std::ptr::null_mut(); // the Product editor HWND
-//!     if let Ok(panel) = DemandPreviewPanel::open(
-//!         parent, lang, resources, &layout, product_guid, selected_population,
-//!     ) {
-//!         *app = Some(panel);
-//!     }
-//! }
-//! // Each loop iteration (71662 → CHECKDEMANDPREVIEW 74926–74936). Route
-//! // events that target the panel (or its controls) here; `true` means the
-//! // panel is finished — dropping it runs `_GUIDelete($DEMANDGUI)` (51893).
-//! for event in events {
-//!     if let Some(panel) = app.as_mut() {
-//!         if panel.handle_event(event) {
-//!             *app = None;
-//!         }
-//!     }
-//! }
-//! // After `SAVEDEMANDVALUES(0)` (50149) or when the selected population
-//! // changes: UPDATEDEMANDPREVIEW($POPGUID) (74938–74998).
-//! if population_saved {
-//!     if let (Some(panel), Some(population)) = (app.as_mut(), selected_population) {
-//!         let _ = panel.update_population(population);
-//!     }
-//! }
-//! // Before the next update after `$IGUID` changed (74941–74942):
-//! if let Some(panel) = app.as_mut() {
-//!     panel.set_product_guid(product_guid);
-//! }
-//! // Closing the Product editor (51893–51897): `*app = None;` also destroys
-//! // the preview window and its 48 bitmaps.
-//! # let _ = app.take();
-//! # }
-//! ```
-//!
-//! The panel does not disable the Product window (the source Product loop keeps
-//! running and calls `CHECKDEMANDPREVIEW` every iteration); it is owned by the
-//! Product app as `Option<DemandPreviewPanel>` and dropped when `handle_event`
-//! returns `true` or when the Product editor closes. Event routing: the only
-//! events that finish the panel are a `BN_CLICKED` command from
-//! `$BTCLOSEDEMANDPREVIEW` and a `WM_CLOSE` on the panel window; all other
-//! events return `false` and should be handled by the Product editor. Because
-//! `handle_event` consumes the event, pass panel-targeted events to it and
-//! handle everything else in the editor loop (or check
-//! [`DemandPreviewPanel::is_panel_event`] before routing).
-//! [`run_demand_preview`] is a blocking convenience helper
-//! for standalone callers/tools only.
-//!
-//! # Deliberate deviations / fixed legacy defects
-//!
-//! 1. **Cross-window `GUICtrlSetBkColor($POP_LRESIDENTSLIST, …)`** (75030)
-//!    touched a Product-editor control; the standalone panel has no such
-//!    control (the Product editor keeps its own list colours).
-//! 2. **Dead code dropped**: `$POS` (74950), `$POP_FBUILDING` lookup (74949)
-//!    and the `$GOAL` switch (74988–74996) were computed and never used.
-//! 3. **`Temp/Population` copy** (75028): implemented by
-//!    [`ensure_population_copy`] with an explicit [`DemandLayout`]; it only
-//!    writes under `<layout temp>/Population`, checks an existing
-//!    `Temp/population` case-insensitively, refuses symlinks/reparse points,
-//!    removes a partial destination when a copy fails and reports a missing
-//!    `EditorFiles/Population` source instead of relying on silent `DirCopy`
-//!    failure.
-//! 4. **Tooltip registration**: the F57 inventory rows for the 48 demand
-//!    buttons have empty tooltips, and `NativeForm` only creates native
-//!    tooltips for controls with a non-empty initial tooltip. The ported spec
-//!    copy ([`demand_preview_specs`]) uses a blank placeholder tooltip and
-//!    sets the real tooltip (empty or `TEXTFORID`/GUID/SupplyWeight text) at
-//!    runtime through [`NativeForm::update_tip`]; geometry, classes and styles
-//!    are identical to the inventory.
-//! 5. **Product icons** (`GUICTRLPUREPNG` 49256–49285): resolved through
-//!    `modtool_features::icons::IconLibrary::icon_path` (`ICONFORID`) and
-//!    composited over `back_legendary.bmp` / `back_uncommon.bmp` /
-//!    `back_factory.bmp` resized to 40×40; when the product has no icon entry
-//!    (or the icon file is missing) the button keeps `pop_empty_btn.bmp`,
-//!    exactly like the source's `GUICtrlPurePng` returning `0`.
-//!    `IconLibrary` is loaded from `<layout>/Temp/icons.cache` +
-//!    `<layout>/modgraphics` at open and can be replaced with
-//!    [`DemandPreviewPanel::set_icon_library`] by the editor.
-//! 6. **Overflow**: `UPDATEDEMANDPREVIEW` indexed fixed 24-slot arrays
-//!    (`$DEMANDSBASICS[0..23]`); more than 24 basics/luxuries would abort in
-//!    AutoIt. The port fills 24 slots and reports the excess in
-//!    [`DemandPreviewUpdate::overflow_basics`] / `overflow_luxuries`.
-//! 7. **Classification**: `UPDATEDEMANDPREVIEW` puts an item in **Basics**
-//!    when `SupplyWeight` exists and `HappinessValue` is absent, else in
-//!    **Luxury** ([`PopulationInput::is_preview_basic`]); `GETBASICNEEDS` /
-//!    `GETLUXURYNEEDS` use a different rule (`SupplyWeight > 0` vs `= 0`) and
-//!    are exposed separately as [`DemandsDatabase::basic_needs`] /
-//!    [`DemandsDatabase::luxury_needs`] instead of reading the absent
-//!    `EditorFiles/PopulationLevel7` line files.
-//! 8. **`RESIDENTSMAX($ID, $SET)`** replaced `<ResidentMax>` and returned the
-//!    previous value as a string. The port exposes [`residents_max`] and
-//!    [`set_residents_max`]: the setter returns the previous value parsed with
-//!    AutoIt `Int()` rules, writes the new text atomically into
-//!    `Temp/Population/<building>.xml`, performs no write for an empty value
-//!    or a missing `<ResidentMax>` (returning `Ok(0)` like the source's
-//!    `Return 0` path) and returns `Err` when the building file is unreadable
-//!    (source: `SHOWINFOMSG("Error", $XFILE)` + `0`).
-//! 9. **Window creation / single instance**: the source `GUICreate` shows the
-//!    panel immediately and then calls `WinSetOnTop`; the port creates the
-//!    [`NativeForm`] hidden, runs the initial reset/`UPDATEDEMANDPREVIEW` and
-//!    shows it with `WinSetOnTop` re-applied afterwards (topmost only sticks
-//!    reliably on a visible window). The source `If $DEMANDGUI <> 0 Then
-//!    Return 0` guard (75000) is enforced by the Product editor holding
-//!    `Option<DemandPreviewPanel>`; the panel type itself allows several
-//!    instances.
-//! 10. **Event loop**: `CHECKDEMANDPREVIEW` only handled the Close button
-//!     (`$BTCLOSEDEMANDPREVIEW`) and busy-waited for the left mouse release.
-//!     The port closes on the Close button and `WM_CLOSE` on the panel, and
-//!     offers [`DemandPreviewPanel::close`]; the mouse-release busy wait is
-//!     not reproduced.
-//! 11. **Language switch**: [`DemandPreviewPanel::set_language`] re-translates
-//!     the title, Basics/Luxury labels and Close button in place, reloads
-//!     `TEXTFORID` texts and refreshes tooltips (the original reloads the
-//!     whole application).
-//! 12. **Demands database duplicates**: the first `<Asset>` in file order
-//!     wins for a population GUID (the XPath `_XMLGETVALUE` calls returned
-//!     the first matching values). Item parsing stops at the first `<Item>`
-//!     without `<Product>`, like the `Item[$Q]/Product` XPath loop in
-//!     `UPDATEDEMANDPREVIEW`; `DEMANDSUPPLYSUM` used a different
-//!     `Item/Product` node list and is computed from the same ordered list.
-//! 13. **No message boxes**: errors are returned as `Result`/`last_error`;
-//!     the original showed `SHOWINFOMSG("Error", …)` for a missing building
-//!     file or demands file. A failed `UPDATEDEMANDPREVIEW` still resets the
-//!     grid to `pop_empty_btn.bmp` and stores the error in
-//!     [`DemandPreviewPanel::last_error`].
-//! 14. **`GET*NEEDS` source files**: the original reads
-//!     `EditorFiles/PopulationLevel7/<file>` line files that are absent from
-//!     the shipped distribution; the port evaluates the same rules on
-//!     `Temp/Population/000000 [Demands].xml` (see
-//!     [`DemandsDatabase::basic_needs`] / [`DemandsDatabase::luxury_needs`]).
-//! 15. **Empty buttons**: each of the 48 buttons gets its own DIB bitmap
-//!     (the source's `GUICtrlSetImage` reused GDI handles); replacing or
-//!     dropping the panel frees the panel's own handles with `DeleteObject`,
-//!     while the native form keeps ownership of its initial cached bitmap.
-//!     `UPDATEDEMANDPREVIEW` sets the tooltip and empty text even when the
-//!     product has no icon (source lines 74973–74975 / 74981–74983).
+//! AutoIt: `CREATEDEMANDPREVIEW` 74999, `UPDATEDEMANDPREVIEW` 74938,
+//! `CHECKDEMANDPREVIEW` 74926, `_GDIBLENDIMAGES` 43666,
+//! `_GDIBLENDIMAGESGETBITMAP` 43699, `GUICTRLPUREPNG` 49256,
+//! `_GUICTRLCREATEBUTTONTIP` 65910, `RESIDENTSMAX` 50272
 
 use modtool_core::autoit::autoit_int;
 use std::collections::HashMap;
@@ -211,7 +20,6 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 use modtool_core::asset_xml::{Document, NodeId};
 use modtool_features::icons::IconLibrary;
-use modtool_features::modmanager::CompatibilityList;
 
 use crate::form::{ControlSpec, Lang, translate};
 use crate::form_data_extra;
@@ -1216,14 +1024,6 @@ fn set_window_text(hwnd: HWND, text: &str) {
     }
 }
 
-fn load_icon_library(layout: &DemandLayout, resources: &Resources) -> IconLibrary {
-    let compatibility = resources
-        .res_file("unsupported.guid")
-        .and_then(|path| CompatibilityList::load(&path).ok())
-        .unwrap_or_default();
-    IconLibrary::load_modtool_caches(layout.app_dir(), &compatibility)
-}
-
 // ---------------------------------------------------------------------------
 // DemandPreviewPanel
 // ---------------------------------------------------------------------------
@@ -1284,7 +1084,7 @@ impl DemandPreviewPanel {
         };
         let copy_report = ensure_population_copy(layout)?;
         let texts = resources.load_texts(lang).unwrap_or_default();
-        let icons = load_icon_library(layout, resources);
+        let icons = IconLibrary::load_modtool_caches(layout.app_dir(), &resources.compatibility());
         let position = if parent.is_null() {
             (PREVIEW_OFFSET_X, PREVIEW_OFFSET_Y)
         } else {

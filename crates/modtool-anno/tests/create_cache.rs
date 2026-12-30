@@ -2790,7 +2790,7 @@ fn integrate_fixes_io_filters_empty_fields_and_override_replacement() {
     let context = IntegrateContext {
         is_mod_tool: false,
         author: "",
-        app_root: root,
+        layout: &CacheLayout::from_app_root(root),
     };
     let mut log = BuildLog::default();
     let report = cache.integrate(&doc, &context, &mut log);

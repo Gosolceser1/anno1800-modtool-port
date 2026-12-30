@@ -1,136 +1,10 @@
 //! Native port of the "Fertility Editor" dialog (`CREATEFERTILITYGUI`, form
 //! **F29**).
 //!
-//! Source of truth: `_research/autoit/AssetEditor.decoded.au3` (ModTool 5.5,
-//! SHA-256 `0D2723C6…EF22F716`). Every line reference below is to that file.
-//!
-//! | AutoIt function | Lines | Rust entry point |
-//! |---|---|---|
-//! | `CREATEFERTILITYGUI` | 58707–58795 | [`FertilityDialog`], [`create_fertility_gui`] |
-//! | `FERTUPDATE` | 58149–58197 | [`FertilityDialog::reload_checks_from_work_dir`] + `modtool_features::editors::fert_update` |
-//! | `FERTGETCHECKPOS` | 58140–58148 | `modtool_features::editors::fert_get_check_pos` |
-//! | `FERTRESTORE` | 58198–58201 | [`FertilityDialog::restore_all`] + `modtool_features::editors::fert_restore` |
-//! | `FERTSAVE` | 58035–58139 | [`FertilityDialog::save_mod`] / [`FertilityDialog::save_mod_internal`] |
-//! | `FERTCREATEFARMFIXMOD` / `FERTCLOSEFARMFIXMOD` | 58023–58034 | `modtool_features::editors::fert_save` + `fert_close_farm_fix_mod` |
-//! | `SEPMODLOAD` / `UNPACKMOD` | 58796–58841 / 69493–69527 | [`unpack_fertility_mod`] |
-//! | `PACKMOD` | 69462–69492 | [`pack_mod_file`] |
-//! | `CREATEMODTAG` | 69447–69461 | [`FertilityDialog::save_mod_internal`] (`modtool.tag`) |
-//! | `ASKAUTOINSTALL` / `AUTOINSTALL` | 58842–58849 / 54390–54407 | [`FertilityDialog::install_saved`] |
-//! | `INFOBOX("#fertilities")` | 58776–58777 | native F49 `HtmlPanel` (`html_ui::show_info_box`) |
-//!
-//! # Behaviour
-//!
-//! * Native 720×320 layered popup owned by the parent at the source offset
-//!   `((1600-720)/2, (692-320)/2) = (440, 186)`: `CREATEWINDOW(720, 320, 1)`
-//!   border pictures (67713–67720), yellow "Fertility Editor" title (20 pt
-//!   bold Bookman), `$BTHELPFERT` bitmap help button `(670, 0, 50, 40)`,
-//!   `$BTSAVEFRT` "Create mod" `(40, 272, 120, 25)`, `$BTRESTOREFRT` "Import"
-//!   `(213, 272, 120, 25)`, `$BTRESTOREALLFRT` "Restore all"
-//!   `(387, 272, 120, 25)`, `$BTCANCELFRT` "Close" `(560, 272, 120, 25)`
-//!   (bold), the `_GUICtrlTab_SetBkColor` background label and `$TABFRT`
-//!   `(16, 52, 689, 209)`.
-//! * Four tabs (`TEXTFORID($RID[$TAB])` for `5000000`, `5000001`, `160001`,
-//!   `114327`) with 28 checkboxes each (`TEXTFORID($FERTGUIDS[$T])`,
-//!   160×20, placed in 4 columns of 160 px, 7 rows of 24 px from `(24, 88)`,
-//!   tooltip = fertility GUID string); the fourth tab (Africa) uses
-//!   `$BS_AUTO3STATE` (`BS_AUTO3STATE` 0x6) for the unchecked → checked →
-//!   indeterminate irrigation cycle.
-//! * Opening restores the working `Temp\Fertility` folder from the pristine
-//!   `EditorFiles\Fertility` template when missing (`FERTRESTORE`, 58742–58744)
-//!   and applies `FERTUPDATE` (58149–58197) through the backend
-//!   (`editors::fert_update`) over the four `<RID> *.xml` region documents and
-//!   `000000 [FarmFix].xml`.
-//! * `$BTRESTOREALLFRT` calls `FERTRESTORE` then `FERTUPDATE` (58784–58786);
-//!   `$BTRESTOREFRT` lists `<new_mods>\<sorter>0fert_*` folders, asks with the
-//!   ported `QUICKCHOICE` dialog (`Import` / `Fertility`, `$NUMSEL = 1`,
-//!   `$CHECKBOXES = 0`, 400×300) and unpacks the chosen package (`UNPACKMOD`:
-//!   copy `data`, split the `<!-- START … -->` / `<!-- END … -->` blocks of
-//!   `assets.xml` into region/farm-fix XML files, delete the copied
-//!   `assets.xml` and `data`), then `FERTUPDATE`.
-//! * `$BTSAVEFRT` (`FERTSAVE`): asks `GETUSERVALUE("New MOD Name", …,
-//!   GUI_TRANSLATE("Fertility"))` via the ported prompt, prefixes `0fert_`
-//!   when missing, asks `YESNO("Mod exists. Overwrite?")` when the target
-//!   exists, diffs the four region documents and builds the farm-fix ModOps
-//!   with the backend (`editors::fert_save`), writes the patched documents in
-//!   the working folder, validates the assembled `assets.xml` with
-//!   [`crate::packaging::validate_export_modops`], writes
-//!   `<new_mods>\<sorter><name>\data\config\export\main\asset\assets.xml`
-//!   (`PACKMOD`) and `modtool.tag` (`CREATEMODTAG`: `[ModTool]`,
-//!   `Fertility settings`, `GUIDs used:`), shows `Success.` and asks
-//!   `Install MOD?` (`ASKAUTOINSTALL`) before copying the package to
-//!   `<game>\mods`.
-//! * `$BTCANCELFRT` closes the dialog (no return value, 58778–58781).
-//! * `$BTHELPFERT` opens `INFOBOX("#fertilities")` (58776–58777) in the
-//!   in-process native F49 `HtmlPanel` (`html_ui::show_info_box`); missing
-//!   help HTML produces an honest notice (no browser fallback).
-//!
-//! # Fixed legacy defects / deviations
-//!
-//! 1. **Region XML validation** — the original pasted the four region files
-//!    and the farm-fix file into `assets.xml` line by line without any XML
-//!    check. The port validates the assembled ModOps document with
-//!    [`validate_export_modops`] before writing anything; parse/ModOps errors
-//!    abort the save instead of producing a broken package.
-//! 2. **Atomic writes** — modified region documents, the farm-fix file, the
-//!    packaged `assets.xml` and `modtool.tag` are written via sibling temp
-//!    files/`fs::write` after validation instead of truncating in place.
-//! 3. **`FERTRESTORE` validation** — `editors::fert_restore` validates the
-//!    template directory before removing the working copy (the original
-//!    deleted the working folder first).
-//! 4. **Unchanged selections stay byte-identical** — `editors::fert_save`
-//!    patches `AllowedFertilities` surgically while preserving order, comments
-//!    and unknown fertility GUIDs (6250/6251); the original delete/re-append
-//!    loop reordered items and dropped comments.
-//! 5. **Missing/corrupt region files** — missing region files skip that tab's
-//!    contribution (like `ContinueLoop`, 58060) without shifting the other
-//!    regions; corrupt XML aborts the save with an honest error instead of
-//!    writing a truncated document.
-//! 6. **`MODDELETE` on overwrite / `MODBACKUP` on install** — `ASKOVERWRITE`
-//!    removed the old mod's `EditorFiles\_tAll\*_MOD].xml` cache files and
-//!    `AUTOINSTALL` backed up an existing installed mod. The Rust port only
-//!    replaces the writable target folder (`new_mods\<package>` /
-//!    `<game>\mods\<package>`); the shipped `EditorFiles` tree stays
-//!    read-only and no backup is created.
-//! 7. **Folder-name sanitising** — the prompt's `$CLEAN = 0` allowed path
-//!    characters in the folder name. The port validates the final
-//!    `<sorter>0fert_<name>` folder with
-//!    [`crate::packaging::sanitize_mod_folder_name`] and reports `Illegal name`
-//!    instead of writing outside `new_mods`.
-//! 8. **`BS_AUTO3STATE` boxes** — all 112 boxes are `Kind::Checkbox`; the 28
-//!    Africa boxes pass the explicit `style_value = 6` (`$BS_AUTO3STATE`),
-//!    which `form::native_style` now preserves verbatim (the default
-//!    `BS_AUTOCHECKBOX` 0x3 is only added when no button-type bits are
-//!    given). Check states are applied/read through `NativeForm`'s
-//!    `set_check_state`/`check_state` helpers.
-//! 9. **Help** (`INFOBOX("#fertilities")`, 58777) — opens the native F49
-//!    `HtmlPanel` (`html_ui::show_info_box`) at `#fertilities`, owned by the
-//!    dialog and routed through `handle_event` (Close button / `Esc`); a
-//!    missing help file records an honest notice naming
-//!    `settings::HelpAnchor::Fertilities` (no browser fallback).
-//! 10. **Interactive save/import dialogs** use the ported `GETUSERVALUE`
-//!     prompt (`app::build_prompt`), `YESNO` (`crate::dialogs::yes_no`) and
-//!     `QUICKCHOICE` (`crate::choice::QuickChoiceEvent`); `SHOWINFOMSG`
-//!     overlays are replaced by native `message_box` notices / recorded
-//!     notices, and `CURSORWAIT` is omitted.
-//! 11. **Window close / Esc** — the original loop has no `$GUI_EVENT_CLOSE`
-//!     case; the port treats `WM_CLOSE` and Esc as `$BTCANCELFRT`.
-//! 12. **Language switch** — F7 recreates the form in the other language while
-//!     preserving every checkbox state and the selected tab (the source
-//!     rebuilds the main shell on F7).
-//! 13. **Sandbox paths** — `FertilityLayout::sandbox` keeps the writable
-//!     `Temp\Fertility` and `new_mods` folders under
-//!     `<workspace>/target/modtool-work/ModTool` because the shipped
-//!     `ModTool_5.5/ModTool` tree is read-only in the Rust workspace.
-//! 14. **`DESATURATEGUI_ON/OFF`** (58708 / 58779) — adopted in the blocking
-//!     [`FertilityDialog::run`] loop through
-//!     `dialogs::ModalDesaturation::on(parent, resources)`:
-//!     `DESATURATEGUI_ON($PARENT, $G_DESATURATE_VALUE)` with the default step
-//!     `-20`, gated by the INI `desaturate_value` setting (0 = no-op like
-//!     74560). The guard covers the whole modal loop and is released on every
-//!     exit (Close, Esc, window close, parent close, `WM_QUIT`, drop) before
-//!     the parent is explicitly re-enabled; guard-only fallback when capture
-//!     fails/blank (`painted() == false`, parent still disabled/restored).
-//!     Non-blocking [`FertilityDialog::open`] does not create a guard.
+//! AutoIt: `CREATEFERTILITYGUI` 58707, `FERTUPDATE` 58149,
+//! `FERTGETCHECKPOS` 58140, `FERTRESTORE` 58198, `FERTSAVE` 58035,
+//! `FERTCREATEFARMFIXMOD` 58023, `FERTCLOSEFARMFIXMOD` 58034,
+//! `SEPMODLOAD` 58796
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -143,7 +17,6 @@ use modtool_core::asset_xml::Document;
 use modtool_features::editors::{
     FERTILITY_FIELDS, FERTILITY_GUIDS, FERTILITY_REGION_RIDS, FERTILITY_ROWS, FertilityCheck,
     FertilityChecks, NameMap, fert_close_farm_fix_mod, fert_restore, fert_save, fert_update,
-    name_map_from_texts_doc,
 };
 
 use crate::APP_TITLE;
@@ -464,7 +337,7 @@ pub fn control_specs(_lang: Lang, texts: &GameTexts) -> Vec<ControlSpec> {
 }
 
 fn read_document(path: &Path) -> Result<Document, String> {
-    let text = fs::read_to_string(path)
+    let text = modtool_core::autoit::read_text(path)
         .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
     Document::parse(&text).map_err(|error| format!("cannot parse {}: {error}", path.display()))
 }
@@ -577,16 +450,8 @@ fn standard_guids(xml: &str) -> Vec<String> {
 
 /// `TEXTFORID` name map for `fert_save`'s farm-field comments.
 fn text_name_map(resources: &Resources, lang: Lang) -> NameMap {
-    let Some(path) = resources.texts_path(lang) else {
-        return NameMap::new();
-    };
-    let Ok(text) = fs::read_to_string(&path) else {
-        return NameMap::new();
-    };
-    let Ok(doc) = Document::parse(&text) else {
-        return NameMap::new();
-    };
-    name_map_from_texts_doc(&doc)
+    let texts = resources.load_texts(lang).unwrap_or_default();
+    texts.pairs().into_iter().collect()
 }
 
 /// `UNPACKMOD($PACKAGE, $APPTEMP & "Fertility")` (58796–58841 caller): copy
@@ -633,7 +498,7 @@ pub fn unpack_fertility_mod(
         .join("main")
         .join("asset")
         .join("assets.xml");
-    let text = fs::read_to_string(&assets_path)
+    let text = modtool_core::autoit::read_text(&assets_path)
         .map_err(|error| format!("error: unpackmod: {}: {error}", assets_path.display()))?;
     let lines: Vec<&str> = text.lines().collect();
     let mut report = UnpackReport {
@@ -1195,7 +1060,7 @@ impl FertilityDialog {
                 if !name.to_lowercase().ends_with(".xml") || files.contains_key(&name) {
                     continue;
                 }
-                if let Ok(text) = fs::read_to_string(&path) {
+                if let Ok(text) = modtool_core::autoit::read_text(&path) {
                     files.insert(name, text);
                 }
             }

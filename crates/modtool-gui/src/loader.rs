@@ -231,19 +231,25 @@ impl LoadedCatalog {
     }
 
     /// Record of an object; `prefer_mod` picks the mod's version of a game
-    /// object (`$G_PREFER_MODS` in `FILENAMEFROMID`, 48385).
+    /// object, the last one of several (`$G_PREFER_MODS` in `FILENAMEFROMID`,
+    /// 48385).
     pub fn record_of(&self, guid: &str, prefer_mod: bool) -> Option<usize> {
         let modded = || {
             self.mods
                 .values()
                 .filter_map(|file| file.record)
                 .filter(|&record| self.catalog.assets[record].guid == guid)
-                .min()
+                .max()
         };
         prefer_mod
             .then(modded)
             .flatten()
             .or_else(|| self.index.by_guid.get(guid).copied())
+    }
+
+    /// The `<Asset>` of a record.
+    pub fn node_of(&self, record: usize) -> Option<NodeId> {
+        self.index.nodes.get(record).copied()
     }
 
     /// [`Self::record_of`] with the current `$G_PREFER_MODS`.
