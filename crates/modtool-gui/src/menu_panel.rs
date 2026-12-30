@@ -365,10 +365,7 @@ impl PanelHost<'_> {
 
     /// `UPDATEBUILDMENUS` (74393)
     fn update_menus(&self) {
-        crate::save_tools::refresh_build_menus(
-            self.resources,
-            &crate::paths::home(self.resources),
-        );
+        crate::save_tools::refresh_build_menus(self.resources, &crate::paths::home(self.resources));
     }
 }
 
@@ -608,9 +605,15 @@ impl MenuPanel {
                     self.reload(host);
                 }
             }
-            "$PICMENUMODE" | "$CMENUPOSITION" | "$CBUILDMENUMODE" | "$BTADDBUILDMENU"
-            | "$BTREMOVEALLBUILDMENU" | "$BTREMOVEBUILDMENU" | "$BTBUILDMENU"
-            | "$BTREFRESHMENU" | "$BTSHOWIGNORE" => {}
+            "$PICMENUMODE"
+            | "$CMENUPOSITION"
+            | "$CBUILDMENUMODE"
+            | "$BTADDBUILDMENU"
+            | "$BTREMOVEALLBUILDMENU"
+            | "$BTREMOVEBUILDMENU"
+            | "$BTBUILDMENU"
+            | "$BTREFRESHMENU"
+            | "$BTSHOWIGNORE" => {}
             _ => return false,
         }
         true
@@ -627,10 +630,6 @@ impl MenuPanel {
             }
             HoldStep::Released => self.render(host),
         }
-    }
-
-    pub(crate) fn scrolling(&self) -> bool {
-        self.hold.pressed.is_some()
     }
 
     /// The first selected row shows its menu, mode and position (71897).
@@ -710,7 +709,9 @@ impl MenuPanel {
         for (slot, guid) in page.iter().enumerate() {
             let button = button_var(slot);
             match guid.as_deref() {
-                None => host.form.set_image(&button, host.resources, "back_button48.bmp"),
+                None => host
+                    .form
+                    .set_image(&button, host.resources, "back_button48.bmp"),
                 // 67391: the inserted object has the icon of the editor.
                 Some(_) if current.is_some() && marker == Some(slot) => {
                     icons.set_icon_file(host.form, &button, &host.object.icon, MOD_BACKDROP);
@@ -734,7 +735,11 @@ impl MenuPanel {
     /// held down; the markers are hidden meanwhile (67542).
     fn render_fast(&self, host: &PanelHost<'_>) {
         for number in 1..=BUTTONS {
-            for marker in ["PRODCHAINMARKERARR", "CONSTRUCTIONMARKERARR", "MENUMARKERARR"] {
+            for marker in [
+                "PRODCHAINMARKERARR",
+                "CONSTRUCTIONMARKERARR",
+                "MENUMARKERARR",
+            ] {
                 host.form
                     .set_visible_var(&format!("${marker}[{number}]"), false);
             }
@@ -771,7 +776,11 @@ impl MenuPanel {
             form.set_image(var, host.resources, &file);
         };
         arrow("$BTPREVMENU", "bt_arr_left", self.scroll > 0);
-        arrow("$BTNEXTMENU", "bt_arr_right", self.scroll < self.last_page());
+        arrow(
+            "$BTNEXTMENU",
+            "bt_arr_right",
+            self.scroll < self.last_page(),
+        );
         icons.control_set_image(form, "$MOUSEPIC", "mb_right.png");
         icons.set_res_png(form, "$PICMENUMODE", mode_picture(self.mode));
         form.set_enabled_var("$BTADDBUILDMENU", self.can_add());
