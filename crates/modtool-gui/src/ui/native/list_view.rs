@@ -152,6 +152,15 @@ pub(super) fn insert_listview_row(hwnd: HWND, row: usize) {
     });
 }
 
+/// The width `GUICtrlCreateListView` gives a column (measured).
+unsafe fn header_width(list: HWND, title: &[u16]) -> i32 {
+    if title.len() <= 1 {
+        return 0;
+    }
+    let text = unsafe { SendMessageW(list, LVM_GETSTRINGWIDTHW, 0, title.as_ptr() as isize) };
+    (text as i32 + 25).min(150)
+}
+
 /// `GUICtrlCreateListViewItem` widens every column but the first to its text,
 /// up to 150 pixels.
 unsafe fn widen_column(list: HWND, column: usize, text: &[u16]) {
@@ -174,7 +183,7 @@ impl NativeForm {
                 let mut text = wide(label);
                 let mut item: LVCOLUMNW = std::mem::zeroed();
                 item.mask = LVCF_TEXT | LVCF_WIDTH;
-                item.cx = -2; // LVSCW_AUTOSIZE_USEHEADER
+                item.cx = header_width(control, &text);
                 item.pszText = text.as_mut_ptr();
                 SendMessageW(
                     control,

@@ -50,12 +50,8 @@ pub(super) unsafe fn handle_ctlcolor(msg: u32, wparam: WPARAM, lparam: LPARAM) -
                     color_brush(hdc, color)
                 }
             }
-            _ => {
-                // AutoIt's default button face (Windows classic button).
-                unsafe {
-                    GetSysColorBrush(15 /* COLOR_BTNFACE */) as LRESULT
-                }
-            }
+            // The corners of a button without a colour show the window.
+            _ => unsafe { background_brush(hdc, hwnd) as LRESULT },
         },
         WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX => match info.bg {
             PaintBg::Solid(color) => unsafe { color_brush(hdc, color) },
