@@ -366,3 +366,32 @@ fn a_click_on_a_column_header_sorts_the_list() {
     click_header(list, 5);
     assert_eq!(shown_names(list), ["b", "c", "a"]);
 }
+
+/// Windows shows its own copy of a picture with an alpha channel; ModTool has
+/// to free it, or every editor switch loses graphics memory.
+#[test]
+fn closing_an_editor_frees_its_pictures() {
+    use windows_sys::Win32::System::Threading::{
+        GR_GDIOBJECTS, GetCurrentProcess, GetGuiResources,
+    };
+    let resources = english_resources();
+    let open_and_close = || {
+        let form = NativeForm::create(
+            &PRODUCT_WINDOW,
+            PRODUCT_CONTROLS,
+            PRODUCT_MENUS,
+            &resources,
+            Lang::English,
+            CreateOptions::default(),
+        )
+        .expect("Product form");
+        for _ in 0..10 {
+            assert!(form.set_image_path("$BTICON", &resources.res_file("p_raw.bmp").unwrap()));
+        }
+        drop(form);
+        unsafe { GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS) }
+    };
+    let first = open_and_close();
+    let last = (0..5).map(|_| open_and_close()).last().unwrap();
+    assert!(last <= first + 5, "{first} GDI objects grew to {last}");
+}

@@ -354,11 +354,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use modtool_features::translation::{CleanStringMode, clean_string};
-use windows_sys::Win32::Foundation::{HWND, RECT, SIZE};
-use windows_sys::Win32::Graphics::Gdi::{
-    CreateFontW, DeleteObject, GetDC, GetDeviceCaps, GetTextExtentPoint32W, HDC, HGDIOBJ,
-    LOGPIXELSY, ReleaseDC, SelectObject,
-};
+use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AdjustWindowRectEx, GetSystemMetrics, IsWindow, SendMessageW, SetForegroundWindow,
@@ -372,6 +368,7 @@ use crate::overlay_ui::{
     DESATURATION_DEFAULT_STEP, Desaturation, DesaturationCapture, capture_window_client,
 };
 use crate::resources::Resources;
+use crate::text_size::string_size;
 
 /// `$G_LVFONT` (38671).
 const BOOKMAN: &str = "Bookman Old Style";
@@ -844,185 +841,6 @@ fn live_parent(parent: HWND) -> Option<HWND> {
         Some(parent)
     } else {
         None
-    }
-}
-
-// ---------------------------------------------------------------------------
-// `_STRINGSIZE` (37168–37328): wrapped text box height used by YESNO
-// ---------------------------------------------------------------------------
-
-/// Replace lone CR / lone LF with CRLF (`_STRINGSIZE` line 37253).
-fn normalize_crlf(text: &str) -> String {
-    let mut out = String::with_capacity(text.len() + 8);
-    let mut chars = text.chars().peekable();
-    while let Some(c) = chars.next() {
-        match c {
-            '\r' => {
-                if chars.peek() == Some(&'\n') {
-                    chars.next();
-                }
-                out.push_str("\r\n");
-            }
-            '\n' => out.push_str("\r\n"),
-            other => out.push(other),
-        }
-    }
-    out
-}
-
-unsafe fn text_extent(dc: HDC, text: &str) -> (i32, i32) {
-    if text.is_empty() {
-        return (0, 0);
-    }
-    let units: Vec<u16> = text.encode_utf16().collect();
-    let mut size: SIZE = unsafe { std::mem::zeroed() };
-    let ok = unsafe { GetTextExtentPoint32W(dc, units.as_ptr(), units.len() as i32, &mut size) };
-    if ok == 0 { (0, 0) } else { (size.cx, size.cy) }
-}
-
-/// Greedy word-wrap line count/height of `_STRINGSIZE` lines 37249–37321.
-fn measure_lines_height(dc: HDC, text: &str, max_width: i32) -> i32 {
-    let normalized = normalize_crlf(text);
-    let lines: Vec<&str> = normalized.split("\r\n").collect();
-    let mut line_height = 0;
-    let mut line_width = 0;
-    for line in &lines {
-        let (w, h) = unsafe { text_extent(dc, line) };
-        line_width = line_width.max(w);
-        line_height = line_height.max(h);
-    }
-    if max_width == 0 || line_width <= max_width {
-        // `$AVSIZE_INFO[3] = ($ASLINES[0] * $ILINE_HEIGHT) + 4` (37321).
-        return lines.len() as i32 * line_height + 4;
-    }
-    let mut line_count = 0i32;
-    for line in lines {
-        let (w, _) = unsafe { text_extent(dc, line) };
-        if w < max_width - 4 {
-            line_count += 1;
-            continue;
-        }
-        let mut rest: Vec<char> = line.chars().collect();
-        while !rest.is_empty() {
-            // `$ILAST_WORD` is the number of characters before the last space
-            // seen before the width limit is reached.
-            let mut last_word = 0usize;
-            let mut break_at: Option<usize> = None;
-            for i in 1..=rest.len() {
-                if rest[i - 1] == ' ' {
-                    last_word = i - 1;
-                }
-                let prefix: String = rest[..i].iter().collect();
-                if unsafe { text_extent(dc, &prefix) }.0 >= max_width - 4 {
-                    break_at = Some(i);
-                    break;
-                }
-            }
-            line_count += 1;
-            let Some(_) = break_at else {
-                // The remainder fits: it is the last wrapped line.
-                break;
-            };
-            let keep = if last_word > 0 {
-                last_word
-            } else {
-                // Original `_STRINGSIZE` errors out (no space to wrap at) and
-                // returns a zeroed box; fixed: hard-break the long word.
-                let mut take = 1usize;
-                for k in 1..=rest.len() {
-                    let prefix: String = rest[..k].iter().collect();
-                    if unsafe { text_extent(dc, &prefix) }.0 >= max_width - 4 {
-                        break;
-                    }
-                    take = k;
-                }
-                take
-            };
-            let next: String = rest[keep..].iter().collect();
-            let trimmed = next.trim_start();
-            if trimmed.is_empty() {
-                break;
-            }
-            rest = trimmed.chars().collect();
-        }
-    }
-    line_count * line_height + 4
-}
-
-fn fallback_strings_height(text: &str, size_pt: f32, max_width: i32) -> i32 {
-    let line_height = ((size_pt * 96.0 / 72.0).round() as i32).max(1);
-    let approx_char = (size_pt * 0.65).max(1.0);
-    let per_line = if max_width > 0 {
-        ((max_width as f32) / approx_char).floor().max(1.0) as usize
-    } else {
-        usize::MAX
-    };
-    let normalized = normalize_crlf(text);
-    let mut lines = 0i32;
-    for line in normalized.split("\r\n") {
-        let count = line.chars().count();
-        lines += if per_line == usize::MAX {
-            1
-        } else {
-            count.div_ceil(per_line).max(1) as i32
-        };
-    }
-    lines * line_height + 4
-}
-
-/// Port of the `_STRINGSIZE` height result (`$BOX[3]`, 37168–37328): measures
-/// `text` with `CreateFontW` + `GetTextExtentPoint32W`, greedily wraps lines
-/// wider than `max_width` at spaces (as the AutoIt helper does) and returns
-/// `line_count * line_height + 4`.
-///
-/// Deliberate fix: a single word wider than `max_width` makes the AutoIt
-/// helper `SetError` and return a zeroed box; here the word is hard-broken so
-/// a real height is returned. Lazy `\r`/`\n` are normalised to `\r\n` first
-/// (37253).
-pub fn strings_size_height(
-    text: &str,
-    size_pt: f32,
-    weight: u16,
-    face: &str,
-    max_width: i32,
-) -> i32 {
-    unsafe {
-        let screen = GetDC(std::ptr::null_mut());
-        if screen.is_null() {
-            return fallback_strings_height(text, size_pt, max_width);
-        }
-        let dpi = {
-            let value = GetDeviceCaps(screen, LOGPIXELSY as i32);
-            if value <= 0 { 96 } else { value }
-        };
-        let height = -(((size_pt * dpi as f32) / 72.0).round() as i32);
-        let face_wide = wide(face);
-        let font = CreateFontW(
-            height,
-            0,
-            0,
-            0,
-            weight as i32,
-            0,
-            0,
-            0,
-            1, // DEFAULT_CHARSET
-            0,
-            0,
-            0,
-            0,
-            face_wide.as_ptr(),
-        );
-        if font.is_null() {
-            ReleaseDC(std::ptr::null_mut(), screen);
-            return fallback_strings_height(text, size_pt, max_width);
-        }
-        let old = SelectObject(screen, font as HGDIOBJ);
-        let result = measure_lines_height(screen, text, max_width);
-        SelectObject(screen, old);
-        let _ = DeleteObject(font as HGDIOBJ);
-        ReleaseDC(std::ptr::null_mut(), screen);
-        result
     }
 }
 
@@ -1711,7 +1529,7 @@ impl YesNo {
         // before the empty-text default substitution). $FONT_WEIGHT = 200 is
         // only used for _STRINGSIZE; the label uses $FW_NORMAL (400).
         let font_size: f32 = if text_len < 24 { 18.0 } else { 12.0 };
-        let box_h = strings_size_height(text, font_size, 200, BOOKMAN, YESNO_W - 16);
+        let box_h = string_size(text, font_size, 200, BOOKMAN, YESNO_W - 16).1;
         let full_h = box_h + 80 + 60; // 55542–55543
         let gui_h = if options.header.is_empty() {
             full_h - 40 // 55547–55549
@@ -3184,12 +3002,6 @@ mod tests {
         assert!(YesNoResult::Yes.is_yes());
         assert!(YesNoResult::No.is_no());
         assert!(!YesNoResult::Cancel.is_yes());
-    }
-
-    #[test]
-    fn normalize_crlf_handles_all_line_endings() {
-        assert_eq!(normalize_crlf("a\nb\rc\r\nd"), "a\r\nb\r\nc\r\nd");
-        assert_eq!(normalize_crlf(""), "");
     }
 
     #[test]

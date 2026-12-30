@@ -327,9 +327,6 @@ use modtool_features::editors::autoit_int;
 use modtool_features::icons::{IconLibrary, blend_icon_over_base_files, blend_icon_rgba};
 use modtool_features::modmanager::{CompatibilityList, mod_delete, mod_find};
 use windows_sys::Win32::Foundation::{HWND, RECT};
-use windows_sys::Win32::Graphics::Gdi::{
-    CreateFontW, GetDC, GetDeviceCaps, HFONT, LOGPIXELSY, ReleaseDC,
-};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetWindowRect, IsWindow, PostMessageW, PostQuitMessage, SendMessageW, SetForegroundWindow,
@@ -546,9 +543,6 @@ impl Default for QuickLoadMemory {
 
 thread_local! {
     static QUICKLOAD_MEMORY: RefCell<QuickLoadMemory> = RefCell::new(QuickLoadMemory::default());
-    /// `(normal 200, bold 800)` Arial 11 pt fonts for preview labels
-    /// (`QUICKLABEL` 46341 / `GUICtrlSetFont(..., 11, 800)`).
-    static PREVIEW_FONTS: RefCell<Option<(HFONT, HFONT)>> = const { RefCell::new(None) };
 }
 
 /// Snapshot of the current thread's [`QuickLoadMemory`].
@@ -739,48 +733,6 @@ fn write_filter_list_file(path: &Path, lines: &[String]) -> Result<(), String> {
         text.push_str("\r\n");
     }
     fs::write(path, text).map_err(|error| format!("cannot write {}: {error}", path.display()))
-}
-
-/// Arial 11 pt `HFONT` for embedded preview labels (`QUICKLABEL` labels use
-/// `GUICtrlSetFont(..., 11, 200/800, Default, "Arial")`); kept process-wide
-/// like the native form font cache.
-fn preview_font(weight: u16) -> HFONT {
-    PREVIEW_FONTS.with(|fonts| {
-        let mut fonts = fonts.borrow_mut();
-        if fonts.is_none() {
-            let dpi = unsafe {
-                let screen = GetDC(std::ptr::null_mut());
-                let dpi = GetDeviceCaps(screen, LOGPIXELSY as i32);
-                ReleaseDC(std::ptr::null_mut(), screen);
-                if dpi <= 0 { 96 } else { dpi }
-            };
-            let height = -(((11.0 * dpi as f32) / 72.0).round() as i32);
-            let make = |weight: u16| {
-                let face = crate::native::wide("Arial");
-                unsafe {
-                    CreateFontW(
-                        height,
-                        0,
-                        0,
-                        0,
-                        weight as i32,
-                        0,
-                        0,
-                        0,
-                        1,
-                        0,
-                        0,
-                        0,
-                        0,
-                        face.as_ptr(),
-                    )
-                }
-            };
-            *fonts = Some((make(200), make(800)));
-        }
-        let (normal, bold) = fonts.expect("preview fonts initialized above");
-        if weight >= 600 { bold } else { normal }
-    })
 }
 
 /// Environment the dialog needs for refreshing (borrowed from the app).
@@ -2303,7 +2255,7 @@ impl QuickLoad {
             if let Some(label) = layout.labels.get(index) {
                 self.set_rect_var(&var, Rect::new(label.x, label.y, label.w, label.h));
                 if let Some(hwnd) = self.form.hwnd_by_var(&var) {
-                    let font = preview_font(label.weight);
+                    let font = crate::native::font(11.0, label.weight, "Arial");
                     unsafe {
                         SendMessageW(hwnd, WM_SETFONT, font as usize, 1);
                     }

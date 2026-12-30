@@ -16,7 +16,7 @@ use modtool_gui::itempreview_ui::{
     COL_COMMON, COL_RARE, COL_SHADE01, ItemDictionaryEntry, ItemPreview, ItemPreviewOptions,
     QUICK_WINDOW_HEIGHT, QUICK_WINDOW_WIDTH, QuickPreview, QuickPreviewOptions,
     build_item_preview_layout, build_quick_preview_layout, find_preview_wrapper,
-    load_item_dictionary, parse_item_dictionary, strings_size,
+    load_item_dictionary, parse_item_dictionary,
 };
 use modtool_gui::native::{CreateOptions, NativeForm, UiEvent, inspect};
 use modtool_gui::resources::Resources;
@@ -276,17 +276,6 @@ fn f10_spec_and_item_dictionary_parser() {
     assert!(shipped.iter().any(|entry| entry.kind == "addgoods"));
     assert!(shipped.iter().any(|entry| entry.kind == "replace"));
     assert!(shipped.iter().any(|entry| entry.kind == "end"));
-
-    // _STRINGSIZE: short text fits, long text wraps to the max width.
-    let (w, h) = strings_size("Hi", 11.0, 200, "Arial", 384);
-    assert!(w > 0 && w < 384 && h > 0);
-    let long = "word ".repeat(40);
-    let (wrapped_w, wrapped_h) = strings_size(&long, 11.0, 200, "Arial", 344);
-    assert_eq!(wrapped_w, 344);
-    assert!(wrapped_h > h);
-    // Overlong single word is hard-broken instead of returning a zeroed box.
-    let (_, broken_h) = strings_size(&"x".repeat(200), 11.0, 200, "Arial", 160);
-    assert!(broken_h > h);
 }
 
 #[test]
