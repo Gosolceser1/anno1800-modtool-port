@@ -5,25 +5,12 @@ use super::*;
 impl BuildingApp {
     /// `CREATEABOUTGUI` (65472)
     pub(super) fn open_about_dialog(&mut self) {
-        let app_dir = crate::settings_ui::settings_app_root(&self.resources);
-        let options = crate::settings_ui::AboutOptions::new(
-            self.form.hwnd,
-            self.lang,
-            &self.resources,
-            &app_dir,
-        );
-        match crate::settings_ui::open_about(options) {
-            Ok(outcome) => {
-                let restart = crate::app::apply_about_outcome(&self.resources, &outcome, |text| {
-                    self.warn(text);
-                });
-                if restart {
-                    self.quit = true;
-                    self.next_editor = None;
-                }
-            }
-            Err(error) => self.warn(&error.to_string()),
+        if crate::settings::configure(self.form.hwnd, self.lang, &self.resources) {
+            self.quit = true;
+            self.next_editor = None;
         }
+        self.form
+            .set_enabled_var("$MAINFACTORYCHECK", !self.handles_main_factory());
     }
 
     /// `FILTERXML` (70818)

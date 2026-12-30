@@ -27,6 +27,16 @@ impl IconContext<'_> {
         text(&document, asset)
     }
 
+    /// The text of an object, or its internal name when it has none.
+    pub fn name_of(&self, guid: &str) -> String {
+        let name = self.texts.text_for_id(guid);
+        if name != guid {
+            return name;
+        }
+        self.read(guid, &["Values", "Standard", "Name"])
+            .unwrap_or(name)
+    }
+
     /// `MODGETTEMPLATE` (66930)
     pub fn template_of(&self, guid: &str) -> String {
         self.read(guid, &["Template"]).unwrap_or_default()

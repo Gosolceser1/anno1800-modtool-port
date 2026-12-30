@@ -642,4 +642,31 @@ mod tests {
         let none = build(&document, &[], &texts(), Lang::English, Place::Window);
         assert_eq!(none, None);
     }
+
+    #[test]
+    fn the_window_closes_with_escape() {
+        let document = Document::parse_bytes(ITEM.as_bytes()).expect("xml");
+        let (resources, texts) = (Resources::default(), texts());
+        let icons = IconContext {
+            loaded: None,
+            resources: &resources,
+            texts: &texts,
+            lang: Lang::English,
+        };
+        let parent = std::ptr::null_mut();
+        let window = ItemPreview::open(parent, &icons, &document, Some((30, 40)));
+        let mut window = window.expect("window").expect("object");
+        let own = window.form.hwnd as isize;
+        let key = |vk| UiEvent::Key {
+            vk,
+            ctrl: false,
+            window: own,
+        };
+        assert!(!window.handle_event(key(0x41)) && window.handle_event(key(0x1B)));
+        assert!(!window.handle_event(UiEvent::Close { window: 1 }));
+        assert!(window.handle_event(UiEvent::Close { window: own }));
+        let empty = Document::parse_bytes(b"<Assets/>").expect("xml");
+        let none = ItemPreview::open(parent, &icons, &empty, None).expect("window");
+        assert!(none.is_none());
+    }
 }

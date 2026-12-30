@@ -271,6 +271,7 @@ mod tests {
     use super::*;
     use crate::form::Lang;
     use crate::resources::Resources;
+    use crate::test_drive::{Drive, ENTER, ESCAPE};
     use crate::texts::GameTexts;
 
     fn with_window(choice: &Choice<'_>, test: impl FnOnce(&mut ChoiceWindow)) {
@@ -300,9 +301,22 @@ mod tests {
                 .map(|row| window.form.listview_cell(LIST, row, 0))
                 .collect();
             assert_eq!(names, ["Fish", "New", "Wood"]);
+            let color = |row| window.form.listview_row_color(LIST, row);
+            assert_eq!(color(1), Some(COL_MODCOLOR));
+            assert_ne!(color(0), Some(COL_MODCOLOR));
             window.form.listview_select(LIST, 2);
-            assert!(window.accept());
+            assert!(window.click_on("$OK"));
             assert_eq!(window.chosen, ["1"]);
+            assert!(window.double_click(LIST, 0));
+            assert_eq!(window.chosen, ["2"]);
+            window.form.listview_select(LIST, 1);
+            assert!(window.press(ENTER));
+            assert_eq!(window.chosen, ["1400000001"]);
+        });
+        with_window(&Choice::new(&entries), |window| {
+            assert!(window.click_on("$CANCEL") && window.press(ESCAPE));
+            assert!(window.right_click() && window.close_window());
+            assert!(window.chosen.is_empty());
         });
     }
 
@@ -317,9 +331,12 @@ mod tests {
         };
         with_window(&choice, |window| {
             window.form.listview_set_checked(LIST, 0, true);
-            assert!(!window.accept());
+            window.idle();
+            assert!(!window.form.is_enabled_var("$OK"));
+            assert!(!window.press(ENTER) && !window.double_click(LIST, 0));
             window.form.listview_set_checked(LIST, 2, true);
-            assert!(window.accept());
+            window.idle();
+            assert!(window.click_on("$OK"));
             assert_eq!(window.chosen, ["1", "1400000001"]);
         });
     }
@@ -339,11 +356,7 @@ mod tests {
             };
             with_window(&choice, |window| {
                 assert_eq!(window.form.hwnd_by_var("$OK").is_none(), single);
-                assert!(window.handle_event(UiEvent::Key {
-                    window: 0,
-                    vk: 0x1B,
-                    ctrl: false,
-                }));
+                assert!(window.click_on("$CANCEL") && window.press(ESCAPE));
                 assert!(window.chosen.is_empty());
             });
         }

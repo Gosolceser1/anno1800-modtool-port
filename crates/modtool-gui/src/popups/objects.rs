@@ -156,3 +156,61 @@ impl ToolDialog for ObjectWindow<'_> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::form::Lang;
+    use crate::resources::Resources;
+    use crate::test_drive::{ENTER, ESCAPE, then, then_choose, then_click, then_press};
+    use crate::texts::GameTexts;
+
+    #[test]
+    fn objects_are_chosen_in_the_picker() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let folder = dir.path().join("_pProductsRaw");
+        std::fs::create_dir_all(&folder).expect("folder");
+        std::fs::write(folder.join("xml.list"), "1 [Fish].xml\r\n2 [Wood].xml\r\n").expect("list");
+        let texts = GameTexts::default();
+        for (id, text) in [("1", "Fish"), ("2", "Wood")] {
+            texts.insert(id, text);
+        }
+        let mut resources = Resources::default();
+        resources.workspace_root = Some(dir.path().to_path_buf());
+        resources.editor_files = Some(dir.path().to_path_buf());
+        let context = IconContext {
+            loaded: None,
+            resources: &resources,
+            texts: &texts,
+            lang: Lang::English,
+        };
+        let pick = |row| then_choose("$QPICKLIST1", row);
+        let parent = std::ptr::null_mut();
+        let filter = "_pProductsRaw";
+
+        then_click("$DOBJECT1");
+        pick(1);
+        then(|form| {
+            assert_eq!(form.text("$DOBJECT1"), "Wood");
+            form.set_text(PERCENT, "25");
+            None
+        });
+        then_click("$_OK");
+        let chosen = ask_object_percent(parent, &context, filter, ("", "10"), true);
+        assert_eq!(chosen, Some(("2".to_owned(), "25".to_owned())));
+        then_press(ENTER);
+        let chosen = ask_object_percent(parent, &context, filter, ("", "10"), false);
+        assert_eq!(chosen, None, "an object is needed");
+
+        then_click("$DOBJECT2");
+        pick(0);
+        then_press(ENTER);
+        let chosen = ask_object_replace(parent, &context, filter, ("2", ""));
+        assert_eq!(chosen, Some(("2".to_owned(), "1".to_owned())));
+        for cancel in [|| then_click("$_NO"), || then_press(ESCAPE)] {
+            cancel();
+            let chosen = ask_object_replace(parent, &context, filter, ("2", "1"));
+            assert_eq!(chosen, None);
+        }
+    }
+}

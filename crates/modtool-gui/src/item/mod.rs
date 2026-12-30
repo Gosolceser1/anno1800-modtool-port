@@ -36,9 +36,9 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetFocus;
 use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, SendMessageW};
 
 use crate::app::{
-    APP_TITLE, EditorKind, LaunchOptions, PickerSeam, apply_about_outcome,
-    apply_export_modtool_block, base_modtool_data, modtool_author, open_external_xml_editor,
-    pick_quick, restore_quick, save_form_quick_compat,
+    APP_TITLE, EditorKind, LaunchOptions, PickerSeam, apply_export_modtool_block,
+    base_modtool_data, modtool_author, open_external_xml_editor, pick_quick, restore_quick,
+    save_form_quick_compat,
 };
 use crate::editor_tools::*;
 use crate::form::{COL_BACKCOLOR, Kind, Lang, translate};

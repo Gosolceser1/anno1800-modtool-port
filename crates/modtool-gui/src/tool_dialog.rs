@@ -88,6 +88,8 @@ pub fn run_blocking<D: ToolDialog>(mut dialog: D, parent: HWND, blocked: ModalDe
     dialog.form().show();
     dialog.form().foreground();
     let window = dialog.form().hwnd as isize;
+    #[cfg(test)]
+    let opened = std::time::Instant::now();
     let mut parent_close = false;
     let mut done = false;
     while !done && dialog.form().is_alive() && pump_messages(15) {
@@ -103,6 +105,10 @@ pub fn run_blocking<D: ToolDialog>(mut dialog: D, parent: HWND, blocked: ModalDe
                 done = true;
                 break;
             }
+        }
+        #[cfg(test)]
+        if !done && let Some(event) = crate::test_drive::next_step(dialog.form(), opened) {
+            done = dialog.handle_event(event);
         }
         if !done {
             dialog.idle();

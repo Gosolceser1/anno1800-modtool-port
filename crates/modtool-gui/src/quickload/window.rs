@@ -570,6 +570,7 @@ mod tests {
     use super::*;
     use crate::form::Lang;
     use crate::resources::Resources;
+    use crate::test_drive::{Drive, ENTER, ESCAPE, TAB};
     use crate::texts::GameTexts;
 
     fn write(folder: &std::path::Path, name: &str, text: &str) {
@@ -607,36 +608,166 @@ mod tests {
             dialog.rows.iter().map(|row| row.name.clone()).collect()
         };
         assert_eq!(names(&dialog), ["Fish (MOD)"], "folder 2");
-        dialog.command(FOLDERS[1]);
+        dialog.click_on(FOLDERS[1]);
         assert_eq!(names(&dialog), ["Fish", "Wood"]);
         assert_eq!(dialog.form.text("$QLCOUNT"), "2 Objects");
         assert!(!memory().prefer_mods);
-        dialog.command(FOLDERS[2]);
+        dialog.click_on(FOLDERS[2]);
         assert!(memory().prefer_mods);
 
-        dialog.command(FOLDERS[1]);
-        dialog.command("$BTSEARCHMODE");
+        dialog.click_on(FOLDERS[1]);
+        dialog.click_on("$BTSEARCHMODE");
         dialog.form.set_text(SEARCH, "oo");
         dialog.search();
         assert_eq!(names(&dialog), ["Wood"], "local search");
-        assert!(!dialog.key(0x1B, false), "Esc clears the text first");
+        assert!(!dialog.press(ESCAPE), "Esc clears the text first");
         assert_eq!(names(&dialog), ["Fish", "Wood"]);
-        dialog.command("$BTSEARCHMODE");
+        dialog.click_on("$BTSEARCHMODE");
 
-        dialog.command(FOLDERS[2]);
+        dialog.click_on(FOLDERS[2]);
         dialog.select_row(0);
         dialog.messages.answer(Some("yes"));
-        dialog.command(DELETE);
+        dialog.click_on(DELETE);
         assert!(!files.join("_tAll/1 [Fish_MOD].xml").exists());
         assert_eq!(names(&dialog), [""; 0]);
 
-        dialog.key(0x71, false);
+        assert!(!dialog.press(0x71));
         assert_eq!(names(&dialog), ["Fishery"], "F2 shows the farms");
-        assert!(!dialog.accept(), "nothing is selected");
         dialog.select_row(0);
-        assert!(dialog.key(0x0D, false));
+        assert!(dialog.press(ENTER));
         assert_eq!(dialog.outcome, Outcome::Chosen(vec!["3".to_owned()]));
         assert_eq!(memory().last_name, "Fishery");
-        assert!(dialog.key(0x1B, false));
+    }
+
+    #[test]
+    fn every_button_and_key_works() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let files = dir.path().join("EditorFiles");
+        let folders = [
+            "_pProductsRaw",
+            "_tFarmsModerate",
+            "_tFactoriesModerate",
+            "_iItemsGuildhouse",
+            "_sShipsTrade",
+            "_tPublicModerate",
+        ];
+        for (index, folder) in folders.into_iter().enumerate() {
+            let guid = index + 1;
+            write(
+                &files,
+                &format!("{folder}/xml.list"),
+                &format!("{guid} [A].xml"),
+            );
+        }
+        let mut resources = Resources::default();
+        resources.workspace_root = Some(dir.path().to_path_buf());
+        resources.editor_files = Some(files.clone());
+        let texts = GameTexts::default();
+        let icons = IconContext {
+            loaded: None,
+            resources: &resources,
+            texts: &texts,
+            lang: Lang::English,
+        };
+        let request = QuickRequest {
+            show_unsupported: true,
+            ..QuickRequest::import(1)
+        };
+        let open = || QuickLoad::open(std::ptr::null_mut(), &icons, &request).expect("window");
+        let mut dialog = open();
+        dialog.command(FOLDERS[0]);
+        let guids = |dialog: &QuickLoad<'_>| -> Vec<String> {
+            dialog.rows.iter().map(|row| row.guid.clone()).collect()
+        };
+        for (index, editor) in EDITORS.into_iter().enumerate() {
+            let guid = (index + 1).to_string();
+            assert!(!dialog.click_on(editor));
+            dialog.click_on(FOLDERS[0]);
+            assert_eq!(guids(&dialog), [guid.as_str()], "{editor}");
+            dialog.press(0x70 + (index as u32 + 1) % 6);
+            assert_eq!(dialog.category, (index + 1) % 6, "function key");
+        }
+
+        let hidden = dialog.hide_unsupported;
+        dialog.click_on("$QLCOUNT");
+        assert_eq!(dialog.hide_unsupported, !hidden);
+        dialog.click_on("$QLCOUNT");
+        assert_eq!(dialog.hide_unsupported, hidden);
+
+        let global = memory().global_search;
+        dialog.click_on("$BTSEARCHMODE");
+        assert_ne!(memory().global_search, global);
+        dialog.click_on("$BTSEARCHMODE");
+        dialog.type_in(SEARCH, "1");
+        assert!(dialog.typed.is_some(), "the search starts later");
+        dialog.press_ctrl(b'F');
+        dialog.press(TAB);
+        dialog.click_on("$BTCLEAR");
+        assert_eq!(dialog.form.text(SEARCH), "");
+
+        for viewer in [
+            |dialog: &mut QuickLoad<'_>| dialog.press(0x76),
+            |dialog: &mut QuickLoad<'_>| dialog.click_on(VIEWER),
+        ] {
+            assert!(!viewer(&mut dialog));
+            assert!(crate::model_viewer::is_open());
+            assert!(!viewer(&mut dialog));
+            assert!(!crate::model_viewer::is_open());
+        }
+
+        dialog.form.listview_clear(LIST);
+        assert!(
+            !dialog.press(ENTER) && !dialog.click_on("$OK"),
+            "nothing is selected"
+        );
+        dialog.refresh();
+        assert!(dialog.click_on("$CANCEL") && dialog.close_window() && dialog.press(ESCAPE));
+        assert_eq!(dialog.outcome, Outcome::Cancelled);
+        assert!(dialog.click_on("$BTSEARCH"));
+        assert_eq!(dialog.outcome, Outcome::XmlSearch);
+        let first = vec![dialog.rows[0].guid.clone()];
+        dialog.select_row(0);
+        assert!(dialog.click_on("$OK"));
+        assert_eq!(dialog.outcome, Outcome::Chosen(first.clone()));
+        let mut dialog = open();
+        assert!(dialog.double_click(LIST, 0));
+        assert!(matches!(dialog.outcome, Outcome::Chosen(_)));
+    }
+
+    #[test]
+    fn a_mod_is_deleted_with_its_folders() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let files = dir.path().join("EditorFiles");
+        write(&files, "_pProductsMODs/1 [Fish_MOD].xml", "");
+        write(&files, "_tAll/1 [Fish_MOD].xml", "");
+        let mut resources = Resources::default();
+        resources.workspace_root = Some(dir.path().to_path_buf());
+        resources.editor_files = Some(files.clone());
+        let ours = crate::paths::new_mods_dir(&resources).join("1 Fish");
+        let installed = crate::paths::game_mods_dir(&resources).join("1 Fish");
+        for folder in [&ours, &installed] {
+            let xml = "<ModOps><ModOp><Asset><Values><Standard><GUID>1</GUID></Standard>\
+                       </Values></Asset></ModOp></ModOps>";
+            let file = modtool_features::modmanager::assets_xml_in(folder);
+            write(folder, &file.to_string_lossy(), xml);
+        }
+        let texts = GameTexts::default();
+        let icons = IconContext {
+            loaded: None,
+            resources: &resources,
+            texts: &texts,
+            lang: Lang::English,
+        };
+        let request = QuickRequest::new("#_pProducts", -1);
+        let mut dialog = QuickLoad::open(std::ptr::null_mut(), &icons, &request).expect("window");
+        dialog.select_row(0);
+        dialog.messages.answer(None);
+        dialog.click_on(DELETE_WITH_MOD);
+        assert_eq!(dialog.rows.len(), 1, "No keeps everything");
+        dialog.messages.answer(Some("yes"));
+        dialog.click_on(DELETE_WITH_MOD);
+        assert!(dialog.rows.is_empty());
+        assert!(!files.join("_tAll/1 [Fish_MOD].xml").exists());
+        assert!(!ours.exists() && !installed.exists());
     }
 }

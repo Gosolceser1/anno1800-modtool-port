@@ -730,7 +730,7 @@ impl SplitAssetsDialog {
         if !self.show_progress {
             return None;
         }
-        const SIZE: (i32, i32) = (460, 85);
+        const SIZE: (i32, i32) = (460, 87);
         let mut options = ProgressOptions::main(main_text, sub_text);
         options.parent = Some(self.form.hwnd);
         if center_on_dialog {

@@ -189,7 +189,7 @@ thread_local! {
     static EVENTS: RefCell<Vec<UiEvent>> = const { RefCell::new(Vec::new()) };
     /// Amount inputs whose font follows the length of the number.
     static AMOUNT_INPUTS: RefCell<HashSet<isize>> = RefCell::new(HashSet::new());
-    static FONTS: RefCell<HashMap<(u32, u16, String), isize>> = RefCell::new(HashMap::new());
+    static FONTS: RefCell<HashMap<(u32, u16, String, u8), isize>> = RefCell::new(HashMap::new());
     /// The last created editor window.
     static EDITOR_WINDOW: Cell<isize> = const { Cell::new(0) };
     /// Windows that move with another one: `(window, moves with, dx, dy)`.
@@ -3653,8 +3653,14 @@ impl Drop for NativeForm {
 /// `GUICtrlSetFont`. The height in pixels is rounded down as in AutoIt: 20 pt
 /// is 26 px and 11 pt is 14 px at 96 DPI. All windows share the fonts.
 pub(crate) fn font(pt: f32, weight: u16, face: &str) -> HFONT {
+    font_of(pt, weight, face, DEFAULT_CHARSET)
+}
+
+/// Without the font `face`, Windows chooses another one, which depends on the
+/// character set.
+pub(crate) fn font_of(pt: f32, weight: u16, face: &str, charset: u8) -> HFONT {
     FONTS.with_borrow_mut(|fonts| {
-        let key = (pt.to_bits(), weight, face.to_owned());
+        let key = (pt.to_bits(), weight, face.to_owned(), charset);
         *fonts.entry(key).or_insert_with(|| unsafe {
             let screen = GetDC(std::ptr::null_mut());
             let dpi = GetDeviceCaps(screen, LOGPIXELSY as i32);
@@ -3673,7 +3679,7 @@ pub(crate) fn font(pt: f32, weight: u16, face: &str) -> HFONT {
                 italic,
                 underline,
                 strikeout,
-                DEFAULT_CHARSET.into(),
+                charset.into(),
                 precision,
                 clipping,
                 PROOF_QUALITY.into(),

@@ -57,10 +57,10 @@ pub const DEFAULT_PRODUCT_GUID: &str = "1010253";
 pub const DEFAULT_AUTHOR: &str = "Pogobuckel";
 
 /// Author for the `<ModTool>` block (`ModToolAuthor`, `$G_MOD_AUTHOR`):
-/// `Settings::load(<settings_app_root>)` user name, falling back to
+/// `Settings::load(<home>)` user name, falling back to
 /// [`DEFAULT_AUTHOR`].
 pub(crate) fn modtool_author(resources: &Resources) -> String {
-    let root = crate::settings_ui::settings_app_root(resources);
+    let root = crate::paths::home(resources);
     modtool_features::settings::Settings::load(&root)
         .ok()
         .map(|load| load.settings.user_name.trim().to_owned())
@@ -289,7 +289,7 @@ pub(crate) fn save_form_quick_compat(
     result
 }
 
-/// Writable quicksave workspace root (`<settings_app_root>/quicksave`, where
+/// Writable quicksave workspace root (`<home>/quicksave`, where
 /// `QuickSaveWorkspace` writes `Temp/<editor>.quick`). Never the shipped tree.
 pub(crate) fn quick_workspace(
     resources: &Resources,
@@ -516,36 +516,6 @@ pub(crate) fn take_in_process_restart() -> bool {
     IN_PROCESS_RESTART_REQUESTED.swap(false, Ordering::SeqCst)
 }
 
-/// Apply an F44 [`crate::settings_ui::AboutOutcome`]: when maintenance
-/// requested `RELOADAPP`, run the backend `take_restart_request` (INISAVE +
-/// remove `Temp/app_running`, `prepare_restart`) and arm the in-process
-/// restart; returns `true` when the caller editor must quit and let [`run`]
-/// rebuild it. Errors are reported through `notice` and leave the flag clear.
-pub(crate) fn apply_about_outcome(
-    resources: &Resources,
-    outcome: &crate::settings_ui::AboutOutcome,
-    mut notice: impl FnMut(&str),
-) -> bool {
-    crate::save_tools::refresh_base_guid(resources);
-    if !outcome.restart_requested {
-        return false;
-    }
-    let app_dir = crate::settings_ui::settings_app_root(resources);
-    match crate::settings_ui::take_restart_request(outcome, &app_dir) {
-        Ok(Some(_restart)) => {
-            request_in_process_restart();
-            true
-        }
-        Ok(None) => false,
-        Err(error) => {
-            notice(&format!(
-                "Could not prepare the in-process restart; continue without restarting: {error}"
-            ));
-            false
-        }
-    }
-}
-
 /// Template of `guid`: loaded catalog asset (effective template, else declared)
 /// or `EditorFiles/_tAll/<guid> [*.xml]` root `<Template>` fallback.
 pub(crate) fn template_for_guid(
@@ -648,25 +618,20 @@ pub(crate) fn startup_due(options: &LaunchOptions) -> bool {
         && options.auto_save.is_none()
 }
 
-/// `SHOWFIRSTRUN` (54998–55007 / 43059–43064): when `no_welcome` is missing or
-/// stale, `settings_ui::welcome_if_due` writes the marker and returns the
-/// `#welcome` help target.
-pub(crate) fn welcome_anchor_if_due_at(app_dir: &Path, lang: Lang) -> Option<String> {
-    match crate::settings_ui::welcome_if_due(app_dir, lang) {
-        Ok(Some(outcome)) => outcome
-            .target
-            .fragment()
-            .or_else(|| Some("#welcome".to_owned())),
-        Ok(None) => None,
-        Err(error) => {
-            eprintln!("warning: welcome marker failed: {error}");
-            None
-        }
+/// `SHOWFIRSTRUN` (54998): the welcome page, once per version.
+pub(crate) fn welcome_anchor_if_due_at(home: &Path, lang: Lang) -> Option<String> {
+    use modtool_features::settings::{first_run_due, show_first_run};
+    if !first_run_due(home) {
+        return None;
     }
+    if let Err(error) = show_first_run(home, lang) {
+        eprintln!("warning: welcome marker failed: {error}");
+    }
+    Some("#welcome".to_owned())
 }
 
 pub(crate) fn welcome_anchor_if_due(resources: &Resources, lang: Lang) -> Option<String> {
-    welcome_anchor_if_due_at(&crate::settings_ui::settings_app_root(resources), lang)
+    welcome_anchor_if_due_at(&crate::paths::home(resources), lang)
 }
 
 /// Map a main editor to its persisted `appmode` (`INISAVE` 55061). The
@@ -727,7 +692,7 @@ pub(crate) fn is_shipped_app_dir(app_dir: &Path, resources: &Resources) -> bool 
 pub(crate) fn export_app_root(resources: &Resources, override_root: Option<&Path>) -> PathBuf {
     override_root
         .map(Path::to_path_buf)
-        .unwrap_or_else(|| crate::settings_ui::settings_app_root(resources))
+        .unwrap_or_else(|| crate::paths::home(resources))
 }
 
 /// Export layout rooted at `app_root` with the session author/version and the
@@ -790,10 +755,8 @@ pub(crate) fn apply_create_mod_install_defaults(
     let settings = modtool_features::settings::Settings::load(app_root)
         .map(|load| load.settings)
         .or_else(|_| {
-            modtool_features::settings::Settings::load(&crate::settings_ui::settings_app_root(
-                resources,
-            ))
-            .map(|load| load.settings)
+            modtool_features::settings::Settings::load(&crate::paths::home(resources))
+                .map(|load| load.settings)
         })
         .unwrap_or_default();
     request.install.auto_install = settings.auto_install;
@@ -2278,7 +2241,7 @@ impl App {
 
     fn handle_key(&mut self, vk: u32, ctrl: bool) {
         // CHECKKEYBOARD 52123-52187.
-        if !crate::settings_ui::shortcut_allowed(&self.resources, vk, ctrl) {
+        if !crate::editor_tools::shortcut_allowed(&self.resources, vk, ctrl) {
             return;
         }
         match vk {
@@ -2482,31 +2445,9 @@ impl App {
 
     /// Tools menu `$M_DEFSETTINGS`: native `CREATEABOUTGUI` (F44, 65472–65743).
     fn open_about_dialog(&mut self) {
-        let app_dir = crate::settings_ui::settings_app_root(&self.resources);
-        let options = crate::settings_ui::AboutOptions::new(
-            self.form.hwnd,
-            self.lang,
-            &self.resources,
-            &app_dir,
-        );
-        match crate::settings_ui::open_about(options) {
-            Ok(outcome) => {
-                let hwnd = self.form.hwnd;
-                if apply_about_outcome(&self.resources, &outcome, |notice| {
-                    message_box(hwnd, notice, APP_TITLE, 0x30);
-                }) {
-                    self.quit = true;
-                    self.next_editor = None;
-                }
-            }
-            Err(error) => {
-                message_box(
-                    self.form.hwnd,
-                    &format!("Could not open the configuration: {error}"),
-                    APP_TITLE,
-                    0x30,
-                );
-            }
+        if crate::settings::configure(self.form.hwnd, self.lang, &self.resources) {
+            self.quit = true;
+            self.next_editor = None;
         }
     }
 
@@ -3042,7 +2983,7 @@ impl App {
     // Actions
     // -----------------------------------------------------------------
 
-    /// Writable quicksave workspace (`<settings_app_root>/quicksave`, or the
+    /// Writable quicksave workspace (`<home>/quicksave`, or the
     /// test override).
     fn quick_workspace(&self) -> crate::quicksave::QuickSaveWorkspace {
         quick_workspace(&self.resources, self.quick_root_override.as_deref())
@@ -3148,7 +3089,7 @@ impl App {
     fn add_product_list(&mut self) {
         let lists = "_lListModerate;_lListColony01;_lListArctic;_lListAfrica";
         for guid in self.quick_load(&QuickRequest::new(lists, -1)) {
-            let row = [self.texts.text_for_id(&guid), guid];
+            let row = [self.icons().name_of(&guid), guid];
             self.form.listview_add_row("$LPRODUCTLISTS", &row);
         }
         self.sync_warehouse_model_from_listview();
@@ -4203,12 +4144,12 @@ mod tests {
 
         // Warehouse lists: add one, then remove it.
         let before = model(&app).warehouse_rows.len();
-        app.test_set_picker_result("My list->502037");
+        app.test_set_picker_result("502037");
         app.test_click("$BTADDPRODUCTLIST");
         let rows = model(&app).warehouse_rows;
         assert_eq!(rows.len(), before + 1);
         let added = rows.iter().position(|row| row.id == "502037").unwrap();
-        assert_eq!(rows[added].list, "My list");
+        assert_eq!(rows[added].list, "502037");
         app.form.listview_select("$LPRODUCTLISTS", added);
         app.test_click("$BTREMOVEPRODUCTLIST");
         assert_eq!(model(&app).warehouse_rows.len(), before);
@@ -4416,41 +4357,6 @@ mod tests {
             Some(AppMode::Vehicle)
         );
         assert_eq!(app_mode_for_editor(EditorKind::Docklands), None);
-    }
-
-    #[test]
-    fn apply_about_outcome_arms_in_process_restart_and_prepares_restart_plan() {
-        use modtool_features::settings::{Settings, mark_app_running};
-        let dir = tempfile::tempdir().expect("tempdir");
-        let workspace = dir.path().join("ws");
-        let mut resources = Resources::default();
-        resources.workspace_root = Some(workspace);
-        let app_dir = crate::settings_ui::settings_app_root(&resources);
-        fs::create_dir_all(app_dir.join("Temp")).expect("temp dir");
-        mark_app_running(&app_dir).expect("mark running");
-        assert!(app_dir.join("Temp/app_running").is_file());
-        let outcome = crate::settings_ui::AboutOutcome {
-            settings: Settings::default(),
-            close_reason: crate::settings_ui::AboutClose::Restart,
-            requests: Vec::new(),
-            handled_requests: Vec::new(),
-            notices: Vec::new(),
-            maintenance: None,
-            underscore: None,
-            released_guids: None,
-            restart_requested: true,
-            saved: None,
-        };
-        let _ = take_in_process_restart();
-        let mut notices: Vec<String> = Vec::new();
-        assert!(apply_about_outcome(&resources, &outcome, |notice| {
-            notices.push(notice.to_owned());
-        }));
-        assert!(notices.is_empty(), "{notices:?}");
-        assert!(take_in_process_restart(), "run() is asked to restart");
-        assert!(!take_in_process_restart(), "flag is consumed once");
-        assert!(!app_dir.join("Temp/app_running").exists());
-        assert!(app_dir.join("AssetEditor.ini").is_file());
     }
 
     /// `(type, list GUID, path, product)` of every ModOp on a product list.

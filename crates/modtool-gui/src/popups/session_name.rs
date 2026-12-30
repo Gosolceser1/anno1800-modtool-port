@@ -231,12 +231,17 @@ impl ToolDialog for SessionWindow<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_drive::Drive;
 
     #[test]
     fn a_map_gives_the_session_its_name() {
         let dir = tempfile::tempdir().expect("tempdir");
         let layout = WorldMapLayout::new("", dir.path());
-        for (region, map) in [("Moderate", "Old"), ("Arctic", "Ice")] {
+        for (region, map) in [
+            ("Moderate", "Old"),
+            ("Moderate", "Second"),
+            ("Arctic", "Ice"),
+        ] {
             let folder = dir.path().join("res").join("Sessions").join(region);
             std::fs::create_dir_all(&folder).expect("folder");
             for extension in ["a7t", "a7te", "a7tinfo"] {
@@ -248,15 +253,33 @@ mod tests {
         let mut window =
             SessionWindow::open(Lang::English, &resources, &layout, region, &[]).expect("window");
         assert_eq!(window.form.text("$INPUT"), "Old");
-        window.click("$RADIOARCTIC");
+        assert!(!window.click_row(LIST, 1));
+        assert_eq!(window.form.text("$INPUT"), "Second");
+        assert!(!window.click_on("$RANDNAME"));
+        assert_ne!(window.form.text("$INPUT"), "Second");
+        for (radio, count) in [
+            ("$RADIONEWWORLD", 0),
+            ("$RADIOAFRICA", 0),
+            ("$RADIOOLDWORLD", 2),
+            ("$RADIOARCTIC", 1),
+        ] {
+            assert!(!window.click_on(radio));
+            assert_eq!(window.form.listview_count(LIST), count, "{radio}");
+        }
         assert_eq!(window.form.text("$INPUT"), "Ice");
         window.form.set_checked("$TRADER[1]", true);
+        window.form.set_text("$INPUT", "");
+        assert!(!window.click_on("$_OK"), "a name is needed");
         window.form.set_text("$INPUT", "My session");
-        assert!(window.accept());
+        window.form.set_text("$DEFAULTKEY", "Keypad 8");
+        assert!(window.click_on("$_NO") && window.close_window());
+        assert!(window.result.is_none());
+        assert!(window.click_on("$_OK"));
         let result = window.result.expect("result");
         assert_eq!(result.name, "My session");
         assert_eq!(result.region, SessionRegion::Arctic);
         assert_eq!(result.layout.as_deref(), Some("Ice"));
+        assert_eq!(result.keyboard_shortcut, "Keypad 8");
         assert_eq!(result.traders, [false, true, false, false, false, false]);
     }
 }

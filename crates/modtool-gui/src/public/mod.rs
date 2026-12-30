@@ -24,9 +24,9 @@ use windows_sys::Win32::Foundation::{HWND, POINT};
 use windows_sys::Win32::UI::WindowsAndMessaging::ChildWindowFromPoint;
 
 use crate::app::{
-    APP_TITLE, EditorKind, LaunchOptions, PickerSeam, apply_about_outcome,
-    apply_export_modtool_block, base_modtool_data, modtool_author, open_external_xml_editor,
-    pick_quick, restore_quick, save_form_quick_compat,
+    APP_TITLE, EditorKind, LaunchOptions, PickerSeam, apply_export_modtool_block,
+    base_modtool_data, modtool_author, open_external_xml_editor, pick_quick, restore_quick,
+    save_form_quick_compat,
 };
 use crate::editor_tools::*;
 use crate::form::{COL_BACKCOLOR, Lang, MenuItemSpec, MenuSpec, translate};
@@ -419,7 +419,7 @@ impl PublicApp {
 
     /// `CHECKKEYBOARD` (52123)
     fn handle_key(&mut self, vk: u32, ctrl: bool) {
-        if !crate::settings_ui::shortcut_allowed(&self.resources, vk, ctrl) {
+        if !crate::editor_tools::shortcut_allowed(&self.resources, vk, ctrl) {
             return;
         }
         match vk {
