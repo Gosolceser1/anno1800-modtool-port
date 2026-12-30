@@ -2457,12 +2457,11 @@ fn reset_global_matches_resetglobal_and_exposes_gui_metadata() {
 }
 
 /// Expected `BEAUTIFYXML` bytes for [`reset_global`] (probed against .NET
-/// Framework `XmlDocument.Load`/`Save`: `<?xml version="1.0"?>`, CRLF, two
+/// Framework `XmlDocument.Load`/`Save`: no declaration, CRLF, two
 /// spaces, no BOM, `<Ships />`-style empty tags, no trailing newline).
 fn expected_default_global_xml() -> String {
     crlf(
         r#"
-<?xml version="1.0"?>
 <ModOps>
   <ModOp Type="replace" GUID="2002450" Path="/Values/DifficultySettings/StartCredits/Plenty/StartProducts/Item">
     <Item>
@@ -2569,7 +2568,7 @@ fn global_save_writes_beautified_xml_tag_and_default_round_trip() {
     let expected = expected_default_global_xml();
     assert_eq!(state.to_modops_xml(), expected);
     assert!(!expected.ends_with('\n'));
-    assert!(expected.starts_with("<?xml version=\"1.0\"?>\r\n<ModOps>\r\n"));
+    assert!(expected.starts_with("<ModOps>\r\n"));
     assert!(!expected.starts_with('\u{feff}'));
 
     let outcome = state.write_mod(&game, true).expect("write start mod");

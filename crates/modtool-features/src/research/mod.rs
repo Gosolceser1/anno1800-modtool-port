@@ -12,8 +12,8 @@ use std::path::{Path, PathBuf};
 
 use modtool_core::asset_xml::{Document, NodeId, NodeKind};
 use modtool_mods::{Guid, GuidRegistry};
+use modtool_tools::beautify::write_modops;
 use modtool_tools::common::{csharp_inner_text, find_prefixed_xml, read_document};
-use modtool_tools::pretty::save_pretty;
 use modtool_tools::xpath;
 
 use crate::buildmenu::NameTable;
