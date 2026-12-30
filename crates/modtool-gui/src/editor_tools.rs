@@ -837,6 +837,7 @@ pub(crate) fn trigger_state_from_output(
         OutMode::Population => UiMode::Population,
         OutMode::Objects => UiMode::Objects,
         OutMode::Unlock => UiMode::Unlock,
+        OutMode::Unset => UiMode::Unset,
     };
     let target = |target: &crate::trigger_output::TriggerTarget| -> UiTarget {
         let guid = target.guid.map(|guid| guid.to_string()).unwrap_or_default();
@@ -879,6 +880,7 @@ pub(crate) fn trigger_output_state_from_ui(
         UiMode::Population => OutMode::Population,
         UiMode::Objects => OutMode::Objects,
         UiMode::Unlock => OutMode::Unlock,
+        UiMode::Unset => OutMode::Unset,
     };
     let target = |target: &crate::trigger_state::TriggerTarget| -> OutTarget {
         let guid = target.guid.trim();

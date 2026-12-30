@@ -142,16 +142,21 @@ pub enum TriggerMode {
     Objects,
     /// `$CTRIGGERUNLOCK`: the chosen object becomes available.
     Unlock,
+    /// No radio button is checked. Farm and Public show this after opening an
+    /// object whose trigger is not about the population (63494). It is written
+    /// like [`Self::AlwaysTrue`].
+    Unset,
 }
 
 impl TriggerMode {
     /// Legacy cache type constant (`SAVETRIGGERS` lines 63284–63293).
-    pub const fn cache_type(self) -> u8 {
+    pub const fn cache_type(self) -> &'static str {
         match self {
-            Self::AlwaysTrue => 0,
-            Self::Population => 1,
-            Self::Objects => 2,
-            Self::Unlock => 3,
+            Self::AlwaysTrue => "0",
+            Self::Population => "1",
+            Self::Objects => "2",
+            Self::Unlock => "3",
+            Self::Unset => "",
         }
     }
 
@@ -174,6 +179,7 @@ impl TriggerMode {
             Self::Population => "2",
             Self::AlwaysTrue => "3",
             Self::Unlock => "4",
+            Self::Unset => "0",
         }
     }
 
@@ -941,7 +947,9 @@ pub fn generate_triggers(
     names: &TriggerNames,
 ) -> Result<TriggerGeneration, TriggerError> {
     let plans: Vec<(TriggerFragment, TriggerRole)> = match state.mode {
-        TriggerMode::AlwaysTrue => vec![(TriggerFragment::AlwaysTrue, TriggerRole::Unlock)],
+        TriggerMode::AlwaysTrue | TriggerMode::Unset => {
+            vec![(TriggerFragment::AlwaysTrue, TriggerRole::Unlock)]
+        }
         TriggerMode::Objects => vec![
             (
                 TriggerFragment::Object {
@@ -1438,7 +1446,7 @@ pub fn handle_trigger_radio(mode: TriggerMode) -> TriggerRadioLayout {
         UnlockPopulationButton,
     };
     let updates = match mode {
-        TriggerMode::AlwaysTrue => vec![
+        TriggerMode::AlwaysTrue | TriggerMode::Unset => vec![
             radio_update(Label1, Some(false), None),
             radio_update(Label2, Some(false), None),
             radio_update(UnhideObjectButton, Some(false), None),
@@ -2756,7 +2764,7 @@ fn import_from_read(read: &TriggerFileRead, path: &Path, role: TriggerRole) -> T
     };
     let mut info = None;
     match mode {
-        TriggerMode::AlwaysTrue => {}
+        TriggerMode::AlwaysTrue | TriggerMode::Unset => {}
         TriggerMode::Objects | TriggerMode::Unlock => {
             // The first condition describes the target; mode 0 binds both
             // halves, mode 1 only overrides the unhide half.
@@ -3452,7 +3460,7 @@ impl TriggerCacheStore {
         if guid.value() < self.base_guid && !force {
             return Ok(TriggerCacheSave::SkippedRetail);
         }
-        let mode = state.mode.cache_type().to_string();
+        let mode = state.mode.cache_type().to_owned();
         let lines = [
             mode.clone(),
             TRIGGER_ACTION_UNHIDE.to_string(),
@@ -4102,7 +4110,10 @@ mod tests {
             TriggerMode::Unlock,
         ] {
             assert_eq!(TriggerMode::from_radio_line(mode.radio_line()), Some(mode));
-            assert_eq!(TriggerMode::from_cache_type(mode.cache_type()), Some(mode));
+            assert_eq!(
+                TriggerMode::from_cache_type(mode.cache_type().parse().unwrap()),
+                Some(mode)
+            );
         }
         assert_eq!(get_triggers_line(None), "0");
         assert_eq!(set_triggers_line("0"), None);

@@ -51,6 +51,12 @@ impl BuildingApp {
         let guid = model.guid.clone();
         let home = crate::paths::uses_home();
         model.trigger.bind = crate::trigger_panel::bound();
+        if !self.is_factory() {
+            let start = crate::trigger_panel::before_search(&self.form);
+            if model.trigger.mode == TriggerMode::Always {
+                model.trigger = start;
+            }
+        }
         if home
             && let Some(trigger) = save_tools::find_triggers(
                 self.form.hwnd,

@@ -223,6 +223,7 @@ impl BuildingApp {
                 state: &model.trigger,
                 chain_guid: outputs.chain_guid.as_deref(),
                 reset: self.is_factory(),
+                for_game_objects: false,
             },
             &self.texts,
             Some(loaded),

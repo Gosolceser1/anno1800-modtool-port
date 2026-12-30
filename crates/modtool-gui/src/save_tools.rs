@@ -163,7 +163,7 @@ pub(crate) fn refresh_build_menus(resources: &Resources, app_root: &Path) {
 /// show the new values.
 pub(crate) fn fill_empty_triggers(state: &mut TriggerState, texts: &GameTexts) -> bool {
     let (targets, guid) = match state.mode {
-        TriggerMode::Always => return false,
+        TriggerMode::Always | TriggerMode::Unset => return false,
         TriggerMode::Population => (
             [&mut state.unhide_population, &mut state.unlock_population],
             "15000000",
@@ -301,10 +301,10 @@ pub(crate) fn find_triggers(
         .find_triggers(&pools, target, force, &current_state, &mut ask)
         .map_err(|error| eprintln!("warning: FINDTRIGGERS: {error}"))
         .ok()?;
-    let mut state = outcome
-        .state()
-        .map(|state| trigger_state_from_output(state, texts))
-        .unwrap_or_default();
+    let mut state = outcome.state().map_or_else(
+        || current.clone(),
+        |state| trigger_state_from_output(state, texts),
+    );
     state.bind = current.bind;
     Some(state)
 }
@@ -390,6 +390,8 @@ pub(crate) struct ExportTriggers<'a> {
     /// Call [`append_reset_trigger`] directly after the triggers. Editors
     /// that write other ModOps in between call it themselves.
     pub reset: bool,
+    /// `SAVEPUBLIC` (60734) writes triggers for objects of the game, too.
+    pub for_game_objects: bool,
 }
 
 /// `OUTPUTTRIGGERS` (54791): add the triggers of a mod object to the ModOps
@@ -412,10 +414,11 @@ pub(crate) fn append_export_triggers(
         .and_then(|guid| guid.trim().parse::<u32>().ok())
         .map(Guid::new);
     // 53492: a new chain needs its triggers even for an original building.
-    if ![Some(asset), chain]
-        .into_iter()
-        .flatten()
-        .any(|guid| crate::trigger_output::should_output_triggers(guid, LOWEST))
+    if !triggers.for_game_objects
+        && ![Some(asset), chain]
+            .into_iter()
+            .flatten()
+            .any(|guid| crate::trigger_output::should_output_triggers(guid, LOWEST))
     {
         return Ok(unchanged());
     }
