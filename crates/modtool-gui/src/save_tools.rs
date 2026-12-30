@@ -22,16 +22,18 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow;
 
 use crate::app::EditorKind;
 use crate::createmod_ui::CreateModResult;
-use crate::dialogs::{self, YesNoOptions, YesNoResult};
 use crate::editor_tools::{
     trigger_asset_pools, trigger_editor_files, trigger_output_state_from_ui,
     trigger_state_from_output,
 };
 use crate::form::{Lang, translate};
-use crate::infomsg_ui::{ProgressOptions, ProgressOverlay};
+use crate::guids;
 use crate::loader::LoadedCatalog;
 use crate::messages::Messages;
 use crate::native::{NativeForm, pump_messages, status};
+use crate::popups::{
+    Choice, ProgressOptions, ProgressOverlay, YesNoOptions, YesNoResult, choose, yes_no,
+};
 use crate::product::{TriggerMode, TriggerState, TriggerTarget};
 use crate::quicksave::ModToolBlock;
 use crate::resources::Resources;
@@ -39,6 +41,7 @@ use crate::texts::GameTexts;
 use crate::trigger_output::{
     AssetPoolScope, OutputTriggersOptions, ResetTriggerMode, TriggerCacheStore,
 };
+use modtool_features::triggers::{TriggerDefinitionFile, TriggerRole};
 
 /// `$G_BASEGUIDLOWEST`
 const LOWEST: u32 = modtool_features::export::BASE_GUID_LOWEST;
@@ -95,9 +98,9 @@ fn take_over_shared_mods(game_mods: &Path, new_mods: &Path, modtool_first: bool)
 
 /// Read the user's base GUID again (`$G_BASEGUID`), after a settings change.
 pub(crate) fn refresh_base_guid(resources: &Resources) {
-    if dialogs::guid_session_base().is_some() {
+    if guids::guid_session_base().is_some() {
         let base = settings(&crate::paths::home(resources)).base_guid;
-        dialogs::start_guid_session(u64::from(base), &dialogs::used_guids());
+        guids::start_guid_session(u64::from(base), &guids::used_guids());
     }
 }
 
@@ -227,7 +230,7 @@ pub(crate) fn check_consistency(
         text: &text,
         ..Default::default()
     };
-    dialogs::yes_no(parent, lang, resources, &options) == YesNoResult::Yes
+    yes_no(parent, lang, resources, &options) == YesNoResult::Yes
 }
 
 // ---------------------------------------------------------------------------
@@ -267,22 +270,39 @@ pub(crate) fn find_triggers(
     for warning in warnings {
         eprintln!("warning: {warning}");
     }
-    let report = crate::trigger_ui::find_triggers_with_picker(
-        parent,
-        lang,
+    let context = crate::object_icon::IconContext {
+        loaded: None,
         resources,
-        &store,
-        &pools,
-        target,
-        force,
-        &trigger_output_state_from_ui(current),
         texts,
-    )
-    .map_err(|error| eprintln!("warning: {error}"))
-    .ok()?;
-    let mut state = report
-        .state
-        .map(|state| trigger_state_from_output(&state, texts))
+        lang,
+    };
+    // 63446-63469: without an answer the first trigger is taken.
+    let mut ask = |role: TriggerRole, found: &[TriggerDefinitionFile]| {
+        let names: Vec<String> = found
+            .iter()
+            .filter_map(|trigger| Some(trigger.path.file_name()?.to_string_lossy().into_owned()))
+            .collect();
+        let subtitle = match role {
+            TriggerRole::Unlock => "Select unlock trigger",
+            TriggerRole::Unhide => "Select unhide trigger",
+        };
+        let choice = Choice {
+            title: &translate(lang, "Multiple triggers found"),
+            subtitle: &translate(lang, subtitle),
+            size: (300, 200),
+            ..Choice::new(&names)
+        };
+        let chosen = choose(parent, &context, &choice)?.pop()?;
+        names.iter().position(|name| *name == chosen)
+    };
+    let current_state = trigger_output_state_from_ui(current);
+    let outcome = store
+        .find_triggers(&pools, target, force, &current_state, &mut ask)
+        .map_err(|error| eprintln!("warning: FINDTRIGGERS: {error}"))
+        .ok()?;
+    let mut state = outcome
+        .state()
+        .map(|state| trigger_state_from_output(state, texts))
         .unwrap_or_default();
     state.bind = current.bind;
     Some(state)
@@ -291,7 +311,7 @@ pub(crate) fn find_triggers(
 fn trigger_store(root: &Path) -> TriggerCacheStore {
     TriggerCacheStore::new(root)
         .with_base_guid(LOWEST)
-        .with_prefer_mods(crate::quickload::quickload_memory().prefer_mods)
+        .with_prefer_mods(crate::quickload::memory().prefer_mods)
 }
 
 /// `SAVETRIGGERS($GUID)` (63261): remember the triggers of a mod object.
@@ -307,13 +327,13 @@ pub(crate) fn save_triggers(app_root: &Path, guid: &str, state: &TriggerState) {
 
 /// All GUIDs that `GETFREEGUID` must not return.
 fn used_guid_registry(loaded: Option<&LoadedCatalog>) -> GuidRegistry {
-    let session = dialogs::guid_session_base().and_then(|base| u32::try_from(base).ok());
+    let session = guids::guid_session_base().and_then(|base| u32::try_from(base).ok());
     let mut registry = GuidRegistry::with_base(session.unwrap_or(LOWEST));
     if let Some(loaded) = loaded {
         registry.collect_catalog(&loaded.catalog);
     }
     if session.is_some() {
-        for guid in dialogs::used_guids() {
+        for guid in guids::used_guids() {
             if let Ok(guid) = u32::try_from(guid)
                 && guid > 0
             {
@@ -325,9 +345,9 @@ fn used_guid_registry(loaded: Option<&LoadedCatalog>) -> GuidRegistry {
 }
 
 fn remember_used_guids(registry: &GuidRegistry) {
-    if dialogs::guid_session_base().is_some() {
+    if guids::guid_session_base().is_some() {
         for guid in registry.guids() {
-            dialogs::add_used_guid(u64::from(guid.value()));
+            guids::add_used_guid(u64::from(guid.value()));
         }
     }
 }
@@ -435,7 +455,7 @@ pub(crate) fn append_export_triggers(
 /// `LOADMODTOOLDATA` (48852): what ModTool stored in a saved mod. `None` for
 /// the game's own objects.
 pub(crate) fn load_modtool_block(editor_files: Option<&Path>, guid: &str) -> Option<ModToolBlock> {
-    let prefer_mods = crate::quickload::quickload_memory().prefer_mods;
+    let prefer_mods = crate::quickload::memory().prefer_mods;
     let file = crate::load_helpers::object_file(editor_files?, guid, prefer_mods)?;
     if !file.to_string_lossy().contains("_MOD].xml") {
         return None;
@@ -453,10 +473,12 @@ pub(crate) fn keep_working_copy(resources: &Resources, guid: &str) {
     if !crate::paths::uses_home() {
         return;
     }
-    let prefer_mods = crate::quickload::quickload_memory().prefer_mods;
-    let Some(file) = resources.editor_files.as_deref().and_then(|dir| {
-        crate::load_helpers::object_file(dir, guid.trim(), prefer_mods)
-    }) else {
+    let prefer_mods = crate::quickload::memory().prefer_mods;
+    let Some(file) = resources
+        .editor_files
+        .as_deref()
+        .and_then(|dir| crate::load_helpers::object_file(dir, guid.trim(), prefer_mods))
+    else {
         return;
     };
     let folder = crate::paths::home(resources).join("Temp/export/current");
@@ -522,7 +544,7 @@ pub(crate) fn after_save(
         .chain(result.allocated_guids.iter().map(String::as_str))
     {
         if let Ok(guid) = guid.trim().parse() {
-            dialogs::add_used_guid(guid);
+            guids::add_used_guid(guid);
         }
     }
     // ADDTHISTEXT (53360)
@@ -630,7 +652,7 @@ pub(crate) fn pick_up_mods(
         for guid in mod_get_guid(&folder).unwrap_or_default() {
             names.add_text(&guid, &texts.text_for_id(&guid));
             if let Ok(guid) = guid.parse() {
-                dialogs::add_used_guid(guid);
+                guids::add_used_guid(guid);
             }
         }
         pick_up(resources, &home, name, &names, loaded.as_deref_mut());

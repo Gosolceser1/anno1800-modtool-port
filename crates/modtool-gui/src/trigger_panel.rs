@@ -13,7 +13,10 @@ use crate::quickload::QuickRequest;
 use crate::resources::Resources;
 use crate::texts::GameTexts;
 use crate::trigger_output::{AssetPoolScope, TriggerTargetKind, trigger_target_vars};
-use crate::trigger_ui::{TRIGGER_OBJECT_FILTER, TRIGGER_POPULATION_FILTER};
+
+const TRIGGER_POPULATION_FILTER: &str = "_lPopulation";
+/// 52263, 52281
+const TRIGGER_OBJECT_FILTER: &str = "_tFarmsAll;_tFactoriesAll;_tPublicAll;_bMonument;_sShipsAll;_tFarmsMods;_tFactoriesMods;_sShipsMods;_tPublicMods";
 
 thread_local! {
     /// `$G_BIND_TRIGGERS`: stays as chosen until the program ends.

@@ -1,0 +1,81 @@
+//! Template, regions and rarity of an object, read from the loaded data or,
+//! while that is still being loaded, from its file below `EditorFiles`.
+
+use modtool_core::asset_xml::{Document, NodeId};
+use modtool_features::editors_objects::default_allocation_for_template;
+
+use crate::form::translate;
+use crate::object_icon::IconContext;
+use crate::quickload::{contains, editor_files, editor_of_template};
+
+impl IconContext<'_> {
+    fn read(&self, guid: &str, path: &[&str]) -> Option<String> {
+        let text = |document: &Document, asset: NodeId| {
+            let node = document.find_path(asset, path)?;
+            let text = document.text_content(node)?.trim().to_owned();
+            (!text.is_empty()).then_some(text)
+        };
+        if let Some(loaded) = self.loaded {
+            let node = loaded.node_of(loaded.find_object(guid)?)?;
+            return text(&loaded.document, node);
+        }
+        let file = crate::item_preview::object_file(&editor_files(self.resources, ""), guid)?;
+        let document = Document::parse_bytes(&std::fs::read(file).ok()?).ok()?;
+        let asset = modtool_anno::catalog::asset_definition_nodes(&document)
+            .into_iter()
+            .next()?;
+        text(&document, asset)
+    }
+
+    /// `MODGETTEMPLATE` (66930)
+    pub fn template_of(&self, guid: &str) -> String {
+        self.read(guid, &["Template"]).unwrap_or_default()
+    }
+
+    fn translated(&self, regions: &str) -> Vec<String> {
+        let regions = regions.split(';').filter(|region| !region.is_empty());
+        regions.map(|region| translate(self.lang, region)).collect()
+    }
+
+    /// `MODGETREGION($ID)` (43978): the regions as in the game's data.
+    pub fn region_names_of(&self, guid: &str) -> String {
+        let regions = self
+            .read(guid, &["Values", "Building", "AssociatedRegions"])
+            .or_else(|| self.read(guid, &["Values", "Product", "AssociatedRegion"]));
+        regions.unwrap_or_default().trim_end_matches(';').to_owned()
+    }
+
+    /// `MODGETREGION($ID, 1)`
+    pub fn mod_regions_of(&self, guid: &str) -> Vec<String> {
+        self.translated(&self.region_names_of(guid))
+    }
+
+    /// `_GETREGION_XML($ID, 1)` (47339): the regions of an object, for items
+    /// where they are equipped.
+    pub fn region_of(&self, guid: &str) -> String {
+        let template = self.template_of(guid);
+        if editor_of_template(&template) == Some(4) {
+            let allocation = self
+                .read(guid, &["Values", "Item", "Allocation"])
+                .or_else(|| default_allocation_for_template(&template).map(str::to_owned));
+            return translate(self.lang, &allocation.unwrap_or_default());
+        }
+        let regions = self
+            .read(guid, &["Values", "Product", "AssociatedRegion"])
+            .or_else(|| self.read(guid, &["Values", "Building", "AssociatedRegions"]))
+            .or_else(|| contains(&template, "_arc").then(|| "Arctic".to_owned()));
+        self.translated(&regions.unwrap_or_default()).join(", ")
+    }
+
+    /// The rarity of `GETOBJ` (47250), "" for other objects than items.
+    pub fn item_rarity(&self, guid: &str) -> String {
+        let rarity = self.read(guid, &["Values", "Item", "Rarity"]);
+        translate(self.lang, &rarity.unwrap_or_default())
+    }
+
+    /// `GETRARITY_INTERNAL` (47274): the rarity, or the template.
+    pub fn rarity_of(&self, guid: &str) -> String {
+        let rarity = self.read(guid, &["Values", "Item", "Rarity"]);
+        translate(self.lang, &rarity.unwrap_or_else(|| self.template_of(guid)))
+    }
+}

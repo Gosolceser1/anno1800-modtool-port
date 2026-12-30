@@ -55,33 +55,30 @@ impl ItemApp {
         percent: &str,
         show_percent: bool,
     ) -> Option<(String, String)> {
-        pick_object_percent(
-            &mut self.picker_seam,
+        if let Some(answer) = self.picker_seam.percent.take() {
+            return Some(answer);
+        }
+        let values = (object, percent);
+        crate::popups::ask_object_percent(
             self.form.hwnd,
-            self.lang,
-            &self.resources,
-            &self.texts,
+            &self.icons(),
             PRODUCTS,
-            object,
-            percent,
+            values,
             show_percent,
         )
-        .filter(|(object, _)| !object.trim().is_empty())
     }
 
     /// `GETOBJECTREPLACE` and its row.
     pub(super) fn ask_replacement(&mut self, old: &str, new: &str) -> Option<[String; 4]> {
-        let (old, new) = pick_object_replace(
-            &mut self.picker_seam,
-            self.form.hwnd,
-            self.lang,
-            &self.resources,
-            &self.texts,
-            PRODUCTS,
-            old,
-            new,
-        )
-        .filter(|(old, _)| !old.trim().is_empty())?;
+        let (old, new) = match self.picker_seam.replace.take() {
+            Some(answer) => answer,
+            None => crate::popups::ask_object_replace(
+                self.form.hwnd,
+                &self.icons(),
+                PRODUCTS,
+                (old, new),
+            )?,
+        };
         Some([self.text_for(&old), self.text_for(&new), old, new])
     }
 
@@ -174,7 +171,7 @@ impl ItemApp {
         let rarity = self.form.combo_selected("$CBRARITY").unwrap_or(0);
         if rarity == 0 {
             let text = translate(self.lang, "We need at least a level UNCOMMON item.");
-            self.tools().info(&text, 0, COL_BACK);
+            self.tools().info(&text, 0, COL_BACKCOLOR);
             return;
         }
         let template = self.form.text("$BTTEMPLATE");
@@ -292,29 +289,17 @@ impl ItemApp {
 
     /// `$BTNEWLIST` (73009): the new list becomes a target of the item.
     pub(super) fn new_effect_list(&mut self) {
-        let mods_root = crate::paths::new_mods_dir(&self.resources);
         let free_guid = || self.free_guid(&[&self.guid()]);
-        let mut options = crate::effectlist_ui::EffectListOptions::new(&self.texts);
-        options.loaded = self.loaded.as_ref();
-        options.editor_files = self.resources.editor_files.as_deref();
-        options.mods_root = Some(mods_root.as_path());
-        options.free_guid = Some(&free_guid);
-        let created = crate::effectlist_ui::effect_list_dialog(
-            self.form.hwnd,
-            self.lang,
-            &self.resources,
-            &options,
-        );
+        let created =
+            crate::effectlist_ui::new_effect_list(self.form.hwnd, &self.icons(), &free_guid);
         if let Some(guid) = created {
             if let Some(loaded) = self.loaded.as_mut() {
                 loaded.refresh_mods();
             }
             if let Ok(guid) = guid.parse() {
-                crate::dialogs::add_used_guid(guid);
+                crate::guids::add_used_guid(guid);
             }
             self.add_objects("$LTARGETLIST", &[guid]);
-            let text = translate(self.lang, "Success.");
-            self.tools().info(&text, 800, COL_GREEN);
         }
     }
 
@@ -324,14 +309,7 @@ impl ItemApp {
         if rows.is_empty() || crate::app::capture_peek_rows(&mut self.picker_seam, &rows) {
             return;
         }
-        crate::effectlist_ui::peek_list_rows(
-            self.form.hwnd,
-            self.lang,
-            &self.resources,
-            &self.texts,
-            &rows,
-            self.resources.editor_files.as_deref(),
-        );
+        crate::effectlist_ui::show_contents(self.form.hwnd, &self.icons(), &rows);
     }
 }
 

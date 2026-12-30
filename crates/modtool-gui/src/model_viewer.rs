@@ -168,7 +168,7 @@ pub fn show_object(resources: &Resources, texts: &GameTexts, guid: &str, mode: u
 /// `MODGETMODEL` (76572) and `MODGETREGION` (43978) of the object's file.
 fn model_and_region(resources: &Resources, guid: &str) -> Option<(String, String)> {
     let folder = resources.editor_files.as_deref()?;
-    let file = crate::itempreview_ui::find_preview_wrapper(folder, guid.trim(), false)?;
+    let file = crate::load_helpers::object_file(folder, guid.trim(), false)?;
     let bytes = std::fs::read(file).ok()?;
     let document = modtool_core::Document::parse_bytes(&bytes).ok()?;
     let value = |path| {

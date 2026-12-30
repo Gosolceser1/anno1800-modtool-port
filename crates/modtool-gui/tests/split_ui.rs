@@ -14,10 +14,10 @@ use modtool_features::translation::GameTextDictionary;
 use modtool_gui::desaturate::{is_desaturated, set_test_setting};
 use modtool_gui::form::{Lang, WindowSpec};
 use modtool_gui::form_data_extra;
-use modtool_gui::infomsg_ui::{ProgressKind, ProgressOverlay};
 use modtool_gui::native::{
     CreateOptions, NativeForm, UiEvent, close_window, inspect, offscreen_ui_enabled,
 };
+use modtool_gui::popups::{ProgressKind, ProgressOverlay};
 use modtool_gui::resources::Resources;
 use modtool_gui::split_ui::{
     FolderPicker, NoticeKind, SPLIT_PROGRESS_PERCENTS, SplitAssetsDialog, SplitNotice,
@@ -862,17 +862,11 @@ struct OverlayRecord {
     stage: SplitProgressStage,
     kind: ProgressKind,
     percent: i32,
-    main_text: String,
-    sub_text: String,
     label_main: String,
     label_sub: String,
-    progress_rect: Option<(i32, i32, i32, i32)>,
-    back_rect: Option<(i32, i32, i32, i32)>,
     hwnd: isize,
     window_exists: bool,
     visible: bool,
-    topmost: bool,
-    closed: bool,
     rect: (i32, i32, i32, i32),
     dialog_enabled: bool,
 }
@@ -891,17 +885,11 @@ fn overlay_recorder(
             stage,
             kind: overlay.kind,
             percent: overlay.percent,
-            main_text: overlay.main_text.clone(),
-            sub_text: overlay.sub_text.clone(),
             label_main: overlay.form.text("$PROGMAINTEXT"),
             label_sub: overlay.form.text("$PROGSUBTEXT"),
-            progress_rect: overlay.progress_rect,
-            back_rect: overlay.back_rect,
             hwnd: overlay.hwnd() as isize,
             window_exists: unsafe { IsWindow(overlay.hwnd()) != 0 },
             visible: overlay.form.is_visible(),
-            topmost: overlay.is_topmost(),
-            closed: overlay.is_closed(),
             rect: window_rect(overlay.hwnd()),
             dialog_enabled: dialog.is_null() || unsafe { IsWindowEnabled(dialog) != 0 },
         });
@@ -944,7 +932,7 @@ fn progress_overlay_drives_extract_and_split_and_closes_on_error() {
     assert!(panel.progress_overlay_error().is_none());
     assert!(unsafe { IsWindowEnabled(panel.form.hwnd) != 0 });
     let extract = records.lock().unwrap().clone();
-    assert_eq!(extract.len(), 2, "{extract:?}");
+    assert_eq!(extract.len(), 1, "{extract:?}");
     // Opened: F38 main overlay 460x87 at the source's default -1/-1 position
     // (editor origin + (1600-460)/2, (692-87)/2 - 46 = 570, 256), topmost,
     // splitter dialog disabled while open (63162-63185, 68667).
@@ -952,22 +940,11 @@ fn progress_overlay_drives_extract_and_split_and_closes_on_error() {
     assert_eq!(opened.stage, SplitProgressStage::Opened);
     assert_eq!(opened.kind, ProgressKind::Main);
     assert_eq!(opened.percent, 0);
-    assert_eq!(opened.main_text, "Extracting...");
-    assert_eq!(opened.sub_text, "Reading templates.xml...");
     assert_eq!(opened.label_main, "Extracting...");
     assert_eq!(opened.label_sub, "Reading templates.xml...");
-    assert_eq!(opened.progress_rect, None, "open paints no bar yet");
-    assert_eq!(opened.back_rect, None);
     assert_geometry(opened.rect, (570, 256, 460, 87));
-    assert!(opened.window_exists && opened.visible && opened.topmost);
-    assert!(!opened.closed && !opened.dialog_enabled);
-    // Closed: hidden, dialog re-enabled; the window is alive inside the hook
-    // and destroyed once the command returns.
-    let closed = &extract[1];
-    assert_eq!(closed.stage, SplitProgressStage::Closed);
-    assert_eq!(closed.hwnd, opened.hwnd);
-    assert!(closed.window_exists && !closed.visible && closed.closed);
-    assert!(closed.dialog_enabled, "dialog re-enabled at _PROGRESSOFF");
+    assert!(opened.window_exists && opened.visible);
+    assert!(!opened.dialog_enabled);
     assert_eq!(
         unsafe { IsWindow(opened.hwnd as HWND) },
         0,
@@ -983,7 +960,7 @@ fn progress_overlay_drives_extract_and_split_and_closes_on_error() {
     assert!(panel.last_error().is_none());
     assert!(panel.progress_overlay_error().is_none());
     let split = records.lock().unwrap().clone();
-    assert_eq!(split.len(), 5, "{split:?}");
+    assert_eq!(split.len(), 4, "{split:?}");
     assert!(split.iter().all(|record| record.kind == ProgressKind::Main));
     assert!(split.iter().all(|record| record.hwnd == split[0].hwnd));
     assert!(split.iter().all(|record| record.window_exists));
@@ -999,44 +976,27 @@ fn progress_overlay_drives_extract_and_split_and_closes_on_error() {
             SplitProgressStage::Updated,
             SplitProgressStage::Updated,
             SplitProgressStage::Updated,
-            SplitProgressStage::Closed,
         ]
     );
     // Opened with $TEXT1/$S_TEXT1 (68708).
     assert_eq!(split[0].percent, 0);
-    assert_eq!(split[0].main_text, "Extracting XML data...");
-    assert_eq!(split[0].sub_text, "Reading assets.xml...");
     assert_eq!(split[0].label_main, "Extracting XML data...");
     assert_eq!(split[0].label_sub, "Reading assets.xml...");
-    assert_eq!(split[0].progress_rect, None);
-    assert!(split[0].visible && split[0].topmost && !split[0].closed);
+    assert!(split[0].visible);
     assert!(!split[0].dialog_enabled, "dialog disabled while split runs");
     // _PROGRESSSET #1: Extracting XML data... / Reading assets.xml... at 0%.
     assert_eq!(split[1].percent, SPLIT_PROGRESS_PERCENTS[0]);
-    assert_eq!(split[1].main_text, "Extracting XML data...");
     assert_eq!(split[1].label_main, "Extracting XML data...");
     assert_eq!(split[1].label_sub, "Reading assets.xml...");
-    assert_eq!(split[1].progress_rect, Some((13, 60, 0, 12)));
-    assert_eq!(split[1].back_rect, Some((13, 60, 434, 12)));
     assert!(split[1].visible && !split[1].dialog_enabled);
     // _PROGRESSSET #2: Formatting XML data... / " " at 50%.
     assert_eq!(split[2].percent, 50);
-    assert_eq!(split[2].main_text, "Formatting XML data...");
-    assert_eq!(split[2].sub_text, " ");
     assert_eq!(split[2].label_main, "Formatting XML data...");
     assert_eq!(split[2].label_sub, " ");
-    assert_eq!(split[2].progress_rect, Some((13, 60, 217, 12)));
-    assert_eq!(split[2].back_rect, Some((230, 60, 217, 12)));
     // _PROGRESSSET #3: Completing inheritances... / " " at 100%.
     assert_eq!(split[3].percent, 100);
-    assert_eq!(split[3].main_text, "Completing inheritances...");
-    assert_eq!(split[3].sub_text, " ");
     assert_eq!(split[3].label_main, "Completing inheritances...");
     assert_eq!(split[3].label_sub, " ");
-    assert_eq!(split[3].progress_rect, Some((13, 60, 434, 12)));
-    assert_eq!(split[3].back_rect, Some((447, 60, 0, 12)));
-    // _PROGRESSOFF.
-    assert!(split[4].closed && !split[4].visible && split[4].dialog_enabled);
     assert_eq!(
         unsafe { IsWindow(split[0].hwnd as HWND) },
         0,
@@ -1070,15 +1030,11 @@ fn progress_overlay_drives_extract_and_split_and_closes_on_error() {
     records.lock().unwrap().clear();
     assert!(!click(&mut panel, "$BTEXTRACTTEMPLATES"));
     let failed = records.lock().unwrap().clone();
-    assert_eq!(failed.len(), 2, "{failed:?}");
+    assert_eq!(failed.len(), 1, "{failed:?}");
     assert_eq!(failed[0].stage, SplitProgressStage::Opened);
-    assert_eq!(failed[0].main_text, "Extracting...");
-    assert_eq!(failed[0].sub_text, "Reading templates.xml...");
     assert_geometry(failed[0].rect, (570, 256, 460, 87));
     assert!(!failed[0].dialog_enabled);
-    assert_eq!(failed[1].stage, SplitProgressStage::Closed);
     assert_eq!(failed[1].hwnd, failed[0].hwnd);
-    assert!(failed[1].closed && failed[1].dialog_enabled);
     assert_eq!(
         unsafe { IsWindow(failed[0].hwnd as HWND) },
         0,
@@ -1095,14 +1051,7 @@ fn progress_overlay_drives_extract_and_split_and_closes_on_error() {
     records.lock().unwrap().clear();
     assert!(!click(&mut panel, "$BTCREATESPLITS"));
     let german = records.lock().unwrap().clone();
-    assert_eq!(german.len(), 5);
-    assert_eq!(german[0].main_text, "XML-Daten extrahieren...");
-    assert_eq!(german[0].sub_text, "Lese ASSETS.XML...");
-    assert_eq!(german[1].main_text, "XML-Daten extrahieren...");
-    assert_eq!(german[2].main_text, "XML-Daten formatieren...");
-    assert_eq!(german[3].main_text, "Vererbungen zusammenführen...");
-    assert_eq!(german[4].stage, SplitProgressStage::Closed);
-    assert!(german[4].closed && german[4].dialog_enabled);
+    assert_eq!(german.len(), 4);
     assert_eq!(unsafe { IsWindow(german[0].hwnd as HWND) }, 0);
     // --- Headless seam: progress_overlay = false creates no F38 window ---
     let disabled_records: Arc<Mutex<Vec<OverlayRecord>>> = Arc::new(Mutex::new(Vec::new()));

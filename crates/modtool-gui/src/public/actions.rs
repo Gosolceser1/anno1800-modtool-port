@@ -27,7 +27,7 @@ impl PublicApp {
 
     /// `CONVERTREGION` (57765)
     pub(super) fn convert_region(&mut self) {
-        let workforce = crate::picker_support::workforce(&self.resources);
+        let workforce = crate::load_helpers::workforce(&self.resources);
         let regions = self.regions();
         let region = regions.to_region_string();
         for number in 1..=2 {
@@ -79,11 +79,10 @@ impl PublicApp {
                     subtitle: "",
                     entries: &INFLUENCE_TYPES.map(str::to_owned),
                     numsel: 1,
-                    checkboxes: 0,
-                    width: 200,
-                    height: 500,
+                    checkboxes: false,
+                    size: (200, 500),
                     sort: false,
-                    regions: false,
+                    rows: Rows::Names,
                 })?
                 .into_iter()
                 .next()
@@ -94,38 +93,16 @@ impl PublicApp {
     }
 
     pub(super) fn pick_object_id(&mut self) {
-        let title = translate(self.lang, "Choose");
-        if let Some(id) = pick_id_cache(
-            &mut self.picker_seam,
-            self.form.hwnd,
-            self.lang,
-            &self.resources,
-            &self.texts,
-            "ID",
-            &title,
-            "public_ids.cache",
-            400,
-            300,
-        ) {
+        let picked = self.picker_seam.picked.take();
+        let picked = picked.or_else(|| self.tools().choose_from_cache("ID", "public_ids.cache"));
+        if let Some(id) = picked {
             self.form.set_text("$BTOBJID", &id);
         }
     }
 
     pub(super) fn show_related_items(&mut self) {
         let guid = self.guid();
-        let Some(loaded) = self.loaded.as_ref() else {
-            return;
-        };
-        if let Some(chosen) = crate::related::choose(
-            &mut self.picker_seam,
-            self.form.hwnd,
-            self.lang,
-            &self.resources,
-            loaded,
-            &self.texts,
-            &guid,
-            crate::related::Relation::Items,
-        ) {
+        if let Some(chosen) = self.related_object(&guid, Relation::Items) {
             self.load_search_result_guid(&chosen);
         }
     }
@@ -136,14 +113,7 @@ impl PublicApp {
         if rows.is_empty() || crate::app::capture_peek_rows(&mut self.picker_seam, &rows) {
             return;
         }
-        crate::effectlist_ui::peek_list_rows(
-            self.form.hwnd,
-            self.lang,
-            &self.resources,
-            &self.texts,
-            &rows,
-            self.resources.editor_files.as_deref(),
-        );
+        crate::effectlist_ui::show_contents(self.form.hwnd, &self.icons(), &rows);
     }
 
     /// `$BTGETFRESHGUID` (74243)
@@ -166,7 +136,7 @@ impl PublicApp {
     /// `MODELVIEWER(…, 1)`: open or close the viewer for the GUID in `var`.
     pub(super) fn toggle_model_viewer(&self, var: &str) {
         let guid = self.form.text(var);
-        model_viewer::toggle(self.lang, &self.resources, &self.texts, &guid, 6);
+        crate::model_viewer::toggle(self.lang, &self.resources, &self.texts, &guid, 6);
     }
 
     /// Tools menu `$M_DEFSETTINGS`: native `CREATEABOUTGUI` (F44, 65472–65743).
@@ -199,30 +169,12 @@ impl PublicApp {
         }
     }
 
-    /// Tools menu `$DEFXMLSEARCH` / F8: native `FILTERXML` (F54, 70818–71286).
-    /// Preset files are writable copies under `<settings-app-root>/filterxml/`
-    /// seeded from the shipped `res/filter_all.txt` / `filter_all.Backup`.
+    /// `FILTERXML` (70818)
     pub(super) fn open_xml_search_dialog(&mut self) {
-        let dir = self.tools().tool_sandbox_root().join("filterxml");
-        let presets = dir.join("filter_all.txt");
-        let backup = dir.join("filter_all.Backup");
-        let result = {
-            let options = crate::search_ui::FilterXmlOptions::new(
-                &presets,
-                &backup,
-                self.loaded.as_ref(),
-                &self.texts,
-            );
-            crate::search_ui::filter_xml(self.form.hwnd, self.lang, &self.resources, &options)
-        };
-        match result {
-            crate::search_ui::FilterXmlResult::OpenAsset(guid) => {
-                self.load_search_result_guid(&guid);
-            }
-            crate::search_ui::FilterXmlResult::ImportObject => {
-                self.import_object();
-            }
-            crate::search_ui::FilterXmlResult::Cancelled => {}
+        match find_by_xml(self.form.hwnd, &self.icons()) {
+            FilterXmlResult::OpenAsset(guid) => self.load_search_result_guid(&guid),
+            FilterXmlResult::ImportObject => self.import_object(),
+            FilterXmlResult::Cancelled => {}
         }
     }
 
@@ -243,7 +195,7 @@ impl PublicApp {
     }
 
     pub(super) fn icon_path(&self, icon: &str) -> Option<String> {
-        crate::iteminfo_ui::resolve_icon_path(&self.resources, icon)
+        crate::object_icon::resolve_icon_path(&self.resources, icon)
             .map(|file| file.to_string_lossy().into_owned())
     }
 
@@ -365,33 +317,11 @@ impl PublicApp {
         crate::help::show(chapter, self.lang, &self.resources);
     }
 
-    /// `IMPORTOBJECT()` (49386–49394): blocking native `QUICKLOAD("", "*", 2,
-    /// 0, $PARENT)` → `LOADOBJECT($RES)`.
+    /// `IMPORTOBJECT` (49386)
     pub(super) fn import_object(&mut self) {
-        let outcome = pick_import_object_seam(
-            &mut self.picker_seam,
-            self.form.hwnd,
-            self.lang,
-            &self.resources,
-            self.loaded.as_ref(),
-            &self.texts,
-            1,
-        );
-        match outcome {
-            Ok(Some(text)) => {
-                if let Some(guid) = parse_import_guid(&text) {
-                    self.load_search_result_guid(&guid);
-                }
-            }
-            Ok(None) => {}
-            Err(error) => {
-                message_box(
-                    self.form.hwnd,
-                    &format!("Import object (IMPORTOBJECT) failed: {error}"),
-                    APP_TITLE,
-                    0x30,
-                );
-            }
+        let request = QuickRequest::import(6);
+        if let Some(guid) = self.quick_load(&request).pop() {
+            self.load_search_result_guid(&guid);
         }
     }
 

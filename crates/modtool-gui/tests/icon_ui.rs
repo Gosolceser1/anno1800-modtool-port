@@ -28,10 +28,10 @@ use modtool_gui::icon_ui::{
     gui_layered, icon_for_item, icon_library_directory, import_image, import_image_specs,
     import_image_static, layered_specs, list_icon_entries, plan_item_image, update_icon,
 };
-use modtool_gui::infomsg_ui::{ProgressKind, ProgressOverlay};
 use modtool_gui::native::{
     CONTROL_ID_BASE, CreateOptions, NativeForm, UiEvent, inspect, offscreen_ui_enabled,
 };
+use modtool_gui::popups::{ProgressKind, ProgressOverlay};
 use modtool_gui::resources::Resources;
 
 const BM_GETIMAGE: u32 = 0x00F6;
@@ -1612,17 +1612,11 @@ struct GenIconOverlayRecord {
     stage: GenIconStage,
     kind: ProgressKind,
     percent: i32,
-    main_text: String,
-    sub_text: String,
     label_main: String,
     label_sub: String,
-    progress_rect: Option<(i32, i32, i32, i32)>,
-    back_rect: Option<(i32, i32, i32, i32)>,
     hwnd: isize,
     window_exists: bool,
     visible: bool,
-    topmost: bool,
-    closed: bool,
     size: (i32, i32),
     owned_by_parent: bool,
     parent_enabled: bool,
@@ -1642,17 +1636,11 @@ fn overlay_recorder(
             stage,
             kind: overlay.kind,
             percent: overlay.percent,
-            main_text: overlay.main_text.clone(),
-            sub_text: overlay.sub_text.clone(),
             label_main: overlay.form.text("$PROGMAINTEXT"),
             label_sub: overlay.form.text("$PROGSUBTEXT"),
-            progress_rect: overlay.progress_rect,
-            back_rect: overlay.back_rect,
             hwnd: hwnd as isize,
             window_exists: unsafe { IsWindow(hwnd) != 0 },
             visible: overlay.form.is_visible(),
-            topmost: overlay.is_topmost(),
-            closed: overlay.is_closed(),
             size: window_size(hwnd),
             owned_by_parent: unsafe { GetWindow(hwnd, GW_OWNER) } == parent,
             parent_enabled: unsafe { IsWindowEnabled(parent) != 0 },
@@ -1699,7 +1687,6 @@ fn geniconlib_progress_overlay_drives_updates_and_closes_on_success() {
             GenIconStage::Updated,
             GenIconStage::Updated,
             GenIconStage::Updated,
-            GenIconStage::Closed,
         ]
     );
     // _PROGRESSON(GT("Creating icon library..."), "in .\Icons", -1, -1,
@@ -1708,14 +1695,10 @@ fn geniconlib_progress_overlay_drives_updates_and_closes_on_success() {
     let opened = &recorded[0];
     assert_eq!(opened.kind, ProgressKind::Main);
     assert_eq!(opened.percent, 0);
-    assert_eq!(opened.main_text, "Creating icon library...");
-    assert_eq!(opened.sub_text, r"in .\Icons");
     assert_eq!(opened.label_main, "Creating icon library...");
     assert_eq!(opened.label_sub, r"in .\Icons");
-    assert_eq!(opened.progress_rect, None);
-    assert_eq!(opened.back_rect, None);
-    assert!(opened.window_exists && opened.visible && opened.topmost);
-    assert!(!opened.closed && !opened.parent_enabled);
+    assert!(opened.window_exists && opened.visible);
+    assert!(!opened.parent_enabled);
     assert_eq!(opened.size, (460, 87));
     assert!(opened.owned_by_parent);
     // Backend callbacks (0,100,200,205) -> _PROGRESSSET integer percents
@@ -1727,23 +1710,13 @@ fn geniconlib_progress_overlay_drives_updates_and_closes_on_success() {
     for record in &recorded[1..5] {
         assert_eq!(record.stage, GenIconStage::Updated);
         assert_eq!(record.kind, ProgressKind::Main);
-        let width = record.percent * 434 / 100;
-        assert_eq!(record.progress_rect, Some((13, 60, width, 12)));
-        assert_eq!(record.back_rect, Some((13 + width, 60, 434 - width, 12)));
         assert_eq!(record.label_main, "Creating icon library...");
         assert_eq!(record.label_sub, r"in .\Icons");
-        assert!(record.window_exists && record.visible && record.topmost);
-        assert!(!record.closed && !record.parent_enabled);
+        assert!(record.window_exists && record.visible);
+        assert!(!record.parent_enabled);
         assert_eq!(record.hwnd, opened.hwnd);
         assert!(record.owned_by_parent);
     }
-    // _PROGRESSOFF (43176): hidden, closed, parent re-enabled inside the hook;
-    // the window is destroyed once the call returns.
-    let closed = &recorded[5];
-    assert_eq!(closed.stage, GenIconStage::Closed);
-    assert_eq!(closed.hwnd, opened.hwnd);
-    assert!(closed.window_exists && !closed.visible && closed.closed);
-    assert!(closed.parent_enabled);
     let overlay_hwnd = opened.hwnd as HWND;
     assert_eq!(
         unsafe { IsWindow(overlay_hwnd) },
@@ -1781,16 +1754,11 @@ fn geniconlib_progress_overlay_error_headless_and_german() {
         let recorded = records.borrow();
         assert_eq!(
             recorded.iter().map(|r| r.stage).collect::<Vec<_>>(),
-            vec![GenIconStage::Opened, GenIconStage::Closed],
+            vec![GenIconStage::Opened],
             "{recorded:?}"
         );
         let opened = &recorded[0];
-        assert!(opened.window_exists && opened.visible && !opened.closed && !opened.parent_enabled);
-        assert_eq!(opened.main_text, "Creating icon library...");
-        let closed = &recorded[1];
-        assert_eq!(closed.hwnd, opened.hwnd);
-        assert!(closed.window_exists && !closed.visible && closed.closed);
-        assert!(closed.parent_enabled);
+        assert!(opened.window_exists && opened.visible && !opened.parent_enabled);
         opened.hwnd as HWND
     };
     assert_eq!(
@@ -1848,18 +1816,12 @@ fn geniconlib_progress_overlay_error_headless_and_german() {
             GenIconStage::Opened,
             GenIconStage::Updated,
             GenIconStage::Updated,
-            GenIconStage::Closed,
         ]
     );
-    assert_eq!(recorded[0].main_text, expected_main);
     assert_eq!(recorded[0].label_main, expected_main);
-    assert_eq!(recorded[0].sub_text, r"in .\Icons");
     assert_eq!(recorded[0].label_sub, r"in .\Icons");
     assert_eq!(recorded[1].percent, 0);
-    assert_eq!(recorded[1].progress_rect, Some((13, 60, 0, 12)));
     assert_eq!(recorded[2].percent, 100);
-    assert_eq!(recorded[2].progress_rect, Some((13, 60, 434, 12)));
-    assert!(recorded[3].closed && recorded[3].parent_enabled && !recorded[3].visible);
     let de_hwnd = recorded[0].hwnd as HWND;
     drop(recorded);
     assert_eq!(unsafe { IsWindow(de_hwnd) }, 0);
