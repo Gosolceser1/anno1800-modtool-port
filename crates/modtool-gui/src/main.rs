@@ -95,8 +95,8 @@ run natively on Win32. Full form coverage (63/63) and status live in:
 
 fn parse_lang(value: &str) -> Lang {
     match value.to_ascii_lowercase().as_str() {
-        "de" | "ger" | "german" | "deutsch" => Lang::German,
-        _ => Lang::English,
+        "de" | "deutsch" => Lang::German,
+        name => name.parse().unwrap_or_default(),
     }
 }
 

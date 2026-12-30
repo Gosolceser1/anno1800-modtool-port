@@ -361,20 +361,7 @@ fn modal_position(width: i32, height: i32) -> (i32, i32) {
 
 /// `GUI_TRANSLATE` / `GT` language conversion for the backend `Language`.
 pub fn ui_language(lang: Lang) -> Language {
-    match lang {
-        Lang::German => Language::German,
-        Lang::English => Language::English,
-    }
-}
-
-/// Map a configured UI language to the GUI table language (only German has
-/// its own table; every other language uses the English captions).
-fn lang_for_language(language: Language) -> Lang {
-    if language == Language::German {
-        Lang::German
-    } else {
-        Lang::English
-    }
+    lang
 }
 
 fn is_item_click(code: u16) -> bool {
@@ -523,15 +510,31 @@ fn dialog_help_root(app_dir: &Path, resources: &Resources) -> PathBuf {
 }
 
 /// `FileOpenDialog(GUI_TRANSLATE("Choose your text editor"), "", "Executable
-/// (*.exe)|(*.cmd)|(*.bat)", 0, $G_EDITOR, $ABOUTGUI)` (65620): native
-/// `GetOpenFileNameW` picker.
-fn pick_editor_file(owner: HWND, current: &str) -> Option<PathBuf> {
+/// (*.exe)|(*.cmd)|(*.bat)", 0, $G_EDITOR, ...)` (52396, 65620).
+fn pick_editor_file(owner: HWND, lang: Lang, current: &str) -> Option<PathBuf> {
     open_file_dialog(
         owner,
-        &translate(Lang::English, "Choose your text editor"),
-        "Executable (*.exe)\0*.exe\0Command (*.cmd)\0*.cmd\0Batch (*.bat)\0*.bat\0All files (*.*)\0*.*\0\0",
+        &translate(lang, "Choose your text editor"),
+        "Executables (*.exe)\0*.exe\0(*.cmd)\0*.cmd\0(*.bat)\0*.bat\0\0",
         current,
     )
+}
+
+/// Right-click on `$BTFINDER` (52395-52400): choose the program that opens the
+/// XML of the current object.
+pub(crate) fn choose_text_editor(
+    owner: HWND,
+    lang: Lang,
+    resources: &Resources,
+) -> Result<(), SettingsError> {
+    let root = settings_app_root(resources);
+    let mut settings = Settings::load(&root)?.settings;
+    if let Some(path) = pick_editor_file(owner, lang, &settings.editor)
+        && settings.set_editor_if_exists(&path)
+    {
+        settings.save(&root)?;
+    }
+    Ok(())
 }
 
 fn open_file_dialog(owner: HWND, title: &str, filter: &str, initial: &str) -> Option<PathBuf> {
@@ -1689,7 +1692,8 @@ pub fn open_about(options: AboutOptions<'_>) -> Result<AboutOutcome, String> {
                     }
                 }
                 AboutRequest::ChooseEditor => {
-                    if let Some(path) = pick_editor_file(dialog.form.hwnd, &dialog.settings.editor)
+                    if let Some(path) =
+                        pick_editor_file(dialog.form.hwnd, lang, &dialog.settings.editor)
                     {
                         dialog.set_editor_path(&path);
                     }
@@ -2972,10 +2976,7 @@ impl IniLoadDialog {
     /// Language used for the folder picker title (`GUI_TRANSLATE("Point to
     /// your Anno 1800 gamefolder")`, 64904).
     pub fn picker_title(&self) -> String {
-        translate(
-            lang_for_language(self.setup.language),
-            "Point to your Anno 1800 gamefolder",
-        )
+        translate(self.setup.language, "Point to your Anno 1800 gamefolder")
     }
 
     fn set_texture_quality_checks(&mut self) {

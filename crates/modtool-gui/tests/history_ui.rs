@@ -289,15 +289,14 @@ fn native_window_matches_f28_inventory() {
     assert_eq!(relative_rect(form, close), (110, 652, 80, 24));
     assert_eq!(form.text("$BTHCLOSE"), "Close");
 
-    // $LHHISTORYLIST (58657-58659): (8, 48, 252, $GUIH - 192) while the
-    // legend ($H_LEGEND = 1) is shown.
+    // $LHHISTORYLIST (58657-58659): (8, 48, 252, $GUIH - 100), over the legend.
     assert_eq!(
         form.kind_by_control_id(form.control_id_for_var("$LHHISTORYLIST").unwrap()),
         Some(Kind::ListView)
     );
     let list = form.hwnd_by_var("$LHHISTORYLIST").unwrap();
-    assert_eq!(relative_rect(form, list), (8, 48, 252, 500));
-    assert_eq!(panel.list_rect(), (8, 48, 252, 500));
+    assert_eq!(relative_rect(form, list), (8, 48, 252, 592));
+    assert_eq!(panel.list_rect(), (8, 48, 252, 592));
     let columns = listview_columns(list);
     assert_eq!(
         columns
@@ -336,11 +335,10 @@ fn native_window_matches_f28_inventory() {
     }
     assert!(form.hwnd_by_instance("F28-I0018").is_none());
 
-    // Empty history: UPDATEHISTORYBUTTONS fixed stub → Delete/Save disabled.
-    assert!(!form.is_enabled_var("$BTHDELETE"));
-    assert!(form.is_enabled_var("$BTHCLEAR"));
-    assert!(!form.is_enabled_var("$BTHSAVE"));
-    assert!(form.is_enabled_var("$BTHLOAD"));
+    // UPDATEHISTORYBUTTONS (52089) is empty: no button is ever greyed.
+    for var in ["$BTHDELETE", "$BTHCLEAR", "$BTHSAVE", "$BTHLOAD"] {
+        assert!(form.is_enabled_var(var), "{var}");
+    }
 }
 
 #[test]
@@ -380,7 +378,7 @@ fn synthetic_workspace_rows_select_confirm_and_cancel() {
         HistoryUiState {
             visible: true,
             on_top: false,
-            legend: true,
+            legend: false,
         }
     );
 
@@ -419,10 +417,6 @@ fn synthetic_workspace_rows_select_confirm_and_cancel() {
     );
     assert_eq!(panel.last_status(), Some("Success."));
     assert_eq!(panel.last_loaded_path(), Some(seed_path.as_path()));
-    assert!(panel.buttons().can_delete);
-    assert!(panel.buttons().can_save);
-    assert!(panel.form.is_enabled_var("$BTHDELETE"));
-    assert!(panel.form.is_enabled_var("$BTHSAVE"));
 
     // Selection getters read the real ListView state.
     panel.form.listview_select("$LHHISTORYLIST", 1);
@@ -453,9 +447,9 @@ fn synthetic_workspace_rows_select_confirm_and_cancel() {
     assert!(panel.result().is_none());
     panel.form.listview_select("$LHHISTORYLIST", 2);
     assert_eq!(panel.selected_guid().as_deref(), Some("1400000001"));
-    assert!(press_key(&mut panel, 0x0D)); // Enter confirms the selected row
-    assert!(panel.is_accepted());
-    let result = panel.take_result().expect("Enter result");
+    assert!(!press_key(&mut panel, 0x0D), "the source ignores Enter here");
+    assert!(double_click(&mut panel));
+    let result = panel.take_result().expect("double-click result");
     assert_eq!(result.load_guid, "1400000001");
     assert_eq!(panel.take_load_request().as_deref(), Some("1400000001"));
 
@@ -466,9 +460,11 @@ fn synthetic_workspace_rows_select_confirm_and_cancel() {
     assert!(!panel.is_finished());
     assert!(!panel.is_accepted());
 
-    // Esc → HIDEHISTORY (cancelled, no result, no load request).
+    // $BTHCLOSE → HIDEHISTORY (cancelled, no result, no load request).
     panel.form.listview_select("$LHHISTORYLIST", 0);
-    assert!(press_key(&mut panel, 0x1B));
+    assert!(!press_key(&mut panel, 0x1B), "the source ignores Esc here");
+    assert!(panel.is_visible());
+    assert!(click(&mut panel, "$BTHCLOSE"));
     assert!(panel.is_finished());
     assert!(!panel.is_accepted());
     assert!(!panel.is_visible());
@@ -601,20 +597,22 @@ fn workspace_buttons_clear_delete_and_overwrite() {
     assert_eq!(panel.selected_guid().as_deref(), Some("15000000"));
 
     // Clearing with an empty current GUID leaves the history empty; the
-    // fixed UPDATEHISTORYBUTTONS disables Delete/Save and keeps Clear/Load.
+    // buttons stay usable (UPDATEHISTORYBUTTONS is empty).
     panel.set_current_guid("");
     assert!(!click(&mut panel, "$BTHCLEAR"));
     assert!(panel.history().is_empty());
     assert_eq!(panel.form.listview_count("$LHHISTORYLIST"), 0);
-    assert!(!panel.form.is_enabled_var("$BTHDELETE"));
-    assert!(panel.form.is_enabled_var("$BTHCLEAR"));
-    assert!(!panel.form.is_enabled_var("$BTHSAVE"));
-    assert!(panel.form.is_enabled_var("$BTHLOAD"));
+    for var in ["$BTHDELETE", "$BTHCLEAR", "$BTHSAVE", "$BTHLOAD"] {
+        assert!(panel.form.is_enabled_var(var), "{var}");
+    }
 
-    // Saving an empty history is refused (button disabled + guard).
+    // Saving an empty history opens the file window and asks before replacing
+    // the file, as for any other history (58504-58514). "No" keeps the file.
     let calls_before = dialog.calls().len();
     assert!(!click(&mut panel, "$BTHSAVE"));
-    assert_eq!(dialog.calls().len(), calls_before);
+    assert_eq!(dialog.calls().len(), calls_before + 1);
+    assert_eq!(confirmations.lock().unwrap().len(), 1);
+    confirmations.lock().unwrap().clear();
 
     // Seed from the current GUID, then rebuild the sample stack.
     panel.set_current_guid("1010052");
@@ -654,11 +652,6 @@ fn workspace_buttons_clear_delete_and_overwrite() {
     assert_eq!(panel.delete_selected(), 2);
     assert_eq!(panel.history().entries(), &["15000001"]);
     assert_eq!(panel.form.listview_count("$LHHISTORYLIST"), 0);
-    assert!(
-        panel.buttons().can_save,
-        "hidden entry still counts as history"
-    );
-    assert!(panel.form.is_enabled_var("$BTHSAVE"));
 
     // Save over an existing file: YESNO("", GT("Overwrite")) = No keeps the
     // file untouched and does not report success.
@@ -883,23 +876,10 @@ fn legend_on_top_language_and_row_colours() {
     .expect("history panel");
     let list = panel.form.hwnd_by_var("$LHHISTORYLIST").unwrap();
 
-    // Initial globals: $H_LEGEND = 1, $H_ONTOP = 0 (39602-39603). The legend
-    // is visible and the list uses the legend inset ($GUIH - 192 = 500).
-    assert_eq!(
-        panel.state(),
-        HistoryUiState {
-            visible: true,
-            on_top: false,
-            legend: true,
-        }
-    );
-    assert_eq!(panel.list_rect(), (8, 48, 252, 500));
-    assert_eq!(panel.list_rect().3, 692 - LIST_INSET_LEGEND);
-    assert_eq!(relative_rect(&panel.form, list), (8, 48, 252, 500));
-    for instance in LEGEND_INSTANCES {
-        let hwnd = panel.form.hwnd_by_instance(instance).unwrap();
-        assert_ne!(unsafe { IsWindowVisible(hwnd) }, 0, "{instance} visible");
-    }
+    // The list starts at full height over the legend (58657-58659).
+    assert!(!panel.legend());
+    assert_eq!(panel.list_rect().3, 692 - LIST_INSET_DEFAULT);
+    assert_eq!(relative_rect(&panel.form, list), (8, 48, 252, 592));
 
     // Legend colours: COLORCTRL (67504-67512) / ASSETTYPE (67514-67522).
     let spec = |instance: &str| {
@@ -935,34 +915,23 @@ fn legend_on_top_language_and_row_colours() {
     );
     assert_eq!(panel.form.listview_row_color("$LHHISTORYLIST", 3), None);
 
-    // $BTHLEGEND: hide the legend and grow the list to $GUIH - 100 = 592.
-    // (Fixed: the source also toggled WinSetOnTop here and swapped the heights.)
-    assert!(!click(&mut panel, "$BTHLEGEND"));
-    assert!(!panel.legend());
-    assert!(!panel.on_top());
-    assert_eq!(panel.list_rect(), (8, 48, 252, 592));
-    assert_eq!(panel.list_rect().3, 692 - LIST_INSET_DEFAULT);
-    assert_eq!(relative_rect(&panel.form, list), (8, 48, 252, 592));
-    let topmost = unsafe { GetWindowLongPtrW(panel.form.hwnd, GWL_EXSTYLE) } as u32;
-    assert_eq!(
-        topmost & WS_EX_TOPMOST,
-        0,
-        "legend toggle must not pin the window"
-    );
-    for instance in LEGEND_INSTANCES {
-        let hwnd = panel.form.hwnd_by_instance(instance).unwrap();
-        assert_eq!(unsafe { IsWindowVisible(hwnd) }, 0, "{instance} hidden");
+    // $BTHLEGEND (58482-58493) uncovers the legend, then hides it again and
+    // raises the window above all others.
+    let topmost = |panel: &HistoryPanel| {
+        (unsafe { GetWindowLongPtrW(panel.form.hwnd, GWL_EXSTYLE) }) as u32 & WS_EX_TOPMOST != 0
+    };
+    for (legend, height) in [(true, 500), (false, 592), (true, 500)] {
+        assert!(!click(&mut panel, "$BTHLEGEND"));
+        assert_eq!(panel.legend(), legend);
+        assert!(!panel.on_top(), "the pin button keeps its own state");
+        assert_eq!(relative_rect(&panel.form, list), (8, 48, 252, height));
+        assert_eq!(topmost(&panel), !legend);
+        for instance in LEGEND_INSTANCES {
+            let hwnd = panel.form.hwnd_by_instance(instance).unwrap();
+            assert_eq!(unsafe { IsWindowVisible(hwnd) } != 0, legend, "{instance}");
+        }
     }
-
-    // Toggling again restores the legend layout.
-    assert!(!click(&mut panel, "$BTHLEGEND"));
-    assert!(panel.legend());
-    assert_eq!(panel.list_rect(), (8, 48, 252, 500));
-    assert_eq!(relative_rect(&panel.form, list), (8, 48, 252, 500));
-    for instance in LEGEND_INSTANCES {
-        let hwnd = panel.form.hwnd_by_instance(instance).unwrap();
-        assert_ne!(unsafe { IsWindowVisible(hwnd) }, 0, "{instance} visible");
-    }
+    assert_eq!(panel.list_rect().3, 692 - LIST_INSET_LEGEND);
 
     // $BTHONTOP: WinSetOnTop($HISTORYGUI, "", 1/0).
     assert!(!click(&mut panel, "$BTHONTOP"));
@@ -1167,7 +1136,7 @@ fn blocking_open_history_modal_loop_cancel_and_confirm() {
                 Ordering::SeqCst,
             );
             assert_eq!(window_rect(panel.form.hwnd), (200, 0, 300, 240));
-            assert_eq!(panel.list_rect(), (8, 48, 252, 240 - LIST_INSET_LEGEND));
+            assert_eq!(panel.list_rect(), (8, 48, 252, 240 - LIST_INSET_DEFAULT));
             panel.form.listview_select("$LHHISTORYLIST", 2);
             assert!(double_click(panel));
         });
@@ -1185,7 +1154,7 @@ fn blocking_open_history_modal_loop_cancel_and_confirm() {
         HistoryUiState {
             visible: true,
             on_top: false,
-            legend: true,
+            legend: false,
         }
     );
     assert!(unsafe { IsWindowEnabled(parent_form.hwnd) != 0 });

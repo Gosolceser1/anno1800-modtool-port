@@ -277,35 +277,32 @@ impl ControlSpec {
         }
     }
 
-    /// English or German visible text.
+    /// Visible text in `lang`.
     pub fn text(self, lang: Lang) -> &'static str {
         if let Some(text) = user_translation(lang, self.text_en) {
             return text;
         }
         match lang {
-            Lang::English => self.text_en,
             Lang::German => self.text_de,
+            _ => self.text_en,
         }
     }
 
-    /// English or German tooltip text.
+    /// Tooltip text in `lang`.
     pub fn tooltip(self, lang: Lang) -> &'static str {
         if let Some(text) = user_translation(lang, self.tooltip_en) {
             return text;
         }
         match lang {
-            Lang::English => self.tooltip_en,
             Lang::German => self.tooltip_de,
+            _ => self.tooltip_en,
         }
     }
 
     /// Resolved initial image filename for the language.
     pub fn image_for(self, lang: Lang) -> &'static str {
         if self.dynamic_image {
-            match lang {
-                Lang::English => "bt_glang_eng.bmp",
-                Lang::German => "bt_glang_ger.bmp",
-            }
+            language_button_image(lang)
         } else {
             self.image
         }
@@ -353,30 +350,10 @@ pub struct WindowSpec {
     pub source_line: u32,
 }
 
-/// UI language. English is the default/test language; German is the original
-/// `$G_LANG = 1` switch (opt-in via `--lang de`, F7 or the language flag).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Lang {
-    #[default]
-    English,
-    German,
-}
-
-impl Lang {
-    pub fn suffix(self) -> &'static str {
-        match self {
-            Lang::English => "eng",
-            Lang::German => "ger",
-        }
-    }
-
-    pub fn game_text_file(self) -> &'static str {
-        match self {
-            Lang::English => "texts_english.xml",
-            Lang::German => "texts_german.xml",
-        }
-    }
-}
+/// UI language (`$G_LANG`), one of the eleven of `$G_LANG_NAMES` (38952).
+/// The forms carry English and German texts; every other language uses the
+/// user's `local\trans_<suffix>.xml` and falls back to English like `GT`.
+pub use modtool_features::translation::Language as Lang;
 
 // ---------------------------------------------------------------------------
 // AutoIt native style rules
@@ -530,28 +507,30 @@ pub fn is_drag_handle(spec: &ControlSpec) -> bool {
 /// `GUI_TRANSLATE`/`GT` (51879–51888) for runtime strings (QuickLoad labels,
 /// messages, tooltips, wrapped `<<attribute>>` names).
 ///
-/// * A dictionary hit returns the German `<trans>` value with AutoIt's literal
+/// * A dictionary hit returns the `<trans>` value with AutoIt's literal
 ///   `\n` → `\r\n` conversion (`StringReplace($ODICTTRANS.Item($TEXT), "\n",
 ///   @CRLF)`, 51882).
-/// * A dictionary miss returns the key unchanged in English; in German a key
-///   starting with `<<` is unwrapped (`StringTrimLeft(StringTrimRight($TEXT,
-///   2), 2)`, 51883–51885), e.g. `"<<perk_x>>"` → `"perk_x"`.
+/// * Without a dictionary (no `trans_*.xml`) the key is returned unchanged.
+///   With one, a missing key starting with `<<` is unwrapped
+///   (`StringTrimLeft(StringTrimRight($TEXT, 2), 2)`, 51883–51885), e.g.
+///   `"<<perk_x>>"` → `"perk_x"`.
 pub fn translate(lang: Lang, key: &str) -> String {
     if let Some(text) = user_translation(lang, key) {
         return text.to_owned();
     }
     match lang {
-        Lang::English => key.to_owned(),
         Lang::German => match lookup_de(key) {
             Some(value) => value.replace("\\n", "\r\n"),
             None => strip_angle_wrapper(key),
         },
+        _ if has_user_translations(lang) => strip_angle_wrapper(key),
+        _ => key.to_owned(),
     }
 }
 
 /// Interface texts the user changed in the translator (`local\trans_*.xml`),
 /// per language. Only entries that differ from the built-in texts are kept.
-type UserTranslations = [HashMap<String, &'static str>; 2];
+type UserTranslations = [HashMap<String, &'static str>; Lang::ALL.len()];
 static USER_TRANSLATIONS: RwLock<Option<UserTranslations>> = RwLock::new(None);
 
 fn user_translation(lang: Lang, key: &str) -> Option<&'static str> {
@@ -561,24 +540,30 @@ fn user_translation(lang: Lang, key: &str) -> Option<&'static str> {
     let guard = USER_TRANSLATIONS
         .read()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    guard.as_ref()?[lang as usize].get(key).copied()
+    guard.as_ref()?[lang.index()].get(key).copied()
+}
+
+fn has_user_translations(lang: Lang) -> bool {
+    USER_TRANSLATIONS
+        .read()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .as_ref()
+        .is_some_and(|loaded| !loaded[lang.index()].is_empty())
 }
 
 /// `CREATEGUITRANS` (44195): load the texts changed by the user from
 /// `<app_dir>\local`. Call it at start-up and after the translator closes.
 pub fn load_user_translations(app_dir: &std::path::Path) {
     let load = |lang: Lang| {
-        let path = app_dir
-            .join("local")
-            .join(format!("trans_{}.xml", lang.suffix()));
+        let path = app_dir.join("local").join(lang.gui_file_name());
         let rows = modtool_features::translation::GuiTranslations::load(&path)
             .map(|file| file.translation_rows())
             .unwrap_or_default();
         let mut changed = HashMap::new();
         for (key, text) in rows {
             let built_in = match lang {
-                Lang::English => Some(key.as_str()),
                 Lang::German => lookup_de(&key),
+                _ => Some(key.as_str()),
             };
             if built_in != Some(text.as_str()) {
                 // Labels keep `&'static str`; the file is only read again after
@@ -589,7 +574,7 @@ pub fn load_user_translations(app_dir: &std::path::Path) {
         }
         changed
     };
-    let loaded = [load(Lang::English), load(Lang::German)];
+    let loaded = Lang::ALL.map(load);
     *USER_TRANSLATIONS
         .write()
         .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(loaded);
@@ -624,6 +609,24 @@ fn lookup_de(key: &str) -> Option<&'static str> {
 /// `GT()` is the same translation helper used with short keys.
 pub fn gt(lang: Lang, key: &str) -> String {
     translate(lang, key)
+}
+
+/// Picture of `$BTSWITCHLANG`: `bt_glang_<suffix>.bmp` (52968). The shipped
+/// folder has no `fra`, `chn` and `twn` file, only the same flags by name.
+pub fn language_button_image(lang: Lang) -> &'static str {
+    match lang {
+        Lang::English => "bt_glang_eng.bmp",
+        Lang::German => "bt_glang_ger.bmp",
+        Lang::French => "bt_glang_french.bmp",
+        Lang::Italian => "bt_glang_ita.bmp",
+        Lang::Chinese => "bt_glang_chinese.bmp",
+        Lang::Japanese => "bt_glang_jap.bmp",
+        Lang::Korean => "bt_glang_kor.bmp",
+        Lang::Polish => "bt_glang_pol.bmp",
+        Lang::Russian => "bt_glang_rus.bmp",
+        Lang::Spanish => "bt_glang_spa.bmp",
+        Lang::Taiwanese => "bt_glang_taiwanese.bmp",
+    }
 }
 
 /// `$G_LANG_SUFFIX` / language index for the language flag image and trans file.
@@ -857,5 +860,31 @@ mod tests {
         assert!(translation_de("AdditionalHappiness").is_some());
         assert!(translation_de("RequiresHeat").is_some());
         assert_eq!(translation_de("nonexistent key"), None);
+    }
+
+    #[test]
+    fn other_languages_fall_back_to_english_and_use_the_users_file() {
+        let spec = crate::form_data::PRODUCT_CONTROLS
+            .iter()
+            .find(|spec| spec.text_en != spec.text_de)
+            .unwrap();
+        for lang in Lang::ALL.into_iter().filter(|lang| *lang != Lang::German) {
+            assert_eq!(spec.text(lang), spec.text_en);
+            assert_eq!(translate(lang, "Success."), "Success.");
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("local")).unwrap();
+        std::fs::write(
+            dir.path().join("local/trans_pol.xml"),
+            "<Translations><Item><gui>Test only key</gui><trans>Klucz\\n2</trans></Item></Translations>",
+        )
+        .unwrap();
+        load_user_translations(dir.path());
+        assert_eq!(translate(Lang::Polish, "Test only key"), "Klucz\r\n2");
+        assert_eq!(translate(Lang::Polish, "<<perk>>"), "perk");
+        assert_eq!(translate(Lang::Spanish, "Test only key"), "Test only key");
+        assert_eq!(translate(Lang::Spanish, "<<perk>>"), "<<perk>>");
+        *USER_TRANSLATIONS.write().unwrap() = None;
     }
 }

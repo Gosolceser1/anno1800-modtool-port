@@ -2773,7 +2773,7 @@ impl WorldMapApp {
         }
         let new_lang = match self.lang {
             Lang::English => Lang::German,
-            Lang::German => Lang::English,
+            _ => Lang::English,
         };
         let new_texts = self.resources.load_texts(new_lang).unwrap_or_default();
         let Ok(spec) = form_data_extra::form(FORM_ID).ok_or_else(|| "missing F60".to_owned())

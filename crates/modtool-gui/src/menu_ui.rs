@@ -688,8 +688,8 @@ fn runtime_tip_var(var: &str) -> bool {
         )
 }
 
-static MENU_SPECS_EN: OnceLock<Box<[ControlSpec]>> = OnceLock::new();
-static MENU_SPECS_DE: OnceLock<Box<[ControlSpec]>> = OnceLock::new();
+static MENU_SPECS: [OnceLock<Box<[ControlSpec]>>; Lang::ALL.len()] =
+    [const { OnceLock::new() }; Lang::ALL.len()];
 
 /// F35 control table, patched per GUI language:
 ///
@@ -700,12 +700,7 @@ static MENU_SPECS_DE: OnceLock<Box<[ControlSpec]>> = OnceLock::new();
 ///   otherwise (62732–62736).
 /// * Runtime-tipped controls get the placeholder tooltip `" "` (deviation 4).
 fn menu_specs(lang: Lang) -> &'static [ControlSpec] {
-    let cell = match lang {
-        Lang::German => &MENU_SPECS_DE,
-        Lang::English => &MENU_SPECS_EN,
-    };
-    let specs: &'static [ControlSpec] = cell.get_or_init(|| build_menu_specs(lang));
-    specs
+    MENU_SPECS[lang.index()].get_or_init(|| build_menu_specs(lang))
 }
 
 fn build_menu_specs(lang: Lang) -> Box<[ControlSpec]> {
@@ -2069,7 +2064,7 @@ impl MenuEditorDialog {
     pub fn switch_language(&mut self) -> Result<Lang, String> {
         let target = match self.lang {
             Lang::English => Lang::German,
-            Lang::German => Lang::English,
+            _ => Lang::English,
         };
         self.rebuild_form(target)?;
         self.lang = target;

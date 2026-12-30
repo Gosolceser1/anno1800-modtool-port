@@ -7,7 +7,7 @@
 //! |---|---|---|
 //! | `HISTADDTHIS` | 52068-52074 | [`History::add`] |
 //! | `__ARRAYPUSH` | 52079-52088 | [`History::add`] |
-//! | `UPDATEHISTORYBUTTONS` | 52089-52090 | [`History::buttons`] |
+//! | `UPDATEHISTORYBUTTONS` | 52089-52090 | empty in 5.5: the buttons are never greyed |
 //! | `LVTOARR` | 52096-52106 | [`list_view_column`] |
 //! | `CHECKHISTORY` | 58472-58609 | workspace/delete/clear/visibility methods, [`HistoryUiState`] |
 //! | `REFRESHHISTORY` | 58610-58627 | [`History::rows`], [`asset_origin`] |
@@ -32,8 +32,6 @@
 //!   (data loss window, no parent creation for files outside the workspace
 //!   directory). [`History::write_workspace`] creates parents and replaces the
 //!   file atomically.
-//! * `UPDATEHISTORYBUTTONS` was an empty stub; [`History::buttons`] now derives
-//!   the enabled state of the Save/Load/Delete/Clear buttons from the history.
 //! * `[history]` was detected with a substring match on the lower-cased line,
 //!   so a line such as `[history-backup]` also activated collection. Section
 //!   headers are now matched exactly (case-insensitive, trimmed).
@@ -156,17 +154,6 @@ impl HistoryRow {
     }
 }
 
-/// Enabled state of the history window buttons. `UPDATEHISTORYBUTTONS` was an
-/// empty stub in 5.5; this replaces it with the state the GUI should apply.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct HistoryButtons {
-    pub can_delete: bool,
-    pub can_clear: bool,
-    pub can_save: bool,
-    pub can_load: bool,
-    pub count: usize,
-}
-
 /// The `$G_HISTORY` GUID list with the 640-entry bound and unique entries.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct History {
@@ -265,17 +252,6 @@ impl History {
     pub fn clear_to(&mut self, current_guid: &str) {
         self.entries.clear();
         let _ = self.add(current_guid);
-    }
-
-    /// `UPDATEHISTORYBUTTONS` replacement (state only; the GUI applies it).
-    pub fn buttons(&self) -> HistoryButtons {
-        HistoryButtons {
-            can_delete: !self.entries.is_empty(),
-            can_clear: true,
-            can_save: !self.entries.is_empty(),
-            can_load: true,
-            count: self.entries.len(),
-        }
     }
 
     /// `REFRESHHISTORY` row construction (58610-58627).

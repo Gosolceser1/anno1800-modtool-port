@@ -1407,8 +1407,8 @@ impl BuildingModel {
 /// when `--lang de` is active), `$ARRPARTICIPANTSFRIENDLY[_GER]` 39255-39256.
 pub fn participant_names(lang: Lang) -> &'static [&'static str] {
     match lang {
-        Lang::English => &PARTICIPANT_FRIENDLY_EN,
         Lang::German => &PARTICIPANT_FRIENDLY_DE,
+        _ => &PARTICIPANT_FRIENDLY_EN,
     }
 }
 
