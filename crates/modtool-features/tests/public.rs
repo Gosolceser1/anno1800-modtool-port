@@ -82,14 +82,22 @@ fn costs_use_the_materials_of_the_region() {
     model.influence_type = "Townhall".to_owned();
     model.maintenance[1].guid = "1010115".to_owned();
     model.maintenance[1].amount = "10".to_owned();
-    // All six items are written, because the game counts them.
+    // Costs that were not changed keep what they take from the template.
     assert_eq!(
         saved(&mut doc, &model, &["Values", "Cost"]),
-        "<Cost><Costs><Item><Ingredient>1010017</Ingredient><Amount>500</Amount></Item><Item><Ingredient>1010196</Ingredient><Amount>7</Amount></Item><Item><Ingredient>120008</Ingredient><Amount></Amount></Item><Item><Ingredient></Ingredient><Amount></Amount></Item><Item><Amount></Amount><Ingredient></Ingredient></Item><Item><Amount></Amount><Ingredient></Ingredient></Item></Costs><InfluenceCostType>Townhall</InfluenceCostType><InfluenceCostPoints>3</InfluenceCostPoints></Cost>"
+        "<Cost><Costs><Item><Amount>500</Amount></Item><Item><Amount>7</Amount></Item><Item><Ingredient>120008</Ingredient><Amount>0</Amount></Item><Item></Item></Costs><InfluenceCostPoints>3</InfluenceCostPoints><InfluenceCostType>Townhall</InfluenceCostType></Cost>"
+    );
+    // Otherwise all six items are written, because the game counts them.
+    let mut changed = model.clone();
+    changed.costs[1].amount = "8".to_owned();
+    let mut copy = Document::parse(&doc.to_string()).unwrap();
+    assert_eq!(
+        saved(&mut copy, &changed, &["Values", "Cost", "Costs"]),
+        "<Costs><Item><Ingredient>1010017</Ingredient><Amount>500</Amount></Item><Item><Ingredient>1010196</Ingredient><Amount>8</Amount></Item><Item><Ingredient>120008</Ingredient><Amount></Amount></Item><Item><Ingredient></Ingredient><Amount></Amount></Item><Item><Amount></Amount><Ingredient></Ingredient></Item><Item><Amount></Amount><Ingredient></Ingredient></Item></Costs>"
     );
     assert_eq!(
         below(&doc, &["Values", "Maintenance"]),
-        "<Maintenance><Maintenances><Item><Product>1010017</Product><Amount>25</Amount><InactiveAmount>12.5</InactiveAmount></Item><Item><Product>1010115</Product><Amount>10</Amount></Item></Maintenances></Maintenance>"
+        "<Maintenance><Maintenances><Item><Product>1010017</Product><Amount>25</Amount></Item><Item><Product>1010115</Product><Amount>10</Amount></Item></Maintenances></Maintenance>"
     );
 }
 
@@ -101,8 +109,10 @@ fn terrain_decals_and_regions() {
     );
     let mut model = load(&doc);
     assert_eq!(model.terrain, TerrainType::Coast);
-    assert!(model.decals && model.regions.arctic && model.regions.moderate);
+    // It stands in the water without a ground.
+    assert!(!model.decals && model.regions.arctic && model.regions.moderate);
     model.terrain = TerrainType::WaterIncludingCoast;
+    model.decals = true;
     let blocking = ["Values", "Blocking"];
     assert_eq!(
         saved(&mut doc, &model, &blocking),
@@ -112,7 +122,7 @@ fn terrain_decals_and_regions() {
     model.decals = false;
     assert_eq!(
         saved(&mut doc, &model, &blocking),
-        "<Blocking><GroundDecalAsset>0</GroundDecalAsset><GroundDecalAssetExtra>0</GroundDecalAssetExtra><GroundDecalInvisible>0</GroundDecalInvisible><HasBuildingBaseTiles>0</HasBuildingBaseTiles></Blocking>"
+        "<Blocking><GroundDecalAssetExtra>0</GroundDecalAssetExtra><GroundDecalAsset>0</GroundDecalAsset><GroundDecalInvisible>0</GroundDecalInvisible><HasBuildingBaseTiles>0</HasBuildingBaseTiles></Blocking>"
     );
     assert_eq!(
         below(&doc, &["Values", "Building"]),
@@ -120,7 +130,7 @@ fn terrain_decals_and_regions() {
     );
     assert_eq!(
         below(&doc, &["Values", "LogisticNode"]),
-        "<LogisticNode><PathLayers>Street</PathLayers><TransporterCountMax>1</TransporterCountMax></LogisticNode>"
+        "<LogisticNode></LogisticNode>"
     );
     // The commuter pier tells the window about its workforce.
     model.regions.colony01 = true;
@@ -146,7 +156,7 @@ fn a_warehouse_gets_its_next_tier() {
     model.picking_asset = "1010000".to_owned();
     assert_eq!(
         saved(&mut doc, &model, &["Values", "Upgradable"]),
-        "<Upgradable><NextGUID>1010372</NextGUID><UpgradeCost><Item><Amount>1000</Amount><Ingredient>1010017</Ingredient></Item><Item><Amount>20</Amount><Ingredient>1010196</Ingredient></Item></UpgradeCost><CurrentTier>1</CurrentTier></Upgradable>"
+        "<Upgradable><CurrentTier>1</CurrentTier><NextGUID>1010372</NextGUID><UpgradeCost><Item><Amount>1000</Amount><Ingredient>1010017</Ingredient></Item><Item><Amount>20</Amount><Ingredient>1010196</Ingredient></Item></UpgradeCost></Upgradable>"
     );
     assert_eq!(
         below(&doc, &["Values", "LogisticNode"]),
@@ -206,7 +216,7 @@ fn power_plants_and_heaters_use_a_product() {
     );
     assert_eq!(
         below(&doc, &["Values", "PublicService"]),
-        "<PublicService><FullSatisfactionDistance>35</FullSatisfactionDistance><NoSatisfactionDistance>60</NoSatisfactionDistance><PublicServiceOutputs><Item><Product>1010354</Product></Item></PublicServiceOutputs></PublicService>"
+        "<PublicService><NoSatisfactionDistance>60</NoSatisfactionDistance><PublicServiceOutputs><Item><Product>1010354</Product></Item></PublicServiceOutputs></PublicService>"
     );
     // Oil comes by railway.
     assert_eq!(
@@ -246,7 +256,7 @@ fn a_service_without_a_product_has_no_outputs() {
     model.output.clear();
     assert_eq!(
         saved(&mut doc, &model, &["Values", "PublicService"]),
-        "<PublicService><FullSatisfactionDistance>30</FullSatisfactionDistance><NoSatisfactionDistance>100</NoSatisfactionDistance></PublicService>"
+        "<PublicService><FullSatisfactionDistance>30</FullSatisfactionDistance></PublicService>"
     );
 }
 
@@ -269,11 +279,11 @@ fn an_institution_is_written_anew() {
     model.services[0].value = "1".to_owned();
     assert_eq!(
         saved(&mut doc, &model, &["Values", "IncidentResolver"]),
-        "<IncidentResolver><ResolverUnitCount>3</ResolverUnitCount><ResolverUnit>100579</ResolverUnit><SpecialUnit>100580</SpecialUnit><ResolvableIncidents>Fire;Riot</ResolvableIncidents><DuringConstructionText>17463</DuringConstructionText><DuringIncidentHeadline>3779</DuringIncidentHeadline><ActionButtonText>3690</ActionButtonText><DuringIncidentHeadlineIcon>500323</DuringIncidentHeadlineIcon></IncidentResolver>"
+        "<IncidentResolver><ResolverUnit>100579</ResolverUnit><ResolverUnitCount>3</ResolverUnitCount><SpecialUnit>100580</SpecialUnit><ResolvableIncidents>Fire;Riot</ResolvableIncidents><DuringConstructionText>17463</DuringConstructionText><DuringIncidentHeadline>3779</DuringIncidentHeadline><DuringIncidentHeadlineIcon>500323</DuringIncidentHeadlineIcon></IncidentResolver>"
     );
     assert_eq!(
         below(&doc, &["Values", "IncidentInfluencer"]),
-        "<IncidentInfluencer><Influence><Fire><Influence>-5</Influence><Distance>20</Distance></Fire><Riot><Influence>-7</Influence><Distance>15</Distance></Riot><Explosion><Influence>-5</Influence><Distance>20</Distance></Explosion></Influence></IncidentInfluencer>"
+        "<IncidentInfluencer><Influence><Riot><Influence>-7</Influence><Distance>15</Distance></Riot><Fire><Influence>-5</Influence><Distance>20</Distance></Fire><Explosion><Influence>-5</Influence><Distance>20</Distance></Explosion></Influence></IncidentInfluencer>"
     );
     model.resolver = Some(Resolver::Arctic);
     model.resolver_count.clear();
@@ -296,7 +306,7 @@ fn guildhouse_culture_and_shipyard() {
     model.overlap = true;
     assert_eq!(
         saved(&mut doc, &model, &["Values", "ItemContainer"]),
-        "<ItemContainer><UnsocketSound>247106</UnsocketSound><SocketScopeRadiusOverlapCategory>none</SocketScopeRadiusOverlapCategory><SocketScopeRadius>15</SocketScopeRadius><SocketCount>4</SocketCount></ItemContainer>"
+        "<ItemContainer><SocketScopeRadius>15</SocketScopeRadius><UnsocketSound>247106</UnsocketSound><SocketScopeRadiusOverlapCategory>none</SocketScopeRadiusOverlapCategory><SocketCount>4</SocketCount></ItemContainer>"
     );
     assert!(load(&doc).overlap);
     model.overlap = false;
@@ -364,8 +374,15 @@ fn name_icon_and_model() {
     );
 }
 
-/// Saving a public building of the game and loading it again shows the same
-/// form.
+fn sections(doc: &Document) -> Vec<String> {
+    let values = doc.find_path(root(doc), &["Values"]).unwrap();
+    doc.child_elements(values)
+        .filter(|&section| doc.name(section) != Some("Standard"))
+        .map(|section| doc.subtree_to_string(section))
+        .collect()
+}
+
+/// Saving a public building of the game without a change leaves everything but its head alone.
 #[test]
 fn every_public_building_survives_saving() {
     let Some(path) = std::env::var_os("MODTOOL_ASSETS_XML") else {
@@ -392,26 +409,9 @@ fn every_public_building_survives_saving() {
             continue;
         };
         let model = load(&doc);
+        let before = sections(&doc);
         model.save(&mut doc, None).unwrap();
-        let mut again = load(&doc);
-        again.icon.clone_from(&model.icon);
-        // Fields that the editor completes on purpose.
-        if model.family() == PublicFamily::Guildhouse {
-            again.no_distance.clone_from(&model.no_distance);
-        }
-        again.resolver = again.resolver.and(model.resolver);
-        for (new, old) in again.maintenance.iter_mut().zip(&model.maintenance) {
-            if new.guid.is_empty() {
-                new.clone_from(old);
-            }
-        }
-        // 51222: a cost without an amount shows as an empty slot, so it is gone.
-        for (new, old) in again.costs.iter_mut().zip(&model.costs) {
-            if old.amount.is_empty() {
-                new.clone_from(old);
-            }
-        }
-        assert_eq!(again, model, "{template} {}", model.guid);
+        assert_eq!(sections(&doc), before, "{template} {}", model.guid);
         count += 1;
     }
     assert!(count > 80, "{count} public buildings");

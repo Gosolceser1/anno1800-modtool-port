@@ -187,9 +187,30 @@ impl ItemModel {
             && !self.passive_trade.pool_items.is_empty()
     }
 
-    /// Write the item into the first ModOp of `document` (56392-57128). `pool`
-    /// is the new GUID for the goods of the harbour activity.
+    /// Saves the item in the first ModOp of `document`. `pool` is the new GUID for the goods of
+    /// the harbour activity. Only what was changed is written; the original writes everything its
+    /// window shows and loses the rest.
     pub fn write(&self, document: &mut Document, pool: &str) -> Result {
+        let asset = document.select("//Asset").into_iter().next();
+        let asset = asset.map(|node| document.subtree_to_string(node));
+        let asset = Document::parse(asset.as_deref().unwrap_or_default())?;
+        let Some(mut before) = Self::read(&asset) else {
+            return self.write_all(document, pool);
+        };
+        let old_pool = asset.value("Asset/Values/PassiveTradeGoodGenUpgrade/GenPool");
+        let old_pool = old_pool.unwrap_or_default();
+        if positive(&old_pool.trim().to_owned().into()).is_some() {
+            // The goods are in another asset; here it only counts that there are some.
+            before.passive_trade.pool_items = vec![RewardPoolItem::default()];
+        }
+        document.write_changes(
+            |old| before.write_all(old, &old_pool),
+            |new| self.write_all(new, pool),
+        )
+    }
+
+    /// 56392-57128
+    fn write_all(&self, document: &mut Document, pool: &str) -> Result {
         document.replace_node(ASSET, "Template", &self.template)?;
         let mut writer = Writer(document);
         self.write_standard(&mut writer)?;
@@ -425,7 +446,12 @@ impl ItemModel {
         let morale = expedition.base_morale.as_deref().unwrap_or_default();
         writer.create(EXPEDITION, "BaseMorale", morale)?;
         let used = expedition.attributes.iter();
-        let used = used.filter(|entry| number(&entry.amount).is_some());
+        // Traits like "PerkPolyglot" have no amount; the original loses them.
+        let used = used.filter(|entry| {
+            let trait_ = entry.attribute.as_deref().unwrap_or_default();
+            number(&entry.amount).is_some()
+                || (trait_.starts_with("Perk") && filled(&entry.amount).is_none())
+        });
         writer.list(
             EXPEDITION,
             "ExpeditionAttributes",

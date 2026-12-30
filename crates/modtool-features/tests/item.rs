@@ -268,8 +268,7 @@ fn an_unchanged_item_keeps_its_values() {
     }];
     let document = saved(ITEM_FIXTURE, &model);
     let mut again = asset(&document);
-    // What saving changes: 56398, 57069; an attribute without an amount is
-    // left out (56645).
+    // What saving changes: 56398, 57069.
     assert_eq!(again.standard.name.take().as_deref(), Some("test_item"));
     assert_eq!(
         again.passive_trade.gen_pool.take().as_deref(),
@@ -278,98 +277,45 @@ fn an_unchanged_item_keeps_its_values() {
     again.standard.name = model.standard.name.clone();
     again.passive_trade.gen_pool = model.passive_trade.gen_pool.clone();
     again.passive_trade.pool_items = model.passive_trade.pool_items.clone();
-    model.expedition.attributes.truncate(1);
     // The first output is the one with an own field.
     assert_eq!(again, model);
-    // 56656
-    let expedition = format!("{VALUES}/ExpeditionAttribute");
-    assert_eq!(
-        document
-            .value(&format!("{expedition}/ItemDifficulties"))
-            .as_deref(),
-        Some("Hard")
-    );
-    assert_eq!(
-        document
-            .value(&format!("{expedition}/FluffText"))
-            .as_deref(),
-        Some("900001")
-    );
     // Not in the window, so it stays.
     let decoration = document.value(&format!("{VALUES}/ItemEffect/BuildingDecoration"));
     assert_eq!(decoration.as_deref(), Some("888"));
 }
 
-/// Order and empty groups of a file of the original (item 190615).
+/// The original writes about twenty groups of its window into every item.
 #[test]
-fn an_empty_item_has_the_groups_of_the_original() {
+fn an_unchanged_item_stays_as_it_is() {
     let xml = "<Asset><Template>GuildhouseItem</Template><Values>\
-        <Standard><GUID>1</GUID><Name>A</Name><Other>2</Other></Standard><Item/>\
+        <Standard><GUID>1</GUID><Name>a</Name><Other>2</Other></Standard><Item/>\
         <CultureUpgrade><ChangeModule>1010481</ChangeModule><HideBuff>0</HideBuff></CultureUpgrade>\
+        <ExpeditionAttribute><ExpeditionAttributes><Item><Attribute>PerkFemale</Attribute></Item><Item/></ExpeditionAttributes></ExpeditionAttribute>\
         <PierUpgrade><PierSpeedUpgrade><Value>0</Value></PierSpeedUpgrade></PierUpgrade>\
         </Values></Asset>";
-    let document = saved(xml, &item(xml));
+    let mut model = item(xml);
+    let document = saved(xml, &model);
+    assert_eq!(sections(&document), sections(&mod_file(xml)));
+
+    // One value more changes only this value.
+    model.pier_speed = some("30");
+    let document = saved(xml, &model);
+    let values = names(&document, VALUES);
+    assert_eq!(values, names(&mod_file(xml), VALUES));
+    let speed = document.select(&format!("{VALUES}/PierUpgrade"))[0];
     assert_eq!(
-        names(&document, "ModOps/ModOp[1]/Asset"),
-        ["Values", "Template"]
+        document.subtree_to_string(speed),
+        "<PierUpgrade><PierSpeedUpgrade><Value>30</Value><Percental>1</Percental></PierSpeedUpgrade></PierUpgrade>"
     );
-    assert_eq!(
-        names(&document, &format!("{VALUES}/Standard")),
-        ["Other", "GUID", "Name"]
-    );
-    assert_eq!(
-        names(&document, VALUES),
-        [
-            "Standard",
-            "Item",
-            "InfluenceSourceUpgrade",
-            "FactoryUpgrade",
-            "DivingBellUpgrade",
-            "ItemEffect",
-            "ExpeditionAttribute",
-            "ResidenceUpgrade",
-            "PopulationUpgrade",
-            "IndustrializableUpgrade",
-            "ItemContainerUpgrade",
-            "HeaterUpgrade",
-            "PowerplantUpgrade",
-            "IrrigationUpgrade",
-            "VehicleUpgrade",
-            "TradeShipUpgrade",
-            "AttackerUpgrade",
-            "AttackableUpgrade",
-            "BuildingUpgrade",
-            "CultureUpgrade",
-            "KontorUpgrade",
-            "CraftableItem",
-            "IncidentInfluencerUpgrade",
-            "IncidentInfectableUpgrade",
-            "ShipyardUpgrade",
-        ]
-    );
-    for (group, children) in [
-        (
-            "FactoryUpgrade",
-            &["InputAmountUpgrade", "ReplaceInputs"][..],
-        ),
-        (
-            "DivingBellUpgrade",
-            &["RarityWeightUpgrade", "AllocationWeightUpgrade"],
-        ),
-        ("ResidenceUpgrade", &[]),
-        ("IndustrializableUpgrade", &["ProvideIndustrialization"]),
-        ("AttackableUpgrade", &["DamageReceiveFactor"]),
-        ("BuildingUpgrade", &[]),
-        // The module of a zoo animal is not lost.
-        ("CultureUpgrade", &["ChangeModule"]),
-        ("ShipyardUpgrade", &["AddAssemblyOptions"]),
-    ] {
-        assert_eq!(
-            names(&document, &format!("{VALUES}/{group}")),
-            children,
-            "{group}"
-        );
-    }
+}
+
+/// The sections of the first asset without the head.
+fn sections(document: &Document) -> Vec<String> {
+    let values = document.select(&format!("{VALUES}/*")).into_iter();
+    values
+        .filter(|&section| document.name(section) != Some("Standard"))
+        .map(|section| document.subtree_to_string(section))
+        .collect()
 }
 
 #[test]
@@ -414,11 +360,7 @@ fn special_actions_use_the_names_of_the_game() {
     let document = saved(ITEM_SPECIAL_FIXTURE, &model);
     assert_eq!(
         names(&document, &format!("{VALUES}/ItemAction")),
-        [
-            "IsDestroyedAfterCooldown",
-            "CanEndItemAction",
-            "StopMovementOnInteraction"
-        ]
+        ["CanEndItemAction", "StopMovementOnInteraction"]
     );
 }
 
@@ -571,18 +513,21 @@ fn items_of_the_game_survive_saving() {
         }
         let xml = modtool_anno::splitter::serialize_asset_xml(&game, node).unwrap();
         let mut model = item(&xml);
-        let mut again = asset(&saved(&xml, &model));
-        again.standard.name = model.standard.name.clone();
         // The goods are in another asset.
-        again.passive_trade = PassiveTradeGen::default();
-        model.passive_trade = PassiveTradeGen::default();
-        model.expedition.attributes.retain(|entry| {
-            entry
-                .amount
-                .as_deref()
-                .is_some_and(|amount| !matches!(amount, "" | "0"))
-        });
-        assert_eq!(again, model, "{}", model.guid);
+        if model.passive_trade.gen_pool.is_some() {
+            model.passive_trade.pool_items = vec![RewardPoolItem::default()];
+        }
+        let before = Document::parse(&format!("<ModOps><ModOp>{xml}</ModOp></ModOps>")).unwrap();
+        let mut document = Document::parse(&before.to_string()).unwrap();
+        model.write(&mut document, "1400000009").unwrap();
+        let after = sections(&document).join("\n");
+        let pool = model.passive_trade.gen_pool.unwrap_or_default();
+        assert_eq!(
+            after.replace("1400000009", &pool),
+            sections(&before).join("\n"),
+            "{}",
+            model.guid
+        );
         count += 1;
     }
     assert!(count > 1500, "{count}");

@@ -116,6 +116,7 @@
 //! * `edit` — node creation, mutation and cloning.
 //! * `serialize` — text, byte and canonical tag serialization.
 
+mod changes;
 mod config;
 mod dtd;
 mod edit;

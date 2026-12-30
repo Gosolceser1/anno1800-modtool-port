@@ -227,6 +227,13 @@ impl PublicModel {
         } else {
             RegionSet::from_region_string(&region)
         };
+        // What a building without a value of its own takes from its template.
+        let influence_type = match family {
+            PublicFamily::Guildhouse if template == "Guildhouse" => "GuildHouse",
+            PublicFamily::Guildhouse if template == "HarborOffice" => "HarborOffice",
+            _ => "None",
+        };
+        let decal = value(&["Blocking", "GroundDecalAsset"]);
         let mut model = Self {
             guid: value(&["Standard", "GUID"]),
             name: value(&["Standard", "Name"]),
@@ -235,11 +242,10 @@ impl PublicModel {
             model_file: value(&["Object", "Variations", "Item", "Filename"]),
             regions,
             terrain,
-            decals: terrain != TerrainType::Terrain,
-            // "None" is what the button shows without a type (48523), and it is saved.
-            influence_type: Some(value(&["Cost", "InfluenceCostType"]))
-                .filter(|kind| !kind.is_empty())
-                .unwrap_or_else(|| "None".to_owned()),
+            // The original ticks the box for every building on water, whether it has one or not.
+            decals: terrain != TerrainType::Terrain && autoit_int(&decal) > 0,
+            // "None" is what the button shows without a type (48523).
+            influence_type: or(value(&["Cost", "InfluenceCostType"]), influence_type),
             influence_points: value(&["Cost", "InfluenceCostPoints"]),
             costs: load_costs(doc, asset, region == "Africa"),
             maintenance: load_maintenance(doc, asset),
@@ -263,6 +269,9 @@ impl PublicModel {
                     value(second),
                     number(&["Upgradable", "CurrentTier"]),
                 ];
+                if model.template == "HarborWarehouse7" {
+                    model.warehouse[0] = or(std::mem::take(&mut model.warehouse[0]), "100");
+                }
                 model.picking_asset = number(&["Building", "PickingAsset"]);
                 model.upgrade = number(&["Upgradable", "NextGUID"]);
             }
@@ -281,7 +290,14 @@ impl PublicModel {
                 }
                 model.output_power = value(&SERVICE_PRODUCT);
                 let heat = value(&["HeatProvider", "HeatRange"]);
-                model.full_distance = or(heat, "50");
+                model.full_distance = or(
+                    heat,
+                    if family == PublicFamily::Heater {
+                        "18"
+                    } else {
+                        "50"
+                    },
+                );
                 // The oil power plant has its range only here. The original
                 // shows its standard values and would save them.
                 let range = value(&["Powerplant", "IndustrializationDistance"]);
@@ -337,9 +353,22 @@ impl PublicModel {
         model
     }
 
-    /// `SAVEPUBLIC` (60752-60988): write every field into the `Asset` of `doc`.
-    /// `model_file` is the file of the chosen 3D model, if there is one.
+    /// Saves the building in the `Asset` of `doc`. `model_file` is the file of the chosen 3D
+    /// model, if there is one. Only what was changed is written; the original writes everything
+    /// its window shows and loses the rest.
     pub fn save(&self, doc: &mut Document, model_file: Option<&str>) -> Result<(), XmlError> {
+        let Some(asset) = doc.root_element() else {
+            return self.save_all(doc, model_file);
+        };
+        let before = Self::load(doc, asset);
+        doc.write_changes(
+            |old| before.save_all(old, None),
+            |new| self.save_all(new, model_file),
+        )
+    }
+
+    /// `SAVEPUBLIC` (60752-60988)
+    fn save_all(&self, doc: &mut Document, model_file: Option<&str>) -> Result<(), XmlError> {
         let oil = self.rail_input(doc) == OIL;
         doc.replace_node("Asset", "Template", &self.template)?;
         for (name, text) in [
@@ -548,7 +577,8 @@ impl PublicModel {
             &self.resolver_count
         };
         doc.create_child_node(resolver, "ResolverUnitCount", count)?;
-        for (name, text) in self.resolver.unwrap_or(Resolver::Arctic).fields() {
+        // The original takes the arctic one for a unit it does not know.
+        for (name, text) in self.resolver.map(Resolver::fields).unwrap_or_default() {
             doc.create_child_node(resolver, name, text)?;
             if *name == "SpecialUnit" {
                 let incidents = incidents.join(";");

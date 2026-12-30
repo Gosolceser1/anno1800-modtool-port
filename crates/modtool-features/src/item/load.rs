@@ -92,7 +92,15 @@ impl ItemModel {
             },
             item: ItemFields {
                 max_stack_size: text("Item/MaxStackSize"),
-                rarity: text("Item/Rarity").or_else(|| Some("Common".to_owned())),
+                rarity: text("Item/Rarity").or_else(|| {
+                    // The original shows "Common" for all of them.
+                    let of_template = match template.trim() {
+                        "QuestItem" | "QuestItemMagistrate" | "ItemWithUI" => "Quest",
+                        "FluffItem" => "Narrative",
+                        _ => "Common",
+                    };
+                    Some(of_template.to_owned())
+                }),
                 item_type: text("Item/ItemType"),
                 allocation: text("Item/Allocation")
                     .or_else(|| default_allocation_for_template(&template).map(str::to_owned)),

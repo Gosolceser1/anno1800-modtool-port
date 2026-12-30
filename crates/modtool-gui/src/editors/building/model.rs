@@ -568,7 +568,17 @@ impl BuildingModel {
             max_workers: text_at(&["Values", "FreeAreaProductivity", "MaxWorkerAmount"]),
             worker_pause: text_at(&["Values", "FreeAreaProductivity", "WorkerPause"]),
             num_modules: text_at(&["Values", "ModuleOwner", "ModuleLimits", "Main", "Limit"]),
-            build_radius: text_at(&["Values", "ModuleOwner", "ModuleBuildRadius"]),
+            build_radius: {
+                let radius = text_at(&["Values", "ModuleOwner", "ModuleBuildRadius"]);
+                let template = text_at(&["Template"]);
+                // Two templates have a radius for farms without one.
+                match template.trim() {
+                    "FarmBuilding_Electrifiable" | "FarmBuilding_Arctic" if radius.is_empty() => {
+                        "10".to_owned()
+                    }
+                    _ => radius,
+                }
+            },
             worker_unit: text_at(&["Values", "FreeAreaProductivity", "WorkerUnit"]),
             motorizable_type: text_at(&["Values", "Motorizable", "MotorizableType"]),
             free_area_type: text_at(&["Values", "FreeAreaProductivity", "FreeAreaType"]),

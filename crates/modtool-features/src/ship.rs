@@ -158,9 +158,17 @@ impl Ship {
         (!ship.guid.is_empty() && !ship.template.is_empty()).then_some(ship)
     }
 
-    /// The steps of `SAVEVEHICLE` (59433-59557) in their order. The ship is in
-    /// the first `<ModOp>` of `document`.
+    /// Saves the ship in the first `<ModOp>` of `document`. Only what was changed is written; the
+    /// original writes everything its window shows and loses the rest.
     pub fn write(&self, document: &mut Document) -> Result<(), XmlError> {
+        let Some(before) = Self::read(document) else {
+            return self.write_all(document);
+        };
+        document.write_changes(|old| before.write_all(old), |new| self.write_all(new))
+    }
+
+    /// The steps of `SAVEVEHICLE` (59433-59557) in their order.
+    fn write_all(&self, document: &mut Document) -> Result<(), XmlError> {
         const ASSET: &str = "ModOps/ModOp[1]/Asset";
         let section = |name: &str| format!("{ASSET}/Values/{name}");
 

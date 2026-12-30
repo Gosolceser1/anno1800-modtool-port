@@ -64,6 +64,9 @@ original that would lose work or show something wrong. Numbers are lines of
 - Item: the chances of the trade goods of the game are kept (the original sets them all to 20); values without a field in the window are kept, too.
 - Item: "Old Nate" is not listed as an origin of the items he crafts; his two boxes show it. The original lists him by mistake (the list of 50059 is not emptied before 50069) and then saves an entry for a reward pool that he (117422) does not have.
 - Item: a clone gets its own description number; adding a trader or target twice makes no second row; Enter without a supply does not set the residents to 0.
+- Ships, items and public buildings: saving writes only what was changed, like farms, factories and products. The original writes everything its windows show: an unchanged ship lost its skin names and influence type, an item its traits without an amount ("PerkPolyglot") and its difficulty (always "Hard", 56656), a police or fire station its units, texts and cooldown. With another template all shown values are written, because the new template has others.
+- Values that an object takes from its template are shown as they are: heat range 18, storage 100 of the harbour warehouse, influence type of trade union and harbour office, rarity "Quest" and "Narrative". The original shows 50, nothing, "None" and "Common".
+- Public building: "Show decals offshore" shows whether the building has a ground. The original ticks the box for every building on water (60335) and so adds one when it is saved.
 - Ship: the reset buttons of the five trade limits reset their own field. In the original all five write into the first one (73552 ff.).
 - Ship: changes made in the text editor survive saving.
 - Ship: "---" removes the projectile; `MultiSelectable` and the reroll cost write their own values; the skins of a clone get their own text numbers; the trade settings load without a message at the start.

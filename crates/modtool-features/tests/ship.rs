@@ -61,42 +61,30 @@ fn a_ship_is_read_as_the_editor_shows_it() {
     assert!(Ship::read(&Document::parse("<Asset><Values /></Asset>").unwrap()).is_none());
 }
 
+/// The original writes everything its window shows; here the rest of the ship stays as it is.
 #[test]
-fn saving_follows_the_steps_of_the_original() {
+fn saving_changes_only_what_was_changed() {
     let mut ship = Ship::read(&Document::parse(SHIP).unwrap()).unwrap();
     ship.attacker[3] = "7".to_owned();
+    ship.costs[1].ingredient = "1010196".to_owned();
+    ship.costs[1].amount = "5".to_owned();
     let xml = written(&ship);
-    for part in [
-        // Replaced entries stand last.
-        "</Values><Template>TradeShip</Template></Asset>",
-        "<Standard><Kept>1</Kept><GUID>100438</GUID><Name>Schooner</Name><IconFilename>data/ship.png</IconFilename><InfoDescription>1083</InfoDescription></Standard>",
-        "<Skins><SkinList><Item><SkinAssetGuid>133393</SkinAssetGuid></Item></SkinList></Skins></Object>",
-        "<Mesh><MeshPlacement>OnWaterSlope</MeshPlacement></Mesh>",
-        "<Selection><Selectable>1</Selectable><MultiSelectable>1</MultiSelectable></Selection>",
-        "<Walking><CargoFullFactor>0.8</CargoFullFactor><ForwardSpeed>4.4</ForwardSpeed><Acceleration />",
-        "<Attacker><ShootingTracking>Front</ShootingTracking><AttackRange /><LineOfSightRange /><ReloadTime /><BaseDamage>7</BaseDamage>",
-        "<ProjectileCount /><ProjectileAsset>11478</ProjectileAsset></Attacker>",
-        "<SelfHealPausedTimeIfAttacked>60500</SelfHealPausedTimeIfAttacked><CanBeAttackedByPlayer /></Attackable>",
-        "<ItemContainer><SlotCount>2</SlotCount><SocketCount>2</SocketCount><StackLimit>50</StackLimit></ItemContainer>",
-        "<Cost><Costs><Item><Ingredient>1010017</Ingredient><Amount>25</Amount></Item><Item><Ingredient /><Amount /></Item><Item><Ingredient /><Amount /></Item><Item><Ingredient /><Amount /></Item></Costs><InfluenceCostPoints>2</InfluenceCostPoints></Cost>",
-        "<ExpeditionAttributes><Item><Attribute>Navigation</Attribute><Amount>20</Amount></Item></ExpeditionAttributes><ItemDifficulties>Hard</ItemDifficulties><FluffText>1083</FluffText></ExpeditionAttribute></Values>",
-        // Other assets stay as they are.
-        "<ModOp Type=\"add\" GUID=\"1\"><Asset><Values><Standard><GUID>1</GUID></Standard></Values></Asset></ModOp>",
-    ] {
-        assert!(
-            xml.contains(&both_tags(part)),
-            "{part}\nis missing in\n{xml}"
+    let expected = both_tags(SHIP)
+        .replace(
+            "</ProjectileAsset></Attacker>",
+            "</ProjectileAsset><ShootingTracking>Front</ShootingTracking><BaseDamage>7</BaseDamage></Attacker>",
+        )
+        .replace(
+            "<Costs><Item><Amount>25</Amount></Item><Item><Ingredient>5</Ingredient></Item></Costs>",
+            "<Costs><Item><Ingredient>1010017</Ingredient><Amount>25</Amount></Item><Item><Ingredient>1010196</Ingredient><Amount>5</Amount></Item><Item><Ingredient></Ingredient><Amount></Amount></Item><Item><Ingredient></Ingredient><Amount></Amount></Item></Costs>",
         );
-    }
-    for part in [
-        "BuildPermit",
-        "GUIType",
-        "FixedSlotContent",
-        "ObjectPosition",
-        "InfluenceCostType",
-    ] {
-        assert!(!xml.contains(part), "{part}");
-    }
+    let head = |xml: &str| {
+        let (start, rest) = xml.split_once("<Standard>").unwrap();
+        let (standard, rest) = rest.split_once("</Standard>").unwrap();
+        (format!("{start}{rest}"), standard.to_owned())
+    };
+    assert_eq!(head(&xml).0, head(&expected).0);
+    assert!(head(&xml).1.contains("<Kept>1</Kept>"));
 }
 
 #[test]
@@ -114,8 +102,10 @@ fn airships_permits_and_empty_choices() {
     for part in [
         "<Mesh><ObjectPosition>Dynamic</ObjectPosition><MeshPlacement /></Mesh>",
         "<SpecialMovementType>AirConstantHeight</SpecialMovementType>",
-        "<PathPlannerLayer>Air</PathPlannerLayer></Walking>",
-        "<FixedSlotContent>1010566</FixedSlotContent></ItemContainer>",
+        "<PathPlannerLayer>Air</PathPlannerLayer>",
+        "<FixedSlotContent>1010566</FixedSlotContent>",
+        // Another template has other values of its own, so all of them are written.
+        "<StackLimit>50</StackLimit>",
         "<BuildPermit />",
         "<GUIType>Vehicle</GUIType>",
         "<Selectable>0</Selectable>",
@@ -168,6 +158,17 @@ fn a_ship_takes_its_place_in_the_shipyard() {
 }
 
 /// Saving a second time changes nothing, for every ship of the game.
+/// The sections of the first asset without the head.
+fn sections(document: &Document) -> Vec<String> {
+    let values = document
+        .select("ModOps/ModOp[1]/Asset/Values/*")
+        .into_iter();
+    values
+        .filter(|&section| document.name(section) != Some("Standard"))
+        .map(|section| document.subtree_to_string(section))
+        .collect()
+}
+
 #[test]
 fn every_ship_of_the_game_can_be_saved() {
     let Some(path) = std::env::var_os("MODTOOL_ASSETS_XML") else {
@@ -186,16 +187,9 @@ fn every_ship_of_the_game_can_be_saved() {
         let mut document =
             Document::parse(&format!("<ModOps><ModOp>{xml}</ModOp></ModOps>")).unwrap();
         let ship = Ship::read(&document).expect("a ship");
+        let before = sections(&document);
         ship.write(&mut document).unwrap();
-        let mut save_again = || {
-            let again = Ship::read(&document).expect("a saved ship");
-            again.write(&mut document).unwrap();
-            (again, document.to_string())
-        };
-        // New sections change places once.
-        let (again, first) = save_again();
-        assert_eq!((&again.guid, &again.walking), (&ship.guid, &ship.walking));
-        assert!(first == save_again().1, "{}", ship.guid);
+        assert_eq!(sections(&document), before, "{}", ship.guid);
     }
     assert!(ships >= 100, "{ships}");
 }
