@@ -1,158 +1,8 @@
-//! AutoIt Research / GODLIKE editor backend, ported from the recovered 5.5
-//! source (`_research/autoit/AssetEditor.decoded.au3`, SHA-256
-//! `0D2723C6…EF22F716`).
+//! Research editor: costs and working times of research objects, the
+//! population of the institute and its trigger (69535-69547, 69928-70585).
 //!
-//! This module ports the **data, XML and controller logic** of the research
-//! editor. Native Win32 widget creation, painting, message boxes and the
-//! modal event loop are the GUI crate's job and are listed in
-//! [GUI-only remainder](#gui-only-remainder).
-//!
-//! # What the original editor edits
-//!
-//! The Research Institute (`118940`) unlocks the *Godlike* research objects.
-//! Before editing, the legacy tool copies the editor working set into
-//! `Temp/Research`:
-//!
-//! * `EditorFiles/Godlike/*.xml` (or `GodlikeBonus/*.xml` when the bonus mod
-//!   is enabled) — the twelve `Godlike` assets and the Research Center asset;
-//! * `EditorFiles/ProgressBalancing/*.xml` — the `ProgressBalancing` assets
-//!   referenced through `ResearchCostConfig` / `CraftingCostBalancing`;
-//! * `EditorFiles/ResearchFeature/*.xml` — the `ResearchFeature` asset
-//!   (`120244`), which carries the workforce amounts/times per quality;
-//! * `EditorFiles/ResearchFeature/data/` — icons and texts copied into an
-//!   exported research mod.
-//!
-//! `SAVERESEARCH` then rewrites:
-//!
-//! * `120244 [ResearchFeature].xml`: the four workforce fields of
-//!   `ItemCraftingConfig/{Common,Uncommon,Rare,Epic,Legendary}`;
-//! * each `Godlike` asset: `CraftingConfig/*` and
-//!   `Godlike/CraftingCostBalancing`;
-//! * the matching `ProgressBalancing` asset: `ProgressBalancing/AbsoluteLimit`;
-//! * the Research Center asset `Maintenance/Maintenances` entry, which is
-//!   replaced by one maintenance item for the crafting workforce product.
-//!
-//! # Function map (AutoIt 5.5 line ranges)
-//!
-//! | AutoIt function | Lines | Rust entry point |
-//! |---|---|---|
-//! | `LOADRESEARCH` | 69535–69547 | [`ResearchEditor::load_mod`], [`import_research_package`], [`list_research_packages`] |
-//! | `RESTORERESEARCH` | 69928–69942 | [`restore_research`], [`ResearchEditor::restore`] |
-//! | `_GETRESEARCHSOURCEFILE` | 69943–69949 | [`get_research_source_file`] (returns the directory; callers enumerate `*.xml`) |
-//! | `REFRESHGODLIKES` | 69950–69988 | [`refresh_godlikes`] → [`GodlikeListRow`] |
-//! | `CREATERESEARCHGUI` | 69989–70245 | [`ResearchEditor`] (`open`, `reload`, `select`, `save_selected`, `toggle_bonus_mods`, `set_research_population`, `set_crafting_population`, `restore`, `load_mod`, `close`, `save_research`, `research_export_name`) |
-//! | `SAVERESEARCH` | 70246–70331 | [`save_research_data`], [`ResearchEditor::save_research`] |
-//! | `UPDATERESEARCH` | 70332–70431 | [`update_research_state`], [`ResearchEditor::reload`] |
-//! | `SAVEONERESEARCH` | 70432–70468 | [`save_one_research`], [`ResearchEditor::save_selected`] |
-//! | `UPDATEONERESEARCH` | 70469–70508 | [`update_one_research`], [`ResearchEditor::select`] |
-//! | `_XMLREPLACECHILDFILE` (dead in 5.5) | 70509–70520 | [`xml_replace_child_file`], [`xml_replace_child`] |
-//! | `_XMLCREATECOMMENTFILE` | 70521–70532 | [`xml_create_comment_file`], [`xml_create_comment`] |
-//! | `_XMLDELETENODEFILE` | 70533–70544 | [`xml_delete_nodes_file`], [`xml_delete_nodes`] |
-//! | `_XMLCREATECHILDNODEFILE` | 70545–70556 | [`xml_create_child_file`], [`xml_create_child`] |
-//! | `_XMLGETVALUEFILE` | 70557–70568 | [`xml_get_values_file`], [`xml_get_value_file`], [`xml_select_values`], [`xml_select_value`] |
-//! | `_LVGETSELTEXT` | 70569–70577 | [`lv_get_sel_text`] |
-//! | `_LVGETSELINDEX` | 70578–70585 | [`lv_get_sel_index`] |
-//!
-//! Related helper functions from other areas are reused: `CLEANSTRING`
-//! ([`crate::buildmenu::clean_string`]), `TEXTFORID`/`ICONFORID`
-//! ([`crate::buildmenu::NameTable`], [`crate::buildmenu::IconTable`]),
-//! `MINTOSEC`/`SECTOMIN` ([`min_to_sec`], [`sec_to_min`]), triggers
-//! ([`crate::triggers`]) and the standalone cost dialog ([`crate::costs`]).
-//!
-//! # Deliberate deviations (fixed AutoIt defects)
-//!
-//! 1. **Localized asset file names.** `SAVERESEARCH` and `UPDATERESEARCH`
-//!    hard-coded `118940 [Forschungsinstitut].xml` and
-//!    `120244 [ResearchFeature].xml`; other files were resolved by GUID
-//!    wildcard. Both now resolve by GUID prefix, so a localized or renamed
-//!    working copy is neither skipped nor restored over.
-//! 2. **Sub-second workforce times.** The legacy model stored `m:ss` strings
-//!    round-tripped through `SECTOMIN`/`MINTOSEC`, truncating milliseconds.
-//!    [`TimeValue`] keeps the original millisecond value for unchanged fields
-//!    and only reparses when the GUI text changes; the `m:ss` display is
-//!    identical.
-//! 3. **Clearing a workforce limit.** `SAVERESEARCH` only rewrote
-//!    `AbsoluteLimit` when the value was `> 0`, so explicitly clearing "Max.
-//!    points cost" left the old limit in the `ProgressBalancing` asset. A
-//!    value the user explicitly changes from positive to empty/zero is tracked
-//!    by [`CraftingCost::max_points_cost_cleared`] and now removes the node.
-//!    An untouched empty field leaves the balancing asset alone, preserving
-//!    the legacy behaviour when `SAVERESEARCH` forces a different
-//!    `CraftingCostBalancing` asset.
-//! 4. **Stale rows.** `UPDATERESEARCH` kept old `GODLIKEMM` values when a
-//!    Godlike or quality-config file/element was missing, and
-//!    `UPDATEONERESEARCH` silently left the previous form visible for an
-//!    unknown GUID. Missing files now clear the row and produce a warning;
-//!    unknown targets return [`ResearchError::UnknownTarget`].
-//! 5. **Numeric target coercion.** `SAVEONERESEARCH`/`UPDATEONERESEARCH`
-//!    compared `$ONLY_GUID <= 4` numerically, so a non-numeric GUID was
-//!    treated as quality `Common`. Targets are now typed
-//!    ([`GodlikeTarget`]); only list rows `0`–`4` are quality headers.
-//! 6. **Malformed XML from comments.** `_XMLCREATECOMMENTFILE` passed the
-//!    text straight to MSXML, which failed to save when the comment contained
-//!    `--`, ended in `-`, or contained XML-invalid control characters. Such
-//!    text is sanitised before insertion.
-//! 7. **File-helper errors and formatting.** The file helpers do not use a
-//!    global `$OBJDOC`: open/parse/`NoMatch` conditions are structured errors
-//!    (the legacy functions returned `-1` and could leave the previous
-//!    document active). Files are written through the project's atomic writer
-//!    with `.NET XmlDocument.Save`-style formatting. Namespace arguments are
-//!    accepted only as literal names; the tolerant DOM does not resolve XML
-//!    namespaces.
-//! 8. **`BEAUTIFYXML` wrapper.** The AutoIt wrapper deleted every line that
-//!    merely *contained* `<ModOps>`, `</ModOps>` or `<?xml `, which corrupts
-//!    files whose comments/text mention those strings. The port formats the
-//!    parsed document in place instead.
-//! 9. **Package import.** `UNPACKMOD` removed the working directory before
-//!    validating the package and interpolated `<!-- START -->` names straight
-//!    into paths. [`import_research_package`] parses and validates the complete
-//!    package in memory first and rejects path-separator file names.
-//! 10. **`GETSESSIONNAME`-style random names** are not in this module; see
-//!     `worldmap`. Export packaging (`PACKMOD`, `CREATEMODTAG`, `AUTOINSTALL`)
-//!     is performed by `modtool-gui::research_app` through
-//!     `packaging::package_mod` and `modtool-mods::ModStore`; this module only
-//!     validates/prepares the `res_...` package name ([`research_export_name`]).
-//! 11. **Trigger and cost integration.** `SAVERESEARCH`'s
-//!     `MODCREATETRIGGER`/`SAVETRIGGERS` half is delegated to
-//!     [`crate::triggers`] through [`ResearchEditor::save_research`]
-//!     (configurable via [`ResearchEditor::with_trigger_support`]); the
-//!     standalone cost dialog is [`crate::costs::CostEditor`], loaded by
-//!     [`ResearchEditor::reload_costs`]. `FINDTRIGGERS` full search is not
-//!     invoked here; the cached `_tTriggers/118940.xml` state is restored when
-//!     the generated trigger file is absent.
-//! 12. **Forced balancing GUIDs.** `SAVERESEARCH` always wrote
-//!     `GODLIKEBALANCEGUIDS[$Q]` into each Godlike asset, ignoring a
-//!     different loaded GUID. That legacy behaviour is preserved and the
-//!     in-memory model is updated to match.
-//! 13. **`BEAUTIFYXML` output for the Research Center asset.** The original
-//!     did not beautify `118940`; the port writes it with the same pretty
-//!     serializer (formatting only, no semantic change).
-//!
-//! # GUI-only remainder
-//!
-//! The native F52 window and controller wiring are ported in
-//! `modtool-gui::research_app`:
-//!
-//! * Widget creation/layout for `CREATERESEARCHGUI` (native F52 form),
-//!   icon blending, list-view checkboxes/colours/column widths, double-click
-//!   and Ctrl+S handling, button enable/disable, info overlays and confirm
-//!   dialogs. [`GodlikeListRow`] carries the list rows and background colours;
-//!   [`GodlikeSelection`] carries the form/icon/backdrop data
-//!   `UPDATEONERESEARCH` would set.
-//! * `QUICKLOAD`/`QUICKCHOICE` pickers (`picker_support`, `trigger_ui`,
-//!   `quickload`) for population/workforce/cost-ingredient/trigger targets and
-//!   the `LOADRESEARCH` package dialog.
-//! * `GETUSERVALUE` export-name dialog, `PACKMOD`, `CREATEMODTAG` and
-//!   `AUTOINSTALL` (implemented via `packaging::package_mod`,
-//!   `modtool_mods::ModStore` and native confirm prompts in `research_app`).
-//! * `FINDTRIGGERS` interactive candidate selection (`trigger_ui` pickers are
-//!   wired in `research_app`; the search/import backend lives in
-//!   [`crate::triggers`]).
-//! * `XML_GETCOSTS`/`CHECKCOSTS`/`CREATECOSTGUI` widgets (data comes from
-//!   [`crate::costs::CostEditor`], loaded here; the cost panel is in
-//!   `research_app`).
-//! * `TEXTFORID` label localisation: list labels are the English quality names;
-//!   the GUI translates them as `GUI_TRANSLATE` did.
+//! The files are copies of `EditorFiles\Godlike*`, `ProgressBalancing` and
+//! `ResearchFeature` in `Temp\Research`; an export packs them into one mod.
 
 pub use modtool_core::autoit::autoit_int;
 use std::fs;
@@ -161,18 +11,17 @@ use std::path::{Path, PathBuf};
 
 use modtool_core::asset_xml::{Document, NodeId, NodeKind};
 use modtool_mods::{Guid, GuidRegistry};
-use modtool_tools::common::{
-    csharp_inner_text, find_prefixed_xml, read_csharp_lines, read_document, write_atomic,
-};
+use modtool_tools::common::{csharp_inner_text, find_prefixed_xml, read_document};
 use modtool_tools::pretty::save_pretty;
 use modtool_tools::xpath;
 
-use crate::buildmenu::{IconTable, NameTable, clean_string};
-use crate::costs::{CostEditor, CostError};
+use crate::buildmenu::NameTable;
+use crate::docklands::{
+    DocklandsError, export_workspace, min_to_sec, ms_to_min_text, unpack_mod_into,
+};
 use crate::triggers::{
-    TriggerCacheStore, TriggerCreateOptions, TriggerError, TriggerMode, TriggerNames,
-    TriggerOutputOptions, TriggerRadioLayout, TriggerState, TriggerTarget, create_trigger_file,
-    handle_trigger_radio, read_trigger_state_file,
+    TriggerCacheStore, TriggerCreateOptions, TriggerError, TriggerMode, TriggerNames, TriggerState,
+    TriggerTarget, create_trigger_file, read_trigger_state_file,
 };
 
 // ---------------------------------------------------------------------------
@@ -226,6 +75,7 @@ pub const BONUS_MOD_FILE_PREFIX: &str = "2000006";
 
 /// GUID of the Research Institute (Research Center) asset.
 pub const RESEARCH_CENTER_GUID: &str = "118940";
+const RESEARCH_CENTER: u32 = 118_940;
 
 /// GUID of the `ResearchFeature` asset.
 pub const RESEARCH_FEATURE_GUID: &str = "120244";
@@ -295,9 +145,9 @@ pub enum ResearchError {
     /// The tolerant DOM rejected an edit.
     #[error(transparent)]
     Xml(#[from] modtool_core::asset_xml::XmlError),
-    /// The cost-editor backend failed.
+    /// Packing or unpacking a mod failed.
     #[error(transparent)]
-    Cost(#[from] CostError),
+    Package(#[from] DocklandsError),
     /// The trigger backend failed.
     #[error(transparent)]
     Trigger(#[from] TriggerError),
@@ -334,45 +184,9 @@ fn io_error(path: &Path, source: io::Error) -> ResearchError {
 // Pure time helpers (MINTOSEC 69376 / SECTOMIN 69385)
 // ---------------------------------------------------------------------------
 
-/// `MINTOSEC($INPUT)` (source 69376–69383): parse a minutes/seconds text into
-/// seconds. Returns `0` for non-positive input.
-///
-/// The original split on any character in `":. -,;"`, multiplied the first
-/// token by 60 and added the second token. This port ignores empty tokens and
-/// parses each token with [`autoit_int`]; a text without a colon is minutes
-/// (e.g. `"5"` → 300 seconds), a leading `-` is treated as a negative duration
-/// (→ `0`), and a malformed or non-positive value is `0` instead of `""` * 1000
-/// later.
-pub fn min_to_sec(text: &str) -> i64 {
-    // A negative duration is never meaningful; treating the leading '-' as a
-    // sign also avoids the delimiter split turning "-2:00" into "+2:00".
-    if text.trim_start().starts_with('-') {
-        return 0;
-    }
-    let mut parts = text
-        .split([':', '.', ' ', '-', ',', ';'])
-        .filter(|part| !part.is_empty());
-    let first = parts.next().map(autoit_int).unwrap_or(0);
-    let second = parts.next().map(autoit_int).unwrap_or(0);
-    let total = first.saturating_mul(60).saturating_add(second);
-    if total > 0 { total } else { 0 }
-}
-
-/// `SECTOMIN($INPUT)` (source 69385–69390): format seconds as `m:ss`.
-/// Non-positive input returns `""`; seconds are truncated to whole seconds.
-pub fn sec_to_min(seconds: i64) -> String {
-    if seconds <= 0 {
-        return String::new();
-    }
-    let minutes = seconds / 60;
-    let secs = seconds % 60;
-    format!("{minutes}:{secs:02}")
-}
-
-/// Milliseconds shown as `m:ss` (the exact expression used by the original:
-/// `SECTOMIN($VAL / 1000)`).
-pub fn millis_to_minutes_text(millis: i64) -> String {
-    sec_to_min(millis / 1000)
+/// `MINTOSEC(text) * 1000`
+fn millis_from_text(text: &str) -> i64 {
+    i64::try_from(min_to_sec(text).saturating_mul(1000)).unwrap_or(i64::MAX)
 }
 
 /// Normalise a GUI workforce-time text the way `SAVEONERESEARCH($UPDATE = 1)`
@@ -401,13 +215,13 @@ impl TimeValue {
     pub fn from_millis(millis: i64) -> Self {
         Self {
             millis,
-            text: millis_to_minutes_text(millis),
+            text: ms_to_min_text(u64::try_from(millis).unwrap_or(0)),
         }
     }
 
     /// Build from a `m:ss` (or minutes-only) text as `MINTOSEC * 1000`.
     pub fn from_text(text: &str) -> Self {
-        Self::from_millis(min_to_sec(text).saturating_mul(1000))
+        Self::from_millis(millis_from_text(text))
     }
 
     /// Exact milliseconds preserved for saving.
@@ -428,8 +242,7 @@ impl TimeValue {
         if trimmed == self.text {
             return;
         }
-        let millis = min_to_sec(trimmed).saturating_mul(1000);
-        *self = Self::from_millis(millis);
+        *self = Self::from_text(trimmed);
     }
 }
 
@@ -883,8 +696,6 @@ pub struct GodlikeSelection {
     pub form: GodlikeForm,
     /// Hidden balancing UUID field (`$IGUID_TR`).
     pub balancing_guid: String,
-    /// `$PICICON`: `icon_item.png` for quality rows, `ICONFORID` for items.
-    pub icon: String,
     /// Backdrop bitmap name (`back_<quality>.bmp` / `back_common.bmp`).
     pub backdrop: String,
     /// Quality header, if this is a quality row.
@@ -901,31 +712,23 @@ pub fn update_one_research(
     data: &ResearchData,
     target: &GodlikeTarget,
     names: &NameTable,
-    icons: &IconTable,
 ) -> Result<GodlikeSelection, ResearchError> {
     let cost = data
         .target_cost(target)
         .ok_or_else(|| ResearchError::UnknownTarget(target.key()))?;
-    let (label, icon, backdrop, quality) = match target {
+    let (label, backdrop, quality) = match target {
         GodlikeTarget::Quality(quality) => (
             quality.label().to_owned(),
-            "icon_item.png".to_owned(),
             quality.backdrop_file(),
             Some(*quality),
         ),
-        GodlikeTarget::Item(guid) => (
-            names.text_for_id(guid),
-            icons.icon_for_id(guid),
-            "back_common.bmp".to_owned(),
-            None,
-        ),
+        GodlikeTarget::Item(guid) => (names.text_for_id(guid), "back_common.bmp".to_owned(), None),
     };
     Ok(GodlikeSelection {
         target: target.clone(),
         label,
         form: cost.form(),
         balancing_guid: cost.balancing_guid.clone(),
-        icon,
         backdrop,
         quality,
     })
@@ -1172,237 +975,6 @@ pub fn xml_delete_nodes(
     Ok(removed)
 }
 
-/// `_XMLCREATECHILDNODE` (source 36628–36655) on a parsed document.
-///
-/// Appends a `<name>` element (with optional text) to every matching parent
-/// node. Returns the number of elements created; no matching parent is
-/// [`ResearchError::NoMatch`] (legacy `-1`). The legacy `$STRNAMESPC`
-/// namespace argument is not represented: names are inserted literally.
-pub fn xml_create_child(
-    document: &mut Document,
-    parent_xpath: &str,
-    name: &str,
-    data: &str,
-) -> Result<usize, ResearchError> {
-    let parents = xpath_nodes(document, parent_xpath)?;
-    if parents.is_empty() {
-        return Err(ResearchError::NoMatch {
-            xpath: parent_xpath.to_owned(),
-        });
-    }
-    for parent in &parents {
-        let child = document.new_element(name)?;
-        if !data.is_empty() {
-            document.set_text_content(child, data)?;
-        }
-        document.append_child(*parent, child)?;
-    }
-    Ok(parents.len())
-}
-
-/// `_XMLCREATECOMMENT` (source 36526–36546) on a parsed document.
-///
-/// Inserts a comment before the first child of the single matched node.
-/// Comment text is sanitised with [`xml_comment_text`] so the save cannot
-/// produce malformed XML. No matching node is [`ResearchError::NoMatch`].
-pub fn xml_create_comment(
-    document: &mut Document,
-    node_xpath: &str,
-    comment: &str,
-) -> Result<(), ResearchError> {
-    let root = require_root(document)?;
-    let Some(node) = xpath::select_single(document, root, node_xpath)? else {
-        return Err(ResearchError::NoMatch {
-            xpath: node_xpath.to_owned(),
-        });
-    };
-    let comment_node = document.new_comment(&xml_comment_text(comment))?;
-    document.prepend_child(node, comment_node)?;
-    Ok(())
-}
-
-/// `_XMLREPLACECHILD` (source 36939–36978) on a parsed document.
-///
-/// The legacy parameters named `$OBJOLDNODE` (an XPath selecting old nodes)
-/// and `$OBJNEWNODE` (the replacement *element name*). Each matched element is
-/// replaced by a new element with that name, carrying over all attributes and
-/// child nodes. Returns the number of replaced elements; no match is
-/// [`ResearchError::NoMatch`]. The dead `_XMLREPLACECHILDFILE` wrapper only
-/// reopened the last working document around this function.
-pub fn xml_replace_child(
-    document: &mut Document,
-    old_nodes_xpath: &str,
-    new_name: &str,
-) -> Result<usize, ResearchError> {
-    let old_nodes = xpath_nodes(document, old_nodes_xpath)?;
-    if old_nodes.is_empty() {
-        return Err(ResearchError::NoMatch {
-            xpath: old_nodes_xpath.to_owned(),
-        });
-    }
-    let mut replaced = 0usize;
-    for old in old_nodes {
-        if document.parent(old).is_none() {
-            continue;
-        }
-        let replacement = document.new_element(new_name)?;
-        let attributes: Vec<(String, String)> = document
-            .attrs(old)
-            .iter()
-            .map(|attribute| (attribute.name().to_owned(), attribute.value().into_owned()))
-            .collect();
-        for (name, value) in attributes {
-            document.set_attr(replacement, &name, &value)?;
-        }
-        let children: Vec<NodeId> = document.children(old).collect();
-        for child in children {
-            document.append_child(replacement, child)?;
-        }
-        let parent = document.parent(old).unwrap_or_else(|| document.root());
-        document.insert_before(parent, old, replacement)?;
-        document.remove(old)?;
-        replaced += 1;
-    }
-    Ok(replaced)
-}
-
-/// Read an XML file for the legacy file helpers.
-fn read_helper_document(path: &Path) -> Result<Document, ResearchError> {
-    if !path.is_file() {
-        return Err(ResearchError::MissingFile(path.to_path_buf()));
-    }
-    Ok(read_document(path)?)
-}
-
-fn save_helper_document(path: &Path, document: &Document) -> Result<(), ResearchError> {
-    Ok(save_pretty(document, path)?)
-}
-
-/// `_XMLGETVALUEFILE` (source 70557–70568): load `file` and return the
-/// `_XMLGETVALUE` array for `xpath`.
-///
-/// `Ok(None)` is the legacy `-1` sentinel (no matching node). A missing or
-/// unreadable file is an error instead of `-1`; this is the deliberate
-/// deviation documented on the module.
-pub fn xml_get_values_file(
-    file: &Path,
-    xpath_expression: &str,
-) -> Result<Option<Vec<String>>, ResearchError> {
-    let document = read_helper_document(file)?;
-    xml_select_values(&document, xpath_expression)
-}
-
-/// `_XMLGETVALUEFILE` first value: `None` means no matching node / legacy
-/// `-1`.
-pub fn xml_get_value_file(
-    file: &Path,
-    xpath_expression: &str,
-) -> Result<Option<String>, ResearchError> {
-    let document = read_helper_document(file)?;
-    xml_select_value(&document, xpath_expression)
-}
-
-/// `_XMLDELETENODEFILE` (source 70533–70544): delete all nodes matching
-/// `xpath` from `file`, save it and return the number removed.
-pub fn xml_delete_nodes_file(file: &Path, xpath_expression: &str) -> Result<usize, ResearchError> {
-    let mut document = read_helper_document(file)?;
-    let removed = xml_delete_nodes(&mut document, xpath_expression)?;
-    save_helper_document(file, &document)?;
-    Ok(removed)
-}
-
-/// `_XMLCREATECHILDNODEFILE` (source 70545–70556): append a child element to
-/// every node matching `parent_xpath` in `file`, save it and return the count.
-pub fn xml_create_child_file(
-    file: &Path,
-    parent_xpath: &str,
-    name: &str,
-    data: &str,
-) -> Result<usize, ResearchError> {
-    let mut document = read_helper_document(file)?;
-    let created = xml_create_child(&mut document, parent_xpath, name, data)?;
-    save_helper_document(file, &document)?;
-    Ok(created)
-}
-
-/// `_XMLCREATECOMMENTFILE` (source 70521–70532): insert a comment before the
-/// first child of the node matching `node_xpath` in `file`.
-pub fn xml_create_comment_file(
-    file: &Path,
-    node_xpath: &str,
-    comment: &str,
-) -> Result<(), ResearchError> {
-    let mut document = read_helper_document(file)?;
-    xml_create_comment(&mut document, node_xpath, comment)?;
-    save_helper_document(file, &document)?;
-    Ok(())
-}
-
-/// `_XMLREPLACECHILDFILE` (dead in 5.5; source 70509–70520): replace the
-/// elements matched by `old_nodes_xpath` in `file` with new elements named
-/// `new_name`, carrying over attributes and children.
-pub fn xml_replace_child_file(
-    file: &Path,
-    old_nodes_xpath: &str,
-    new_name: &str,
-) -> Result<usize, ResearchError> {
-    let mut document = read_helper_document(file)?;
-    let replaced = xml_replace_child(&mut document, old_nodes_xpath, new_name)?;
-    save_helper_document(file, &document)?;
-    Ok(replaced)
-}
-
-/// `_XMLCREATEFILE` (source 36158–36224): create an XML file with the given
-/// root element and declaration.
-///
-/// * When `overwrite` is false and the file exists, [`ResearchError::AlreadyExists`]
-///   is returned (the original showed a MessageBox and aborted).
-/// * When `overwrite` is true and the file exists, a `.old` copy is kept, as
-///   the original did.
-/// * The created document is `<?xml version="1.0"?>` followed by the empty root
-///   element. Subsequent helpers can then add children.
-pub fn create_xml_file(path: &Path, root: &str, overwrite: bool) -> Result<(), ResearchError> {
-    if path.exists() {
-        if !overwrite {
-            return Err(ResearchError::AlreadyExists(path.to_path_buf()));
-        }
-        // `_XMLCREATEFILE` copies the existing file to `<path>.old` (it
-        // appends the suffix; it does not replace the `.xml` extension).
-        let mut old_name = path.as_os_str().to_os_string();
-        old_name.push(".old");
-        let old_path = PathBuf::from(old_name);
-        fs::copy(path, &old_path).map_err(|source| io_error(&old_path, source))?;
-    }
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        fs::create_dir_all(parent).map_err(|source| io_error(parent, source))?;
-    }
-    let bytes = format!("<?xml version=\"1.0\"?>\r\n<{root} />");
-    write_atomic(path, bytes.as_bytes())?;
-    Ok(())
-}
-
-/// `_LVGETSELTEXT` (source 70569–70577): text of the first selected list row
-/// in column `sub`.
-///
-/// The legacy helper concatenated all selected indices with `|` and used the
-/// first; single-selection is the only behaviour used by the callers. An
-/// unselected/out-of-range row or column returns `""`.
-pub fn lv_get_sel_text(row: Option<&[String]>, sub: usize) -> String {
-    row.and_then(|columns| columns.get(sub))
-        .cloned()
-        .unwrap_or_default()
-}
-
-/// `_LVGETSELINDEX` (source 70578–70585): first selected list index.
-///
-/// The original returned `""` when nothing was selected; Rust returns
-/// `Option<usize>`.
-pub fn lv_get_sel_index(selected: Option<usize>) -> Option<usize> {
-    selected
-}
-
 // ---------------------------------------------------------------------------
 // Layout and file resolution
 // ---------------------------------------------------------------------------
@@ -1417,8 +989,6 @@ pub struct ResearchLayout {
     app_dir: PathBuf,
     work_dir: PathBuf,
     editor_files: PathBuf,
-    new_mods_dir: PathBuf,
-    sorter_prefix: String,
 }
 
 impl ResearchLayout {
@@ -1428,10 +998,8 @@ impl ResearchLayout {
         let app_dir = app_dir.into();
         Self {
             editor_files: app_dir.join("EditorFiles"),
-            new_mods_dir: app_dir.join("new_mods"),
             app_dir,
             work_dir: work_dir.into(),
-            sorter_prefix: "_".to_owned(),
         }
     }
 
@@ -1445,18 +1013,6 @@ impl ResearchLayout {
     /// Override the `EditorFiles` source directory.
     pub fn with_editor_files(mut self, editor_files: impl Into<PathBuf>) -> Self {
         self.editor_files = editor_files.into();
-        self
-    }
-
-    /// Override the `new_mods` package directory.
-    pub fn with_new_mods_dir(mut self, new_mods_dir: impl Into<PathBuf>) -> Self {
-        self.new_mods_dir = new_mods_dir.into();
-        self
-    }
-
-    /// Override `SORTER()` (`"_"` when ModTool mods sort first, else `""`).
-    pub fn with_sorter(mut self, sorter_prefix: impl Into<String>) -> Self {
-        self.sorter_prefix = sorter_prefix.into();
         self
     }
 
@@ -1475,21 +1031,6 @@ impl ResearchLayout {
         &self.editor_files
     }
 
-    /// `new_mods` directory.
-    pub fn new_mods_dir(&self) -> &Path {
-        &self.new_mods_dir
-    }
-
-    /// `SORTER()` prefix.
-    pub fn sorter_prefix(&self) -> &str {
-        &self.sorter_prefix
-    }
-
-    /// `res/` directory (`$APPRES`).
-    pub fn res_dir(&self) -> PathBuf {
-        self.app_dir.join("res")
-    }
-
     /// `Temp/Research` is safe to remove recursively only when it is a real
     /// subdirectory that does not coincide with the app/source tree.
     fn validate_work_dir(&self) -> Result<(), ResearchError> {
@@ -1497,7 +1038,6 @@ impl ResearchLayout {
             || self.work_dir.parent().is_none()
             || self.work_dir == self.app_dir
             || self.work_dir == self.editor_files
-            || self.work_dir == self.new_mods_dir
         {
             return Err(ResearchError::Invalid(format!(
                 "refusing to use unsafe research work directory {}",
@@ -1915,8 +1455,6 @@ pub struct SaveReport {
     pub fields_written: usize,
     /// Generated trigger file, when trigger persistence is enabled.
     pub trigger_file: Option<PathBuf>,
-    /// Trigger cache file, when trigger persistence is enabled.
-    pub trigger_cache_file: Option<PathBuf>,
     /// Non-fatal problems.
     pub warnings: Vec<String>,
 }
@@ -2170,231 +1708,8 @@ pub fn save_research_data(
 }
 
 // ---------------------------------------------------------------------------
-// LOADRESEARCH package import (69535–69547 + SEPMODLOAD 58796 / UNPACKMOD 69493)
-// ---------------------------------------------------------------------------
-
-/// Result of [`import_research_package`].
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct ImportReport {
-    /// Package directory name chosen (without the `_res_` prefix).
-    pub package: String,
-    /// Working directory that was replaced.
-    pub work_dir: PathBuf,
-    /// Asset wrapper XML files recreated from the package `assets.xml`.
-    pub extracted_files: Vec<String>,
-    /// Non-fatal problems.
-    pub warnings: Vec<String>,
-}
-
-/// List the available `res_` packages in `new_mods` (`SEPMODLOAD` source
-/// 58796–58808).
-///
-/// Directory names are `<sorter>res_<name>`; the returned names have the
-/// prefix stripped, matching the `$CHOICES` quick-choice list. Order is
-/// deterministic (case-insensitive name order).
-pub fn list_research_packages(layout: &ResearchLayout) -> Result<Vec<String>, ResearchError> {
-    let dir = layout.new_mods_dir();
-    if !dir.is_dir() {
-        return Ok(Vec::new());
-    }
-    let prefix = format!("{}res_", layout.sorter_prefix());
-    let mut names: Vec<String> = fs::read_dir(dir)
-        .map_err(|source| io_error(dir, source))?
-        .filter_map(Result::ok)
-        .filter(|entry| entry.path().is_dir())
-        .filter_map(|entry| entry.file_name().into_string().ok())
-        .filter(|name| name.starts_with(&prefix))
-        .map(|name| name[prefix.len()..].to_owned())
-        .filter(|name| !name.is_empty())
-        .collect();
-    names.sort_by_key(|name| name.to_ascii_lowercase());
-    Ok(names)
-}
-
-fn validate_package_file_name(name: &str) -> Result<String, ResearchError> {
-    let trimmed = name.trim();
-    if trimmed.is_empty()
-        || trimmed.contains('/')
-        || trimmed.contains('\\')
-        || trimmed.contains(':')
-        || trimmed == "."
-        || trimmed == ".."
-        || trimmed.contains('\0')
-    {
-        return Err(ResearchError::Invalid(format!(
-            "invalid file name in mod package: {name:?}"
-        )));
-    }
-    Ok(trimmed.to_owned())
-}
-
-/// Split the packaged `assets.xml` produced by `PACKMOD` into per-asset
-/// wrappers (`<!-- START name -->` … `<!-- END name -->`).
-///
-/// Returns `(file_name, file_bytes)` pairs; the bytes are the valid
-/// `<?xml version="1.0"?>` + `<ModOps>` wrapper. Malformed marker blocks are an
-/// error instead of silently truncating.
-fn split_packaged_assets(lines: &[String]) -> Result<Vec<(String, Vec<u8>)>, ResearchError> {
-    let mut files: Vec<(String, Vec<u8>)> = Vec::new();
-    let mut index = 0usize;
-    while index < lines.len() {
-        let line = &lines[index];
-        let Some(start) = line.find("<!-- START ") else {
-            index += 1;
-            continue;
-        };
-        let rest = &line[start + "<!-- START ".len()..];
-        let name_part = rest.split("-->").next().unwrap_or("");
-        let name = validate_package_file_name(name_part)?;
-        index += 1;
-        let mut body: Vec<String> = Vec::new();
-        let mut closed = false;
-        while index < lines.len() {
-            let current = &lines[index];
-            if current.contains("<!-- END ") {
-                closed = true;
-                index += 1;
-                break;
-            }
-            if !current.contains("<ModOps>")
-                && !current.contains("</ModOps>")
-                && !current.contains("<?xml version")
-            {
-                body.push(current.clone());
-            }
-            index += 1;
-        }
-        if !closed {
-            return Err(ResearchError::Invalid(format!(
-                "unterminated package block for {name}"
-            )));
-        }
-        let mut content = String::new();
-        content.push_str("<?xml version=\"1.0\"?>\r\n<ModOps>\r\n");
-        for body_line in &body {
-            content.push_str(body_line);
-            content.push_str("\r\n");
-        }
-        content.push_str("</ModOps>\r\n");
-        files.push((name, content.into_bytes()));
-    }
-    Ok(files)
-}
-
-/// `UNPACKMOD` (source 69493–69527) for a research package plus the
-/// `LOADRESEARCH` data part: replace the working directory with the packaged
-/// `data/` tree and recreate each per-asset XML wrapper from `assets.xml`.
-///
-/// The package is fully parsed and validated before the existing working
-/// directory is touched (the legacy code removed it first, then discovered a
-/// missing `assets.xml`). `assets.xml` itself is removed from the working copy,
-/// as in the original.
-pub fn import_research_package(
-    layout: &ResearchLayout,
-    package: &str,
-) -> Result<ImportReport, ResearchError> {
-    layout.validate_work_dir()?;
-    let package_name = package.trim();
-    if package_name.is_empty()
-        || package_name.contains('/')
-        || package_name.contains('\\')
-        || package_name == "."
-        || package_name == ".."
-    {
-        return Err(ResearchError::Invalid(format!(
-            "invalid package name: {package:?}"
-        )));
-    }
-    let package_dir = layout
-        .new_mods_dir()
-        .join(format!("{}res_{package_name}", layout.sorter_prefix()));
-    if !package_dir.is_dir() {
-        return Err(ResearchError::MissingFile(package_dir));
-    }
-    let package_assets = package_dir.join("data/config/export/main/asset/assets.xml");
-    if !package_assets.is_file() {
-        return Err(ResearchError::MissingFile(package_assets));
-    }
-    let package_data = package_dir.join("data");
-    if !package_data.is_dir() {
-        return Err(ResearchError::MissingFile(package_data));
-    }
-    // AutoIt `FileWriteLine` wrote packages in the Windows ANSI code page;
-    // newer packages are UTF-8. Decode UTF-8 first and fall back to a
-    // byte-preserving Latin-1/CP1252 approximation instead of failing on a
-    // legacy package with umlauts.
-    let package_bytes =
-        fs::read(&package_assets).map_err(|source| io_error(&package_assets, source))?;
-    let package_text = match std::str::from_utf8(&package_bytes) {
-        Ok(text) => text.to_owned(),
-        Err(_) => package_bytes.iter().map(|byte| char::from(*byte)).collect(),
-    };
-    let lines = read_csharp_lines(&package_text);
-    let extracted = split_packaged_assets(&lines)?;
-
-    // Everything is validated; now replace the working set.
-    if layout.work_dir().exists() {
-        fs::remove_dir_all(layout.work_dir())
-            .map_err(|source| io_error(layout.work_dir(), source))?;
-    }
-    fs::create_dir_all(layout.work_dir()).map_err(|source| io_error(layout.work_dir(), source))?;
-    let destination_data = layout.work_dir().join("data");
-    let copy = modtool_tools::common::copy_tree(&package_data, &destination_data, false, true)?;
-
-    let mut report = ImportReport {
-        package: package_name.to_owned(),
-        work_dir: layout.work_dir().to_path_buf(),
-        extracted_files: Vec::new(),
-        warnings: copy.warnings,
-    };
-    for (name, bytes) in extracted {
-        let path = layout.work_dir().join(&name);
-        // Beautify each recreated wrapper, matching UNPACKMOD's BEAUTIFYXML
-        // call. Parse first so a malformed wrapper is reported rather than
-        // written.
-        let document = modtool_core::asset_xml::Document::parse_bytes(&bytes).map_err(|error| {
-            ResearchError::Invalid(format!("invalid package XML for {name}: {error}"))
-        })?;
-        save_pretty(&document, &path)?;
-        report.extracted_files.push(name);
-    }
-    let copied_assets = destination_data.join("config/export/main/asset/assets.xml");
-    if copied_assets.exists() {
-        fs::remove_file(&copied_assets).map_err(|source| io_error(&copied_assets, source))?;
-    }
-    Ok(report)
-}
-
-/// Prepare the `res_` package name used by the Research Export MOD button
-/// (source 70220–70241).
-///
-/// `CLEANSTRING` is applied; a non-empty name without the `res_` prefix gets
-/// it; an empty cleaned name returns `None` (the original showed the dialog
-/// again). `PACKMOD`, `CREATEMODTAG` and `AUTOINSTALL` are performed by
-/// `modtool-gui::research_app` (`packaging::package_mod` + `ModStore`).
-pub fn research_export_name(raw: &str) -> Option<String> {
-    let cleaned = clean_string(raw);
-    if cleaned.is_empty() {
-        return None;
-    }
-    if cleaned.starts_with("res_") {
-        Some(cleaned)
-    } else {
-        Some(format!("res_{cleaned}"))
-    }
-}
-
-// ---------------------------------------------------------------------------
 // ResearchEditor controller
 // ---------------------------------------------------------------------------
-
-fn read_cached_trigger_state(
-    layout: &ResearchLayout,
-) -> Result<Option<TriggerState>, ResearchError> {
-    let store = TriggerCacheStore::new(layout.editor_files());
-    let restored = store.load_state(Guid::new(118_940))?;
-    Ok(restored.map(|restore| restore.state))
-}
 
 /// Result of toggling the "Bonus Mods" checkbox.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -2411,175 +1726,53 @@ pub struct BonusToggleReport {
     pub warnings: Vec<String>,
 }
 
-/// GUI-ready controller for the Research / GODLIKE editor.
-///
-/// It owns the working state modelled by `GODLIKEMM` and the `CREATERESEARCHGUI`
-/// button handlers. Every method returns data or a structured error; the GUI
-/// is responsible for dialogs, widget state and painting.
-///
-/// Typical flow:
-///
-/// 1. [`ResearchEditor::open`] runs `RESTORERESEARCH(0)` (copying any missing
-///    working files without deleting existing ones), loads the assets, seeds
-///    the default trigger state, loads `118940` costs and selects the first
-///    `Common` list row as `CREATERESEARCHGUI` does.
-/// 2. `refresh_godlikes(&editor.names, editor.bonus_mods)` populates the list;
-///    `editor.select(target)` fills the five edit fields.
-/// 3. Buttons call [`ResearchEditor::save_selected`],
-///    [`ResearchEditor::toggle_bonus_mods`],
-///    [`ResearchEditor::set_research_population`],
-///    [`ResearchEditor::set_crafting_population`],
-///    [`ResearchEditor::restore`], [`ResearchEditor::load_mod`],
-///    [`ResearchEditor::save_research`] and [`ResearchEditor::close`].
+/// The Research editor without its window.
 #[derive(Debug, Clone)]
 pub struct ResearchEditor {
-    /// Paths used for source reads and working writes.
     pub layout: ResearchLayout,
-    /// Working research state (`GODLIKEMM`, populations, trigger state).
     pub data: ResearchData,
-    /// `TEXTFORID`/`ICONFORID` dictionary used for labels.
+    /// Names of the research objects.
     pub names: NameTable,
-    /// Icon dictionary used by [`ResearchEditor::select`].
-    pub icons: IconTable,
-    /// `$G_BONUS_MOD_RESEARCH`.
+    /// `$G_BONUS_MOD_RESEARCH`
     pub bonus_mods: bool,
-    /// `$CBAUTOSAVE` (checked by default in `CREATERESEARCHGUI`).
-    pub autosave: bool,
-    /// `$BTSAVEGODLIKEAUTO_VAL` (0 = normal save writes time updates, 1 = auto).
-    pub auto_save_selected: bool,
-    /// Current five edit-field values.
+    /// The five input fields and their ticks.
     pub form: GodlikeForm,
-    /// Current "save ticked values" checkboxes.
     pub checks: GodlikeChecks,
-    /// Last selected list target.
-    pub selected: Option<GodlikeTarget>,
-    /// Standalone cost dialog state for the Research Center asset.
-    pub costs: CostEditor,
-    /// Guid registry used when the trigger half of `SAVERESEARCH` runs.
-    pub trigger_registry: GuidRegistry,
-    /// Options for the generated Research Institute trigger.
+    /// GUIDs in use, for the trigger of the institute.
+    pub registry: GuidRegistry,
     pub trigger_options: TriggerCreateOptions,
-    /// `TEXTFORID` names for trigger comments.
     pub trigger_names: TriggerNames,
-    /// Generate `ResearchInstituteTrigger.xml` and the trigger cache on save.
-    pub persist_triggers: bool,
-    /// Report of the last load/refresh.
-    pub last_update: Option<UpdateReport>,
+    /// The `EditorFiles` folder that remembers the trigger (`SAVETRIGGERS`).
+    pub trigger_cache: PathBuf,
 }
 
 impl ResearchEditor {
-    /// Build an editor over `layout` with the given name dictionary and bonus
-    /// flag. No files are read until [`ResearchEditor::open`]/[`reload`].
-    ///
-    /// Trigger persistence is enabled by default with an empty
-    /// [`GuidRegistry`]; use [`ResearchEditor::with_trigger_support`] to seed
-    /// the registry and provide trigger names/options.
     pub fn new(layout: ResearchLayout, names: NameTable, bonus_mods: bool) -> Self {
         Self {
+            trigger_cache: layout.app_dir().join("EditorFiles"),
             layout,
             data: ResearchData::default(),
             names,
-            icons: IconTable::default(),
             bonus_mods,
-            autosave: true,
-            auto_save_selected: false,
             form: GodlikeForm::default(),
             checks: GodlikeChecks::ALL,
-            selected: None,
-            costs: CostEditor::default(),
-            trigger_registry: GuidRegistry::new(),
+            registry: GuidRegistry::new(),
             trigger_options: TriggerCreateOptions::default(),
             trigger_names: TriggerNames::new(),
-            persist_triggers: true,
-            last_update: None,
         }
     }
 
-    /// Open and load the editor.
-    pub fn open(
-        layout: ResearchLayout,
-        names: NameTable,
-        bonus_mods: bool,
-    ) -> Result<Self, ResearchError> {
-        let mut editor = Self::new(layout, names, bonus_mods);
-        // CREATERESEARCHGUI starts with RESTORERESEARCH(0): copy any missing
-        // working files from EditorFiles without deleting existing ones.
-        restore_research(&editor.layout, bonus_mods, false)?;
-        editor.reload()?;
-        // CREATERESEARCHGUI clicks the first Godlike list row (Common) and
-        // runs UPDATEONERESEARCH(0) before entering the message loop.
-        let _ = editor.select(&GodlikeTarget::Quality(Quality::Common));
-        Ok(editor)
+    /// Copy missing files (`RESTORERESEARCH(0)`) and load all.
+    pub fn open(&mut self) -> Result<UpdateReport, ResearchError> {
+        restore_research(&self.layout, self.bonus_mods, false)?;
+        self.reload()
     }
 
-    /// Configure the trigger half of `SAVERESEARCH`.
-    pub fn with_trigger_support(
-        mut self,
-        registry: GuidRegistry,
-        options: TriggerCreateOptions,
-        names: TriggerNames,
-    ) -> Self {
-        self.trigger_registry = registry;
-        self.trigger_options = options;
-        self.trigger_names = names;
-        self.persist_triggers = true;
-        self
-    }
-
-    /// Disable generation of the trigger file/cache on save (only the research
-    /// XML data files are written).
-    pub fn without_trigger_persistence(mut self) -> Self {
-        self.persist_triggers = false;
-        self
-    }
-
-    /// `UPDATERESEARCH` (and the `FINDTRIGGERS` cache branch when the generated
-    /// trigger file is absent): reload the working assets into `data` and load
-    /// the standalone costs for the Research Center.
+    /// `UPDATERESEARCH` (70332). The remembered trigger is only looked up when
+    /// the window opens (`FINDTRIGGERS`), so that a restore shows the defaults.
     pub fn reload(&mut self) -> Result<UpdateReport, ResearchError> {
-        let mut report = update_research_state(&self.layout, self.bonus_mods, &mut self.data)?;
-        if report.trigger_file.is_none() {
-            match read_cached_trigger_state(&self.layout) {
-                Ok(Some(state)) => self.data.trigger_state = state,
-                Ok(None) => {}
-                Err(error) => {
-                    report
-                        .warnings
-                        .push(format!("could not read cached trigger state: {error}"));
-                }
-            }
-        }
-        self.selected = None;
         self.form = GodlikeForm::default();
-        self.reload_costs_if_possible();
-        self.last_update = Some(report.clone());
-        Ok(report)
-    }
-
-    fn reload_costs_if_possible(&mut self) {
-        match find_research_center_file(&self.layout) {
-            Ok(Some(path)) => {
-                let _ = self.costs.load(&path);
-            }
-            _ => {
-                self.costs = CostEditor::default();
-            }
-        }
-    }
-
-    /// `XML_GET_COSTS` (source 68856–68880): reload the standalone cost slots
-    /// from the current Research Center asset.
-    pub fn reload_costs(&mut self) -> Result<Option<PathBuf>, ResearchError> {
-        match find_research_center_file(&self.layout)? {
-            Some(path) => {
-                self.costs.load(&path)?;
-                Ok(Some(path))
-            }
-            None => {
-                self.costs = CostEditor::default();
-                Ok(None)
-            }
-        }
+        update_research_state(&self.layout, self.bonus_mods, &mut self.data)
     }
 
     /// `REFRESHGODLIKES`: list rows for the current dictionary and bonus flag.
@@ -2589,8 +1782,7 @@ impl ResearchEditor {
 
     /// `UPDATEONERESEARCH`: select a list target and return its form data.
     pub fn select(&mut self, target: &GodlikeTarget) -> Result<GodlikeSelection, ResearchError> {
-        let selection = update_one_research(&self.data, target, &self.names, &self.icons)?;
-        self.selected = Some(target.clone());
+        let selection = update_one_research(&self.data, target, &self.names)?;
         self.form = selection.form.clone();
         Ok(selection)
     }
@@ -2629,29 +1821,19 @@ impl ResearchEditor {
         Ok(saved)
     }
 
-    /// `SAVEONERESEARCH($GUID, 1)` followed by the `UPDATEONERESEARCH` refresh:
-    /// save one row and return its updated selection. Useful for the
-    /// double-click / Ctrl+S handlers.
-    pub fn save_and_select(
-        &mut self,
-        target: &GodlikeTarget,
-        update: bool,
-    ) -> Result<GodlikeSelection, ResearchError> {
-        self.save_one(target, update)?;
-        self.select(target)
+    /// `LOADRESEARCH` (69535): replace the work with a mod of `new_mods`.
+    pub fn import_mod(&mut self, package: &Path) -> Result<UpdateReport, ResearchError> {
+        self.layout.validate_work_dir()?;
+        unpack_mod_into(package, self.layout.work_dir(), &[RESEARCH_FEATURE_FILE])?;
+        self.data = ResearchData::default();
+        self.reload()
     }
 
-    /// `LOADRESEARCH`: import a `new_mods/<sorter>res_<name>` package into
-    /// `Temp/Research` and reload the state. Returns the import and update
-    /// reports.
-    pub fn load_mod(
-        &mut self,
-        package: &str,
-    ) -> Result<(ImportReport, UpdateReport), ResearchError> {
-        let import = import_research_package(&self.layout, package)?;
-        self.data = ResearchData::default();
-        let update = self.reload()?;
-        Ok((import, update))
+    /// `$BTEXPORTRESEARCH` (70224): save and write the mod folder `target`.
+    pub fn export_mod(&mut self, target: &Path) -> Result<SaveReport, ResearchError> {
+        let report = self.save_research()?;
+        export_workspace(self.layout.work_dir(), target, "Research settings")?;
+        Ok(report)
     }
 
     /// `BTRESTORERESEARCH` handler (source 70190–70200): force-restore the
@@ -2791,82 +1973,40 @@ impl ResearchEditor {
         Ok(true)
     }
 
-    /// `SAVERESEARCH` including `MODCREATETRIGGER` and `SAVETRIGGERS`: write
-    /// the data files and, when `persist_triggers` is enabled, generate
-    /// `Temp/Research/ResearchInstituteTrigger.xml` and the
-    /// `EditorFiles/_tTriggers/118940.xml` cache.
-    ///
-    /// Trigger failures are reported as warnings on the save report (the data
-    /// files are still written); the caller can inspect them or disable trigger
-    /// persistence with [`ResearchEditor::without_trigger_persistence`].
+    /// `SAVERESEARCH` (70246) with the trigger of the institute.
     pub fn save_research(&mut self) -> Result<SaveReport, ResearchError> {
         let mut report = save_research_data(&self.layout, &mut self.data)?;
-        if self.persist_triggers {
-            let trigger_path = self.layout.work_dir().join(RESEARCH_TRIGGER_FILE);
-            let asset = Guid::new(
-                RESEARCH_CENTER_GUID
-                    .parse::<u32>()
-                    .expect("research center GUID is numeric"),
-            );
-            match create_trigger_file(
-                &trigger_path,
-                &mut self.trigger_registry,
-                asset,
-                &self.data.trigger_state,
-                &self.trigger_options,
-                &self.trigger_names,
-            ) {
-                Ok(outcome) => {
-                    report.trigger_file = Some(outcome.path);
-                    let store = TriggerCacheStore::new(self.layout.editor_files());
-                    match store.save_state(asset, &self.data.trigger_state, true) {
-                        Ok(crate::triggers::TriggerCacheSave::Saved { path }) => {
-                            report.trigger_cache_file = Some(path);
-                        }
-                        Ok(crate::triggers::TriggerCacheSave::SkippedRetail) => {}
-                        Err(error) => report
-                            .warnings
-                            .push(format!("could not save trigger cache: {error}")),
-                    }
-                }
-                Err(error) => report
-                    .warnings
-                    .push(format!("could not generate research trigger: {error}")),
-            }
-        } else {
-            report
-                .warnings
-                .push("trigger persistence disabled; trigger file not written".to_owned());
-        }
+        let path = self.layout.work_dir().join(RESEARCH_TRIGGER_FILE);
+        self.release_trigger_guids(&path);
+        let asset = Guid::new(RESEARCH_CENTER);
+        create_trigger_file(
+            &path,
+            &mut self.registry,
+            asset,
+            &self.data.trigger_state,
+            &self.trigger_options,
+            &self.trigger_names,
+        )?;
+        report.trigger_file = Some(path);
+        TriggerCacheStore::new(&self.trigger_cache).save_state(
+            asset,
+            &self.data.trigger_state,
+            true,
+        )?;
         Ok(report)
     }
 
-    /// `$BTCLOSERESEARCH` handler (source 70207–70214): when autosave is
-    /// checked, run `SAVERESEARCH`; otherwise leave the working files as they
-    /// are. Returns the save report when a save was performed.
-    pub fn close(&mut self) -> Result<Option<SaveReport>, ResearchError> {
-        if self.autosave {
-            let report = self.save_research()?;
-            Ok(Some(report))
-        } else {
-            Ok(None)
+    /// The trigger file is written again; its old GUIDs are free for that.
+    fn release_trigger_guids(&mut self, path: &Path) {
+        let Ok(old) = read_trigger_state_file(path) else {
+            return;
+        };
+        let mut registry = GuidRegistry::with_range(self.registry.base(), self.registry.max());
+        for guid in self.registry.guids() {
+            if !old.trigger_guids.contains(&guid) {
+                registry.insert(guid, "used");
+            }
         }
-    }
-
-    /// `HANDLETRIGGERRADIO` data for the trigger state: which radio is checked
-    /// and which controls become enabled/visible. The native GUI applies the
-    /// updates.
-    pub fn trigger_radio_layout(&self) -> TriggerRadioLayout {
-        handle_trigger_radio(self.data.trigger_state.mode)
-    }
-
-    /// The `TriggerOutputOptions` currently used for research triggers (the
-    /// legacy `MODCREATETRIGGER` options).
-    pub fn trigger_output_options(&self) -> &TriggerOutputOptions {
-        &self.trigger_options.output
+        self.registry = registry;
     }
 }
-
-// ---------------------------------------------------------------------------
-// Tests live in tests/research.rs
-// ---------------------------------------------------------------------------

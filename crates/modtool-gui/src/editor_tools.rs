@@ -361,23 +361,34 @@ impl Tools<'_> {
         message_box(self.hwnd, text, APP_TITLE, YES_NO) == ID_YES
     }
 
-    /// `ASKAUTOINSTALL` (58842) and `AUTOINSTALL` (54390) for a finished mod
-    /// folder. Without a configured game folder there is nothing to install to.
+    fn settings(&self) -> modtool_features::settings::Settings {
+        modtool_features::settings::Settings::load(&crate::paths::home(self.resources))
+            .map(|load| load.settings)
+            .unwrap_or_default()
+    }
+
+    /// `ASKAUTOINSTALL` (58842) for a finished mod folder. Without a configured
+    /// game folder there is nothing to install to.
     pub(crate) fn ask_auto_install(&self, folder: &std::path::Path) {
+        if crate::paths::install_dir(self.resources).is_none() {
+            return;
+        }
+        if self.settings().auto_install
+            || self.ask(&crate::form::translate(self.lang, "Install MOD?"))
+        {
+            self.install_mod(folder);
+        }
+    }
+
+    /// `AUTOINSTALL` (54390): copy a finished mod folder to the game.
+    pub(crate) fn install_mod(&self, folder: &std::path::Path) {
         use modtool_mods::store::{CollisionPolicy, InstallRequest, ModStore};
         let Some(mods) = crate::paths::install_dir(self.resources) else {
             return;
         };
-        let settings =
-            modtool_features::settings::Settings::load(&crate::paths::home(self.resources))
-                .map(|load| load.settings)
-                .unwrap_or_default();
-        if !settings.auto_install && !self.ask(&crate::form::translate(self.lang, "Install MOD?")) {
-            return;
-        }
         let request = InstallRequest::new(folder)
             .with_name(folder.file_name().unwrap_or_default().to_string_lossy())
-            .with_collision(if settings.backup_mods {
+            .with_collision(if self.settings().backup_mods {
                 CollisionPolicy::Backup
             } else {
                 CollisionPolicy::Replace

@@ -836,20 +836,6 @@ pub(crate) fn template_editor_kind(template: &str) -> Option<EditorKind> {
         .map(|index| KINDS[index])
 }
 
-/// If `guid` belongs to another one of the five main editors, return that
-/// editor kind (caller queues the GUID with [`request_load_guid`] and asks the
-/// loop to switch). `current` is the editor performing the lookup.
-pub(crate) fn cross_editor_kind_for_guid(
-    loaded: Option<&crate::loader::LoadedCatalog>,
-    editor_files: Option<&Path>,
-    guid: &str,
-    current: EditorKind,
-) -> Option<EditorKind> {
-    let template = template_for_guid(loaded, editor_files, guid)?;
-    let kind = template_editor_kind(&template)?;
-    (kind != current).then_some(kind)
-}
-
 /// True when [`run`] should execute the startup orchestration before entering
 /// the editor loop: normal interactive launches only; `--skip-startup`, the
 /// evidence/test helpers and `--no-load` skip it.
