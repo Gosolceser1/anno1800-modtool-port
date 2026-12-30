@@ -35,6 +35,7 @@ use crate::form_data_public::{PUBLIC_CONTROLS, PUBLIC_MENUS, PUBLIC_WINDOW};
 use crate::history_side::HistoryHost;
 use crate::html_ui::{HtmlCommand, HtmlPanel, HtmlPanelOptions};
 use crate::infomsg_ui::COL_BACK;
+use crate::load_helpers::show_guid;
 use crate::loader::{CatalogLoader, LoadTarget, LoadedCatalog, LoaderEvent, load_object};
 use crate::menu_panel::{self, MenuPanel, PanelHost, PanelObject, menu_use, set_rows_mode};
 use crate::model_viewer::{
@@ -55,7 +56,6 @@ use crate::vehicle::modops_wrapper;
 /// Building of the first start: the Trade Union.
 pub const DEFAULT_PUBLIC_GUID: &str = "1010516";
 
-const MOD_GUID_BASE: u64 = 1_400_000_000;
 /// `$G_ONLINE_BUILDMENU` (38332).
 const ONLINE_BUILD_MENU_URL: &str =
     "https://annomodtool.wixsite.com/main/kopie-von-baumen%C3%BC-probleme";
@@ -795,7 +795,7 @@ impl PublicApp {
     fn show(&mut self, model: &PublicModel) {
         let form = &self.form;
         let name_and_guid = |guid: &str| format!("{} ({guid})", self.texts.text_for_id(guid));
-        self.show_guid(&model.guid);
+        show_guid(&self.form, &model.guid);
         form.set_text("$INAME", &model.name);
         form.set_text("$IGUID_D", &model.description_guid);
         form.set_text("$BTTEMPLATE", &model.template);
@@ -968,14 +968,6 @@ impl PublicApp {
             arctic,
             africa,
         }
-    }
-
-    /// `UPDATEGUIDLABEL` (50552)
-    fn show_guid(&self, guid: &str) {
-        self.form.set_text("$IGUID", guid);
-        let own = guid.trim().parse::<u64>().unwrap_or(0) >= MOD_GUID_BASE;
-        self.form
-            .set_bk_color_var("$IGUID", Some(if own { 15_843_084 } else { 14_340_007 }));
     }
 
     fn set_model_guid(&self, guid: &str) {
@@ -1908,7 +1900,7 @@ impl PublicApp {
         let used: Vec<u32> = guid.parse().into_iter().collect();
         let description = free_guid_with_extra(loaded, self.allocator.as_ref(), &used);
         self.form.set_text("$INAME", name);
-        self.show_guid(&guid);
+        show_guid(&self.form, &guid);
         self.form.set_text("$IGUID_D", &description);
         if let Some(building) = self.building.as_mut() {
             building.own_texts.push(description);
@@ -2111,7 +2103,7 @@ impl PublicApp {
             .find(|(var, _)| self.form.is_checked(var))
             .map(|(_, resolver)| resolver);
         let guid = self.guid();
-        self.show_guid(&guid);
+        show_guid(&self.form, &guid);
         self.draw_pictures();
         crate::trigger_panel::show(&self.form, &self.resources, &self.trigger);
         self.check_resolver();

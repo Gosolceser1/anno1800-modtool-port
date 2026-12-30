@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use modtool_features::buildmenu::{
     BuildMenuLayout, UpdateBuildMenusOptions, update_build_menus_with_progress,
 };
+use modtool_features::icons::{IconLibrary, object_saved};
 use modtool_features::modmanager::{
     PickupLayout, mod_get_guid, pickup_mods_internal, remember_production_chains, sorter,
     underscore_mods,
@@ -395,10 +396,11 @@ pub(crate) fn load_modtool_block(editor_files: Option<&Path>, guid: &str) -> Opt
     if !file.to_string_lossy().contains("_MOD].xml") {
         return None;
     }
-    crate::quicksave::load_modtool_data(&file)
+    let block = crate::quicksave::load_modtool_data(&file)
         .map_err(|error| eprintln!("warning: {error}"))
-        .ok()
-        .flatten()
+        .ok()?;
+    // 48867: a mod without the block counts as made in 2020.
+    Some(block.unwrap_or_else(|| ModToolBlock::without_data(guid)))
 }
 
 /// `$_XMLWORKINGFILE` (50405): a copy of the loaded object for `$BTFINDER`,
@@ -466,7 +468,7 @@ pub(crate) fn after_save(
     resources: &Resources,
     app_root: &Path,
     loaded: Option<&mut LoadedCatalog>,
-    texts: &mut GameTexts,
+    texts: &GameTexts,
     result: &CreateModResult,
     saved: &SavedMod<'_>,
 ) {
@@ -485,6 +487,7 @@ pub(crate) fn after_save(
         texts.insert(saved.description_guid, saved.description);
     }
     pick_up_mod(
+        resources,
         app_root,
         loaded,
         &result.folder_name,
@@ -505,6 +508,7 @@ pub(crate) fn after_save(
 
 /// `PICKUPMODS` (47788) for one saved mod.
 pub(crate) fn pick_up_mod(
+    resources: &Resources,
     app_root: &Path,
     loaded: Option<&mut LoadedCatalog>,
     folder_name: &str,
@@ -513,34 +517,47 @@ pub(crate) fn pick_up_mod(
 ) {
     let mut names = GameTextDictionary::new();
     names.add_text(guid, name);
-    pick_up(app_root, folder_name, &names, loaded);
+    pick_up(resources, app_root, folder_name, &names, loaded);
 }
 
 /// `PICKUPMODS` (47788) and `SCANOBJECTIO` for the folder `name` of `new_mods`:
-/// its object appears in `EditorFiles`, and icons, regions and templates come
-/// from the catalog.
+/// its object appears in `EditorFiles`, the caches and the catalog.
 fn pick_up(
+    resources: &Resources,
     app_root: &Path,
     name: &str,
     names: &GameTextDictionary,
     loaded: Option<&mut LoadedCatalog>,
 ) {
-    let layout =
-        PickupLayout::new(app_root).with_modtool_first(settings(app_root).modtool_first);
-    let report =
-        match pickup_mods_internal(&layout, names, &layout.new_mods_dir, Some(name), false) {
-            Ok(report) => report,
-            Err(error) => {
-                eprintln!("warning: PICKUPMODS: {error}");
-                return;
-            }
-        };
+    let layout = PickupLayout::new(app_root).with_modtool_first(settings(app_root).modtool_first);
+    let report = match pickup_mods_internal(&layout, names, &layout.new_mods_dir, Some(name), false)
+    {
+        Ok(report) => report,
+        Err(error) => {
+            eprintln!("warning: PICKUPMODS: {error}");
+            return;
+        }
+    };
     for warning in &report.warnings {
         eprintln!("warning: {warning}");
     }
     let temp = app_root.join("Temp");
     if let Err(error) = remember_production_chains(&temp, &report.production_chains) {
         eprintln!("warning: production chains of the mods: {error}");
+    }
+    let compatibility = resources.compatibility();
+    let modgraphics = app_root.join("modgraphics");
+    let changed = IconLibrary::change_modtool_caches(app_root, &compatibility, |library| {
+        for file in report
+            .picked
+            .iter()
+            .filter_map(|mod_| mod_.editor_files.first())
+        {
+            object_saved(library, &modgraphics, file, &compatibility);
+        }
+    });
+    if let Err(error) = changed {
+        eprintln!("warning: caches: {error}");
     }
     if let Some(loaded) = loaded {
         loaded.refresh_mods();
@@ -554,7 +571,7 @@ pub(crate) fn pick_up_mods(
     lang: Lang,
     mods: &[String],
     mut loaded: Option<&mut LoadedCatalog>,
-    texts: &mut GameTexts,
+    texts: &GameTexts,
 ) {
     let home = crate::paths::home(resources);
     for name in mods {
@@ -572,7 +589,7 @@ pub(crate) fn pick_up_mods(
                 dialogs::add_used_guid(guid);
             }
         }
-        pick_up(&home, name, &names, loaded.as_deref_mut());
+        pick_up(resources, &home, name, &names, loaded.as_deref_mut());
     }
 }
 

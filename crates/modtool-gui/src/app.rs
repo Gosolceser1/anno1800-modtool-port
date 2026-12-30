@@ -2199,7 +2199,7 @@ impl App {
             .combo_set_items("$CBCIVLEVEL", &model.civ_options, Some(civ_index));
 
         // Standard object.
-        self.show_guid(&model.guid);
+        crate::load_helpers::show_guid(&self.form, &model.guid);
         self.form.set_text("$IGUID_D", &model.description_guid);
         self.form.set_text("$INAME", &model.name);
         self.form.set_text("$IDESC", &model.description);
@@ -2355,7 +2355,7 @@ impl App {
         model.trigger = crate::trigger_panel::read(form);
         crate::trigger_panel::show(form, &self.resources, &model.trigger);
         let guid = model.guid.clone();
-        self.show_guid(&guid);
+        crate::load_helpers::show_guid(&self.form, &guid);
     }
 
     // -----------------------------------------------------------------
@@ -2506,7 +2506,7 @@ impl App {
         let source = std::mem::replace(&mut model.guid, guid.clone());
         self.form.set_text("$INAME", &name);
         model.name = name;
-        self.show_guid(&guid);
+        crate::load_helpers::show_guid(&self.form, &guid);
         // The original keeps the listed consumers, but exports them without
         // their values.
         if let Some(demand) = self.demand.as_ref()
@@ -2515,14 +2515,6 @@ impl App {
             message_box(self.form.hwnd, &error, APP_TITLE, 0x30);
         }
         self.refresh_demand_panel();
-    }
-
-    /// `UPDATEGUIDLABEL` (50552)
-    fn show_guid(&self, guid: &str) {
-        self.form.set_text("$IGUID", guid);
-        let own = guid.trim().parse::<u64>().unwrap_or(0) >= MOD_GUID_BASE;
-        self.form
-            .set_bk_color_var("$IGUID", Some(if own { 15_843_084 } else { 14_340_007 }));
     }
 
     fn dispatch_main(&mut self, event: UiEvent) {

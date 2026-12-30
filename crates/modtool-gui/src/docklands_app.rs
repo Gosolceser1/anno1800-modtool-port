@@ -421,7 +421,7 @@ impl DocklandsApp {
             config.mods_root = dir.clone();
         }
         let names = load_names(&resources, lang);
-        let icon_table = crate::research_app::icon_library_from_resources(&resources);
+        let icon_table = resources.icon_library();
         let controller = DocklandsController::with_names(config, names);
         let form = create_form(&resources, lang, &opts)?;
         attach_updown_buddies(&form);
@@ -3224,13 +3224,8 @@ fn trigger_target_value<'a>(state: &'a DockTriggerState, var: &str) -> &'a DockT
 /// Game text dictionary for the UI language (`TEXTFORID`), from the game
 /// `texts_<language>.xml`.
 fn load_names(resources: &Resources, lang: Lang) -> GameTextDictionary {
-    let mut dictionary = GameTextDictionary::new();
-    if let Some(path) = resources.texts_path(lang)
-        && let Ok(loaded) = GameTextDictionary::from_game_texts_xml(&path)
-    {
-        dictionary = loaded;
-    }
-    dictionary
+    let texts = resources.load_texts(lang).unwrap_or_default();
+    GameTextDictionary::from_pairs(texts.pairs())
 }
 
 /// Default backend configuration: shipped `EditorFiles/TradeContractFeature`

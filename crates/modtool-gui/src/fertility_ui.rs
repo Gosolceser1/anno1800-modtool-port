@@ -146,7 +146,6 @@ use modtool_core::asset_xml::Document;
 use modtool_features::editors::{
     FERTILITY_FIELDS, FERTILITY_GUIDS, FERTILITY_REGION_RIDS, FERTILITY_ROWS, FertilityCheck,
     FertilityChecks, NameMap, fert_close_farm_fix_mod, fert_restore, fert_save, fert_update,
-    name_map_from_texts_doc,
 };
 use modtool_features::settings::HelpAnchor;
 
@@ -580,16 +579,8 @@ fn standard_guids(xml: &str) -> Vec<String> {
 
 /// `TEXTFORID` name map for `fert_save`'s farm-field comments.
 fn text_name_map(resources: &Resources, lang: Lang) -> NameMap {
-    let Some(path) = resources.texts_path(lang) else {
-        return NameMap::new();
-    };
-    let Ok(text) = fs::read_to_string(&path) else {
-        return NameMap::new();
-    };
-    let Ok(doc) = Document::parse(&text) else {
-        return NameMap::new();
-    };
-    name_map_from_texts_doc(&doc)
+    let texts = resources.load_texts(lang).unwrap_or_default();
+    texts.pairs().into_iter().collect()
 }
 
 /// `UNPACKMOD($PACKAGE, $APPTEMP & "Fertility")` (58796–58841 caller): copy

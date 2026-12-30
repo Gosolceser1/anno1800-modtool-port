@@ -73,6 +73,7 @@ pub mod iteminfo_ui;
 pub mod itempreview_ui;
 mod language_ui;
 mod list_order;
+pub mod load_helpers;
 pub mod loader;
 pub mod menu_panel;
 pub mod messages;
