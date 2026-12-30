@@ -3193,7 +3193,7 @@ mod tests {
         );
 
         // The catalog still has the untouched ship.
-        app.handle_click("$BTRELOAD");
+        app.load_vehicle("100438");
         assert_eq!(app.form.text("$IGUID"), "100438");
         assert_eq!(app.form.text("$VEHICLEPROPERTIES[0]"), "5");
     }

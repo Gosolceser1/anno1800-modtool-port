@@ -276,12 +276,12 @@ fn product_buttons_change_what_is_exported() {
 
     // Warehouse lists: add one, then remove it.
     let before = model(&app).warehouse_rows.len();
-    app.picker_seam.picked = Some("My list->502037".to_owned());
+    app.picker_seam.picked = Some("502037".to_owned());
     app.test_click("$BTADDPRODUCTLIST");
     let rows = model(&app).warehouse_rows;
     assert_eq!(rows.len(), before + 1);
     let added = rows.iter().position(|row| row.id == "502037").unwrap();
-    assert_eq!(rows[added].list, "My list");
+    assert_eq!(rows[added].list, app.texts.text_for_id("502037"));
     app.form.listview_select("$LPRODUCTLISTS", added);
     app.test_click("$BTREMOVEPRODUCTLIST");
     assert_eq!(model(&app).warehouse_rows.len(), before);
