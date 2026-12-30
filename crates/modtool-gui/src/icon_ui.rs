@@ -8,12 +8,11 @@
 //! * Painting follows the preview wherever the window is; the original assumed
 //!   the top left corner of the screen.
 //! * Black pixels stay when a stroke starts before a colour was chosen.
-//! * Escape closes the editor without writing; Cancel writes the unchanged
-//!   picture, like the original.
+//!
+//! Enter and Escape do nothing (43415), Cancel writes the unchanged picture.
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use windows_sys::Win32::Foundation::{HWND, POINT};
 use windows_sys::Win32::Graphics::Gdi::ScreenToClient;
@@ -26,9 +25,10 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use image::{Rgba, RgbaImage};
 
 use modtool_features::icons::{
-    AssetLookups, IconLibrary, IconLibraryReport, generate_icon_library_with_progress, topng,
+    AssetLookups, IconLibrary, IconLibraryReport, generate_icon_library,
 };
 use modtool_features::translation::GuiTranslations;
+use modtool_formats::dds::decode_dds_rgba;
 
 use crate::editor_tools::{ctrl_pressed, shift_pressed};
 use crate::file_dialog::{pick_file, pick_folder};
@@ -152,16 +152,15 @@ fn run_modal<D: ModalCore>(mut dialog: D, parent: HWND, modal: bool) -> D::Outpu
 // Image helpers (pure Rust)
 // ---------------------------------------------------------------------------
 
-static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
-
-/// Decode PNG/BMP/JPG through `image`; `.dds` goes through the pure-Rust
-/// `modtool_features::icons::topng` converter in a private temporary folder.
+/// The first picture of a `.dds` file, or a PNG, BMP or JPG.
 pub fn decode_image(path: &Path) -> Result<RgbaImage, String> {
     if path
         .extension()
         .is_some_and(|extension| extension.eq_ignore_ascii_case("dds"))
     {
-        return decode_dds_image(path);
+        let bytes =
+            fs::read(path).map_err(|error| format!("cannot read {}: {error}", path.display()))?;
+        return decode_dds_rgba(&bytes, 0).map_err(|error| format!("{}: {error}", path.display()));
     }
     decode_raster(path)
 }
@@ -175,28 +174,6 @@ fn decode_raster(path: &Path) -> Result<RgbaImage, String> {
         .decode()
         .map_err(|error| format!("cannot decode {}: {error}", path.display()))?;
     Ok(decoded.to_rgba8())
-}
-
-fn decode_dds_image(path: &Path) -> Result<RgbaImage, String> {
-    let bytes =
-        fs::read(path).map_err(|error| format!("cannot read {}: {error}", path.display()))?;
-    let counter = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let dir =
-        std::env::temp_dir().join(format!("modtool-icon-ui-{}-{counter}", std::process::id()));
-    fs::create_dir_all(&dir)
-        .map_err(|error| format!("cannot create {}: {error}", dir.display()))?;
-    let dds = dir.join("icon.dds");
-    let result = (|| {
-        fs::write(&dds, &bytes)
-            .map_err(|error| format!("cannot write {}: {error}", dds.display()))?;
-        let conversions = topng(&dds, false).map_err(|error| error.to_string())?;
-        let conversion = conversions
-            .first()
-            .ok_or_else(|| format!("DDS {} produced no image", path.display()))?;
-        decode_raster(&conversion.destination)
-    })();
-    let _ = fs::remove_dir_all(&dir);
-    result
 }
 
 fn encode_png(image: &RgbaImage) -> Result<Vec<u8>, String> {
@@ -1169,201 +1146,52 @@ pub fn get_item_image(
 // GENICONLIB menu trigger (52234–52237)
 // ---------------------------------------------------------------------------
 
-/// Lifecycle stage of the F38 GENICONLIB progress overlay passed to a
-/// [`GenIconProgressHook`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum GenIconStage {
-    /// `_PROGRESSON` (43152 → 63160–63186): the overlay window was created
-    /// and shown; the parent is disabled while it is open.
-    Opened,
-    /// `_PROGRESSSET` (43156 / 43175 → 63217–63236): the percentage was
-    /// updated from the backend `(processed, total)` callback.
-    Updated,
-}
-
-/// Observer of the real F38 [`ProgressOverlay`] during a `GENICONLIB` run
-/// (tests/embedding): called synchronously at [`GenIconStage::Opened`] and
-/// every [`GenIconStage::Updated`] while the overlay is
-/// alive. After [`generate_icon_library_with_options`] returns, the overlay
-/// window has been destroyed.
-pub type GenIconProgressHook = Box<dyn FnMut(&ProgressOverlay, GenIconStage)>;
-
-/// F38 progress overlay options for [`generate_icon_library_with_options`]
-/// (`_PROGRESSON` / `_PROGRESSSET` / `_PROGRESSOFF`, 43152 / 43156 / 43175 /
-/// 43176 → 63160–63245).
-pub struct GenIconOptions {
-    /// `$PARENT` / `GETPARENTGUI()`: owner of the F38 overlay and window
-    /// disabled while it is open (`None` = no owner and nothing to disable).
-    pub parent: Option<HWND>,
-    /// Create the real F38 progress overlay (default `true`). `false` runs
-    /// headless (no window; the hook is never called).
-    pub show_progress: bool,
-    /// Observer of the live F38 overlay (`Opened` / `Updated` / `Closed`).
-    pub progress_hook: Option<GenIconProgressHook>,
-}
-
-impl Default for GenIconOptions {
-    fn default() -> Self {
-        Self {
-            parent: None,
-            show_progress: true,
-            progress_hook: None,
-        }
-    }
-}
-
-impl GenIconOptions {
-    /// Default options: F38 overlay enabled, no parent, no hook.
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Set `$PARENT` (overlay owner and disabled window).
-    pub fn with_parent(mut self, parent: HWND) -> Self {
-        self.parent = Some(parent);
-        self
-    }
-
-    /// Enable/disable the real F38 progress overlay (default enabled).
-    pub fn with_show_progress(mut self, enabled: bool) -> Self {
-        self.show_progress = enabled;
-        self
-    }
-
-    /// Observe the real F38 overlay (`Opened` / `Updated` / `Closed`).
-    pub fn with_progress_hook(
-        mut self,
-        hook: impl FnMut(&ProgressOverlay, GenIconStage) + 'static,
-    ) -> Self {
-        self.progress_hook = Some(Box::new(hook));
-        self
-    }
-}
-
-/// Result of [`generate_icon_library_with_options`].
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct GenIconLibraryOutcome {
-    /// Backend `GENICONLIB` report.
-    pub report: IconLibraryReport,
-    /// `Some(error)` when the F38 overlay could not be created; generation
-    /// still ran and `report` is valid.
-    pub progress_overlay_error: Option<String>,
-}
-
-/// `_PROGRESSSET(100 * $COUNT / $ODICTICONS.Count)` (43156) and the final
-/// `_PROGRESSSET(100)` (43175) as an integer 0..=100 percentage.
-fn icon_library_percent(processed: usize, total: usize) -> i32 {
-    // Empty dictionary: the backend only emits the final (0, 0) for
-    // `_PROGRESSSET(100)` (checked_div(0) -> None -> 100).
-    let scaled = processed.min(total).saturating_mul(100);
-    scaled.checked_div(total).unwrap_or(100) as i32
-}
-
-/// `GENICONLIB` (43150) into `destination`.
-///
-/// The F38 [`ProgressOverlay`] (`ProgressKind::Main`, 460×87, topmost) is
-/// opened before the backend runs (`_PROGRESSON`, 43152 → 63160–63186) with
-/// main text `translate(lang, "Creating icon library...")` and sub text
-/// `"in .\\Icons"`, driven by the backend's `(processed, total)` callback
-/// (`_PROGRESSSET`, 43156 / 43175 → 63217–63236) and closed on both success
-/// and error (`_PROGRESSOFF`, 43176 → 63237–63245). Overlay creation failure
-/// is recorded in [`GenIconLibraryOutcome::progress_overlay_error`] and
-/// generation still runs.
-pub fn generate_icon_library_with_options(
-    lang: Lang,
-    resources: &Resources,
-    library: &IconLibrary,
-    destination: &Path,
-    options: GenIconOptions,
-) -> Result<GenIconLibraryOutcome, String> {
-    let texts = resources.load_texts(lang).unwrap_or_default();
-    let texts = texts.dictionary();
-    let local = resources.cache_dir().join("local");
-    let gui = GuiTranslations::load(&local.join(lang.gui_file_name())).ok();
-    let t_all = resources
-        .editor_files
-        .clone()
-        .unwrap_or_default()
-        .join("_tAll");
-    let lookups = AssetLookups {
-        texts: &texts,
-        translations: gui.as_ref(),
-        t_all_dir: &t_all,
-    };
-
-    // _PROGRESSON(GT("Creating icon library..."), "in .\Icons", -1, -1,
-    // $PARENT) (43152): opened before DirCreate/GENICONLIB. Creation failure
-    // is recorded, never fatal.
-    let mut hook = options.progress_hook;
-    let mut overlay: Option<ProgressOverlay> = None;
-    let mut progress_overlay_error = None;
-    if options.show_progress {
-        let main_text = translate(lang, "Creating icon library...");
-        let mut progress = ProgressOptions::main(main_text, r"in .\Icons");
-        progress.parent = options.parent;
-        match ProgressOverlay::open(&progress, resources) {
-            Ok(opened) => {
-                if let Some(hook) = hook.as_mut() {
-                    hook(&opened, GenIconStage::Opened);
-                }
-                overlay = Some(opened);
-            }
-            Err(error) => progress_overlay_error = Some(error),
-        }
-    }
-
-    let result = {
-        let mut on_progress = |processed: usize, total: usize| {
-            let Some(overlay) = overlay.as_mut() else {
-                return;
-            };
-            overlay.set_percent(icon_library_percent(processed, total));
-            if let Some(hook) = hook.as_mut() {
-                hook(overlay, GenIconStage::Updated);
-            }
-        };
-        generate_icon_library_with_progress(library, destination, &lookups, &mut on_progress)
-    };
-
-    // _PROGRESSOFF($PARENT) (43176): close and re-enable the parent on both
-    // success and error.
-    drop(overlay);
-
-    result
-        .map(|report| GenIconLibraryOutcome {
-            report,
-            progress_overlay_error,
-        })
-        .map_err(|error| error.to_string())
-}
-
-/// Tools menu handler `$M_DEFICONLIB` (52234–52237):
-/// `DirCreate(@ScriptDir & "\Icons")`; `FileSelectFolder(GT("Select
-/// destination folder"), @ScriptDir & "\Icons", 0, "")`; if a folder was
-/// chosen run `GENICONLIB($DST)` inside the F38 [`ProgressOverlay`] owned by
-/// `parent` (editor window). Returns `None` when cancelled or on error (error
-/// shown in a message box).
-pub fn select_and_generate_icon_library(
+/// `GENICONLIB` (43150) with its progress window.
+pub fn create_icon_library(
     parent: HWND,
     lang: Lang,
     resources: &Resources,
     library: &IconLibrary,
-) -> Option<IconLibraryReport> {
+    destination: &Path,
+) -> Result<IconLibraryReport, String> {
+    let mut progress =
+        ProgressOptions::main(translate(lang, "Creating icon library..."), r"in .\Icons");
+    progress.parent = Some(parent);
+    let mut progress = ProgressOverlay::open(&progress, resources)?;
+
+    let texts = resources.load_texts(lang).unwrap_or_default();
+    let texts = texts.dictionary();
+    let local = resources.cache_dir().join("local");
+    let translations = GuiTranslations::load(&local.join(lang.gui_file_name())).ok();
+    let editor_files = resources.editor_files.clone().unwrap_or_default();
+    let lookups = AssetLookups::new(&texts, translations.as_ref(), &editor_files.join("_tAll"));
+    generate_icon_library(library, destination, &lookups, &mut |done, total| {
+        progress.set_percent((done * 100).checked_div(total).unwrap_or(100) as i32);
+    })
+    .map_err(|error| error.to_string())
+}
+
+/// Tools menu "Create icon library" (52234-52237).
+pub fn select_and_create_icon_library(
+    parent: HWND,
+    lang: Lang,
+    resources: &Resources,
+    library: &IconLibrary,
+) {
     let folder = crate::paths::home(resources).join("Icons");
     let _ = fs::create_dir_all(&folder);
     let title = translate(lang, "Select destination folder");
-    let destination = pick_folder(parent, &title, &folder)?;
-    let options = GenIconOptions::new().with_parent(parent);
-    match generate_icon_library_with_options(lang, resources, library, &destination, options) {
-        Ok(outcome) => {
-            if let Some(error) = &outcome.progress_overlay_error {
-                eprintln!("warning: GENICONLIB progress overlay could not be created: {error}");
+    let Some(destination) = pick_folder(parent, &title, &folder) else {
+        return;
+    };
+    match create_icon_library(parent, lang, resources, library, &destination) {
+        Ok(report) => {
+            for failure in &report.failed {
+                eprintln!("warning: icon library: {failure}");
             }
-            Some(outcome.report)
         }
         Err(error) => {
             message_box(parent, &error, "Icon Library", MB_ICONERROR);
-            None
         }
     }
 }

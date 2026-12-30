@@ -97,6 +97,27 @@ impl SafeRelativePath {
     }
 }
 
+/// `raw` as one file name: characters that Windows does not allow become `_`,
+/// dots and spaces at the end go. An empty name becomes `fallback`.
+pub fn safe_file_name(raw: &str, fallback: &str) -> String {
+    let name: String = raw
+        .chars()
+        .map(|c| match c {
+            '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' => '_',
+            c if c.is_control() => '_',
+            c => c,
+        })
+        .collect();
+    let name = name.trim_end_matches([' ', '.']);
+    if name.is_empty() {
+        fallback.to_owned()
+    } else if SafeRelativePath::parse(name).is_err() {
+        format!("_{name}")
+    } else {
+        name.to_owned()
+    }
+}
+
 fn is_windows_reserved_name(stem: &str) -> bool {
     matches!(stem, "CON" | "PRN" | "AUX" | "NUL")
         || (stem.len() == 4
@@ -114,6 +135,22 @@ impl fmt::Display for SafeRelativePath {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_name_becomes_a_file_name() {
+        for (raw, name) in [
+            ("Baumwollweberei", "Baumwollweberei"),
+            ("Möbel/Tisch", "Möbel_Tisch"),
+            ("a:b*c?", "a_b_c_"),
+            ("Name.", "Name"),
+            ("CON", "_CON"),
+            ("com1.txt", "_com1.txt"),
+            ("..", "other"),
+            ("", "other"),
+        ] {
+            assert_eq!(safe_file_name(raw, "other"), name);
+        }
+    }
 
     #[test]
     fn accepts_normal_archive_paths() {

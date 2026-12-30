@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 
 use image::{Rgba, RgbaImage};
 use modtool_core::asset_xml::NodeId;
-use modtool_features::icons::{IconCategory, icon_category, safe_icon_relative};
+use modtool_core::path::SafeRelativePath;
+use modtool_features::icons::{IconCategory, icon_category};
 
 use crate::form::{Lang, translate};
 use crate::icon_ui::decode_image;
@@ -213,7 +214,7 @@ impl IconContext<'_> {
 }
 
 /// Existing file at `path`, or the `.dds` sibling when `path` names a
-/// missing `.png` (`icon_copy`/`topng` convention for shipped DDS icons).
+/// missing `.png`.
 fn existing_icon_file(path: PathBuf) -> Option<PathBuf> {
     if path.is_file() {
         return Some(path);
@@ -240,12 +241,12 @@ pub(crate) fn resolve_icon_path(resources: &Resources, icon: &str) -> Option<Pat
     if let Some(found) = existing_icon_file(PathBuf::from(raw)) {
         return Some(found);
     }
-    if let Some(relative) = safe_icon_relative(raw) {
+    if let Ok(relative) = SafeRelativePath::parse(raw) {
         let own = Some(crate::icon_ui::modgraphics_dir(resources));
         let found = [own, resources.modtool_dir.clone()]
             .into_iter()
             .flatten()
-            .find_map(|folder| existing_icon_file(folder.join(&relative)));
+            .find_map(|folder| existing_icon_file(folder.join(relative.as_path())));
         if found.is_some() {
             return found;
         }
