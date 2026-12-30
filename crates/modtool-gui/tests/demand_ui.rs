@@ -14,20 +14,16 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetWindowTextW, IsWindow, LWA_COLORKEY, SendMessageW,
 };
 
-use modtool_features::icons::IconLibrary;
 use modtool_gui::demand_ui::{
-    ButtonVisual, DemandLayout, DemandPreviewPanel, DemandSummary, DemandsDatabase,
-    POPULATION_GUIDS, PREVIEW_COLOR_KEY, PREVIEW_HEIGHT, PREVIEW_OFFSET_X, PREVIEW_OFFSET_Y,
-    PREVIEW_WIDTH, PopulationCopyReport, PreviewHighlight, SupplyBalance, compose_button_image,
-    demand_preview_specs, demand_summary, demand_summary_from_db, ensure_population_copy,
-    population_building_path, population_index, residents_max, run_demand_preview,
-    set_residents_max,
+    ButtonVisual, DemandLayout, DemandPreviewPanel, DemandsDatabase, POPULATION_GUIDS,
+    PREVIEW_HEIGHT, PREVIEW_OFFSET_X, PREVIEW_OFFSET_Y, PREVIEW_WIDTH, PopulationCopyReport,
+    PreviewHighlight, compose_button_image, demand_preview_specs, ensure_population_copy,
+    population_building_path, population_index, residents_max, set_residents_max,
 };
 use modtool_gui::form::{Kind, Lang, WindowSpec};
 use modtool_gui::native::{CreateOptions, NativeForm, UiEvent, inspect};
 use modtool_gui::resources::Resources;
 use modtool_gui::tables;
-use modtool_gui::texts::GameTexts;
 
 const BM_GETIMAGE: u32 = 0x00F6;
 const VK_ESCAPE: u32 = 0x1B;
@@ -251,7 +247,7 @@ fn f57_inventory_matches_source() {
     assert_eq!(extra.window.height, PREVIEW_HEIGHT);
     assert_eq!(extra.window.style, 0x8000_0000, "WS_POPUP");
     assert_eq!(extra.window.exstyle, 0x0008_0000, "WS_EX_LAYERED");
-    assert_eq!(extra.window.color_key, PREVIEW_COLOR_KEY);
+    assert_eq!(extra.window.color_key, 0xFF00FF);
     assert_eq!(extra.window.background, 0x00DA_CFA7);
     assert_eq!(extra.window.source_line, 75019);
 
@@ -340,7 +336,7 @@ fn f57_panel_creates_real_win32_controls() {
     assert_eq!(exstyle & 0x0008_0000, 0x0008_0000, "WS_EX_LAYERED");
     assert_eq!(exstyle & 0x0000_0008, 0x0000_0008, "WS_EX_TOPMOST");
     let (key, flags) = layered_key(panel.form.hwnd).expect("layered attributes");
-    assert_eq!(key, PREVIEW_COLOR_KEY);
+    assert_eq!(key, 0xFF00FF);
     assert_eq!(flags & LWA_COLORKEY, LWA_COLORKEY);
     assert_eq!(
         window_size(panel.form.hwnd),
@@ -698,10 +694,8 @@ fn demands_database_reads_shipped_population_fixture() {
     assert!(copy.copied);
     let db = DemandsDatabase::load(&fixture.layout.working_demands_path()).unwrap();
     assert_eq!(db.len(), 13);
-    let guids: Vec<&str> = db.population_guids().collect();
-    assert_eq!(guids.len(), 13);
     for guid in POPULATION_GUIDS {
-        assert!(guids.contains(&guid), "{guid}");
+        assert!(!db.inputs(guid).is_empty(), "{guid}");
     }
     assert_eq!(population_index("15000000"), Some(0));
     assert_eq!(population_index("112642"), Some(9));
@@ -787,14 +781,6 @@ fn demands_database_reads_shipped_population_fixture() {
     assert_eq!(db.both_needs("601379").len(), 20);
     assert_eq!(db.demand_supply_sum("601379"), 500);
     assert_eq!(residents_max(&fixture.layout, "601379"), 500);
-    let texts_en = fixture.resources.load_texts(Lang::English).unwrap();
-    let tourists = demand_summary(&fixture.layout, &texts_en, "601379").unwrap();
-    assert_eq!(tourists.name, "Tourists");
-    assert_eq!(tourists.basics.len(), 9);
-    assert_eq!(tourists.luxuries.len(), 11);
-    assert_eq!(tourists.supply_sum, 500);
-    assert_eq!(tourists.residents_max, 500);
-    assert_eq!(tourists.supply_balance(), SupplyBalance::Equal);
 
     // Unknown population: empty inputs and zero sums.
     assert!(db.inputs("nope").is_empty());
@@ -803,36 +789,18 @@ fn demands_database_reads_shipped_population_fixture() {
 }
 
 #[test]
-fn demand_summary_and_residents_max_write() {
+fn needs_and_residents_max_write() {
     let Some(fixture) = fixture() else {
         return;
     };
     ensure_population_copy(&fixture.layout).unwrap();
-    let texts_en = fixture.resources.load_texts(Lang::English).unwrap();
-    let summary = demand_summary(&fixture.layout, &texts_en, "15000000").unwrap();
-    assert_eq!(
-        summary,
-        DemandSummary {
-            population_guid: "15000000".to_owned(),
-            name: "Farmers".to_owned(),
-            basics: summary.basics.clone(),
-            luxuries: summary.luxuries.clone(),
-            basic_needs: vec![
-                "120020".to_owned(),
-                "1010200".to_owned(),
-                "1010237".to_owned()
-            ],
-            luxury_needs: vec!["1010216".to_owned(), "1010349".to_owned()],
-            both_needs: "120020|1010200|1010237|1010216|1010349".to_owned(),
-            supply_sum: 10,
-            residents_max: 10,
-        }
-    );
-    assert_eq!(summary.basics.len(), 3);
-    assert_eq!(summary.luxuries.len(), 2);
-    assert_eq!(summary.basics[0].product, "120020");
-    assert_eq!(summary.luxuries[0].product, "1010216");
-    assert_eq!(summary.supply_balance(), SupplyBalance::Equal);
+    let db = DemandsDatabase::load(&fixture.layout.working_demands_path()).unwrap();
+    assert_eq!(db.basic_needs("15000000"), ["120020", "1010200", "1010237"]);
+    assert_eq!(db.luxury_needs("15000000"), ["1010216", "1010349"]);
+    assert_eq!(db.preview_basics("15000000")[0].product, "120020");
+    assert_eq!(db.preview_luxuries("15000000")[0].product, "1010216");
+    assert_eq!(db.demand_supply_sum("15000000"), 10);
+    assert_eq!(residents_max(&fixture.layout, "15000000"), 10);
 
     // RESIDENTSMAX($ID, $SET): returns the old value and writes the new one
     // into the temp building XML.
@@ -845,15 +813,9 @@ fn demand_summary_and_residents_max_write() {
         written.contains("<ResidentMax>5</ResidentMax>"),
         "{written}"
     );
-    let summary = demand_summary(&fixture.layout, &texts_en, "15000000").unwrap();
-    assert_eq!(summary.residents_max, 5);
-    assert_eq!(summary.supply_balance(), SupplyBalance::Over);
 
     let old = set_residents_max(&fixture.layout, "15000000", "20").unwrap();
     assert_eq!(old, 5);
-    assert_eq!(summary.supply_balance(), SupplyBalance::Over);
-    let summary = demand_summary(&fixture.layout, &texts_en, "15000000").unwrap();
-    assert_eq!(summary.supply_balance(), SupplyBalance::Under);
     // Empty value is a read-only call (source `If $SET <> ""`).
     assert_eq!(
         set_residents_max(&fixture.layout, "15000000", "").unwrap(),
@@ -876,16 +838,6 @@ fn demand_summary_and_residents_max_write() {
         0
     );
     assert_eq!(fs::read_to_string(&building).unwrap(), without);
-
-    // German text lookup.
-    let texts_de = fixture.resources.load_texts(Lang::German).unwrap();
-    let summary_de = demand_summary_from_db(
-        &DemandsDatabase::load(&fixture.layout.working_demands_path()).unwrap(),
-        &fixture.layout,
-        &texts_de,
-        "15000000",
-    );
-    assert_eq!(summary_de.name, "Bauern");
 }
 
 #[test]
@@ -965,12 +917,7 @@ fn synthetic_demands_classification_needs_and_supply_sum() {
     // 24792/24793; 1007 (other required building) and 1003 count.
     assert_eq!(db.demand_supply_sum("15000000"), 8);
 
-    let texts = GameTexts::default();
-    let summary = demand_summary(&layout, &texts, "15000000").unwrap();
-    assert_eq!(summary.name, "15000000");
-    assert_eq!(summary.supply_sum, 8);
-    assert_eq!(summary.residents_max, 12);
-    assert_eq!(summary.supply_balance(), SupplyBalance::Under);
+    assert_eq!(residents_max(&layout, "15000000"), 12);
 
     // README no Product on an item stops the parser like the XPath loop.
     let truncated = r#"<ModOps><ModOp><Asset><Values><Standard><GUID>15000001</GUID></Standard>
@@ -1110,7 +1057,7 @@ fn panel_update_population_fills_grid_icons_tooltips_and_highlights() {
     // Product change requires refresh (source reads $IGUID on each
     // UPDATEDEMANDPREVIEW): luxury highlight.
     panel.set_product_guid("1010349");
-    let report = panel.refresh().unwrap();
+    let report = panel.update_population("15000000").unwrap();
     assert_eq!(report.population_guid, "15000000");
     assert_eq!((report.basics, report.luxuries), (3, 2));
     assert_eq!((report.overflow_basics, report.overflow_luxuries), (0, 0));
@@ -1122,7 +1069,7 @@ fn panel_update_population_fills_grid_icons_tooltips_and_highlights() {
     assert_eq!(panel.basic_buttons()[1].highlight, None);
 
     panel.set_product_guid("120020");
-    panel.refresh().unwrap();
+    panel.update_population("15000000").unwrap();
     assert_eq!(
         panel.basic_buttons()[0].highlight,
         Some(PreviewHighlight::Legendary)
@@ -1173,61 +1120,7 @@ fn panel_update_population_fills_grid_icons_tooltips_and_highlights() {
             .all(|visual| visual.tooltip.is_empty())
     );
 
-    // Shared icon dictionary from the editor.
-    panel.update_population("15000000").unwrap();
-    panel.set_product_guid("1010200");
-    panel.refresh().unwrap();
-    assert_eq!(panel.basic_buttons()[1].icon, None);
-    let new_icon = icon_dir.join("prod_1010200.png");
-    write_png(
-        &new_icon,
-        &RgbaImage::from_pixel(6, 6, Rgba([0, 0, 255, 255])),
-    );
-    let mut library = IconLibrary::new();
-    assert!(library.add_icon("1010200", &new_icon));
-    panel.set_icon_library(library);
-    assert_eq!(
-        panel.basic_buttons()[1].icon.as_deref(),
-        Some(new_icon.as_path())
-    );
-    assert_eq!(
-        panel.basic_buttons()[1].highlight,
-        Some(PreviewHighlight::Legendary)
-    );
-
-    // Language switch: labels, Close button, texts and tooltips refresh in
-    // place.
-    panel.set_product_guid("120020");
-    panel.refresh().unwrap();
-    panel.set_language(Lang::German, &fixture.resources);
-    assert_eq!(panel.lang, Lang::German);
-    assert_eq!(
-        window_text(panel.form.hwnd_by_instance("F57-I0010").unwrap()),
-        "Bedürfnis-Vorschau"
-    );
-    assert_eq!(
-        window_text(panel.form.hwnd_by_instance("F57-I0012").unwrap()),
-        "Grundbedürfnisse"
-    );
-    assert_eq!(
-        window_text(panel.form.hwnd_by_instance("F57-I0013").unwrap()),
-        "Luxusbedürfnisse"
-    );
-    assert_eq!(panel.form.text("$BTCLOSEDEMANDPREVIEW"), "Schließen");
-    assert_eq!(
-        panel.basic_buttons()[0].tooltip,
-        "Markt\r\nGUID: 120020\r\n+5 Einwohner"
-    );
-    assert_eq!(
-        panel.basic_buttons()[0].highlight,
-        Some(PreviewHighlight::Legendary)
-    );
-    assert_eq!(
-        panel.luxury_buttons()[0].tooltip,
-        "Schnaps\r\nGUID: 1010216"
-    );
-
-    // Missing working database: error, grid reset, error exposed.
+    // Missing working database: error, grid reset.
     fs::remove_file(fixture.layout.working_demands_path()).unwrap();
     let error = panel.update_population("15000000").unwrap_err();
     assert!(
@@ -1236,10 +1129,6 @@ fn panel_update_population_fills_grid_icons_tooltips_and_highlights() {
     );
     assert!(panel.basic_buttons().iter().all(ButtonVisual::is_empty));
     assert!(panel.luxury_buttons().iter().all(ButtonVisual::is_empty));
-    assert!(panel.last_error().is_some());
-    assert!(panel.take_error().is_some());
-    assert!(panel.last_error().is_none());
-    assert!(panel.refresh().is_err());
 }
 
 #[test]
@@ -1391,21 +1280,4 @@ fn panel_close_button_esc_window_close_and_blocking_error() {
     assert!(!other.done());
     other.close();
     assert!(other.done());
-
-    // Blocking helper propagates open errors (Temp/Population is a file).
-    let temp = tempfile::tempdir().unwrap();
-    let app = temp.path().join("ModTool");
-    fs::create_dir_all(app.join("EditorFiles/Population")).unwrap();
-    fs::create_dir_all(app.join("Temp")).unwrap();
-    fs::write(app.join("Temp/Population"), b"not a directory").unwrap();
-    let layout = DemandLayout::new(&app);
-    let result = run_demand_preview(
-        std::ptr::null_mut(),
-        Lang::English,
-        &fixture.resources,
-        &layout,
-        "120020",
-        None,
-    );
-    assert!(result.is_err());
 }

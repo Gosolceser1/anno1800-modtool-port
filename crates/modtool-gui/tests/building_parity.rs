@@ -977,7 +977,7 @@ fn farm_inventory_matches_generated_specs() {
     assert_eq!(english_tabs, vec!["Fire", "Riot", "Explosion", "Illness"]);
     assert_eq!(
         german_tabs,
-        ["Feuer", "Aufstandsgefahr", "Explosion", "Krankheitsgefahr"]
+        vec!["Feuer", "Aufstandsgefahr", "Explosion", "Krankheitsgefahr"]
     );
     assert_eq!(
         FARM_EXTRAS_CONTROLS

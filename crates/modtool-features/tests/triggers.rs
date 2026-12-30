@@ -121,6 +121,11 @@ fn population_condition(context: u32, amount: u32) -> String {
 // Exact AutoIt XML output shapes
 // ---------------------------------------------------------------------------
 
+/// The text without line breaks and indentation.
+fn compact(xml: &str) -> String {
+    xml.lines().map(str::trim).collect()
+}
+
 /// Read a trigger file with this text.
 fn read_trigger_state(text: &str) -> Result<TriggerFileRead, TriggerError> {
     let file = tempfile::NamedTempFile::new().expect("temporary file");
@@ -998,7 +1003,11 @@ fn trigger_file_round_trips_every_mode_including_fixed_unlocked_path() {
     )
     .expect("create unlock file");
     let xml_text = fs::read_to_string(&path).expect("read unlock file");
-    let xml_text: String = xml_text.split_whitespace().collect();
+    assert!(
+        xml_text.starts_with("<ModOps>\r\n  <ModOp "),
+        "BeautifyXML layout"
+    );
+    let xml_text = compact(&xml_text);
     assert!(xml_text.contains("<ConditionUnlocked><UnlockNeeded>1010520</UnlockNeeded>"));
     assert!(xml_text.contains("<ConditionUnlocked><UnlockNeeded>1010521</UnlockNeeded>"));
     assert!(!xml_text.contains("<ConditionEvent><UnlockNeeded>"));
@@ -1305,13 +1314,13 @@ fn reset_trigger_is_appended_to_generated_document_and_validated() {
     let reset_guid = match &outcome {
         modtool_features::triggers::TriggerResetOutcome::Appended { reset_guid, xml } => {
             assert_eq!(*reset_guid, g(1_400_000_002));
-            assert!(xml.starts_with(&original[..original.len() - "</ModOps>\n".len()]));
+            assert!(xml.starts_with(&original[..original.len() - "</ModOps>".len()]));
             *reset_guid
         }
         other => panic!("expected appended reset, got {other:?}"),
     };
     let updated = outcome.xml().expect("updated xml").to_owned();
-    assert!(updated.trim_end().ends_with("</ModOps>"), "{updated}");
+    assert!(compact(&updated).ends_with("</ModOp></ModOps>"));
 
     let parsed = ModOpsDocument::parse(&updated).expect("parse updated");
     assert!(

@@ -184,10 +184,6 @@ impl PopulationDemandEditor {
         self.last_error.as_deref()
     }
 
-    pub fn take_error(&mut self) -> Option<String> {
-        self.last_error.take()
-    }
-
     fn fail(&mut self, message: String) -> String {
         self.last_error = Some(message.clone());
         message
