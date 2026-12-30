@@ -12,18 +12,16 @@ use modtool_core::asset_xml::Document;
 use modtool_features::buildmenu::NameTable;
 use modtool_features::research::xml_select_value;
 use modtool_features::worldmap::{
-    BASE_SESSION_REGIONS, ConnectOptions, ConnectionRow, CreateSessionRequest, MapPixel,
-    NewSessionDialog, NewSessionSelection, RoutePoint, SESSION_GUID_BASE, SESSION_TRADERS,
-    SessionMenuAction, SessionNameCatalog, SessionPeer, SessionRegion, TransferPeer,
-    WMDRAW_LINE_PEN_ARGB, WMDRAW_LINE_PEN_SIGNED, WMDRAW_MARKER_DIAMETER, WMDRAW_PEN_WIDTH,
-    WMDRAW_SELECT_PEN_ARGB, WMDRAW_SELECT_PEN_SIGNED, WorldMapEditor, WorldMapError,
-    WorldMapLayout, build_draw_plan, build_world_map_model, calc_x, calc_z, create_session,
-    disable_alien_sessions, draw_worldmap_routes, fc_to_xml_bytes, find_alien_sessions,
-    flag_icon_for_region, flag_icon_for_session, get_direction, get_distance, get_duration,
-    get_session_region, get_splines_num, halve_route, layout_preview, new_session_fill,
+    BASE_SESSION_REGIONS, ConnectOptions, CreateSessionRequest, MapPixel, NewSessionDialog,
+    NewSessionSelection, RoutePoint, SESSION_GUID_BASE, SESSION_TRADERS, SessionNameCatalog,
+    SessionPeer, SessionRegion, TransferPeer, WMDRAW_LINE_PEN_ARGB, WMDRAW_LINE_PEN_SIGNED,
+    WMDRAW_MARKER_DIAMETER, WMDRAW_PEN_WIDTH, WMDRAW_SELECT_PEN_ARGB, WMDRAW_SELECT_PEN_SIGNED,
+    WorldMapEditor, WorldMapError, WorldMapLayout, build_world_map_model, calc_x, calc_z,
+    create_session, disable_alien_sessions, draw_worldmap_routes, fc_to_xml_bytes,
+    find_alien_sessions, flag_icon_for_region, flag_icon_for_session, get_direction, get_distance,
+    get_duration, get_session_region, halve_route, layout_preview, new_session_fill,
     random_session_name, recalc_x, recalc_z, reduce_route_to_max, refresh_connects,
-    route_point_from_pixel, session_menu_items, session_shot_crop, worldmap_route_points,
-    xml_to_fc_bytes,
+    route_point_from_pixel, worldmap_route_points, xml_to_fc_bytes,
 };
 use modtool_mods::GuidRegistry;
 use modtool_tools::common::read_document;
@@ -267,44 +265,8 @@ fn geometry_matches_autoi_and_retail_direction_conventions() {
 }
 
 #[test]
-fn route_draw_plan_and_waypoint_reduction() {
-    let route = vec![
-        modtool_features::worldmap::RoutePoint::new("0", "0"),
-        modtool_features::worldmap::RoutePoint::new("11.9", "11.9"),
-        modtool_features::worldmap::RoutePoint::new("-11.9", "-11.9"),
-    ];
-    let plan = build_draw_plan(&route, Some(1)).expect("draw plan");
-    assert_eq!(plan.points.len(), 3);
-    assert_eq!(plan.segments.len(), 2);
-    // RECALCX(0)+10 = 590; RECALCZ(0)+50 = 518.
-    assert!((plan.points[0].x - 590.0).abs() < 1e-9);
-    assert!((plan.points[0].y - 518.0).abs() < 1e-9);
-    assert!((plan.points[1].x - 387.7).abs() < 1e-9);
-    assert!((plan.points[1].y - 720.3).abs() < 1e-9);
-    let marker = plan.marker.expect("selected marker");
-    assert!((marker.x - (plan.points[1].x - 2.0)).abs() < 1e-9);
-    assert!((marker.y - (plan.points[1].y - 2.0)).abs() < 1e-9);
-    assert_eq!((marker.width, marker.height), (4.0, 4.0));
-    // Out-of-range selection is ignored; invalid coordinates are errors.
-    assert!(
-        build_draw_plan(&route, Some(9))
-            .expect("plan")
-            .marker
-            .is_none()
-    );
-    assert!(matches!(
-        build_draw_plan(
-            &[modtool_features::worldmap::RoutePoint::new("abc", "0")],
-            None
-        ),
-        Err(WorldMapError::InvalidCoordinate { .. })
-    ));
-    let empty = build_draw_plan(&[], None).expect("empty plan");
-    assert!(empty.segments.is_empty());
-    assert!(empty.marker.is_none());
-
+fn waypoint_reduction_keeps_both_ends() {
     // Reduction: endpoints are always preserved and the count shrinks.
-    use modtool_features::worldmap::RoutePoint;
     let points: Vec<RoutePoint> = (0..169)
         .map(|index| RoutePoint::new(format!("{}.000000", index), "0.000000"))
         .collect();
@@ -380,8 +342,8 @@ fn wmdraw_pen_colors_and_route_points_match_source() {
     ];
     assert_eq!(
         worldmap_route_points(&route).unwrap(),
-        vec![(590, 518), (388, 720), (792, 316)],
-        "RECALCX/RECALCZ + (10, 50), rounded to nearest pixel"
+        vec![(580, 468), (378, 670), (782, 266)],
+        "RECALCX/RECALCZ on the picture, rounded to the nearest pixel"
     );
     assert!(matches!(
         worldmap_route_points(&[RoutePoint::new("bad", "0")]),
@@ -645,7 +607,7 @@ const MODEL_XML: &str = r#"<Content>
 "#;
 
 #[test]
-fn model_named_other_and_missing_approximation_rules_match_refreshconnects() {
+fn named_and_other_sessions_match_refreshconnects() {
     let document = Document::parse(MODEL_XML).expect("parse model");
     let mut names = NameTable::new();
     names.insert("180023", "Old World");
@@ -676,16 +638,8 @@ fn model_named_other_and_missing_approximation_rules_match_refreshconnects() {
         .unwrap();
     assert!(custom.known && custom.custom);
     assert_eq!(model.splines.len(), 4);
-    assert_eq!(
-        get_splines_num(&model),
-        2,
-        "the two 180023<->180025 routes resolve both names; 800384-pairs are 'other'"
-    );
 
-    // Missing approximation detection: 180023_800384 has only one point,
-    // 180025_180023 has none, 800384_1999807000 has no <v> at all.
     let options = ConnectOptions {
-        detect_empty: true,
         show_other: true,
         show_all: true,
         auto_reverse: false,
@@ -693,21 +647,10 @@ fn model_named_other_and_missing_approximation_rules_match_refreshconnects() {
     };
     let rows = refresh_connects(&model, &options);
     assert_eq!(rows.len(), 4);
-    let missing: Vec<_> = rows
-        .iter()
-        .filter(|row| row.missing_approximation)
-        .map(|row| row.spline_name.as_str())
-        .collect();
-    assert_eq!(
-        missing,
-        vec!["180023_800384", "180025_180023", "800384_1999807000"]
-    );
     let ok = rows
         .iter()
         .find(|row| row.spline_name == "180023_180025")
         .unwrap();
-    assert_eq!(ok.approximation_points, 2);
-    assert!(!ok.missing_approximation);
     assert_eq!(ok.from_name, "Old World");
     assert_eq!(ok.to_name, "New World");
 
@@ -715,7 +658,6 @@ fn model_named_other_and_missing_approximation_rules_match_refreshconnects() {
     let rows = refresh_connects(
         &model,
         &ConnectOptions {
-            detect_empty: false,
             show_other: false,
             show_all: true,
             ..ConnectOptions::default()
@@ -772,7 +714,7 @@ fn model_named_other_and_missing_approximation_rules_match_refreshconnects() {
 }
 
 // ---------------------------------------------------------------------------
-// Session names, layouts, menu, flags, crop, alien sessions
+// Session names, layouts, flags, alien sessions
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -956,23 +898,7 @@ fn session_names_layouts_and_dialog_follow_getsessionname() {
 }
 
 #[test]
-fn menu_flags_crop_and_base_session_fallbacks() {
-    let menu = session_menu_items(2);
-    assert_eq!(menu.len(), 6);
-    assert_eq!(menu[0].action, SessionMenuAction::AddModerate);
-    assert_eq!(menu[0].label, "Add Old World session here...");
-    assert_eq!(menu[0].icon, Some("flag_moderate.bmp"));
-    assert!(menu[0].enabled);
-    assert_eq!(menu[3].action, SessionMenuAction::AddAfrica);
-    assert!(
-        !menu[3].enabled,
-        "the Enbesian menu entry is disabled in the original"
-    );
-    assert_eq!(menu[1].icon, Some("flag_colony01.bmp"));
-    assert_eq!(menu[2].icon, Some("flag_arctic.bmp"));
-    assert!(session_menu_items(0).is_empty());
-    assert!(session_menu_items(3).is_empty());
-
+fn flags_and_regions_of_sessions() {
     assert_eq!(flag_icon_for_region("Moderate"), "flag_moderate.bmp");
     assert_eq!(flag_icon_for_region("olony"), "flag.bmp");
     assert_eq!(flag_icon_for_session("180023", None), "flag_moderate.bmp");
@@ -991,18 +917,6 @@ fn menu_flags_crop_and_base_session_fallbacks() {
         "flag_moderate.bmp"
     );
     assert_eq!(BASE_SESSION_REGIONS.len(), 5);
-
-    let crop = session_shot_crop(2560.0, 1440.0);
-    assert_eq!(
-        (crop.left, crop.top, crop.right, crop.bottom),
-        (0.0, 1086.0, 310.0, 1386.0)
-    );
-    assert_eq!((crop.width, crop.height), (310.0, 300.0));
-    assert_eq!((crop.target_width, crop.target_height), (268, 268));
-    let scaled = session_shot_crop(1920.0, 1080.0);
-    assert!((scaled.top - 814.5).abs() < 1e-9);
-    assert!((scaled.right - 232.5).abs() < 1e-9);
-    assert!((scaled.height - 225.0).abs() < 1e-9);
 
     // GETSESSIONREGION on a synthetic asset: session -> MapTemplate -> region.
     let asset = Document::parse(
@@ -1141,7 +1055,7 @@ fn real_editor_open_loads_dummies_splines_flags_and_connections() {
     assert!(editor.auto_reverse && editor.reduce_splines);
     assert!(!editor.show_all && !editor.show_other);
     assert_eq!(editor.selected_session, None);
-    assert!(editor.connections(false).is_empty());
+    assert!(editor.connections().is_empty());
 
     // REFRESHCONNECTS filters: selected 180023 with auto-reverse -> routes that
     // start there and whose endpoints are both named.
@@ -1157,14 +1071,13 @@ fn real_editor_open_loads_dummies_splines_flags_and_connections() {
         ],
         "only named destinations remain without Show other"
     );
-    assert!(rows.iter().all(|row| !row.missing_approximation));
     assert_eq!(rows[0].from_name, "Old World");
     assert_eq!(rows[0].to_name, "Cape Trelawney");
 
     // Turning auto-reverse off adds incoming routes; Show other adds the
     // unnamed base/expedition sessions; Show all lists every spline.
     editor.auto_reverse = false;
-    let incoming = editor.connections(false);
+    let incoming = editor.connections();
     assert!(
         incoming
             .iter()
@@ -1178,18 +1091,16 @@ fn real_editor_open_loads_dummies_splines_flags_and_connections() {
     assert_eq!(incoming.len(), 8);
     editor.show_other = true;
     editor.auto_reverse = true;
-    let with_other = editor.connections(true);
+    let with_other = editor.connections();
     assert_eq!(with_other.len(), 17, "17 outgoing routes from 180023");
-    assert!(with_other.iter().all(|row| !row.missing_approximation));
     editor.show_all = true;
-    let all = editor.connections(true);
+    let all = editor.connections();
     assert_eq!(all.len(), 85);
     assert!(all.iter().all(|row| row.from_guid != row.to_guid));
 
-    // With all sessions named, GETSPLINESNUM counts every spline key.
     editor.set_base_names(all_names(&editor));
     editor.reload_model().expect("reload names");
-    assert_eq!(get_splines_num(&editor.model), 85);
+    assert_eq!(editor.model.splines.len(), 85);
     assert!(editor.reload_model().is_ok());
 
     // Selecting a connection loads its approximation points (no reduction for
@@ -1202,7 +1113,6 @@ fn real_editor_open_loads_dummies_splines_flags_and_connections() {
     assert_eq!(loaded.reduced, loaded.original_count > 64);
     assert_eq!(loaded.points.len(), editor.route.len());
     assert!(editor.route.len() <= 64);
-    assert_eq!(editor.selected_route_point, None);
     assert!(editor.select_connection("180023", "999999").is_err());
     // The working XML is removed by a clean close and the original .fc is
     // preserved byte-for-byte when there were no changes.
@@ -1261,7 +1171,6 @@ fn real_editor_route_save_creates_missing_reverse_spline_and_round_trips() {
         modtool_features::worldmap::RoutePoint::new("3.500000", "-4.250000"),
         modtool_features::worldmap::RoutePoint::new("-5.000000", "6.000000"),
     ];
-    editor.selected_route_point = Some(1);
     let report = editor.save_route(&from, &to).expect("save route");
     assert!(report.auto_reverse);
     assert!(
@@ -1883,18 +1792,16 @@ fn real_editor_add_rename_delete_session_full_cycle() {
         Some("Moderate".to_owned())
     );
     assert_eq!(editor.flag_icon(&guid), "flag_moderate.bmp");
-    let rows = editor.connections(true);
+    let rows = editor.connections();
     assert!(
         rows.iter()
             .any(|row| row.spline_name == format!("{guid}_180023")),
         "new session has a placeholder link to the Old World"
     );
-    assert!(
-        rows.iter()
-            .filter(|row| row.spline_name.starts_with(&format!("{guid}_")))
-            .all(|row| row.missing_approximation),
-        "cloned placeholder splines have no approximation points"
-    );
+    let placeholder = editor
+        .select_connection(&guid, "180023")
+        .expect("placeholder route");
+    assert!(placeholder.points.is_empty(), "a new route has no points yet");
 
     // Rename: both labels are updated in every language; file paths stay.
     let report = editor
@@ -1948,7 +1855,7 @@ fn real_editor_add_rename_delete_session_full_cycle() {
     let legacy_mod = layout.mods_dir().join("[Session] renamed_colony");
     fs::create_dir_all(&legacy_mod).expect("legacy mod");
     fs::write(legacy_mod.join("modinfo.json"), b"{}").expect("legacy mod file");
-    let deleted = editor.delete_session(&guid).expect("delete");
+    let deleted = editor.delete_session(&guid, false).expect("delete");
     assert!(deleted.world_map.groups_removed >= 1);
     assert!(deleted.world_map.splines_removed >= 2);
     assert!(deleted.session.removed_modops >= 10);
@@ -2040,10 +1947,10 @@ fn real_editor_add_rename_delete_session_full_cycle() {
     );
     assert_eq!(editor.sessions().len(), original_groups);
     assert_eq!(editor.selected_session, None);
-    assert!(editor.connections(true).is_empty());
-    // Base-game sessions cannot be deleted.
+    assert!(editor.connections().is_empty());
+    // Sessions of the game are only deleted with the Shift key.
     assert!(matches!(
-        editor.delete_session("180023"),
+        editor.delete_session("180023", false),
         Err(WorldMapError::NotCustomSession(_))
     ));
 
@@ -2210,7 +2117,7 @@ fn real_editor_trelawney_toggle_and_reset_all_custom_sessions() {
     assert_eq!(reopened.sessions().len(), 21);
     assert!(reopened.sessions().iter().all(|row| row.guid != guid));
     assert!(!reopened.changed);
-    assert!(reopened.connections(true).is_empty());
+    assert!(reopened.connections().is_empty());
     assert_eq!(reopened.session_region(&guid).expect("region"), None);
     let close = reopened.close(false).expect("close after reset");
     assert!(!close.restored);
@@ -2432,7 +2339,7 @@ fn discard_restores_fc_asset_texts_and_session_files() {
     let fc_with_session = fs::read(layout.fc_path()).expect("fc with session");
     let mut editor = WorldMapEditor::open(layout.clone(), base_names()).expect("open 3");
     assert_eq!(editor.sessions().len(), 22);
-    let deleted = editor.delete_session(&guid).expect("delete");
+    let deleted = editor.delete_session(&guid, false).expect("delete");
     assert!(!deleted.session.removed_files.is_empty());
     assert!(!session_dir.join("throw_away.a7t").exists());
     let close = editor.close(false).expect("discard delete");
@@ -2475,22 +2382,4 @@ fn discard_restores_fc_asset_texts_and_session_files() {
             .any(|row| row.guid == guid && row.display_name == "Throw Away")
     );
     let _ = reopened.close(false);
-}
-
-// ---------------------------------------------------------------------------
-// `ConnectionRow` public shape helper
-// ---------------------------------------------------------------------------
-
-#[test]
-fn connection_row_is_publicly_constructible_for_gui_models() {
-    let row = ConnectionRow {
-        from_name: "A".to_owned(),
-        from_guid: "1".to_owned(),
-        to_name: "B".to_owned(),
-        to_guid: "2".to_owned(),
-        spline_name: "1_2".to_owned(),
-        approximation_points: 2,
-        missing_approximation: false,
-    };
-    assert_eq!(row.spline_name, "1_2");
 }

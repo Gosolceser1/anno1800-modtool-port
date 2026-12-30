@@ -5125,13 +5125,21 @@ pub fn refresh_global_build_menu_copy(
 /// 3. Trims any text after the closing `</ModOps>` of the menu file (the
 ///    original only trimmed when at least two lines followed).
 ///
-/// The original's progress dialog and blocking "This takes a long time"
-/// prompt are GUI-only; this function never blocks and records unreadable
-/// mods as warnings while continuing.  `SPLITMOD` is no longer needed because
+/// Unreadable mods are recorded as warnings. `SPLITMOD` is not needed because
 /// the in-process patcher handles each ModOp independently.
 pub fn update_build_menus(
     layout: &BuildMenuLayout,
     options: &UpdateBuildMenusOptions<'_>,
+) -> Result<UpdateBuildMenusReport, BuildMenuError> {
+    update_build_menus_with_progress(layout, options, &mut |_, _, _| true)
+}
+
+/// [`update_build_menus`] that calls `progress(index, count, mod)` before every
+/// mod; `false` stops and keeps what is done so far.
+pub fn update_build_menus_with_progress(
+    layout: &BuildMenuLayout,
+    options: &UpdateBuildMenusOptions<'_>,
+    progress: &mut dyn FnMut(usize, usize, &str) -> bool,
 ) -> Result<UpdateBuildMenusReport, BuildMenuError> {
     let menu_file = layout.build_menu_path();
     let demands_file = layout.working_demands_path();
@@ -5182,7 +5190,7 @@ pub fn update_build_menus(
                     .filter(|entry| entry.path().is_dir())
                     .filter_map(|entry| entry.file_name().into_string().ok())
                     .collect();
-                names.sort();
+                crate::modmanager::sort_names(&mut names);
                 candidates = names;
             }
             Err(error) => add_warning(
@@ -5201,7 +5209,10 @@ pub fn update_build_menus(
     let mut population_doc: Option<Document> = None;
     let mut population_modified = false;
 
-    for name in &candidates {
+    for (index, name) in candidates.iter().enumerate() {
+        if !progress(index, candidates.len(), name) {
+            break;
+        }
         report.mods_scanned += 1;
         if name.starts_with('-') || name.starts_with('.') {
             continue;

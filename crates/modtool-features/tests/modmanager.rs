@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use modtool_features::modmanager::{
     AnnoModsFilter, CompatibilityList, ModFixOutcome, ModFixSkip, ModListIcon, ModManager,
-    ModManagerError, ModOrigin, NameGuid, PickupLayout, anno_mods, assets_xml_in,
+    ModManagerError, ModOrigin, NameGuid, PickupLayout, anno_mods, assets_xml_in, composer_type,
     filter_split_mod_xml, get_anno_mods, get_mod_type, is_sep_mod, list_icon, mod_collect_fix_mod,
     mod_delete, mod_find, mod_get_guid, mod_name_guid, mod_read_tag, pickup_folder, pickup_mods,
     pickup_mods_internal, read_mod_tag, refresh_modman_lists, sorter, split_mod, underscore_mods,
@@ -369,7 +369,7 @@ fn refresh_modman_lists_modes_and_sorting() {
         .iter()
         .map(|entry| entry.folder_name.as_str())
         .collect();
-    assert_eq!(active, ["_modB", "modA"]);
+    assert_eq!(active, ["modA", "_modB"], "folder order of Windows");
     assert_eq!(passive, ["-modC", "-modD"]);
     assert!(lists.source.is_none());
     assert_eq!(
@@ -677,10 +677,10 @@ fn underscore_mods_plans_and_applies_renames() {
         [
             ("-pkg_c", "-__pkg_c"),
             ("-prod4", "-_prod4"),
-            ("__prod3", "_prod3"),
-            ("_pkg_b", "__pkg_b"),
             ("pkg_a", "__pkg_a"),
             ("prod", "_prod"),
+            ("_pkg_b", "__pkg_b"),
+            ("__prod3", "_prod3"),
         ]
     );
     assert!(
@@ -1155,51 +1155,26 @@ fn modmanager_active_passive_source_operations() {
     );
     write_file(&pkg_mod.join("data/file.txt"), b"hello");
 
-    // BTADDMOD: inactive copy gets '-' plus the ModTool-first package prefix.
-    let outcome = mgr
-        .add_mod_from_source(packages, "pkg_plain", false, false)
-        .unwrap();
-    assert_eq!(outcome.destination, mgr.mods_dir().join("-__pkg_plain"));
-    assert!(outcome.files_copied >= 3);
-    assert!(
-        outcome
-            .destination
-            .join("data/config/export/main/asset/assets.xml")
-            .is_file()
+    // Names in the game's mods folder: packages load before single mods.
+    assert_eq!(mgr.target_name(&pkg_plain, false), "-__pkg_plain");
+    assert_eq!(mgr.target_name(&pkg_plain, true), "__pkg_plain");
+    assert_eq!(mgr.target_name(&pkg_mod, true), "_pkg_mod");
+    assert_eq!(mgr.target_name(&packages.join("__pkg_mod"), true), "_pkg_mod");
+    let unsorted = mgr.clone().with_modtool_first(false);
+    assert_eq!(unsorted.target_name(&pkg_plain, false), "-pkg_plain");
+    assert_eq!(unsorted.target_name(&packages.join("_x"), true), "x");
+    let package = [("modtool.tag", "[ModTool]\nMOD package\n"), ("package_dir.txt", "pkg_plain\n")];
+    for name in ["-__pkg_plain", "__pkg_plain"] {
+        for (file, text) in package {
+            write_file(&mgr.mods_dir().join(name).join(file), text.as_bytes());
+        }
+    }
+    make_mod(
+        &mgr.mods_dir(),
+        "_pkg_mod",
+        Some("[ModTool]\nProduct\n"),
+        Some("<ModOps/>"),
     );
-    assert!(matches!(
-        mgr.add_mod_from_source(packages, "pkg_plain", false, false),
-        Err(ModManagerError::DestinationExists(_))
-    ));
-
-    // IDDBLCLK 3002: active copy gets '__' for packages and '_' otherwise.
-    let outcome = mgr
-        .add_mod_from_source(packages, "pkg_plain", true, false)
-        .unwrap();
-    assert_eq!(outcome.destination, mgr.mods_dir().join("__pkg_plain"));
-    let outcome = mgr
-        .add_mod_from_source(packages, "pkg_mod", true, false)
-        .unwrap();
-    assert_eq!(outcome.destination, mgr.mods_dir().join("_pkg_mod"));
-    // Overwrite merges over an existing active folder (DirCopy(..., 1)).
-    write_file(&outcome.destination.join("extra.txt"), b"keep");
-    let merged = mgr
-        .add_mod_from_source(packages, "pkg_mod", true, true)
-        .unwrap();
-    assert_eq!(merged.destination, outcome.destination);
-    assert!(merged.destination.join("extra.txt").is_file());
-    assert!(matches!(
-        mgr.add_mod_from_source(packages, "pkg_mod", true, false),
-        Err(ModManagerError::DestinationExists(_))
-    ));
-    assert!(matches!(
-        mgr.add_mod_from_source(packages, "../escape", true, false),
-        Err(ModManagerError::InvalidFolderName(_))
-    ));
-    assert!(matches!(
-        mgr.add_mod_from_source(packages, "missing", true, false),
-        Err(ModManagerError::ModNotFound(_))
-    ));
 
     // Deactivate / activate moves between `name` and `-name`.
     let moved = mgr.set_mod_active("_pkg_mod", false, false).unwrap();
@@ -1258,6 +1233,15 @@ fn modmanager_active_passive_source_operations() {
         mgr.rename_mod(&mgr.mods_dir(), "renamed_mod", "__pkg_plain"),
         Err(ModManagerError::DestinationExists(_))
     ));
+    mgr.rename_mod(&mgr.mods_dir(), "renamed_mod", "Renamed_Mod")
+        .unwrap();
+    assert!(
+        fs::read_dir(mgr.mods_dir())
+            .unwrap()
+            .flatten()
+            .any(|entry| entry.file_name() == "Renamed_Mod"),
+        "only the case changes"
+    );
     assert!(matches!(
         mgr.rename_mod(&mgr.mods_dir(), "renamed_mod", "../escape"),
         Err(ModManagerError::InvalidFolderName(_))
@@ -1310,7 +1294,7 @@ fn modmanager_active_passive_source_operations() {
         .iter()
         .map(|entry| entry.folder_name.as_str())
         .collect();
-    assert_eq!(active, ["__pkg_plain", "pkg_swap"]);
+    assert_eq!(active, ["pkg_swap", "__pkg_plain"]);
     let passive: Vec<&str> = lists
         .passive
         .as_ref()
@@ -1746,4 +1730,36 @@ fn split_mod_patches_org_file_in_process_instead_of_xmltest() {
     assert_eq!(report.kept, 1);
     assert_eq!(report.ops_applied, 0);
     assert!(!report.patch_warnings.is_empty(), "{report:?}");
+}
+
+#[test]
+fn composer_type_uses_the_name_then_the_template() {
+    let dir = tempfile::tempdir().unwrap();
+    let assets = |name: &str, xml: &str| make_mod(dir.path(), name, None, Some(xml));
+    let product = "<ModOps><ModOp><Asset><Template>Product</Template></Asset></ModOp></ModOps>";
+    assert_eq!(composer_type(&assets("_yard_ships", product)), "Ship yard");
+    assert_eq!(composer_type(&assets("_bread", product)), "Product");
+    let fertility = "<ModOps><ModOp><AllowedFertilities><Item><Fertility>1</Fertility></Item></AllowedFertilities></ModOp></ModOps>";
+    assert_eq!(composer_type(&assets("_soil", fertility)), "Fertility");
+    assert_eq!(composer_type(&dir.path().join("missing")), "");
+}
+
+#[test]
+fn underscore_mods_continues_after_a_mod_that_is_in_use() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    for name in ["a", "b"] {
+        make_mod(dir.path(), name, Some("[ModTool]\nProduct\n"), None);
+    }
+    let in_use = dir.path().join("a/open.txt");
+    write_file(&in_use, b"");
+    let _open = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(in_use)
+        .unwrap();
+    let report = underscore_mods_dir(dir.path(), true, false).unwrap();
+    assert_eq!(report.conflicts, [modmanager_rename("a", "_a")]);
+    assert_eq!(report.renamed, [modmanager_rename("b", "_b")]);
+    assert!(dir.path().join("a").is_dir());
 }

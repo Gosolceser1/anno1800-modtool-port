@@ -3,14 +3,20 @@
 //! steps that make a saved mod known to the running program.
 
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
-use modtool_features::buildmenu::{BuildMenuLayout, UpdateBuildMenusOptions, update_build_menus};
-use modtool_features::guid::{ReleaseRoots, release_unused_guids};
-use modtool_features::modmanager::{PickupLayout, pickup_mods, sorter, underscore_mods};
+use modtool_features::buildmenu::{
+    BuildMenuLayout, UpdateBuildMenusOptions, update_build_menus_with_progress,
+};
+use modtool_features::modmanager::{
+    PickupLayout, mod_get_guid, pickup_mods_internal, remember_production_chains, underscore_mods,
+};
 use modtool_features::settings::Settings;
 use modtool_features::translation::GameTextDictionary;
 use modtool_mods::{Guid, GuidRegistry};
 use windows_sys::Win32::Foundation::HWND;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow;
 
 use crate::app::EditorKind;
 use crate::createmod_ui::CreateModResult;
@@ -22,6 +28,7 @@ use crate::editor_tools::{
 use crate::form::{Lang, translate};
 use crate::infomsg_ui::{ProgressOptions, ProgressOverlay};
 use crate::loader::LoadedCatalog;
+use crate::messages::Messages;
 use crate::native::{NativeForm, status};
 use crate::product::{TriggerMode, TriggerState, TriggerTarget};
 use crate::quicksave::ModToolBlock;
@@ -57,30 +64,10 @@ pub(crate) fn start_session(resources: &Resources) {
     ) {
         eprintln!("warning: {error}");
     }
-    collect_used_guids(resources, &settings);
+    if let Err(error) = crate::guids::refresh(resources) {
+        eprintln!("warning: {error}");
+    }
     refresh_build_menus(resources, &home);
-}
-
-/// `RELEASEUNUSEDGUIDS` (47948): the GUIDs used by any mod.
-fn collect_used_guids(resources: &Resources, settings: &Settings) {
-    let home = crate::paths::home(resources);
-    let report = release_unused_guids(
-        &GuidRegistry::with_base(LOWEST),
-        &ReleaseRoots {
-            modtool_xml_dir: Some(home.join("EditorFiles").join("_tAll")),
-            game_mods_dir: Some(crate::paths::game_mods_dir(resources)),
-            target_mods_dir: Some(crate::paths::new_mods_dir(resources)),
-            // The original adds the prefix twice here and then finds nothing.
-            target_prefix: None,
-            docklands_texts: None,
-        },
-    );
-    let used: Vec<u64> = report
-        .registry
-        .guids()
-        .map(|guid| u64::from(guid.value()))
-        .collect();
-    dialogs::start_guid_session(u64::from(settings.base_guid), &used);
 }
 
 /// Read the user's base GUID again (`$G_BASEGUID`), after a settings change.
@@ -91,9 +78,14 @@ pub(crate) fn refresh_base_guid(resources: &Resources) {
     }
 }
 
-/// `UPDATEBUILDMENUS()` (74393) with the settings of `app_root`.
+/// `UPDATEBUILDMENUS()` (74393) with the settings of `app_root`: put the
+/// construction menu of the editors together from the original one and the
+/// installed mods. When that takes long, the user sees the progress and may
+/// choose mods to leave out (once per start).
 pub(crate) fn refresh_build_menus(resources: &Resources, app_root: &Path) {
+    static ASKED: AtomicBool = AtomicBool::new(false);
     let settings = settings(app_root);
+    let lang = settings.language;
     let layout = BuildMenuLayout::new(app_root, crate::paths::game_mods_dir(resources))
         .with_modtool_first(settings.modtool_first);
     let ignored = crate::ignore_ui::load_ignore_cache(&app_root.join("Temp/ignore.cache"));
@@ -102,8 +94,36 @@ pub(crate) fn refresh_build_menus(resources: &Resources, app_root: &Path) {
         ignore_mods: &ignored,
         ..Default::default()
     };
-    if let Err(error) = update_build_menus(&layout, &options) {
-        eprintln!("warning: UPDATEBUILDMENUS: {error}");
+    let owner = unsafe { GetActiveWindow() };
+    let title = translate(lang, "Updating construction menu");
+    let started = Instant::now();
+    let mut window: Option<ProgressOverlay> = None;
+    let mut choose_mods = false;
+    let result = update_build_menus_with_progress(&layout, &options, &mut |index, count, name| {
+        if started.elapsed() > Duration::from_millis(500) {
+            if window.is_none() {
+                let options = ProgressOptions {
+                    parent: (!owner.is_null()).then_some(owner),
+                    ..ProgressOptions::main(title.clone(), name)
+                };
+                window = ProgressOverlay::open(&options, resources).ok();
+            }
+            if let Some(window) = &mut window {
+                window.set_progress((100 * index / count.max(1)) as i32, &title, name);
+            }
+        }
+        if started.elapsed() > Duration::from_secs(5) && !ASKED.swap(true, Ordering::Relaxed) {
+            let question = "This takes a long time... Disable problem mods from scanning?";
+            choose_mods = Messages::new(resources, lang, false).ask(owner, "", question);
+        }
+        !choose_mods
+    });
+    drop(window);
+    if let Err(error) = result {
+        eprintln!("warning: construction menus: {error}");
+    }
+    if choose_mods {
+        crate::ignore_ui::ignore_mods(owner, lang, resources);
     }
 }
 
@@ -461,9 +481,7 @@ pub(crate) fn after_save(
     status(&translate(lang, "Success."), 2000);
 }
 
-/// `PICKUPMODS` (47788) for one saved mod: its objects appear in `EditorFiles`
-/// and in the loaded catalog (`SCANOBJECTIO`/`ADDTOIMAGELIST`: icons, regions
-/// and templates come from there).
+/// `PICKUPMODS` (47788) for one saved mod.
 pub(crate) fn pick_up_mod(
     app_root: &Path,
     loaded: Option<&mut LoadedCatalog>,
@@ -471,25 +489,68 @@ pub(crate) fn pick_up_mod(
     guid: &str,
     name: &str,
 ) {
-    let first = settings(app_root).modtool_first;
-    let layout = PickupLayout::new(app_root).with_modtool_first(first);
     let mut names = GameTextDictionary::new();
     names.add_text(guid, name);
-    let folder = folder_name
-        .strip_prefix(sorter(first))
-        .unwrap_or(folder_name);
-    let report = match pickup_mods(&layout, &names, folder) {
-        Ok(report) => report,
-        Err(error) => {
-            eprintln!("warning: PICKUPMODS: {error}");
-            return;
-        }
-    };
+    pick_up(app_root, folder_name, &names, loaded);
+}
+
+/// `PICKUPMODS` (47788) and `SCANOBJECTIO` for the folder `name` of `new_mods`:
+/// its object appears in `EditorFiles`, and icons, regions and templates come
+/// from the catalog.
+fn pick_up(
+    app_root: &Path,
+    name: &str,
+    names: &GameTextDictionary,
+    loaded: Option<&mut LoadedCatalog>,
+) {
+    let layout =
+        PickupLayout::new(app_root).with_modtool_first(settings(app_root).modtool_first);
+    let report =
+        match pickup_mods_internal(&layout, names, &layout.new_mods_dir, Some(name), false) {
+            Ok(report) => report,
+            Err(error) => {
+                eprintln!("warning: PICKUPMODS: {error}");
+                return;
+            }
+        };
     for warning in &report.warnings {
         eprintln!("warning: {warning}");
     }
+    let temp = app_root.join("Temp");
+    if let Err(error) = remember_production_chains(&temp, &report.production_chains) {
+        eprintln!("warning: production chains of the mods: {error}");
+    }
     if let Some(loaded) = loaded {
         loaded.refresh_mods();
+    }
+}
+
+/// Mods that a tool wrote to `new_mods`: their texts (`READMODLANGTEXT`
+/// 44531), GUIDs and objects are known to the editor afterwards.
+pub(crate) fn pick_up_mods(
+    resources: &Resources,
+    lang: Lang,
+    mods: &[String],
+    mut loaded: Option<&mut LoadedCatalog>,
+    texts: &mut GameTexts,
+) {
+    let home = crate::paths::home(resources);
+    for name in mods {
+        let folder = crate::paths::new_mods_dir(resources).join(name);
+        let file = folder.join("data/config/gui").join(lang.text_file_name());
+        if file.is_file()
+            && let Err(error) = texts.overlay(&file)
+        {
+            eprintln!("warning: {error}");
+        }
+        let mut names = GameTextDictionary::new();
+        for guid in mod_get_guid(&folder).unwrap_or_default() {
+            names.add_text(&guid, &texts.text_for_id(&guid));
+            if let Ok(guid) = guid.parse() {
+                dialogs::add_used_guid(guid);
+            }
+        }
+        pick_up(&home, name, &names, loaded.as_deref_mut());
     }
 }
 
