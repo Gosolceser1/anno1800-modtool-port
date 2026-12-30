@@ -126,10 +126,7 @@ const NM_DBLCLK: i32 = -3;
 const ENTER_TRANSLATION: &str = "Enter translation";
 
 fn language_for(lang: Lang) -> Language {
-    match lang {
-        Lang::English => Language::English,
-        Lang::German => Language::German,
-    }
+    lang
 }
 
 fn live_parent(parent: HWND) -> Option<HWND> {

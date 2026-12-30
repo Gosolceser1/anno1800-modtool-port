@@ -1078,7 +1078,7 @@ impl BuildMenuContext {
     /// saved by earlier sessions resolve through `TEXTFORID` like the legacy
     /// dictionary built from the Temp text cache.
     pub fn refresh_custom_names(&mut self, lang: Lang) {
-        let file_name = lang.game_text_file();
+        let file_name = lang.text_file_name();
         for kind in CustomAssetKind::ALL {
             let path = self.layout.custom_text_dir(kind).join(file_name);
             if !path.is_file() {

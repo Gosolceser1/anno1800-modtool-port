@@ -522,6 +522,12 @@ pub struct QuickLoadMemory {
     pub prefer_mods: bool,
     /// `$Q_TAG`: last clicked tag button (`-1` until first dialog opens).
     pub current_tag: i32,
+    /// `$G_LASTQUICK`: name of the last accepted row, selected again next time.
+    pub last_name: String,
+    /// `$G_QUICK_SEARCH_MODE` (39698): stays as chosen for the session.
+    pub global_search: bool,
+    /// `$G_HIDE_UNSUPPORTED`: `None` until read from the INI.
+    pub hide_unsupported: Option<bool>,
 }
 
 impl Default for QuickLoadMemory {
@@ -531,6 +537,9 @@ impl Default for QuickLoadMemory {
             last_select: HashMap::new(),
             prefer_mods: false,
             current_tag: -1,
+            last_name: String::new(),
+            global_search: true,
+            hide_unsupported: None,
         }
     }
 }
@@ -552,6 +561,19 @@ pub fn quickload_memory() -> QuickLoadMemory {
 /// `$G_PREFER_MODS = 0`, `$Q_TAG = -1`).
 pub fn reset_quickload_memory() {
     QUICKLOAD_MEMORY.with(|memory| *memory.borrow_mut() = QuickLoadMemory::default());
+}
+
+/// `$G_HIDE_UNSUPPORTED`: the INI value, or what the count button was set to
+/// since the start.
+fn hide_unsupported_setting(resources: &Resources) -> bool {
+    quickload_memory().hide_unsupported.unwrap_or_else(|| {
+        if crate::paths::is_test_run() {
+            return false;
+        }
+        modtool_features::settings::Settings::load(&crate::paths::home(resources))
+            .map(|load| load.settings.hide_unsupported)
+            .unwrap_or(true)
+    })
 }
 
 fn update_quickload_memory(update: impl FnOnce(&mut QuickLoadMemory)) {
@@ -643,6 +665,12 @@ pub struct QuickLoad {
     filter: String,
     owner: HWND,
     form_has_preview: bool,
+    /// `$MULTI`: 0 = one row, 1 = `guid;guid`, 3 = `name;name`.
+    pub multi: i32,
+    /// `STARTTIMER`/`DIFFTIMER`: the search runs one second after typing.
+    search_timer: Option<std::time::Instant>,
+    /// GUIDs with a `_tAll\\<guid> [..._MOD].xml` file (`FILENAMEMODWILD`).
+    mod_files: Option<HashSet<String>>,
     /// `$ODICTVALIDASSETS` cache for Global Search (`INITVALIDASSETS`
     /// 44265-44282): normalized GUIDs from `EditorFiles/*/xml.list` and
     /// `_tAll/*_MOD].xml`.
@@ -1543,6 +1571,20 @@ fn editor_from_template(template: &str) -> Option<usize> {
         .position(|list| list.contains(&template))
 }
 
+/// `$ODICTITEMDEFAULTALLOCATION` (44313-44325): allocation of the item
+/// templates in `templates.xml`.
+fn default_allocation(template: &str) -> Option<&'static str> {
+    DEFAULT_ALLOCATIONS
+        .iter()
+        .find(|(name, _)| *name == template)
+        .map(|(_, allocation)| *allocation)
+}
+
+fn starts_with_ci(text: &str, prefix: &str) -> bool {
+    text.get(..prefix.len())
+        .is_some_and(|head| head.eq_ignore_ascii_case(prefix))
+}
+
 /// Case-insensitive substring test matching AutoIt `StringInStr` default
 /// (`caseSense = 0`).
 fn contains_ci(haystack: &str, needle: &str) -> bool {
@@ -1551,6 +1593,16 @@ fn contains_ci(haystack: &str, needle: &str) -> bool {
     }
     haystack.to_lowercase().contains(&needle.to_lowercase())
 }
+
+const DEFAULT_ALLOCATIONS: [(&str, &str); 7] = [
+    ("GuildhouseItem", "GuildHouse"),
+    ("HarborOfficeItem", "HarborOffice"),
+    ("ShipSpecialist", "Ship"),
+    ("TownhallItem", "TownHall"),
+    ("VehicleItem", "Ship"),
+    ("CultureItem", "Zoo"),
+    ("QuestItem", "None"),
+];
 
 /// First text content of `<tag>...</tag>` in a wrapper XML (`MODGETTEMPLATE`
 /// reads `//Asset/Template`, 66934).
@@ -1810,6 +1862,7 @@ impl QuickLoad {
             }
         });
         let tag = if tag < 0 { -tag } else { tag };
+        let hide_unsupported = hide_unsupported_setting(resources);
         let form = Self::create_form(resources, lang, parent, topmenu, show_preview, None)?;
         // `MODCHECKCOMPATIBILITY` dictionary (44367-44371).
         let compatibility = resources
@@ -1841,9 +1894,9 @@ impl QuickLoad {
             search: String::new(),
             // `$G_QUICK_SEARCH_MODE = 1` (39698) -> Global Search default
             // (live dumps r74/r87b/r91 show "Global Search"/"Globale Suche").
-            global_search: true,
+            global_search: quickload_memory().global_search,
             global_asset_search: false,
-            hide_unsupported: false,
+            hide_unsupported,
             selected_guid: None,
             result: None,
             done: false,
@@ -1875,6 +1928,9 @@ impl QuickLoad {
             filter: String::new(),
             owner: parent,
             form_has_preview: show_preview,
+            multi: 0,
+            search_timer: None,
+            mod_files: None,
             valid_assets: None,
             last_global_filter_file: None,
             global_filter_error: None,
@@ -1899,6 +1955,7 @@ impl QuickLoad {
         state.refresh(&env);
         state.form.set_text("$ISEARCH", &state.search);
         state.update_search_ui();
+        state.update_count_color();
         state.form.set_focus_var("$ISEARCH");
         state.form.show();
         let _ = title;
@@ -2303,12 +2360,40 @@ impl QuickLoad {
                                 .flatten()
                                 .filter(|entry| entry.path().is_dir())
                                 .filter_map(|entry| entry.file_name().to_str().map(str::to_owned))
-                                .filter(|name| name.starts_with(prefix) && !name.ends_with("All"))
+                                .filter(|name| {
+                                    starts_with_ci(name, prefix)
+                                        && !name.to_ascii_lowercase().ends_with("all")
+                                })
                                 .collect()
                         })
                         .unwrap_or_default();
                     dirs.sort();
                     folders.extend(dirs);
+                }
+            } else if let Some(prefix) = part.strip_prefix('*') {
+                // 47003-47013: the lines of `<name>\\xml.list`, or every
+                // folder starting with the name.
+                if let Some(editor_files) = &self.editor_files {
+                    let list = editor_files.join(prefix).join("xml.list");
+                    if let Ok(text) = fs::read_to_string(list) {
+                        folders.extend(
+                            text.lines()
+                                .map(str::trim)
+                                .filter(|line| !line.is_empty())
+                                .map(str::to_owned),
+                        );
+                    } else {
+                        let mut dirs: Vec<String> = fs::read_dir(editor_files)
+                            .into_iter()
+                            .flatten()
+                            .flatten()
+                            .filter(|entry| entry.path().is_dir())
+                            .filter_map(|entry| entry.file_name().into_string().ok())
+                            .filter(|name| starts_with_ci(name, prefix))
+                            .collect();
+                        dirs.sort();
+                        folders.extend(dirs);
+                    }
                 }
             } else {
                 folders.push(part.to_owned());
@@ -2319,7 +2404,7 @@ impl QuickLoad {
         let mut ordered: Vec<String> = Vec::new();
         let mut mods: Vec<String> = Vec::new();
         for folder in folders {
-            if folder.contains("MODs") {
+            if contains_ci(&folder, "MODs") {
                 mods.push(folder);
             } else {
                 ordered.push(folder);
@@ -2413,7 +2498,7 @@ impl QuickLoad {
         } else {
             fallback_name.to_owned()
         };
-        let is_mod = autoit_int(guid) >= MOD_GUID_BASE || fallback_name.contains("_MOD");
+        let is_mod = autoit_int(guid) >= MOD_GUID_BASE || self.has_mod_file(guid);
         if is_mod && !name.contains(" (MOD)") {
             name.push_str(" (MOD)");
         }
@@ -2450,6 +2535,24 @@ impl QuickLoad {
         }
     }
 
+    /// `FILENAMEMODWILD($ID, 1)` ends in `_MOD].xml` (47130).
+    fn has_mod_file(&mut self, guid: &str) -> bool {
+        let editor_files = self.editor_files.clone();
+        self.mod_files
+            .get_or_insert_with(|| {
+                editor_files
+                    .and_then(|dir| fs::read_dir(dir.join("_tAll")).ok())
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .filter_map(|entry| entry.file_name().into_string().ok())
+                    .filter(|name| name.to_ascii_lowercase().ends_with("_mod].xml"))
+                    .filter_map(|name| name.split(' ').next().map(str::to_owned))
+                    .collect()
+            })
+            .contains(guid)
+    }
+
     fn region_for(&self, loaded: &LoadedCatalog, index: usize, texts: &GameTexts) -> String {
         let _ = texts;
         let asset = &loaded.catalog.assets[index];
@@ -2457,6 +2560,21 @@ impl QuickLoad {
             return String::new();
         };
         let document = &loaded.document;
+        let template = if asset.template.is_empty() {
+            &asset.effective_template
+        } else {
+            &asset.template
+        };
+        // 47352-47361: items show where they can be used, untranslated.
+        if EDITOR_TEMPLATES[3].contains(&template.as_str()) {
+            return document
+                .find_path(node, &["Values", "Item", "Allocation"])
+                .and_then(|node| document.text_content(node))
+                .map(|text| text.trim().to_owned())
+                .filter(|text| !text.is_empty())
+                .or_else(|| default_allocation(template).map(str::to_owned))
+                .unwrap_or_default();
+        }
         let raw = document
             .find_path(node, &["Values", "Product", "AssociatedRegion"])
             .and_then(|node| document.text_content(node))
@@ -2467,7 +2585,7 @@ impl QuickLoad {
             })
             .map(|text| text.trim().to_owned())
             .unwrap_or_default();
-        let raw = if raw.is_empty() && asset.template.contains("_arc") {
+        let raw = if raw.is_empty() && contains_ci(template, "_arc") {
             "Arctic".to_owned()
         } else {
             raw
@@ -2533,7 +2651,19 @@ impl QuickLoad {
                     if !seen.insert(guid.clone()) {
                         continue;
                     }
-                    let item = self.item_from_guid(&guid, &fallback, env.loaded, env.texts);
+                    let mut item = self.item_from_guid(&guid, &fallback, env.loaded, env.texts);
+                    // 47131-47134: MODs folders show only mods, the other
+                    // folders only originals; "All" shows both.
+                    let all = self.tag == 0;
+                    let mods_folder = !all && folder.to_ascii_lowercase().ends_with("mods");
+                    let original = autoit_int(&guid) < MOD_GUID_BASE;
+                    if !(all || item.is_mod && mods_folder || original && !mods_folder) {
+                        continue;
+                    }
+                    if original && !mods_folder {
+                        item.name = item.name.replace(" (MOD)", "");
+                        item.is_mod = false;
+                    }
                     items.push(item);
                 }
             }
@@ -2962,21 +3092,64 @@ impl QuickLoad {
     }
 
     fn accept(&mut self) {
-        let index = self.form.listview_selected("$QPICKLIST1").unwrap_or(0);
-        if let Some(item) = self.items.get(index) {
-            let guid = item.guid.clone();
-            let text = if self.mode != 0 {
-                format!("{}->{}", item.name, guid)
-            } else {
-                guid.clone()
-            };
-            self.selected_guid = Some(guid);
-            self.result = Some(QuickLoadResult { text });
-            self.accepted = true;
-            self.done = true;
-            self.close_quick_preview();
-            self.close_model_viewer();
+        let mut rows = self.form.listview_selected_rows("$QPICKLIST1");
+        if self.multi == 0 {
+            rows.truncate(1);
         }
+        let chosen: Vec<&QuickLoadItem> =
+            rows.iter().filter_map(|&row| self.items.get(row)).collect();
+        let Some(last) = chosen.last() else {
+            return;
+        };
+        // 46912-46957
+        let text = chosen
+            .iter()
+            .map(|item| match (self.mode, self.multi) {
+                (0, 3) => item.name.clone(),
+                (0, _) => item.guid.clone(),
+                _ => format!("{}->{}", item.name, item.guid),
+            })
+            .collect::<Vec<_>>()
+            .join(";");
+        // 46923/46933: not remembered for multi-select returning GUIDs.
+        if self.mode != 0 || self.multi == 0 {
+            let name = last.name.clone();
+            update_quickload_memory(|memory| memory.last_name = name);
+        }
+        self.selected_guid = Some(chosen[0].guid.clone());
+        self.result = Some(QuickLoadResult { text });
+        self.accepted = true;
+        self.done = true;
+        self.close_quick_preview();
+        self.close_model_viewer();
+    }
+
+    /// Allow several rows (`$MULTI`; `LVS_SINGLESEL` is left out, 46540).
+    pub fn set_multi(&mut self, multi: i32) {
+        self.multi = multi;
+        self.form
+            .listview_allow_multi_select("$QPICKLIST1", multi != 0);
+    }
+
+    /// Run the delayed search (46751: `DIFFTIMER() > 1000`).
+    pub fn tick(&mut self, env: &QuickLoadEnv<'_>) {
+        if self
+            .search_timer
+            .is_some_and(|started| started.elapsed().as_millis() > 1000)
+        {
+            self.run_search(env);
+        }
+    }
+
+    fn run_search(&mut self, env: &QuickLoadEnv<'_>) {
+        self.search_timer = None;
+        let text = self.form.text("$ISEARCH");
+        // One character does not search (46755).
+        if text.chars().count() == 1 || text == self.search {
+            return;
+        }
+        self.search = text;
+        self.refresh(env);
     }
 
     /// `$Q_TOGGLE_MODEL` bitmap state (`MODELVIEWER` active flag).
@@ -3346,7 +3519,7 @@ impl QuickLoad {
         // Forward events addressed to the in-process model viewer window.
         if let Some(viewer) = self.model_viewer.as_mut() {
             let viewer_hwnd = viewer.hwnd() as isize;
-            if event_window(&event) == Some(viewer_hwnd) {
+            if event.window() == viewer_hwnd {
                 let closed = viewer.handle_event(event);
                 if closed {
                     self.model_viewer = None;
@@ -3404,9 +3577,10 @@ impl QuickLoad {
                     return false;
                 };
                 if var == "$ISEARCH" {
-                    let _ = code; // EN_CHANGE (0x0300)
-                    self.search = self.form.text("$ISEARCH");
-                    self.refresh(env);
+                    if code == 0x0300 {
+                        // EN_CHANGE
+                        self.search_timer = Some(std::time::Instant::now());
+                    }
                     return false;
                 }
                 if var.starts_with("$QLCATBTNS[") {
@@ -3460,12 +3634,16 @@ impl QuickLoad {
                     }
                     "$QLCOUNT" => {
                         self.hide_unsupported = !self.hide_unsupported;
+                        let hide = self.hide_unsupported;
+                        update_quickload_memory(|memory| memory.hide_unsupported = Some(hide));
                         self.update_count_color();
                         self.refresh(env);
                         self.form.set_focus_var("$ISEARCH");
                     }
                     "$BTSEARCHMODE" => {
                         self.global_search = !self.global_search;
+                        let global = self.global_search;
+                        update_quickload_memory(|memory| memory.global_search = global);
                         self.update_search_ui();
                         self.refresh(env);
                         self.form.set_focus_var("$ISEARCH");
@@ -3537,7 +3715,12 @@ impl Drop for QuickLoad {
 /// Preselect the `initial` row after the first refresh: a GUID or a
 /// case-insensitive display name (the port's `$G_LASTQUICK` equivalent).
 fn preselect_initial(quickload: &mut QuickLoad, initial: &str, env: &QuickLoadEnv<'_>) {
-    let initial = initial.trim();
+    // 46633-46646: otherwise the row chosen last time.
+    let last = quickload_memory().last_name;
+    let initial = match initial.trim() {
+        "" => last.as_str(),
+        initial => initial,
+    };
     if initial.is_empty() {
         return;
     }
@@ -3577,17 +3760,19 @@ pub fn pick_quickload(
     mode: i32,
     initial: &str,
 ) -> Result<Option<String>, String> {
-    pick_quickload_with(
+    pick_quickload_internal(
         parent,
         lang,
         resources,
         editor_files,
         loaded,
         texts,
-        filter,
-        tag,
-        mode,
+        &QuickRequest {
+            mode,
+            ..QuickRequest::new(filter, tag)
+        },
         initial,
+        preview_setting(resources),
         |_, _| false,
     )
 }
@@ -3621,49 +3806,17 @@ where
         editor_files,
         loaded,
         texts,
-        filter,
-        tag,
-        mode,
+        &QuickRequest {
+            mode,
+            ..QuickRequest::new(filter, tag)
+        },
         initial,
         false,
         hook,
     )
 }
 
-/// [`pick_quickload`] with the QuickLoad item preview strip enabled
-/// (`SHOWRELATEDITEMS` 43771-43774 / `SHOWOBJECTSBYXML` 43785-43788 call
-/// sites set `$DO_SHOWPREVIEW = 1` around the QuickLoad call).
-#[allow(clippy::too_many_arguments)]
-pub fn pick_quickload_preview(
-    parent: HWND,
-    lang: Lang,
-    resources: &Resources,
-    editor_files: Option<&Path>,
-    loaded: Option<&LoadedCatalog>,
-    texts: &GameTexts,
-    filter: &str,
-    tag: i32,
-    mode: i32,
-    initial: &str,
-) -> Result<Option<String>, String> {
-    pick_quickload_internal(
-        parent,
-        lang,
-        resources,
-        editor_files,
-        loaded,
-        texts,
-        filter,
-        tag,
-        mode,
-        initial,
-        true,
-        |_, _| false,
-    )
-}
-
-/// Test/automation seam of [`pick_quickload_preview`] (see
-/// [`pick_quickload_with`]).
+/// [`pick_quickload_with`] with the preview strip.
 #[allow(clippy::too_many_arguments)]
 pub fn pick_quickload_preview_with<F>(
     parent: HWND,
@@ -3688,13 +3841,102 @@ where
         editor_files,
         loaded,
         texts,
-        filter,
-        tag,
-        mode,
+        &QuickRequest {
+            mode,
+            ..QuickRequest::new(filter, tag)
+        },
         initial,
         true,
         hook,
     )
+}
+
+/// The arguments of one `QUICKLOAD` call.
+#[derive(Debug, Clone, Copy)]
+pub struct QuickRequest<'a> {
+    /// `$FILEFILTER`, e.g. `"#_pProducts"` or `"*"` for the editor's own list.
+    pub filter: &'a str,
+    /// `$TAG`: folder button chosen at the start (0 = all).  A negative number
+    /// ignores the button remembered from the last time.
+    pub tag: i32,
+    /// `$MODE`: 0 returns GUIDs, 1 returns `name->guid`.
+    pub mode: i32,
+    /// `$MULTI`: 0 = one row, 1 = several, 3 = several, returning names.
+    pub multi: i32,
+    /// `$APPMODE` of the editor (1-6), used with `"*"`.
+    pub appmode: i32,
+    /// `$SHOWICON`
+    pub show_icon: bool,
+    /// `$G_GLOBAL_SEARCH`: the search also finds objects no editor can open.
+    pub all_assets: bool,
+    /// Also list objects marked as unsupported (73435).
+    pub show_unsupported: bool,
+    /// `EditorFiles` folder to read; `None` = `Resources::editor_files`.
+    pub editor_files: Option<&'a Path>,
+}
+
+impl<'a> QuickRequest<'a> {
+    pub fn new(filter: &'a str, tag: i32) -> Self {
+        Self {
+            filter,
+            tag,
+            mode: 0,
+            multi: 0,
+            appmode: 1,
+            show_icon: true,
+            all_assets: false,
+            show_unsupported: false,
+            editor_files: None,
+        }
+    }
+
+    pub fn multi(mut self) -> Self {
+        self.multi = 1;
+        self
+    }
+}
+
+/// `$G_ITEM_PREVIEW`: the preview strip is on unless the INI turns it off.
+fn preview_setting(resources: &Resources) -> bool {
+    modtool_features::settings::Settings::load(&crate::paths::home(resources))
+        .map(|load| load.settings.item_preview)
+        .unwrap_or(true)
+}
+
+/// `QUICKLOAD(...)`: show the window and return the chosen rows, empty when
+/// cancelled.
+pub fn quick_load(
+    parent: HWND,
+    lang: Lang,
+    resources: &Resources,
+    loaded: Option<&LoadedCatalog>,
+    texts: &GameTexts,
+    request: &QuickRequest<'_>,
+) -> Vec<String> {
+    let result = pick_quickload_internal(
+        parent,
+        lang,
+        resources,
+        request.editor_files.or(resources.editor_files.as_deref()),
+        loaded,
+        texts,
+        request,
+        "",
+        preview_setting(resources),
+        |_, _| false,
+    );
+    match result {
+        Ok(text) => text
+            .iter()
+            .flat_map(|text| text.split(';'))
+            .filter(|part| !part.is_empty())
+            .map(str::to_owned)
+            .collect(),
+        Err(error) => {
+            crate::native::message_box(parent, &error, "ModTool", 0x10);
+            Vec::new()
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -3705,9 +3947,7 @@ fn pick_quickload_internal<F>(
     editor_files: Option<&Path>,
     loaded: Option<&LoadedCatalog>,
     texts: &GameTexts,
-    filter: &str,
-    tag: i32,
-    mode: i32,
+    request: &QuickRequest<'_>,
     initial: &str,
     show_preview: bool,
     mut hook: F,
@@ -3718,39 +3958,33 @@ where
     // Build the final layout directly (780×640 without preview or the widened
     // 1140×640 dialog with the embedded strip, centred at owner +
     // (1600 - width) / 2) instead of resizing after creation.
-    let mut quickload = if show_preview {
-        QuickLoad::open_with_preview(
-            parent,
-            lang,
-            filter,
-            tag,
-            mode,
-            "",
-            resources,
-            editor_files,
-            loaded,
-            texts,
-            true,
-        )?
-    } else {
-        QuickLoad::open(
-            parent,
-            lang,
-            filter,
-            tag,
-            mode,
-            "",
-            resources,
-            editor_files,
-            loaded,
-            texts,
-        )?
-    };
+    let mut quickload = QuickLoad::open_internal(
+        parent,
+        lang,
+        request.filter,
+        request.tag,
+        request.mode,
+        "",
+        resources,
+        editor_files,
+        loaded,
+        texts,
+        request.appmode,
+        request.show_icon,
+        show_preview,
+    )?;
+    quickload.set_multi(request.multi);
+    quickload.global_asset_search = request.all_assets;
     let env = QuickLoadEnv {
         resources,
         loaded,
         texts,
     };
+    if request.show_unsupported && quickload.hide_unsupported {
+        quickload.hide_unsupported = false;
+        quickload.update_count_color();
+        quickload.refresh(&env);
+    }
     preselect_initial(&mut quickload, initial, &env);
     let dialog_hwnd = quickload.form.hwnd;
     let has_parent = !parent.is_null() && unsafe { IsWindow(parent) } != 0;
@@ -3768,6 +4002,7 @@ where
                 quit = true;
                 break;
             }
+            quickload.tick(&env);
             for event in drain_events() {
                 if has_parent
                     && matches!(event, UiEvent::Close { window } if window == parent as isize)
@@ -3866,31 +4101,7 @@ where
     )
 }
 
-/// [`pick_import_object`] with the item preview strip enabled (used by
-/// `SHOWRELATEDITEMS` / `SHOWOBJECTSBYXML` style callers).
-pub fn pick_import_object_preview(
-    parent: HWND,
-    lang: Lang,
-    resources: &Resources,
-    editor_files: Option<&Path>,
-    loaded: Option<&LoadedCatalog>,
-    texts: &GameTexts,
-) -> Result<Option<String>, String> {
-    pick_quickload_preview(
-        parent,
-        lang,
-        resources,
-        editor_files,
-        loaded,
-        texts,
-        "*",
-        2,
-        0,
-        "",
-    )
-}
-
-/// Test/automation seam of [`pick_import_object_preview`].
+/// [`pick_import_object_with`] with the preview strip.
 pub fn pick_import_object_preview_with<F>(
     parent: HWND,
     lang: Lang,
@@ -3916,20 +4127,6 @@ where
         "",
         hook,
     )
-}
-
-/// Window handle an event is addressed to (used to route model-viewer events).
-fn event_window(event: &UiEvent) -> Option<isize> {
-    match event {
-        UiEvent::Command { window, .. }
-        | UiEvent::MenuCommand { window, .. }
-        | UiEvent::Notify { window, .. }
-        | UiEvent::ContextMenu { window, .. }
-        | UiEvent::Close { window }
-        | UiEvent::Destroyed { window }
-        | UiEvent::Wheel { window, .. }
-        | UiEvent::Key { window, .. } => Some(*window),
-    }
 }
 
 /// Deletion only removes direct sandbox children with portable single-component

@@ -545,6 +545,27 @@ impl QuickChoice {
         self.done = true;
     }
 
+    /// Run the dialog in front of `parent` until it is answered; returns the
+    /// chosen entry.
+    pub fn run(mut self, parent: HWND) -> Option<String> {
+        use crate::native::{drain_events, pump_messages};
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
+        use windows_sys::Win32::UI::WindowsAndMessaging::SetForegroundWindow;
+        unsafe { EnableWindow(parent, 0) };
+        while !self.done && self.form.is_alive() && pump_messages(15) {
+            for event in drain_events() {
+                if self.handle_event(event) {
+                    break;
+                }
+            }
+        }
+        let result = self.result.take().filter(|_| self.accepted);
+        unsafe { EnableWindow(parent, 1) };
+        drop(self);
+        unsafe { SetForegroundWindow(parent) };
+        result
+    }
+
     /// Process a UI event directed at the dialog window. Returns `true` when
     /// the dialog is finished (`accepted`/`result` hold the outcome).
     pub fn handle_event(&mut self, event: UiEvent) -> bool {

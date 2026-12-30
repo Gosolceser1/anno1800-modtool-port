@@ -195,12 +195,7 @@ impl ScanOptions {
     /// Defaults with the original-text GUIDs loaded from the shipped
     /// `texts_<lang>.xml` of `$G_GAME_LANGUAGE`.
     pub fn from_resources(resources: &Resources, language: &str) -> Self {
-        let lower = language.trim().to_ascii_lowercase();
-        let lang = if lower == "german" {
-            Lang::German
-        } else {
-            Lang::English
-        };
+        let lang = Lang::from_game_language(language).unwrap_or_default();
         let original_texts = resources
             .texts_path(lang)
             .map(|path| original_texts_guids_from_xml(&path))

@@ -449,7 +449,7 @@ use modtool_features::settings::{
     TextureQuality, app_running_marker_present, apply_intro_setting, first_run_due_with_version,
     mark_app_running,
 };
-use modtool_features::translation::{GameLanguage, Language};
+use modtool_features::translation::GameLanguage;
 use modtool_formats::dds::decode_dds_png;
 use modtool_formats::game::{archive_load_order, archive_rank, discover_latest};
 use modtool_formats::rda::RdaArchive;
@@ -2597,15 +2597,6 @@ pub fn restore_global_build_menu_org(app_dir: &Path) -> GlobalBuildMenuReport {
     report
 }
 
-/// Map a configured game `Language` to the two-language form runtime
-/// ([`Lang`]): German only for [`Language::German`], English otherwise.
-pub fn ui_lang(language: &Language) -> Lang {
-    match language {
-        Language::German => Lang::German,
-        _ => Lang::English,
-    }
-}
-
 /// Copy the adopted UI language from a [`StartupOutcome`] into the
 /// [`LaunchOptions`] passed to `app::run`.
 ///
@@ -3144,7 +3135,7 @@ pub fn run_startup(parent: HWND, options: &StartupOptions<'_>) -> Result<Startup
         app_dir: app_dir.clone(),
         plan: plan.clone(),
         settings: settings.clone(),
-        lang: ui_lang(&settings.language),
+        lang: settings.language,
         game_language: settings.game_language.clone(),
         texture_quality,
         ini_load_ran,
@@ -3197,7 +3188,7 @@ pub fn run_startup(parent: HWND, options: &StartupOptions<'_>) -> Result<Startup
         return Ok(outcome);
     }
 
-    let ui_language = ui_lang(&settings.language);
+    let ui_language = settings.language;
 
     // F05 title splash (55390–55395): bigback4 when assets.xml is missing.
     let mut splash_guard = SplashGuard::default();
@@ -3843,7 +3834,7 @@ fn sync_outcome(
     warnings: Vec<String>,
 ) {
     outcome.settings = settings.clone();
-    outcome.lang = ui_lang(&settings.language);
+    outcome.lang = settings.language;
     outcome.game_language = settings.game_language.clone();
     outcome.texture_quality = texture_quality;
     outcome.welcome_due = welcome_due;
@@ -5030,12 +5021,5 @@ mod tests {
             "data/config/gui/texts_german.xml",
             custom
         ));
-    }
-
-    #[test]
-    fn ui_lang_maps_only_german_to_german() {
-        assert_eq!(ui_lang(&Language::German), Lang::German);
-        assert_eq!(ui_lang(&Language::English), Lang::English);
-        assert_eq!(ui_lang(&Language::French), Lang::English);
     }
 }
