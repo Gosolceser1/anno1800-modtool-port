@@ -479,6 +479,7 @@ impl BuildLog {
     }
 
     fn status(&mut self, owner: &str, message: &str, current: usize, total: usize) {
+        crate::progress::report(owner, message, current, total);
         self.status.push(StatusUpdate {
             owner: owner.to_owned(),
             message: message.to_owned(),

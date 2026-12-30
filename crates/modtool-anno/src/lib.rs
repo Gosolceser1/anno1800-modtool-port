@@ -6,5 +6,6 @@
 pub mod cache;
 pub mod catalog;
 pub mod legacy_split;
+pub mod progress;
 pub mod splitter;
 pub mod typed;

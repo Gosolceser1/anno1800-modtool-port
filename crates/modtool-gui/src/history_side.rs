@@ -21,7 +21,6 @@ use crate::history_ui::{HistoryOptions, HistoryPanel, MemoryLookup};
 use crate::loader::LoadedCatalog;
 use crate::native::{UiEvent, message_box};
 use crate::resources::Resources;
-use crate::startup::{HISTORY_CACHE_FILE, write_temp_history_cache};
 use crate::texts::GameTexts;
 
 #[derive(Default)]
@@ -223,10 +222,11 @@ pub fn close() {
     drop(panel);
 }
 
+const CACHE_FILE: &str = "Temp/history.cache";
+
 /// Take over the list of the last session (`CREATEDICTIONARIES` 44441).
 pub(crate) fn restore(home: &Path) {
-    let file = home.join("Temp").join(HISTORY_CACHE_FILE);
-    if let Ok(text) = fs::read_to_string(file) {
+    if let Ok(text) = fs::read_to_string(home.join(CACHE_FILE)) {
         let (history, _, _) = History::from_cache(&text);
         SIDE.with_borrow_mut(|side| side.history = history);
     }
@@ -234,9 +234,9 @@ pub(crate) fn restore(home: &Path) {
 
 /// Keep the list for the next session (`CACHEFILES` 61355).
 pub(crate) fn store(home: &Path) {
-    let history = SIDE.with_borrow(|side| side.history().clone());
-    if let Err(error) = write_temp_history_cache(home, &history, 0) {
-        eprintln!("warning: {error}");
+    let history = SIDE.with_borrow(|side| side.history().to_cache(0));
+    if let Err(error) = fs::write(home.join(CACHE_FILE), history) {
+        eprintln!("warning: history: {error}");
     }
 }
 
