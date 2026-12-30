@@ -77,15 +77,25 @@ impl IconContext<'_> {
         self.translated(&regions.unwrap_or_default()).join(", ")
     }
 
+    /// The rarity of an item; the file of a common one does not name it
+    /// (`rarity.cache`, `GETOBJ` 47256).
+    fn rarity(&self, guid: &str) -> Option<String> {
+        let common = || {
+            let item = editor_of_template(&self.template_of(guid)) == Some(4);
+            item.then(|| "Common".to_owned())
+        };
+        let rarity = self.read(guid, &["Values", "Item", "Rarity"]);
+        rarity.or_else(common)
+    }
+
     /// The rarity of `GETOBJ` (47250), "" for other objects than items.
     pub fn item_rarity(&self, guid: &str) -> String {
-        let rarity = self.read(guid, &["Values", "Item", "Rarity"]);
-        translate(self.lang, &rarity.unwrap_or_default())
+        translate(self.lang, &self.rarity(guid).unwrap_or_default())
     }
 
     /// `GETRARITY_INTERNAL` (47274): the rarity, or the template.
     pub fn rarity_of(&self, guid: &str) -> String {
-        let rarity = self.read(guid, &["Values", "Item", "Rarity"]);
+        let rarity = self.rarity(guid);
         translate(self.lang, &rarity.unwrap_or_else(|| self.template_of(guid)))
     }
 }

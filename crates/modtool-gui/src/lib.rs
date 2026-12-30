@@ -18,7 +18,6 @@ pub mod app;
 pub mod browser;
 pub mod building;
 pub mod buildmenu_ui;
-pub mod catalog_query;
 pub mod clonefarmfield_ui;
 pub mod composer_ui;
 mod control_table;

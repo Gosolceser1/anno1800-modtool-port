@@ -166,14 +166,8 @@ pub(crate) fn template_editor_kind(template: &str) -> Option<EditorKind> {
         EditorKind::Vehicle,
         EditorKind::Public,
     ];
-    let template = template.trim();
-    crate::quickload::EDITOR_TEMPLATES
-        .iter()
-        .position(|list| {
-            list.iter()
-                .any(|entry| entry.eq_ignore_ascii_case(template))
-        })
-        .map(|index| KINDS[index])
+    let editor = crate::quickload::editor_of_template(template.trim())?;
+    KINDS.get(editor as usize - 1).copied()
 }
 
 /// True when [`run`] should execute the startup orchestration before entering
