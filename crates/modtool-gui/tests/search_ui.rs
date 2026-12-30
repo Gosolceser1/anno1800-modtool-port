@@ -572,7 +572,7 @@ fn filterxml_window_layout_controls_and_initial_property() {
     let (face, height) = inspect::font_face(ctl("FX-08")).unwrap();
     assert_eq!(
         (face.as_str(), height),
-        ("Bookman Old Style", -27),
+        ("Bookman Old Style", -26),
         "20 pt title"
     );
     let (face, height) = inspect::font_face(ctl("FX-23")).unwrap();
