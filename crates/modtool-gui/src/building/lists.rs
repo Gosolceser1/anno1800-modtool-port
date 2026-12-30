@@ -233,7 +233,7 @@ pub fn fertility_entries(editor_files: Option<&Path>, texts: &GameTexts) -> Vec<
     let Some(editor_files) = editor_files else {
         return entries;
     };
-    let Ok(contents) = fs::read_to_string(editor_files.join("_lFertilityAll").join("xml.list"))
+    let Ok(contents) = modtool_core::autoit::read_text(editor_files.join("_lFertilityAll").join("xml.list"))
     else {
         return entries;
     };
@@ -341,7 +341,7 @@ pub fn effect_rows_for(
         if !name.ends_with(".xml") {
             continue;
         }
-        let Ok(contents) = fs::read_to_string(entry.path()) else {
+        let Ok(contents) = modtool_core::autoit::read_text(entry.path()) else {
             continue;
         };
         if contents.contains(&needle) {

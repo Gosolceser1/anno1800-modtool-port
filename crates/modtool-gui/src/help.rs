@@ -3,6 +3,7 @@
 //! also while a dialog blocks the editor.
 
 use std::cell::RefCell;
+use std::mem::ManuallyDrop;
 use std::path::{Path, PathBuf};
 
 use windows_sys::Win32::Foundation::HWND;
@@ -48,7 +49,8 @@ struct Help {
 
 thread_local! {
     /// `$HTMLGUI`
-    static HELP: RefCell<Option<Help>> = const { RefCell::new(None) };
+    /// Not dropped with the thread: the window needs data that may be gone by then.
+    static HELP: ManuallyDrop<RefCell<Option<Help>>> = const { ManuallyDrop::new(RefCell::new(None)) };
 }
 
 /// Opens the help at a chapter like `#trigger`, in the middle of the editor or
@@ -61,7 +63,7 @@ pub fn show(chapter: &str, lang: Lang, resources: &Resources) {
 pub fn show_at(chapter: &str, place: Option<(i32, i32)>, lang: Lang, resources: &Resources) {
     if window().is_none() {
         match open(lang, resources) {
-            Ok(help) => HELP.set(Some(help)),
+            Ok(help) => drop(HELP.with(|kept| kept.replace(Some(help)))),
             Err(error) => {
                 let text = format!("The help cannot be shown: {error}");
                 message_box(std::ptr::null_mut(), &text, "ModTool", 0x30);
@@ -69,8 +71,9 @@ pub fn show_at(chapter: &str, place: Option<(i32, i32)>, lang: Lang, resources: 
             }
         }
     }
-    HELP.with_borrow(|help| {
-        let Some(help) = help else { return };
+    HELP.with(|kept| {
+        let help = kept.borrow();
+        let Some(help) = help.as_ref() else { return };
         if let Some((x, y)) = place {
             help.form.move_to(x, y);
         }
@@ -83,17 +86,17 @@ pub fn show_at(chapter: &str, place: Option<(i32, i32)>, lang: Lang, resources: 
 
 /// Another language has another page (52970).
 pub fn close() {
-    drop(HELP.take());
+    drop(HELP.with(|kept| kept.take()));
 }
 
 /// The window, open or closed, once it was used.
 pub fn window() -> Option<HWND> {
-    HELP.with_borrow(|help| help.as_ref().map(|help| help.form.hwnd))
+    HELP.with(|kept| kept.borrow().as_ref().map(|help| help.form.hwnd))
 }
 
 /// The page and chapter in the window.
 pub fn address() -> Option<String> {
-    HELP.with_borrow(|help| help.as_ref().map(|help| help.browser.address()))
+    HELP.with(|kept| kept.borrow().as_ref().map(|help| help.browser.address()))
 }
 
 /// `html\<language>\modtool.htm`; German if there is none.
@@ -138,8 +141,9 @@ fn on_event(event: UiEvent) {
     let UiEvent::Command { id, code: 0, .. } = event else {
         return;
     };
-    HELP.with_borrow(|help| {
-        let Some(help) = help else { return };
+    HELP.with(|kept| {
+        let help = kept.borrow();
+        let Some(help) = help.as_ref() else { return };
         let button = help.form.var_by_control_id(id).unwrap_or_default();
         match button {
             "$IDBUTTON_BACK" => help.browser.back(),

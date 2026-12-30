@@ -789,7 +789,7 @@ fn template_from_tall(editor_files: Option<&Path>, guid: &str) -> Option<String>
         .collect();
     paths.sort();
     for path in paths {
-        let Ok(contents) = fs::read_to_string(&path) else {
+        let Ok(contents) = modtool_core::autoit::read_text(&path) else {
             continue;
         };
         if let Ok(document) = modtool_core::asset_xml::Document::parse(&contents)
@@ -1094,7 +1094,7 @@ pub(crate) fn attach_export_model(
 /// Whether a game object uses this model (`Temp/modelsCFG.cache`, 44346);
 /// `None` without that file.
 fn is_game_model(app_root: &Path, model: &str) -> Option<bool> {
-    let cache = fs::read_to_string(app_root.join("Temp").join("modelsCFG.cache")).ok()?;
+    let cache = modtool_core::autoit::read_text(app_root.join("Temp").join("modelsCFG.cache")).ok()?;
     let mut entries = cache.lines().filter_map(|line| line.split_once("->"));
     Some(entries.any(|(guid, path)| {
         let game = guid
@@ -2127,6 +2127,7 @@ impl App {
                 None => {
                     self.icons()
                         .set_res_png(&self.form, &var, "bt_empty_default.bmp");
+                    self.form.set_text(&var, "");
                     self.form.update_tip(&var, "");
                 }
             }
@@ -3531,15 +3532,8 @@ impl App {
     /// `$BTRELOAD` (72197): forget the quick files and open the editor again.
     fn reload_current(&mut self) {
         clear_quick_sandbox(&self.resources);
-        let Some(guid) = self.model.as_ref().map(|model| model.guid.clone()) else {
-            return;
-        };
-        let Some(loaded) = self.loaded.as_ref() else {
-            return;
-        };
-        if let Some(index) = loaded.find_object(&guid) {
-            self.load_product_record(index, &guid, false);
-        }
+        self.next_editor = Some(EditorKind::Product);
+        self.quit = true;
     }
 
     /// `$BTSWITCHLANG` (72187): ModTool starts again in the chosen language.

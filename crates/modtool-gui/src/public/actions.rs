@@ -29,7 +29,7 @@ const INFLUENCE_TYPES: [&str; 13] = [
 fn workforce_guids(editor_files: Option<&Path>) -> Vec<String> {
     let mut guids = Vec::new();
     if let Some(editor_files) = editor_files
-        && let Ok(contents) = fs::read_to_string(editor_files.join("_lWorkforce").join("xml.list"))
+        && let Ok(contents) = modtool_core::autoit::read_text(editor_files.join("_lWorkforce").join("xml.list"))
     {
         for line in contents.lines() {
             let line = line.trim();
@@ -476,15 +476,11 @@ impl PublicApp {
         }
     }
 
-    /// `$BTRELOAD` (72197): forget the quick files and load the object again.
+    /// `$BTRELOAD` (72197): forget the quick files and open the editor again.
     pub(super) fn reload_current(&mut self) {
         clear_quick_sandbox(&self.resources);
-        let record = self
-            .source_guid()
-            .and_then(|guid| self.loaded.as_ref()?.find_object(&guid));
-        if let Some(record) = record {
-            self.load_record(record);
-        }
+        self.next_editor = Some(EditorKind::Public);
+        self.quit = true;
     }
 
     /// `$BTSWITCHLANG` (72187): ModTool starts again in the chosen language.

@@ -226,7 +226,7 @@ const CACHE_FILE: &str = "Temp/history.cache";
 
 /// Take over the list of the last session (`CREATEDICTIONARIES` 44441).
 pub(crate) fn restore(home: &Path) {
-    if let Ok(text) = fs::read_to_string(home.join(CACHE_FILE)) {
+    if let Ok(text) = modtool_core::autoit::read_text(home.join(CACHE_FILE)) {
         let (history, _, _) = History::from_cache(&text);
         SIDE.with_borrow_mut(|side| side.history = history);
     }

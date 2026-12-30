@@ -1,146 +1,9 @@
 //! Reusable trigger output / create / import / find workflows for the native
 //! editors (Wave 5C).
 //!
-//! Source: `_research/autoit/AssetEditor.decoded.au3` 5.5; the data layer is
-//! the tested `modtool_features::triggers` backend (49 backend tests). This
-//! module is the GUI-side workflow layer that editors call instead of
-//! re-implementing exports, cache files, `FILENAMEWILD` lookups or the
-//! trigger-control mapping:
-//!
-//! | AutoIt function | Lines | Rust entry points |
-//! |---|---|---|
-//! | `OUTPUTTRIGGERS` | 54791–54812 | [`output_triggers`], [`trigger_output_xml`], [`append_output_triggers`], [`TriggerOutputReport`] |
-//! | `OUTPUTTRIGGERHEADER` / `FOOTER` / `TRUE` / `OBJECT` / `UNLOCKED` / `POPULATION` | 54705–54997 | `triggers::generate_triggers` / `TriggerOutputOptions` / `TriggerFragment` (re-exported) |
-//! | `XML_OUTPUTTRIGGERRESET` | 54668–54704 | [`apply_trigger_reset`], [`ResetTriggerMode`], `triggers::render_trigger_reset_modop` / `append_trigger_reset_xml` |
-//! | `MODCREATETRIGGER` | 54782–54790 | [`create_mod_trigger`], [`create_mod_trigger_document`], [`create_mod_trigger_for_editor`], [`ModTriggerReport`] |
-//! | `IMPORTTRIGGERS` | 63483–63519 | [`import_triggers`], [`import_triggers_by_id`], [`ImportTriggerOutcome`] |
-//! | `FINDTRIGGERS` (cache + scan) | 63313–63482 | [`find_triggers`], [`resolve_triggers`], [`TriggerMatch`], [`TriggerFindReport`] |
-//! | `FINDINASSETPOOL` / `SAVETRIGGERS` / `FILENAMEWILD` | 63131–63159 / 63261–63312 / 48414–48445 | [`load_asset_pools`], `TriggerCacheStore::{save_state, load_state, find_trigger_definition_file}` (re-exported) |
-//! | `HANDLETRIGGERRADIO` / `FINDTRIGGERS` UI sync | 57322–57387 / 63335–63392 | [`trigger_ui_snapshot`], [`trigger_control_var`], [`trigger_radio_var`], [`trigger_target_vars`], [`trigger_target_controls`] |
-//! | `CHECKTRIGGERRADIO` `$BTFINDTRIGGER` / `$BTIMPORTTRIGGER` target + source | 52201–52209, 52188–52324 | [`EditorTriggerSource`], [`should_output_triggers`] |
-//!
-//! # Export (`OUTPUTTRIGGERS`)
-//!
-//! Source appends the `OUTPUTTRIGGER*` fragments to the object's open ModOps
-//! file (`FileWriteLine($OUTFILE, $TRIGGERTEXT)`), then the export code runs
-//! `XML_OUTPUTTRIGGERRESET($APPTEMP & "tmp.xml")` on the completed document
-//! and gates trigger output with `$GUID >= $G_BASEGUIDLOWEST`
-//! (53490/54073/56041/56378/59426/60733):
-//!
-//! * [`output_triggers`] returns a complete `<ModOps>…</ModOps>` document
-//!   containing the generated fragments (and optional reset register trigger)
-//!   plus the report (trigger GUIDs, `$GGUIDCOLLECTOR`, fallbacks, lint).
-//! * [`append_output_triggers`] splices the same fragments before the closing
-//!   `</ModOps>` of an editor-built ModOps document, optionally appends the
-//!   reset trigger and validates the final XML.
-//! * [`trigger_output_xml`] is the XML-only shorthand.
-//! * Every returned/final document is validated with
-//!   [`crate::packaging::validate_export_modops`] (`ModOpsDocument::parse` +
-//!   Anno 1800 lint); parse errors are returned as `Err(String)` and lint
-//!   findings are exposed in [`TriggerOutputReport::lint_findings`].
-//!
-//! # Create (`MODCREATETRIGGER`)
-//!
-//! Source `MODCREATETRIGGER($OUTFILE, $GUID, $CHAINGUID)` writes
-//! `<ModOps>`, `OUTPUTTRIGGERS(...)`, `</ModOps>`, runs
-//! `XML_OUTPUTTRIGGERRESET($OUTFILE)`, then `BEAUTIFYXML($OUTFILE)`.
-//! [`create_mod_trigger`] writes the validated document atomically (UTF-8,
-//! LF; parent directories created), re-reads it through
-//! `read_trigger_state_file` and returns [`ModTriggerReport`]. The reset
-//! trigger is off by default (`$G_CREATE_RESET_TRIGGER = 0`, line 38492) and
-//! can be enabled through [`CreateModTriggerOptions::create_reset_trigger`].
-//!
-//! [`EditorTriggerSource`] encodes how `CHECKTRIGGERRADIO` picks the target
-//! (`$BTFINDTRIGGER` lines 52201–52209) and where the two workspace editors
-//! write their trigger file:
-//! * `Docklands` → fixed asset `601470`, `SAVEDOCKLANDS` line 69556 writes
-//!   `Docklands/DocklandsTrigger.xml`;
-//! * `Research` → fixed asset `118940`, `SAVERESEARCH` line 70252 writes
-//!   `Research/ResearchInstituteTrigger.xml`;
-//! * `Product` / `Farm` / `Factory` / `Item` / `Vehicle` / `Public` → the
-//!   editor object GUID (`$IGUID`) and a caller-supplied output path.
-//!
-//! # Import (`IMPORTTRIGGERS`)
-//!
-//! [`import_triggers`] parses one trigger definition file through the
-//! tolerant backend (`import_trigger_file` + `read_trigger_state_file` +
-//! `collect_trigger_assets`): it returns the applied [`TriggerState`] (mode
-//! and target halves; `TriggerRole::Unlock` = legacy mode 0 binds both halves,
-//! `TriggerRole::Unhide` = mode 1 sets only the unhide half), the partial
-//! `TriggerStateUpdate`, the condition template/mode, the trigger asset GUID,
-//! every `Template=Trigger` GUID and the asset GUIDs listed in
-//! `UnlockAssets`/`UnhideAssets`. Malformed XML, missing files and non-numeric
-//! values return `Err` with the file path; no panic. A valid file with an
-//! unsupported condition returns `Ok` with `update = None`, `mode = None`, the
-//! original state and a warning (matching the legacy no-op switch).
-//! [`import_triggers_by_id`] resolves the numeric ID through `FILENAMEWILD`
-//! (`TriggerCacheStore::find_trigger_definition_file`) like the AutoIt
-//! callers `IMPORTTRIGGERS(IDFROMFILENAME($RET), 0/1)`.
-//!
-//! # Find (`FINDTRIGGERS`)
-//!
-//! * [`find_triggers`] lists trigger candidates for a target GUID: if
-//!   `_tTriggers/<guid>.xml` exists it returns one `Cache` match (restored
-//!   state), otherwise it scans `EditorFiles/Trigger/*.xml` through
-//!   `search_trigger_definitions` (asset pools + action `UnlockAssets` /
-//!   `UnhideAssets`) and returns the merged definition matches with display
-//!   names from `Standard/Name`, the text dictionary (`TEXTFORID`) or the
-//!   file name.
-//! * [`resolve_triggers`] is the full `FINDTRIGGERS(guid, force)` workflow:
-//!   force-delete, cache restore or scan + chooser + import (unlock then
-//!   unhide), cache write (`SAVETRIGGERS($GUID, 1)`), `AlwaysTrue` when
-//!   nothing matched; it returns the backend [`TriggerFindOutcome`], the
-//!   resulting state and the candidate matches. This is what an editor's
-//!   `$BTFINDTRIGGER` should call (with `force = true` and
-//!   `EditorTriggerSource::find_target_guid`).
-//!
-//! # Writable paths only
-//!
-//! None of these helpers derives a path from `Resources.modtool_dir` or any
-//! shipped folder. Every write destination is caller-supplied or relative to
-//! a caller-supplied `workspace_root` (use the editor's scratch workspace,
-//! e.g. `target/tmp/...` or a test temp dir, never `ModTool_5.5/ModTool/Temp`).
-//! Reads of the shipped `EditorFiles` caches are allowed.
-//!
-//! # Deviations / fixed defects (on top of the backend fixes)
-//!
-//! 1. **No external `BeautifyXML.exe`.** The trigger fragments are already
-//!    newline-formatted by the backend; output is UTF-8/LF and validated
-//!    before any write (the legacy code wrote the file first and beautified
-//!    it afterwards).
-//! 2. **Validation before write.** [`create_mod_trigger`] /
-//!    [`create_mod_trigger_document`] / [`output_triggers`] /
-//!    [`append_output_triggers`] run `validate_export_modops` and refuse to
-//!    write an invalid document; lint findings are returned, never hidden.
-//! 3. **`MODCREATETRIGGER` and the reset trigger.** The reset register
-//!    trigger is optional ([`ResetTriggerMode`] /
-//!    `create_reset_trigger`), default off like the 5.5 setting. In
-//!    [`output_triggers`] the reset op can be appended to the returned
-//!    document or rendered with an explicit GUID.
-//! 4. **`FINDTRIGGERS` cache/scan separation.** The source returns early when
-//!    a cache exists, and ignores skipped definition files. [`find_triggers`]
-//!    reports the cache as a `Cache` match and definition scans as
-//!    `TriggerDefinition` matches; skipped files are surfaced in
-//!    [`TriggerFindReport::warnings`].
-//! 5. **`FINDTRIGGERS` bug fixes** (unlock-only chooser list, unrelated
-//!    `ProductionChain` early return, dropped cache targets, `_MOD`
-//!    re-resolution) are inherited from the backend; `resolve_triggers`
-//!    passes the resolver into `TriggerCacheStore::find_triggers`.
-//! 6. **`IMPORTTRIGGERS` only imported `ConditionPlayerCounter`** in 5.5;
-//!    [`import_triggers`] imports all four supported kinds (backend fix) and
-//!    additionally exposes target asset GUIDs, all trigger asset GUIDs and
-//!    the trigger name.
-//! 7. **Names for XML comments.** `TriggerNames` needs explicit entries;
-//!    [`trigger_names_for`] fills the object, passive/chain and target GUIDs
-//!    from any [`TriggerTextSource`] (`GameTexts`, `GameTextDictionary`,
-//!    `TriggerNames`). Names with `--`/trailing `-` are sanitized by the
-//!    backend so comments cannot break XML.
-//! 8. **UI sync** ([`trigger_ui_snapshot`]) returns the `HANDLETRIGGERRADIO`
-//!    layout plus the button/amount/GUID texts for all four targets, so
-//!    editors no longer duplicate the radio/label/target variable table.
-//! 9. **Import mode values.** `TriggerRole::from_legacy_import_mode` /
-//!    `legacy_import_mode` map `IMPORTTRIGGERS($GUID, $MODE)` (`> 0` =
-//!    unhide, else unlock) and are re-exported.
+//! AutoIt: `OUTPUTTRIGGERS` 54791, `OUTPUTTRIGGERHEADER` 54705, `FOOTER` 54997,
+//! `XML_OUTPUTTRIGGERRESET` 54668, `MODCREATETRIGGER` 54782,
+//! `IMPORTTRIGGERS` 63483, `FINDTRIGGERS` 63313, `FINDINASSETPOOL` 63131
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -1027,8 +890,9 @@ pub struct TriggerFindReport {
 pub fn load_asset_pools(
     editor_files: &Path,
     scope: AssetPoolScope,
+    progress: &mut dyn FnMut(usize, &str),
 ) -> Result<AssetPoolIndex, String> {
-    AssetPoolIndex::from_legacy_cache(editor_files, scope)
+    AssetPoolIndex::from_legacy_cache_with(editor_files, scope, progress)
         .map_err(|error| trigger_error("Could not load the asset pool cache", error))
 }
 

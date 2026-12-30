@@ -388,9 +388,9 @@ fn trigger_chooser_dialog_select_cancel_double_click_and_mapping() {
         );
     }
     assert_eq!(chooser.entries(), entries.as_slice());
-    // Rows are sorted ascending by the formatted label (Alpha, Beta, Zeta).
-    let sorted_first = chooser.form().listview_cell("$QPICKLIST2", 0, 1);
-    assert_eq!(sorted_first, entries[1], "Alpha label sorts first");
+    // `$LVS_SORTASCENDING`
+    let first = chooser.form().listview_cell("$QPICKLIST2", 0, 1);
+    assert_eq!(Some(&first), entries.iter().min());
     let done = accept_chooser_entry(&mut chooser, &entries[1]);
     assert!(done);
     assert!(chooser.is_finished());

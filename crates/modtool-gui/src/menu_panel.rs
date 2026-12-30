@@ -82,7 +82,7 @@ fn catalog_menus(loaded: &LoadedCatalog) -> impl Iterator<Item = (&str, Vec<Stri
 /// The menu's buildings in the merged database (`000000 BuildMenus.xml`).
 fn database_entries(editor_files: Option<&Path>, guid: &str) -> Vec<String> {
     let Some(contents) = editor_files.and_then(|dir| {
-        std::fs::read_to_string(dir.join("_lGlobalBuildMenu").join("000000 BuildMenus.xml")).ok()
+        modtool_core::autoit::read_text(dir.join("_lGlobalBuildMenu").join("000000 BuildMenus.xml")).ok()
     }) else {
         return Vec::new();
     };
@@ -222,7 +222,7 @@ pub fn menu_use(
         menus.sort_by_key(|(menu, _)| position(menu));
     }
     for (menu, entries) in menus {
-        let Some(chain) = wanted.iter().find(|wanted| entries.contains(wanted)) else {
+        let Some(chain) = entries.iter().find(|entry| wanted.contains(entry)) else {
             continue;
         };
         let position = if by_chain {
@@ -241,7 +241,7 @@ pub fn menu_use(
 /// Menu GUIDs in `_lMenuAll\xml.List`.
 fn construction_menus(editor_files: Option<&Path>) -> Vec<String> {
     editor_files
-        .and_then(|dir| std::fs::read_to_string(dir.join("_lMenuAll").join("xml.List")).ok())
+        .and_then(|dir| modtool_core::autoit::read_text(dir.join("_lMenuAll").join("xml.List")).ok())
         .unwrap_or_default()
         .lines()
         .filter_map(|line| line.split_whitespace().next())

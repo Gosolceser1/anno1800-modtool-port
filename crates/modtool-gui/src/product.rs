@@ -1,65 +1,4 @@
 //! Product editor data binding to the new Rust engine.
-//!
-//! Field mapping follows the recovered AutoIt code:
-//! * `LOADPRODUCTXML_INTERNAL` (AssetEditor.decoded.au3 50429-50552)
-//! * `XMLREADEXPEDITION` (61446-61480)
-//! * `GETREGIONSTRING` (48226-48253) / `SETREGIONSTRING`
-//! * `UPDATEGUIDLABEL` (50552-50558) / `GETFREEGUID` (57401-57410)
-//! * `SAVEPRODUCT` (55985-56238)
-//! * `FINDTRIGGERS` trigger-cache reader (63313-63482)
-//! * `UPDATEPRODUCTUSAGELIST` / `GETUSAGELISTS` (50560-50578, 47483-47530)
-//! * `FARMCREATEWAREHOUSE` (66351-66388), `CHECKWAREHOUSE` (57552-57564),
-//!   `UPDATEWAREHOUSE` (57565-57603), `GUICTRLSETPNG` product slot metadata
-//!   (49200-49255) — the 20-slot warehouse icon grid
-//!
-//! Text is resolved from the game text cache (`TEXTFORID`, 44854-44866); the
-//! `Name` shown in the editor is the localized object text, not the raw
-//! `<Name>` (which is only a fallback id). Editing keeps the new value in the
-//! model; [`ProductModel::write_field`] writes it into the tolerant DOM (used
-//! by export and tests). Untouched XML nodes are never modified.
-//!
-//! # Warehouse icon grid (`$MENUARR[0..19]`)
-//!
-//! `FARMCREATEWAREHOUSE` (66351-66388; called as
-//! `FARMCREATEWAREHOUSE($DX, $DY, 4, 5)` at 57625) creates the 4×5 = 20
-//! `$MENUARR[0..19]` icon buttons plus `$LPRODUCTLISTS` (`List|ID|Pos`,
-//! 66364: column 0 = `TEXTFORID(list GUID)`, column 1 = list GUID used by
-//! `FILENAMEWILD`/`UPDATEWAREHOUSE`, column 2 = `Pos` = successor product GUID
-//! written by `CHECKWAREHOUSE` and consumed by `SAVEPRODUCT`
-//! `addprevsibling`, 56137-56160). The buttons start with
-//! `bt_res_empty_good.bmp` (66383) and no data/tip.
-//!
-//! * [`update_warehouse_grid`] mirrors `UPDATEWAREHOUSE($OFFSET)`
-//!   (57565-57603): `offset == -1` or an empty `$PRODUCT_WAREHOUSEARR` cache
-//!   reloads the selected list's `//Product` XML ([`WarehouseListPayload`]),
-//!   appends the current product GUID (`_ARRAYADD`, 57582), renders the
-//!   visible slice shifted by `OFFSET`, inserts the current-product icon
-//!   before the row's `Pos` product (57588-57591, shifting later slots),
-//!   clears leftover slots to `bt_empty_default.bmp` with data/tip `""`
-//!   (57595-57601), and returns `$PRODUCT_WAREHOUSEARR[0]`.
-//! * [`check_warehouse_click`] mirrors `CHECKWAREHOUSE($NMSG, $OFFSET)`
-//!   (57552-57564): reads the clicked slot's `GUICtrlRead` data, writes it
-//!   into the selected row's column 2 (`Pos`), runs `UPDATEWAREHOUSE`, and
-//!   returns `$RET`.
-//! * `GUICTRLSETPNG($CONTROL, $ID, Default, 1, 0, 1)` (49200-49255) fills the
-//!   slot metadata: `GUICtrlSetData($CONTROL, $ID)` (49229) → `GUICtrlRead`
-//!   yields the product GUID (or `""` after the clear branch at 57598);
-//!   `$TTIP` = `TEXTFORID($ID)` [+ `\r\n` + translated region] + `\r\nGUID: `
-//!   + `$ID` (49207-49227); backdrop `back_factory.bmp` by default or
-//!   `back_<Region>.bmp` (`Moderate` > `Colony01` > `Arctic` > `Africa`
-//!   `StringInStr` priority, 49211-49221), falling back to
-//!   `back_factory.bmp` when missing (49234-49236); front image `ICONFORID`
-//!   → `$CURRENTICON` (`$DEFCURRENT = 1`, 49230-49243) → backdrop.
-//!
-//! Source quirks preserved on purpose (see [`update_warehouse_grid`]):
-//! `$DEL_ME = _ARRAYSEARCH($PRODUCT_WAREHOUSEARR, $MYGUID)` (57581) is dead
-//! code and `_ARRAYADD` appends unconditionally, so the current product is
-//! always appended (duplicating it when the XML list already contains it);
-//! the clear loop (57596-57600) starts at the final `$T` without adding `$Z`,
-//! so a position insertion in a short list (< 20 visible entries) clears the
-//! last rendered tail slot; and `If $MENUARR[$T] = 0 Then ExitLoop` (57593)
-//! checks control index `T`, so the loop stops after `T = 20` (index 19 is
-//! the last written slot; further writes are no-ops).
 
 use modtool_core::autoit::autoit_int;
 use std::fs;
@@ -826,7 +765,7 @@ fn expedition_attribute_guids(editor_files: Option<&Path>) -> Vec<(String, Strin
     let mut entries = Vec::new();
     if let Some(editor_files) = editor_files {
         if let Ok(contents) =
-            fs::read_to_string(editor_files.join("_lExpeditionAll").join("xml.list"))
+            modtool_core::autoit::read_text(editor_files.join("_lExpeditionAll").join("xml.list"))
         {
             for line in contents.lines() {
                 let line = line.trim();
@@ -1622,7 +1561,7 @@ pub fn load_trigger_state(
         return TriggerState::default();
     };
     let path = editor_files.join("_tTriggers").join(format!("{guid}.xml"));
-    let Ok(contents) = fs::read_to_string(&path) else {
+    let Ok(contents) = modtool_core::autoit::read_text(&path) else {
         return TriggerState::default();
     };
     let lines: Vec<&str> = contents.lines().collect();

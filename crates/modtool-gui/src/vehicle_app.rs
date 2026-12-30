@@ -2710,12 +2710,11 @@ impl VehicleApp {
         state.cloned = true;
     }
 
-    /// `$BTRELOAD`: load the ship again as it is on disk.
+    /// `$BTRELOAD` (72197): forget the quick files and open the editor again.
     fn reload(&mut self) {
         clear_quick_sandbox(&self.resources);
-        if let Some(guid) = self.state.as_ref().map(|state| state.source_guid.clone()) {
-            self.load_search_result_guid(&guid);
-        }
+        self.next_editor = Some(EditorKind::Vehicle);
+        self.quit = true;
     }
 
     /// `$BTSWITCHLANG` (72187): ModTool starts again in the chosen language.

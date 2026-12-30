@@ -8,7 +8,7 @@ use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::{HWND, SysAllocString, SysFreeString, SysStringLen};
 use windows_sys::Win32::System::Ole::OleInitialize;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, WS_CHILD, WS_EX_CLIENTEDGE, WS_VISIBLE,
+    CreateWindowExW, WS_CHILD, WS_VISIBLE,
 };
 use windows_sys::core::{BSTR, GUID, HRESULT};
 use windows_sys::w;
@@ -57,7 +57,7 @@ impl Browser {
             OleInitialize(null());
             AtlAxWinInit();
             let host = CreateWindowExW(
-                WS_EX_CLIENTEDGE,
+                0,
                 w!("AtlAxWin"),
                 w!("Shell.Explorer.2"),
                 WS_CHILD | WS_VISIBLE,

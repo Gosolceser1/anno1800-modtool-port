@@ -18,7 +18,7 @@ pub(super) fn get_effect_lists(editor_files: Option<&Path>, object_guid: &str) -
         if !name.ends_with(".xml") {
             continue;
         }
-        let Ok(contents) = fs::read_to_string(entry.path()) else {
+        let Ok(contents) = modtool_core::autoit::read_text(entry.path()) else {
             continue;
         };
         if contents.lines().any(|line| line.contains(&needle))
