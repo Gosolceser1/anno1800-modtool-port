@@ -369,6 +369,11 @@ fn farm_picker_arms_update_model_lists_and_trigger_state() {
     assert_eq!(app.test_form().text("$BTMODEL"), "Grain Farm");
     assert_eq!(app.test_form().text("$IMODELGUID"), "1010262");
     assert_eq!(app.test_model().expect("model").model_guid, "1010262");
+    app.test_click("$BTMODELVIEW");
+    assert!(crate::model_viewer::is_open());
+    app.test_click("$BTMODELVIEW");
+    assert!(!crate::model_viewer::is_open());
+
     // Trigger target pick (CHECKTRIGGERRADIO): object target gets GUID,
     // amount 1 and label; an empty paired row receives the same target.
     app.test_form().set_checked("$CTRIGGEROBJECT", true);

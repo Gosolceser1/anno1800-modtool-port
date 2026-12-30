@@ -1425,6 +1425,12 @@ fn run_editor(options: LaunchOptions) -> Result<Left, String> {
     }
     use crate::building::BuildingApp;
     let kind = options.editor;
+    use EditorKind::{Factory, Farm, Item, Product, Public, Vehicle};
+    match kind {
+        Farm | Factory | Vehicle | Public => crate::model_viewer::set_visible(true),
+        Product | Item => crate::model_viewer::set_visible(false),
+        _ => {}
+    }
     Ok(match kind {
         EditorKind::Product => run(App::new(options)?, App::run_loop),
         EditorKind::Farm | EditorKind::Factory => {
