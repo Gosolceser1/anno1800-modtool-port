@@ -142,7 +142,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use windows_sys::Win32::Foundation::HWND;
-use windows_sys::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, IsWindow};
+use windows_sys::Win32::UI::WindowsAndMessaging::IsWindow;
 
 use modtool_features::editors::{
     FarmFieldListEntry, RegionSet, clone_farm_field_wrapper, parse_list_ids,
@@ -153,11 +153,11 @@ use modtool_features::translation::GameTextDictionary;
 use modtool_mods::{Guid, ModOpsDocument};
 
 use crate::app::{APP_TITLE, build_prompt};
+use crate::desaturate::ModalDesaturation;
 use crate::form::{ControlSpec, FontSpec, Kind, Lang, WindowSpec, translate};
 use crate::form_data_extra::form as extra_form;
 use crate::infomsg_ui::{COL_GREEN, InfoMsg, InfoMsgOptions};
 use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages};
-use crate::overlay_ui::Desaturation;
 use crate::packaging::{
     ASSETS_XML_RELATIVE_PATH, sanitize_mod_folder_name,
 };
@@ -194,15 +194,6 @@ const VK_RETURN: u32 = 0x0D;
 const VK_ESCAPE: u32 = 0x1B;
 const BN_CLICKED: u16 = 0;
 const NM_DBLCLK: i32 = -3;
-
-fn centered_editor_origin() -> (i32, i32) {
-    if let Some(origin) = crate::native::editor_origin() {
-        return origin;
-    }
-    let screen_w = unsafe { GetSystemMetrics(0) };
-    let screen_h = unsafe { GetSystemMetrics(1) };
-    ((screen_w - G_GUI_W) / 2, (screen_h - G_GUI_H) / 2)
-}
 
 fn live_parent(parent: Option<HWND>) -> Option<HWND> {
     parent.filter(|parent| !parent.is_null() && unsafe { IsWindow(*parent) } != 0)
@@ -404,8 +395,6 @@ pub struct CloneFarmFieldOptions {
     pub prefer_mods: bool,
     /// Test/embedder override for `_tFarmfieldsAll/xml.List` content.
     pub list_text: Option<String>,
-    /// `$G_GUI_X/$G_GUI_Y` origin; `None` = centred 1600×692 origin.
-    pub editor_origin: Option<(i32, i32)>,
 }
 
 impl CloneFarmFieldOptions {
@@ -419,7 +408,6 @@ impl CloneFarmFieldOptions {
             used_guids: Vec::new(),
             prefer_mods: false,
             list_text: None,
-            editor_origin: None,
         }
     }
 }
@@ -580,8 +568,7 @@ pub struct CloneFarmFieldDialog {
     notices: Vec<CloneFarmFieldNotice>,
     name_prompt: Option<NamePrompt>,
     parent: HWND,
-    /// `DESATURATEGUI_ON/OFF` guard (`overlay_ui::Desaturation`, 57955/57991/58016).
-    desaturation: Option<Desaturation>,
+    desaturation: Option<ModalDesaturation>,
     /// `SHOWINFOMSG("Success.", 800, $COL_GREEN)` overlay (58012),
     /// non-blocking: tick it through [`Self::info_overlay_mut`] or drop it.
     info_overlay: Option<InfoMsg>,
@@ -622,7 +609,7 @@ impl CloneFarmFieldDialog {
             function: FORM_FUNCTION,
             source_line: 57956,
         };
-        let origin = options.editor_origin.unwrap_or_else(centered_editor_origin);
+        let origin = crate::native::editor_origin();
         let position = (
             origin.0 + (G_GUI_W - WINDOW_WIDTH) / 2,
             origin.1 + (G_GUI_H - WINDOW_HEIGHT) / 2,
@@ -648,9 +635,8 @@ impl CloneFarmFieldDialog {
             form.listview_add_row("$LFARMFIELDLIST", &[entry.name.clone(), entry.id.clone()]);
         }
         form.show();
-        // DESATURATEGUI_ON($FARMGUI, -50) (57955): parent disabled while the
-        // dialog is open; the GDI saturation blend is not painted.
-        let desaturation = live.and_then(|parent| Desaturation::on(parent, -50));
+        // 57955
+        let desaturation = Some(ModalDesaturation::fixed(parent, resources, -50, -20));
         form.set_focus_var("$LFARMFIELDLIST");
         Ok(Self {
             form,
@@ -784,7 +770,6 @@ impl CloneFarmFieldDialog {
             text: translate(self.lang, "Success."),
             close_ms: 800,
             color: COL_GREEN,
-            editor_origin: self.options.editor_origin,
             parent,
             ..InfoMsgOptions::default()
         };
@@ -886,10 +871,7 @@ impl CloneFarmFieldDialog {
     }
 
     fn restore_parent(&mut self) {
-        // DESATURATEGUI_OFF($FARMGUI, 1, $CLONEFARMFIELDGUI) (57991/58016).
-        if let Some(desaturation) = self.desaturation.take() {
-            desaturation.off();
-        }
+        self.desaturation = None;
     }
 
     fn finish_window(&mut self) {

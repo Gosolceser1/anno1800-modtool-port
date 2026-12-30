@@ -196,7 +196,8 @@ use modtool_features::translation::{CleanStringMode, clean_string};
 use modtool_mods::guid::Guid;
 
 use crate::choice::{QuickChoice, QuickChoiceParams};
-use crate::dialogs::{LEGACY_GUID_BASE, ModalDesaturation, set_used_guids, used_guids};
+use crate::desaturate::ModalDesaturation;
+use crate::dialogs::{LEGACY_GUID_BASE, set_used_guids, used_guids};
 use crate::form::{Lang, translate};
 use crate::form_data_extra;
 use crate::loader::LoadedCatalog;
@@ -1128,21 +1129,9 @@ impl<'a> EffectListDialog<'a> {
     /// Blocking modal loop; returns the same value as [`effect_list_dialog`].
     pub fn run(mut self) -> Option<String> {
         let parent = self.parent;
-        let parent_alive = !parent.is_null() && unsafe { IsWindow(parent) != 0 };
         let _ = drain_events();
-        // DESATURATEGUI_ON($PARENT, -50, -25) (68127): still gated by
-        // $G_DESATURATE_VALUE == 0 inside DESATURATEGUI_ON (74560).
-        let resources = self.resources;
-        let desaturation = if parent_alive {
-            Some(ModalDesaturation::fixed(parent, resources, -50, -25))
-        } else {
-            None
-        };
-        if parent_alive {
-            unsafe {
-                EnableWindow(parent, 0);
-            }
-        }
+        // 68127
+        let desaturation = ModalDesaturation::fixed(parent, self.resources, -50, -25);
         self.form.show();
         self.form.foreground();
         let mut quit = false;
@@ -1166,15 +1155,8 @@ impl<'a> EffectListDialog<'a> {
             self.done = true;
         }
         let result = self.result.take();
-        drop(self);
-        // DESATURATEGUI_OFF (68254/68261) on every exit.
         drop(desaturation);
-        if parent_alive {
-            unsafe {
-                EnableWindow(parent, 1);
-                SetForegroundWindow(parent);
-            }
-        }
+        drop(self);
         result
     }
 }

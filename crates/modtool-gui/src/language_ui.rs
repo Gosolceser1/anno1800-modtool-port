@@ -6,9 +6,9 @@ use windows_sys::Win32::Foundation::HWND;
 
 use crate::choice::{QuickChoice, QuickChoiceParams};
 use crate::form::{Lang, translate};
-use crate::native::{editor_origin, message_box};
-use crate::overlay_ui::{WaitSplash, WaitSplashKind, WaitSplashOptions};
+use crate::native::message_box;
 use crate::resources::Resources;
+use crate::splash::WaitSplash;
 use crate::texts::GameTexts;
 
 /// Let the user choose one of the eleven languages. ModTool then starts again
@@ -42,16 +42,7 @@ pub(crate) fn choose_language(parent: HWND, lang: Lang, resources: &Resources) -
         .into_iter()
         .find(|language| language.gui_name() == name)?;
 
-    let splash = WaitSplash::open(
-        WaitSplashOptions {
-            kind: WaitSplashKind::ShowWaitSplash2,
-            lang,
-            parent: Some(parent),
-            position: editor_origin(),
-            ..Default::default()
-        },
-        resources,
-    );
+    let splash = WaitSplash::at_restart(parent, lang, resources);
     let saved = save_language(chosen, resources);
     drop(splash);
     if let Err(error) = saved {

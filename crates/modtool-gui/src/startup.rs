@@ -30,16 +30,12 @@ use windows_sys::Win32::UI::WindowsAndMessaging::GetWindowRect;
 use crate::dialogs::{YesNoOptions, run_info_msg, yes_no};
 use crate::extract::{self, Step};
 use crate::form::{Lang, translate};
-use crate::infomsg_ui::{
-    COL_RED, InfoMsgOptions, ProgressOptions, ProgressOverlay, centered_editor_origin,
-};
-use crate::overlay_ui::{
-    TITLE_DEFAULT_BACKGROUND, TITLE_EXTRACT_BACKGROUND, TitlesSplash, TitlesSplashOptions,
-    WaitSplash, WaitSplashKind, WaitSplashOptions,
-};
+use crate::infomsg_ui::{COL_RED, InfoMsgOptions, ProgressOptions, ProgressOverlay};
+use crate::native::{editor_origin, set_editor_origin};
 use crate::paths::copy_tree;
 use crate::resources::Resources;
 use crate::settings_ui::{IniLoadOptions, IniLoadOutcome, open_ini_load};
+use crate::splash::{TITLE, TITLE_EXTRACTING, TitleSplash, WaitSplash};
 
 /// Keys that were held while the program started.
 #[derive(Debug, Clone, Copy, Default)]
@@ -100,12 +96,15 @@ pub fn run_startup<'a>(
         IniLoadOutcome::Exit | IniLoadOutcome::Closed => return Ok(None),
     };
     let game = settings.game_path.clone();
+    if let Some(origin) = saved_origin(&settings) {
+        set_editor_origin(origin);
+    }
 
     let mut stage = Stage::new(resources, &settings);
     let extract = !paths.assets_xml().is_file();
     stage.show_title(match extract {
-        true => TITLE_EXTRACT_BACKGROUND,
-        false => TITLE_DEFAULT_BACKGROUND,
+        true => TITLE_EXTRACTING,
+        false => TITLE,
     });
     stage.prepare_home(home)?;
     if extract {
@@ -128,10 +127,10 @@ pub fn run_startup<'a>(
     }
     let split = !paths.editor_files_all_dir().join(SPLIT_DONE).is_file();
     if split {
-        stage.show_title(TITLE_EXTRACT_BACKGROUND);
+        stage.show_title(TITLE_EXTRACTING);
         stage.split_assets(home, &settings)?;
     }
-    stage.show_title(TITLE_DEFAULT_BACKGROUND);
+    stage.show_title(TITLE);
 
     let temp = paths.temp_dir();
     create_dir(&temp)?;
@@ -218,11 +217,9 @@ struct Stage<'a> {
     // Dropped in this order: the later windows own the earlier ones.
     bar: Option<ProgressOverlay>,
     wait: Option<WaitSplash>,
-    title: Option<TitlesSplash>,
+    title: Option<TitleSplash>,
     resources: &'a Resources,
     lang: Lang,
-    /// Top left corner of the editor window, unless it is centred.
-    origin: Option<(i32, i32)>,
 }
 
 impl<'a> Stage<'a> {
@@ -233,7 +230,6 @@ impl<'a> Stage<'a> {
             title: None,
             resources,
             lang: settings.language,
-            origin: saved_origin(settings),
         }
     }
 
@@ -243,18 +239,10 @@ impl<'a> Stage<'a> {
 
     /// `TITLESPLASH` (43308).
     fn show_title(&mut self, picture: &'static str) {
-        if self
-            .title
-            .as_ref()
-            .is_some_and(|title| title.background == picture)
-        {
+        if self.title.as_ref().is_some_and(|title| title.picture == picture) {
             return;
         }
-        let options = TitlesSplashOptions {
-            background: picture,
-            position: self.origin,
-        };
-        if let Some(title) = warn(TitlesSplash::open(options, self.resources)) {
+        if let Some(title) = warn(TitleSplash::open(picture, self.resources)) {
             self.title = Some(title);
         }
     }
@@ -262,7 +250,7 @@ impl<'a> Stage<'a> {
     fn title_window(&self) -> HWND {
         self.title
             .as_ref()
-            .map_or(std::ptr::null_mut(), TitlesSplash::hwnd)
+            .map_or(std::ptr::null_mut(), |title| title.form.hwnd)
     }
 
     /// `SHOWINFOMSG` in red, until the user closes it.
@@ -270,7 +258,6 @@ impl<'a> Stage<'a> {
         let options = InfoMsgOptions {
             text: text.to_owned(),
             color: COL_RED,
-            editor_origin: self.origin,
             parent: Some(self.title_window()),
             ..InfoMsgOptions::default()
         };
@@ -297,7 +284,6 @@ impl<'a> Stage<'a> {
                     (area.left + area.right - 460) / 2,
                     (area.top + area.bottom - 87) / 2 + 76,
                 )),
-                editor_origin: self.origin,
                 ..ProgressOptions::main(main, sub)
             };
             self.bar = warn(ProgressOverlay::open(&options, self.resources));
@@ -311,18 +297,12 @@ impl<'a> Stage<'a> {
 
     /// `SHOWWAITSPLASH` with the bar of `_PROGRESSONSTART` (42991, 43034).
     fn show_wait(&mut self) {
-        let options = WaitSplashOptions {
-            kind: WaitSplashKind::ShowWaitSplash,
-            screen: "wait2",
-            lang: self.lang,
-            parent: Some(self.title_window()),
-            position: self.origin,
-        };
-        self.wait = warn(WaitSplash::open(options, self.resources));
-        let (x, y) = self.origin.unwrap_or_else(centered_editor_origin);
-        let owner = self.wait.as_ref().map(WaitSplash::hwnd);
+        let title = self.title_window();
+        self.wait = warn(WaitSplash::at_start(title, self.lang, self.resources));
+        let (x, y) = editor_origin();
+        let owner = self.wait.as_ref().map(|wait| wait.form.hwnd);
         let options = ProgressOptions {
-            parent: owner.or(Some(self.title_window())),
+            parent: owner.or(Some(title)),
             position: Some((x + 583, y + 692 - 260)),
             ..ProgressOptions::start("", "")
         };
@@ -550,7 +530,7 @@ impl<'a> Stage<'a> {
 }
 
 /// The saved place of the editor window, if it is still on a screen.
-pub(crate) fn saved_origin(settings: &Settings) -> Option<(i32, i32)> {
+fn saved_origin(settings: &Settings) -> Option<(i32, i32)> {
     let (x, y) = (settings.window_x, settings.window_y);
     // A point in the title bar.
     let title = POINT {

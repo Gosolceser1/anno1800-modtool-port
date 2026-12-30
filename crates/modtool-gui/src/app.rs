@@ -188,29 +188,6 @@ pub(crate) fn pick_id_cache(
     )
 }
 
-/// `picker_support::pick_guids` with the one-shot test seam.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn pick_guids(
-    seam: &mut PickerSeam,
-    parent: HWND,
-    lang: Lang,
-    resources: &Resources,
-    texts: &GameTexts,
-    title0: &str,
-    title1: &str,
-    guids: &[String],
-    width: i32,
-    height: i32,
-    sort: bool,
-) -> Option<String> {
-    if let Some(guid) = seam.picked.take() {
-        return Some(guid);
-    }
-    picker_support::pick_guids(
-        parent, lang, resources, texts, title0, title1, guids, width, height, sort,
-    )
-}
-
 /// `trigger_ui::pick_trigger_target` with the one-shot test seam.
 pub(crate) fn pick_trigger_target(
     seam: &mut PickerSeam,
@@ -1209,7 +1186,7 @@ pub(crate) fn finish_startup_session(
     resources: &Resources,
     lang: Lang,
     editor: EditorKind,
-    window_origin: Option<(i32, i32)>,
+    (window_x, window_y): (i32, i32),
 ) -> Result<modtool_features::settings::ExitPlan, String> {
     if is_shipped_app_dir(app_dir, resources) {
         return Err(format!(
@@ -1238,10 +1215,8 @@ pub(crate) fn finish_startup_session(
     if let Some(mode) = app_mode_for_editor(editor) {
         settings.app_mode = mode;
     }
-    if let Some((x, y)) = window_origin {
-        settings.window_x = x;
-        settings.window_y = y;
-    }
+    settings.window_x = window_x;
+    settings.window_y = window_y;
     modtool_features::settings::prepare_exit(&mut settings, app_dir).map_err(|error| {
         // Even when INISAVE fails, never leave the crash marker behind.
         let _ = modtool_features::settings::clear_app_running(app_dir);
@@ -1270,35 +1245,14 @@ fn take_auto_install_models() -> Option<bool> {
 #[derive(Debug, Clone, Copy)]
 struct SessionObservation {
     lang: Lang,
-    window_origin: Option<(i32, i32)>,
 }
 
 static SESSION_OBSERVATION: Mutex<Option<SessionObservation>> = Mutex::new(None);
 
-/// Position of a window, unless it is minimized.
-fn hwnd_origin(hwnd: HWND) -> Option<(i32, i32)> {
-    if hwnd.is_null()
-        || unsafe { windows_sys::Win32::UI::WindowsAndMessaging::IsIconic(hwnd) } != 0
-    {
-        return None;
-    }
-    let mut rect: windows_sys::Win32::Foundation::RECT = unsafe { std::mem::zeroed() };
-    if unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetWindowRect(hwnd, &mut rect) } != 0 {
-        Some((rect.left, rect.top))
-    } else {
-        None
-    }
-}
-
-/// Called at the end of each main editor's `run_loop`: remember the live
-/// window origin (`WM_MOVE` 66033–66040: `$G_GUI_X`/`$G_GUI_Y`) and active UI
-/// language for [`StartupExitGuard`].
-pub(crate) fn remember_editor_session(hwnd: HWND, lang: Lang) {
+/// The language of an editor that is closing, for [`StartupExitGuard`].
+pub(crate) fn remember_editor_session(_: HWND, lang: Lang) {
     if let Ok(mut guard) = SESSION_OBSERVATION.lock() {
-        *guard = Some(SessionObservation {
-            lang,
-            window_origin: hwnd_origin(hwnd),
-        });
+        *guard = Some(SessionObservation { lang });
     }
 }
 
@@ -1317,7 +1271,6 @@ struct StartupExitGuard {
     resources: Resources,
     lang: Lang,
     editor: EditorKind,
-    window_origin: Option<(i32, i32)>,
     /// `RELOADAPP` (65744) starts again without writing the caches.
     restart: bool,
     armed: bool,
@@ -1330,7 +1283,6 @@ impl StartupExitGuard {
             resources,
             lang,
             editor,
-            window_origin: None,
             restart: false,
             armed: true,
         }
@@ -1338,7 +1290,6 @@ impl StartupExitGuard {
 
     fn observe_session(&mut self, session: SessionObservation) {
         self.lang = session.lang;
-        self.window_origin = session.window_origin.or(self.window_origin);
     }
 
     fn set_editor(&mut self, editor: EditorKind) {
@@ -1351,7 +1302,6 @@ impl StartupExitGuard {
             text: translate(self.lang, "Writing cache..."),
             color: crate::infomsg_ui::COL_BLUE,
             forget: true,
-            editor_origin: self.window_origin,
             ..Default::default()
         };
         let _message = crate::infomsg_ui::show_info_msg(&options, &self.resources);
@@ -1372,7 +1322,7 @@ impl Drop for StartupExitGuard {
             &self.resources,
             self.lang,
             self.editor,
-            self.window_origin,
+            crate::native::editor_origin(),
         ) {
             Ok(plan) if plan.write_caches && !self.restart => self.write_caches(),
             Ok(_) => {}
@@ -1535,6 +1485,9 @@ fn editor_after_close(closed: EditorKind, main: Option<EditorKind>) -> Option<Ed
 /// `DELETEGUIS` + `CREATE*GUI` switch.
 pub fn run(options: LaunchOptions) -> Result<(), String> {
     let mut options = options;
+    if let Some(origin) = options.x.take().zip(options.y.take()) {
+        crate::native::set_editor_origin(origin);
+    }
     let _ = take_editor_session();
     let _ = take_in_process_restart();
     let _ = take_auto_install_models();
@@ -1575,10 +1528,6 @@ pub fn run(options: LaunchOptions) -> Result<(), String> {
             options.lang = started.settings.language;
             if std::mem::take(&mut options.last_editor) {
                 options.editor = editor_for_app_mode(started.settings.app_mode);
-            }
-            if options.x.is_none() || options.y.is_none() {
-                (options.x, options.y) =
-                    crate::startup::saved_origin(&started.settings).unzip();
             }
             options.welcome_help |= first_editor && started.welcome;
             crate::history_side::restore(&home);
@@ -1646,14 +1595,10 @@ pub fn run(options: LaunchOptions) -> Result<(), String> {
                     crate::worldmap_app::WorldMapApp::new(editor_options)?.run_loop()
                 }
             };
-            if let Some(session) = take_editor_session() {
-                // `WM_MOVE` (66033): the next editor opens at the same place.
-                if let Some((x, y)) = session.window_origin {
-                    (options.x, options.y) = (Some(x), Some(y));
-                }
-                if let Some(guard) = exit_guard.as_mut() {
-                    guard.observe_session(session);
-                }
+            if let Some(session) = take_editor_session()
+                && let Some(guard) = exit_guard.as_mut()
+            {
+                guard.observe_session(session);
             }
             if app_mode_for_editor(options.editor).is_some() {
                 main_editor = Some(options.editor);
@@ -4528,38 +4473,6 @@ impl Prompt {
     }
 }
 
-/// Native Save-As dialog (`GetSaveFileNameW`).
-pub(crate) fn save_file_dialog(owner: HWND, default_name: &str) -> Option<PathBuf> {
-    use windows_sys::Win32::UI::Controls::Dialogs::{
-        GetSaveFileNameW, OFN_EXPLORER, OFN_NOCHANGEDIR, OFN_OVERWRITEPROMPT, OFN_PATHMUSTEXIST,
-        OPENFILENAMEW,
-    };
-    let mut file = [0u16; 1024];
-    for (slot, unit) in file.iter_mut().zip(default_name.encode_utf16()) {
-        *slot = unit;
-    }
-    let filter: Vec<u16> = "ModOps XML (*.xml)\0*.xml\0All files (*.*)\0*.*\0\0"
-        .encode_utf16()
-        .collect();
-    let title = wide("Save product as ModOps XML (SAVEPRODUCT XML part)");
-    let extension = wide("xml");
-    let mut ofn: OPENFILENAMEW = unsafe { std::mem::zeroed() };
-    ofn.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32;
-    ofn.hwndOwner = owner;
-    ofn.lpstrFilter = filter.as_ptr();
-    ofn.lpstrFile = file.as_mut_ptr();
-    ofn.nMaxFile = file.len() as u32;
-    ofn.lpstrTitle = title.as_ptr();
-    ofn.lpstrDefExt = extension.as_ptr();
-    ofn.Flags = OFN_EXPLORER | OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
-    let ok = unsafe { GetSaveFileNameW(&mut ofn) };
-    if ok == 0 {
-        return None;
-    }
-    let len = file.iter().position(|&c| c == 0).unwrap_or(file.len());
-    Some(PathBuf::from(String::from_utf16_lossy(&file[..len])))
-}
-
 /// Format translation for tests and evidence helpers.
 pub fn lang_label(lang: Lang) -> &'static str {
     lang.gui_name()
@@ -5142,7 +5055,7 @@ mod tests {
             &resources,
             Lang::English,
             EditorKind::Public,
-            Some((2633, 73)),
+            (2633, 73),
         )
         .expect("finish startup session");
         assert!(plan.running_marker_removed);
@@ -5207,7 +5120,7 @@ mod tests {
             &shipped_resources,
             Lang::English,
             EditorKind::Public,
-            Some((1, 2)),
+            (1, 2),
         )
         .expect_err("shipped tree refused");
         assert!(error.contains("read-only shipped ModTool tree"), "{error}");

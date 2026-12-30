@@ -151,15 +151,14 @@ use modtool_features::export::{
 };
 use modtool_features::translation::GameTextDictionary;
 use windows_sys::Win32::Foundation::HWND;
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, GetFocus};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetFocus;
 use windows_sys::Win32::UI::Shell::{CSIDL_DESKTOPDIRECTORY, SHGetFolderPathW, ShellExecuteW};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetWindowRect, IsChild, IsWindow, PostMessageW, PostQuitMessage, SendMessageW,
-    SetForegroundWindow, WM_CLOSE,
+    GetWindowRect, IsChild, IsWindow, PostMessageW, PostQuitMessage, SendMessageW, WM_CLOSE,
 };
 
 use crate::app::APP_TITLE;
-use crate::dialogs::ModalDesaturation;
+use crate::desaturate::ModalDesaturation;
 use crate::form::{Kind, Lang, translate};
 use crate::form_data_extra::{self, ExtraFormSpec};
 use crate::html_ui::{HtmlCommand, HtmlPanel, HtmlPanelOptions, help_file_path};
@@ -650,9 +649,6 @@ pub struct SplitAssetsDialog {
     busy: bool,
     help_panel: Option<HtmlPanel>,
     last_help_command: Option<HtmlCommand>,
-    /// `DESATURATEGUI_ON/OFF` guard (68581/68685), created only by the
-    /// blocking [`open_split_assets`] helper.
-    desaturation: Option<ModalDesaturation>,
 }
 
 impl SplitAssetsDialog {
@@ -735,7 +731,6 @@ impl SplitAssetsDialog {
             busy: false,
             help_panel: None,
             last_help_command: None,
-            desaturation: None,
         })
     }
 
@@ -947,8 +942,6 @@ impl SplitAssetsDialog {
                 rect.left + (width - overlay_w) / 2,
                 rect.top + (height - overlay_h) / 2,
             ));
-        } else {
-            options.editor_origin = self.editor_rect.map(|(x, y, _, _)| (x, y));
         }
         match ProgressOverlay::open(&options, &self.resources) {
             Ok(overlay) => {
@@ -1081,7 +1074,6 @@ impl SplitAssetsDialog {
         if self.help_panel.is_none() {
             let options = HtmlPanelOptions {
                 lang: self.lang,
-                editor_origin: self.editor_rect.map(|(x, y, _, _)| (x, y)),
                 ..HtmlPanelOptions::default()
             };
             match HtmlPanel::open(options, &self.resources) {
@@ -1418,20 +1410,6 @@ impl SplitAssetsDialog {
         self.last_help_command.as_ref()
     }
 
-    /// Active `DESATURATEGUI_ON` guard while the blocking helper runs; `None`
-    /// in the non-blocking core.
-    pub fn desaturation(&self) -> Option<&ModalDesaturation> {
-        self.desaturation.as_ref()
-    }
-
-    /// Whether the modal desaturation guard currently holds the parent
-    /// disabled/desaturated.
-    pub fn desaturation_active(&self) -> bool {
-        self.desaturation
-            .as_ref()
-            .is_some_and(ModalDesaturation::active)
-    }
-
     /// Snapshot of the dialog outcome for [`open_split_assets`].
     pub fn result(&self) -> SplitResult {
         SplitResult {
@@ -1472,14 +1450,7 @@ pub fn open_split_assets(
         }
     };
     let has_parent = !parent.is_null() && unsafe { IsWindow(parent) != 0 };
-    if has_parent {
-        // DESATURATEGUI_ON($PARENT, $G_DESATURATE_VALUE) (68581), gated by the
-        // INI desaturate_value setting (0 = no-op like 74560).
-        dialog.desaturation = Some(ModalDesaturation::on(parent, resources));
-        unsafe {
-            EnableWindow(parent, 0);
-        }
-    }
+    let desaturation = ModalDesaturation::on(parent, resources);
     if let Some(hook) = hook.as_mut() {
         hook(&mut dialog);
     }
@@ -1510,20 +1481,10 @@ pub fn open_split_assets(
         }
     }
     let result = dialog.result();
-    // DESATURATEGUI_OFF($ISDESAT) (68685) on every exit, then explicit
-    // re-enable fallback when the guard is inactive.
-    if let Some(desaturation) = dialog.desaturation.take() {
-        desaturation.off();
-    }
+    drop(desaturation);
     drop(dialog);
-    if has_parent {
-        unsafe {
-            EnableWindow(parent, 1);
-            SetForegroundWindow(parent);
-            if parent_close {
-                PostMessageW(parent, WM_CLOSE, 0, 0);
-            }
-        }
+    if parent_close {
+        unsafe { PostMessageW(parent, WM_CLOSE, 0, 0) };
     }
     Some(result)
 }

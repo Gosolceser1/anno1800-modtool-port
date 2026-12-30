@@ -2371,9 +2371,6 @@ pub struct GenIconOptions {
     /// `$PARENT` / `GETPARENTGUI()`: owner of the F38 overlay and window
     /// disabled while it is open (`None` = no owner and nothing to disable).
     pub parent: Option<HWND>,
-    /// `$G_GUI_X/$G_GUI_Y` origin for the source's default `-1, -1` position
-    /// (63162–63163); `None` = centred 1600×692 editor origin.
-    pub editor_origin: Option<(i32, i32)>,
     /// Create the real F38 progress overlay (default `true`). `false` runs
     /// headless (no window; the hook is never called).
     pub show_progress: bool,
@@ -2385,7 +2382,6 @@ impl Default for GenIconOptions {
     fn default() -> Self {
         Self {
             parent: None,
-            editor_origin: None,
             show_progress: true,
             progress_hook: None,
         }
@@ -2401,12 +2397,6 @@ impl GenIconOptions {
     /// Set `$PARENT` (overlay owner and disabled window).
     pub fn with_parent(mut self, parent: HWND) -> Self {
         self.parent = Some(parent);
-        self
-    }
-
-    /// Set the editor origin used for the default F38 position.
-    pub fn with_editor_origin(mut self, origin: (i32, i32)) -> Self {
-        self.editor_origin = Some(origin);
         self
     }
 
@@ -2479,7 +2469,7 @@ pub fn generate_icon_library_with_resources(
 }
 
 /// [`generate_icon_library_with_resources`] with explicit F38 overlay
-/// options (`parent`, `editor_origin`, `show_progress`, `progress_hook`).
+/// options (`parent`, `show_progress`, `progress_hook`).
 ///
 /// The F38 [`ProgressOverlay`] (`ProgressKind::Main`, 460×87, topmost) is
 /// opened before the backend runs (`_PROGRESSON`, 43152 → 63160–63186) with
@@ -2531,7 +2521,6 @@ pub fn generate_icon_library_with_options(
         let main_text = translate(lang, "Creating icon library...");
         let mut progress = ProgressOptions::main(main_text, r"in .\Icons");
         progress.parent = options.parent;
-        progress.editor_origin = options.editor_origin;
         match ProgressOverlay::open(&progress, resources) {
             Ok(opened) => {
                 if let Some(hook) = hook.as_mut() {

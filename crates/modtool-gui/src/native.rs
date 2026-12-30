@@ -90,7 +90,7 @@ use windows_sys::Win32::Foundation::{
 use windows_sys::Win32::Graphics::Gdi::{
     BITMAP, BitBlt, CreateCompatibleDC, CreateFontW, CreateSolidBrush, DC_BRUSH, DEFAULT_CHARSET,
     DeleteDC, DeleteObject, FillRect, GetDC, GetDeviceCaps, GetObjectW, GetStockObject,
-    GetSysColorBrush, HBITMAP, HBRUSH, HDC, HFONT, HGDIOBJ, InvalidateRect, LOGPIXELSY, NULL_BRUSH,
+    GetSysColorBrush, WHITE_BRUSH, HBITMAP, HBRUSH, HDC, HFONT, HGDIOBJ, InvalidateRect, LOGPIXELSY, NULL_BRUSH,
     PROOF_QUALITY, ReleaseDC, SRCCOPY, SelectObject, SetBkColor, SetBkMode, SetDCBrushColor,
     SetTextColor, UpdateWindow,
 };
@@ -114,20 +114,20 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, BM_GETIMAGE, CallWindowProcW, CreatePopupMenu, CreateWindowExW, DefWindowProcW,
-    DestroyMenu, DestroyWindow, DispatchMessageW, GWL_EXSTYLE, GWL_STYLE, GWLP_USERDATA,
-    GWLP_WNDPROC, GetClassNameW, GetClientRect, GetCursorPos, GetMenuItemInfoW, GetParent,
+    DestroyMenu, DestroyWindow, DispatchMessageW, GA_ROOT, GetAncestor, GWL_EXSTYLE, GWL_STYLE, GWLP_USERDATA,
+    GWLP_WNDPROC, GetClassNameW, GetClientRect, GetCursorPos, GetMenuItemInfoW, GetParent, GetSystemMetrics,
     GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW, HMENU,
-    HTCAPTION, HWND_NOTOPMOST, HWND_TOPMOST, IDC_ARROW, IDI_APPLICATION, IsDialogMessageW,
-    IsWindow, IsWindowVisible, KillTimer, LWA_ALPHA, LWA_COLORKEY, LoadCursorW, LoadIconW,
+    HTCAPTION, HWND_NOTOPMOST, HWND_TOPMOST, IDC_ARROW, IDC_WAIT, IDI_APPLICATION, IsDialogMessageW,
+    IsIconic, IsWindow, IsWindowVisible, KillTimer, LWA_ALPHA, LWA_COLORKEY, LoadCursorW, LoadIconW,
     MENUITEMINFOW, MF_GRAYED, MF_SEPARATOR, MF_STRING, MIIM_BITMAP, MSG, MessageBoxW,
     MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW, QS_ALLINPUT, RegisterClassExW,
     STM_GETIMAGE, SW_HIDE, SW_SHOW, SW_SHOWMINIMIZED, SW_SHOWNOACTIVATE, SWP_NOACTIVATE,
-    SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetForegroundWindow,
+    SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetCursor, SetForegroundWindow,
     SetLayeredWindowAttributes, SetMenuItemInfoW, SetTimer, SetWindowLongPtrW, SetWindowPos,
     SetWindowTextW, ShowWindow, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage,
     WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_CTLCOLORBTN, WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX,
-    WM_CTLCOLORSTATIC, WM_DESTROY, WM_ERASEBKGND, WM_KEYDOWN, WM_MOUSEWHEEL, WM_NCDESTROY,
-    WM_NCLBUTTONDOWN, WM_NOTIFY, WM_QUIT, WM_SETFONT, WM_SETTEXT, WNDCLASSEXW, WS_EX_TOPMOST,
+    WM_CTLCOLORSTATIC, WM_DESTROY, WM_ERASEBKGND, WM_KEYDOWN, WM_MOUSEWHEEL, WM_MOVE, WM_NCDESTROY,
+    WM_NCLBUTTONDOWN, WM_NOTIFY, WM_QUIT, WM_SETCURSOR, WM_SETFONT, WM_SETTEXT, WNDCLASSEXW, WS_EX_TOPMOST,
     WS_POPUP, WS_VISIBLE,
 };
 
@@ -161,17 +161,10 @@ pub struct PaintInfo {
     pub form: isize,
 }
 
-#[derive(Clone)]
-struct PaintGlobals {
-    /// Window background brush (`$COL_BACKCOLOR` 0xDACFA7): used by
-    /// `WM_ERASEBKGND` and transparent labels.
-    window_bg: isize,
-    white: isize,
-}
-
 thread_local! {
     static PAINT: RefCell<HashMap<isize, PaintInfo>> = RefCell::new(HashMap::new());
-    static PAINT_GLOBALS: RefCell<Option<PaintGlobals>> = const { RefCell::new(None) };
+    /// Background colour of the open windows.
+    static BACKGROUNDS: RefCell<HashMap<isize, u32>> = RefCell::new(HashMap::new());
 }
 
 /// Controls that currently have a native tool registered on their form's
@@ -267,13 +260,20 @@ impl UiEvent {
     }
 }
 
+/// `$G_GUI_W` and `$G_GUI_H`
+const EDITOR_SIZE: (i32, i32) = (1600, 692);
+
 thread_local! {
     static EVENTS: RefCell<Vec<UiEvent>> = const { RefCell::new(Vec::new()) };
     /// Amount inputs whose font follows the length of the number.
     static AMOUNT_INPUTS: RefCell<HashSet<isize>> = RefCell::new(HashSet::new());
     static FONTS: RefCell<HashMap<(u32, u16, String), isize>> = RefCell::new(HashMap::new());
-    /// The last created 1600x692 editor window.
+    /// The last created editor window.
     static EDITOR_WINDOW: Cell<isize> = const { Cell::new(0) };
+    /// `$G_GUI_X` / `$G_GUI_Y`
+    static EDITOR_ORIGIN: Cell<Option<(i32, i32)>> = const { Cell::new(None) };
+    /// Window with the busy cursor, or 0.
+    static WAIT_WINDOW: Cell<isize> = const { Cell::new(0) };
     /// `$LBAPPTITLE` of the open editor, where `status` writes.
     static STATUS_LABEL: Cell<isize> = const { Cell::new(0) };
     /// Resources and language of the last created form, for `message_box`.
@@ -432,20 +432,11 @@ fn ensure_class_registered() {
     });
 }
 
-fn paint_globals() -> PaintGlobals {
-    PAINT_GLOBALS.with(|cell| {
-        if let Some(existing) = cell.borrow().as_ref() {
-            return existing.clone();
-        }
-        let bg = unsafe { CreateSolidBrush(rgb_to_colorref(0xDA_CF_A7)) as isize };
-        let white = unsafe { CreateSolidBrush(rgb_to_colorref(0xFF_FF_FF)) as isize };
-        let created = PaintGlobals {
-            window_bg: bg,
-            white,
-        };
-        *cell.borrow_mut() = Some(created.clone());
-        created
-    })
+/// Brush in the background colour of a window or of the window of a control.
+unsafe fn background_brush(hdc: HDC, window: HWND) -> HBRUSH {
+    let window = unsafe { GetAncestor(window, GA_ROOT) } as isize;
+    let color = BACKGROUNDS.with_borrow(|colors| colors.get(&window).copied());
+    unsafe { color_brush(hdc, color.unwrap_or(0xFF_FF_FF)) as HBRUSH }
 }
 
 /// Fills a control with a colour. The brush belongs to the device context, so
@@ -462,7 +453,6 @@ unsafe fn color_brush(hdc: HDC, color: u32) -> LRESULT {
 unsafe fn handle_ctlcolor(msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     let hwnd = lparam as HWND;
     let hdc = wparam as HDC;
-    let globals = paint_globals();
     let info = PAINT.with(|paint| paint.borrow().get(&(hwnd as isize)).copied());
     let Some(info) = info else {
         return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
@@ -480,7 +470,7 @@ unsafe fn handle_ctlcolor(msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
                 if unsafe { paint_pictures_behind(hwnd, hdc) } {
                     return unsafe { GetStockObject(NULL_BRUSH) } as LRESULT;
                 }
-                globals.window_bg as LRESULT
+                unsafe { background_brush(hdc, hwnd) as LRESULT }
             }
         },
         WM_CTLCOLORBTN => match info.bg {
@@ -499,13 +489,7 @@ unsafe fn handle_ctlcolor(msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
         },
         WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX => match info.bg {
             PaintBg::Solid(color) => unsafe { color_brush(hdc, color) },
-            _ => {
-                if info.kind == Kind::Edit || info.kind == Kind::Input {
-                    // Coloured edit controls are painted by AutoIt's
-                    // WM_CTLCOLOREDIT; without a colour they stay white.
-                }
-                globals.white as LRESULT
-            }
+            _ => unsafe { GetStockObject(WHITE_BRUSH) as LRESULT },
         },
         _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
     }
@@ -572,7 +556,7 @@ unsafe fn paint_pictures_behind(hwnd: HWND, hdc: HDC) -> bool {
                 rect.bottom - origin.y,
             );
         }
-        FillRect(hdc, &client, paint_globals().window_bg as HBRUSH);
+        FillRect(hdc, &client, background_brush(hdc, hwnd));
         let memory = CreateCompatibleDC(hdc);
         for (_, rect, bitmap) in pictures {
             let mut info: BITMAP = std::mem::zeroed();
@@ -602,12 +586,10 @@ unsafe fn paint_pictures_behind(hwnd: HWND, hdc: HDC) -> bool {
 
 /// Background erase for top-level windows created by this crate.
 unsafe fn erase_background(hwnd: HWND, hdc: HDC) -> LRESULT {
-    let _ = hwnd;
-    let globals = paint_globals();
     let mut rect: RECT = unsafe { std::mem::zeroed() };
     unsafe {
         GetClientRect(hwnd, &mut rect);
-        FillRect(hdc, &rect, globals.window_bg as HBRUSH);
+        FillRect(hdc, &rect, background_brush(hdc, hwnd));
     }
     1
 }
@@ -687,7 +669,7 @@ unsafe fn handle_button_custom_draw(lparam: LPARAM) -> Option<LRESULT> {
     let hdc = draw.hdc;
     let mut rect = draw.rc;
     unsafe {
-        FillRect(hdc, &rect, paint_globals().window_bg as HBRUSH);
+        FillRect(hdc, &rect, background_brush(hdc, hwnd));
         let pen = CreatePen(PS_SOLID, 1, rgb_to_colorref(COLOR_BUTTON_BORDER));
         let brush = CreateSolidBrush(rgb_to_colorref(color));
         let old_pen = SelectObject(hdc, pen as HGDIOBJ);
@@ -822,6 +804,7 @@ unsafe extern "system" fn wnd_proc(
                 // subclassed controls also clean up on WM_NCDESTROY when a
                 // control is destroyed individually).
                 let form = hwnd as isize;
+                BACKGROUNDS.with_borrow_mut(|colors| colors.remove(&form));
                 LISTVIEW_COLORS.with(|colors| {
                     colors.borrow_mut().retain(|_, state| state.form != form);
                 });
@@ -857,6 +840,19 @@ unsafe extern "system" fn wnd_proc(
                     y: point.y,
                 });
                 0
+            }
+            WM_MOVE => {
+                // 66033
+                if EDITOR_WINDOW.get() == hwnd as isize && IsIconic(hwnd) == 0 {
+                    let mut area: RECT = std::mem::zeroed();
+                    GetWindowRect(hwnd, &mut area);
+                    set_editor_origin((area.left, area.top));
+                }
+                0
+            }
+            WM_SETCURSOR if WAIT_WINDOW.get() == hwnd as isize => {
+                SetCursor(LoadCursorW(std::ptr::null_mut(), IDC_WAIT));
+                1
             }
             WM_ERASEBKGND => erase_background(hwnd, wparam as HDC),
             WM_CTLCOLORSTATIC | WM_CTLCOLORBTN | WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX => {
@@ -1220,20 +1216,22 @@ impl NativeForm {
         ensure_class_registered();
         // The original only names "Bookman Old Style"; it never loads the TTF in
         // `res`, so GDI picks the installed font or its own substitute.
-        let _ = paint_globals();
         let hinstance = hinstance();
         let class_name = class_name_wide(CLASS_NAME);
         let title = wide(window.title);
 
+        let editor = (window.width, window.height) == EDITOR_SIZE;
         let (x, y) = if let Some(position) = options.position {
             position
+        } else if editor {
+            editor_origin()
         } else if let (Some(owner), Some((dx, dy))) = (options.owner, options.owner_offset) {
             let mut rect: RECT = unsafe { std::mem::zeroed() };
             unsafe { GetWindowRect(owner, &mut rect) };
             (rect.left + dx, rect.top + dy)
         } else {
-            let sw = unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetSystemMetrics(0) };
-            let sh = unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetSystemMetrics(1) };
+            let sw = unsafe { GetSystemMetrics(0) };
+            let sh = unsafe { GetSystemMetrics(1) };
             ((sw - window.width) / 2, (sh - window.height) / 2)
         };
 
@@ -1256,9 +1254,10 @@ impl NativeForm {
         if hwnd.is_null() {
             return Err("CreateWindowExW failed for the top-level form window".to_owned());
         }
-        let editor = (window.width, window.height) == (1600, 692);
+        BACKGROUNDS.with_borrow_mut(|colors| colors.insert(hwnd as isize, window.background));
         if editor {
-            EDITOR_WINDOW.with(|cell| cell.set(hwnd as isize));
+            EDITOR_WINDOW.set(hwnd as isize);
+            set_editor_origin((x, y));
         }
         MESSAGE_CONTEXT.with(|context| {
             let mut context = context.borrow_mut();
@@ -4256,20 +4255,40 @@ pub fn with_wide<T>(text: &str, f: impl FnOnce(*const u16) -> T) -> T {
     f(buffer.as_ptr())
 }
 
-/// The open 1600x692 editor window, null without one.
-pub(crate) fn editor_window() -> HWND {
-    let hwnd = EDITOR_WINDOW.with(Cell::get) as HWND;
-    if unsafe { IsWindow(hwnd) } == 0 {
-        return std::ptr::null_mut();
-    }
-    hwnd
+/// `$G_GUI_X` / `$G_GUI_Y`: where the editor window is or opens next. The
+/// original centres its dialogs on it.
+pub fn editor_origin() -> (i32, i32) {
+    EDITOR_ORIGIN.get().unwrap_or_else(|| {
+        let screen = |metric| unsafe { GetSystemMetrics(metric) };
+        ((screen(0) - EDITOR_SIZE.0) / 2, (screen(1) - EDITOR_SIZE.1) / 2)
+    })
 }
 
-/// `$G_GUI_X` / `$G_GUI_Y`: position of the visible 1600x692 editor window,
-/// on which the original centres its dialogs.
-pub fn editor_origin() -> Option<(i32, i32)> {
-    let mut rect: RECT = unsafe { std::mem::zeroed() };
-    (unsafe { GetWindowRect(editor_window(), &mut rect) } != 0).then_some((rect.left, rect.top))
+pub fn set_editor_origin(origin: (i32, i32)) {
+    EDITOR_ORIGIN.set(Some(origin));
+}
+
+/// `CURSORWAIT` (69833): the busy cursor over a window until this is dropped.
+pub struct WaitCursor {
+    window_before: isize,
+}
+
+impl WaitCursor {
+    pub fn over(window: HWND) -> Self {
+        unsafe { SetCursor(LoadCursorW(std::ptr::null_mut(), IDC_WAIT)) };
+        Self {
+            window_before: WAIT_WINDOW.replace(window as isize),
+        }
+    }
+}
+
+impl Drop for WaitCursor {
+    fn drop(&mut self) {
+        WAIT_WINDOW.set(self.window_before);
+        if self.window_before == 0 {
+            unsafe { SetCursor(LoadCursorW(std::ptr::null_mut(), IDC_ARROW)) };
+        }
+    }
 }
 
 /// Timer id of [`status`] on `$LBAPPTITLE`.

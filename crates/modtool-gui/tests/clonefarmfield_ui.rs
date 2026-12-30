@@ -137,9 +137,7 @@ impl Fixture {
     }
 
     fn options(&self) -> CloneFarmFieldOptions {
-        let mut options = CloneFarmFieldOptions::new(self.layout());
-        options.editor_origin = Some((0, 0));
-        options
+        CloneFarmFieldOptions::new(self.layout())
     }
 }
 
@@ -272,6 +270,7 @@ fn f25_spec_and_real_win32_form_english_and_german() {
     let fixture = Fixture::new();
     let resources = fixture.resources();
     let options = fixture.options();
+    modtool_gui::native::set_editor_origin((0, 0));
     let dialog =
         CloneFarmFieldDialog::open(std::ptr::null_mut(), Lang::English, &resources, &options)
             .expect("F25 opens");
