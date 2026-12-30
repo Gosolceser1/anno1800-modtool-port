@@ -577,6 +577,18 @@ fn build_menu_buttons_edit_the_exported_rows() {
     assert!(rows(&app).is_empty());
 }
 
+/// 72223 / 52061: the button and the key of the open editor do nothing.
+#[test]
+fn the_open_editor_is_not_opened_again() {
+    let fixture = building_fixture();
+    let mut app = load_building_app(&fixture, BuildingKind::Farm, "1010262");
+    app.test_click("$DEFFARM");
+    app.handle_key(0x71, false);
+    assert_eq!(app.next_editor, None);
+    app.test_click("$DEFFACTORY");
+    assert_eq!(app.next_editor, Some(EditorKind::Factory));
+}
+
 #[test]
 fn farm_menu_rows_refer_to_the_farm() {
     let fixture = menu_fixture();

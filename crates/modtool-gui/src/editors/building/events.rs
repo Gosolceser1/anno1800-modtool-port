@@ -85,12 +85,12 @@ impl BuildingApp {
             return;
         }
         match vk {
-            0x70 /* F1 */ => self.request_editor(EditorKind::Product),
-            0x71 /* F2 */ => self.request_editor(EditorKind::Farm),
-            0x72 /* F3 */ => self.request_editor(EditorKind::Factory),
-            0x73 /* F4 */ => self.request_editor(EditorKind::Item),
-            0x74 /* F5 */ => self.request_editor(EditorKind::Vehicle),
-            0x75 /* F6 */ => self.request_editor(EditorKind::Public),
+            0x70 /* F1 */ => self.switch_editor(EditorKind::Product),
+            0x71 /* F2 */ => self.switch_editor(EditorKind::Farm),
+            0x72 /* F3 */ => self.switch_editor(EditorKind::Factory),
+            0x73 /* F4 */ => self.switch_editor(EditorKind::Item),
+            0x74 /* F5 */ => self.switch_editor(EditorKind::Vehicle),
+            0x75 /* F6 */ => self.switch_editor(EditorKind::Public),
             // The key shows the building itself, the button the chosen model.
             0x76 /* F7 */ => self.toggle_model_viewer("$IGUID"),
             0x77 /* F8 */ => self.open_xml_search_dialog(),
@@ -285,12 +285,12 @@ impl BuildingApp {
                 }
             }
             "$BTFINDERCUR" => self.toggle_history(),
-            "$DEFPRODUCT" => self.request_editor(EditorKind::Product),
-            "$DEFFARM" => self.request_editor(EditorKind::Farm),
-            "$DEFFACTORY" => self.request_editor(EditorKind::Factory),
-            "$DEFITEM" => self.request_editor(EditorKind::Item),
-            "$DEFVEHICLE" => self.request_editor(EditorKind::Vehicle),
-            "$DEFPUBLIC" => self.request_editor(EditorKind::Public),
+            "$DEFPRODUCT" => self.switch_editor(EditorKind::Product),
+            "$DEFFARM" => self.switch_editor(EditorKind::Farm),
+            "$DEFFACTORY" => self.switch_editor(EditorKind::Factory),
+            "$DEFITEM" => self.switch_editor(EditorKind::Item),
+            "$DEFVEHICLE" => self.switch_editor(EditorKind::Vehicle),
+            "$DEFPUBLIC" => self.switch_editor(EditorKind::Public),
             "$DEFDOCKLANDS" => self.request_editor(EditorKind::Docklands),
             "$DEFRESEARCH" => self.request_editor(EditorKind::Research),
             "$DEFTOOLS" => {

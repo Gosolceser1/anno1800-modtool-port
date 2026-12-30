@@ -509,7 +509,8 @@ fn import_image_editor_shift_adds_colors_and_input_events() {
         ([0, 255, 0], [0, 255, 0])
     );
 
-    // Input EN_CHANGE events: tolerance clamped to 0..255, pen clamped >= 1.
+    // Input EN_CHANGE events: the tolerance stays in 0..255 (43524); a pen
+    // has no limit, and a field can be empty while a number is typed.
     let hwnd = dialog.form.hwnd as isize;
     dialog.form.set_text("$BTCHOOSETRANPARENT", "300");
     let tol_id = dialog
@@ -533,15 +534,13 @@ fn import_image_editor_shift_adds_colors_and_input_events() {
     assert_eq!(dialog.tolerance, 0);
     assert_eq!(dialog.form.text("$BTCHOOSETRANPARENT"), "0");
 
-    dialog.form.set_text("$BTCHOOSEPENSIZE", "0");
-    let pen_id = dialog.form.control_id_for_var("$BTCHOOSEPENSIZE").unwrap();
-    dialog.handle_event(UiEvent::Command {
-        window: hwnd,
-        id: pen_id,
-        code: EN_CHANGE,
-    });
-    assert_eq!(dialog.pen_size, 1);
-    assert_eq!(dialog.form.text("$BTCHOOSEPENSIZE"), "1");
+    for (text, pen, tolerance) in [("471", 471, 255), ("", 0, 0)] {
+        type_number(&mut dialog, "$BTCHOOSEPENSIZE", text);
+        type_number(&mut dialog, "$BTCHOOSETRANPARENT", text);
+        assert_eq!((dialog.pen_size, dialog.tolerance), (pen, tolerance));
+        assert_eq!(dialog.form.text("$BTCHOOSEPENSIZE"), text);
+    }
+    assert_eq!(dialog.form.text("$BTCHOOSETRANPARENT"), "");
 
     // UpDown notifications read the buddy fields (instances F06-I0017 / I0020).
     let form_extra = tables::form("F06").unwrap();

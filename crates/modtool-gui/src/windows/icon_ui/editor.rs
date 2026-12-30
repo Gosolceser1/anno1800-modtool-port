@@ -236,16 +236,15 @@ impl IconEditor {
 
     /// The two number fields (43519).
     fn read_numbers(&mut self) {
-        let read = |var: &str, old: i32, low: i32, high: i32| {
-            let text = self.form.text(var);
-            let value = text.trim().parse().unwrap_or(old).clamp(low, high);
-            if text != value.to_string() {
-                self.form.set_text(var, &value.to_string());
-            }
-            value
-        };
-        let pen_size = read("$BTCHOOSEPENSIZE", self.pen_size, 1, 128);
-        let tolerance = read("$BTCHOOSETRANPARENT", self.tolerance, 0, 255);
+        let read = |var: &str| self.form.text(var).trim().parse().unwrap_or(0);
+        let typed: i32 = read("$BTCHOOSETRANPARENT");
+        let tolerance = typed.clamp(0, 255);
+        if tolerance != typed {
+            self.form
+                .set_text("$BTCHOOSETRANPARENT", &tolerance.to_string());
+        }
+        // Any larger pen covers the whole icon, too.
+        let pen_size = read("$BTCHOOSEPENSIZE").clamp(0, 512);
         let shift = shift_pressed();
         if shift {
             self.bake_range();

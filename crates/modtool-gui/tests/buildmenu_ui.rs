@@ -17,6 +17,7 @@ use modtool_gui::ui::form::Lang;
 use modtool_gui::windows::buildmenu_ui::{
     BuildMenuContext, CustomWindow, CustomWindowOptions, tile_button,
 };
+use windows_sys::Win32::UI::WindowsAndMessaging::{GWL_STYLE, GetWindowLongW, WS_CLIPSIBLINGS};
 
 const LIST: &str = "$LNEWMENUS";
 const HOST: &str = "500945";
@@ -250,6 +251,12 @@ fn a_chain_is_loaded_changed_and_inserted() {
     let mut start = options(chain, false);
     start.chain = Some(CHAIN.to_owned());
     let mut window = fixture.open(start).unwrap();
+    // The picture of the tree leaves the arrow and the buttons on it alone.
+    let back = window.form.hwnd_by_var("$BMPBACK").unwrap();
+    assert_ne!(
+        unsafe { GetWindowLongW(back, GWL_STYLE) } as u32 & WS_CLIPSIBLINGS,
+        0
+    );
     assert_eq!(window.tiers().mode, ChainMode::Binary);
     assert_eq!(window.tiers().tier0, FACTORY);
     assert_eq!(window.tiers().tier1[0], FARM);
