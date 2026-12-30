@@ -6,10 +6,10 @@ use std::path::Path;
 
 use modtool_core::asset_xml::Document;
 use modtool_features::export::SaveXml;
-use modtool_gui::app::{EditorKind, LaunchOptions, take_pending_load_guid};
-use modtool_gui::form::Lang;
-use modtool_gui::item::{DEFAULT_ITEM_GUID, ItemApp};
-use modtool_gui::trigger_state::TriggerMode;
+use modtool_gui::editors::item::{DEFAULT_ITEM_GUID, ItemApp};
+use modtool_gui::editors::trigger_state::TriggerMode;
+use modtool_gui::program::app::{EditorKind, LaunchOptions, take_pending_load_guid};
+use modtool_gui::ui::form::Lang;
 
 const TARGETS: &str = "$LTARGETLIST";
 const ORIGINS: &str = "$LORIGINSLIST";
@@ -305,7 +305,8 @@ fn unchanged_items_keep_their_values() {
         return;
     };
     let assets = std::env::var_os("MODTOOL_ASSETS_XML").expect("MODTOOL_ASSETS_XML");
-    let loaded = modtool_gui::loader::load_assets_file(assets.as_ref(), &mut |_| {}).expect("game");
+    let loaded =
+        modtool_gui::data::loader::load_assets_file(assets.as_ref(), &mut |_| {}).expect("game");
     let assets = &loaded.catalog.assets;
     let items: Vec<String> = assets
         .iter()
@@ -643,8 +644,8 @@ fn triggers_quick_files_and_other_editors() {
     assert_eq!(app.test_trigger().unhide_object.label, "Workers");
 
     app.test_click("$BTHELP");
-    assert!(modtool_gui::help::window().is_some());
-    modtool_gui::help::close();
+    assert!(modtool_gui::windows::help::window().is_some());
+    modtool_gui::windows::help::close();
 
     // DEFSAVE and DEFLOAD, with a new item that was not saved yet
     let folder = tempfile::tempdir().expect("temp folder");

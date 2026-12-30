@@ -2,7 +2,7 @@
 //! order. German is the text of `trans_ger.xml`. Windows whose places are
 //! calculated from their contents are built in code (`control_table`).
 
-use crate::form::{ControlSpec, MenuSpec, WindowSpec};
+use crate::ui::form::{ControlSpec, MenuSpec, WindowSpec};
 
 mod asset_splitter;
 mod build_menu;

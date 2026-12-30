@@ -12,19 +12,19 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 
-use modtool_gui::form::{
+use modtool_gui::tables::product::{PRODUCT_CONTROLS, PRODUCT_MENUS, PRODUCT_WINDOW};
+use modtool_gui::ui::form::{
     Condition, Kind, Lang, is_drag_handle, listview_exstyle, native_exstyle, native_style,
     translate, translation_de,
 };
-use modtool_gui::tables::product::{PRODUCT_CONTROLS, PRODUCT_MENUS, PRODUCT_WINDOW};
 use serde_json::Value;
 
 /// The list of texts was made with the last of several translations of a key;
 /// `CREATEGUITRANS` (44195) takes the first.
 fn german_of(key: &str, listed: &str) -> String {
-    match modtool_gui::form::translation_de(key) {
+    match modtool_gui::ui::form::translation_de(key) {
         Some(first) if !listed.contains(&first.replace("\\n", "\r\n")) => {
-            modtool_gui::form::translate(modtool_gui::form::Lang::German, key)
+            modtool_gui::ui::form::translate(modtool_gui::ui::form::Lang::German, key)
         }
         _ => listed.to_owned(),
     }
@@ -289,7 +289,7 @@ fn product_inventory_counts_and_creation_order_match_source() {
 fn every_product_control_spec_matches_the_autoit_inventory() {
     let Some(data) = inventory() else { return };
     let controls = data["controls"].as_array().unwrap();
-    let spec_by_instance: HashMap<&str, &modtool_gui::form::ControlSpec> = PRODUCT_CONTROLS
+    let spec_by_instance: HashMap<&str, &modtool_gui::ui::form::ControlSpec> = PRODUCT_CONTROLS
         .iter()
         .map(|spec| (spec.instance, spec))
         .collect();
@@ -906,7 +906,7 @@ fn native_style_rules_match_autoit_documentation() {
 
 #[test]
 fn gui_translate_extended_dictionary_crlf_and_angle_wrapper() {
-    use modtool_gui::form::{COL_BACKCOLOR, COL_YELLOW, G_LVFONT, translate, translation_de};
+    use modtool_gui::ui::form::{COL_BACKCOLOR, COL_YELLOW, G_LVFONT, translate, translation_de};
     assert_eq!(COL_BACKCOLOR, 0x00DA_CFA7);
     assert_eq!(COL_YELLOW, 0x00F1_BF0C);
     assert_eq!(G_LVFONT, "Bookman Old Style");

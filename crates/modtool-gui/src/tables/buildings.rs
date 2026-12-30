@@ -1,6 +1,6 @@
 //! Controls of the farm and factory editors.
 
-use crate::form::{Condition, ControlSpec, FontSpec, Kind, MenuItemSpec, MenuSpec, Rect};
+use crate::ui::form::{Condition, ControlSpec, FontSpec, Kind, MenuItemSpec, MenuSpec, Rect};
 
 #[rustfmt::skip]
 pub const FARM_CONTROLS: &[ControlSpec] = &[
@@ -700,7 +700,7 @@ pub const FACTORY_EXTRAS_CONTROLS: &[ControlSpec] = &[
 ];
 
 #[rustfmt::skip]
-pub const FARM_WINDOW: crate::form::WindowSpec = crate::form::WindowSpec {
+pub const FARM_WINDOW: crate::ui::form::WindowSpec = crate::ui::form::WindowSpec {
     title: "ModTool",
     width: 1600,
     height: 692,
@@ -718,7 +718,7 @@ pub const FARM_WINDOW: crate::form::WindowSpec = crate::form::WindowSpec {
 // attributes Windows would not show it. The runtime sets LWA_ALPHA=255 so the
 // Extras dialog is visible (deliberate defect fix, see PORTING_REPORT.md).
 #[rustfmt::skip]
-pub const FARM_EXTRAS_WINDOW: crate::form::WindowSpec = crate::form::WindowSpec {
+pub const FARM_EXTRAS_WINDOW: crate::ui::form::WindowSpec = crate::ui::form::WindowSpec {
     title: "",
     width: 362,
     height: 372,
@@ -731,7 +731,7 @@ pub const FARM_EXTRAS_WINDOW: crate::form::WindowSpec = crate::form::WindowSpec 
 };
 
 #[rustfmt::skip]
-pub const FACTORY_WINDOW: crate::form::WindowSpec = crate::form::WindowSpec {
+pub const FACTORY_WINDOW: crate::ui::form::WindowSpec = crate::ui::form::WindowSpec {
     title: "ModTool",
     width: 1600,
     height: 692,
@@ -749,7 +749,7 @@ pub const FACTORY_WINDOW: crate::form::WindowSpec = crate::form::WindowSpec {
 // attributes Windows would not show it. The runtime sets LWA_ALPHA=255 so the
 // Extras dialog is visible (deliberate defect fix, see PORTING_REPORT.md).
 #[rustfmt::skip]
-pub const FACTORY_EXTRAS_WINDOW: crate::form::WindowSpec = crate::form::WindowSpec {
+pub const FACTORY_EXTRAS_WINDOW: crate::ui::form::WindowSpec = crate::ui::form::WindowSpec {
     title: "",
     width: 362,
     height: 372,

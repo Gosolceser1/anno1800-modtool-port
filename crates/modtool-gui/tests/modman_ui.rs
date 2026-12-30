@@ -5,12 +5,12 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use modtool_features::modmanager::ModManager;
-use modtool_gui::composer_ui::ComposerDialog;
-use modtool_gui::form::{Lang, WindowSpec};
-use modtool_gui::modman_ui::{List, ModManDialog, mod_manager};
-use modtool_gui::native::{CreateOptions, NativeForm, UiEvent, drain_events};
-use modtool_gui::resources::Resources;
-use modtool_gui::tool_dialog::{NM_DBLCLK, ToolDialog};
+use modtool_gui::program::resources::Resources;
+use modtool_gui::ui::form::{Lang, WindowSpec};
+use modtool_gui::ui::native::{CreateOptions, NativeForm, UiEvent, drain_events};
+use modtool_gui::ui::tool_dialog::{NM_DBLCLK, ToolDialog};
+use modtool_gui::windows::composer_ui::ComposerDialog;
+use modtool_gui::windows::modman_ui::{List, ModManDialog, mod_manager};
 use tempfile::TempDir;
 use windows_sys::Win32::Foundation::{HWND, LPARAM};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;

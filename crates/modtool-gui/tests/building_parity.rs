@@ -20,10 +20,6 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use modtool_gui::form::{
-    Condition, ControlSpec, Kind, MenuSpec, WindowSpec, is_drag_handle, listview_exstyle,
-    native_exstyle, native_style,
-};
 use modtool_gui::tables::buildings::{
     FACTORY_CONTROLS, FACTORY_EXTRAS_CONTROLS, FACTORY_EXTRAS_WINDOW, FACTORY_MENUS,
     FACTORY_WINDOW, FARM_CONTROLS, FARM_EXTRAS_CONTROLS, FARM_EXTRAS_WINDOW, FARM_MENUS,
@@ -32,6 +28,10 @@ use modtool_gui::tables::buildings::{
 use modtool_gui::tables::item::{ITEM_CONTROLS, ITEM_MENUS, ITEM_WINDOW};
 use modtool_gui::tables::public::{PUBLIC_CONTROLS, PUBLIC_MENUS, PUBLIC_WINDOW};
 use modtool_gui::tables::vehicle::{VEHICLE_CONTROLS, VEHICLE_MENUS, VEHICLE_WINDOW};
+use modtool_gui::ui::form::{
+    Condition, ControlSpec, Kind, MenuSpec, WindowSpec, is_drag_handle, listview_exstyle,
+    native_exstyle, native_style,
+};
 use serde_json::Value;
 
 const BACKGROUND: u32 = 14_340_007;
@@ -41,9 +41,9 @@ const SHELL: &str = "MS Shell Dlg";
 /// The list of texts was made with the last of several translations of a key;
 /// `CREATEGUITRANS` (44195) takes the first.
 fn german_of(key: &str, listed: &str) -> String {
-    match modtool_gui::form::translation_de(key) {
+    match modtool_gui::ui::form::translation_de(key) {
         Some(first) if !listed.contains(&first.replace("\\n", "\r\n")) => {
-            modtool_gui::form::translate(modtool_gui::form::Lang::German, key)
+            modtool_gui::ui::form::translate(modtool_gui::ui::form::Lang::German, key)
         }
         _ => listed.to_owned(),
     }

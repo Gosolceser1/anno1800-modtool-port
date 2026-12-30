@@ -1,0 +1,305 @@
+//! The mod document of the Farm and Factory editors (`SAVEFARM` 54004,
+//! `SAVEFACTORY7` 53413): the changed asset and everything that follows it,
+//! except the triggers.
+
+use modtool_anno::splitter::serialize_asset_xml;
+use modtool_core::asset_xml::Document;
+use modtool_features::buildmenu::{
+    BuildMenuError, BuildMenuLayout, BuildMenuList, BuildMenuRow, FactoryTierData, InsertMode,
+    NameTable, PoolListRow, ProductionChainExport, Tier1Branch, Tier2Branch, clean_string,
+    output_build_menu, output_pool_lists, output_production_chain,
+};
+use modtool_features::editors::{
+    ChainSelection, FactoryIndex, RegionSet, autoit_int, copy_sound_emitter, create_tiers,
+    get_output,
+};
+
+use super::{BuildingKind, BuildingModel};
+use crate::data::guid_allocator::MOD_GUID_BASE;
+use crate::data::loader::LoadedCatalog;
+use crate::data::texts::GameTexts;
+use crate::editors::editor_tools::asset_copy;
+
+/// Everything appended after the asset ModOp, except the triggers.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BuildingOutputs {
+    /// ModOps in original order (chain, pool lists, build menu).
+    pub xml: String,
+    /// `$MENUSTRING` for `ModToolMenu`.
+    pub menu_string: Option<String>,
+    /// `$G_CURCHAIN`: GUID of the written production chain.
+    pub chain_guid: Option<String>,
+}
+
+/// Whether `SAVEFACTORY7` writes a production chain: any input product is set.
+pub fn needs_production_chain(kind: BuildingKind, model: &BuildingModel) -> bool {
+    kind == BuildingKind::Factory && model.inputs.iter().any(|input| !input.guid.is_empty())
+}
+
+/// Region and participant selection used by `GETOUTPUT`.
+pub(crate) fn chain_selection(model: &BuildingModel) -> ChainSelection {
+    ChainSelection {
+        regions: RegionSet {
+            moderate: model.regions[0],
+            colony01: model.regions[1],
+            arctic: model.regions[2],
+            africa: model.regions[3],
+        },
+        participants: model.participant_index.unwrap_or(0),
+    }
+}
+
+/// `CREATETIERS` (49040): the buildings of the production chain in the order
+/// of [`BuildingModel::tiers`]. Each input has seven places.
+pub fn chain_tiers(
+    index: &FactoryIndex,
+    inputs: [&str; 2],
+    selection: &ChainSelection,
+) -> [String; 14] {
+    let mut tiers: [String; 14] = Default::default();
+    for (input, places) in inputs.iter().zip(tiers.chunks_mut(7)) {
+        // Without a producer the button shows the input itself, which is not
+        // part of the chain.
+        if get_output(index, input, selection).is_none() {
+            continue;
+        }
+        let outcome = create_tiers(index, input, "", selection);
+        let Some(branch) = outcome.recipe.branches.into_iter().next() else {
+            continue;
+        };
+        places[0] = branch.building;
+        for (tier2, group) in branch.tier2.into_iter().zip(places[1..].chunks_mut(3)) {
+            group[0] = tier2.building;
+            for (building, place) in tier2.tier3.into_iter().zip(&mut group[1..]) {
+                *place = building;
+            }
+        }
+    }
+    tiers
+}
+
+/// `CREATETIERDATA` (48597)
+fn tier_data(tiers: &[String; 14]) -> FactoryTierData {
+    let branch = |places: &[String]| Tier1Branch {
+        building: places[0].clone(),
+        tier2: places[1..]
+            .chunks(3)
+            .map(|group| Tier2Branch {
+                building: group[0].clone(),
+                tier3: group[1..].to_vec(),
+            })
+            .collect(),
+    };
+    FactoryTierData {
+        branches: tiers
+            .chunks(7)
+            .filter(|places| !places[0].is_empty())
+            .map(branch)
+            .collect(),
+    }
+}
+
+pub(crate) fn build_menu_list(rows: &[[String; 7]]) -> BuildMenuList {
+    BuildMenuList {
+        rows: rows
+            .iter()
+            .map(|row| BuildMenuRow {
+                menu_name: row[0].clone(),
+                position_label: row[1].clone(),
+                object_name: row[2].clone(),
+                menu_id: row[3].trim().to_owned(),
+                position_id: row[4].trim().to_owned(),
+                mode: InsertMode::from_flag(row[5].trim().parse().unwrap_or(0)),
+                emergency_position: row[6].trim().parse().unwrap_or(1),
+            })
+            .collect(),
+    }
+}
+
+/// Production chain (Factory), target pools and build menu entries of `model`.
+///
+/// `model.chain_guid` must already be the final chain GUID (different from the
+/// object GUID) when [`needs_production_chain`] is true.
+pub fn building_outputs(
+    kind: BuildingKind,
+    model: &BuildingModel,
+    layout: &BuildMenuLayout,
+    texts: &GameTexts,
+) -> Result<BuildingOutputs, String> {
+    let mut out = BuildingOutputs::default();
+    if needs_production_chain(kind, model) {
+        let names = NameTable::from_pairs(
+            model
+                .tiers
+                .iter()
+                .chain([&model.guid])
+                .map(|guid| (guid.clone(), texts.text_for_id(guid))),
+        );
+        let outcome = output_production_chain(
+            layout,
+            &ProductionChainExport {
+                icon: &format!(
+                    "data/modgraphics/icons/icon_{}.png",
+                    clean_string(&model.name)
+                ),
+                object_guid: &model.guid,
+                chain_guid: &model.chain_guid,
+                tiers: &tier_data(&model.tiers),
+            },
+            &names,
+            &mut || {
+                Err(BuildMenuError::Invalid(
+                    "production chain and building share a GUID".to_owned(),
+                ))
+            },
+        )
+        .map_err(|error| format!("production chain: {error}"))?;
+        out.xml.push_str(outcome.modop_xml.trim());
+        out.xml.push('\n');
+        out.chain_guid = Some(outcome.chain_guid);
+    }
+
+    let pools: Vec<PoolListRow> = model
+        .effect_rows
+        .iter()
+        .map(|row| PoolListRow {
+            name: row[0].clone(),
+            guid: row[1].clone(),
+        })
+        .collect();
+    if let Some(xml) = output_pool_lists(&pools, &model.guid) {
+        out.xml.push_str(&xml);
+    }
+
+    let menu = output_build_menu(
+        &build_menu_list(&model.build_menu_rows),
+        &model.guid,
+        out.chain_guid.as_deref(),
+        layout,
+    )
+    .map_err(|error| format!("build menu: {error}"))?;
+    out.xml.push_str(&menu.xml);
+    if !menu.menu_string.is_empty() {
+        out.menu_string = Some(menu.menu_string);
+    }
+    Ok(out)
+}
+
+/// The changed `<Asset>`, written into a copy: `source` is the working file
+/// (53466, 54062), without one the loaded object is copied.
+pub fn building_asset(
+    model: &BuildingModel,
+    source: Option<String>,
+    loaded: &LoadedCatalog,
+) -> Result<String, String> {
+    let source = match source {
+        Some(source) => source,
+        None => {
+            serialize_asset_xml(&loaded.document, model.node).map_err(|error| error.to_string())?
+        }
+    };
+    let mut document = Document::parse(&source).map_err(|error| error.to_string())?;
+    let node = document
+        .root_element()
+        .ok_or_else(|| "empty asset".to_owned())?;
+    model
+        .write_all(&mut document)
+        .map_err(|error| error.to_string())?;
+
+    // 54290: the sounds of the chosen building, or none.
+    let silent = || Document::parse("<Asset/>").map_err(|error| error.to_string());
+    let sound = match autoit_int(&model.sound_guid) {
+        1.. => match asset_copy(loaded, &model.sound_guid) {
+            Ok((document, _)) => document,
+            Err(_) => silent()?,
+        },
+        _ => silent()?,
+    };
+    copy_sound_emitter(&mut document, node, &sound).map_err(|error| error.to_string())?;
+    serialize_asset_xml(&document, node).map_err(|error| error.to_string())
+}
+
+/// The ModOps behind the triggers: the boost list (54283) and the farm field
+/// (54301-54331).
+pub fn building_extras(
+    kind: BuildingKind,
+    model: &BuildingModel,
+    loaded: &LoadedCatalog,
+) -> Result<String, String> {
+    let mut xml = String::new();
+    if model.add_to_productivity {
+        xml.push_str(&format!(
+            "<ModOp Type=\"Add\" GUID=\"25000087\" Path=\"/Values/WorkforceMenu/BoostableFactories\">\n<Item>\n<Factory>{}</Factory>\n</Item>\n</ModOp>\n",
+            model.guid
+        ));
+    }
+    let field = autoit_int(&model.module_guid);
+    if kind != BuildingKind::Farm || !model.has_modules || field <= 0 {
+        return Ok(xml);
+    }
+    if is_own(&model.module_guid) {
+        let (document, node) = asset_copy(loaded, &model.module_guid)?;
+        let asset = serialize_asset_xml(&document, node).map_err(|error| error.to_string())?;
+        xml.push_str(&format!(
+            "<ModOp Type=\"addNextSibling\" GUID=\"502338\">\n{asset}\n</ModOp>\n"
+        ));
+        return Ok(xml);
+    }
+    // An original field may be used in every region.
+    xml.push_str(&format!(
+        "<ModOp Type=\"replace\" GUID=\"{field}\" Path=\"/Values/Building/AssociatedRegions\">\n<AssociatedRegions>Moderate;Colony01;Africa;Arctic</AssociatedRegions>\n</ModOp>\n"
+    ));
+    if model.region_string() != "Africa" {
+        xml.push_str(&format!(
+            "<ModOp Type=\"add\" GUID=\"{field}\" Path=\"/Values\">\n<ModuleIrrigation />\n</ModOp>\n<ModOp Type=\"remove\" GUID=\"{field}\" Path=\"/Values/ModuleIrrigation\" />\n"
+        ));
+    }
+    Ok(xml)
+}
+
+/// An object of a mod, not of the game.
+pub fn is_own(guid: &str) -> bool {
+    autoit_int(guid) >= MOD_GUID_BASE as i64
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn index() -> FactoryIndex {
+        let list = |pairs: &[(&str, &[&str])]| {
+            pairs
+                .iter()
+                .map(|(key, values)| {
+                    let values = values.iter().map(|value| (*value).to_owned()).collect();
+                    ((*key).to_owned(), values)
+                })
+                .collect()
+        };
+        FactoryIndex {
+            // products 1, 2, 3 come from the buildings 10, 20 and 30
+            outputs: list(&[("1", &["10"]), ("2", &["20"]), ("3", &["30"])]),
+            inputs: list(&[("10", &["2", "3"]), ("20", &["3"])]),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn chain_tiers_keep_the_button_order() {
+        let index = index();
+        let tiers = |inputs| chain_tiers(&index, inputs, &ChainSelection::default());
+        assert_eq!(tiers(["1", "99"]).join(";"), "10;20;30;;30;;;;;;;;;");
+        assert_eq!(tiers(["99", "2"]).join(";"), ";;;;;;;20;30;;;;;");
+        let data = tier_data(&tiers(["99", "2"]));
+        assert_eq!(data.branches.len(), 1);
+        assert_eq!(data.branches[0].tier2[0].building, "30");
+    }
+
+    #[test]
+    fn menu_rows_keep_mode_and_position() {
+        let row = ["Menu", "after", "Farm", "25000", "1010262", "1", "4"].map(str::to_owned);
+        let list = build_menu_list(&[row]);
+        assert_eq!(list.rows[0].mode, InsertMode::After);
+        assert_eq!(list.rows[0].emergency_position, 4);
+    }
+}

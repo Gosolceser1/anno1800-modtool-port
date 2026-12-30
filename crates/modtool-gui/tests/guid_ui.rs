@@ -3,11 +3,11 @@
 use std::fs;
 use std::path::Path;
 
-use modtool_gui::form::Lang;
-use modtool_gui::guid_ui::GuidManagerDialog;
-use modtool_gui::native::{NativeForm, UiEvent, drain_events};
-use modtool_gui::resources::Resources;
-use modtool_gui::tool_dialog::ToolDialog;
+use modtool_gui::program::resources::Resources;
+use modtool_gui::ui::form::Lang;
+use modtool_gui::ui::native::{NativeForm, UiEvent, drain_events};
+use modtool_gui::ui::tool_dialog::ToolDialog;
+use modtool_gui::windows::guid_ui::GuidManagerDialog;
 
 const ASSETS: &str = "data/config/export/main/asset/assets.xml";
 const TEXTS: &str = "data/config/gui/texts_german.xml";

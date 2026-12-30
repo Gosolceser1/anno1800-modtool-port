@@ -2,8 +2,8 @@
 
 use std::fs;
 
-use modtool_gui::packaging::{sanitize_mod_folder_name, zip_pack, zip_unpack};
-use modtool_gui::resources::Resources;
+use modtool_gui::data::packaging::{sanitize_mod_folder_name, zip_pack, zip_unpack};
+use modtool_gui::program::resources::Resources;
 
 #[test]
 fn mod_folder_names_are_validated() {
@@ -25,7 +25,7 @@ fn mod_folder_names_are_validated() {
 
 #[test]
 fn editor_export_self_check_validates_modops_and_reports_lint() {
-    use modtool_gui::packaging::validate_export_modops;
+    use modtool_gui::data::packaging::validate_export_modops;
     // Legacy 1800 export shape (what SAVEPRODUCT writes) passes cleanly.
     let good = format!(
         "<?xml version=\"1.0\"?>\n<!-- Author: Test -->\n<ModOps>\n<ModOp GUID='114341' Type=\"addNextSibling\">\n{ASSETS_EXPORT}\n</ModOp>\n</ModOps>\n"

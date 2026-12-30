@@ -98,11 +98,21 @@ impl BuildLog {
         });
     }
 
-    pub(super) fn info(&mut self, code: &'static str, message: impl Into<String>, path: Option<&Path>) {
+    pub(super) fn info(
+        &mut self,
+        code: &'static str,
+        message: impl Into<String>,
+        path: Option<&Path>,
+    ) {
         self.push(DiagnosticLevel::Info, code, message, path);
     }
 
-    pub(super) fn warning(&mut self, code: &'static str, message: impl Into<String>, path: Option<&Path>) {
+    pub(super) fn warning(
+        &mut self,
+        code: &'static str,
+        message: impl Into<String>,
+        path: Option<&Path>,
+    ) {
         self.push(DiagnosticLevel::Warning, code, message, path);
     }
 

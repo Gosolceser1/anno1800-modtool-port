@@ -12,11 +12,13 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 use modtool_features::icons::IconLibrary;
-use modtool_gui::form::Lang;
-use modtool_gui::icon_ui::{IconEditor, create_icon_library, icon_destination, import_picture};
-use modtool_gui::native::{CONTROL_ID_BASE, CreateOptions, NativeForm, UiEvent, inspect};
-use modtool_gui::resources::Resources;
+use modtool_gui::program::resources::Resources;
 use modtool_gui::tables;
+use modtool_gui::ui::form::Lang;
+use modtool_gui::ui::native::{CONTROL_ID_BASE, CreateOptions, NativeForm, UiEvent, inspect};
+use modtool_gui::windows::icon_ui::{
+    IconEditor, create_icon_library, icon_destination, import_picture,
+};
 
 const BM_GETIMAGE: u32 = 0x00F6;
 const STM_GETIMAGE: u32 = 0x0173;
@@ -77,7 +79,7 @@ fn window_size(hwnd: HWND) -> (i32, i32) {
     (rect.right - rect.left, rect.bottom - rect.top)
 }
 
-fn relative_rect(form: &modtool_gui::native::NativeForm, var: &str) -> (i32, i32, i32, i32) {
+fn relative_rect(form: &modtool_gui::ui::native::NativeForm, var: &str) -> (i32, i32, i32, i32) {
     let hwnd = form
         .hwnd_by_var(var)
         .unwrap_or_else(|| panic!("missing {var}"));
@@ -95,7 +97,7 @@ fn relative_rect(form: &modtool_gui::native::NativeForm, var: &str) -> (i32, i32
 }
 
 fn relative_rect_instance(
-    form: &modtool_gui::native::NativeForm,
+    form: &modtool_gui::ui::native::NativeForm,
     instance: &str,
 ) -> (i32, i32, i32, i32) {
     let hwnd = form
@@ -145,7 +147,7 @@ fn click(dialog: &mut IconEditor, var: &str) -> bool {
     })
 }
 
-fn class_counts(form: &modtool_gui::native::NativeForm) -> (BTreeMap<String, usize>, usize) {
+fn class_counts(form: &modtool_gui::ui::native::NativeForm) -> (BTreeMap<String, usize>, usize) {
     let children = inspect::children(form.hwnd);
     let mut by_class: BTreeMap<String, usize> = BTreeMap::new();
     for child in &children {
@@ -736,7 +738,7 @@ fn geniconlib_ui_wiring_with_resources() {
 }
 
 fn dummy_parent(res: &Resources) -> NativeForm {
-    let window = modtool_gui::form::WindowSpec {
+    let window = modtool_gui::ui::form::WindowSpec {
         title: "parent",
         width: 200,
         height: 100,

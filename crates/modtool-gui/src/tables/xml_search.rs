@@ -1,7 +1,7 @@
 //! `FILTERXML`
 
 use super::FormSpec;
-use crate::form::{
+use crate::ui::form::{
     Condition, ControlSpec, FontSpec, Kind, MenuItemSpec, MenuSpec, Rect, WindowSpec,
 };
 

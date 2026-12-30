@@ -1,6 +1,5 @@
 //! "Regions and residents (`CONVERTGUID`)."
 
-
 /// Region groups used by `UPDATEPARTICIPANT` (source 48293-48302) and
 /// `CONVERTGUID` (57732-57764).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

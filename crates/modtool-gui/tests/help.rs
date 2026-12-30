@@ -3,12 +3,12 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use modtool_gui::form::{Lang, WindowSpec};
-use modtool_gui::help;
-use modtool_gui::native::{
+use modtool_gui::program::resources::Resources;
+use modtool_gui::ui::form::{Lang, WindowSpec};
+use modtool_gui::ui::native::{
     CreateOptions, ModalScope, NativeForm, UiEvent, drain_events, pump_messages, set_editor_origin,
 };
-use modtool_gui::resources::Resources;
+use modtool_gui::windows::help;
 use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetDlgItem, GetWindowRect, IsWindow, IsWindowVisible, PostMessageW, WM_COMMAND,

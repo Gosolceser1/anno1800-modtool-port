@@ -1,11 +1,11 @@
 //! Clone a farm field (form F25): the list and the question for the name.
 
-use modtool_gui::clonefarmfield_ui::FarmFieldDialog;
-use modtool_gui::form::Lang;
-use modtool_gui::native::UiEvent;
-use modtool_gui::resources::Resources;
-use modtool_gui::texts::GameTexts;
-use modtool_gui::tool_dialog::{NM_DBLCLK, ToolDialog};
+use modtool_gui::data::texts::GameTexts;
+use modtool_gui::program::resources::Resources;
+use modtool_gui::ui::form::Lang;
+use modtool_gui::ui::native::UiEvent;
+use modtool_gui::ui::tool_dialog::{NM_DBLCLK, ToolDialog};
+use modtool_gui::windows::clonefarmfield_ui::FarmFieldDialog;
 
 const LIST: &str = "$LFARMFIELDLIST";
 

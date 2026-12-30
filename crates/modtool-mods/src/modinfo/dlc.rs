@@ -174,7 +174,9 @@ fn dlc_dependency_from_value(value: &serde_json::Value) -> DlcDependency {
     }
 }
 
-pub(super) fn deserialize_dlc_dependencies<'de, D>(deserializer: D) -> Result<Vec<DlcDependency>, D::Error>
+pub(super) fn deserialize_dlc_dependencies<'de, D>(
+    deserializer: D,
+) -> Result<Vec<DlcDependency>, D::Error>
 where
     D: serde::Deserializer<'de>,
 {

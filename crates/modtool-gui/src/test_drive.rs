@@ -4,8 +4,8 @@ use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-use crate::native::{NativeForm, UiEvent};
-use crate::tool_dialog::{EN_CHANGE, NM_CLICK, NM_DBLCLK, ToolDialog};
+use crate::ui::native::{NativeForm, UiEvent};
+use crate::ui::tool_dialog::{EN_CHANGE, NM_CLICK, NM_DBLCLK, ToolDialog};
 
 pub(crate) const ENTER: u32 = 0x0D;
 pub(crate) const ESCAPE: u32 = 0x1B;
@@ -52,16 +52,16 @@ pub(crate) fn next_step(form: &NativeForm, opened: Instant) -> Option<UiEvent> {
 /// The help opens at `chapter`, some time after the click.
 pub(crate) fn help_shows(chapter: &str) {
     let start = Instant::now();
-    let shown = || crate::help::address().is_some_and(|page| page.ends_with(chapter));
+    let shown = || crate::windows::help::address().is_some_and(|page| page.ends_with(chapter));
     while !shown() {
         assert!(
             start.elapsed() < Duration::from_secs(10),
             "{:?}",
-            crate::help::address()
+            crate::windows::help::address()
         );
-        crate::native::pump_messages(10);
+        crate::ui::native::pump_messages(10);
     }
-    crate::help::close();
+    crate::windows::help::close();
 }
 
 pub(crate) fn click(form: &NativeForm, var: &str) -> UiEvent {

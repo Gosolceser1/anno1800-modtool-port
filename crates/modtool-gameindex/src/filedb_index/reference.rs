@@ -1,6 +1,5 @@
 //! "What the `file.db` of the game as of version 5.5 contains."
 
-
 /// MD5 of the installed 5.5 `maindata/file.db`.
 pub const REFERENCE_MD5: &str = "4e72cc883480ea26b719089537dd6981";
 /// Reference counts for the installed 5.5 `maindata/file.db`.

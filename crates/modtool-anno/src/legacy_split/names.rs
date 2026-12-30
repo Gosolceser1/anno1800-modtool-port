@@ -1,6 +1,5 @@
 //! "Fixed lists of AssetSplit.exe."
 
-
 /// The 67 templates rebuilt from `templates.xml` + `properties.xml` (C#
 /// `fixlist`, lines 140-149).
 pub const FIXLIST: [&str; 67] = [

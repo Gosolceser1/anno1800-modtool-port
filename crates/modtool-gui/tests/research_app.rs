@@ -4,9 +4,9 @@ use std::path::{Path, PathBuf};
 
 use modtool_features::research::GodlikeTarget;
 use modtool_features::settings::Settings;
-use modtool_gui::app::{EditorKind, LaunchOptions};
-use modtool_gui::native::{UiEvent, drain_events, pump_messages};
-use modtool_gui::research_app::ResearchApp;
+use modtool_gui::editors::research_app::ResearchApp;
+use modtool_gui::program::app::{EditorKind, LaunchOptions};
+use modtool_gui::ui::native::{UiEvent, drain_events, pump_messages};
 
 const LIST: &str = "$LGODLIKELIST";
 const NM_CLICK: u32 = -2_i32 as u32;

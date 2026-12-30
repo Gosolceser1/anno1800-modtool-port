@@ -18,16 +18,16 @@
 #![allow(clippy::field_reassign_with_default)]
 
 use image::{Rgba, RgbaImage};
-use modtool_gui::form::{
+use modtool_gui::program::resources::Resources;
+use modtool_gui::ui::form::{
     Condition, ControlSpec, FontSpec, Kind, Lang, MenuItemSpec, MenuSpec, Rect, WindowSpec,
 };
-use modtool_gui::native::{
+use modtool_gui::ui::native::{
     CreateOptions, ModalParentGuard, ModalScope, NativeForm, UiEvent, active_modal_window,
     close_window, drain_events, edit_selection, focus_control_home, inspect, pump_messages,
     pump_messages_for, pump_modal_messages, should_drop_pump_message, window_belongs_to,
     window_input_enabled,
 };
-use modtool_gui::resources::Resources;
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::Graphics::Gdi::{BITMAP, GetObjectW, HGDIOBJ};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetFocus, SetFocus, VK_RETURN, VK_TAB};

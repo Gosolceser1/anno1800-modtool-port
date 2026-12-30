@@ -30,7 +30,11 @@ pub(super) fn asset_definitions(document: &Document) -> impl Iterator<Item = Nod
 /// Evaluate `//first/second/...` relative to a subtree root (the subtree root
 /// itself may match `first`). Mirrors XPath absolute paths on a detached node
 /// (used by `xmlGetValue(clone, "//...")` in C#).
-pub(super) fn find_path_from_root(document: &Document, root: NodeId, segments: &[&str]) -> Option<NodeId> {
+pub(super) fn find_path_from_root(
+    document: &Document,
+    root: NodeId,
+    segments: &[&str],
+) -> Option<NodeId> {
     let (&first, rest) = segments.split_first()?;
     for candidate in std::iter::once(root).chain(document.descendants(root)) {
         if document.node_kind(candidate) != Some(NodeKind::Element)
@@ -54,7 +58,11 @@ pub(super) fn find_path_anywhere(document: &Document, segments: &[&str]) -> Opti
     find_path_from_root(document, root, segments)
 }
 
-pub(super) fn follow_direct(document: &Document, mut node: NodeId, segments: &[&str]) -> Option<NodeId> {
+pub(super) fn follow_direct(
+    document: &Document,
+    mut node: NodeId,
+    segments: &[&str],
+) -> Option<NodeId> {
     for segment in segments {
         node = document.child(node, segment)?;
     }
@@ -230,7 +238,11 @@ pub(super) fn import_children(
 
 /// Build the extraction wrapper (C# `extract_assets` lines 650-656 / 704-708):
 /// `<ModOps><ModOp GUID='…' Type='Replace' Path ='/'><Asset>…</Asset></ModOp></ModOps>`.
-pub(super) fn build_asset_wrapper(source: &Document, asset: NodeId, guid: &str) -> Result<Document, XmlError> {
+pub(super) fn build_asset_wrapper(
+    source: &Document,
+    asset: NodeId,
+    guid: &str,
+) -> Result<Document, XmlError> {
     let mut wrapper = Document::parse("<ModOps><ModOp></ModOp></ModOps>")?;
     let root = wrapper
         .root_element()

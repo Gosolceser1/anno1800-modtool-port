@@ -9,10 +9,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use modtool_anno::cache::{
-    BuildLog, CACHE_LANGUAGE_NAMES, CLEAN_LANGUAGE_HARDCODED_IDS,
-    CacheBuilder, CacheLayout, CacheMode, EditorCache, IntegrateContext, OrderedPairs,
-    cache_language_name, copy_tree, editor_cache_file_names,
-    remove_invalid_chars,
+    BuildLog, CACHE_LANGUAGE_NAMES, CLEAN_LANGUAGE_HARDCODED_IDS, CacheBuilder, CacheLayout,
+    CacheMode, EditorCache, IntegrateContext, OrderedPairs, cache_language_name, copy_tree,
+    editor_cache_file_names, remove_invalid_chars,
 };
 use modtool_core::asset_xml::{Document, NodeKind};
 use tempfile::TempDir;
@@ -491,8 +490,6 @@ fn full_build_ports_all_caches_and_save_formats() {
             "Product B wird produziert von Farm One",
         ]
     );
-
-
 
     // collection.xml and build-menu merge.
     let collection = build.collection.as_ref().expect("collection");

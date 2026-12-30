@@ -8,10 +8,10 @@ use modtool_features::worldmap::{
     MAP_PICTURE_OFFSET_X, MAP_PICTURE_OFFSET_Y, MapPixel, NewSessionSelection, RoutePoint,
     SessionRegion, WorldMapLayout, route_point_from_pixel,
 };
-use modtool_gui::app::{EditorKind, LaunchOptions};
-use modtool_gui::form::{COL_GREEN, Lang};
-use modtool_gui::native::UiEvent;
-use modtool_gui::worldmap_app::{WorldMapApp, compose_worldmap_picture};
+use modtool_gui::editors::worldmap_app::{WorldMapApp, compose_worldmap_picture};
+use modtool_gui::program::app::{EditorKind, LaunchOptions};
+use modtool_gui::ui::form::{COL_GREEN, Lang};
+use modtool_gui::ui::native::UiEvent;
 use windows_sys::Win32::Foundation::RECT;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetMenuState, GetWindowRect, MF_BYCOMMAND, MF_GRAYED,
@@ -349,7 +349,7 @@ fn help_opens_in_its_own_window_and_escape_closes_the_map() {
         window: 0,
     };
     app.click("$BTHELPREPLACETRELAWNEY");
-    assert!(modtool_gui::help::window().is_some());
+    assert!(modtool_gui::windows::help::window().is_some());
     assert!(!app.is_closed());
     app.dispatch(escape);
     assert!(app.is_closed());

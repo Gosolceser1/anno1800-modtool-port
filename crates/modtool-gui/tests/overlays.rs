@@ -6,14 +6,16 @@ use std::ptr::null_mut;
 use std::time::Duration;
 
 use image::RgbaImage;
-use modtool_gui::app::EditorKind;
-use modtool_gui::desaturate::{ModalDesaturation, is_desaturated, set_test_setting};
-use modtool_gui::form::{Lang, WindowSpec};
-use modtool_gui::loading_screen;
-use modtool_gui::native::{CreateOptions, NativeForm, inspect, pump_messages, set_editor_origin};
-use modtool_gui::pictures::{self, Picture};
-use modtool_gui::resources::Resources;
-use modtool_gui::splash::{TITLE, TitleSplash, WaitSplash};
+use modtool_gui::program::app::EditorKind;
+use modtool_gui::program::loading_screen;
+use modtool_gui::program::resources::Resources;
+use modtool_gui::program::splash::{TITLE, TitleSplash, WaitSplash};
+use modtool_gui::ui::desaturate::{ModalDesaturation, is_desaturated, set_test_setting};
+use modtool_gui::ui::form::{Lang, WindowSpec};
+use modtool_gui::ui::native::{
+    CreateOptions, NativeForm, inspect, pump_messages, set_editor_origin,
+};
+use modtool_gui::ui::pictures::{self, Picture};
 use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
     BitBlt, CreateCompatibleDC, DeleteDC, GetDC, ReleaseDC, SRCCOPY, SelectObject,

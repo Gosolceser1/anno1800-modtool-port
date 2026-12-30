@@ -7,10 +7,10 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use modtool_features::settings::{APP_VERSION, Settings, write_welcome_marker};
 use modtool_features::translation::{GameLanguage, Language};
-use modtool_gui::form::Lang;
-use modtool_gui::resources::Resources;
-use modtool_gui::startup::{Started, StartupKeys, run_startup};
-use modtool_gui::texts::GameTexts;
+use modtool_gui::data::texts::GameTexts;
+use modtool_gui::program::resources::Resources;
+use modtool_gui::program::startup::{Started, StartupKeys, run_startup};
+use modtool_gui::ui::form::Lang;
 use windows_sys::Win32::Foundation::{HWND, LPARAM};
 use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{

@@ -7,9 +7,9 @@ use std::sync::{Mutex, MutexGuard};
 use modtool_core::Document;
 use modtool_features::export::{SaveXml, plan_export};
 use modtool_features::ship::Ship;
-use modtool_gui::app::{EditorKind, LaunchOptions};
-use modtool_gui::trigger_state::TriggerMode;
-use modtool_gui::vehicle::VehicleApp;
+use modtool_gui::editors::trigger_state::TriggerMode;
+use modtool_gui::editors::vehicle::VehicleApp;
+use modtool_gui::program::app::{EditorKind, LaunchOptions};
 use modtool_mods::compiler::LegacyEditor;
 
 /// One catalog at a time: it needs much memory.
@@ -528,9 +528,9 @@ fn buttons_and_fields_change_the_ship() {
     app.test_click("$BTMODEL");
     assert_fields(&app, &[("$IMODELGUID", "100438"), ("$BTMODEL", "Schooner")]);
     app.test_click("$BTMODELVIEW");
-    assert!(modtool_gui::model_viewer::is_open());
+    assert!(modtool_gui::windows::model_viewer::is_open());
     app.test_click("$BTMODELVIEW");
-    assert!(!modtool_gui::model_viewer::is_open());
+    assert!(!modtool_gui::windows::model_viewer::is_open());
     app.test_set_picker_result("1010196");
     app.test_click("$BTFIXEDCARGO");
     app.test_set_picker_result("1010017");

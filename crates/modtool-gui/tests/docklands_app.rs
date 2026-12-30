@@ -4,9 +4,9 @@ use std::path::{Path, PathBuf};
 
 use modtool_features::docklands::{TRADE_CONTRACT_FILE, TradeLevel};
 use modtool_features::settings::Settings;
-use modtool_gui::app::{EditorKind, LaunchOptions};
-use modtool_gui::docklands_app::{DocklandsApp, GoodsAction};
-use modtool_gui::native::{UiEvent, drain_events};
+use modtool_gui::editors::docklands_app::{DocklandsApp, GoodsAction};
+use modtool_gui::program::app::{EditorKind, LaunchOptions};
+use modtool_gui::ui::native::{UiEvent, drain_events};
 use windows_sys::Win32::UI::Controls::UDM_GETBUDDY;
 use windows_sys::Win32::UI::WindowsAndMessaging::SendMessageW;
 

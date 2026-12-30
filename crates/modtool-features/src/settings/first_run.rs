@@ -159,8 +159,7 @@ pub enum AnnoPathSelection {
     Cancelled,
 }
 
-impl AnnoPathSelection {
-}
+impl AnnoPathSelection {}
 
 /// State of the first-run language/setup dialog (`INILOAD` 55258–55388).
 ///

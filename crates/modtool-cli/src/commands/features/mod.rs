@@ -63,8 +63,8 @@ use modtool_features::guid::{
 };
 use modtool_features::history::{AssetOrigin, HISTORY_MAX, asset_origin, parse_workspace};
 use modtool_features::modmanager::{
-    AnnoModsFilter, ModEntry, ModManagerLists, ModTypeInfo, anno_mods,
-    get_anno_mods, list_icon, mod_find, mod_read_tag, refresh_modman_lists, sorter,
+    AnnoModsFilter, ModEntry, ModManagerLists, ModTypeInfo, anno_mods, get_anno_mods, list_icon,
+    mod_find, mod_read_tag, refresh_modman_lists, sorter,
 };
 use modtool_features::settings::{AppPaths, Settings};
 use modtool_features::translation::{

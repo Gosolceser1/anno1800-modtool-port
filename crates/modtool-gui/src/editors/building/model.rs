@@ -1,0 +1,701 @@
+//! What the Farm and Factory editors know about the open building, and how it
+//! is read (`LOADFARMXML_INTERNAL` 51291, `LOADFACTORYXML_INTERNAL` 50839).
+
+use std::path::Path;
+
+use modtool_core::asset_xml::NodeId;
+use modtool_features::costs::shown_cost;
+
+use super::lists::*;
+use crate::data::guid_allocator::free_guid;
+use crate::data::loader::LoadedCatalog;
+use crate::data::texts::GameTexts;
+use crate::editors::product::find_text_element;
+use crate::editors::trigger_state::{TriggerState, load_trigger_state};
+use crate::ui::form::Lang;
+
+/// Default asset opened by the Farm editor (`agriculture_01 (Grain Farm)`).
+pub const DEFAULT_FARM_GUID: &str = "1010262";
+/// Default asset opened by the Factory editor (`factory_01 (Concrete Factory)`).
+pub const DEFAULT_FACTORY_GUID: &str = "1010280";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BuildingKind {
+    Farm,
+    Factory,
+}
+
+impl BuildingKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            BuildingKind::Farm => "Farm",
+            BuildingKind::Factory => "Factory",
+        }
+    }
+
+    pub fn appmode(self) -> &'static str {
+        match self {
+            BuildingKind::Farm => "Farm",
+            BuildingKind::Factory => "Factory",
+        }
+    }
+
+    pub fn default_guid(self) -> &'static str {
+        match self {
+            BuildingKind::Farm => DEFAULT_FARM_GUID,
+            BuildingKind::Factory => DEFAULT_FACTORY_GUID,
+        }
+    }
+
+    /// Templates accepted when looking for a default asset.
+    pub fn template_prefixes(self) -> &'static [&'static str] {
+        match self {
+            BuildingKind::Farm => &["FarmBuilding"],
+            BuildingKind::Factory => &["FactoryBuilding", "SlotFactoryBuilding"],
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CostSlot {
+    pub guid: String,
+    pub amount: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OutputSlot {
+    pub guid: String,
+    pub amount: String,
+    pub storage: String,
+}
+
+/// Everything the Farm/Factory editor displays for one bound asset.
+#[derive(Debug, Clone)]
+pub struct BuildingModel {
+    pub kind: BuildingKind,
+    pub record_index: usize,
+    pub node: NodeId,
+
+    pub guid: String,
+    pub name: String,
+    pub description: String,
+    pub description_guid: String,
+    /// Description as loaded; a different text needs its own text GUID.
+    pub baseline_description: String,
+    /// An export already allocated `description_guid` for the changed text.
+    pub description_guid_allocated: bool,
+    pub template: String,
+    pub object_id: String,
+    pub icon_filename: String,
+    pub model_filename: String,
+    pub model_guid: String,
+    pub sound_guid: String,
+    pub participant: String,
+    pub participant_index: Option<usize>,
+
+    pub regions: [bool; 4],
+    pub terrain_index: usize,
+    pub add_decal: bool,
+    pub fertility_guid: String,
+    pub fertility_index: usize,
+
+    pub ingredients: [CostSlot; 6],
+    pub maintenance: [CostSlot; 2],
+    pub influence_cost_type: String,
+    pub influence_cost_points: String,
+
+    pub boosted_industry: bool,
+    pub mandatory_industry: bool,
+    pub heated: bool,
+    pub main_factory: bool,
+    pub irrigation: bool,
+    pub irrigation_profit: bool,
+    pub add_to_productivity: bool,
+    pub rail: bool,
+
+    pub output: OutputSlot,
+    pub inputs: [OutputSlot; 2],
+    pub cycle_time: String,
+    pub output_name: String,
+
+    // Farm production-type panel (FARMCREATEPRODUCTIONTYPE 66457-66508).
+    pub has_modules: bool,
+    pub influence_radius: String,
+    pub needed_area_percent: String,
+    pub max_workers: String,
+    pub worker_pause: String,
+    pub num_modules: String,
+    pub build_radius: String,
+    pub worker_unit: String,
+    pub motorizable_type: String,
+    pub free_area_type: String,
+    pub booster_guid: String,
+    pub obj_fert_guid: String,
+    pub module_guid: String,
+    pub hard_config: String,
+    pub cut_tree: bool,
+
+    // Factory slot / production chain.
+    pub work_area_index: usize,
+    pub chain_guid: String,
+    /// Buildings on the chain buttons, in the order of `ModToolTiers` (48791).
+    pub tiers: [String; 14],
+    pub build_menu_rows: Vec<[String; 7]>,
+    pub effect_rows: Vec<[String; 2]>,
+    pub incident: [String; 19],
+    pub trigger: TriggerState,
+    pub cloned: bool,
+}
+
+impl BuildingModel {
+    pub fn display_name(&self) -> &str {
+        if self.name.trim().is_empty() {
+            &self.guid
+        } else {
+            &self.name
+        }
+    }
+
+    pub fn is_mod_guid(&self) -> bool {
+        self.guid
+            .parse::<u64>()
+            .is_ok_and(|value| value >= 1_400_000_000)
+    }
+
+    pub fn region_string(&self) -> String {
+        let mut parts: Vec<&str> = Vec::new();
+        for (index, name) in REGION_NAMES.iter().enumerate() {
+            if self.regions[index] {
+                parts.push(name);
+            }
+        }
+        parts.join(";")
+    }
+
+    /// Tick the regions named in `Moderate;Africa`.
+    pub fn set_regions(&mut self, regions: &str) {
+        self.regions = REGION_NAMES.map(|name| regions.contains(name));
+    }
+
+    /// `CONVERTREGION` 57775-57843: tractor, silo and fertilizer of the region.
+    pub fn convert_farm_buildings(&mut self, region: &str) {
+        let Some(region) = ["Moderate", "Colony01", "Africa"]
+            .iter()
+            .position(|name| region.contains(name))
+        else {
+            return;
+        };
+        let convert = |guid: &mut String, group: [&str; 3]| {
+            let known = group.contains(&guid.as_str());
+            let change = known && guid != group[region];
+            if change {
+                group[region].clone_into(guid);
+            }
+            change
+        };
+        if convert(&mut self.booster_guid, ["269837", "269848", "119026"]) {
+            "Tractor".clone_into(&mut self.motorizable_type);
+        }
+        if convert(&mut self.booster_guid, ["269957", "269958", "119025"]) {
+            "Silo".clone_into(&mut self.motorizable_type);
+        }
+        convert(&mut self.obj_fert_guid, ["25240", "25241", "25242"]);
+    }
+
+    /// `CONVERTREGION` 57870: timber and bricks, in Africa wanza timber and mud
+    /// bricks.
+    pub fn convert_materials(&mut self) {
+        for slot in &mut self.ingredients {
+            let guid = match (slot.guid.as_str(), self.regions[3]) {
+                ("114356", false) => "1010196",
+                ("114402", false) => "1010205",
+                ("1010196", true) => "114356",
+                ("1010205", true) => "114402",
+                _ => continue,
+            };
+            guid.clone_into(&mut slot.guid);
+        }
+    }
+
+    pub fn terrain_xml(&self) -> &'static str {
+        TERRAIN_OPTIONS
+            .get(self.terrain_index)
+            .map(|(_, xml)| *xml)
+            .unwrap_or("Terrain")
+    }
+
+    /// Read the editor fields for catalog record `record_index`.
+    pub fn load(
+        loaded: &LoadedCatalog,
+        record_index: usize,
+        kind: BuildingKind,
+        editor_files: Option<&Path>,
+        texts: &GameTexts,
+        lang: Lang,
+    ) -> Result<Self, String> {
+        let record = loaded
+            .catalog
+            .assets
+            .get(record_index)
+            .ok_or_else(|| format!("asset #{record_index} is outside the catalog"))?;
+        let node = loaded
+            .index
+            .node_for_record(record_index, record)
+            .ok_or_else(|| format!("no <Asset> node found for record #{record_index}"))?;
+        let document = &loaded.document;
+        let text_at = |path: &[&str]| -> String {
+            document
+                .path_text(node, path)
+                .map(|text| text.trim().to_owned())
+                .unwrap_or_default()
+        };
+        let has = |path: &[&str]| document.find_path(node, path).is_some();
+
+        let guid = {
+            let value = text_at(&["Values", "Standard", "GUID"]);
+            if value.is_empty() {
+                record.guid.clone()
+            } else {
+                value
+            }
+        };
+        let mut name = texts.text_for_id(&guid);
+        if name.trim().is_empty() || name == guid {
+            // TEXTFORID fallback when the game text cache lacks the key.
+            let xml_name = text_at(&["Values", "Standard", "Name"]);
+            if !xml_name.is_empty() {
+                name = xml_name;
+            } else if !record.name.is_empty() {
+                name = record.name.clone();
+            }
+        }
+        let template = {
+            let value = document
+                .child_text(node, "Template")
+                .map(|text| text.trim().to_owned())
+                .unwrap_or_default();
+            if value.is_empty() {
+                record.effective_template.clone()
+            } else {
+                value
+            }
+        };
+        // ZEROFARM (48472) and ZEROFACTORY (50592)
+        let object_id = or_default(
+            text_at(&["Values", "Standard", "ID"]),
+            match kind {
+                BuildingKind::Farm => "",
+                BuildingKind::Factory => "-",
+            },
+        );
+        let icon_filename = text_at(&["Values", "Standard", "IconFilename"]);
+        let description_guid = text_at(&["Values", "Standard", "InfoDescription"]);
+        // A building without a description gets a new text GUID (50883).
+        let (description_guid, mut description) = if description_guid.is_empty() {
+            (free_guid(loaded), String::new())
+        } else {
+            let mut text = texts.text_for_id(&description_guid);
+            if text == description_guid {
+                text = find_text_element(loaded, &description_guid)
+                    .and_then(|node| document.text_content(node))
+                    .map(|text| text.into_owned())
+                    .unwrap_or_default();
+            }
+            (description_guid, text)
+        };
+        if description.trim().is_empty() {
+            // `If GUICtrlRead($IDESC) = "" Then GUICtrlSetData($IDESC, TEXTFORID("11143"))`.
+            description = texts.text_for_id("11143");
+        }
+
+        // SETREGIONSTRING (47650); a building without regions is Arctic (50912).
+        let region_string = text_at(&["Values", "Building", "AssociatedRegions"]);
+        let regions = if region_string.is_empty() {
+            [false, false, true, false]
+        } else {
+            REGION_NAMES.map(|region| region_string.contains(region))
+        };
+        let terrain_index = match text_at(&["Values", "Building", "TerrainType"]).as_str() {
+            "Coast" => 1,
+            "Water_Excluding_Coast" => 2,
+            "Water_Including_Coast" => 3,
+            _ => 0,
+        };
+
+        // Participants: GETPARTICIPANTNUMFORNAME 50083-50092.
+        let participant = text_at(&["Values", "Selection", "ParticipantMessageArcheType"]);
+        let participant_index = if participant.is_empty() {
+            None
+        } else {
+            PARTICIPANT_ARCHETYPES
+                .iter()
+                .position(|entry| entry.contains(participant.as_str()))
+        };
+
+        // Fertility list from EditorFiles/_lFertilityAll/xml.list (FFILLFERTILITY).
+        let fertilities = fertility_entries(editor_files, texts);
+        let needed_fertility = {
+            let value = text_at(&["Values", "Factory7", "NeededFertility"]);
+            if value == "0" { String::new() } else { value }
+        };
+        let fertility_index = if needed_fertility.is_empty() {
+            0
+        } else {
+            fertilities
+                .iter()
+                .position(|(guid, _)| *guid == needed_fertility)
+                .map(|index| index + 1)
+                .unwrap_or(0)
+        };
+
+        let model_filename = text_at(&["Values", "Object", "Variations", "Item", "Filename"]);
+        let model_guid = if model_filename.is_empty() {
+            String::new()
+        } else {
+            crate::editors::editor_tools::model_guid_for_file(loaded, editor_files, &model_filename)
+                .unwrap_or_default()
+        };
+        let sound_guid = guid.clone();
+
+        // Costs: XMLGETCOSTSFARMSFACTORIES 51196-51256.
+        let mut ingredients: [CostSlot; 6] = std::array::from_fn(|_| CostSlot::default());
+        let africa = region_string == "Africa"; // 51214
+        if let Some(costs) = document.find_path(node, &["Values", "Cost", "Costs"]) {
+            let items: Vec<NodeId> = document.children_named(costs, "Item").collect();
+            for (index, item) in items.iter().take(6).enumerate() {
+                let text = |name| {
+                    document
+                        .child_text(*item, name)
+                        .map(|text| text.trim().to_owned())
+                        .unwrap_or_default()
+                };
+                if let Some(slot) = shown_cost(&text("Ingredient"), &text("Amount"), africa, index)
+                {
+                    ingredients[index] = CostSlot {
+                        guid: slot.ingredient,
+                        amount: slot.amount,
+                    };
+                }
+            }
+        }
+        let mut maintenance: [CostSlot; 2] = std::array::from_fn(|_| CostSlot::default());
+        if let Some(maintenances) =
+            document.find_path(node, &["Values", "Maintenance", "Maintenances"])
+        {
+            for (index, item) in document
+                .children_named(maintenances, "Item")
+                .take(2)
+                .enumerate()
+            {
+                let text = |name| {
+                    document
+                        .child_text(item, name)
+                        .map(|text| text.trim().to_owned())
+                        .unwrap_or_default()
+                };
+                // 51249
+                if !text("Product").is_empty() {
+                    maintenance[index] = CostSlot {
+                        guid: text("Product"),
+                        amount: text("Amount"),
+                    };
+                }
+            }
+        }
+        let influence_cost_type =
+            or_default(text_at(&["Values", "Cost", "InfluenceCostType"]), "None");
+        let influence_cost_points = text_at(&["Values", "Cost", "InfluenceCostPoints"]);
+
+        // Flags.
+        let boosted = text_at(&["Values", "Industrializable", "BoostedByIndustrialization"]);
+        let boosted_industry = match kind {
+            BuildingKind::Farm => !boosted.is_empty() && boosted != "0",
+            // Factory treats an absent node as boosted (50836-50841).
+            BuildingKind::Factory => boosted != "0",
+        };
+        let mandatory_industry =
+            text_at(&["Values", "Industrializable", "MandatoryIndustrialization"]) == "1";
+        let heated =
+            has(&["Values", "Heated"]) && text_at(&["Values", "Heated", "RequiresHeat"]) != "0";
+        let main_factory = text_at(&["Values", "FactoryBase", "IsMainFactory"])
+            .parse::<i64>()
+            .unwrap_or(0)
+            == 1;
+        // 51485
+        let irrigation_enabled = text_at(&["Values", "ModuleOwner", "EnableIrrigationFertilizer"])
+            == "1"
+            && has(&["Values", "ModuleOwner", "IrrigationLevelsWorking"]);
+        let irrigation = irrigation_enabled
+            && !text_at(&["Values", "ModuleOwner", "IrrigationLevelsWorking"]).contains("NoWater");
+        let irrigation_profit = irrigation_enabled
+            && !text_at(&["Values", "ModuleOwner", "IrrigationLevelsBoosting"]).is_empty();
+        let rail = text_at(&["Values", "LogisticNode", "PathLayers"]).contains("Railway");
+
+        // Outputs / inputs / cycle time.
+        let output_guid = text_at(&["Values", "FactoryBase", "FactoryOutputs", "Item", "Product"]);
+        let output_amount = text_at(&["Values", "FactoryBase", "FactoryOutputs", "Item", "Amount"]);
+        let output_storage = text_at(&[
+            "Values",
+            "FactoryBase",
+            "FactoryOutputs",
+            "Item",
+            "StorageAmount",
+        ]);
+        let output =
+            if !output_guid.is_empty() && !output_amount.is_empty() && !output_storage.is_empty() {
+                OutputSlot {
+                    guid: output_guid,
+                    amount: output_amount,
+                    storage: output_storage,
+                }
+            } else {
+                OutputSlot::default()
+            };
+        let mut inputs: [OutputSlot; 2] = std::array::from_fn(|_| OutputSlot::default());
+        if let Some(factory_inputs) =
+            document.find_path(node, &["Values", "FactoryBase", "FactoryInputs"])
+        {
+            for (index, item) in document
+                .children_named(factory_inputs, "Item")
+                .take(2)
+                .enumerate()
+            {
+                let guid = document
+                    .child_text(item, "Product")
+                    .map(|text| text.trim().to_owned())
+                    .unwrap_or_default();
+                let amount = document
+                    .child_text(item, "Amount")
+                    .map(|text| text.trim().to_owned())
+                    .unwrap_or_default();
+                let storage = document
+                    .child_text(item, "StorageAmount")
+                    .map(|text| text.trim().to_owned())
+                    .unwrap_or_default();
+                if guid.is_empty() || amount.is_empty() || storage.is_empty() {
+                    break; // 50968
+                }
+                inputs[index] = OutputSlot {
+                    guid,
+                    amount,
+                    storage,
+                };
+            }
+        }
+        let cycle_time = or_default(text_at(&["Values", "FactoryBase", "CycleTime"]), "30");
+        let output_name = if output.guid.is_empty() {
+            String::new()
+        } else {
+            texts.text_for_id(&output.guid)
+        };
+
+        // Farm production-type fields (51333-51571).
+        let module_guid = text_at(&[
+            "Values",
+            "ModuleOwner",
+            "ConstructionOptions",
+            "Item",
+            "ModuleGUID",
+        ]);
+        let has_modules = !module_guid.is_empty();
+        let cut_tree = has(&["Values", "FreeAreaProductivity", "CutTree"])
+            && text_at(&["Values", "FreeAreaProductivity", "CutTree"]) != "0";
+        let hard_config_raw = text_at(&["Values", "ModuleOwner", "HardFarmsConfig"]);
+        let hard_config = if hard_config_raw.is_empty() {
+            "0".to_owned()
+        } else {
+            texts.text_for_id(&hard_config_raw)
+        };
+
+        // Factory slot / production chain.
+        let work_area = text_at(&["Values", "Slot", "WorkArea"]);
+        let work_area_index = WORK_AREAS
+            .iter()
+            .position(|(id, _)| !id.is_empty() && *id == work_area)
+            .unwrap_or(0);
+        // Without one the editor asks the menus, then takes a free one (51034).
+        let mut chain_guid = text_at(&["ModTool", "ModToolProductionChain"]);
+        if chain_guid.is_empty() && kind == BuildingKind::Farm {
+            chain_guid.clone_from(&guid);
+        }
+
+        let effect_rows = effect_rows_for(editor_files, &guid, texts, lang);
+
+        // Incident infection chance factors (XMLREADINCIDENTINFECTABLE 50721-50799).
+        let mut incident: [String; 19] = std::array::from_fn(|_| String::new());
+        for (index, field) in INCIDENT_FIELDS.iter().enumerate() {
+            incident[index] = text_at(&[
+                "Values",
+                "IncidentInfectable",
+                "IncidentInfectionChanceFactors",
+                field.group,
+                field.element,
+            ]);
+        }
+        let trigger = load_trigger_state(editor_files, &guid, texts);
+        let add_to_productivity = is_productivity_boosted(editor_files, &guid);
+
+        Ok(Self {
+            kind,
+            record_index,
+            node,
+            guid,
+            name,
+            baseline_description: description.clone(),
+            description_guid_allocated: false,
+            description,
+            description_guid,
+            template,
+            object_id,
+            icon_filename,
+            model_filename,
+            model_guid,
+            sound_guid,
+            participant,
+            participant_index,
+            regions,
+            terrain_index,
+            add_decal: false,
+            fertility_guid: needed_fertility,
+            fertility_index,
+            ingredients,
+            maintenance,
+            influence_cost_type,
+            influence_cost_points,
+            boosted_industry,
+            mandatory_industry,
+            heated,
+            main_factory,
+            irrigation,
+            irrigation_profit,
+            add_to_productivity,
+            rail,
+            output,
+            inputs,
+            cycle_time,
+            output_name,
+            has_modules,
+            influence_radius: text_at(&["Values", "FreeAreaProductivity", "InfluenceRadius"]),
+            needed_area_percent: text_at(&["Values", "FreeAreaProductivity", "NeededAreaPercent"]),
+            max_workers: text_at(&["Values", "FreeAreaProductivity", "MaxWorkerAmount"]),
+            worker_pause: text_at(&["Values", "FreeAreaProductivity", "WorkerPause"]),
+            num_modules: text_at(&["Values", "ModuleOwner", "ModuleLimits", "Main", "Limit"]),
+            build_radius: text_at(&["Values", "ModuleOwner", "ModuleBuildRadius"]),
+            worker_unit: text_at(&["Values", "FreeAreaProductivity", "WorkerUnit"]),
+            motorizable_type: text_at(&["Values", "Motorizable", "MotorizableType"]),
+            free_area_type: text_at(&["Values", "FreeAreaProductivity", "FreeAreaType"]),
+            booster_guid: text_at(&["Values", "ModuleOwner", "AdditionalModule"]),
+            obj_fert_guid: text_at(&["Values", "ModuleOwner", "FertilizerModuleData", "Module"]),
+            module_guid,
+            hard_config,
+            cut_tree,
+            work_area_index,
+            chain_guid,
+            tiers: Default::default(),
+            build_menu_rows: Vec::new(),
+            effect_rows,
+            incident,
+            trigger,
+            cloned: false,
+        })
+    }
+
+    /// Write the current value of an input/checkbox/combobox back into the
+    /// model. `checked` is used for checkboxes and radio buttons.
+    pub fn commit_var(&mut self, var: &str, value: &str, checked: bool) {
+        let text = value.trim().to_owned();
+        match var {
+            "$INAME" => self.name = text,
+            "$IDESC" => self.description = value.to_owned(),
+            "$IRADIUS" => self.influence_radius = text,
+            "$IAREA" => self.needed_area_percent = text,
+            "$IMAXWORKERS" => self.max_workers = text,
+            "$IWORKERPAUSE" => self.worker_pause = text,
+            "$INUMMODULES" => self.num_modules = text,
+            "$IFRADIUS" => self.build_radius = text,
+            "$IWORKERUNIT" => self.worker_unit = text,
+            "$IBOOSTERTYPE" => self.motorizable_type = text,
+            "$IBOOSTERGUID" => self.booster_guid = text,
+            "$IOBJFERTIGUID" => self.obj_fert_guid = text,
+            "$IMODULEGUID" => self.module_guid = text,
+            "$IFERTILITYGUID" => self.fertility_guid = text,
+            "$IHARDCONFIG" => self.hard_config = text,
+            "$IOUTPUTAMOUNT" => self.output.amount = text,
+            "$IOUTPUTMAX" => self.output.storage = text,
+            "$ICYCLETIME" => self.cycle_time = text,
+            "$IOUTPUTGUID" => self.output.guid = text,
+            "$IINPUTAMOUNT1" => self.inputs[0].amount = text,
+            "$IINPUTAMOUNT2" => self.inputs[1].amount = text,
+            "$IINPUTMAX1" => self.inputs[0].storage = text,
+            "$IINPUTMAX2" => self.inputs[1].storage = text,
+            "$IINPUTGUID1" => self.inputs[0].guid = text,
+            "$IINPUTGUID2" => self.inputs[1].guid = text,
+            "$IAMOUNT1" => self.ingredients[0].amount = text,
+            "$IAMOUNT2" => self.ingredients[1].amount = text,
+            "$IAMOUNT3" => self.ingredients[2].amount = text,
+            "$IAMOUNT4" => self.ingredients[3].amount = text,
+            "$IAMOUNT5" => self.ingredients[4].amount = text,
+            "$IAMOUNT6" => self.ingredients[5].amount = text,
+            "$IINGREDIENTGUID1" => self.ingredients[0].guid = text,
+            "$IINGREDIENTGUID2" => self.ingredients[1].guid = text,
+            "$IINGREDIENTGUID3" => self.ingredients[2].guid = text,
+            "$IINGREDIENTGUID4" => self.ingredients[3].guid = text,
+            "$IINGREDIENTGUID5" => self.ingredients[4].guid = text,
+            "$IINGREDIENTGUID6" => self.ingredients[5].guid = text,
+            "$IMAINTENANCEAMOUNT1" => self.maintenance[0].amount = text,
+            "$IMAINTENANCEAMOUNT2" => self.maintenance[1].amount = text,
+            "$IMAINTENANCEGUID1" => self.maintenance[0].guid = text,
+            "$IMAINTENANCEGUID2" => self.maintenance[1].guid = text,
+            "$IINFLUENCECOSTPOINTS" => self.influence_cost_points = text,
+            "$LBFRESHPRODCHAIN" => self.chain_guid = text,
+            "$IBUILDMENUGUID" => {}
+            "$CMODERATE" => self.regions[0] = checked,
+            "$CCOLONY01" => self.regions[1] = checked,
+            "$CARCTIC" => self.regions[2] = checked,
+            "$CAFRICA" => self.regions[3] = checked,
+            "$CADDDECAL" => self.add_decal = checked,
+            "$CELECTRICITYPROFIT" => self.boosted_industry = checked,
+            "$CELECTRICITY" => self.mandatory_industry = checked,
+            "$CHEAT" => self.heated = checked,
+            "$MAINFACTORYCHECK" => self.main_factory = checked,
+            "$CIRRIGATION" => self.irrigation = checked,
+            "$CIRRIGATIONPROFIT" => self.irrigation_profit = checked,
+            "$CADDTOPRODUCTIVITYINCREASE" => self.add_to_productivity = checked,
+            "$CRAILROAD" => self.rail = checked,
+            "$CHASMODULES" => {
+                if checked {
+                    self.has_modules = true;
+                }
+            }
+            "$CHASRANGE" => {
+                if checked {
+                    self.has_modules = false;
+                }
+            }
+            "$CCUTTREE" => self.cut_tree = checked,
+            other => {
+                if let Some(index) = INCIDENT_FIELDS.iter().position(|field| field.var == other) {
+                    self.incident[index] = value.to_owned();
+                }
+            }
+        }
+    }
+}
+
+fn or_default(value: String, default: &str) -> String {
+    if value.is_empty() {
+        default.to_owned()
+    } else {
+        value
+    }
+}
+
+/// `ISPRODBOOSTENABLED` (66052): the workforce menu lists the factory.
+fn is_productivity_boosted(editor_files: Option<&Path>, guid: &str) -> bool {
+    editor_files
+        .map(|dir| dir.join("WorkforceMenu/25000087 [WorkforceMenu].xml"))
+        .and_then(|file| std::fs::read(file).ok())
+        .is_some_and(|bytes| {
+            String::from_utf8_lossy(&bytes).contains(&format!("<Factory>{guid}</Factory>"))
+        })
+}

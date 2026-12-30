@@ -5,11 +5,11 @@ use std::fs;
 use std::time::{Duration, Instant};
 
 use modtool_features::translation::{ControlEditOutcome, GuiTranslations};
-use modtool_gui::desaturate::{is_desaturated, set_test_setting};
-use modtool_gui::form::{Lang, WindowSpec};
-use modtool_gui::native::{CreateOptions, NativeForm, UiEvent, inspect};
-use modtool_gui::resources::Resources;
-use modtool_gui::translator_ui::{TranslatorOptions, TranslatorUi, gui_translator};
+use modtool_gui::program::resources::Resources;
+use modtool_gui::ui::desaturate::{is_desaturated, set_test_setting};
+use modtool_gui::ui::form::{Lang, WindowSpec};
+use modtool_gui::ui::native::{CreateOptions, NativeForm, UiEvent, inspect};
+use modtool_gui::windows::translator_ui::{TranslatorOptions, TranslatorUi, gui_translator};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
 use windows_sys::Win32::UI::WindowsAndMessaging::{

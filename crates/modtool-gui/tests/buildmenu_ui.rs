@@ -8,13 +8,15 @@ use modtool_core::asset_xml::Document;
 use modtool_features::buildmenu::{
     BuildMenuLayout, ChainMode, CustomAssetKind, InsertMode, custom_assets, host_menus,
 };
-use modtool_gui::buildmenu_ui::{BuildMenuContext, CustomWindow, CustomWindowOptions, tile_button};
-use modtool_gui::form::Lang;
-use modtool_gui::loader::LoadedCatalog;
-use modtool_gui::object_icon::IconContext;
-use modtool_gui::resources::Resources;
-use modtool_gui::texts::GameTexts;
-use modtool_gui::trigger_state::TriggerState;
+use modtool_gui::data::loader::LoadedCatalog;
+use modtool_gui::data::texts::GameTexts;
+use modtool_gui::editors::object_icon::IconContext;
+use modtool_gui::editors::trigger_state::TriggerState;
+use modtool_gui::program::resources::Resources;
+use modtool_gui::ui::form::Lang;
+use modtool_gui::windows::buildmenu_ui::{
+    BuildMenuContext, CustomWindow, CustomWindowOptions, tile_button,
+};
 
 const LIST: &str = "$LNEWMENUS";
 const HOST: &str = "500945";
@@ -252,6 +254,6 @@ fn a_chain_is_loaded_changed_and_inserted() {
 fn the_window_is_translated() {
     let fixture = Fixture::new(Lang::German);
     let window = fixture.open(options(CustomAssetKind::Menu, true)).unwrap();
-    let expected = modtool_gui::form::translate(Lang::German, "New menu");
+    let expected = modtool_gui::ui::form::translate(Lang::German, "New menu");
     assert_eq!(window.form.text("$IMENUNAME"), expected);
 }

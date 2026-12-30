@@ -5,11 +5,11 @@ use std::path::Path;
 use std::ptr::null;
 use std::time::{Duration, Instant};
 
-use modtool_gui::form::Lang;
-use modtool_gui::model_viewer;
-use modtool_gui::native::{drain_events, pump_messages, wide};
-use modtool_gui::resources::Resources;
-use modtool_gui::texts::GameTexts;
+use modtool_gui::data::texts::GameTexts;
+use modtool_gui::program::resources::Resources;
+use modtool_gui::ui::form::Lang;
+use modtool_gui::ui::native::{drain_events, pump_messages, wide};
+use modtool_gui::windows::model_viewer;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     FindWindowW, GW_CHILD, GetClientRect, GetWindow, GetWindowRect, IsWindowVisible, SendMessageW,

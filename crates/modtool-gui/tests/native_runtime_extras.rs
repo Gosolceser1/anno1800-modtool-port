@@ -12,14 +12,14 @@
 
 #![allow(clippy::field_reassign_with_default)]
 
-use modtool_gui::form::{
+use modtool_gui::program::resources::Resources;
+use modtool_gui::tables;
+use modtool_gui::tables::public::PUBLIC_CONTROLS;
+use modtool_gui::ui::form::{
     Condition, ControlSpec, FontSpec, Kind, Lang, Rect, WS_CHILD, WS_TABSTOP, WS_VISIBLE,
     WindowSpec, forced_style, native_style,
 };
-use modtool_gui::native::{CreateOptions, NativeForm, UiEvent, drain_events, inspect};
-use modtool_gui::resources::Resources;
-use modtool_gui::tables;
-use modtool_gui::tables::public::PUBLIC_CONTROLS;
+use modtool_gui::ui::native::{CreateOptions, NativeForm, UiEvent, drain_events, inspect};
 use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::UI::Controls::{
     CDDS_ITEMPREPAINT, CDDS_PREPAINT, CDRF_DODEFAULT, CDRF_NEWFONT, CDRF_NOTIFYITEMDRAW,

@@ -2,11 +2,11 @@
 
 use std::fs;
 
-use modtool_gui::form::{COL_RED, Lang};
-use modtool_gui::ignore_ui::{IgnoreModsDialog, load_ignore_cache};
-use modtool_gui::native::UiEvent;
-use modtool_gui::resources::Resources;
-use modtool_gui::tool_dialog::ToolDialog;
+use modtool_gui::program::resources::Resources;
+use modtool_gui::ui::form::{COL_RED, Lang};
+use modtool_gui::ui::native::UiEvent;
+use modtool_gui::ui::tool_dialog::ToolDialog;
+use modtool_gui::windows::ignore_ui::{IgnoreModsDialog, load_ignore_cache};
 
 const LIST: &str = "$LIGNORELIST";
 

@@ -129,7 +129,6 @@ pub enum MaintenanceAction {
 }
 
 impl MaintenanceAction {
-
     /// Whether the application must restart afterwards (all three do).
     pub const fn needs_restart(self) -> bool {
         true

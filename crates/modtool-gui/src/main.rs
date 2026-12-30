@@ -21,8 +21,8 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use modtool_gui::app::{APP_TITLE, EditorKind, LaunchOptions, run};
-use modtool_gui::form::Lang;
+use modtool_gui::program::app::{APP_TITLE, EditorKind, LaunchOptions, run};
+use modtool_gui::ui::form::Lang;
 
 /// Body of `--help` (printed after the [`APP_TITLE`] heading line). Kept in
 /// sync with [`parse_editor`] and [`parse_args`].

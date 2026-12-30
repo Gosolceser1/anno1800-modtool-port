@@ -14,21 +14,21 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use modtool_core::asset_xml::{Document, NodeId};
-use modtool_gui::demand_ui::{
-    self, DemandLayout, DemandsDatabase, POPVAL_AMOUNT, POPVAL_HAPPINESSVALUE, POPVAL_HEATVALUE,
-    POPVAL_MONEYVALUE, POPVAL_NOWEIGHTPOPULATIONCOUNT, POPVAL_SUPPLYWEIGHT, PreviewHighlight,
-    SupplyBalance, ensure_population_copy, population_building_path,
-};
-use modtool_gui::form::Lang;
-use modtool_gui::product::demand::{
+use modtool_gui::data::texts::GameTexts;
+use modtool_gui::editors::product::demand::{
     self, COL_BACKCOLOR, COL_GREEN, COL_RED, COL_YELLOW, DemandCategory, DemandControlsState,
     DemandDataItem, DemandDataModOp, DemandDataPlan, DemandInputValues, GroupNeeds, IMAGE_DELETE,
     IMAGE_DELETE_DISABLED, NEED_FILES, NEED_POPULATION_GUIDS, PopulationDemandEditor,
     RATE_IMAGE_DOWN1, RATE_IMAGE_DOWN1_DISABLED, RATE_IMAGE_DOWN2, RATE_IMAGE_DOWN2_DISABLED,
     RATE_IMAGE_UP1, RATE_IMAGE_UP1_DISABLED, RATE_IMAGE_UP2, RATE_IMAGE_UP2_DISABLED,
 };
-use modtool_gui::resources::Resources;
-use modtool_gui::texts::GameTexts;
+use modtool_gui::program::resources::Resources;
+use modtool_gui::ui::form::Lang;
+use modtool_gui::windows::demand_ui::{
+    self, DemandLayout, DemandsDatabase, POPVAL_AMOUNT, POPVAL_HAPPINESSVALUE, POPVAL_HEATVALUE,
+    POPVAL_MONEYVALUE, POPVAL_NOWEIGHTPOPULATIONCOUNT, POPVAL_SUPPLYWEIGHT, PreviewHighlight,
+    SupplyBalance, ensure_population_copy, population_building_path,
+};
 
 // ---------------------------------------------------------------------------
 // Fixture helpers

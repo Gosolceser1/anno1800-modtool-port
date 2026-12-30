@@ -1,0 +1,228 @@
+//! Blocks a window while a dialog is open on it and, if the user wants that,
+//! takes out its colours (`DESATURATEGUI_ON` 74559, `DESATURATEGUI_OFF` 74541).
+
+use std::cell::Cell;
+use std::ptr::null_mut;
+
+use image::RgbaImage;
+use windows_sys::Win32::Foundation::{HWND, RECT};
+use windows_sys::Win32::Graphics::Gdi::{CreateCompatibleDC, DeleteDC, SelectObject, UpdateWindow};
+use windows_sys::Win32::System::SystemServices::SS_BITMAP;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, DestroyWindow, FindWindowExW, GetClientRect, HWND_TOP, IsWindow,
+    PW_RENDERFULLCONTENT, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetForegroundWindow, SetWindowPos,
+    WS_CHILD, WS_EX_NOACTIVATE, WS_EX_TRANSPARENT,
+};
+use windows_sys::w;
+
+use crate::program::resources::Resources;
+use crate::ui::form::Kind;
+use crate::ui::pictures::{self, Picture};
+
+#[link(name = "user32")]
+unsafe extern "system" {
+    // windows-sys only has it in a feature for printing.
+    fn PrintWindow(window: HWND, target: *mut std::ffi::c_void, flags: u32) -> i32;
+}
+
+const PW_CLIENTONLY: u32 = 1;
+const STEP: i32 = -20;
+/// Title of the picture that covers the window.
+const COVER: windows_sys::core::PCWSTR = w!("ModTool desaturated");
+
+thread_local! {
+    /// `$G_DESATURATEGUI`: only one window at a time loses its colours.
+    static ACTIVE: Cell<bool> = const { Cell::new(false) };
+    static TEST_SETTING: Cell<Option<i32>> = const { Cell::new(None) };
+}
+
+/// The blocked window under a dialog. It works again when this is dropped.
+#[derive(Debug)]
+pub struct ModalDesaturation {
+    /// Null when the window was blocked before.
+    parent: HWND,
+    /// Shows the window without its colours, or null.
+    cover: HWND,
+    picture: Option<Picture>,
+}
+
+impl ModalDesaturation {
+    /// Only blocks the window.
+    pub fn block(parent: HWND) -> Self {
+        Self::unconditional(parent, 0, STEP)
+    }
+
+    /// Takes out as much colour as the setting says (0, the default, is none).
+    pub fn on(parent: HWND, resources: &Resources) -> Self {
+        Self::unconditional(parent, setting(resources), STEP)
+    }
+
+    /// A fixed amount, unless the setting is 0.
+    pub fn fixed(parent: HWND, resources: &Resources, saturation: i32, step: i32) -> Self {
+        let on = setting(resources) != 0;
+        Self::unconditional(parent, if on { saturation } else { 0 }, step)
+    }
+
+    /// Whatever the setting says (`GUITRANSLATOR` 74593).
+    pub fn unconditional(parent: HWND, saturation: i32, step: i32) -> Self {
+        let mut effect = Self {
+            parent: null_mut(),
+            cover: null_mut(),
+            picture: None,
+        };
+        if unsafe { IsWindow(parent) } == 0 {
+            return effect;
+        }
+        if saturation != 0
+            && !ACTIVE.get()
+            && let Some(image) = capture(parent)
+        {
+            effect.fade(parent, image, saturation, step);
+        }
+        let was_blocked = unsafe { EnableWindow(parent, 0) } != 0;
+        if !was_blocked {
+            effect.parent = parent;
+        }
+        effect
+    }
+
+    /// Whether this blocks the window.
+    pub fn active(&self) -> bool {
+        !self.parent.is_null()
+    }
+
+    fn fade(&mut self, parent: HWND, mut image: RgbaImage, saturation: i32, step: i32) {
+        let (width, height) = (image.width() as i32, image.height() as i32);
+        self.cover = unsafe {
+            CreateWindowExW(
+                WS_EX_TRANSPARENT | WS_EX_NOACTIVATE,
+                w!("STATIC"),
+                COVER,
+                WS_CHILD | SS_BITMAP,
+                0,
+                0,
+                width,
+                height,
+                parent,
+                null_mut(),
+                null_mut(),
+                null_mut(),
+            )
+        };
+        if self.cover.is_null() {
+            return;
+        }
+        ACTIVE.set(true);
+        let flags = SWP_NOACTIVATE | SWP_SHOWWINDOW;
+        for amount in (0..)
+            .map(|index| index * step)
+            .take_while(|&s| s >= saturation)
+        {
+            desaturate(&mut image, amount);
+            self.picture = Picture::new(&image).map(|picture| picture.show(self.cover, Kind::Pic));
+            unsafe {
+                SetWindowPos(self.cover, HWND_TOP, 0, 0, width, height, flags);
+                UpdateWindow(self.cover);
+            }
+        }
+    }
+}
+
+impl Drop for ModalDesaturation {
+    fn drop(&mut self) {
+        if !self.cover.is_null() {
+            unsafe { DestroyWindow(self.cover) };
+            ACTIVE.set(false);
+        }
+        if self.active() {
+            unsafe {
+                EnableWindow(self.parent, 1);
+                SetForegroundWindow(self.parent);
+            }
+        }
+    }
+}
+
+/// `$G_DESATURATE_VALUE`
+fn setting(resources: &Resources) -> i32 {
+    TEST_SETTING.get().unwrap_or_else(|| {
+        modtool_features::settings::Settings::load(&crate::program::paths::home(resources))
+            .map_or(0, |load| load.settings.desaturate_value)
+    })
+}
+
+/// For tests: another setting than the one in the file, on this thread.
+pub fn set_test_setting(value: Option<i32>) {
+    TEST_SETTING.set(value);
+}
+
+/// Whether `window` is shown without its colours.
+pub fn is_desaturated(window: HWND) -> bool {
+    !unsafe { FindWindowExW(window, null_mut(), w!("STATIC"), COVER) }.is_null()
+}
+
+/// What the window shows, also where another one covers it.
+fn capture(window: HWND) -> Option<RgbaImage> {
+    let mut area: RECT = unsafe { std::mem::zeroed() };
+    unsafe { GetClientRect(window, &mut area) };
+    let picture = Picture::new(&RgbaImage::new(area.right as u32, area.bottom as u32))?;
+    let drawn = unsafe {
+        let target = CreateCompatibleDC(null_mut());
+        let old = SelectObject(target, picture.handle());
+        let drawn = PrintWindow(window, target, PW_CLIENTONLY | PW_RENDERFULLCONTENT);
+        SelectObject(target, old);
+        DeleteDC(target);
+        drawn != 0
+    };
+    let mut image = pictures::pixels(picture.handle()).filter(|_| drawn)?;
+    for pixel in image.pixels_mut() {
+        pixel.0[3] = 255;
+    }
+    Some(image)
+}
+
+/// GDI+ effect "hue, saturation, lightness" with a negative saturation: moves
+/// the colours towards the grey of the same lightness.
+fn desaturate(image: &mut RgbaImage, saturation: i32) {
+    let keep = 1.0 + saturation as f32 / 100.0;
+    for pixel in image.pixels_mut() {
+        let [r, g, b, _] = pixel.0;
+        let grey = (f32::from(r.max(g).max(b)) + f32::from(r.min(g).min(b))) / 2.0;
+        for channel in &mut pixel.0[..3] {
+            *channel = (grey + (f32::from(*channel) - grey) * keep).round() as u8;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The expected colours were read from GDI+.
+    #[test]
+    fn colours_fade_like_with_gdi_plus() {
+        for (colour, amounts, expected) in [
+            ([255, 0, 0], &[-100][..], [127, 127, 127]),
+            ([255, 0, 0], &[-50], [190, 64, 64]),
+            ([200, 100, 50], &[-50], [162, 112, 88]),
+            ([0, 0, 255], &[-50], [64, 64, 190]),
+            ([0, 255, 0], &[-50], [64, 190, 66]),
+            ([200, 100, 50], &[-25], [181, 105, 69]),
+            ([255, 0, 0], &[0, -25, -50], [174, 80, 80]),
+        ] {
+            let [r, g, b] = colour;
+            let mut image = RgbaImage::from_pixel(1, 1, image::Rgba([r, g, b, 255]));
+            for &amount in amounts {
+                desaturate(&mut image, amount);
+            }
+            let faded = image.get_pixel(0, 0).0;
+            for (faded, expected) in faded.iter().zip(expected) {
+                assert!(
+                    faded.abs_diff(expected) <= 2,
+                    "{colour:?} {amounts:?}: {faded}"
+                );
+            }
+        }
+    }
+}

@@ -4,9 +4,9 @@ use std::fs;
 use std::path::Path;
 
 use image::{Rgba, RgbaImage};
-use modtool_gui::form::{Condition, ControlSpec, FontSpec, Kind, Lang, Rect, WindowSpec};
-use modtool_gui::native::{CreateOptions, NativeForm, inspect};
-use modtool_gui::resources::Resources;
+use modtool_gui::program::resources::Resources;
+use modtool_gui::ui::form::{Condition, ControlSpec, FontSpec, Kind, Lang, Rect, WindowSpec};
+use modtool_gui::ui::native::{CreateOptions, NativeForm, inspect};
 use tempfile::tempdir;
 
 const TEST_WINDOW: WindowSpec = WindowSpec {

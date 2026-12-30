@@ -3,11 +3,11 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use modtool_gui::fertility_ui::{FertilityDialog, check_var};
-use modtool_gui::form::Lang;
-use modtool_gui::native::UiEvent;
-use modtool_gui::resources::Resources;
-use modtool_gui::tool_dialog::ToolDialog;
+use modtool_gui::program::resources::Resources;
+use modtool_gui::ui::form::Lang;
+use modtool_gui::ui::native::UiEvent;
+use modtool_gui::ui::tool_dialog::ToolDialog;
+use modtool_gui::windows::fertility_ui::{FertilityDialog, check_var};
 
 const AFRICA: usize = 3;
 const POTATO: usize = 0;

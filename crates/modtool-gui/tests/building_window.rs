@@ -7,14 +7,14 @@
 
 use std::collections::BTreeMap;
 
-use modtool_gui::form::Lang;
-use modtool_gui::native::{CreateOptions, NativeForm, inspect};
-use modtool_gui::resources::Resources;
+use modtool_gui::program::resources::Resources;
 use modtool_gui::tables::buildings::{
     FACTORY_CONTROLS, FACTORY_EXTRAS_CONTROLS, FACTORY_EXTRAS_WINDOW, FACTORY_MENUS,
     FACTORY_WINDOW, FARM_CONTROLS, FARM_EXTRAS_CONTROLS, FARM_EXTRAS_WINDOW, FARM_MENUS,
     FARM_WINDOW,
 };
+use modtool_gui::ui::form::Lang;
+use modtool_gui::ui::native::{CreateOptions, NativeForm, inspect};
 
 fn resources() -> Resources {
     Resources::discover(None, None, None, None, None)
@@ -254,9 +254,9 @@ fn extras_window_tabs_and_visibility() {
     let (bk_index, bk) = FARM_EXTRAS_CONTROLS
         .iter()
         .enumerate()
-        .find(|(_, spec)| spec.condition == modtool_gui::form::Condition::TabBkColor)
+        .find(|(_, spec)| spec.condition == modtool_gui::ui::form::Condition::TabBkColor)
         .expect("tab background label");
-    assert_eq!(bk.kind, modtool_gui::form::Kind::Label);
+    assert_eq!(bk.kind, modtool_gui::ui::form::Kind::Label);
     assert!(!bk.enabled);
     let bk_child = inspect::children(extras.hwnd)
         .into_iter()

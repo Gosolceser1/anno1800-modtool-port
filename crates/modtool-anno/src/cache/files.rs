@@ -246,7 +246,11 @@ pub(super) fn upsert_line(
 /// Remove the line with `key` from an indexed cache list and re-index the
 /// remaining entries. Used to clear stale region entries before re-integrating
 /// an asset GUID.
-pub(super) fn remove_line_key(lines: &mut Vec<String>, index: &mut HashMap<String, usize>, key: &str) -> bool {
+pub(super) fn remove_line_key(
+    lines: &mut Vec<String>,
+    index: &mut HashMap<String, usize>,
+    key: &str,
+) -> bool {
     let Some(position) = index.remove(key) else {
         return false;
     };

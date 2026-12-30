@@ -14,16 +14,16 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetWindowTextW, IsWindow, LWA_COLORKEY, SendMessageW,
 };
 
-use modtool_gui::demand_ui::{
+use modtool_gui::program::resources::Resources;
+use modtool_gui::tables;
+use modtool_gui::ui::form::{Kind, Lang, WindowSpec};
+use modtool_gui::ui::native::{CreateOptions, NativeForm, UiEvent, inspect};
+use modtool_gui::windows::demand_ui::{
     ButtonVisual, DemandLayout, DemandPreviewPanel, DemandsDatabase, POPULATION_GUIDS,
     PREVIEW_HEIGHT, PREVIEW_OFFSET_X, PREVIEW_OFFSET_Y, PREVIEW_WIDTH, PopulationCopyReport,
     PreviewHighlight, compose_button_image, demand_preview_specs, ensure_population_copy,
     population_building_path, population_index, residents_max, set_residents_max,
 };
-use modtool_gui::form::{Kind, Lang, WindowSpec};
-use modtool_gui::native::{CreateOptions, NativeForm, UiEvent, inspect};
-use modtool_gui::resources::Resources;
-use modtool_gui::tables;
 
 const BM_GETIMAGE: u32 = 0x00F6;
 const VK_ESCAPE: u32 = 0x1B;
@@ -158,7 +158,7 @@ fn window_size(hwnd: HWND) -> (i32, i32) {
     (rect.right - rect.left, rect.bottom - rect.top)
 }
 
-fn relative_rect(form: &modtool_gui::native::NativeForm, var: &str) -> (i32, i32, i32, i32) {
+fn relative_rect(form: &modtool_gui::ui::native::NativeForm, var: &str) -> (i32, i32, i32, i32) {
     let hwnd = form
         .hwnd_by_var(var)
         .unwrap_or_else(|| panic!("missing {var}"));
@@ -176,7 +176,7 @@ fn relative_rect(form: &modtool_gui::native::NativeForm, var: &str) -> (i32, i32
 }
 
 fn relative_rect_instance(
-    form: &modtool_gui::native::NativeForm,
+    form: &modtool_gui::ui::native::NativeForm,
     instance: &str,
 ) -> (i32, i32, i32, i32) {
     let hwnd = form
@@ -209,7 +209,7 @@ fn layered_key(hwnd: HWND) -> Option<(u32, u32)> {
     (ok != 0).then_some((key, flags))
 }
 
-fn class_counts(form: &modtool_gui::native::NativeForm) -> (BTreeMap<String, usize>, usize) {
+fn class_counts(form: &modtool_gui::ui::native::NativeForm) -> (BTreeMap<String, usize>, usize) {
     let children = inspect::children(form.hwnd);
     let mut by_class: BTreeMap<String, usize> = BTreeMap::new();
     for child in &children {

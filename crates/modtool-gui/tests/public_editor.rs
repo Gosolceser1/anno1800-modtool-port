@@ -6,9 +6,9 @@ use std::path::Path;
 use modtool_core::asset_xml::Document;
 use modtool_features::editors::TerrainType;
 use modtool_features::public::Resolver;
-use modtool_gui::app::{EditorKind, LaunchOptions};
-use modtool_gui::form::Lang;
-use modtool_gui::public::PublicApp;
+use modtool_gui::editors::public::PublicApp;
+use modtool_gui::program::app::{EditorKind, LaunchOptions};
+use modtool_gui::ui::form::Lang;
 
 fn options() -> LaunchOptions {
     LaunchOptions {
@@ -330,7 +330,7 @@ fn loads_changes_and_saves_buildings() {
     app.test_load_finder_result("110936");
     assert_eq!(app.run_loop(), Some(EditorKind::Item));
     assert_eq!(
-        modtool_gui::app::take_pending_load_guid().as_deref(),
+        modtool_gui::program::app::take_pending_load_guid().as_deref(),
         Some("110936")
     );
 }

@@ -5,12 +5,12 @@
 use std::fs;
 use std::path::Path;
 
-use modtool_gui::form::Lang;
-use modtool_gui::guid_allocator::free_guid;
-use modtool_gui::loader::load_assets_file;
-use modtool_gui::product::{ProductModel, expedition_label};
-use modtool_gui::texts::GameTexts;
-use modtool_gui::trigger_state::{TriggerMode, load_trigger_state};
+use modtool_gui::data::guid_allocator::free_guid;
+use modtool_gui::data::loader::load_assets_file;
+use modtool_gui::data::texts::GameTexts;
+use modtool_gui::editors::product::{ProductModel, expedition_label};
+use modtool_gui::editors::trigger_state::{TriggerMode, load_trigger_state};
+use modtool_gui::ui::form::Lang;
 
 const ASSETS: &str = r#"<?xml version="1.0" encoding="utf-8"?>
 <AssetList>
@@ -130,7 +130,7 @@ fn fixture(trigger_cache: bool) -> Fixture {
     }
 }
 
-fn load(fixture: &Fixture) -> (modtool_gui::loader::LoadedCatalog, GameTexts) {
+fn load(fixture: &Fixture) -> (modtool_gui::data::loader::LoadedCatalog, GameTexts) {
     let loaded = load_assets_file(&fixture.assets_path, &mut |_| {}).expect("fixture loads");
     let texts = GameTexts::load(&fixture._dir.path().join("texts_english.xml")).unwrap();
     (loaded, texts)
@@ -197,8 +197,11 @@ fn load_product_maps_autoit_fields_and_game_texts() {
 
     // Expedition attribute GUID lookup for QuickLoad (SETEXPEDITION 49320+).
     assert_eq!(
-        modtool_gui::product::expedition_attribute_for_guid(Some(&fixture.editor_files), "12260")
-            .as_deref(),
+        modtool_gui::editors::product::expedition_attribute_for_guid(
+            Some(&fixture.editor_files),
+            "12260"
+        )
+        .as_deref(),
         Some("PerkJackOfAllTraits")
     );
     assert_eq!(
@@ -276,12 +279,12 @@ fn an_export_holds_the_edited_fields() {
     model.strategic = false;
     model.abstract_good = false;
     model.morale = "9".to_owned();
-    model.expedition[0] = modtool_gui::product::ExpeditionSlot {
+    model.expedition[0] = modtool_gui::editors::product::ExpeditionSlot {
         attribute: "PerkDiver".to_owned(),
         label: "PerkDiver".to_owned(),
         amount: "1".to_owned(),
     };
-    model.expedition[1] = modtool_gui::product::ExpeditionSlot::default();
+    model.expedition[1] = modtool_gui::editors::product::ExpeditionSlot::default();
     let export = |model: &ProductModel| {
         let (mut document, node) = model.export_copy(&loaded, None).unwrap();
         model.write_export(&mut document, None).unwrap();

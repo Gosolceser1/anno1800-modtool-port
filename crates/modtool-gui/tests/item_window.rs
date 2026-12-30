@@ -7,10 +7,10 @@
 
 use std::collections::BTreeMap;
 
-use modtool_gui::form::{Kind, Lang};
-use modtool_gui::native::{CreateOptions, NativeForm, inspect};
-use modtool_gui::resources::Resources;
+use modtool_gui::program::resources::Resources;
 use modtool_gui::tables::item::{ITEM_CONTROLS, ITEM_MENUS, ITEM_WINDOW};
+use modtool_gui::ui::form::{Kind, Lang};
+use modtool_gui::ui::native::{CreateOptions, NativeForm, inspect};
 use windows_sys::Win32::UI::Controls::UDM_GETBUDDY;
 use windows_sys::Win32::UI::WindowsAndMessaging::{GWL_EXSTYLE, GWL_STYLE, GetWindowLongPtrW};
 

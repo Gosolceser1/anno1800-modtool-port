@@ -4,10 +4,10 @@
 
 use std::collections::BTreeMap;
 
-use modtool_gui::form::Lang;
-use modtool_gui::native::{CreateOptions, NativeForm, inspect};
-use modtool_gui::resources::Resources;
+use modtool_gui::program::resources::Resources;
 use modtool_gui::tables::vehicle::{VEHICLE_CONTROLS, VEHICLE_MENUS, VEHICLE_WINDOW};
+use modtool_gui::ui::form::Lang;
+use modtool_gui::ui::native::{CreateOptions, NativeForm, inspect};
 
 fn resources() -> Resources {
     Resources::discover(None, None, None, None, None)
@@ -53,8 +53,8 @@ fn vehicle_form_creates_real_win32_controls() {
 
 #[test]
 fn vehicle_app_initialises_controls_without_loading() {
-    use modtool_gui::app::{EditorKind, LaunchOptions};
-    use modtool_gui::vehicle::VehicleApp;
+    use modtool_gui::editors::vehicle::VehicleApp;
+    use modtool_gui::program::app::{EditorKind, LaunchOptions};
 
     let opts = LaunchOptions {
         editor: EditorKind::Vehicle,

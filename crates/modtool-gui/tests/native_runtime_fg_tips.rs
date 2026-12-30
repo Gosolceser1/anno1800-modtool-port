@@ -12,9 +12,9 @@
 
 #![allow(clippy::field_reassign_with_default)]
 
-use modtool_gui::form::{Condition, ControlSpec, FontSpec, Kind, Lang, Rect, WindowSpec};
-use modtool_gui::native::{CreateOptions, NativeForm};
-use modtool_gui::resources::Resources;
+use modtool_gui::program::resources::Resources;
+use modtool_gui::ui::form::{Condition, ControlSpec, FontSpec, Kind, Lang, Rect, WindowSpec};
+use modtool_gui::ui::native::{CreateOptions, NativeForm};
 use windows_sys::Win32::Foundation::{HWND, LPARAM};
 use windows_sys::Win32::Graphics::Gdi::{GetDC, GetTextColor, HDC, ReleaseDC, SetTextColor};
 use windows_sys::Win32::UI::Controls::{

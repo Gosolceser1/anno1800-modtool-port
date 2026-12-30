@@ -15,7 +15,10 @@ pub(super) struct TextEntryCollection {
     pub(super) failure: Option<usize>,
 }
 
-pub(super) fn collect_text_entries(document: &Document, kind: TextEntryKind) -> TextEntryCollection {
+pub(super) fn collect_text_entries(
+    document: &Document,
+    kind: TextEntryKind,
+) -> TextEntryCollection {
     let nodes: Vec<NodeId> = match kind {
         TextEntryKind::Game => {
             let root = document.root();

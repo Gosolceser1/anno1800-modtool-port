@@ -126,7 +126,9 @@ pub fn get_region_internal(
 /// `FILENAMEWILD($FNAME)` (48414).
 pub fn filename_wild(file: &str, t_all_dir: &Path, prefer_mods: bool) -> Option<PathBuf> {
     let path = Path::new(file.trim());
-    let folder = path.parent().filter(|folder| !folder.as_os_str().is_empty());
+    let folder = path
+        .parent()
+        .filter(|folder| !folder.as_os_str().is_empty());
     let name = path.file_name()?.to_string_lossy();
     crate::object_files::find_by_start(
         folder.unwrap_or(Path::new(".")),

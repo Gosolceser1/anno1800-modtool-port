@@ -4,10 +4,12 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use modtool_gui::app::LaunchOptions;
-use modtool_gui::guid_allocator::guid_allocator_from_options;
-use modtool_gui::guid_allocator::{GuidAllocator, free_guid, free_guid_with, free_guid_with_extra};
-use modtool_gui::loader::{LoadedCatalog, load_assets_file};
+use modtool_gui::data::guid_allocator::guid_allocator_from_options;
+use modtool_gui::data::guid_allocator::{
+    GuidAllocator, free_guid, free_guid_with, free_guid_with_extra,
+};
+use modtool_gui::data::loader::{LoadedCatalog, load_assets_file};
+use modtool_gui::program::app::LaunchOptions;
 
 fn registry_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../_research/guid-ranges/1800-guids.md")

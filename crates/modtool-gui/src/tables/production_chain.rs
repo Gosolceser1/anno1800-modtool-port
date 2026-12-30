@@ -1,7 +1,7 @@
 //! `CREATENEWPRODCHAIN`
 
 use super::FormSpec;
-use crate::form::{Condition, ControlSpec, FontSpec, Kind, Rect, WindowSpec};
+use crate::ui::form::{Condition, ControlSpec, FontSpec, Kind, Rect, WindowSpec};
 
 pub const FORM: FormSpec = FormSpec {
     id: "F59",

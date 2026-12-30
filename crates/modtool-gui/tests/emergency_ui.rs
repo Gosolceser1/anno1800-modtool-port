@@ -4,13 +4,13 @@ use std::fs;
 use std::path::Path;
 
 use modtool_core::asset_xml::Document;
-use modtool_gui::emergency_ui::{EmergencyDialog, write_trigger_mod};
-use modtool_gui::form::Lang;
-use modtool_gui::loader::LoadedCatalog;
-use modtool_gui::native::UiEvent;
-use modtool_gui::resources::Resources;
-use modtool_gui::texts::GameTexts;
-use modtool_gui::tool_dialog::ToolDialog;
+use modtool_gui::data::loader::LoadedCatalog;
+use modtool_gui::data::texts::GameTexts;
+use modtool_gui::program::resources::Resources;
+use modtool_gui::ui::form::Lang;
+use modtool_gui::ui::native::UiEvent;
+use modtool_gui::ui::tool_dialog::ToolDialog;
+use modtool_gui::windows::emergency_ui::{EmergencyDialog, write_trigger_mod};
 
 const LIST: &str = "$LASSETLIST";
 const ASSETS: &str = "data/config/export/main/asset/assets.xml";

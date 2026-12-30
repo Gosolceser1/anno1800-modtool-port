@@ -103,7 +103,10 @@ fn is_filesystem_root(path: &Path) -> bool {
 
 /// Create or replace the output root according to the overwrite policy.
 /// Returns whether an existing non-empty folder was deleted.
-pub(super) fn prepare_output_root(out: &Path, policy: OverwritePolicy) -> Result<bool, LegacySplitError> {
+pub(super) fn prepare_output_root(
+    out: &Path,
+    policy: OverwritePolicy,
+) -> Result<bool, LegacySplitError> {
     let mut replaced = false;
     if out.exists() {
         if !out.is_dir() {
@@ -183,7 +186,11 @@ pub(super) fn validate_modtool_targets(
 
 /// Write `bytes` to `root/relative`, validating `relative` as a safe relative
 /// path and creating parent directories (C# `Directory.CreateDirectory`).
-pub(super) fn write_relative_file(root: &Path, relative: &str, bytes: &[u8]) -> Result<(), LegacySplitError> {
+pub(super) fn write_relative_file(
+    root: &Path,
+    relative: &str,
+    bytes: &[u8],
+) -> Result<(), LegacySplitError> {
     let safe = SafeRelativePath::parse(relative)
         .map_err(|_| LegacySplitError::UnsafePath(relative.to_owned()))?;
     let target = root.join(safe.as_path());
@@ -199,7 +206,10 @@ pub(super) fn write_relative_file(root: &Path, relative: &str, bytes: &[u8]) -> 
     })
 }
 
-pub(super) fn save_legacy_document(document: &Document, path: &Path) -> Result<(), LegacySplitError> {
+pub(super) fn save_legacy_document(
+    document: &Document,
+    path: &Path,
+) -> Result<(), LegacySplitError> {
     let xml = serialize_legacy_document(document);
     fs::write(path, xml.as_bytes()).map_err(|source| LegacySplitError::Io {
         path: path.to_path_buf(),

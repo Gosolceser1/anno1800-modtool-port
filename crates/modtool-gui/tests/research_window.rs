@@ -4,12 +4,12 @@
 
 use std::collections::BTreeMap;
 
-use modtool_gui::app::{EditorKind, LaunchOptions};
-use modtool_gui::form::{ControlSpec, Kind, Lang};
-use modtool_gui::native::{CreateOptions, NativeForm, inspect};
-use modtool_gui::research_app::ResearchApp;
-use modtool_gui::resources::Resources;
+use modtool_gui::editors::research_app::ResearchApp;
+use modtool_gui::program::app::{EditorKind, LaunchOptions};
+use modtool_gui::program::resources::Resources;
 use modtool_gui::tables::form;
+use modtool_gui::ui::form::{ControlSpec, Kind, Lang};
+use modtool_gui::ui::native::{CreateOptions, NativeForm, inspect};
 
 fn resources() -> Resources {
     Resources::discover(None, None, None, None, None)

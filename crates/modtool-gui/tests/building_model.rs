@@ -6,13 +6,13 @@ use modtool_core::asset_xml::Document;
 use std::fs;
 use std::path::Path;
 
-use modtool_gui::building::{
+use modtool_gui::data::loader::{LoadedCatalog, load_assets_file};
+use modtool_gui::data::texts::GameTexts;
+use modtool_gui::editors::building::{
     BuildingKind, BuildingModel, fertility_combo_items, modops_wrapper, participant_combo_items,
     participant_image, work_area_combo_items,
 };
-use modtool_gui::form::Lang;
-use modtool_gui::loader::{LoadedCatalog, load_assets_file};
-use modtool_gui::texts::GameTexts;
+use modtool_gui::ui::form::Lang;
 
 const TEXTS: &str = r#"<TextExport><Texts>
   <Text><GUID>1010262</GUID><Text>Grain Farm</Text></Text>
@@ -919,7 +919,7 @@ fn combo_items_follow_autoit_arrays() {
     assert_eq!(work.len(), 14);
     assert_eq!(work[0], "none");
     assert_eq!(work[2], "coal");
-    let terrain = modtool_gui::building::terrain_combo_items(Lang::English);
+    let terrain = modtool_gui::editors::building::terrain_combo_items(Lang::English);
     assert_eq!(terrain.len(), 4);
     assert_eq!(terrain[0], "Solid ground");
 }
@@ -972,7 +972,7 @@ fn retail_farm_and_factory_bind_to_retail_data() {
         farm.description
     );
     assert!(!farm.model_filename.is_empty());
-    assert!(farm.trigger.mode == modtool_gui::trigger_state::TriggerMode::Always);
+    assert!(farm.trigger.mode == modtool_gui::editors::trigger_state::TriggerMode::Always);
 
     let factory = BuildingModel::load(
         &loaded,

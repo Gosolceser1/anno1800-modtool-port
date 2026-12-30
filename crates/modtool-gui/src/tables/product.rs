@@ -1,9 +1,9 @@
 //! Controls of the product editor.
 
-use crate::form::{Condition, ControlSpec, FontSpec, Kind, MenuItemSpec, MenuSpec, Rect};
+use crate::ui::form::{Condition, ControlSpec, FontSpec, Kind, MenuItemSpec, MenuSpec, Rect};
 
 #[rustfmt::skip]
-pub const PRODUCT_WINDOW: crate::form::WindowSpec = crate::form::WindowSpec {
+pub const PRODUCT_WINDOW: crate::ui::form::WindowSpec = crate::ui::form::WindowSpec {
     title: "ModTool",
     width: 1600,
     height: 692,
