@@ -348,6 +348,20 @@ mod tests {
     use super::*;
     use crate::test_drive::Drive;
 
+    /// What "Re-extract data" deletes besides `Temp` (65624).
+    const GAME_DATA: [&str; 10] = [
+        "EditorFiles/_lEffects",
+        "EditorFiles/_lResidents",
+        "EditorFiles/FeatureUnlock",
+        "EditorFiles/PopulationLevel7",
+        "EditorFiles/RewardItemPool",
+        "EditorFiles/RewardPool",
+        "EditorFiles/_tAll",
+        "EditorFiles/Trigger",
+        "modgraphics",
+        "source_xml",
+    ];
+
     #[test]
     fn every_control_changes_the_configuration() {
         let dir = tempfile::tempdir().expect("tempdir");
@@ -357,13 +371,13 @@ mod tests {
         let mods = crate::program::paths::game_mods_dir(&resources);
         for folder in [
             home.join("Temp"),
-            home.join("EditorFiles/_tAll"),
-            home.join("EditorFiles/Trigger"),
             home.join("EditorFiles/_pProductsAll"),
-            home.join("modgraphics"),
             home.join("new_mods"),
             mods.clone(),
-        ] {
+        ]
+        .into_iter()
+        .chain(GAME_DATA.map(|folder| home.join(folder)))
+        {
             fs::create_dir_all(folder).expect("folder");
         }
         let page = home.join("html").join(Lang::English.suffix());
@@ -431,8 +445,10 @@ mod tests {
             assert!(about.finish(std::ptr::null_mut()));
             assert!(crate::program::app::take_in_process_restart());
             assert_eq!(fs::read_dir(home.join("Temp")).expect("Temp").count(), 0);
-            assert_eq!(home.join("EditorFiles/_tAll").exists(), kept, "{button}");
-            assert_eq!(home.join("modgraphics").exists(), kept, "{button}");
+            for folder in GAME_DATA {
+                assert_eq!(home.join(folder).exists(), kept, "{button} {folder}");
+            }
+            assert!(home.join("new_mods").exists());
             assert!(home.join("EditorFiles/_pProductsAll").exists());
         }
         assert_eq!(

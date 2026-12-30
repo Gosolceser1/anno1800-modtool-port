@@ -103,8 +103,6 @@ pub const APP_RUNNING_FILE: &str = "app_running";
 /// Content written to `Temp\app_running` (42988): 16 ASCII bytes (`app is
 /// running\r\n`), matching the observed `restart/state/app_running` (16 B).
 pub const APP_RUNNING_CONTENT: &str = "app is running\r\n";
-/// Content written to the `models` flag (65729).
-pub const MODELS_FLAG_CONTENT: &str = "models\r\n";
 /// Line 2 of `no_welcome` (55002).
 pub const WELCOME_HINT_GERMAN: &str = "Lösch mich, um die Willkommen-Seite wieder zu zeigen.";
 /// Line 3 of `no_welcome` (55003).
