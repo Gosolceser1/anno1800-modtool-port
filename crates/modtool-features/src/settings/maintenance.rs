@@ -82,20 +82,6 @@ impl AboutToggle {
         }
     }
 
-    /// `AssetEditor.ini` key backing this checkbox.
-    pub const fn ini_key(self) -> &'static str {
-        match self {
-            AboutToggle::AutoHandleMainFactory => "auto_isMainFactory",
-            AboutToggle::InstallIntro => "intro",
-            AboutToggle::ModToolFirst => "modtool_first",
-            AboutToggle::BackupMods => "backup_mods",
-            AboutToggle::AutoInstall => "autoinstall",
-            AboutToggle::ManualGuid => "manual_guid",
-            AboutToggle::AutoInstallModels => "autoinstallmodels",
-            AboutToggle::UseFKeys => "use_f_keys",
-        }
-    }
-
     /// Current checkbox state (`_ISCHECKED`, 65572–65611).
     pub fn get(self, settings: &Settings) -> bool {
         match self {
@@ -143,15 +129,6 @@ pub enum MaintenanceAction {
 }
 
 impl MaintenanceAction {
-    /// Confirmation prompt the GUI must show before executing.
-    pub const fn confirmation(self) -> &'static str {
-        match self {
-            MaintenanceAction::ClearCache | MaintenanceAction::ClearCacheAndModels => {
-                ABOUT_EMPTY_CACHE_CONFIRM
-            }
-            MaintenanceAction::ReextractData => ABOUT_REEXTRACT_CONFIRM,
-        }
-    }
 
     /// Whether the application must restart afterwards (all three do).
     pub const fn needs_restart(self) -> bool {

@@ -107,15 +107,6 @@ pub fn read_input(path: &Path) -> Result<Vec<u8>, ToolsError> {
     Ok(bytes)
 }
 
-/// Read a required input file as UTF-8 text (BOM stripped).
-pub fn read_input_text(path: &Path) -> Result<String, ToolsError> {
-    let bytes = read_input(path)?;
-    let text = String::from_utf8(bytes).map_err(|error| {
-        ToolsError::data(Some(path.to_path_buf()), format!("not UTF-8: {error}"))
-    })?;
-    Ok(text.strip_prefix('\u{feff}').unwrap_or(&text).to_owned())
-}
-
 /// Read and parse an XML input with the tolerant DOM (matching the project's
 /// other ports). `Diagnostic`s are available on the returned document.
 pub fn read_document(path: &Path) -> Result<Document, ToolsError> {

@@ -142,7 +142,7 @@ impl WorldMapApp {
         }
     }
 
-    pub(super) fn dispatch(&mut self, event: UiEvent) {
+    pub fn dispatch(&mut self, event: UiEvent) {
         let main = self.form.hwnd as isize;
         match event {
             UiEvent::Close { window } if window == main => self.close(false),

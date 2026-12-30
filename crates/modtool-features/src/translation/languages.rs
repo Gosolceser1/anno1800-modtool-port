@@ -259,12 +259,6 @@ impl GameLanguage {
         format!("texts_{}.cache", self.0)
     }
 
-    /// Canonical `$G_LANG_NAMES` spelling (`"german"` → `"German"`), or `None`
-    /// for additional retail languages such as `brazilian`.
-    pub fn canonical_name(&self) -> Option<&'static str> {
-        Language::from_game_language(&self.0).map(Language::gui_name)
-    }
-
     /// Mod-relative game text path: `data/config/gui/texts_<name>.xml`
     /// (`READMODLANGTEXT`, 44535).
     pub fn text_relative_path(&self) -> PathBuf {

@@ -160,14 +160,6 @@ pub enum AnnoPathSelection {
 }
 
 impl AnnoPathSelection {
-    /// The numeric AutoIt return value (1, 0, -1).
-    pub const fn legacy_code(self) -> i32 {
-        match self {
-            AnnoPathSelection::Accepted => 1,
-            AnnoPathSelection::InvalidFolder => 0,
-            AnnoPathSelection::Cancelled => -1,
-        }
-    }
 }
 
 /// State of the first-run language/setup dialog (`INILOAD` 55258–55388).

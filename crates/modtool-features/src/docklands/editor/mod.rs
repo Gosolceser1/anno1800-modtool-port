@@ -150,12 +150,6 @@ impl DocklandsController {
         &mut self.names
     }
 
-    /// Replace the text dictionary (call [`refresh`](Self::refresh) afterwards
-    /// to recompute displayed names).
-    pub fn set_names(&mut self, names: GameTextDictionary) {
-        self.names = names;
-    }
-
     /// GUID registry used for allocations (`GETFREEGUID`).
     pub fn registry(&self) -> &GuidRegistry {
         &self.registry
