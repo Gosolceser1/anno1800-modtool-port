@@ -193,7 +193,8 @@ fn loads_items() {
             ("$IACTIONBUFF", "191835"),
             ("$BTACTIONBUFF", "Ship Turbine"),
             ("$IEXPBASEMORALE", "0"),
-            ("$IEXPGUID1", ""),
+            ("$IEXPGUID1", "Navigation"),
+            ("$IEXP1", "20"),
         ],
     );
     let allocation = app.test_form().combo_selected("$CBALLOCATION");
@@ -330,7 +331,7 @@ fn lists_and_buttons() {
     app.test_click("$BTDEFAULTEFFECTTARGETSGH");
     let mut targets = app.test_model().expect("item").item_effect.targets;
     targets.sort();
-    assert_eq!(targets, ["6000018", "193400", "193770", "193856", "193875"]);
+    assert_eq!(targets, ["193400", "193770", "193856", "193875", "6000018"]);
     app.test_click("$BTDEFAULTEFFECTTARGETSGH");
     assert_eq!(rows(&app, TARGETS).len(), 5);
     app.test_click("$BTCLEARTARGET");

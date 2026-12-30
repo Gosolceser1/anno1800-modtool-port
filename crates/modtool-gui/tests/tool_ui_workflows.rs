@@ -325,7 +325,7 @@ fn effect_list_creation_packaging_and_reopen_roundtrip() {
         "the composed GETUSERVALUES prompt was dropped"
     );
 
-    let folder = mods_root.join("lst_workflow_list");
+    let folder = mods_root.join("_lst_workflow_list");
     assert!(folder.is_dir(), "packaged mod folder {}", folder.display());
     let assets_path = folder.join("data/config/export/main/asset/assets.xml");
     let assets_xml = fs::read_to_string(&assets_path).unwrap();
