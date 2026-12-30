@@ -1,0 +1,202 @@
+//! "Giving unused numbers free (`RELEASEUNUSEDGUIDS`)."
+
+use super::*;
+
+/// Folders scanned by `RELEASEUNUSEDGUIDS` (47948-47996).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ReleaseRoots {
+    /// `$APPSOURCE & "_tAll"` (`EditorFiles\_tAll`): files matching
+    /// `*_MOD].xml`.
+    pub modtool_xml_dir: Option<PathBuf>,
+    /// `$GGANNOPATH & "\mods"`: one folder per mod.
+    pub game_mods_dir: Option<PathBuf>,
+    /// `$GGTARGET` (`new_mods`): one folder per mod.
+    pub target_mods_dir: Option<PathBuf>,
+    /// `SORTER()` prefix for target mod folders (`"_"` when
+    /// `$G_MODTOOL_FIRST = 1`).
+    pub target_prefix: Option<String>,
+    /// Locale file inside the Docklands editor output
+    /// (`$APPTEMP\Docklands\data\config\gui\texts_*.xml`).
+    pub docklands_texts: Option<PathBuf>,
+}
+
+/// Result of [`release_unused_guids`].
+#[derive(Debug, Clone)]
+pub struct ReleaseReport {
+    /// Mod-range GUIDs that were in `previous` and are no longer found.
+    pub released: Vec<u32>,
+    /// Mod-range GUIDs newly discovered by the rescan.
+    pub added: Vec<u32>,
+    /// Files parsed during the rescan.
+    pub scanned_files: usize,
+    pub warnings: Vec<String>,
+    /// The rebuilt registry (reserved GUIDs and non-mod GUIDs preserved).
+    pub registry: GuidRegistry,
+}
+
+/// `RELEASEUNUSEDGUIDS($VERBOSE = 1)` (47948-47996): rebuild the used-GUID list
+/// from the mod files and return the GUIDs that are no longer used.
+///
+/// Sources, matching the original order:
+/// 1. `EditorFiles\_tAll\*_MOD].xml` (skipping names starting with `.`/`-`),
+/// 2. `<game>\mods\<mod>\data\config\export\main\asset\assets.xml`,
+/// 3. `<target>\<mod>\data\config\export\main\asset\assets.xml`
+///    (`<mod>` may carry the `_` prefix from [`ReleaseRoots::target_prefix`]).
+///
+/// Each file contributes `//Standard/GUID`, `//Standard/InfoDescription`,
+/// `//Skin/SkinName` and `//Skin/SkinDescription` values at or above the
+/// registry base (`RELEASEUNUSEDGUIDS_XMLGET`). Hard-coded reservations and
+/// Docklands text GUIDs are preserved (defect fix).
+pub fn release_unused_guids(previous: &GuidRegistry, roots: &ReleaseRoots) -> ReleaseReport {
+    let base = previous.base();
+    let mut registry = GuidRegistry::with_range(base, previous.max());
+    registry.reserve_legacy_builtin_guids();
+    // Keep known non-mod GUIDs (full collision information from catalog scans).
+    for guid in previous.guids() {
+        if guid.value() < base {
+            registry.insert(guid, "previous");
+        }
+    }
+    let mut report = ReleaseReport {
+        released: Vec::new(),
+        added: Vec::new(),
+        scanned_files: 0,
+        warnings: Vec::new(),
+        registry,
+    };
+
+    // 1. EditorFiles\_tAll\*_MOD].xml
+    if let Some(dir) = &roots.modtool_xml_dir {
+        match fs::read_dir(dir) {
+            Ok(entries) => {
+                let mut files: Vec<PathBuf> = entries
+                    .filter_map(Result::ok)
+                    .map(|entry| entry.path())
+                    .filter(|path| path.is_file())
+                    .collect();
+                files.sort();
+                for path in files {
+                    let name = path
+                        .file_name()
+                        .map(|name| name.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    if name.starts_with('.') || name.starts_with('-') {
+                        continue;
+                    }
+                    if !name.to_ascii_lowercase().ends_with("_mod].xml") {
+                        continue;
+                    }
+                    report.scanned_files += 1;
+                    match parse_document(&path) {
+                        Ok(doc) if doc.is_well_formed() => {
+                            collect_release_guids(&doc, &mut report.registry, base, &path)
+                        }
+                        Ok(_) => report.warnings.push(format!(
+                            "{}: XML is not well-formed; skipped",
+                            path.display()
+                        )),
+                        Err(error) => report.warnings.push(error.to_string()),
+                    }
+                }
+            }
+            Err(error) => report.warnings.push(format!("{}: {error}", dir.display())),
+        }
+    }
+
+    // 2. <game>\mods\<mod>\...
+    if let Some(dir) = &roots.game_mods_dir {
+        match list_mod_folders(dir) {
+            Ok(mods) => {
+                for (_name, _root, assets) in mods {
+                    if !assets.is_file() {
+                        continue;
+                    }
+                    report.scanned_files += 1;
+                    match parse_document(&assets) {
+                        Ok(doc) if doc.is_well_formed() => {
+                            collect_release_guids(&doc, &mut report.registry, base, &assets)
+                        }
+                        Ok(_) => report.warnings.push(format!(
+                            "{}: XML is not well-formed; skipped",
+                            assets.display()
+                        )),
+                        Err(error) => report.warnings.push(error.to_string()),
+                    }
+                }
+            }
+            Err(message) => report.warnings.push(message),
+        }
+    }
+
+    // 3. <target>\<SORTER()><mod>\...
+    if let Some(dir) = &roots.target_mods_dir {
+        match fs::read_dir(dir) {
+            Ok(entries) => {
+                let mut children: Vec<(String, PathBuf)> = entries
+                    .filter_map(Result::ok)
+                    .filter(|entry| entry.path().is_dir())
+                    .map(|entry| {
+                        (
+                            entry.file_name().to_string_lossy().into_owned(),
+                            entry.path(),
+                        )
+                    })
+                    .collect();
+                children.sort_by_key(|child| child.0.to_ascii_lowercase());
+                let prefix = roots.target_prefix.as_deref().unwrap_or("");
+                for (name, child) in children {
+                    if name.starts_with('.') || name.starts_with('-') {
+                        continue;
+                    }
+                    let root = resolve_mod_folder(dir, &name, prefix).unwrap_or(child);
+                    let assets = root.join(ASSETS_XML_RELATIVE);
+                    if !assets.is_file() {
+                        continue;
+                    }
+                    report.scanned_files += 1;
+                    match parse_document(&assets) {
+                        Ok(doc) if doc.is_well_formed() => {
+                            collect_release_guids(&doc, &mut report.registry, base, &assets)
+                        }
+                        Ok(_) => report.warnings.push(format!(
+                            "{}: XML is not well-formed; skipped",
+                            assets.display()
+                        )),
+                        Err(error) => report.warnings.push(error.to_string()),
+                    }
+                }
+            }
+            Err(error) => report.warnings.push(format!("{}: {error}", dir.display())),
+        }
+    }
+
+    if let Some(path) = &roots.docklands_texts {
+        match add_guids_from_texts_file(&mut report.registry, path, base) {
+            Ok(_) => {}
+            Err(error) => report.warnings.push(error.to_string()),
+        }
+    }
+
+    let contains = |guid: u32| report.registry.contains(Guid::new(guid));
+    report.released = previous
+        .guids()
+        .map(|guid| guid.value())
+        .filter(|value| *value >= base && !contains(*value))
+        .collect();
+    report.added = report
+        .registry
+        .guids()
+        .map(|guid| guid.value())
+        .filter(|value| *value >= base && !previous.contains(Guid::new(*value)))
+        .collect();
+    report
+}
+
+fn collect_release_guids(doc: &Document, registry: &mut GuidRegistry, base: u32, source: &Path) {
+    let label = source.display().to_string();
+    for value in release_guids(doc) {
+        if value >= base {
+            registry.insert(Guid::new(value), label.clone());
+        }
+    }
+}
