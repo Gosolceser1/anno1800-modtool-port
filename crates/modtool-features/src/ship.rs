@@ -121,8 +121,9 @@ impl Ship {
                 .map(|guid| guid.trim().to_owned())
                 .collect(),
             model_file: value("Object/Variations/Item/Filename"),
-            selectable: value("Selection/Selectable") == "1",
-            multi_selectable: value("Selection/MultiSelectable") == "1",
+            // Selecting is the default of the game: only 0 switches it off.
+            selectable: value("Selection/Selectable") != "0",
+            multi_selectable: value("Selection/MultiSelectable") != "0",
             airship: value("Walking/SpecialMovementType") == "AirConstantHeight",
             mesh_placement: value("Mesh/MeshPlacement"),
             path_planner_layer: value("Walking/PathPlannerLayer"),
@@ -401,7 +402,7 @@ pub fn list_shipyard_mods(mods: &[(String, String)]) -> Vec<String> {
     let game = ["1010520", "1010521", "101277", "635", "112689"].map(str::to_owned);
     let own = mods
         .iter()
-        .filter(|(_, template)| template == "Shipyard")
+        .filter(|(guid, template)| template == "Shipyard" && !game.contains(guid))
         .map(|(guid, _)| guid.clone());
-    game.into_iter().chain(own).collect()
+    game.iter().cloned().chain(own).collect()
 }

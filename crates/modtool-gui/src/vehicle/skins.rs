@@ -7,9 +7,9 @@ use modtool_anno::splitter::serialize_asset_xml;
 use modtool_core::asset_xml::{Document, NodeId};
 use modtool_features::export::ExtraResource;
 
+use super::is_mod_guid;
 use crate::editor_tools::asset_copy;
 use crate::loader::LoadedCatalog;
-use crate::vehicle::is_mod_guid;
 
 /// Anchor asset of new skins (57928).
 const SKIN_ANCHOR: &str = "130248";
@@ -41,13 +41,10 @@ impl Skin {
             document,
             asset,
         };
-        if let Some(standard) = skin.section("Standard") {
-            let ids: Vec<NodeId> = skin.document.children_named(standard, "ID").collect();
-            for id in ids {
-                skin.document.remove(id).map_err(|e| e.to_string())?;
-            }
-        }
-        skin.set("Locked", "DefaultLockedState", "0")?;
+        skin.document
+            .delete_node("//Values/Standard/ID")
+            .map_err(|error| error.to_string())?;
+        skin.replace("Locked", "DefaultLockedState", "0")?;
         Ok(skin)
     }
 
@@ -55,44 +52,21 @@ impl Skin {
     /// original writes the new name over the text of the game's skin.
     pub fn make_clone(
         &mut self,
-        [guid, name_guid, description_guid]: [String; 3],
+        [guid, name_guid, description_guid]: [&str; 3],
         name: &str,
     ) -> Result<(), String> {
-        self.set("Standard", "GUID", &guid)?;
-        self.set("Standard", "Name", name)?;
-        self.set("Skin", "SkinName", &name_guid)?;
-        self.set("Skin", "SkinDescription", &description_guid)?;
-        self.guid = guid;
+        self.replace("Standard", "GUID", guid)?;
+        self.replace("Standard", "Name", name)?;
+        self.replace("Skin", "SkinName", name_guid)?;
+        self.replace("Skin", "SkinDescription", description_guid)?;
+        guid.clone_into(&mut self.guid);
         Ok(())
     }
 
-    fn section(&self, name: &str) -> Option<NodeId> {
-        let values = self.document.child(self.asset, "Values")?;
-        self.document.child(values, name)
-    }
-
-    /// Set `Values/<section>/<name>`, creating what is missing.
-    fn set(&mut self, section: &str, name: &str, text: &str) -> Result<(), String> {
-        let values = self
-            .document
-            .child(self.asset, "Values")
-            .ok_or_else(|| format!("skin {} has no <Values>", self.guid))?;
-        let mut node = values;
-        for tag in [section, name] {
-            node = match self.document.child(node, tag) {
-                Some(child) => child,
-                None => {
-                    let child = self.document.new_element(tag).map_err(|e| e.to_string())?;
-                    self.document
-                        .append_child(node, child)
-                        .map_err(|e| e.to_string())?;
-                    child
-                }
-            };
-        }
+    fn replace(&mut self, section: &str, name: &str, text: &str) -> Result<(), String> {
         self.document
-            .set_text_content(node, text)
-            .map_err(|e| e.to_string())
+            .replace_node(&format!("//Values/{section}"), name, text)
+            .map_err(|error| error.to_string())
     }
 
     fn value(&self, section: &str, name: &str) -> Option<String> {
@@ -202,8 +176,8 @@ mod tests {
         assert!(xml.starts_with("<ModOp GUID='133344' Type=\"Replace\" Path=\"/\">"));
         assert!(xml.contains("<DefaultLockedState>0</DefaultLockedState>"));
 
-        let ids = ["1400000001", "1400000002", "1400000003"].map(str::to_owned);
-        skin.make_clone(ids.clone(), "Red & Gold").unwrap();
+        let ids = ["1400000001", "1400000002", "1400000003"];
+        skin.make_clone(ids, "Red & Gold").unwrap();
         assert_eq!(skin.text_guids(), ids);
         let xml = skin.modop_xml().unwrap();
         assert!(xml.starts_with("<ModOp GUID='130248' Type=\"addNextSibling\">"));

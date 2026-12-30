@@ -189,7 +189,46 @@ pub(crate) fn model_path_for_guid(
                 .map(|text| text.trim().to_owned())
                 .filter(|text| !text.is_empty())
         })
-        .or_else(|| crate::vehicle::model_filename_for_guid(editor_files, guid))
+        .or_else(|| cached_model_file(editor_files, guid))
+}
+
+/// `OUTPUTMODEL`/`XGETMODELSTRING` 54613–54667: the first
+/// `Object/Variations/Item/Filename` in an `EditorFiles/_tAll/<GUID> [*` cache
+/// file for a selected model GUID.
+fn cached_model_file(editor_files: Option<&Path>, model_guid: &str) -> Option<String> {
+    let editor_files = editor_files?;
+    let dir = editor_files.join("_tAll");
+    let entries = fs::read_dir(&dir).ok()?;
+    let prefix = format!("{model_guid} [");
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if !name.starts_with(&prefix) || !name.ends_with(".xml") {
+            continue;
+        }
+        let Ok(contents) = modtool_core::autoit::read_text(entry.path()) else {
+            continue;
+        };
+        let mut inside_object = false;
+        for line in contents.lines() {
+            let trimmed = line.trim();
+            if trimmed.contains("<Object>") {
+                inside_object = true;
+                continue;
+            }
+            if inside_object {
+                if trimmed.contains("</Object>") {
+                    break;
+                }
+                if let Some(start) = trimmed.find("<Filename>") {
+                    let rest = &trimmed[start + "<Filename>".len()..];
+                    if let Some(end) = rest.find("</Filename>") {
+                        return Some(rest[..end].to_owned());
+                    }
+                }
+            }
+        }
+    }
+    None
 }
 
 /// `CREATEMOD` 53278 → `FIXMODEL`: package the exported object's model.

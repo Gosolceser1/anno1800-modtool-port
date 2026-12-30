@@ -255,7 +255,7 @@ impl CreateModRequest {
     }
 
     /// `$GGUIDCOLLECTOR` with one GUID per line (53176).
-    fn guids_text(&self, plan: &ExportPlan) -> String {
+    fn guids_text(&self) -> String {
         let export = &self.export;
         let mut lines = vec![format!("{} (object name)", export.object_guid)];
         if numeric_at_least(&export.description_guid, 1) {
@@ -263,14 +263,6 @@ impl CreateModRequest {
         }
         let extra = self.collector.split(';').map(str::trim);
         lines.extend(extra.filter(|entry| !entry.is_empty()).map(str::to_owned));
-        for guid in &plan.collector_guids {
-            if !lines
-                .iter()
-                .any(|line| line.split(' ').next() == Some(guid.as_str()))
-            {
-                lines.push(guid.clone());
-            }
-        }
         lines.join("\r\n")
     }
 }
@@ -651,7 +643,7 @@ impl CreateModDialog {
             has_duplicates: !duplicate_mods.is_empty(),
             object_name: leak(request.export.object_name.clone()),
             mod_name: leak(plan.default_mod_name.clone()),
-            guids_text: leak(request.guids_text(plan)),
+            guids_text: leak(request.guids_text()),
             guids_label_en: leak(format!(
                 "{} ({} total)",
                 translate(Lang::English, "GUIDs used"),

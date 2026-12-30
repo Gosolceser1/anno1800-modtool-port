@@ -53,7 +53,7 @@ fn a_ship_is_read_as_the_editor_shows_it() {
     );
     assert_eq!(ship.crafting_time, "180");
     assert_eq!(ship.attackable[4], "60.5");
-    assert!(ship.multi_selectable && !ship.selectable && !ship.airship);
+    assert!(ship.multi_selectable && ship.selectable && !ship.airship);
     // An amount without an ingredient means the usual material.
     assert_eq!(ship.costs[0].ingredient, "1010017");
     assert!(ship.costs[1].is_empty());
@@ -64,7 +64,6 @@ fn a_ship_is_read_as_the_editor_shows_it() {
 #[test]
 fn saving_follows_the_steps_of_the_original() {
     let mut ship = Ship::read(&Document::parse(SHIP).unwrap()).unwrap();
-    ship.selectable = true;
     ship.attacker[3] = "7".to_owned();
     let xml = written(&ship);
     for part in [
@@ -105,6 +104,7 @@ fn airships_permits_and_empty_choices() {
     let mut ship = Ship::read(&Document::parse(SHIP).unwrap()).unwrap();
     ship.template = "TradeShipPermit".to_owned();
     ship.airship = true;
+    ship.selectable = false;
     ship.mesh_placement.clear();
     ship.path_planner_layer = "Air".to_owned();
     ship.projectile.clear();

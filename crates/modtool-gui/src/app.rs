@@ -503,7 +503,7 @@ fn run_editor(options: LaunchOptions) -> Result<Left, String> {
             run(Editor::new(options)?, Editor::run_loop)
         }
         EditorKind::Vehicle => {
-            use crate::vehicle_app::VehicleApp as Editor;
+            use crate::vehicle::VehicleApp as Editor;
             run(Editor::new(options)?, Editor::run_loop)
         }
         EditorKind::Public => {
