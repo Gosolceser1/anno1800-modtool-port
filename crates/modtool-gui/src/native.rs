@@ -1200,7 +1200,8 @@ pub struct NativeForm {
     pub background: u32,
     /// What the picture controls and buttons show, by control.
     pictures: RefCell<HashMap<isize, Picture>>,
-    menu_pictures: Vec<Picture>,
+    /// Pictures of menu items by command id.
+    menu_pictures: RefCell<HashMap<u32, Picture>>,
 }
 
 impl NativeForm {
@@ -1294,7 +1295,7 @@ impl NativeForm {
             hinstance,
             background: window.background,
             pictures: RefCell::new(HashMap::new()),
-            menu_pictures: Vec::new(),
+            menu_pictures: RefCell::default(),
         };
 
         // Image files that several controls show are read once.
@@ -2028,6 +2029,21 @@ impl NativeForm {
         None
     }
 
+    /// `GUICtrlSetData` / `GUICtrlSetState` for a menu item.
+    pub fn set_menu_item(&self, menu_var: &str, item_var: &str, text: &str, enabled: bool) {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            MF_BYCOMMAND, MF_GRAYED, MF_STRING, ModifyMenuW,
+        };
+        let (Some(menu), Some(&id)) = (self.menu_for_var(menu_var), self.menu_items.get(item_var))
+        else {
+            return;
+        };
+        let state = if enabled { MF_STRING } else { MF_STRING | MF_GRAYED };
+        with_wide(text, |text| unsafe {
+            ModifyMenuW(menu, id, MF_BYCOMMAND | state, id as usize, text);
+        });
+    }
+
     /// Show a named popup menu at the cursor (or below its owner control) and
     /// return the chosen command id.
     pub fn show_menu_var(&self, menu_var: &str, at_cursor: bool) -> Option<u32> {
@@ -2040,27 +2056,25 @@ impl NativeForm {
         self.show_menu_handle(menu, anchor, at_cursor)
     }
 
-    /// `_GUICTRLMENU_SETITEMBMP`: 32x32 pictures in front of menu items,
-    /// given as item variable and file in the `res` folder.
-    pub fn set_menu_pictures(&mut self, resources: &Resources, items: &[(&str, &str)]) {
-        for (var, file) in items {
-            let picture = resources
-                .res_file(file)
-                .and_then(|path| Picture::from_file(&path, 32, 32));
-            let (Some(&item), Some(picture)) = (self.menu_items.get(var), picture) else {
-                continue;
-            };
-            let mut info: MENUITEMINFOW = unsafe { std::mem::zeroed() };
-            info.cbSize = size_of::<MENUITEMINFOW>() as u32;
-            info.fMask = MIIM_BITMAP;
-            info.hbmpItem = picture.handle();
-            for &menu in &self.menu_handles {
-                unsafe {
-                    SetMenuItemInfoW(menu as HMENU, item, 0 /* by command */, &info)
-                };
-            }
-            self.menu_pictures.push(picture);
+    /// `_GUICTRLMENU_SETITEMBMP`: the picture in front of a menu item, in
+    /// 32x32. `None` takes it away.
+    pub fn set_menu_picture(&self, item: &str, file: Option<&Path>) {
+        let Some(&id) = self.menu_items.get(item) else {
+            return;
+        };
+        let picture = file.and_then(|file| Picture::from_file(file, 32, 32));
+        let mut info: MENUITEMINFOW = unsafe { std::mem::zeroed() };
+        info.cbSize = size_of::<MENUITEMINFOW>() as u32;
+        info.fMask = MIIM_BITMAP;
+        info.hbmpItem = picture.as_ref().map_or(std::ptr::null_mut(), Picture::handle);
+        for &menu in &self.menu_handles {
+            unsafe { SetMenuItemInfoW(menu as HMENU, id, 0 /* by command */, &info) };
         }
+        let mut pictures = self.menu_pictures.borrow_mut();
+        match picture {
+            Some(picture) => pictures.insert(id, picture),
+            None => pictures.remove(&id),
+        };
     }
 
     /// Picture in front of a menu item, for tests.
@@ -2331,7 +2345,11 @@ impl NativeForm {
                 return Some((spec, *hwnd));
             }
         }
-        None
+        // Buttons made in a loop have no variable of their own.
+        self.specs
+            .iter()
+            .position(|spec| spec.instance == var)
+            .and_then(|index| Some((&self.specs[index], (*self.controls.get(index)?)?)))
     }
 
     /// Shows a picture on a picture control or a button. It is freed when the
@@ -4238,17 +4256,20 @@ pub fn with_wide<T>(text: &str, f: impl FnOnce(*const u16) -> T) -> T {
     f(buffer.as_ptr())
 }
 
+/// The open 1600x692 editor window, null without one.
+pub(crate) fn editor_window() -> HWND {
+    let hwnd = EDITOR_WINDOW.with(Cell::get) as HWND;
+    if unsafe { IsWindow(hwnd) } == 0 {
+        return std::ptr::null_mut();
+    }
+    hwnd
+}
+
 /// `$G_GUI_X` / `$G_GUI_Y`: position of the visible 1600x692 editor window,
 /// on which the original centres its dialogs.
 pub fn editor_origin() -> Option<(i32, i32)> {
-    let hwnd = EDITOR_WINDOW.with(Cell::get) as HWND;
-    unsafe {
-        if hwnd.is_null() || IsWindow(hwnd) == 0 {
-            return None;
-        }
-        let mut rect: RECT = std::mem::zeroed();
-        (GetWindowRect(hwnd, &mut rect) != 0).then_some((rect.left, rect.top))
-    }
+    let mut rect: RECT = unsafe { std::mem::zeroed() };
+    (unsafe { GetWindowRect(editor_window(), &mut rect) } != 0).then_some((rect.left, rect.top))
 }
 
 /// Timer id of [`status`] on `$LBAPPTITLE`.

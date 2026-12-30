@@ -1619,12 +1619,15 @@ pub fn icon_destination_path(modgraphics_dir: &Path, source: &Path) -> PathBuf {
         .join(format!("{stem}.png"))
 }
 
-fn open_image_file_dialog(owner: HWND, initial_dir: &Path, title: &str) -> Option<PathBuf> {
+/// `filter` holds pairs of name and pattern, each ended by a zero character.
+pub(crate) fn open_image_file_dialog(
+    owner: HWND,
+    initial_dir: &Path,
+    title: &str,
+    filter: &str,
+) -> Option<PathBuf> {
     let mut file = [0u16; 1024];
-    let filter: Vec<u16> =
-        "Images (*.png;*.bmp;*.jpg;*.tga;*.gif)\0*.png;*.bmp;*.jpg;*.tga;*.gif\0All files (*.*)\0*.*\0\0"
-            .encode_utf16()
-            .collect();
+    let filter = wide(filter);
     let title_wide = wide(title);
     let dir_text = initial_dir.to_string_lossy().into_owned();
     let dir_wide = wide(&dir_text);
@@ -1692,7 +1695,13 @@ pub fn plan_item_image(
                 .join("2kimages")
                 .join("main")
                 .join("3dicons");
-            open_image_file_dialog(parent, &initial, &translate(lang, "Choose image"))?
+            open_image_file_dialog(
+                parent,
+                &initial,
+                &translate(lang, "Choose image"),
+                "Images (*.png;*.bmp;*.jpg;*.tga;*.gif)\0*.png;*.bmp;*.jpg;*.tga;*.gif\0\
+                 All files (*.*)\0*.*\0",
+            )?
         }
     };
     let destination = icon_destination_path(&modgraphics, &source);

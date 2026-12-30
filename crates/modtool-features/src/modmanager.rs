@@ -1819,7 +1819,7 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), ModManagerError> {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-struct CopyStats {
+pub(crate) struct CopyStats {
     files: usize,
     bytes: u64,
 }
@@ -1828,7 +1828,10 @@ struct CopyStats {
 /// overwriting existing files (`DirCopy(source, destination, 1)` merge
 /// semantics; files in `destination` that are not in `source` are kept).
 /// Symlinks/reparse points are refused.
-fn copy_dir_merge(source: &Path, destination: &Path) -> Result<CopyStats, ModManagerError> {
+pub(crate) fn copy_dir_merge(
+    source: &Path,
+    destination: &Path,
+) -> Result<CopyStats, ModManagerError> {
     let metadata = fs::symlink_metadata(source).map_err(|error| io_error(source, error))?;
     if is_link_or_reparse(&metadata) {
         return Err(ModManagerError::Symlink(source.to_path_buf()));

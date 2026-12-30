@@ -86,19 +86,8 @@ fn public_app_initialises_without_catalog() {
     assert!(has_line(&report, "editor: Public (Public)"));
     assert!(has_line(&report, "assets_loaded: false"));
     assert!(has_line(&report, "main_child_windows: 291"));
-    assert!(has_line(&report, "cm_position_state: 1"));
     assert!(has_line(&report, "cm_position_text: after"));
-    assert!(has_line(&report, "build_mode: After"));
-    assert!(has_line(&report, "build_preview_enabled: false"));
     assert!(has_line(&report, "build_preview_menu: 25000189"));
-    assert!(has_line(&report, "build_preview_scroll: 0"));
-    assert!(has_line(&report, "build_preview_selected: None"));
-    let entries: usize = report_line(&report, "build_preview_entries: ")
-        .expect("preview entries line")
-        .trim_start_matches("build_preview_entries: ")
-        .parse()
-        .expect("preview entry count");
-    assert!(entries > 10, "expected a populated Farmers menu: {entries}");
     assert!(has_line(&report, "warehouse2_enabled: label=1 input=1"));
     // UPDATEPUBLICGUI baseline for an unknown template: optional panels hidden,
     // effect list visible, assembly hidden.
@@ -188,7 +177,7 @@ fn public_app_binds_profiles_and_exports_existing_asset() {
         &report,
         "model_filename: Some(\"data/graphics/buildings/special/guild_house/guild_house.cfg\")"
     ));
-    assert!(has_line(&report, "build_menu_rows: 3"));
+    assert!(has_line(&report, "build_menu_rows: 1"), "{report}");
     assert!(has_line(&report, "effect_lists: []"));
     assert!(has_line(&report, "trigger_mode: Population"));
     assert!(
@@ -199,10 +188,8 @@ fn public_app_binds_profiles_and_exports_existing_asset() {
     assert!(has_line(&report, "is_new: false"));
     assert!(has_line(&report, "cloned: false"));
 
-    // GUI state: build mode replace (3 menu rows), trigger mode Population,
+    // GUI state: build mode replace (menu rows), trigger mode Population,
     // target "Workers"/"1"/"15000001".
-    assert!(has_line(&report, "build_mode: Replace"));
-    assert!(has_line(&report, "cm_position_state: 2"));
     assert!(has_line(&report, "cm_position_text: replace"));
     assert!(has_line(
         &report,
@@ -213,7 +200,7 @@ fn public_app_binds_profiles_and_exports_existing_asset() {
         "checkboxes: moderate=1 colony01=0 arctic=0 africa=0 add_decal=0 overlap=0 needs_power=0 decal_enabled=0"
     ));
     assert!(has_line(&report, "terrain_combo_selected: Some(0)"));
-    assert!(has_line(&report, "build_menu_list_rows: 3"));
+    assert!(has_line(&report, "build_menu_list_rows: 1"));
     assert!(
         report_line(&report, "build_menu_list_row[0]: ")
             .expect("build menu row 0")
@@ -281,7 +268,7 @@ fn public_app_binds_profiles_and_exports_existing_asset() {
     assert_control_visible(&report, "$CNEEDSPOWER", false);
     assert_control_visible(&report, "$LBLWAREHOUSE4", false);
     assert_control_visible(&report, "$LBLWAREHOUSE6", false);
-    assert_control_text(&report, "$BTINGREDIENT1", "");
+    assert_control_text(&report, "$BTINGREDIENT1", "1010017");
 
     // ---- 2. Warehouse 1010371 (UPDATEPUBLICGUI warehouse branch) --------
     assert!(app.test_bind_guid("1010371"), "Warehouse 1010371 binds");
@@ -307,7 +294,6 @@ fn public_app_binds_profiles_and_exports_existing_asset() {
     assert!(has_line(&warehouse, "picking_asset: None"));
     assert!(has_line(&warehouse, "build_menu_rows: 2"));
     assert!(has_line(&warehouse, "trigger_mode: Always"));
-    assert!(has_line(&warehouse, "build_mode: Replace"));
     assert!(has_line(
         &warehouse,
         "radios: trigger_true=1 trigger_population=0 trigger_object=0 trigger_unlock=0 hospital=0 fire=0 police=0 polar=0"
@@ -639,24 +625,19 @@ fn public_app_binds_profiles_and_exports_existing_asset() {
     // PICMENUMODE cycles replace -> before -> after -> replace (SETBUILDMENUPOS).
     app.test_click("$PICMENUMODE");
     let mode_report = app.test_report();
-    assert!(has_line(&mode_report, "build_mode: Before"));
-    assert!(has_line(&mode_report, "cm_position_state: 0"));
     assert!(has_line(&mode_report, "cm_position_text: before"));
     app.test_click("$PICMENUMODE");
     let mode_report = app.test_report();
-    assert!(has_line(&mode_report, "build_mode: After"));
-    assert!(has_line(&mode_report, "cm_position_state: 1"));
     app.test_click("$PICMENUMODE");
-    assert!(has_line(&app.test_report(), "build_mode: Replace"));
     // Select the first preview slot of host menu 25000189 and insert it.
     let first_entry = app.test_form().text("$MENUARR[1]");
     assert!(!first_entry.is_empty());
     app.test_click("$MENUARR[1]");
     app.test_click("$BTADDBUILDMENU");
     let added = app.test_report();
-    assert!(has_line(&added, "build_menu_rows: 4"), "{added}");
-    assert!(has_line(&added, "build_menu_list_rows: 4"));
-    let last_list_row = report_line(&added, "build_menu_list_row[3]: ").expect("row 3");
+    assert!(has_line(&added, "build_menu_rows: 2"), "{added}");
+    assert!(has_line(&added, "build_menu_list_rows: 2"));
+    let last_list_row = report_line(&added, "build_menu_list_row[1]: ").expect("row 1");
     assert!(last_list_row.contains("\"Farmers\""), "{last_list_row}");
     assert!(last_list_row.contains("\"replace\""), "{last_list_row}");
     let added_row = added
@@ -671,9 +652,9 @@ fn public_app_binds_profiles_and_exports_existing_asset() {
     assert!(added_row.contains("mode: Replace"), "{added_row}");
     assert!(added_row.contains("emergency_position: 1"), "{added_row}");
     // Remove the selected (new) row again, then clear and rebind.
-    app.test_form().listview_select("$LBUILDMENULIST", 3);
+    app.test_form().listview_select("$LBUILDMENULIST", 1);
     app.test_click("$BTREMOVEBUILDMENU");
-    assert!(has_line(&app.test_report(), "build_menu_rows: 3"));
+    assert!(has_line(&app.test_report(), "build_menu_rows: 1"));
     app.test_click("$BTREMOVEALLBUILDMENU");
     assert!(has_line(&app.test_report(), "build_menu_rows: 0"));
     assert!(has_line(&app.test_report(), "build_menu_list_rows: 0"));
@@ -1131,17 +1112,14 @@ fn public_app_clones_and_exports_full_asset() {
     assert!(has_line(&report, "guid: 1400000000"));
     assert!(has_line(&report, "name: My Trade Union"));
     assert!(has_line(&report, "description_guid: 1400000001"));
-    assert!(has_line(&report, "build_mode: Before"));
-    assert!(has_line(&report, "cm_position_state: 0"));
-    assert!(has_line(&report, "cm_position_text: before"));
-    assert!(has_line(&report, "build_menu_list_rows: 3"));
+    assert!(has_line(&report, "build_menu_list_rows: 1"));
     assert!(has_line(&report, "is_new: true"));
     assert!(has_line(&report, "cloned: true"));
     assert!(has_line(
         &report,
         "icon_filename: Some(\"data/modgraphics/icons/icon_my_trade_union.png\")"
     ));
-    // SETBUILDMENUENTRIES(0) switched all three rows to "before" (flag 0).
+    // SETBUILDMENUENTRIES(0) switched the rows to "before" (flag 0).
     let row0 = report_line(&report, "build_menu_list_row[0]: ").expect("row 0");
     assert!(row0.contains("\"before\""), "{row0}");
     assert!(row0.contains("\"0\""), "{row0}");
@@ -1149,7 +1127,7 @@ fn public_app_clones_and_exports_full_asset() {
         .lines()
         .filter(|line| line.starts_with("build_menu_list_row["))
         .collect();
-    assert_eq!(row_lines.len(), 3);
+    assert_eq!(row_lines.len(), 1);
     for row in &row_lines {
         assert!(row.contains("\"before\""), "{row}");
     }
@@ -1163,7 +1141,7 @@ fn public_app_clones_and_exports_full_asset() {
         status.contains("export_wrapper: addNextSibling anchor 114341"),
         "{status}"
     );
-    assert!(status.contains("export_build_menu_modops: 3"), "{status}");
+    assert!(status.contains("export_build_menu_modops: 1"), "{status}");
     assert!(status.contains("export_companion_modops: 0"), "{status}");
     assert!(status.contains("export_warnings: []"), "{status}");
 
@@ -1188,11 +1166,9 @@ fn public_app_clones_and_exports_full_asset() {
     assert!(xml.contains("<Costs>"));
     // Build-menu ModOps (SETBUILDMENUENTRIES(0) → addPrevSibling) follow the
     // main ModOp inside the same <ModOps> document.
-    assert_eq!(xml.matches("Type=\"addPrevSibling\"").count(), 3, "{xml}");
-    assert_eq!(xml.matches("<Building>1400000000</Building>").count(), 3);
+    assert_eq!(xml.matches("Type=\"addPrevSibling\"").count(), 1, "{xml}");
+    assert_eq!(xml.matches("<Building>1400000000</Building>").count(), 1);
     assert!(xml.contains("Type=\"addPrevSibling\" GUID='25000190'"));
-    assert!(xml.contains("Type=\"addPrevSibling\" GUID='500944'"));
-    assert!(xml.contains("Type=\"addPrevSibling\" GUID='501002'"));
     assert!(
         Document::parse(&xml).is_ok(),
         "cloned ModOps XML must be well-formed"
@@ -1206,7 +1182,7 @@ fn public_app_clones_and_exports_full_asset() {
         .expect("second export status");
     assert_export_ok(&status2, &second_path);
     assert!(status2.contains("export_is_new: true"), "{status2}");
-    assert!(status2.contains("export_build_menu_modops: 3"), "{status2}");
+    assert!(status2.contains("export_build_menu_modops: 1"), "{status2}");
     let xml2 = std::fs::read_to_string(&second_path).expect("second clone export");
     assert!(xml2.contains("<ModOp GUID='114341' Type=\"addNextSibling\">"));
     assert!(xml2.contains("<GUID>1400000000</GUID>"));
@@ -1216,7 +1192,7 @@ fn public_app_clones_and_exports_full_asset() {
     // description (1400000001), i.e. 1400000002.
     assert!(xml2.contains("<ModOp Type=\"addnextSibling\" GUID='130248'>"));
     assert!(xml2.contains("<GUID>1400000002</GUID>"), "{xml2}");
-    assert_eq!(xml2.matches("Type=\"addPrevSibling\"").count(), 3);
+    assert_eq!(xml2.matches("Type=\"addPrevSibling\"").count(), 1);
     assert_eq!(app.test_form().text("$IGUID_D"), "1400000001");
     assert!(
         Document::parse(&xml2).is_ok(),

@@ -2409,22 +2409,6 @@ impl ItemApp {
         }
     }
 
-    /// Tools menu `$M_DEFBUILDMENU`: native `CREATEBUILDMENUGUI` (F63,
-    /// 78249–78546; 52250–52251).
-    fn open_build_menu_pager(&mut self) {
-        let options = crate::buildmenu_ui::BuildMenuPagerOptions {
-            parent: Some(self.form.hwnd),
-            current_guid: self.form.text("$IGUID").trim().to_owned(),
-            ..Default::default()
-        };
-        let _ = crate::buildmenu_ui::create_build_menu_gui(
-            &self.resources,
-            self.lang,
-            crate::buildmenu_ui::BuildMenuContext::from_resources(&self.resources, self.lang),
-            options,
-        );
-    }
-
     /// Tools menu `$DEFXMLSEARCH` / F8: native `FILTERXML` (F54, 70818–71286).
     /// Preset files are writable copies under `<settings-app-root>/filterxml/`
     /// seeded from the shipped `res/filter_all.txt` / `filter_all.Backup`.
@@ -2731,7 +2715,6 @@ impl ItemApp {
             "$M_DEFSPLITTER" => self.tools().open_splitter_dialog(),
             "$M_DEFICONLIB" => self.tools().open_icon_library_dialog(),
             "$M_DEFSETTINGS" => self.open_about_dialog(),
-            "$M_DEFBUILDMENU" => self.open_build_menu_pager(),
             _ => {}
         }
     }

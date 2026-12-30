@@ -45,13 +45,6 @@ const HINT_LABEL: &str = "F60-I0046";
 const WHITE: u32 = 0xFF_FFFF;
 const VK_ESCAPE: u32 = 0x1B;
 const NM_CLICK: i32 = -2;
-/// Region flags in front of the "Add session" menu items (76775-76781).
-const SESSION_FLAGS: [(&str, &str); 4] = [
-    ("$M_BM_ADDMODERATE", "flag_moderate.bmp"),
-    ("$M_BM_ADDCOLONY", "flag_colony01.bmp"),
-    ("$M_BM_ADDARCTIC", "flag_arctic.bmp"),
-    ("$M_BM_ADDAFRICA", "flag_africa.bmp"),
-];
 
 /// The controls of one session on the map: flag and name when the session has
 /// a name, otherwise a small marker that "Show other" makes visible.
@@ -196,7 +189,7 @@ impl WorldMapApp {
         let resources = Self::resources(&opts);
         let lang = opts.lang;
         let spec = form_data_extra::form(FORM_ID).ok_or("form F60 is missing")?;
-        let mut form = NativeForm::create(
+        let form = NativeForm::create(
             &spec.window,
             &window_controls().specs,
             spec.menus,
@@ -208,7 +201,15 @@ impl WorldMapApp {
                 ..CreateOptions::default()
             },
         )?;
-        form.set_menu_pictures(&resources, &SESSION_FLAGS);
+        // 76775-76781
+        for (item, flag) in [
+            ("$M_BM_ADDMODERATE", "flag_moderate.bmp"),
+            ("$M_BM_ADDCOLONY", "flag_colony01.bmp"),
+            ("$M_BM_ADDARCTIC", "flag_arctic.bmp"),
+            ("$M_BM_ADDAFRICA", "flag_africa.bmp"),
+        ] {
+            form.set_menu_picture(item, resources.res_file(flag).as_deref());
+        }
         let silent = opts.auto_close_ms.is_some() || opts.exit_after_bind;
         let map = resources
             .res_file(MAP_PICTURE_FILE)

@@ -180,11 +180,10 @@ use std::time::{Duration, Instant};
 
 use modtool_core::asset_xml::Document;
 use modtool_features::editors_objects::{
-    AppMode, CostItem, CultureKind, MaintenanceItem, MenuMode, ModOpRequest, PUBLIC_ANCHOR_GUID,
+    CostItem, CultureKind, MaintenanceItem, MenuMode, ModOpRequest, PUBLIC_ANCHOR_GUID,
     PUBLIC_TEMPLATES, PublicBuildMenuRow, PublicEditor, PublicFamily, PublicModel,
     PublicSaveOptions, PublicUiProfile, ResolverKind, SERVICE_TAGS, TerrainType,
-    apply_build_menu_mode, build_menu_rows_from_menus, effective_cost_ingredient,
-    mod_icon_filename,
+    build_menu_rows_from_menus, effective_cost_ingredient, mod_icon_filename,
 };
 use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
@@ -205,6 +204,7 @@ use crate::form_data_public::{PUBLIC_CONTROLS, PUBLIC_MENUS, PUBLIC_WINDOW};
 use crate::history_side::HistoryHost;
 use crate::html_ui::{HtmlCommand, HtmlPanel, HtmlPanelOptions};
 use crate::loader::{CatalogLoader, LoadTarget, LoadedCatalog, LoaderEvent, load_object};
+use crate::menu_panel::{self, MenuPanel, PanelHost, PanelObject, menu_use, set_rows_mode};
 use crate::model_viewer::{
     ModelViewer, ModelViewerOptions, model_viewer_button_image, open_model_viewer,
 };
@@ -222,8 +222,6 @@ pub const DEFAULT_PUBLIC_GUID: &str = "1010516";
 
 /// `$G_BASEGUID` / `$G_BASEGUIDLOWEST` (38957-38958).
 const MOD_GUID_BASE: u64 = 1_400_000_000;
-/// Default build-menu host (`PUBLIC_EDITOR` 73895): Workers menu.
-const DEFAULT_BUILD_MENU_GUID: &str = "25000189";
 /// `$COL_YELLOW` / `$COL_BACKCOLOR` (38609, 38611).
 const COLOR_YELLOW: u32 = 15_843_084;
 const COLOR_BACKCOLOR: u32 = 14_340_007;
@@ -391,105 +389,6 @@ fn resolve_model_guid(editor_files: Option<&Path>, filename: &str) -> Option<Str
     None
 }
 
-/// Find the cached menu XML for `menu_guid` in the EditorFiles menu layers
-/// (`FILENAMEWILD` lookup of `MENUSUSING`).
-fn find_menu_xml(editor_files: &Path, menu_guid: &str) -> Option<String> {
-    let prefix = format!("{menu_guid} [");
-    let layers = [
-        editor_files.join("_lGlobalBuildMenu").join("all"),
-        editor_files.join("_lGlobalBuildMenu"),
-        editor_files.join("_lMenuAll"),
-        editor_files.join("_lMenuConsumable"),
-        editor_files.join("_lMenuGoods"),
-        editor_files.join("_lMenuResidents"),
-        editor_files.join("_lMenuTown"),
-        editor_files.join("_lMenuMODs"),
-    ];
-    for dir in layers {
-        let Ok(entries) = fs::read_dir(&dir) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let name = entry.file_name().to_string_lossy().to_string();
-            if name.starts_with(&prefix)
-                && name.ends_with(".xml")
-                && let Ok(contents) = fs::read_to_string(entry.path())
-            {
-                return Some(contents);
-            }
-        }
-    }
-    None
-}
-
-/// `GETPRODCHAIN` (47548-47588) for a building GUID: production-chain asset
-/// GUIDs whose `ProductionChain` section lists `<Building>{guid}</Building>`.
-fn production_chain_guids(editor_files: Option<&Path>, building_guid: &str) -> Vec<String> {
-    let Some(editor_files) = editor_files else {
-        return Vec::new();
-    };
-    let Ok(entries) = fs::read_dir(editor_files.join("ProductionChain")) else {
-        return Vec::new();
-    };
-    let needle = format!("<Building>{building_guid}</Building>");
-    let mut chains = Vec::new();
-    for entry in entries.flatten() {
-        let name = entry.file_name().to_string_lossy().to_string();
-        if !name.ends_with(".xml") {
-            continue;
-        }
-        let Ok(contents) = fs::read_to_string(entry.path()) else {
-            continue;
-        };
-        let Some(section) = contents.find("<ProductionChain>") else {
-            continue;
-        };
-        if contents[section..].contains(&needle)
-            && let Some((guid, _)) = parse_list_file_name(&name)
-            && !chains.contains(&guid)
-        {
-            chains.push(guid);
-        }
-    }
-    chains
-}
-
-/// `MENUSUSING` 47590-47623: scan the `_lMenuAll/xml.list` host menus for
-/// `<Building>{object or chain GUID}</Building>`.
-fn menus_using(editor_files: Option<&Path>, object_guid: &str) -> Vec<String> {
-    let Some(editor_files) = editor_files else {
-        return Vec::new();
-    };
-    let Ok(list) = fs::read_to_string(editor_files.join("_lMenuAll").join("xml.list")) else {
-        return Vec::new();
-    };
-    let mut search_guids = production_chain_guids(Some(editor_files), object_guid);
-    if search_guids.is_empty() {
-        search_guids.push(object_guid.to_owned());
-    }
-    let needles: Vec<String> = search_guids
-        .iter()
-        .map(|guid| format!("<Building>{guid}</Building>"))
-        .collect();
-    let mut menus = Vec::new();
-    for line in list.lines() {
-        let line = line.trim();
-        if line.is_empty() {
-            continue;
-        }
-        let Some((menu_guid, _)) = parse_list_file_name(line) else {
-            continue;
-        };
-        let Some(xml) = find_menu_xml(editor_files, &menu_guid) else {
-            continue;
-        };
-        if needles.iter().any(|needle| xml.contains(needle)) && !menus.contains(&menu_guid) {
-            menus.push(menu_guid);
-        }
-    }
-    menus
-}
-
 /// `GETEFFECTLISTS` 47450-47471: scan `EditorFiles/_lEffects/*.xml` for
 /// `<GUID>{object_guid}</GUID>` and return the effect-list GUIDs.
 fn get_effect_lists(editor_files: Option<&Path>, object_guid: &str) -> Vec<String> {
@@ -517,65 +416,6 @@ fn get_effect_lists(editor_files: Option<&Path>, object_guid: &str) -> Vec<Strin
         }
     }
     lists
-}
-
-/// `LOADMENU` 66902-66915: read the `Building` GUIDs of a ConstructionCategory
-/// asset from `EditorFiles/_lGlobalBuildMenu/000000 BuildMenus.xml`.
-///
-/// Deviation: the legacy icon-cache filter (`ICONFORID(val) = val`) is not
-/// applied because the recovered distribution ships no generated PNG icons.
-fn load_menu_entries(editor_files: Option<&Path>, menu_guid: &str) -> Vec<String> {
-    let menu_guid = menu_guid.trim();
-    if menu_guid.is_empty() {
-        return Vec::new();
-    }
-    let Some(editor_files) = editor_files else {
-        return Vec::new();
-    };
-    let contents = fs::read_to_string(
-        editor_files
-            .join("_lGlobalBuildMenu")
-            .join("000000 BuildMenus.xml"),
-    )
-    .or_else(|_| {
-        find_menu_xml(editor_files, menu_guid)
-            .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "menu xml missing"))
-    });
-    let Ok(contents) = contents else {
-        return Vec::new();
-    };
-    let Ok(doc) = Document::parse(&contents) else {
-        return Vec::new();
-    };
-    let Some(root) = doc.root_element() else {
-        return Vec::new();
-    };
-    let mut entries = Vec::new();
-    for asset in doc.descendants_named(root, "Asset") {
-        let guid = doc
-            .path_text(asset, &["Values", "Standard", "GUID"])
-            .map(|text| text.trim().to_owned())
-            .unwrap_or_default();
-        if guid != menu_guid {
-            continue;
-        }
-        let Some(values) = doc.child(asset, "Values") else {
-            continue;
-        };
-        let Some(list) = doc.find_path(values, &["ConstructionCategory", "BuildingList"]) else {
-            continue;
-        };
-        for item in doc.children_named(list, "Item") {
-            if let Some(building) = doc.child_text(item, "Building") {
-                let building = building.trim().to_owned();
-                if !building.is_empty() {
-                    entries.push(building);
-                }
-            }
-        }
-        break;
-    }
-    entries
 }
 
 /// `_lWorkforce/xml.list` GUIDs (`FOLDERTOARRAY` 57722-57731).
@@ -689,20 +529,6 @@ fn next_free_guid(
     Some(guid)
 }
 
-/// `LBUILDMENULIST` row cells (columns: menu name, mode label, object name,
-/// menu GUID, position GUID, flag, fallback position).
-fn build_menu_cells(row: &PublicBuildMenuRow, texts: &GameTexts, lang: Lang) -> Vec<String> {
-    vec![
-        texts.text_for_id(&row.menu_guid),
-        translate(lang, row.mode.label()),
-        texts.text_for_id(&row.position_guid),
-        row.menu_guid.clone(),
-        row.position_guid.clone(),
-        row.mode.flag().to_string(),
-        row.emergency_position.to_string(),
-    ]
-}
-
 /// `XMLOUTPUTTERRAINTYPE`'s ModOps envelope of `SAVEPUBLIC` (60714-60721,
 /// 61050-61058) with the build-menu ModOps and companion ModOps.
 fn modops_wrapper(
@@ -740,14 +566,6 @@ fn modops_wrapper(
     output
 }
 
-fn set_check_state(form: &NativeForm, var: &str, state: usize) {
-    if let Some(hwnd) = form.hwnd_by_var(var) {
-        unsafe {
-            SendMessageW(hwnd, 0x00F1 /* BM_SETCHECK */, state, 0);
-        }
-    }
-}
-
 fn check_state(form: &NativeForm, var: &str) -> usize {
     form.hwnd_by_var(var)
         .map(|hwnd| unsafe {
@@ -764,8 +582,6 @@ fn check_state(form: &NativeForm, var: &str) -> usize {
 enum PromptAction {
     CloneObject,
     InfluenceCostType,
-    HostMenuGuid,
-    FallbackPosition,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -776,7 +592,6 @@ enum PostCommit {
     Picking,
     Upgrade,
     ModelLabel,
-    PreviewMenu,
 }
 
 /// ModOps parts produced by one export (`SAVEPUBLIC` XML part).
@@ -825,8 +640,6 @@ struct PublicState {
     effect_rows: Vec<[String; 2]>,
     /// Trigger panel state (`FINDTRIGGERS`).
     trigger: TriggerState,
-    /// `$CMENUPOSITION` selection (0 before / 1 after / 2 replace).
-    build_mode: MenuMode,
     /// `$SHIPYARD` grid scroll offset (vehicles index of the first cell).
     ship_start: usize,
     /// `$LASTYARDNUM` selected shipyard tile (vehicles index).
@@ -882,13 +695,7 @@ pub struct PublicApp {
     used_new_guids: Vec<String>,
     /// Registered creator GUID range (`--creator` + `--guid-registry`).
     allocator: Option<GuidAllocator>,
-    /// Build-menu preview state (`$VMENUPOS`, `$G_MENUBUTTONSTART`,
-    /// `$LASTBUTTONPRESSED`, `$G_MENUMODE`).
-    preview_menu: String,
-    preview_entries: Vec<String>,
-    preview_scroll: usize,
-    preview_selected: Option<usize>,
-    preview_enabled: bool,
+    menu_panel: MenuPanel,
     quit: bool,
     next_editor: Option<EditorKind>,
     started: Instant,
@@ -982,11 +789,7 @@ impl PublicApp {
             last_create_request: None,
             used_new_guids: Vec::new(),
             allocator,
-            preview_menu: String::new(),
-            preview_entries: Vec::new(),
-            preview_scroll: 0,
-            preview_selected: None,
-            preview_enabled: false,
+            menu_panel: MenuPanel::default(),
             quit: false,
             next_editor: None,
             started: Instant::now(),
@@ -1022,31 +825,13 @@ impl PublicApp {
             .combo_set_items("$CBTERRAINTYPE", &terrain, Some(0));
         self.form.fit_amount_fonts();
         self.form.set_text("$LBAPPTITLE", "");
-        // `GUICtrlSetData($CMENUPOSITION, GUI_TRANSLATE("after"))` +
-        // `GUICtrlSetState($CMENUPOSITION, $GUI_CHECKED)` (73892-73893).
-        self.form
-            .set_text("$CMENUPOSITION", &translate(self.lang, "after"));
-        set_check_state(&self.form, "$CMENUPOSITION", 1);
-        // `$G_MENUMODE` starts at 1 → `$CBUILDMENUMODE` is unchecked and the
-        // global becomes 3 (preview disabled) (66424-66430).
-        self.form.set_checked("$CBUILDMENUMODE", false);
-        self.preview_enabled = false;
         self.form
             .set_image("$BTTRIGGERBIND", &self.resources, "bt_trigger_bind_d.bmp");
         self.form
             .set_image("$BTMODELVIEW", &self.resources, "bt_modelview_d.bmp");
         let profile = PublicUiProfile::for_template("");
         self.apply_ui_profile(&profile);
-        // Default host menu 25000189 (73894-73898).
-        let menu = DEFAULT_BUILD_MENU_GUID.to_owned();
-        self.preview_menu = menu.clone();
-        self.form.set_text("$IBUILDMENUGUID", &menu);
-        self.form
-            .set_text("$BTBUILDMENU", &self.texts.text_for_id(&menu));
-        self.preview_entries = load_menu_entries(self.resources.editor_files.as_deref(), &menu);
-        self.preview_scroll = 0;
-        self.preview_selected = None;
-        self.render_menu_preview();
+        self.with_panel(|panel, host| panel.reload(host));
         let _ = drain_events();
     }
 
@@ -1087,6 +872,7 @@ impl PublicApp {
                 self.quit = true;
                 break;
             }
+            self.with_panel(|panel, host| panel.tick(host));
             if !pump_messages(15) {
                 break;
             }
@@ -1229,8 +1015,16 @@ impl PublicApp {
             }
         };
         // LOADPUBLICXML 60261-60303 + load_with_lookup lookups.
-        let menus = menus_using(editor_files.as_deref(), &guid);
-        editor.model.build_menu = build_menu_rows_from_menus(&menus, &guid);
+        let menus = menu_use(
+            loaded,
+            editor_files.as_deref(),
+            &guid,
+            false,
+            &self.texts,
+            self.lang,
+        );
+        let menu_guids: Vec<String> = menus.rows.iter().map(|row| row[3].clone()).collect();
+        editor.model.build_menu = build_menu_rows_from_menus(&menu_guids, &guid);
         editor.model.model_guid = if let Some(filename) = editor.model.model_filename.clone() {
             resolve_model_guid(editor_files.as_deref(), &filename).or_else(|| Some(guid.clone()))
         } else {
@@ -1288,11 +1082,6 @@ impl PublicApp {
             .map(|id| [self.text_for(id), id.clone()])
             .collect();
         let trigger = load_trigger_state(editor_files.as_deref(), &guid, &self.texts);
-        let build_mode = if editor.model.build_menu.is_empty() {
-            MenuMode::After
-        } else {
-            MenuMode::Replace
-        };
         let icon_filename = editor
             .model
             .standard
@@ -1316,7 +1105,6 @@ impl PublicApp {
             upgrade_guid,
             effect_rows,
             trigger,
-            build_mode,
             ship_start: 0,
             ship_selected: None,
             last_guid: guid,
@@ -1327,6 +1115,8 @@ impl PublicApp {
         self.state = Some(state);
         self.bound_once = true;
         self.sync_form_from_model();
+        self.menu_panel = MenuPanel::default();
+        self.with_panel(|panel, host| panel.object_loaded(host, &menus.rows));
         self.form.set_text("$LBAPPTITLE", "");
         true
     }
@@ -1854,195 +1644,6 @@ impl PublicApp {
         }
     }
 
-    /// `SETBUILDMENUPOS` 60619-60638 + `SETBUILDMENUENTRIES` row columns.
-    fn apply_build_mode_controls(&self, mode: MenuMode) {
-        self.form
-            .set_text("$CMENUPOSITION", &translate(self.lang, mode.label()));
-        let state = match mode {
-            MenuMode::Before => 0,
-            MenuMode::After => 1,
-            MenuMode::Replace => 2,
-        };
-        set_check_state(&self.form, "$CMENUPOSITION", state);
-        self.form.set_text("$PICMENUMODE", "");
-        self.icons()
-            .set_res_png(&self.form, "$PICMENUMODE", mode.icon());
-    }
-
-    fn set_build_mode(&mut self, mode: MenuMode) {
-        if let Some(state) = self.state.as_mut() {
-            state.build_mode = mode;
-        }
-        self.apply_build_mode_controls(mode);
-        self.render_menu_preview();
-    }
-
-    fn refresh_build_menu_listview(&self) {
-        self.form.listview_clear("$LBUILDMENULIST");
-        let Some(state) = self.state.as_ref() else {
-            return;
-        };
-        for row in &state.editor.model.build_menu {
-            let cells = build_menu_cells(row, &self.texts, self.lang);
-            self.form.listview_add_row("$LBUILDMENULIST", &cells);
-        }
-    }
-
-    fn update_build_menu_mode_cells(&self, mode: MenuMode) {
-        let Some(state) = self.state.as_ref() else {
-            return;
-        };
-        for row in 0..state.editor.model.build_menu.len() {
-            self.form.listview_set_cell(
-                "$LBUILDMENULIST",
-                row,
-                1,
-                &translate(self.lang, mode.label()),
-            );
-            self.form
-                .listview_set_cell("$LBUILDMENULIST", row, 5, &mode.flag().to_string());
-        }
-    }
-
-    /// `UPDATEMENUPREVIEW` 67215-67414: 15 preview buttons, markers, arrows
-    /// and the insert-object slot.
-    fn render_menu_preview(&self) {
-        let form = &self.form;
-        let entries = &self.preview_entries;
-        let len = entries.len();
-        let max_scroll = len.saturating_sub(1);
-        let scroll = self.preview_scroll.min(max_scroll);
-        let (build_mode, current_guid, current_template, has_state) = match self.state.as_ref() {
-            Some(state) => (
-                state.build_mode,
-                state.editor.model.guid.clone(),
-                state.editor.model.template.clone(),
-                true,
-            ),
-            None => (MenuMode::After, String::new(), String::new(), false),
-        };
-        let selected = self.preview_selected.filter(|index| *index < len);
-        let mut slots: Vec<Option<String>> = (0..15)
-            .map(|index| entries.get(scroll + index).cloned())
-            .collect();
-        let marker_entry: Option<usize> = selected.map(|index| match build_mode {
-            MenuMode::Before => index,
-            MenuMode::After => index + 1,
-            MenuMode::Replace => index,
-        });
-        if let Some(marker) = marker_entry
-            && has_state
-            && self.preview_enabled
-        {
-            let slot = marker.saturating_sub(scroll);
-            if marker >= scroll && slot < 15 {
-                match build_mode {
-                    MenuMode::Replace => slots[slot] = Some(current_guid.clone()),
-                    MenuMode::Before | MenuMode::After => {
-                        slots.insert(slot, Some(current_guid.clone()));
-                        slots.truncate(15);
-                    }
-                }
-            }
-        }
-        let marker_button: Option<usize> = if let Some(marker) = marker_entry {
-            if marker >= scroll && marker - scroll < 15 {
-                Some(marker - scroll)
-            } else {
-                None
-            }
-        } else if selected.is_none() && len > 0 && build_mode == MenuMode::After {
-            // `LASTBUTTONPRESSED = 0` + mode "after" → marker on button 1.
-            Some(0)
-        } else {
-            None
-        };
-        for index in 0..15 {
-            let button = format!("$MENUARR[{}]", index + 1);
-            let marker_var = format!("$MENUMARKERARR[{}]", index + 1);
-            let chain_var = format!("$PRODCHAINMARKERARR[{}]", index + 1);
-            let category_var = format!("$CONSTRUCTIONMARKERARR[{}]", index + 1);
-            match slots.get(index).cloned().flatten() {
-                Some(guid) => {
-                    let is_mod = is_mod_guid(&guid);
-                    self.icons().set_pure_png(
-                        form,
-                        &button,
-                        &guid,
-                        if is_mod {
-                            "back_uncommon.bmp"
-                        } else {
-                            "back_factory.bmp"
-                        },
-                    );
-                    form.set_text(&button, &guid);
-                    let template = if has_state && guid == current_guid {
-                        current_template.clone()
-                    } else {
-                        self.template_for_guid(&guid)
-                    };
-                    let tip = get_tip(&self.text_fallback(&guid), &template, &guid);
-                    form.update_tip(&button, &tip);
-                    form.set_visible_var(&chain_var, template == "ProductionChain");
-                    form.set_visible_var(&category_var, template == "ConstructionCategory");
-                }
-                None => {
-                    form.set_image(&button, &self.resources, "back_button48.bmp");
-                    form.set_text(&button, "");
-                    form.update_tip(&button, "");
-                    form.set_visible_var(&chain_var, false);
-                    form.set_visible_var(&category_var, false);
-                }
-            }
-            form.set_visible_var(&marker_var, marker_button == Some(index));
-        }
-        form.set_image(
-            "$BTPREVMENU",
-            &self.resources,
-            if scroll > 0 {
-                "bt_arr_left.bmp"
-            } else {
-                "bt_arr_left_d.bmp"
-            },
-        );
-        form.set_image(
-            "$BTNEXTMENU",
-            &self.resources,
-            if scroll + 15 < len {
-                "bt_arr_right.bmp"
-            } else {
-                "bt_arr_right_d.bmp"
-            },
-        );
-        self.icons()
-            .set_res_png(form, "$PICMENUMODE", build_mode.icon());
-        self.icons()
-            .control_set_image(form, "$MOUSEPIC", "mb_right.png");
-        let can_add = has_state
-            && selected.is_some()
-            && marker_button.is_some()
-            && !self.preview_menu.is_empty();
-        form.set_enabled_var("$BTADDBUILDMENU", can_add);
-    }
-
-    fn load_preview_for_menu(&mut self, menu_guid: &str, search_guid: Option<&str>) {
-        let menu_guid = menu_guid.trim().to_owned();
-        self.preview_menu = menu_guid.clone();
-        self.preview_entries =
-            load_menu_entries(self.resources.editor_files.as_deref(), &menu_guid);
-        self.preview_selected = search_guid
-            .and_then(|search| self.preview_entries.iter().position(|guid| guid == search));
-        self.preview_scroll = match self.preview_selected {
-            Some(index) if index >= 15 => index - 14,
-            _ => 0,
-        };
-        self.form.set_text("$IBUILDMENUGUID", &menu_guid);
-        self.form
-            .set_text("$BTBUILDMENU", &self.texts.text_for_id(&menu_guid));
-        self.render_menu_preview();
-        let _ = drain_events();
-    }
-
     /// Complete form sync (`__LOADPUBLICXML` + `UPDATEPUBLICGUI` +
     /// `RESETPUBLICSETTINGS` defaults).
     fn sync_form_from_model(&mut self) {
@@ -2207,11 +1808,6 @@ impl PublicApp {
             for row in &state.effect_rows {
                 form.listview_add_row("$LTARGETLIST", row);
             }
-            form.listview_clear("$LBUILDMENULIST");
-            for row in &model.build_menu {
-                let cells = build_menu_cells(row, &self.texts, self.lang);
-                form.listview_add_row("$LBUILDMENULIST", &cells);
-            }
 
             // ---- Costs / maintenance / warehouse / trigger / yard ----
             self.sync_costs_and_maintenance(&state);
@@ -2220,8 +1816,6 @@ impl PublicApp {
             self.apply_trigger_mode_visuals(state.trigger.mode);
             self.draw_shipyard(&state);
         }
-        self.apply_build_mode_controls(state.build_mode);
-        self.render_menu_preview();
         let _ = drain_events();
     }
 
@@ -2335,30 +1929,18 @@ impl PublicApp {
                 self.form.set_text("$BTCHOOSEINFLUENCECOSTTYPE", &text);
                 let _ = drain_events();
             }
-            Some(PromptAction::HostMenuGuid) => {
-                let guid = value.trim().to_owned();
-                self.load_preview_for_menu(&guid, None);
-            }
-            Some(PromptAction::FallbackPosition) => {
-                let Some(row) = self.form.listview_selected("$LBUILDMENULIST") else {
-                    return;
-                };
-                let trimmed = value.trim();
-                let parsed = trimmed.parse::<i64>().unwrap_or(0);
-                if let Some(state) = self.state.as_mut()
-                    && let Some(entry) = state.editor.model.build_menu.get_mut(row)
-                {
-                    entry.emergency_position = parsed;
-                }
-                self.form
-                    .listview_set_cell("$LBUILDMENULIST", row, 6, trimmed);
-            }
             None => {}
         }
     }
 
     fn dispatch_main(&mut self, event: UiEvent) {
         if self.history_event(&event) {
+            return;
+        }
+        if event.window() == self.form.hwnd as isize
+            && self.with_panel(|panel, host| panel.event(&event, host))
+        {
+            self.read_menu_rows();
             return;
         }
         match event {
@@ -2371,9 +1953,6 @@ impl PublicApp {
             }
             UiEvent::MenuCommand { window, id } if window == self.form.hwnd as isize => {
                 self.handle_menu_command(id);
-            }
-            UiEvent::Notify { window, id, code } if window == self.form.hwnd as isize => {
-                self.handle_notify(id, code);
             }
             UiEvent::ContextMenu { window, target } if window == self.form.hwnd as isize => {
                 self.handle_context_menu(target);
@@ -2405,22 +1984,6 @@ impl PublicApp {
         }
     }
 
-    fn handle_notify(&mut self, id: u32, code: u32) {
-        let Some(var) = self.form.var_by_control_id(id) else {
-            return;
-        };
-        let code = code as i32;
-        const NM_CLICK: i32 = -2;
-        const NM_DBLCLK: i32 = -3;
-        if var == "$LBUILDMENULIST" {
-            if code == NM_DBLCLK {
-                self.open_fallback_position_prompt();
-            } else if code == NM_CLICK {
-                self.on_build_menu_row_clicked();
-            }
-        }
-    }
-
     fn handle_context_menu(&mut self, target: isize) {
         if target == 0 {
             return;
@@ -2445,12 +2008,6 @@ impl PublicApp {
             self.form.show_menu_at("$BTFINDERCUR", true)
         } else if hwnd == "$DEFTOOLS" {
             self.form.show_menu_at("$DEFTOOLS", true)
-        } else if hwnd == "$LTARGETLIST"
-            || hwnd == "$LBUILDMENULIST"
-            || hwnd.starts_with("$MENUARR[")
-            || hwnd == "$BTBUILDMENU"
-        {
-            self.form.show_menu_var("$MBUILDMENUCONTEXT", true)
         } else if hwnd.starts_with("$SHIPYARD[") && template.contains("Shipyard") {
             self.form.show_menu_var("$MPUBLICYARDCONTEXT", true)
         } else {
@@ -2831,306 +2388,6 @@ impl PublicApp {
         }
     }
 
-    /// Tools menu `$M_IGNOREMODS` / `$BTSHOWIGNORE`: native `CREATEIGNOREGUI`
-    /// (F27, 58370–58471; 67592–67593). On OK the caller refreshes the build
-    /// menu (`UPDATEMENUPREVIEW`, 58463).
-    fn open_ignore_mods_dialog(&mut self) {
-        if self.tools().open_ignore_mods() {
-            self.refresh_after_build_menu_change();
-        }
-    }
-
-    fn build_menu_writable_context(&self) -> crate::buildmenu_ui::BuildMenuContext {
-        // Writable work root `target/tmp/buildmenu-ui` from `from_resources`;
-        // reads use the shipped EditorFiles read-only.
-        crate::buildmenu_ui::BuildMenuContext::from_resources(&self.resources, self.lang)
-    }
-
-    fn build_menu_current_guid(&self) -> String {
-        self.form.text("$IGUID").trim().to_owned()
-    }
-
-    fn build_menu_current_name(&self) -> String {
-        self.form.text("$INAME").trim().to_owned()
-    }
-
-    /// `$IBUILDMENUGUID`, `$MENUARR[$LASTBUTTONPRESSED]` (`$HLASTBUTTON`) and
-    /// `_ISCHECKED($CMENUPOSITION)` (`0` before, `1` after, `2` replace).
-    fn build_menu_host_state(&self) -> (String, String, modtool_features::buildmenu::InsertMode) {
-        let host_menu = self.form.text("$IBUILDMENUGUID").trim().to_owned();
-        let host_item = self.form.text("$HLASTBUTTON").trim().to_owned();
-        let insert_mode = modtool_features::buildmenu::InsertMode::from_flag(i64::from(
-            self.form.check_state("$CMENUPOSITION"),
-        ));
-        (host_menu, host_item, insert_mode)
-    }
-
-    fn refresh_after_build_menu_change(&mut self) {
-        // UPDATEBUILDMENUS + UPDATEMENUPREVIEW: reload the previewed menu like
-        // `$BTREFRESHMENU` does.
-        let menu = self.preview_menu.clone();
-        let search = self
-            .preview_selected
-            .and_then(|index| self.preview_entries.get(index).cloned());
-        if !menu.is_empty() {
-            self.load_preview_for_menu(&menu, search.as_deref());
-        }
-    }
-
-    fn after_new_menu(&mut self, outcome: crate::buildmenu_ui::NewMenuOutcome) {
-        // The blocking wrapper does not expose `$HASCHANGED`; refresh unless
-        // the dialog refused to load the object (`NoGuid`).
-        if outcome.needs_refresh(true) {
-            self.refresh_after_build_menu_change();
-        }
-    }
-
-    fn after_new_prod_chain(&mut self, outcome: crate::buildmenu_ui::NewProdChainOutcome) {
-        if outcome.needs_refresh(true) {
-            self.refresh_after_build_menu_change();
-        }
-    }
-
-    /// Tools menu `$M_DEFBUILDMENU`: native `CREATEBUILDMENUGUI` (F63,
-    /// 78249–78546; 52250–52251).
-    fn open_build_menu_pager(&mut self) {
-        let options = crate::buildmenu_ui::BuildMenuPagerOptions {
-            parent: Some(self.form.hwnd),
-            current_guid: self.build_menu_current_guid(),
-            ..Default::default()
-        };
-        let _ = crate::buildmenu_ui::create_build_menu_gui(
-            &self.resources,
-            self.lang,
-            self.build_menu_writable_context(),
-            options,
-        );
-    }
-
-    /// Tools menu `$M_BM_ADDSUBMENU`: `CREATENEWMENU(parent, hostMenu,
-    /// hostItem, currentGuid, 0)` (71769–71770).
-    fn open_build_menu_add_submenu(&mut self) {
-        let (host_menu, host_item, insert_mode) = self.build_menu_host_state();
-        let current_guid = self.build_menu_current_guid();
-        let options = crate::buildmenu_ui::NewMenuOptions {
-            parent: Some(self.form.hwnd),
-            host_menu,
-            host_item,
-            force_guid: (!current_guid.is_empty()).then(|| current_guid.clone()),
-            exclusive: false,
-            new: false,
-            current_guid,
-            current_name: self.build_menu_current_name(),
-            insert_mode,
-            ..Default::default()
-        };
-        let outcome = crate::buildmenu_ui::create_new_menu(
-            &self.resources,
-            self.lang,
-            self.build_menu_writable_context(),
-            options,
-        );
-        self.after_new_menu(outcome);
-    }
-
-    /// Tools menu `$M_BM_ADDPRODCHAIN`: `CREATENEWPRODCHAIN(parent, hostMenu,
-    /// hostItem, currentGuid, 0)` (71771–71772).
-    fn open_build_menu_add_prod_chain(&mut self) {
-        let (host_menu, host_item, insert_mode) = self.build_menu_host_state();
-        let current_guid = self.build_menu_current_guid();
-        let options = crate::buildmenu_ui::NewProdChainOptions {
-            parent: Some(self.form.hwnd),
-            host_menu,
-            host_item,
-            force_guid: (!current_guid.is_empty()).then(|| current_guid.clone()),
-            exclusive: false,
-            new: false,
-            current_guid,
-            current_name: self.build_menu_current_name(),
-            insert_mode,
-            ..Default::default()
-        };
-        let outcome = crate::buildmenu_ui::create_new_prod_chain(
-            &self.resources,
-            self.lang,
-            self.build_menu_writable_context(),
-            options,
-        );
-        self.after_new_prod_chain(outcome);
-    }
-
-    /// Tools menu `$M_BM_EDITMENU`: "Clone this menu object..." (71773–71780)
-    /// → `CREATENEWPRODCHAIN(parent, host, sel, sel, 0)` for a `ProductionChain`
-    /// or `CREATENEWMENU(parent, host, sel, sel, 0)` for a
-    /// `ConstructionCategory` selected in the build-menu preview.
-    fn open_build_menu_edit_menu(&mut self) {
-        let (host_menu, host_item, insert_mode) = self.build_menu_host_state();
-        if host_item.is_empty() {
-            message_box(
-                self.form.hwnd,
-                "Select a custom menu or production-chain entry first.",
-                APP_TITLE,
-                0x40,
-            );
-            return;
-        }
-        let context = self.build_menu_writable_context();
-        let template = context
-            .assets
-            .template(&host_item)
-            .ok()
-            .flatten()
-            .unwrap_or_default();
-        let current_guid = self.build_menu_current_guid();
-        let current_name = self.build_menu_current_name();
-        match template.as_str() {
-            "ProductionChain" => {
-                let options = crate::buildmenu_ui::NewProdChainOptions {
-                    parent: Some(self.form.hwnd),
-                    host_menu,
-                    host_item: host_item.clone(),
-                    force_guid: Some(host_item.clone()),
-                    exclusive: false,
-                    new: false,
-                    current_guid,
-                    current_name,
-                    insert_mode,
-                    ..Default::default()
-                };
-                let outcome = crate::buildmenu_ui::create_new_prod_chain(
-                    &self.resources,
-                    self.lang,
-                    context,
-                    options,
-                );
-                self.after_new_prod_chain(outcome);
-            }
-            "ConstructionCategory" => {
-                let options = crate::buildmenu_ui::NewMenuOptions {
-                    parent: Some(self.form.hwnd),
-                    host_menu,
-                    host_item: host_item.clone(),
-                    force_guid: Some(host_item.clone()),
-                    exclusive: false,
-                    new: false,
-                    current_guid,
-                    current_name,
-                    insert_mode,
-                    ..Default::default()
-                };
-                let outcome = crate::buildmenu_ui::create_new_menu(
-                    &self.resources,
-                    self.lang,
-                    context,
-                    options,
-                );
-                self.after_new_menu(outcome);
-            }
-            _ => {}
-        }
-    }
-
-    /// Tools menu `$M_BM_SUBMENUS`: `CREATENEWMENU(..., NEW = 0)` when custom
-    /// menus exist, else `NEW = 1` (71781–71786; `NEWMENU_GETMODS(..., 1)`).
-    fn open_build_menu_custom_submenus(&mut self) {
-        let context = self.build_menu_writable_context();
-        let has_custom = modtool_features::buildmenu::new_menu_get_mods(
-            &context.layout,
-            &context.names,
-            None,
-            true,
-        )
-        .map(|list| list.count() > 0)
-        .unwrap_or(false);
-        let (host_menu, host_item, insert_mode) = self.build_menu_host_state();
-        let current_guid = self.build_menu_current_guid();
-        let options = crate::buildmenu_ui::NewMenuOptions {
-            parent: Some(self.form.hwnd),
-            host_menu,
-            host_item,
-            force_guid: None,
-            exclusive: false,
-            new: !has_custom,
-            current_guid,
-            current_name: self.build_menu_current_name(),
-            insert_mode,
-            ..Default::default()
-        };
-        let outcome =
-            crate::buildmenu_ui::create_new_menu(&self.resources, self.lang, context, options);
-        self.after_new_menu(outcome);
-    }
-
-    /// Tools menu `$M_BM_PRODCHAINS`: `CREATENEWPRODCHAIN(..., NEW = 0)` when
-    /// custom chains exist, else `NEW = 1` (71787–71792).
-    fn open_build_menu_custom_prod_chains(&mut self) {
-        let context = self.build_menu_writable_context();
-        let has_custom = modtool_features::buildmenu::new_prodchains_get_mods(
-            &context.layout,
-            &context.names,
-            None,
-            true,
-        )
-        .map(|list| list.count() > 0)
-        .unwrap_or(false);
-        let (host_menu, host_item, insert_mode) = self.build_menu_host_state();
-        let current_guid = self.build_menu_current_guid();
-        let options = crate::buildmenu_ui::NewProdChainOptions {
-            parent: Some(self.form.hwnd),
-            host_menu,
-            host_item,
-            force_guid: None,
-            exclusive: false,
-            new: !has_custom,
-            current_guid,
-            current_name: self.build_menu_current_name(),
-            insert_mode,
-            ..Default::default()
-        };
-        let outcome = crate::buildmenu_ui::create_new_prod_chain(
-            &self.resources,
-            self.lang,
-            context,
-            options,
-        );
-        self.after_new_prod_chain(outcome);
-    }
-
-    /// Tools menu `$M_BM_DELCUSTOMMENU`: `DELCUSTOMMENU($ID)` (52340–52362,
-    /// 71767–71768) removes the selected entry from the custom host menus.
-    fn open_build_menu_delete_custom(&mut self) {
-        let (host_menu, host_item, _) = self.build_menu_host_state();
-        if host_item.is_empty() {
-            message_box(
-                self.form.hwnd,
-                "Select a custom menu entry first.",
-                APP_TITLE,
-                0x40,
-            );
-            return;
-        }
-        let context = self.build_menu_writable_context();
-        match modtool_features::buildmenu::delete_custom_menu(
-            &context.layout,
-            &host_menu,
-            &host_item,
-        ) {
-            Ok(report) => {
-                if report.chains_updated || report.menus_updated {
-                    self.refresh_after_build_menu_change();
-                }
-            }
-            Err(error) => {
-                message_box(
-                    self.form.hwnd,
-                    &format!("Could not remove the custom menu entry: {error}"),
-                    APP_TITLE,
-                    0x30,
-                );
-            }
-        }
-    }
-
     /// Tools menu `$DEFXMLSEARCH` / F8: native `FILTERXML` (F54, 70818–71286).
     /// Preset files are writable copies under `<settings-app-root>/filterxml/`
     /// seeded from the shipped `res/filter_all.txt` / `filter_all.Backup`.
@@ -3275,13 +2532,6 @@ impl PublicApp {
             "$M_DEFSPLITTER" => self.tools().open_splitter_dialog(),
             "$M_DEFICONLIB" => self.tools().open_icon_library_dialog(),
             "$M_DEFSETTINGS" => self.open_about_dialog(),
-            "$M_DEFBUILDMENU" => self.open_build_menu_pager(),
-            "$M_BM_ADDSUBMENU" => self.open_build_menu_add_submenu(),
-            "$M_BM_ADDPRODCHAIN" => self.open_build_menu_add_prod_chain(),
-            "$M_BM_EDITMENU" => self.open_build_menu_edit_menu(),
-            "$M_BM_SUBMENUS" => self.open_build_menu_custom_submenus(),
-            "$M_BM_PRODCHAINS" => self.open_build_menu_custom_prod_chains(),
-            "$M_BM_DELCUSTOMMENU" => self.open_build_menu_delete_custom(),
             "$YARDMENULEFT" | "$YARDMENURIGHT" | "$YARDMENUADD" | "$YARDMENUREMOVE"
             | "$YARDMENURESET" => self.handle_yard_menu(var),
             _ => {}
@@ -3343,17 +2593,6 @@ impl PublicApp {
     }
 
     fn handle_click(&mut self, var: &str) {
-        if var.starts_with("$MENUARR[") {
-            let index = var
-                .trim_start_matches("$MENUARR[")
-                .trim_end_matches(']')
-                .parse::<usize>()
-                .unwrap_or(0);
-            if (1..=15).contains(&index) {
-                self.select_preview_entry(index - 1);
-            }
-            return;
-        }
         if var.starts_with("$SHIPYARD[") {
             let slot = var
                 .trim_start_matches("$SHIPYARD[")
@@ -3479,58 +2718,6 @@ impl PublicApp {
             }
             "$BTTARGETDEF" => self.refresh_effect_rows(),
             "$BTPEEK" => self.peek_target_list(),
-            "$BTREMOVEBUILDMENU" => self.build_menu_remove_selected(),
-            "$BTREMOVEALLBUILDMENU" => self.build_menu_clear(),
-            "$BTADDBUILDMENU" => self.build_menu_add_selected(),
-            "$BTBUILDMENU" => {
-                let default = self.preview_menu.clone();
-                let message = "Host menu GUID".to_owned();
-                self.open_prompt(&message, &default, PromptAction::HostMenuGuid);
-            }
-            "$PICMENUMODE" => {
-                let Some(state) = self.state.as_ref() else {
-                    return;
-                };
-                let mode = state.build_mode.next();
-                self.set_build_mode(mode);
-            }
-            "$CMENUPOSITION" => {
-                // The 3-state style in the generated spec is normalized to
-                // BS_GROUPBOX by NativeForm's forced checkbox bits, so the
-                // mode is tracked in the state and cycled here (the caption
-                // and PICMENUMODE image still update like SETBUILDMENUPOS).
-                if let Some(state) = self.state.as_ref() {
-                    let mode = state.build_mode.next();
-                    self.set_build_mode(mode);
-                }
-            }
-            "$CBUILDMENUMODE" => {
-                self.preview_enabled = self.form.is_checked("$CBUILDMENUMODE");
-                self.form
-                    .set_bk_color_var("$CBUILDMENUMODE", Some(COLOR_BACKCOLOR));
-                self.render_menu_preview();
-            }
-            "$BTPREVMENU" => {
-                if self.preview_scroll > 0 {
-                    self.preview_scroll -= 1;
-                    self.render_menu_preview();
-                }
-            }
-            "$BTNEXTMENU" => {
-                if self.preview_scroll + 15 < self.preview_entries.len() {
-                    self.preview_scroll += 1;
-                    self.render_menu_preview();
-                }
-            }
-            "$BTREFRESHMENU" => {
-                // UPDATEBUILDMENUS + UPDATEMENUPREVIEW: re-read BuildMenus.xml.
-                let menu = self.preview_menu.clone();
-                let search = self
-                    .preview_selected
-                    .and_then(|index| self.preview_entries.get(index).cloned());
-                self.load_preview_for_menu(&menu, search.as_deref());
-            }
-            "$BTSHOWIGNORE" => self.open_ignore_mods_dialog(),
             "$BTTRIGGERBIND" => {
                 if let Some(state) = self.state.as_mut() {
                     state.trigger.bind = !state.trigger.bind;
@@ -3752,10 +2939,6 @@ impl PublicApp {
                     state.editor.model.model_guid = opt_trimmed(value);
                     post = PostCommit::ModelLabel;
                 }
-                "$IBUILDMENUGUID" => {
-                    self.preview_menu = text.to_owned();
-                    post = PostCommit::PreviewMenu;
-                }
                 // ---- Trigger target inputs ---------------------------
                 "$ITRIGGERUNHIDEPOPULATION" => {
                     state.trigger.unhide_population.amount = text.to_owned();
@@ -3815,10 +2998,6 @@ impl PublicApp {
                     self.form.update_tip("$BTMODEL", &state.model_guid);
                 }
                 let _ = drain_events();
-            }
-            PostCommit::PreviewMenu => {
-                let menu = self.preview_menu.clone();
-                self.load_preview_for_menu(&menu, None);
             }
         }
     }
@@ -3916,113 +3095,68 @@ impl PublicApp {
     }
 
     // -----------------------------------------------------------------
-    // Build-menu preview interactions
+    // Build menu panel
     // -----------------------------------------------------------------
 
-    fn on_build_menu_row_clicked(&mut self) {
-        let Some(row) = self.form.listview_selected("$LBUILDMENULIST") else {
-            return;
-        };
-        let Some(entry) = self
-            .state
-            .as_ref()
-            .and_then(|state| state.editor.model.build_menu.get(row).cloned())
-        else {
-            return;
-        };
-        self.load_preview_for_menu(&entry.menu_guid, Some(&entry.position_guid));
+    /// Run `action` on the build-menu panel.
+    fn with_panel<R>(&mut self, action: impl FnOnce(&mut MenuPanel, &mut PanelHost<'_>) -> R) -> R {
+        let object = self.panel_object();
+        action(
+            &mut self.menu_panel,
+            &mut PanelHost {
+                form: &self.form,
+                lang: self.lang,
+                resources: &self.resources,
+                loaded: self.loaded.as_mut(),
+                texts: &mut self.texts,
+                allocator: self.allocator.as_ref(),
+                seam: &mut self.picker_seam,
+                object,
+            },
+        )
     }
 
-    fn open_fallback_position_prompt(&mut self) {
-        let Some(row) = self.form.listview_selected("$LBUILDMENULIST") else {
-            return;
-        };
-        let default = self.form.listview_cell("$LBUILDMENULIST", row, 6);
-        if default.is_empty() {
-            return;
-        }
-        let message = "Enter fallback position".to_owned();
-        self.open_prompt(&message, &default, PromptAction::FallbackPosition);
-    }
-
-    fn build_menu_add_selected(&mut self) {
+    fn panel_object(&self) -> PanelObject {
         let Some(state) = self.state.as_ref() else {
-            return;
+            return PanelObject::default();
         };
-        let menu_guid = self.preview_menu.trim().to_owned();
-        if menu_guid.is_empty() {
-            return;
+        let model = &state.editor.model;
+        PanelObject {
+            guid: model.guid.clone(),
+            name: state.name.clone(),
+            icon: self.current_icon_path().unwrap_or_default(),
+            chain: None,
+            regions: [
+                model.region.moderate,
+                model.region.colony01,
+                model.region.arctic,
+                model.region.africa,
+            ],
+            triggers: state.trigger.clone(),
         }
-        let index = self.preview_selected.unwrap_or(0);
-        let Some(building_guid) = self.preview_entries.get(index).cloned() else {
-            return;
-        };
-        // CHECKBUILDMENU 67626: `TEXTFORID(BMPOS) <> BMPOS` skips entries
-        // without a localized name.
-        if !self.texts.contains(&building_guid) {
-            return;
-        }
-        let row = PublicBuildMenuRow {
-            menu_guid: menu_guid.clone(),
-            position_guid: building_guid,
-            mode: state.build_mode,
-            emergency_position: (index + 1) as i64,
-        };
+    }
+
+    /// The list holds the rows; the export reads them from the model.
+    fn read_menu_rows(&mut self) {
         if let Some(state) = self.state.as_mut() {
-            if let Some(position) = state
-                .editor
-                .model
-                .build_menu
-                .iter()
-                .position(|existing| existing.menu_guid == menu_guid)
-            {
-                state.editor.model.build_menu.remove(position);
-            }
-            state.editor.model.build_menu.push(row);
+            state.editor.model.build_menu = menu_panel::rows(&self.form)
+                .into_iter()
+                .map(
+                    |[_, _, _, menu_guid, position_guid, mode, position]| PublicBuildMenuRow {
+                        menu_guid,
+                        position_guid,
+                        mode: MenuMode::from_flag(mode.trim().parse().unwrap_or(2)),
+                        emergency_position: position.trim().parse().unwrap_or(0),
+                    },
+                )
+                .collect();
         }
-        self.refresh_build_menu_listview();
-        self.render_menu_preview();
     }
 
-    fn build_menu_remove_selected(&mut self) {
-        let Some(selected) = self.form.listview_selected("$LBUILDMENULIST") else {
-            return;
-        };
-        if let Some(state) = self.state.as_mut()
-            && selected < state.editor.model.build_menu.len()
-        {
-            state.editor.model.build_menu.remove(selected);
-        }
-        self.refresh_build_menu_listview();
-        if self.form.listview_count("$LBUILDMENULIST") > 0 {
-            self.form.listview_select("$LBUILDMENULIST", 0);
-        }
-        self.render_menu_preview();
-    }
-
-    fn build_menu_clear(&mut self) {
-        if let Some(state) = self.state.as_mut() {
-            state.editor.model.build_menu.clear();
-        }
-        self.form.listview_clear("$LBUILDMENULIST");
-        self.render_menu_preview();
-    }
-
-    fn select_preview_entry(&mut self, button_index: usize) {
-        let var = format!("$MENUARR[{}]", button_index + 1);
-        let clicked = self.form.text(&var);
-        if clicked.is_empty() {
-            return;
-        }
-        if let Some(position) = self
-            .preview_entries
-            .iter()
-            .position(|guid| guid == &clicked)
-        {
-            self.preview_selected = Some(position);
-            self.form.set_text("$HLASTBUTTON", &clicked);
-            self.render_menu_preview();
-            let _ = drain_events();
+    /// `$M_IGNOREMODS` (58463)
+    fn open_ignore_mods_dialog(&mut self) {
+        if self.tools().open_ignore_mods() {
+            self.with_panel(|panel, host| panel.reload(host));
         }
     }
 
@@ -4272,6 +3406,8 @@ impl PublicApp {
                 if let Some(icon) = report.current_icon.filter(|icon| !icon.trim().is_empty()) {
                     self.current_icon = Some(icon);
                 }
+                self.with_panel(|panel, host| panel.restored(host));
+                self.read_menu_rows();
             }
             Ok(None) => {}
             Err(error) => eprintln!("warning: DEFLOAD failed: {error}"),
@@ -4423,12 +3559,6 @@ impl PublicApp {
         state.editor.model.standard.name = opt_trimmed(&value);
         state.editor.model.standard.icon_filename = Some(mod_icon_filename(&value));
         state.editor.model.standard.info_description = Some(desc_guid.clone());
-        let _ = apply_build_menu_mode(
-            &mut state.editor.model.build_menu,
-            MenuMode::Before,
-            AppMode::Public,
-        );
-        state.build_mode = MenuMode::Before;
         state.name = value.clone();
         state.description_guid = desc_guid.clone();
         state.baseline_description = state.description.clone();
@@ -4437,9 +3567,10 @@ impl PublicApp {
         self.form.set_text("$IGUID", &new_guid);
         self.form.set_bk_color_var("$IGUID", Some(COLOR_YELLOW));
         self.form.set_text("$IGUID_D", &desc_guid);
-        self.update_build_menu_mode_cells(MenuMode::Before);
-        self.apply_build_mode_controls(MenuMode::Before);
-        self.render_menu_preview();
+        // A new object is inserted before the original (74253).
+        let before = modtool_features::buildmenu::InsertMode::Before;
+        set_rows_mode(&self.form, before, self.lang);
+        self.read_menu_rows();
         let _ = drain_events();
     }
 
@@ -5229,36 +4360,9 @@ impl PublicApp {
 
         out.push_str("\n# public editor gui state\n");
         out.push_str(&format!(
-            "build_mode: {:?}\n",
-            self.state
-                .as_ref()
-                .map(|state| state.build_mode)
-                .unwrap_or(MenuMode::After)
-        ));
-        let cm_position_state = self
-            .state
-            .as_ref()
-            .map(|state| state.build_mode)
-            .unwrap_or(MenuMode::After)
-            .flag() as usize;
-        out.push_str(&format!("cm_position_state: {cm_position_state}\n"));
-        out.push_str(&format!(
-            "cm_position_text: {}\n",
-            form.text("$CMENUPOSITION")
-        ));
-        out.push_str(&format!(
-            "build_preview_enabled: {}\n",
-            self.preview_enabled
-        ));
-        out.push_str(&format!("build_preview_menu: {}\n", self.preview_menu));
-        out.push_str(&format!(
-            "build_preview_entries: {}\n",
-            self.preview_entries.len()
-        ));
-        out.push_str(&format!("build_preview_scroll: {}\n", self.preview_scroll));
-        out.push_str(&format!(
-            "build_preview_selected: {:?}\n",
-            self.preview_selected
+            "cm_position_text: {}\nbuild_preview_menu: {}\n",
+            form.text("$CMENUPOSITION"),
+            form.text("$IBUILDMENUGUID")
         ));
         out.push_str(&format!(
             "trigger_bind: {}\n",
@@ -5557,7 +4661,11 @@ impl PublicApp {
     /// Run the click handler for `var` (set checkbox/radio state first when
     /// simulating a toggle).
     pub fn test_click(&mut self, var: &str) {
-        self.handle_click(var);
+        if self.with_panel(|panel, host| panel.command(var, 0, host)) {
+            self.read_menu_rows();
+        } else {
+            self.handle_click(var);
+        }
     }
 
     /// Invoke a shipyard context-menu command (`$YARDMENUADD`, ...) directly.

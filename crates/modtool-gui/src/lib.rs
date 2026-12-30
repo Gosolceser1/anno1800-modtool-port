@@ -75,7 +75,6 @@ mod language_ui;
 mod list_order;
 pub mod loader;
 pub mod menu_panel;
-pub mod menu_ui;
 pub mod messages;
 pub mod model_viewer;
 pub mod modman_ui;
