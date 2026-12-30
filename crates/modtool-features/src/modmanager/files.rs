@@ -249,7 +249,7 @@ pub(super) fn first_modop(doc: &Document) -> Option<NodeId> {
 }
 
 /// `//ModOp[1]/Asset/<path>` text.
-pub(super) fn first_modop_asset_path(doc: &Document, path: &[&str]) -> Option<String> {
+pub(crate) fn first_modop_asset_path(doc: &Document, path: &[&str]) -> Option<String> {
     let modop = first_modop(doc)?;
     let asset = doc.child(modop, "Asset")?;
     let target = doc.find_path(asset, path)?;

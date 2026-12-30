@@ -666,22 +666,10 @@ fn mod_gui_dir_in_game(game_root: &Path, mod_folder: &str) -> Result<PathBuf, Tr
         .join("gui"))
 }
 
-/// All `<ModOp>` elements (including a root named `ModOp`).
-fn modop_elements(document: &Document) -> Vec<NodeId> {
-    let mut modops = Vec::new();
-    if let Some(root) = document.root_element()
-        && document.name(root) == Some("ModOp")
-    {
-        modops.push(root);
-    }
-    modops.extend(document.descendants_named(document.root(), "ModOp"));
-    modops
-}
-
 /// Return the existing `<ModOp>` elements, or create one under a `<ModOps>`
 /// root. Fixes silent text drops in files whose `<ModOps>` root has no ModOp.
 fn ensure_modops(document: &mut Document, path: &Path) -> Result<Vec<NodeId>, TranslationError> {
-    let modops = modop_elements(document);
+    let modops = elements_with_root_named(document, "ModOp");
     if !modops.is_empty() {
         return Ok(modops);
     }
@@ -700,22 +688,6 @@ fn ensure_modops(document: &mut Document, path: &Path) -> Result<Vec<NodeId>, Tr
     Ok(vec![modop])
 }
 
-/// Build a detached `<Text><GUID>..</GUID><Text>..</Text></Text>`.
-fn build_mod_text_entry(
-    document: &mut Document,
-    guid: &str,
-    text: &str,
-) -> Result<NodeId, XmlError> {
-    let entry = document.new_element("Text")?;
-    let guid_node = document.new_element("GUID")?;
-    document.set_text_content(guid_node, guid)?;
-    document.append_child(entry, guid_node)?;
-    let text_node = document.new_element("Text")?;
-    document.set_text_content(text_node, text)?;
-    document.append_child(entry, text_node)?;
-    Ok(entry)
-}
-
 fn append_mod_text_entry(
     document: &mut Document,
     modop: NodeId,
@@ -723,8 +695,8 @@ fn append_mod_text_entry(
     text: &str,
     path: &Path,
 ) -> Result<(), TranslationError> {
-    let entry =
-        build_mod_text_entry(document, guid, text).map_err(|source| xml_edit(path, source))?;
+    let entry = build_two_child_element(document, "Text", "GUID", guid, "Text", text)
+        .map_err(|source| xml_edit(path, source))?;
     append_pretty_child(document, modop, entry, MOD_INDENT_UNIT)
         .map_err(|source| xml_edit(path, source))?;
     Ok(())
@@ -744,7 +716,7 @@ fn remove_modop_text_entries(
 ) -> Result<usize, TranslationError> {
     let matches: Vec<NodeId> = {
         let mut entries = Vec::new();
-        for modop in modop_elements(document) {
+        for modop in elements_with_root_named(document, "ModOp") {
             for entry in document.children_named(modop, "Text") {
                 if text_entry_matches(document, entry, guid) {
                     entries.push(entry);

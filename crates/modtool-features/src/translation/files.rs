@@ -237,22 +237,22 @@ pub(super) fn require_root(
     }
 }
 
-/// All `<Item>` elements, including a root named `Item` if present.
-pub(super) fn translation_items(document: &Document) -> Vec<NodeId> {
+/// All elements named `name`, including a root of that name when present.
+pub(super) fn elements_with_root_named(document: &Document, name: &str) -> Vec<NodeId> {
     let mut items = Vec::new();
     if let Some(root) = document.root_element()
-        && document.name(root) == Some("Item")
+        && document.name(root) == Some(name)
     {
         items.push(root);
     }
-    items.extend(document.descendants_named(document.root(), "Item"));
+    items.extend(document.descendants_named(document.root(), name));
     items
 }
 
 /// Non-empty direct `<gui>` values of every `<Item>`, in document order.
 pub(super) fn collect_gui_values(document: &Document) -> Vec<String> {
     let mut values = Vec::new();
-    for item in translation_items(document) {
+    for item in elements_with_root_named(document, "Item") {
         for gui in document.children_named(item, "gui") {
             let value = text_of(document, gui);
             if !value.is_empty() {
@@ -269,7 +269,7 @@ pub(super) fn collect_gui_values(document: &Document) -> Vec<String> {
 /// the shipped `GUID is in use by`).
 pub(super) fn build_gui_entries(document: &Document) -> OrderedTextMap {
     let mut entries = OrderedTextMap::new();
-    for item in translation_items(document) {
+    for item in elements_with_root_named(document, "Item") {
         let mut guis = Vec::new();
         for gui in document.children_named(item, "gui") {
             let value = text_of(document, gui);
@@ -298,7 +298,7 @@ pub(super) fn build_gui_entries(document: &Document) -> OrderedTextMap {
 /// two global `//Item/gui` and `//Item/trans` lists.
 pub(super) fn build_gui_rows(document: &Document) -> Vec<(String, String)> {
     let mut rows = Vec::new();
-    for item in translation_items(document) {
+    for item in elements_with_root_named(document, "Item") {
         let mut guis = Vec::new();
         for gui in document.children_named(item, "gui") {
             let value = text_of(document, gui);
@@ -324,19 +324,22 @@ pub(super) fn build_gui_rows(document: &Document) -> Vec<(String, String)> {
     rows
 }
 
-/// Build a detached `<Item><gui>..</gui><trans>..</trans></Item>`.
-pub(super) fn build_translation_item(
+/// Build a detached two-child element `<outer><first>..</first><second>..</second></outer>`.
+pub(super) fn build_two_child_element(
     document: &mut Document,
-    gui: &str,
-    translation: &str,
+    outer: &str,
+    first_name: &str,
+    first_text: &str,
+    second_name: &str,
+    second_text: &str,
 ) -> Result<NodeId, XmlError> {
-    let item = document.new_element("Item")?;
-    let gui_node = document.new_element("gui")?;
-    document.set_text_content(gui_node, gui)?;
-    document.append_child(item, gui_node)?;
-    let trans_node = document.new_element("trans")?;
-    document.set_text_content(trans_node, translation)?;
-    document.append_child(item, trans_node)?;
+    let item = document.new_element(outer)?;
+    let first = document.new_element(first_name)?;
+    document.set_text_content(first, first_text)?;
+    document.append_child(item, first)?;
+    let second = document.new_element(second_name)?;
+    document.set_text_content(second, second_text)?;
+    document.append_child(item, second)?;
     Ok(item)
 }
 

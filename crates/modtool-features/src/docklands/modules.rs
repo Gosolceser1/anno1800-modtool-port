@@ -2,17 +2,6 @@
 
 use super::*;
 
-fn dockland_node(document: &Document, path: &Path) -> Result<NodeId, DocklandsError> {
-    let root = modops_root(document, path)?;
-    document
-        .descendants_named(root, "Dockland")
-        .next()
-        .ok_or_else(|| DocklandsError::MissingNode {
-            element: "Dockland".to_owned(),
-            context: path.display().to_string(),
-        })
-}
-
 /// Read `ADDMODULES[module][row]` from the Dockland main asset
 /// (`UPDATEDOCKLANDS` 69752).
 pub(super) fn read_module_limits(
@@ -20,7 +9,7 @@ pub(super) fn read_module_limits(
     path: &Path,
 ) -> Result<(ModuleLimits, Vec<String>), DocklandsError> {
     let root = modops_root(document, path)?;
-    let dockland = dockland_node(document, path)?;
+    let dockland = required_descendant(document, path, "Dockland")?;
     let mut limits = ModuleLimits::default();
     let mut warnings = Vec::new();
     for module in 0..MODULE_COUNT {

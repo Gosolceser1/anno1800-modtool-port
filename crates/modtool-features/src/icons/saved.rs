@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use modtool_core::asset_xml::{Document, NodeId};
+use modtool_core::asset_xml::Document;
 use modtool_core::autoit::autoit_int;
 use modtool_core::path::SafeRelativePath;
 
@@ -30,7 +30,8 @@ pub fn object_saved(
         .and_then(|raw| SafeRelativePath::parse(&raw).ok())
         .map(|relative| modgraphics.join(relative.as_path()));
     library.remove_producer(&guid);
-    let template = query_modop_asset_path(&doc, &["Template"]).unwrap_or_default();
+    let template =
+        crate::modmanager::first_modop_asset_path(&doc, &["Template"]).unwrap_or_default();
     if icon_category(&template) == Some(IconCategory::Items) {
         let rarity = query_values_path(&doc, &["Item", "Rarity"]);
         let rarity = rarity.filter(|rarity| !rarity.is_empty());
@@ -51,7 +52,7 @@ fn scan_object(
     doc: &Document,
     compatibility: &CompatibilityList,
 ) {
-    if query_modop_asset_path(doc, &["Template"]).is_none() {
+    if crate::modmanager::first_modop_asset_path(doc, &["Template"]).is_none() {
         return;
     }
     if let Some(chain) = query_production_chain(doc).filter(|chain| autoit_int(chain) > 0) {
@@ -89,17 +90,6 @@ fn scan_object(
     {
         library.append_output(&product, id);
     }
-}
-
-fn first_modop(doc: &Document) -> Option<NodeId> {
-    elements_including_root(doc, "ModOp").next()
-}
-
-fn query_modop_asset_path(doc: &Document, path: &[&str]) -> Option<String> {
-    let modop = first_modop(doc)?;
-    let asset = doc.child(modop, "Asset")?;
-    let target = doc.find_path(asset, path)?;
-    Some(trimmed_text(doc, target))
 }
 
 fn query_icon_filename(doc: &Document) -> Option<String> {

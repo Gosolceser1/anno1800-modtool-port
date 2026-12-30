@@ -2,6 +2,7 @@
 //! trigger lists of `EditorFiles` (`FINDTRIGGERS` 63313, cache `SAVETRIGGERS`
 //! 63261), and writing them (`OUTPUTTRIGGERS` 54791, `XML_OUTPUTTRIGGERRESET`
 //! 54668). The choice between several triggers is a callback.
+use crate::research::xml_comment_text;
 
 mod cache;
 mod files;
@@ -524,26 +525,4 @@ impl TriggerNames {
     pub fn is_empty(&self) -> bool {
         self.names.is_empty()
     }
-}
-
-/// Sanitize a name for an XML 1.0 comment: drop XML-invalid control
-/// characters, collapse line breaks/tabs to spaces, remove `--` sequences and
-/// trailing `-` (the legacy `TEXTFORID` insertion produced malformed XML for
-/// such names).
-fn xml_comment_text(raw: &str) -> String {
-    let mut text = String::with_capacity(raw.len());
-    for ch in raw.chars() {
-        match ch {
-            '\t' | '\n' | '\r' => text.push(' '),
-            '\u{0}'..='\u{1F}' | '\u{7F}' | '\u{FFFE}' | '\u{FFFF}' => {}
-            _ => text.push(ch),
-        }
-    }
-    while text.contains("--") {
-        text = text.replace("--", "-");
-    }
-    while text.ends_with('-') {
-        text.pop();
-    }
-    text
 }
