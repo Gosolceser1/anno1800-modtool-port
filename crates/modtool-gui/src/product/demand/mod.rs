@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 
 use modtool_core::asset_xml::{Document, NodeId};
 use modtool_features::buildmenu::apply_menu_modops;
+use modtool_tools::beautify::beautify_modops;
 use windows_sys::Win32::Foundation::HWND;
 
 use crate::demand_ui::{

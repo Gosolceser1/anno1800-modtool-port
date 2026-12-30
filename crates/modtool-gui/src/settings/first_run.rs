@@ -107,7 +107,7 @@ struct FirstRun<'a> {
 
 /// Fonts and colours that the table of the form lacks.
 fn controls() -> Option<&'static [ControlSpec]> {
-    let mut controls = crate::form_data_extra::form(FORM)?.controls.to_vec();
+    let mut controls = crate::tables::form(FORM)?.controls.to_vec();
     for control in &mut controls {
         let number = control.instance.rsplit_once("-I")?.1.parse().ok()?;
         let (size, weight) = match number {

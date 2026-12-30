@@ -24,7 +24,6 @@ use crate::app::{
 };
 use crate::editor_tools::*;
 use crate::form::{Lang, translate};
-use crate::form_data::{PRODUCT_CONTROLS, PRODUCT_MENUS, PRODUCT_WINDOW};
 use crate::history::HistoryHost;
 use crate::loader::{CatalogLoader, LoadTarget, LoaderEvent, load_object};
 use crate::mod_export::*;
@@ -33,12 +32,13 @@ use crate::native::{
 };
 use crate::object_picks::*;
 use crate::popups::Choice;
-use crate::quick_files::{quick_workspace, restore_quick, save_form_quick_compat};
+use crate::quick_files;
 use crate::quickload::QuickRequest;
 use crate::related::Relation;
 use crate::resources::Resources;
 use crate::search::{FilterXmlResult, find_by_xml};
 use crate::session::remember_editor_session;
+use crate::tables::product::{PRODUCT_CONTROLS, PRODUCT_MENUS, PRODUCT_WINDOW};
 use crate::texts::GameTexts;
 
 pub use crate::guid_allocator::*;

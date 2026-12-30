@@ -18,8 +18,8 @@ use std::path::PathBuf;
 
 use modtool_core::asset_xml::{Document, NodeId};
 use modtool_core::path::SafeRelativePath;
+use modtool_tools::beautify::beautify_modops;
 pub use modtool_tools::common::import_node;
-use modtool_tools::pretty::serialize_pretty_bytes;
 use thiserror::Error;
 
 use crate::translation::{CleanStringMode, GameTextDictionary, clean_string};

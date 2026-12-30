@@ -13,7 +13,6 @@ use modtool_features::export::{ExportTemplatesReport, SplitAssetsReport};
 use modtool_features::translation::GameTextDictionary;
 use modtool_gui::desaturate::{is_desaturated, set_test_setting};
 use modtool_gui::form::{Lang, WindowSpec};
-use modtool_gui::form_data_extra;
 use modtool_gui::native::{
     CreateOptions, NativeForm, UiEvent, close_window, inspect, offscreen_ui_enabled,
 };
@@ -23,6 +22,7 @@ use modtool_gui::split_ui::{
     FolderPicker, NoticeKind, SPLIT_PROGRESS_PERCENTS, SplitAssetsDialog, SplitNotice,
     SplitOptions, SplitProgressStage, SplitResult, open_split_assets,
 };
+use modtool_gui::tables;
 use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
 use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowRect, GetWindowTextW, IsWindow};
@@ -285,12 +285,9 @@ impl FolderPicker for StubFolderPicker {
 #[test]
 fn native_window_matches_f50_inventory() {
     let _topmost_guard = topmost_guard();
-    let table = form_data_extra::form("F50").expect("F50 form table");
+    let table = tables::form("F50").expect("F50 form table");
     assert_eq!(table.function, "CREATESPLITASSETSGUI");
-    assert_eq!(table.kind, "dialog");
-    assert_eq!(table.inventory_total, 23);
     assert_eq!(table.controls.len(), 23);
-    assert!(table.skipped.is_empty());
     assert!(table.menus.is_empty());
     assert_eq!(table.window.width, 420);
     assert_eq!(table.window.height, 440);

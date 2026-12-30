@@ -20,9 +20,9 @@ use modtool_features::translation::{
 
 use crate::desaturate::ModalDesaturation;
 use crate::form::Lang;
-use crate::form_data_extra;
 use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, message_box};
 use crate::resources::Resources;
+use crate::tables;
 
 /// `$GUIW` (74585).
 pub const TRANSLATOR_WIDTH: i32 = 400;
@@ -194,7 +194,7 @@ impl<'a> TranslatorUi<'a> {
         resources: &'a Resources,
         options: &TranslatorOptions<'a>,
     ) -> Result<Self, String> {
-        let spec = form_data_extra::form("F56").ok_or("F56 GUITRANSLATOR spec missing")?;
+        let spec = tables::form("F56").ok_or("F56 GUITRANSLATOR spec missing")?;
         let language = language_for(lang);
         let res_dir = options
             .res_dir

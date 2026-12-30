@@ -7,9 +7,9 @@
 use std::collections::BTreeMap;
 
 use modtool_gui::form::Lang;
-use modtool_gui::form_data::{PRODUCT_CONTROLS, PRODUCT_MENUS, PRODUCT_WINDOW};
 use modtool_gui::native::{CreateOptions, NativeForm, inspect};
 use modtool_gui::resources::Resources;
+use modtool_gui::tables::product::{PRODUCT_CONTROLS, PRODUCT_MENUS, PRODUCT_WINDOW};
 
 fn english_resources() -> Resources {
     Resources::discover(None, None, None, None, None)
@@ -392,6 +392,10 @@ fn closing_an_editor_frees_its_pictures() {
         unsafe { GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS) }
     };
     let first = open_and_close();
-    let last = (0..5).map(|_| open_and_close()).last().unwrap();
-    assert!(last <= first + 5, "{first} GDI objects grew to {last}");
+    let counts: Vec<u32> = (0..12).map(|_| open_and_close()).collect();
+    // Windows itself keeps a few objects; a leak would grow with every window.
+    assert!(
+        counts[11] <= counts[5] + 2,
+        "{first} GDI objects grew: {counts:?}"
+    );
 }

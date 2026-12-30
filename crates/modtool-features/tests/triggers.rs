@@ -12,17 +12,15 @@ use modtool_core::asset_xml::Document;
 use modtool_features::triggers::{
     ADDITIONAL_PARTICIPANTS, AssetPoolIndex, AssetPoolScope, DOCKLANDS_TRIGGER_ASSET_GUID,
     FirstCandidate, PARTICIPANTS, ParticipantRegion, RESEARCH_TRIGGER_ASSET_GUID, TriggerCacheSave,
-    TriggerCacheStore, TriggerCreateOptions, TriggerError, TriggerFindOutcome, TriggerFragment,
-    TriggerMode, TriggerNames, TriggerOutputKind, TriggerOutputOptions, TriggerParent,
-    TriggerRadioControl, TriggerRole, TriggerSelectionEffect, TriggerState, TriggerStateUpdate,
-    TriggerTarget, TriggerTargetUpdate, append_trigger_reset_to_file, append_trigger_reset_xml,
-    collect_trigger_assets, create_trigger_document, create_trigger_file, generate_triggers,
-    get_triggers_line, handle_trigger_radio, import_trigger_file, modtool_trigger_string,
+    TriggerCacheStore, TriggerCreateOptions, TriggerError, TriggerFileRead, TriggerFindOutcome,
+    TriggerFragment, TriggerMode, TriggerNames, TriggerOutputKind, TriggerOutputOptions,
+    TriggerParent, TriggerRadioControl, TriggerRole, TriggerState, TriggerStateUpdate,
+    TriggerTarget, TriggerTargetUpdate, append_trigger_reset_xml, collect_trigger_assets,
+    create_trigger_document, create_trigger_file, generate_triggers, get_triggers_line,
+    handle_trigger_radio, import_trigger_file, modtool_trigger_string,
     parse_modtool_trigger_string, participant_for_key, participant_num_for_name,
-    participant_quick_update, read_trigger_state, read_trigger_state_file, render_trigger_fragment,
-    render_trigger_reset_modop, select_trigger_object, select_trigger_population,
-    set_triggers_line, trigger_asset_guids_in_document, trigger_footer_xml, trigger_guid_for_find,
-    trigger_header_xml,
+    read_trigger_state_file, render_trigger_fragment, render_trigger_reset_modop,
+    trigger_asset_guids_in_document, trigger_guid_for_find,
 };
 use modtool_mods::{
     CompileOptions, Guid, GuidRegistry, ModOpsDocument, ModOpsFragment, compile_fragments,
@@ -122,6 +120,13 @@ fn population_condition(context: u32, amount: u32) -> String {
 // ---------------------------------------------------------------------------
 // Exact AutoIt XML output shapes
 // ---------------------------------------------------------------------------
+
+/// Read a trigger file with this text.
+fn read_trigger_state(text: &str) -> Result<TriggerFileRead, TriggerError> {
+    let file = tempfile::NamedTempFile::new().expect("temporary file");
+    fs::write(file.path(), text).expect("write trigger");
+    read_trigger_state_file(file.path())
+}
 
 #[test]
 fn output_trigger_true_matches_autoi_bytes_exactly() {
@@ -601,39 +606,6 @@ fn output_trigger_population_matches_autoi_bytes_exactly() {
 </ModOp>
 "#);
     assert_eq!(unlock, expected_unlock);
-}
-
-#[test]
-fn trigger_header_and_footer_match_autoi_bytes_exactly() {
-    assert_eq!(
-        trigger_header_xml(g(1_400_000_007)),
-        xml(r#"
-<Asset>
-<Template>Trigger</Template>
-<Values>
-<Standard>
-<GUID>1400000007</GUID>
-<Name>MOD Trigger</Name>
-</Standard>
-<Trigger>
-<TriggerCondition>
-"#,)
-    );
-    assert_eq!(
-        trigger_footer_xml(),
-        xml(r#"
-</ActionUnlockAsset>
-</Values>
-</TriggerAction>
-</Item>
-</TriggerActions>
-</Trigger>
-<TriggerSetup/>
-</Values>
-</Asset>
-</ModOp>
-"#,)
-    );
 }
 
 #[test]
@@ -1328,7 +1300,7 @@ fn reset_trigger_is_appended_to_generated_document_and_validated() {
     let original = fs::read_to_string(&path).expect("read original");
     assert_eq!(original, created.document.xml);
 
-    let outcome = append_trigger_reset_to_file(&path, true, &mut registry).expect("append reset");
+    let outcome = append_trigger_reset_xml(&original, &mut registry).expect("append reset");
     let reset_guid = match &outcome {
         modtool_features::triggers::TriggerResetOutcome::Appended { reset_guid, xml } => {
             assert_eq!(*reset_guid, g(1_400_000_002));
@@ -1337,8 +1309,7 @@ fn reset_trigger_is_appended_to_generated_document_and_validated() {
         }
         other => panic!("expected appended reset, got {other:?}"),
     };
-    let updated = fs::read_to_string(&path).expect("read updated");
-    assert_eq!(updated, outcome.xml().expect("updated xml"));
+    let updated = outcome.xml().expect("updated xml").to_owned();
     assert!(updated.ends_with("</ModOp>\n</ModOps>\n"));
 
     let parsed = ModOpsDocument::parse(&updated).expect("parse updated");
@@ -1380,7 +1351,7 @@ fn reset_trigger_is_appended_to_generated_document_and_validated() {
 
     // A second append references all three trigger assets (the register
     // trigger is itself a Template=Trigger asset).
-    let second = append_trigger_reset_to_file(&path, true, &mut registry).expect("second reset");
+    let second = append_trigger_reset_xml(&updated, &mut registry).expect("second reset");
     let second_guid = second.reset_guid().expect("second reset guid");
     assert_eq!(second_guid, g(1_400_000_003));
     let assets = collect_trigger_assets(&Document::parse(second.xml().expect("xml")).expect("dom"));
@@ -1400,50 +1371,22 @@ fn reset_trigger_is_appended_to_generated_document_and_validated() {
 }
 
 #[test]
-fn reset_trigger_respects_flag_absence_and_reports_bad_documents() {
-    let temp = tempfile::tempdir().expect("tempdir");
+fn reset_trigger_needs_a_trigger_and_reports_bad_documents() {
     let mut registry = GuidRegistry::new();
-    let path = temp.path().join("triggers.xml");
-    fs::write(
-        &path,
-        "<ModOps>\n<ModOp Type=\"addNextSibling\" GUID='130248'><Asset><Template>Trigger</Template><Values><Standard><GUID>1400000001</GUID></Standard></Values></Asset></ModOp>\n</ModOps>\n",
-    )
-    .expect("write file");
-    let before = fs::read(&path).expect("read before");
-
-    // `$G_CREATE_RESET_TRIGGER = 0`: the file is not even opened.
-    let disabled =
-        append_trigger_reset_to_file(&temp.path().join("missing.xml"), false, &mut registry)
-            .expect("disabled");
-    assert!(matches!(
-        disabled,
-        modtool_features::triggers::TriggerResetOutcome::Disabled
-    ));
-    assert_eq!(registry.len(), 0);
-
-    // No trigger assets: nothing allocated, nothing written.
-    let empty_path = temp.path().join("empty.xml");
-    fs::write(&empty_path, "<ModOps>\n</ModOps>\n").expect("write empty");
-    let empty_before = fs::read(&empty_path).expect("read empty");
-    let outcome = append_trigger_reset_to_file(&empty_path, true, &mut registry).expect("empty");
+    // No trigger assets: nothing allocated.
+    let outcome = append_trigger_reset_xml("<ModOps>\n</ModOps>\n", &mut registry).expect("empty");
     assert!(matches!(
         outcome,
         modtool_features::triggers::TriggerResetOutcome::NoTriggerAssets
     ));
     assert_eq!(registry.len(), 0);
-    assert_eq!(
-        fs::read(&empty_path).expect("read empty after"),
-        empty_before
-    );
 
-    // Valid file with one trigger: appended and old bytes preserved except
-    // the inserted reset block.
-    let outcome = append_trigger_reset_to_file(&path, true, &mut registry).expect("append");
+    let one = "<ModOps>\n<ModOp Type=\"addNextSibling\" GUID='130248'><Asset><Template>Trigger</Template><Values><Standard><GUID>1400000001</GUID></Standard></Values></Asset></ModOp>\n</ModOps>\n";
+    let outcome = append_trigger_reset_xml(one, &mut registry).expect("append");
     assert_eq!(outcome.reset_guid(), Some(g(1_400_000_000)));
-    let after = fs::read(&path).expect("read after");
-    assert_ne!(before, after);
     assert_eq!(registry.len(), 1);
-    let document = Document::parse(&String::from_utf8(after.clone()).expect("utf8")).expect("dom");
+    let after = outcome.xml().expect("updated xml");
+    let document = Document::parse(after).expect("dom");
     assert_eq!(
         trigger_asset_guids_in_document(&document).expect("guids"),
         vec![g(1_400_000_001), g(1_400_000_000)]
@@ -2820,91 +2763,6 @@ fn participant_num_for_name_is_case_insensitive_substring_lookup() {
     assert!(participant_for_key("Void_Trader").is_none());
 }
 
-#[test]
-fn participant_quick_update_matches_autoi_state_and_build_menu_row() {
-    let names = names_for(&[
-        (25_000_192, "moderate construction menu 4 (tier)"),
-        (500_016, "residence tier04"),
-        (502_107, "moderate construction menu Scholars (tier)"),
-        (118_938, "ResearchCenter_01"),
-    ]);
-    let update = participant_quick_update("Resident_tier04_atWork", &names);
-    let participant = update.participant.expect("matched participant");
-    assert_eq!(participant.friendly, "Engineer");
-    assert_eq!(update.mode, TriggerMode::Population);
-    assert_eq!(update.region, Some(ParticipantRegion::Moderate));
-    assert_eq!(update.maintenance_guid, Some(g(1_010_117)));
-    assert_eq!(update.update.mode, Some(TriggerMode::Population));
-    assert_eq!(
-        update.update.unhide_population,
-        TriggerTargetUpdate {
-            guid: Some(g(15_000_003)),
-            amount: Some(1),
-        }
-    );
-    assert_eq!(
-        update.update.unlock_population,
-        update.update.unhide_population
-    );
-    assert!(update.update.unhide_object.is_empty());
-    assert!(update.update.unlock_object.is_empty());
-    assert_eq!(
-        update.build_menu.maintenance_name,
-        "moderate construction menu 4 (tier)"
-    );
-    assert_eq!(update.build_menu.position, "before");
-    assert_eq!(update.build_menu.product_name, "residence tier04");
-    assert_eq!(update.build_menu.maintenance_guid, Some(g(25_000_192)));
-    assert_eq!(update.build_menu.product_guid, Some(g(500_016)));
-    assert_eq!(update.build_menu.flag, 0);
-    assert_eq!(update.build_menu.default_pos, 1);
-    assert_eq!(
-        update.build_menu.pipe_line(),
-        "moderate construction menu 4 (tier)|before|residence tier04|25000192|500016|0|1"
-    );
-    assert_eq!(update.build_menu.columns().len(), 7);
-
-    let mut state = TriggerState::new(TriggerMode::Objects);
-    state.unhide_object = target(Some(1_010_052), Some(9));
-    update.apply_to(&mut state);
-    assert_eq!(state.mode, TriggerMode::Population);
-    assert_eq!(state.unhide_population, target(Some(15_000_003), Some(1)));
-    assert_eq!(state.unlock_population, target(Some(15_000_003), Some(1)));
-    assert_eq!(
-        state.unhide_object,
-        target(Some(1_010_052), Some(9)),
-        "object fields are untouched"
-    );
-
-    // Scholar row (index 11) uses the Moderate region and research menu.
-    let scholar = participant_quick_update("africa_resident_tier03", &names);
-    assert_eq!(scholar.participant.expect("scholar").friendly, "Scholar");
-    assert_eq!(scholar.region, Some(ParticipantRegion::Moderate));
-    assert_eq!(scholar.maintenance_guid, Some(g(124_478)));
-    assert_eq!(scholar.build_menu.maintenance_guid, Some(g(502_107)));
-    assert_eq!(scholar.build_menu.product_guid, Some(g(118_938)));
-    assert_eq!(
-        scholar.build_menu.pipe_line(),
-        "moderate construction menu Scholars (tier)|before|ResearchCenter_01|502107|118938|0|1"
-    );
-    assert_eq!(scholar.update.unhide_population.guid, Some(g(118_745)));
-
-    // Unknown participant: blank row, Population radio, no target changes.
-    let unknown = participant_quick_update("Void_Trader", &names);
-    assert!(unknown.participant.is_none());
-    assert_eq!(unknown.region, None);
-    assert_eq!(unknown.maintenance_guid, None);
-    assert_eq!(unknown.mode, TriggerMode::Population);
-    assert_eq!(unknown.update.mode, Some(TriggerMode::Population));
-    assert!(unknown.update.unhide_population.is_empty());
-    assert!(unknown.update.unlock_population.is_empty());
-    assert_eq!(unknown.build_menu.pipe_line(), "|before||||0|1");
-    let mut state = TriggerState::new(TriggerMode::AlwaysTrue);
-    unknown.apply_to(&mut state);
-    assert_eq!(state.mode, TriggerMode::Population);
-    assert_eq!(state.unhide_population, TriggerTarget::EMPTY);
-}
-
 // ---------------------------------------------------------------------------
 // HANDLETRIGGERRADIO / CHECKTRIGGERRADIO state logic
 // ---------------------------------------------------------------------------
@@ -3034,13 +2892,6 @@ fn radio_line_helpers_match_gettriggers_and_settriggers() {
     assert_eq!(get_triggers_line(Some(TriggerMode::AlwaysTrue)), "3");
     assert_eq!(get_triggers_line(Some(TriggerMode::Unlock)), "4");
     assert_eq!(get_triggers_line(None), "0");
-    assert_eq!(set_triggers_line("1"), Some(TriggerMode::Objects));
-    assert_eq!(set_triggers_line("2"), Some(TriggerMode::Population));
-    assert_eq!(set_triggers_line("3"), Some(TriggerMode::AlwaysTrue));
-    assert_eq!(set_triggers_line("4"), Some(TriggerMode::Unlock));
-    assert_eq!(set_triggers_line("0"), None);
-    assert_eq!(set_triggers_line(""), None);
-    assert_eq!(set_triggers_line("5"), None);
     let state = TriggerState::new(TriggerMode::Unlock);
     assert_eq!(state.radio_line(), "4");
 }
@@ -3106,63 +2957,6 @@ fn role_and_target_helper_semantics_match_the_legacy_constants() {
             .with_reset_trigger(true)
             .create_reset_trigger
     );
-}
-
-#[test]
-fn object_and_population_selection_binding_matches_checktriggerradio() {
-    // Object selection auto-binds when the other half is empty.
-    let mut state = TriggerState::new(TriggerMode::Objects);
-    let effect = select_trigger_object(&mut state, TriggerRole::Unhide, g(1_010_052), false);
-    assert_eq!(
-        effect,
-        TriggerSelectionEffect {
-            role: TriggerRole::Unhide,
-            asset: g(1_010_052),
-            bound_other: true
-        }
-    );
-    assert_eq!(state.unhide_object, target(Some(1_010_052), Some(1)));
-    assert_eq!(state.unlock_object, target(Some(1_010_052), Some(1)));
-    assert_eq!(state.mode, TriggerMode::Objects);
-
-    // Once the other half is set, bind=false changes only the clicked half.
-    let effect = select_trigger_object(&mut state, TriggerRole::Unlock, g(1_010_115), false);
-    assert!(!effect.bound_other);
-    assert_eq!(state.unhide_object, target(Some(1_010_052), Some(1)));
-    assert_eq!(state.unlock_object, target(Some(1_010_115), Some(1)));
-
-    // bind=true mirrors the selection even when the other half is set.
-    let effect = select_trigger_object(&mut state, TriggerRole::Unhide, g(1_010_116), true);
-    assert!(effect.bound_other);
-    assert_eq!(state.unhide_object, target(Some(1_010_116), Some(1)));
-    assert_eq!(state.unlock_object, target(Some(1_010_116), Some(1)));
-
-    // Selecting unlock first with an empty unhide half auto-binds both.
-    let mut state = TriggerState::new(TriggerMode::Unlock);
-    let effect = select_trigger_object(&mut state, TriggerRole::Unlock, g(1_010_520), false);
-    assert!(effect.bound_other);
-    assert_eq!(state.unhide_object, target(Some(1_010_520), Some(1)));
-    assert_eq!(state.unlock_object, target(Some(1_010_520), Some(1)));
-    assert_eq!(
-        state.mode,
-        TriggerMode::Unlock,
-        "selection does not change the radio"
-    );
-
-    // Population selection only mirrors with bind=true, even when empty.
-    let mut state = TriggerState::new(TriggerMode::Population);
-    let effect = select_trigger_population(&mut state, TriggerRole::Unhide, g(15_000_002), false);
-    assert!(!effect.bound_other);
-    assert_eq!(state.unhide_population, target(Some(15_000_002), Some(1)));
-    assert_eq!(state.unlock_population, TriggerTarget::EMPTY);
-    let effect = select_trigger_population(&mut state, TriggerRole::Unlock, g(15_000_001), false);
-    assert!(!effect.bound_other);
-    assert_eq!(state.unhide_population, target(Some(15_000_002), Some(1)));
-    assert_eq!(state.unlock_population, target(Some(15_000_001), Some(1)));
-    let effect = select_trigger_population(&mut state, TriggerRole::Unhide, g(15_000_000), true);
-    assert!(effect.bound_other);
-    assert_eq!(state.unhide_population, target(Some(15_000_000), Some(1)));
-    assert_eq!(state.unlock_population, target(Some(15_000_000), Some(1)));
 }
 
 #[test]
@@ -3511,7 +3305,7 @@ fn real_retail_trigger_assets_parse_and_import() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn legacy_windows1252_trigger_file_reads_and_reset_normalizes_to_utf8() {
+fn legacy_windows1252_trigger_file_reads() {
     let temp = tempfile::tempdir().expect("tempdir");
     let path = temp.path().join("legacy-trigger.xml");
     // Declared ISO-8859-1, CRLF, 'ä' as byte 0xE4, no XML declaration BOM.
@@ -3525,32 +3319,6 @@ fn legacy_windows1252_trigger_file_reads_and_reset_normalizes_to_utf8() {
     assert_eq!(read.template.as_deref(), Some("ConditionAlwaysTrue"));
     let state = read.update.expect("update").into_state();
     assert_eq!(state.mode, TriggerMode::AlwaysTrue);
-
-    let mut registry = GuidRegistry::new();
-    let outcome = append_trigger_reset_to_file(&path, true, &mut registry).expect("append reset");
-    let updated = outcome.xml().expect("updated xml");
-    assert!(updated.starts_with("<?xml version=\"1.0\" encoding=\"utf-8\"?>"));
-    assert!(
-        updated.contains("Forschungsinstitut ä"),
-        "umlaut preserved as UTF-8"
-    );
-    assert!(!updated.contains('\u{FFFD}'));
-    let parsed = ModOpsDocument::parse(updated).expect("parse UTF-8 result");
-    assert!(
-        parsed.is_valid(),
-        "{}",
-        modtool_mods::summarize_issues(parsed.issues())
-    );
-    assert_eq!(parsed.ops().len(), 2);
-    let assets = collect_trigger_assets(&Document::parse(updated).expect("dom"));
-    assert_eq!(assets.len(), 2);
-    assert!(
-        assets
-            .iter()
-            .any(|asset| asset.name.as_deref() == Some("Forschungsinstitut ä"))
-    );
-    // The file on disk is the same UTF-8 text.
-    assert_eq!(fs::read_to_string(&path).expect("read back"), updated);
 }
 
 #[test]

@@ -53,8 +53,7 @@ pub fn create_form_with(
     lang: Lang,
     resources: &Resources,
 ) -> Result<NativeForm, String> {
-    let spec =
-        crate::form_data_extra::form(id).ok_or_else(|| format!("form {id} is not defined"))?;
+    let spec = crate::tables::form(id).ok_or_else(|| format!("form {id} is not defined"))?;
     let options = CreateOptions {
         owner: (!parent.is_null()).then_some(parent),
         hidden: true,

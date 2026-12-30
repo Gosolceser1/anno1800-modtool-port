@@ -68,9 +68,6 @@ pub const DEFAULT_MODEL_WIDTH: f64 = 3.0;
 /// `GET2VAL` default height.
 pub const DEFAULT_MODEL_HEIGHT: f64 = 3.0;
 
-/// `ModOp GUID='130248'` anchor of `XML_OUTPUTTRIGGERRESET` (54678).
-pub const RESET_TRIGGER_ANCHOR: &str = "130248";
-
 /// Default content-type line of `modtool.tag` per editor (`CREATEMOD` callers).
 pub const fn editor_tag_type(editor: LegacyEditor) -> &'static str {
     match editor {
@@ -640,13 +637,6 @@ impl ModelDimensions {
     }
 }
 
-/// `GET2VAL` (54408–54441) non-dialog part: read the two model-size fields and
-/// return the validated dimensions.  The original returned the raw input
-/// strings; see [`ModelDimensions`] for the validation fixes.
-pub fn get2_val(width: &str, height: &str) -> Result<ModelDimensions, ExportError> {
-    ModelDimensions::from_dialog_inputs(width, height)
-}
-
 /// Cleaned names computed by `CREATEMOD` (53164–53175): the icon name is
 /// `CLEANSTRING($ONAME)`; the default mod name adds the region suffix (except
 /// for `Item` and `Vehicle`) and the dialog value is cleaned the same way.
@@ -1165,16 +1155,6 @@ fn build_modinfo_from_document(
         creator_contact: None,
         image: None,
     })
-}
-
-/// `MAKEJSON` model with the original defaults (`Version = "1"`).
-pub fn make_json(
-    assets_xml: &str,
-    mod_name: &str,
-    author: &str,
-    dictionary: &GameTextDictionary,
-) -> Result<ModInfo, ExportError> {
-    build_modinfo(assets_xml, mod_name, author, dictionary, MODINFO_VERSION)
 }
 
 /// Write a `modinfo.Json` into `mod_dir`; the file name must be a single safe

@@ -24,9 +24,9 @@ use modtool_gui::demand_ui::{
     set_residents_max,
 };
 use modtool_gui::form::{Kind, Lang, WindowSpec};
-use modtool_gui::form_data_extra;
 use modtool_gui::native::{CreateOptions, NativeForm, UiEvent, inspect};
 use modtool_gui::resources::Resources;
+use modtool_gui::tables;
 use modtool_gui::texts::GameTexts;
 
 const BM_GETIMAGE: u32 = 0x00F6;
@@ -243,11 +243,9 @@ fn button_image(panel: &DemandPreviewPanel, var: &str) -> isize {
 
 #[test]
 fn f57_inventory_matches_source() {
-    let extra = form_data_extra::form("F57").expect("F57 inventory");
+    let extra = tables::form("F57").expect("F57 inventory");
     assert_eq!(extra.function, "CREATEDEMANDPREVIEW");
     assert_eq!(extra.controls.len(), 61);
-    assert_eq!(extra.inventory_total, 61);
-    assert!(extra.skipped.is_empty());
     assert!(extra.menus.is_empty());
     assert_eq!(extra.window.width, PREVIEW_WIDTH);
     assert_eq!(extra.window.height, PREVIEW_HEIGHT);

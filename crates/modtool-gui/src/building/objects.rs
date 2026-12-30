@@ -32,11 +32,11 @@ impl BuildingApp {
     /// `LOADOBJECT` (72105)
     pub(super) fn load_search_result_guid(&mut self, guid: &str) {
         let current = self.editor_kind();
-        let workspace = self.quick_workspace();
+        let temp = self.quick_folder();
         match load_object(
             self.loaded.as_mut(),
             &self.resources,
-            &workspace,
+            &temp,
             guid,
             current,
         ) {
@@ -101,7 +101,7 @@ impl BuildingApp {
 
     /// `$BTRELOAD` (72197): forget the quick files and open the editor again.
     pub(super) fn reload(&mut self) {
-        clear_quick_sandbox(&self.resources);
+        quick_files::clear(&self.quick_folder(), None);
         self.next_editor = Some(self.editor_kind());
         self.quit = true;
     }
@@ -118,56 +118,28 @@ impl BuildingApp {
         }
     }
 
-    pub(super) fn quick_workspace(&self) -> crate::quicksave::QuickSaveWorkspace {
-        crate::quick_files::quick_workspace(&self.resources, self.quick_root_override.as_deref())
-    }
-
-    /// Not for runs that only write a report or an export.
-    pub(super) fn quick_wiring_enabled(&self) -> bool {
-        self.quick_root_override.is_some()
-            || (self.opts.auto_close_ms.is_none()
-                && !self.opts.exit_after_bind
-                && self.opts.dump_report.is_none()
-                && self.opts.auto_save.is_none()
-                && !self.opts.no_load)
-    }
-
-    pub(super) fn quick_kind(&self) -> crate::quicksave::QuickSaveKind {
-        match self.kind {
-            BuildingKind::Farm => crate::quicksave::QuickSaveKind::Farm,
-            BuildingKind::Factory => crate::quicksave::QuickSaveKind::Factory,
-        }
+    /// The folder of the quick files
+    pub(super) fn quick_folder(&self) -> PathBuf {
+        quick_files::temp_folder(&self.resources, self.quick_root_override.as_deref())
     }
 
     /// `DEFSAVE` (72056)
     pub(super) fn save_quick_state(&mut self) {
-        if !self.quick_wiring_enabled() {
-            return;
-        }
-        let workspace = self.quick_workspace();
-        let icon = self.current_icon.clone().unwrap_or_default();
-        if let Err(error) = crate::quick_files::save_form_quick_compat(
-            &self.form,
-            &workspace,
-            self.quick_kind(),
-            icon,
-        ) {
-            eprintln!("warning: DEFSAVE failed: {error}");
+        if quick_files::enabled(&self.opts, self.quick_root_override.as_deref()) {
+            let icon = self.current_icon.as_deref();
+            quick_files::save(&self.form, &self.quick_folder(), self.editor_kind(), icon);
         }
     }
 
     /// `DEFLOAD` (72073)
     pub(super) fn load_quick_state(&mut self) {
-        if !self.quick_wiring_enabled() {
+        if !quick_files::enabled(&self.opts, self.quick_root_override.as_deref()) {
             return;
         }
-        let workspace = self.quick_workspace();
-        let Some(report) =
-            crate::quick_files::restore_quick(&self.form, &workspace, self.quick_kind())
-        else {
+        let Some(icon) = quick_files::restore(&self.form, &self.quick_folder(), self.editor_kind()) else {
             return;
         };
-        if let Some(icon) = report.current_icon.filter(|icon| !icon.trim().is_empty()) {
+        if !icon.is_empty() {
             self.current_icon = Some(icon);
         }
         self.read_form();

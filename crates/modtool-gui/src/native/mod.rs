@@ -13,13 +13,13 @@ mod tips;
 mod window;
 
 pub use create::*;
-pub use list_view::*;
+use list_view::*;
 pub use message::*;
 pub use modal::*;
-pub use paint::*;
-pub use tabs::*;
-pub use tips::*;
-pub use window::*;
+use paint::*;
+use tabs::*;
+use tips::*;
+pub(crate) use window::*;
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
