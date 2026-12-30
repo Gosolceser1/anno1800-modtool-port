@@ -31,7 +31,8 @@ fn run_until(what: &str, done: impl Fn() -> bool) {
             help::address()
         );
         pump_messages(10);
-        assert!(drain_events().is_empty(), "the help keeps its events");
+        let events = drain_events();
+        assert!(events.is_empty(), "the help keeps its events: {events:?}");
     }
 }
 

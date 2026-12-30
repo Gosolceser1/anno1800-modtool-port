@@ -663,8 +663,9 @@ fn effect_list_save_writes_validated_packaged_mod() {
     assert!(assets_xml.contains("<Text>Effect List</Text>"));
     assert!(assets_xml.contains("<LineID>15231</LineID>"));
     // The list contained the effect-list GUID 500 (added via $BTADDLIST).
+    let one_line: String = assets_xml.split_whitespace().collect();
     assert!(
-        assets_xml.contains("<GUID>500</GUID>")
+        one_line.contains("<EffectTargetGUIDs><Item><GUID>500</GUID></Item></EffectTargetGUIDs>")
     );
     // Authoritative ModOps validation accepts the generated file.
     assert!(validate_export_modops(&assets_xml).is_ok());

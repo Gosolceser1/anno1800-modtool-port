@@ -263,6 +263,14 @@ pub fn filter_folders(resources: &Resources, filter: &str) -> Vec<String> {
     folders
 }
 
+/// The workforce of all population groups (`FOLDERTOARRAY` 57722).
+pub(crate) fn workforce(resources: &Resources) -> Vec<String> {
+    list_cache_entries(resources, "_lWorkforce")
+        .into_iter()
+        .map(|entry| entry.guid)
+        .collect()
+}
+
 /// Gather every entry matched by a QuickLoad filter (e.g. `"#_pProducts"`,
 /// `"_lWorkforce"`, `"_tFarmsAll;_tFactoriesAll"`), de-duplicated by GUID in
 /// first-seen order.

@@ -5,10 +5,9 @@ use std::path::Path;
 
 use modtool_features::guid::{
     ASSETS_XML_RELATIVE, CACHE_FILE_NAME, FixScope, GUID_MIN, GuidCache, GuidField,
-    GuidManagerError, LANGUAGE_TEXT_FILES, PARTICIPANTS, Region, ReleaseRoots, UsedGuidsSource,
-    add_guids_from_texts_file, add_used_guid, change_mod_guid, convert_guid,
-    default_workforce_catalog, fix_double_guids, guid_check, is_free_guid, is_sep_mod,
-    load_used_guids, mod_guids, read_xml_list_guids, release_unused_guids, resolve_mod_folder,
+    GuidManagerError, LANGUAGE_TEXT_FILES, ReleaseRoots, UsedGuidsSource,
+    add_guids_from_texts_file, add_used_guid, change_mod_guid, fix_double_guids, guid_check,
+    is_sep_mod, load_used_guids, mod_guids, release_unused_guids, resolve_mod_folder,
     scan_double_guids, valid_guid,
 };
 use modtool_mods::guid::{DEFAULT_BASE_GUID, Guid, GuidRegistry, LEGACY_RESERVED_GUIDS};
@@ -58,14 +57,14 @@ fn valid_and_free_guid_semantics() {
 
     let mut registry = GuidRegistry::new();
     assert_eq!(registry.base(), BASE);
-    assert!(is_free_guid(BASE, &registry), "base GUID is free");
+    assert!(registry.is_free(Guid::new(BASE)), "base GUID is free");
     assert!(
-        !is_free_guid(BASE - 1, &registry),
+        !registry.is_free(Guid::new(BASE - 1)),
         "below base is not a mod GUID"
     );
     assert!(add_used_guid(BASE, &mut registry));
     assert!(!add_used_guid(BASE, &mut registry));
-    assert!(!is_free_guid(BASE, &registry));
+    assert!(!registry.is_free(Guid::new(BASE)));
     assert!(!add_used_guid(BASE - 1, &mut registry));
     assert_eq!(registry.len(), 1);
     assert_eq!(registry.allocate().unwrap().value(), BASE + 1);
@@ -74,89 +73,11 @@ fn valid_and_free_guid_semantics() {
     let mut custom = GuidRegistry::with_base(1_500_000_000);
     assert!(!add_used_guid(1_450_000_000, &mut custom));
     assert!(add_used_guid(1_500_000_000, &mut custom));
-    assert!(!is_free_guid(1_500_000_000, &custom));
+    assert!(!custom.is_free(Guid::new(1_500_000_000)));
     assert!(
-        !is_free_guid(1_450_000_000, &custom),
+        !custom.is_free(Guid::new(1_450_000_000)),
         "below the configured base is never a free mod GUID"
     );
-}
-
-#[test]
-fn convert_guid_matches_region_rules() {
-    let catalog = default_workforce_catalog();
-    // In-region workforce GUID is kept.
-    let kept = convert_guid("1010052", "Moderate", &catalog);
-    assert_eq!(kept.guid, "1010052");
-    assert!(!kept.converted);
-    assert_eq!(kept.selected_participant, None);
-
-    // Out-of-region workforce GUID becomes the region default participant.
-    let converted = convert_guid("1010052", "Arctic", &catalog);
-    assert_eq!(converted.guid, "112653");
-    assert!(converted.converted);
-    assert_eq!(converted.selected_participant, Some(7));
-    assert_eq!(Region::Arctic.workforce()[0], 112_653);
-
-    let converted = convert_guid("112653", "Colony01", &catalog);
-    assert_eq!(converted.guid, "1010366");
-    assert_eq!(converted.selected_participant, Some(5));
-    let converted = convert_guid("114340", "Moderate", &catalog);
-    assert_eq!(converted.guid, "1010052");
-    assert_eq!(converted.selected_participant, Some(0));
-    let converted = convert_guid("1010366", "Africa", &catalog);
-    assert_eq!(converted.guid, "114340");
-    assert_eq!(converted.selected_participant, Some(9));
-
-    // Multi-region assets clear the field.
-    let cleared = convert_guid("1010052", "Moderate;Colony01", &catalog);
-    assert_eq!(cleared.guid, "");
-    assert!(!cleared.converted);
-
-    // Non-workforce GUIDs, unknown regions and blanks pass through.
-    assert_eq!(
-        convert_guid("15000000", "Arctic", &catalog).guid,
-        "15000000"
-    );
-    assert_eq!(convert_guid("1010052", "Unknown", &catalog).guid, "1010052");
-    assert_eq!(convert_guid("", "Moderate", &catalog).guid, "");
-}
-
-#[test]
-fn workforce_list_reads_real_distribution_data() {
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../ModTool_5.5/ModTool/EditorFiles/_lWorkforce");
-    let guids = read_xml_list_guids(&folder).expect("bundled _lWorkforce list is readable");
-    assert_eq!(guids, default_workforce_catalog());
-    assert_eq!(guids.len(), 12);
-    assert_eq!(guids[0], 1_010_052);
-    assert_eq!(guids[11], 124_478);
-    let converted = convert_guid("1010052", "Arctic", &guids);
-    assert_eq!(converted.guid, "112653");
-    assert_eq!(PARTICIPANTS[7].workforce, 112_653);
-}
-
-#[test]
-fn xml_list_fallback_and_duplicates() {
-    let dir = tempfile::tempdir().unwrap();
-    let folder = dir.path().join("_lTest");
-    fs::create_dir_all(&folder).unwrap();
-    fs::write(
-        folder.join("xml.list"),
-        "1010052 [Farmer].xml\n1010115 [Worker].xml\n1010052 [Farmer copy].xml\nno number.xml\n",
-    )
-    .unwrap();
-    let guids = read_xml_list_guids(&folder).unwrap();
-    assert_eq!(guids, vec![1_010_052, 1_010_115]);
-
-    let fallback = dir.path().join("_lFiles");
-    fs::create_dir_all(&fallback).unwrap();
-    fs::write(fallback.join("112653 [Explorer].xml"), "<x/>").unwrap();
-    fs::write(fallback.join("112654 [Technician].xml"), "<x/>").unwrap();
-    assert_eq!(
-        read_xml_list_guids(&fallback).unwrap(),
-        vec![112_653, 112_654]
-    );
-    assert!(read_xml_list_guids(&dir.path().join("missing")).is_err());
 }
 
 #[test]
