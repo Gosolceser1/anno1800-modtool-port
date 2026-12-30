@@ -277,6 +277,7 @@ impl ProductModel {
             .index
             .node_for_record(record_index, record)
             .ok_or_else(|| format!("no <Asset> node found for record #{record_index}"))?;
+        let catalog_node = node;
         let merged = crate::loader::merged_asset(editor_files, &record.guid);
         let (document, node) = match &merged {
             Some((document, node)) => (document, *node),
@@ -313,7 +314,7 @@ impl ProductModel {
             });
         let object_id = text_at(&["Values", "Standard", "ID"]);
         let icon_filename = text_at(&["Values", "Standard", "IconFilename"]);
-        let description_guid = text_at(&["Values", "Standard", "InfoDescription"]);
+        let mut description_guid = text_at(&["Values", "Standard", "InfoDescription"]);
         let description_node = find_text_element(loaded, &description_guid);
         // TEXTFORID($VAL); when the node is missing the game text cache is
         // still authoritative. Fall back to the inline Text asset.
@@ -324,9 +325,13 @@ impl ProductModel {
         };
         if description == description_guid {
             description = description_node
-                .and_then(|text_node| document.text_content(text_node))
+                .and_then(|text_node| loaded.document.text_content(text_node))
                 .map(|text| text.into_owned())
                 .unwrap_or_default();
+        }
+        if description_guid.is_empty() {
+            // 50463: an object without description gets its own text.
+            description_guid = free_guid(loaded);
         }
 
         let price = {
@@ -429,7 +434,7 @@ impl ProductModel {
 
         Ok(Self {
             record_index,
-            node,
+            node: catalog_node,
             description_node,
             guid,
             name,
@@ -457,6 +462,44 @@ impl ProductModel {
             trigger,
             cloned: false,
         })
+    }
+
+    /// The product's own copy of its asset, for saving. The loaded catalog
+    /// stays unchanged.
+    pub fn export_copy(
+        &self,
+        loaded: &LoadedCatalog,
+        editor_files: Option<&Path>,
+    ) -> Result<(Document, NodeId), String> {
+        if let Some(record) = loaded.catalog.assets.get(self.record_index)
+            && let Some(copy) = crate::loader::merged_asset(editor_files, &record.guid)
+        {
+            return Ok(copy);
+        }
+        let xml = modtool_anno::splitter::serialize_asset_xml(&loaded.document, self.node)
+            .map_err(|error| error.to_string())?;
+        let document = Document::parse(&xml).map_err(|error| error.to_string())?;
+        let node = document
+            .root_element()
+            .ok_or_else(|| "empty asset".to_owned())?;
+        Ok((document, node))
+    }
+
+    /// `ModToolProductList` (48953): the saved lists with their positions.
+    pub fn apply_product_lists(&mut self, lists: &[(String, String)], texts: &GameTexts) {
+        if lists.is_empty() {
+            return;
+        }
+        self.warehouse_rows.clear();
+        for (id, pos) in lists {
+            if !id.is_empty() && !self.warehouse_rows.iter().any(|row| row.id == *id) {
+                self.warehouse_rows.push(WarehouseRow {
+                    list: texts.text_for_id(id),
+                    id: id.clone(),
+                    pos: pos.clone(),
+                });
+            }
+        }
     }
 
     /// Whether the current GUID is in the clone/mod range and therefore painted
@@ -519,14 +562,8 @@ impl ProductModel {
                         .set_text_content(text_node, &self.description)
                         .map_err(|error| error.to_string())
                 } else {
-                    // The original creates a new Text asset + language entries
-                    // (SAVEPRODUCT 56035-56055 + SAVELANGUAGES). That part of
-                    // the export pipeline is not ported yet; keep the edit in
-                    // the model only instead of corrupting the XML.
-                    Err(
-                        "description text asset is not present; new-description export is not ported"
-                            .to_owned(),
-                    )
+                    // Saving writes the text to the language files.
+                    Err("description text asset is not present".to_owned())
                 }
             }
             ProductField::Price => set_path_text(
@@ -707,6 +744,11 @@ impl ProductModel {
                 &["Values", "Standard", "IconFilename"],
                 icon,
             )?;
+        }
+        // 56064: "-" stands for no ID.
+        match self.object_id.trim() {
+            "" | "-" => remove_path(document, self.node, &["Values", "Standard", "ID"])?,
+            id => set_path_text(document, self.node, &["Values", "Standard", "ID"], id)?,
         }
         if !self.description_guid.trim().is_empty() {
             set_path_text(
@@ -920,8 +962,22 @@ fn collect_warehouse_rows(
         return rows;
     }
     let document = &loaded.document;
+    // GETUSAGELISTS (47483) only looks at the lists named in `xml.list`.
+    let listed: Vec<String> = editor_files
+        .and_then(|dir| {
+            fs::read_to_string(dir.join(PRODUCT_LIST_CACHE_DIR).join("xml.list")).ok()
+        })
+        .map(|text| {
+            text.lines()
+                .filter_map(|line| parse_list_file_name(line.trim()))
+                .map(|(guid, _)| guid)
+                .collect()
+        })
+        .unwrap_or_default();
     for (record_index, asset) in loaded.catalog.assets.iter().enumerate() {
-        if asset.template != "ProductList" {
+        if asset.template != "ProductList"
+            || !listed.is_empty() && !listed.contains(&asset.guid)
+        {
             continue;
         }
         let Some(node) = loaded.index.node_for_record(record_index, asset) else {
@@ -950,6 +1006,7 @@ fn collect_warehouse_rows(
             });
         }
     }
+    rows.sort_by_key(|row| listed.iter().position(|guid| *guid == row.id));
     if rows.is_empty()
         && let Some(editor_files) = editor_files
     {
@@ -1837,17 +1894,33 @@ pub fn load_trigger_state(
     }
 }
 
-/// Compute the first free mod GUID (`GETFREEGUID($G_BASEGUID)`, 57401-57410)
-/// skipping GUIDs present in the catalog.
+/// `GETFREEGUID($G_BASEGUID)` (57401): the first number from the user's base
+/// GUID that no asset and no mod uses. It counts as used from now on.
 pub fn free_guid(loaded: &LoadedCatalog) -> String {
-    let mut candidate = MOD_GUID_BASE;
-    loop {
-        let text = candidate.to_string();
-        if !loaded.catalog.assets.iter().any(|asset| asset.guid == text) {
-            return text;
-        }
-        candidate += 1;
+    free_guid_without(loaded, &[])
+}
+
+fn free_guid_without(loaded: &LoadedCatalog, extra_used: &[u32]) -> String {
+    let session = crate::dialogs::guid_session_base();
+    let used: std::collections::HashSet<u64> = crate::dialogs::used_guids()
+        .into_iter()
+        .filter(|_| session.is_some())
+        .chain(extra_used.iter().map(|&guid| u64::from(guid)))
+        .chain(
+            loaded
+                .catalog
+                .assets
+                .iter()
+                .filter_map(|asset| asset.guid.parse().ok()),
+        )
+        .collect();
+    let guid = (session.unwrap_or(MOD_GUID_BASE)..)
+        .find(|guid| !used.contains(guid))
+        .unwrap_or(MOD_GUID_BASE);
+    if session.is_some() {
+        crate::dialogs::add_used_guid(guid);
     }
+    guid.to_string()
 }
 
 /// Registered creator GUID range for new mod-range GUIDs (updated Anno Mod
@@ -1919,12 +1992,20 @@ pub fn free_guid_with_extra(
     allocator: Option<&GuidAllocator>,
     extra_used: &[u32],
 ) -> String {
-    if let Some(allocator) = allocator
-        && let Some(guid) = allocator.allocate(loaded, extra_used)
-    {
-        return guid;
+    if let Some(allocator) = allocator {
+        let mut used = extra_used.to_vec();
+        if crate::dialogs::guid_session_base().is_some() {
+            let known = crate::dialogs::used_guids();
+            used.extend(known.into_iter().filter_map(|guid| u32::try_from(guid).ok()));
+        }
+        if let Some(guid) = allocator.allocate(loaded, &used) {
+            if let Ok(value) = guid.parse() {
+                crate::dialogs::add_used_guid(value);
+            }
+            return guid;
+        }
     }
-    free_guid(loaded)
+    free_guid_without(loaded, extra_used)
 }
 
 /// Trigger mode for the four radio buttons (`HANDLETRIGGERRADIO`, 57322-57390).
