@@ -221,33 +221,18 @@ impl BuildingApp {
         Ok(())
     }
 
-    pub(super) fn viewer_options(&self, var: &str) -> ModelViewerOptions {
-        let guid = self.form.text(var);
-        let options =
-            ModelViewerOptions::for_model_guid(self.lang, guid.trim()).with_parent(self.form.hwnd);
-        match self.resources.modtool_dir.clone() {
-            Some(dir) => options.with_app_dir(dir),
-            None => options,
+    /// `$APPMODE` for the model viewer.
+    pub(super) fn viewer_mode(&self) -> usize {
+        match self.kind {
+            BuildingKind::Farm => 2,
+            BuildingKind::Factory => 3,
         }
-    }
-
-    pub(super) fn show_viewer_button(&self) {
-        let picture = model_viewer_button_image(self.model_viewer.is_some());
-        self.form
-            .set_image("$BTMODELVIEW", &self.resources, picture);
     }
 
     /// `MODELVIEWER(…, 1)`: open or close the viewer for the GUID in `var`.
-    pub(super) fn toggle_model_viewer(&mut self, var: &str) {
-        if let Some(mut viewer) = self.model_viewer.take() {
-            viewer.close();
-        } else {
-            match open_model_viewer(&self.resources, &self.viewer_options(var)) {
-                Ok(viewer) => self.model_viewer = viewer,
-                Err(error) => self.warn(&error.to_string()),
-            }
-        }
-        self.show_viewer_button();
+    pub(super) fn toggle_model_viewer(&self, var: &str) {
+        let guid = self.form.text(var);
+        model_viewer::toggle(self.lang, &self.resources, &self.texts, &guid, self.viewer_mode());
     }
 
     pub(super) fn with_panel<R>(

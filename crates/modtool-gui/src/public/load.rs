@@ -198,6 +198,7 @@ impl PublicApp {
         // LOADGENERAL (52075)
         self.form.set_focus_var("$DEFIMPORT");
         let _ = drain_events();
+        crate::model_viewer::show_object(&self.resources, &self.texts, &guid, 6);
         self.add_to_history(&guid);
     }
 
