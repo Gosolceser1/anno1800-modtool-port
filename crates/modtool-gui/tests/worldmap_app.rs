@@ -330,24 +330,30 @@ fn a_set_of_sessions_is_saved_and_loaded() {
     assert!(setup.layout.fc_path().is_file());
 }
 
+/// One is enough; the original asks from the second mod on (76818).
 #[test]
 fn other_session_mods_are_disabled_only_with_consent() {
-    let Some(setup) = Setup::new() else { return };
-    let mods = setup.layout.mods_dir();
-    for name in ["Alien1", "Alien2"] {
-        let world = mods
-            .join(name)
-            .join("data/graphics/ui/3d_objects/world_map");
-        std::fs::create_dir_all(&world).unwrap();
-        std::fs::write(world.join("world_map_01.fc"), "").unwrap();
-        let map = mods.join(name).join("data/sessions/maps/one");
-        std::fs::create_dir_all(&map).unwrap();
-        std::fs::write(map.join("one.a7t"), "").unwrap();
+    for names in [&["Alien1"][..], &["Alien1", "Alien2"]] {
+        let Some(setup) = Setup::new() else { return };
+        let mods = setup.layout.mods_dir();
+        for name in names {
+            let world = mods
+                .join(name)
+                .join("data/graphics/ui/3d_objects/world_map");
+            std::fs::create_dir_all(&world).unwrap();
+            std::fs::write(world.join("world_map_01.fc"), "").unwrap();
+            let map = mods.join(name).join("data/sessions/maps/one");
+            std::fs::create_dir_all(&map).unwrap();
+            std::fs::write(map.join("one.a7t"), "").unwrap();
+        }
+        let app = setup.open();
+        let question = format!("{} other sessions were found", names.len());
+        assert!(app.messages().history()[0].starts_with(&question));
+        for name in names {
+            assert!(mods.join(format!("-{name}")).is_dir());
+        }
+        assert_eq!(app.form().listview_count("$WMFLAGS1"), 5);
     }
-    let mut app = setup.open();
-    assert!(app.messages().history()[0].starts_with("2 other sessions were found"));
-    assert!(mods.join("-Alien1").is_dir() && mods.join("-Alien2").is_dir());
-    assert_eq!(app.form().listview_count("$WMFLAGS1"), 5);
 }
 
 #[test]

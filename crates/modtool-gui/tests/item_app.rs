@@ -366,10 +366,10 @@ fn unknown_values_become_a_row() {
     app.test_form().combo_select("$CBRARITY", 5);
     assert_eq!(values(&app), own);
 
-    // The next item does not see the row.
+    // The next item does not have the row, so its own rarity stays selected.
     app.test_reload_with(|item| item.item.rarity = Some("Epic".to_owned()));
     app.test_form().combo_select("$CBRARITY", 5);
-    assert_eq!(app.test_form().combo_selected("$CBRARITY"), None);
+    assert_eq!(app.test_form().combo_selected("$CBRARITY"), Some(3));
 }
 
 #[test]

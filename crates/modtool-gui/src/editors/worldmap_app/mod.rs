@@ -303,11 +303,11 @@ impl WorldMapApp {
         self.fill();
     }
 
-    /// `CHECKALIENSESSIONS` (76808): `false` when the user keeps them. Like the
-    /// original, a single other session mod does not matter.
+    /// `CHECKALIENSESSIONS` (76808): `false` when the user keeps them. The original
+    /// asks only from the second mod on (`> 1` in 76818).
     fn other_sessions_disabled(&mut self) -> bool {
         let others = find_alien_sessions(&self.layout).unwrap_or_default();
-        if others.len() < 2 {
+        if others.is_empty() {
             return true;
         }
         let question = format!(
