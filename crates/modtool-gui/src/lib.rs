@@ -74,6 +74,7 @@ pub mod menu_panel;
 pub mod menu_ui;
 pub mod model_viewer;
 pub mod modman_ui;
+pub mod mouse;
 pub mod native;
 pub mod object_icon;
 pub mod overlay_ui;

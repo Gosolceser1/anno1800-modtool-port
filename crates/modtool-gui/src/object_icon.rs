@@ -30,7 +30,7 @@ pub struct IconContext<'a> {
 }
 
 /// Follow `BaseAssetGUID` while looking for `path` below `Values`.
-fn value(loaded: &LoadedCatalog, guid: &str, path: &[&str]) -> Option<String> {
+pub(crate) fn value(loaded: &LoadedCatalog, guid: &str, path: &[&str]) -> Option<String> {
     let mut guid = guid.trim().to_owned();
     for _ in 0..8 {
         let node: NodeId = loaded.index.node_by_guid(&guid)?;

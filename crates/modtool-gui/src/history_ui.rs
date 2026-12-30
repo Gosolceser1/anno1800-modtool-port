@@ -871,7 +871,7 @@ impl HistoryPanel {
             Ok(written) => {
                 self.last_saved_path = Some(written.clone());
                 let message = translate(self.lang, "Success.");
-                self.set_status(message);
+                self.set_status(message, 1000);
                 Ok(written)
             }
             Err(error) => {
@@ -880,7 +880,7 @@ impl HistoryPanel {
                     self.lang,
                     &format!("ERROR writing to {}", final_path.display()),
                 );
-                self.set_status(message);
+                self.set_status(message, 3000);
                 Err(error)
             }
         }
@@ -897,13 +897,13 @@ impl HistoryPanel {
                 self.last_loaded_path = Some(path.to_path_buf());
                 self.refresh();
                 let message = translate(self.lang, "Success.");
-                self.set_status(message);
+                self.set_status(message, 1000);
                 Ok(report)
             }
             Err(error) => {
                 let message =
                     translate(self.lang, &format!("ERROR reading from {}", path.display()));
-                self.set_status(message);
+                self.set_status(message, 3000);
                 Err(error)
             }
         }
@@ -1151,7 +1151,8 @@ impl HistoryPanel {
         let _ = self.load_workspace_from(&path);
     }
 
-    fn set_status(&mut self, message: String) {
+    fn set_status(&mut self, message: String, clear_ms: u32) {
+        crate::native::status(&message, clear_ms);
         self.last_status = Some(message.clone());
         if let Some(notify) = &self.notify {
             notify(&message);

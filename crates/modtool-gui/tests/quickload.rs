@@ -323,16 +323,16 @@ fn preview_fixture(dir: &Path) -> (std::path::PathBuf, Resources, GameTexts) {
     let app = dir.join("app");
     let files = app.join("EditorFiles");
     let t_all = files.join("_tAll");
-    fs::create_dir_all(files.join("_pProductsBasics")).unwrap();
-    fs::create_dir_all(files.join("_pProductsLuxury")).unwrap();
+    fs::create_dir_all(files.join("_pProductsMODs")).unwrap();
+    fs::create_dir_all(files.join("_pProductsNewMODs")).unwrap();
     fs::create_dir_all(&t_all).unwrap();
     fs::write(
-        files.join("_pProductsBasics/xml.list"),
+        files.join("_pProductsMODs/xml.list"),
         "1500000999 [NoWrapper].xml\n1400000101 [Other Item].xml\n1400000100 [Test Item].xml\n",
     )
     .unwrap();
     fs::write(
-        files.join("_pProductsLuxury/xml.list"),
+        files.join("_pProductsNewMODs/xml.list"),
         "1400000100 [Test Item].xml\n",
     )
     .unwrap();
@@ -878,7 +878,7 @@ fn quickload_delete_selected_mod_in_sandbox_and_guards_shipped_tree() {
     let work = quickload_work_root(&resources);
     let sandbox_editor = work.join("EditorFiles");
     let new_mods = work.join("new_mods");
-    let anno_mods = work.join("mods");
+    let anno_mods = modtool_gui::paths::game_mods_dir(&resources);
 
     // Sandbox library: Basics (original Fish) + MODs (mod GUID 1500000099).
     fs::create_dir_all(sandbox_editor.join("_pProductsBasics")).unwrap();
@@ -1251,7 +1251,7 @@ fn quickload_create_list_writes_selected_rows_to_sandbox() {
         shipped.canonicalize().unwrap_or_else(|_| shipped.clone())
     );
 
-    let mut ql = open(dir.path(), "#_pProducts", 1, 0, &texts);
+    let mut ql = open(dir.path(), "#_pProducts", 0, 0, &texts);
     let rows: Vec<(&str, &str)> = ql
         .items
         .iter()
@@ -1260,6 +1260,7 @@ fn quickload_create_list_writes_selected_rows_to_sandbox() {
     assert_eq!(
         rows,
         vec![
+            ("1010002", "Champagne"),
             ("1010200", "Fish"),
             ("1010203", "Soap"),
             ("1400000100", "Test Item (MOD)"),
@@ -1272,7 +1273,7 @@ fn quickload_create_list_writes_selected_rows_to_sandbox() {
     // Selection order = row order: numeric Fish, numeric MOD Test Item and
     // the non-numeric and zero GUID rows are skipped. The prompt name is
     // trimmed; the list lands in the sandbox work root with CRLF lines.
-    select_rows(&ql, &[0, 2, 3, 4]);
+    select_rows(&ql, &[1, 3, 4, 5]);
     ql.queued_list_name = Some(Some("  My List  ".to_owned()));
     assert!(!click(&mut ql, "$Q_BT_CREATE_LIST", &env));
     assert!(ql.queued_list_name.is_none(), "prompt seam consumed");
@@ -1291,7 +1292,7 @@ fn quickload_create_list_writes_selected_rows_to_sandbox() {
     );
 
     // Non-ASCII list names are kept; a single numeric row works too.
-    select_rows(&ql, &[0]);
+    select_rows(&ql, &[1]);
     ql.queued_list_name = Some(Some("Übung-日本".to_owned()));
     ql.notices.clear();
     assert!(!click(&mut ql, "$Q_BT_CREATE_LIST", &env));
@@ -1303,7 +1304,7 @@ fn quickload_create_list_writes_selected_rows_to_sandbox() {
 
     // All selected rows filtered out by Int(GUID) > 0: folder is created
     // with an empty xml.list (legacy left the folder without the file).
-    select_rows(&ql, &[3]);
+    select_rows(&ql, &[4]);
     ql.queued_list_name = Some(Some("OnlyBad".to_owned()));
     assert!(!click(&mut ql, "$Q_BT_CREATE_LIST", &env));
     assert_eq!(
@@ -1672,7 +1673,7 @@ fn quickload_preview_embeds_strip_in_widened_dialog_and_closes() {
         "<!DOCTYPE ModOps><ModOps></ModOps>",
     )
     .unwrap();
-    let list_path = files.join("_pProductsBasics/xml.list");
+    let list_path = files.join("_pProductsMODs/xml.list");
     let mut list = fs::read_to_string(&list_path).unwrap();
     list.push_str("1400000104 [Broken].xml\n");
     fs::write(&list_path, list).unwrap();
@@ -1915,6 +1916,11 @@ fn rich_editor_files(dir: &Path) -> std::path::PathBuf {
             "_tAll/1010200 [Fische].xml",
             "<ModOps><ModOp Type=\"replace\" GUID=\"1010200\"><Asset><Template>Product</Template>\
              <Values><Standard><GUID>1010200</GUID></Standard></Values></Asset></ModOp></ModOps>",
+        ),
+        (
+            "_tAll/1010203 [Seife_MOD].xml",
+            "<ModOps><ModOp Type=\"replace\" GUID=\"1010203\"><Asset><Template>Product</Template>\
+             <Values><Standard><GUID>1010203</GUID></Standard></Values></Asset></ModOp></ModOps>",
         ),
         (
             "_tAll/111106 [Blaue Lotusblume].xml",

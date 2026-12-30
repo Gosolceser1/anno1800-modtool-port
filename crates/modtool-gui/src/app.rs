@@ -223,7 +223,28 @@ pub(crate) struct PickerSeam {
     pub peek_capture: Option<Vec<String>>,
 }
 
-/// `picker_support::pick_from_filter` with the one-shot test seam.
+/// `QUICKLOAD` with the one-shot test seam: the chosen GUIDs, empty when
+/// cancelled.
+pub(crate) fn pick_quick(
+    seam: &mut PickerSeam,
+    parent: HWND,
+    lang: Lang,
+    resources: &Resources,
+    loaded: Option<&crate::loader::LoadedCatalog>,
+    texts: &GameTexts,
+    request: &crate::quickload::QuickRequest<'_>,
+) -> Vec<String> {
+    if let Some(guids) = seam.picked.take() {
+        return guids
+            .split(';')
+            .filter(|guid| !guid.is_empty())
+            .map(str::to_owned)
+            .collect();
+    }
+    crate::quickload::quick_load(parent, lang, resources, loaded, texts, request)
+}
+
+/// Old form of [`pick_quick`]: one row, first folder.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn pick_filter(
     seam: &mut PickerSeam,
@@ -231,18 +252,14 @@ pub(crate) fn pick_filter(
     lang: Lang,
     resources: &Resources,
     texts: &GameTexts,
-    title0: &str,
-    title1: &str,
+    _title0: &str,
+    _title1: &str,
     filter: &str,
-    width: i32,
-    height: i32,
+    _width: i32,
+    _height: i32,
 ) -> Option<String> {
-    if let Some(guid) = seam.picked.take() {
-        return Some(guid);
-    }
-    picker_support::pick_from_filter(
-        parent, lang, resources, texts, title0, title1, filter, width, height,
-    )
+    let request = crate::quickload::QuickRequest::new(filter, 1);
+    pick_quick(seam, parent, lang, resources, None, texts, &request).pop()
 }
 
 /// `picker_support::pick_from_id_cache` with the one-shot test seam.

@@ -2414,7 +2414,9 @@ impl GlobalSettingsDialog {
     /// and write `mods\<sorter>0GlobalStart\modtool.tag` + `assets.xml`
     /// (`write_mod`).
     pub fn save(&mut self) -> Result<GlobalSaveOutcome, SettingsError> {
-        self.last_status = Some(translate(self.lang, GLOBAL_SAVING_STATUS));
+        let saving = translate(self.lang, GLOBAL_SAVING_STATUS);
+        crate::native::status(&saving, 0);
+        self.last_status = Some(saving);
         for (var, label) in [
             ("$FUNDS_EASY", "Easy"),
             ("$FUNDS_MEDIUM", "Medium"),
@@ -2431,7 +2433,9 @@ impl GlobalSettingsDialog {
         let outcome = state.write_mod(&self.game_dir, self.modtool_first)?;
         self.saved_xml = Some(state.to_modops_xml());
         self.save_outcome = Some(outcome.clone());
-        self.last_status = Some(translate(self.lang, GLOBAL_SUCCESS_STATUS));
+        let success = translate(self.lang, GLOBAL_SUCCESS_STATUS);
+        crate::native::status(&success, 2000);
+        self.last_status = Some(success);
         Ok(outcome)
     }
 

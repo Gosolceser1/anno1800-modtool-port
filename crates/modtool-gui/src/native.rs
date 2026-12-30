@@ -151,16 +151,17 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     GWLP_USERDATA, GWLP_WNDPROC, GetClassNameW, GetClientRect, GetCursorPos, GetMenuItemInfoW,
     GetParent, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
     HMENU, HTCAPTION, HWND_NOTOPMOST, HWND_TOPMOST, IDC_ARROW, IDI_APPLICATION, IsDialogMessageW,
-    IsWindow, IsWindowVisible, LWA_ALPHA, LWA_COLORKEY, LoadCursorW, LoadIconW, MENUITEMINFOW,
-    MF_GRAYED, MF_SEPARATOR, MF_STRING, MIIM_BITMAP, MSG, MessageBoxW, MsgWaitForMultipleObjects,
-    PM_REMOVE, PeekMessageW, QS_ALLINPUT, RegisterClassExW, STM_GETIMAGE, STM_SETIMAGE, SW_HIDE,
-    SW_SHOW, SW_SHOWMINIMIZED, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER,
-    SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetForegroundWindow, SetLayeredWindowAttributes,
-    SetMenuItemInfoW, SetWindowLongPtrW, SetWindowPos, ShowWindow, TPM_RETURNCMD, TPM_RIGHTBUTTON,
-    TrackPopupMenu, TranslateMessage, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_CTLCOLORBTN,
-    WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_DESTROY, WM_ERASEBKGND, WM_KEYDOWN,
-    WM_MOUSEWHEEL, WM_NCDESTROY, WM_NCLBUTTONDOWN, WM_NOTIFY, WM_QUIT, WM_SETFONT, WM_SETTEXT,
-    WNDCLASSEXW, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
+    IsWindow, IsWindowVisible, KillTimer, LWA_ALPHA, LWA_COLORKEY, LoadCursorW, LoadIconW,
+    MENUITEMINFOW, MF_GRAYED, MF_SEPARATOR, MF_STRING, MIIM_BITMAP, MSG, MessageBoxW,
+    MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW, QS_ALLINPUT, RegisterClassExW,
+    STM_GETIMAGE, STM_SETIMAGE, SW_HIDE, SW_SHOW, SW_SHOWMINIMIZED, SW_SHOWNOACTIVATE,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SendMessageW,
+    SetForegroundWindow, SetLayeredWindowAttributes, SetMenuItemInfoW, SetTimer, SetWindowLongPtrW,
+    SetWindowPos, SetWindowTextW, ShowWindow, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu,
+    TranslateMessage, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_CTLCOLORBTN, WM_CTLCOLOREDIT,
+    WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_DESTROY, WM_ERASEBKGND, WM_KEYDOWN, WM_MOUSEWHEEL,
+    WM_NCDESTROY, WM_NCLBUTTONDOWN, WM_NOTIFY, WM_QUIT, WM_SETFONT, WM_SETTEXT, WNDCLASSEXW,
+    WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
 };
 
 use crate::form::{
@@ -262,7 +263,7 @@ pub enum UiEvent {
     MenuCommand { window: isize, id: u32 },
     /// `WM_NOTIFY` (ListView item change etc.).
     Notify { window: isize, id: u32, code: u32 },
-    /// `WM_CONTEXTMENU` on a child/owner.
+    /// Right-click; `target` is the control under the mouse.
     ContextMenu { window: isize, target: isize },
     /// `WM_CLOSE`.
     Close { window: isize },
@@ -270,6 +271,8 @@ pub enum UiEvent {
     Destroyed { window: isize },
     /// A key-down intercepted by the message pump (F1-F10, Enter, Escape, ...).
     Key { vk: u32, ctrl: bool, window: isize },
+    /// Alt + left click on a control (71605); the control does not get it.
+    AltClick { window: isize, target: isize },
     /// `WM_MOUSEWHEEL` not used by a control: `steps` > 0 is up, `x`/`y` are
     /// client coordinates of the form.
     Wheel {
@@ -278,6 +281,23 @@ pub enum UiEvent {
         x: i32,
         y: i32,
     },
+}
+
+impl UiEvent {
+    /// Top-level window the event belongs to.
+    pub fn window(&self) -> isize {
+        match self {
+            Self::Command { window, .. }
+            | Self::MenuCommand { window, .. }
+            | Self::Notify { window, .. }
+            | Self::ContextMenu { window, .. }
+            | Self::AltClick { window, .. }
+            | Self::Close { window }
+            | Self::Destroyed { window }
+            | Self::Wheel { window, .. }
+            | Self::Key { window, .. } => *window,
+        }
+    }
 }
 
 thread_local! {
@@ -291,6 +311,8 @@ thread_local! {
     static AMOUNT_FONTS: RefCell<[isize; 3]> = const { RefCell::new([0; 3]) };
     /// The last created 1600x692 editor window.
     static EDITOR_WINDOW: Cell<isize> = const { Cell::new(0) };
+    /// `$LBAPPTITLE` of the open editor, where `status` writes.
+    static STATUS_LABEL: Cell<isize> = const { Cell::new(0) };
     /// Resources and language of the last created form, for `message_box`.
     static MESSAGE_CONTEXT: RefCell<Option<(Resources, Lang)>> = const { RefCell::new(None) };
     /// Runtime-created HBITMAP handles that are not owned by one control's
@@ -816,7 +838,7 @@ unsafe extern "system" fn wnd_proc(
             WM_CONTEXTMENU => {
                 push_event(UiEvent::ContextMenu {
                     window: hwnd as isize,
-                    target: lparam,
+                    target: wparam as isize,
                 });
                 0
             }
@@ -1678,6 +1700,9 @@ impl NativeForm {
                     UpdateWindow(hwnd);
                 }
             }
+        }
+        if let Some(label) = form.hwnd_by_var("$LBAPPTITLE") {
+            STATUS_LABEL.with(|cell| cell.set(label as isize));
         }
         Ok(form)
     }
@@ -3252,6 +3277,23 @@ impl NativeForm {
     }
 
     /// All rows with `LVIS_SELECTED` set, in ascending order.
+    /// Add or remove `LVS_SINGLESEL`.
+    pub fn listview_allow_multi_select(&self, var: &str, allow: bool) {
+        const LVS_SINGLESEL: isize = 0x0004;
+        let Some(hwnd) = self.hwnd_by_var(var) else {
+            return;
+        };
+        unsafe {
+            let style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+            let style = if allow {
+                style & !LVS_SINGLESEL
+            } else {
+                style | LVS_SINGLESEL
+            };
+            SetWindowLongPtrW(hwnd, GWL_STYLE, style);
+        }
+    }
+
     pub fn listview_selected_rows(&self, var: &str) -> Vec<usize> {
         let Some(hwnd) = self.hwnd_by_var(var) else {
             return Vec::new();
@@ -4419,6 +4461,32 @@ fn is_mouse_message(message: u32) -> bool {
         || (0x02A0..=0x02A3).contains(&message)
 }
 
+/// Turn Alt + left click on a control into [`UiEvent::AltClick`]. The mouse
+/// position decides, so disabled controls work too (`GETCURRENTCONTROL`).
+fn take_alt_click(message: &MSG) -> bool {
+    const WM_LBUTTONDOWN: u32 = 0x0201;
+    const VK_MENU: i32 = 0x12;
+    if message.message != WM_LBUTTONDOWN || unsafe { GetKeyState(VK_MENU) } >= 0 {
+        return false;
+    }
+    unsafe {
+        let window = windows_sys::Win32::UI::WindowsAndMessaging::GetAncestor(message.hwnd, 2);
+        let mut point = message.pt;
+        windows_sys::Win32::Graphics::Gdi::ScreenToClient(window, &mut point);
+        let target = windows_sys::Win32::UI::WindowsAndMessaging::ChildWindowFromPointEx(
+            window, point, 0x0001, /* CWP_SKIPINVISIBLE */
+        );
+        if target.is_null() || target == window {
+            return false;
+        }
+        push_event(UiEvent::AltClick {
+            window: window as isize,
+            target: target as isize,
+        });
+    }
+    true
+}
+
 /// Pure routing decision for the message pump: true when the input message
 /// `message` addressed to `target` must be dropped because
 /// * `target` (or a child-parent ancestor) is disabled, or
@@ -4517,6 +4585,9 @@ pub fn pump_messages(timeout_ms: u32) -> bool {
                 break;
             }
             if should_drop_pump_message(active, message.hwnd, message.message) {
+                continue;
+            }
+            if take_alt_click(&message) {
                 continue;
             }
             // F10 arrives as WM_SYSKEYDOWN.
@@ -4800,6 +4871,35 @@ pub fn editor_origin() -> Option<(i32, i32)> {
         }
         let mut rect: RECT = std::mem::zeroed();
         (GetWindowRect(hwnd, &mut rect) != 0).then_some((rect.left, rect.top))
+    }
+}
+
+/// Timer id of [`status`] on `$LBAPPTITLE`.
+const STATUS_TIMER: usize = 0x5354;
+
+/// `STATUS` (53406): short text in the middle of the editor's title bar.
+/// `clear_ms` > 0 empties it again after that time; 0 keeps it.
+pub fn status(text: &str, clear_ms: u32) {
+    unsafe extern "system" fn clear(label: HWND, _: u32, id: usize, _: u32) {
+        unsafe {
+            KillTimer(label, id);
+            SetWindowTextW(label, [0u16].as_ptr());
+        }
+    }
+    let label = STATUS_LABEL.with(Cell::get) as HWND;
+    let text = wide(text);
+    unsafe {
+        if label.is_null() || IsWindow(label) == 0 {
+            return;
+        }
+        SetWindowTextW(label, text.as_ptr());
+        // The caller goes on working on this thread, so paint now.
+        UpdateWindow(label);
+        if clear_ms > 0 {
+            SetTimer(label, STATUS_TIMER, clear_ms, Some(clear));
+        } else {
+            KillTimer(label, STATUS_TIMER);
+        }
     }
 }
 

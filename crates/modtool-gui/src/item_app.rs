@@ -2260,16 +2260,7 @@ impl ItemApp {
         if let Some(preview) = self.item_preview.as_mut() {
             let hwnd = preview.hwnd() as isize;
             let escape = matches!(event, UiEvent::Key { vk: 0x1B, .. });
-            let targets_preview = match &event {
-                UiEvent::Close { window }
-                | UiEvent::Destroyed { window }
-                | UiEvent::Command { window, .. }
-                | UiEvent::MenuCommand { window, .. }
-                | UiEvent::Notify { window, .. }
-                | UiEvent::ContextMenu { window, .. }
-                | UiEvent::Wheel { window, .. }
-                | UiEvent::Key { window, .. } => *window == hwnd,
-            };
+            let targets_preview = event.window() == hwnd;
             if targets_preview || escape {
                 let closed = preview.handle_event(event);
                 if closed || preview.is_closed() {

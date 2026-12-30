@@ -2262,16 +2262,7 @@ impl PublicApp {
             return false;
         };
         let hwnd = viewer.hwnd() as isize;
-        let targets_viewer = match &event {
-            UiEvent::Close { window }
-            | UiEvent::Destroyed { window }
-            | UiEvent::Command { window, .. }
-            | UiEvent::MenuCommand { window, .. }
-            | UiEvent::Notify { window, .. }
-            | UiEvent::ContextMenu { window, .. }
-            | UiEvent::Wheel { window, .. }
-            | UiEvent::Key { window, .. } => *window == hwnd,
-        };
+        let targets_viewer = event.window() == hwnd;
         let escape = matches!(event, UiEvent::Key { vk: 0x1B, .. });
         if targets_viewer || escape {
             let closed = viewer.handle_event(event);
