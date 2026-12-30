@@ -88,6 +88,11 @@ impl NativeForm {
         if hwnd.is_null() {
             return Err("CreateWindowExW failed for the top-level form window".to_owned());
         }
+        // AutoIt's windows start without focus lines and underlined letters
+        // (state 3, read from the original's interpreter); Tab shows them.
+        unsafe {
+            SendMessageW(hwnd, WM_UPDATEUISTATE, 3 << 16 | 1 /* UIS_SET */, 0)
+        };
         BACKGROUNDS.with_borrow_mut(|colors| colors.insert(hwnd as isize, window.background));
         if editor {
             EDITOR_WINDOW.set(hwnd as isize);

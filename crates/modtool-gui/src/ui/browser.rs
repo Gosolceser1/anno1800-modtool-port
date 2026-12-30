@@ -7,7 +7,9 @@ use std::ptr::{null, null_mut};
 
 use windows_sys::Win32::Foundation::{HWND, SysAllocString, SysFreeString, SysStringLen};
 use windows_sys::Win32::System::Ole::OleInitialize;
-use windows_sys::Win32::UI::WindowsAndMessaging::{CreateWindowExW, WS_CHILD, WS_VISIBLE};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, WS_CHILD, WS_EX_CLIENTEDGE, WS_VISIBLE,
+};
 use windows_sys::core::{BSTR, GUID, HRESULT};
 use windows_sys::w;
 
@@ -54,8 +56,9 @@ impl Browser {
         unsafe {
             OleInitialize(null());
             AtlAxWinInit();
+            // The original's browser has a sunken edge.
             let host = CreateWindowExW(
-                0,
+                WS_EX_CLIENTEDGE,
                 w!("AtlAxWin"),
                 w!("Shell.Explorer.2"),
                 WS_CHILD | WS_VISIBLE,

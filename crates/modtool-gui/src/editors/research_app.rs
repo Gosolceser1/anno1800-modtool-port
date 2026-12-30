@@ -126,7 +126,7 @@ impl ResearchApp {
         self.show_populations();
         let trigger = self.editor.data.trigger_state.clone();
         self.window.show_trigger(&trigger);
-        self.window.form.listview_select(OBJECTS, 0);
+        self.window.form.listview_click(OBJECTS, 0);
         self.show_selected();
     }
 

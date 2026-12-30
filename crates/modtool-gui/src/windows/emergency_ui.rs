@@ -55,6 +55,9 @@ impl<'a> EmergencyDialog<'a> {
         silent: bool,
     ) -> Result<Self, String> {
         let form = create_form("F41", parent, lang, resources)?;
+        for (column, width) in [160, 70, 150].into_iter().enumerate() {
+            form.listview_set_column_width(LIST, column, width);
+        }
         form.set_topmost(true);
         Ok(Self {
             form,

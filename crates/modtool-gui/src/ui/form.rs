@@ -408,7 +408,7 @@ pub const fn forced_style(kind: Kind) -> u32 {
         Kind::Input => WS_TABSTOP,
         Kind::Edit => 0x4 | WS_TABSTOP, // ES_MULTILINE | WS_TABSTOP
         Kind::Combo => WS_TABSTOP,
-        Kind::ListView => LVS_REPORT,
+        Kind::ListView => LVS_REPORT | WS_TABSTOP, // read from the running original
         Kind::Pic => 0xE,    // SS_BITMAP; the image is stretched to the control
         Kind::Updown => 0x2, // UDS_SETBUDDYINT
         // GUICtrlCreateTab docs: forced $TCS_TOOLTIPS, $WS_TABSTOP, $WS_CLIPSIBLINGS.

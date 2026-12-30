@@ -619,7 +619,7 @@ impl MenuPanel {
         self.choose_tile(slot, &host.form.text(&button_var(slot)), shown);
         self.redraw(host);
         let command = self
-            .show_context_menu(host)
+            .show_context_menu(slot, host)
             .and_then(|id| host.form.menu_var_by_id(id));
         if let Some(command) = command {
             self.menu_command(command, host);
@@ -627,7 +627,7 @@ impl MenuPanel {
     }
 
     /// Captions (52412), then the chosen command.
-    fn show_context_menu(&self, host: &PanelHost<'_>) -> Option<u32> {
+    fn show_context_menu(&self, slot: usize, host: &PanelHost<'_>) -> Option<u32> {
         let (form, texts, lang) = (host.form, &*host.texts, host.lang);
         let icons = host.icons();
         let layout = menu_layout(host.resources);
@@ -694,7 +694,7 @@ impl MenuPanel {
             };
             set(var, &text, true);
         }
-        form.show_menu_var("$MBUILDMENUCONTEXT", true)
+        form.show_menu_var("$MBUILDMENUCONTEXT", Some(&button_var(slot)))
     }
 
     /// `CHECKCUSTOMMENU` (71764): run a command of that menu. Afterwards the

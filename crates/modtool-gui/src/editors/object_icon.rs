@@ -3,11 +3,18 @@
 //! (43666): the object's icon blended over a backdrop at the button's size.
 
 use std::path::{Path, PathBuf};
+use std::ptr::null_mut;
+use std::sync::OnceLock;
 
 use image::{Rgba, RgbaImage};
 use modtool_core::asset_xml::NodeId;
 use modtool_core::path::SafeRelativePath;
 use modtool_features::icons::{IconCategory, icon_category};
+use windows_sys::Win32::Graphics::GdiPlus::{
+    GdipCreateBitmapFromScan0, GdipDeleteGraphics, GdipDisposeImage, GdipDrawImageRectI,
+    GdipGetImageGraphicsContext, GdipSetInterpolationMode, GdiplusStartup, GdiplusStartupInput,
+    GpImage, InterpolationModeHighQualityBicubic,
+};
 
 use crate::data::loader::LoadedCatalog;
 use crate::data::texts::GameTexts;
@@ -112,22 +119,7 @@ impl IconContext<'_> {
         backdrop: &str,
         (width, height): (u32, u32),
     ) -> Option<RgbaImage> {
-        let back = self
-            .resources
-            .res_file(backdrop)
-            .or_else(|| self.resources.res_file(DEFAULT_BACKDROP))
-            .and_then(|path| decode_image(&path).ok())
-            .map(|back| resize_bicubic(&back, width, height));
-        let front = icon
-            .and_then(|path| decode_image(path).ok())
-            .map(|front| resize_bicubic(&front, width, height));
-        match (back, front) {
-            (Some(mut back), Some(front)) => {
-                alpha_blend_over(&mut back, &front);
-                Some(back)
-            }
-            (back, front) => back.or(front),
-        }
+        blended(self.resources, icon, backdrop, (width, height))
     }
 
     /// `_GDIBLENDIMAGES`: blend `icon` over `backdrop` and put it on `var`.
@@ -140,8 +132,7 @@ impl IconContext<'_> {
     /// `GUICTRLSETPNG($CONTROL, $APPRES & file)`: a `res` picture on the
     /// default backdrop, resized to the control.
     pub fn set_res_png(&self, form: &NativeForm, var: &str, file: &str) {
-        let file = self.resources.res_file(file);
-        self.blend(form, var, file.as_deref(), DEFAULT_BACKDROP);
+        show_res_picture(self.resources, form, var, file);
     }
 
     /// `CONTROLSETIMAGE($CONTROL, $G_FRONT)`: a `res` picture on
@@ -149,6 +140,12 @@ impl IconContext<'_> {
     pub fn control_set_image(&self, form: &NativeForm, var: &str, file: &str) {
         let file = self.resources.res_file(file);
         self.blend(form, var, file.as_deref(), "bt_empty.bmp");
+    }
+
+    /// `CONTROLSETIMAGE($CONTROL, $FILE, $FILE)`: a `res` picture in the size
+    /// of the control.
+    pub(crate) fn show_plain_file(&self, form: &NativeForm, var: &str, file: &str) {
+        self.blend(form, var, self.resources.res_file(file).as_deref(), file);
     }
 
     /// `CONTROLSETIMAGE($CONTROL, $ODICTICONS.Item($ID), $BACK)`: only the
@@ -213,6 +210,39 @@ impl IconContext<'_> {
     }
 }
 
+/// `icon` over `backdrop` in the given size.
+fn blended(
+    resources: &Resources,
+    icon: Option<&Path>,
+    backdrop: &str,
+    (width, height): (u32, u32),
+) -> Option<RgbaImage> {
+    let picture = |path: &Path| Some(resize_bicubic(&decode_image(path).ok()?, width, height));
+    let back = resources
+        .res_file(backdrop)
+        .or_else(|| resources.res_file(DEFAULT_BACKDROP))
+        .and_then(|path| picture(&path));
+    let image = match (back, icon.and_then(picture)) {
+        (Some(mut back), Some(front)) => {
+            alpha_blend_over(&mut back, &front);
+            back
+        }
+        (back, front) => back.or(front)?,
+    };
+    Some(premultiplied(image))
+}
+
+/// `GUICTRLSETPNG` with a `res` picture, for windows without game data.
+pub(crate) fn show_res_picture(resources: &Resources, form: &NativeForm, var: &str, file: &str) {
+    let file = resources.res_file(file);
+    let image = form
+        .control_size(var)
+        .and_then(|size| blended(resources, file.as_deref(), DEFAULT_BACKDROP, size));
+    if let Some(image) = image {
+        form.set_image_rgba(var, &image);
+    }
+}
+
 /// Existing file at `path`, or the `.dds` sibling when `path` names a
 /// missing `.png`.
 fn existing_icon_file(path: PathBuf) -> Option<PathBuf> {
@@ -257,15 +287,64 @@ pub(crate) fn resolve_icon_path(resources: &Resources, icon: &str) -> Option<Pat
 /// High-quality bicubic resize (`_GDIPlus_ImageResize` default
 /// `$GDIP_INTERPOLATIONMODE_HIGHQUALITYBICUBIC`, 43667–43673).
 pub(crate) fn resize_bicubic(image: &RgbaImage, width: u32, height: u32) -> RgbaImage {
-    if image.width() == width && image.height() == height {
-        return image.clone();
+    gdip_resize(image, width, height).unwrap_or_else(|| {
+        let filter = image::imageops::FilterType::CatmullRom;
+        image::imageops::resize(image, width, height, filter)
+    })
+}
+
+/// The resize of GDI+ itself: no other one gives its darkened edges.
+fn gdip_resize(image: &RgbaImage, width: u32, height: u32) -> Option<RgbaImage> {
+    static STARTED: OnceLock<bool> = OnceLock::new();
+    let started = *STARTED.get_or_init(|| {
+        let input = GdiplusStartupInput {
+            GdiplusVersion: 1,
+            ..Default::default()
+        };
+        let mut token = 0;
+        unsafe { GdiplusStartup(&mut token, &input, null_mut()) == 0 }
+    });
+    if !started || image.is_empty() || width == 0 || height == 0 {
+        return None;
     }
-    image::imageops::resize(
-        image,
-        width,
-        height,
-        image::imageops::FilterType::CatmullRom,
-    )
+    // GDI+ keeps its pixels as BGRA.
+    let swapped = |mut image: RgbaImage| {
+        image.pixels_mut().for_each(|pixel| pixel.0.swap(0, 2));
+        image
+    };
+    const ARGB: i32 = 0x26200A; // PixelFormat32bppARGB
+    let bitmap = |pixels: *const u8, width: u32, height: u32| {
+        let mut bitmap = null_mut();
+        let (w, h, stride) = (width as i32, height as i32, width as i32 * 4);
+        unsafe { GdipCreateBitmapFromScan0(w, h, stride, ARGB, pixels, &mut bitmap) };
+        bitmap.cast::<GpImage>()
+    };
+    let source = swapped(image.clone());
+    let mut target = RgbaImage::new(width, height);
+    let from = bitmap(source.as_ptr(), image.width(), image.height());
+    let to = bitmap(target.as_mut_ptr(), width, height);
+    let mut graphics = null_mut();
+    let done = unsafe {
+        let done = GdipGetImageGraphicsContext(to, &mut graphics) == 0
+            && GdipSetInterpolationMode(graphics, InterpolationModeHighQualityBicubic) == 0
+            && GdipDrawImageRectI(graphics, from, 0, 0, width as i32, height as i32) == 0;
+        GdipDeleteGraphics(graphics);
+        GdipDisposeImage(to);
+        GdipDisposeImage(from);
+        done
+    };
+    done.then(|| swapped(target))
+}
+
+/// `_GDIPLUS_BITMAPCREATEHBITMAPFROMBITMAP`: the colours times the
+/// alpha channel, which a button wants (11876).
+pub(crate) fn premultiplied(mut image: RgbaImage) -> RgbaImage {
+    for pixel in image.pixels_mut() {
+        let alpha = u32::from(pixel.0[3]);
+        pixel.0 = pixel.0.map(|value| (u32::from(value) * alpha / 255) as u8);
+        pixel.0[3] = alpha as u8;
+    }
+    image
 }
 
 /// GDI+ `DrawImageRect` SourceOver composite of `src` over `dst` in place
@@ -302,5 +381,20 @@ pub(crate) fn alpha_blend_over(dst: &mut RgbaImage, src: &RgbaImage) {
                 ]),
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Read from the original's picture of the 16x32 arrow button.
+    #[test]
+    fn a_resized_picture_gets_the_dark_edge_of_gdi_plus() {
+        let back = RgbaImage::from_pixel(30, 21, Rgba([219, 207, 167, 255]));
+        let small = premultiplied(resize_bicubic(&back, 16, 32));
+        assert_eq!(small.get_pixel(8, 16).0, [219, 207, 167, 255]);
+        let edge = small.get_pixel(0, 16).0;
+        assert!((160..=170).contains(&edge[0]) && edge[3] < 255, "{edge:?}");
     }
 }

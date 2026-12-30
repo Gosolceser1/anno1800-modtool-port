@@ -65,7 +65,7 @@ pub fn ask_guid(
     let form = NativeForm::create(&window, table.leak(), &[], resources, lang, options)
         .map_err(|error| eprintln!("warning: GETUSERGUID: {error}"))
         .ok()?;
-    form.set_focus_var(INPUT);
+    form.focus_and_select(INPUT);
     let window = GuidWindow {
         form,
         lang,

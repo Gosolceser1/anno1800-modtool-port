@@ -64,7 +64,7 @@ impl WorldMapApp {
         let rows = self.form.listview_selected_rows("$WMLIST");
         self.change_waypoints(|editor| editor.delete_route_points(&rows));
         if let Some(last) = self.form.listview_count("$WMLIST").checked_sub(1) {
-            self.form.listview_select("$WMLIST", last);
+            self.form.listview_click("$WMLIST", last);
             self.draw();
         }
     }

@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use modtool_features::modmanager::{ModManager, list_icon, mod_get_guid};
 use windows_sys::Win32::Foundation::HWND;
 
+use crate::editors::object_icon::show_res_picture;
 use crate::program::app::APP_TITLE;
 use crate::program::paths::replace_mod;
 use crate::program::resources::Resources;
@@ -150,7 +151,7 @@ impl ModManDialog {
         };
         let title = format!("{} {page}", translate(self.lang, title));
         self.form.set_text("$LBLMODTOOL", &title);
-        self.form.set_image("$BTSWITCHMOD", &self.resources, icon);
+        show_res_picture(&self.resources, &self.form, "$BTSWITCHMOD", icon);
         fit_label(&self.form, "$LBLSOURCE", &self.folder(List::Source));
         self.refresh(List::Source);
     }

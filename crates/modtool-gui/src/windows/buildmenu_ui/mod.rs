@@ -234,7 +234,7 @@ impl<'a> CustomWindow<'a> {
         }
         window.fill_list();
         if window.options.force_guid.is_none() {
-            window.form.listview_select(LIST, 0);
+            window.form.listview_click(LIST, 0);
             window.row_chosen();
         }
         // The shown object is the start of a new one (75874).

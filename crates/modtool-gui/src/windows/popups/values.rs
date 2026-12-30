@@ -72,7 +72,7 @@ impl Entry {
     }
 
     fn run(self, parent: HWND) -> Option<Vec<String>> {
-        self.form.set_focus_var(INPUTS[0]);
+        self.form.focus_and_select(INPUTS[0]);
         run_blocking(self, parent, ModalDesaturation::block(parent)).result
     }
 }

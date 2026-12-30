@@ -76,32 +76,30 @@ impl NativeForm {
     /// `GUICtrlSetData` / `GUICtrlSetState` for a menu item.
     pub fn set_menu_item(&self, menu_var: &str, item_var: &str, text: &str, enabled: bool) {
         use windows_sys::Win32::UI::WindowsAndMessaging::{
-            MF_BYCOMMAND, MF_GRAYED, MF_STRING, ModifyMenuW,
+            MFS_ENABLED, MFS_GRAYED, MIIM_STATE, MIIM_STRING,
         };
         let (Some(menu), Some(&id)) = (self.menu_for_var(menu_var), self.menu_items.get(item_var))
         else {
             return;
         };
-        let state = if enabled {
-            MF_STRING
-        } else {
-            MF_STRING | MF_GRAYED
+        let mut info: MENUITEMINFOW = unsafe { std::mem::zeroed() };
+        info.cbSize = size_of::<MENUITEMINFOW>() as u32;
+        // Not ModifyMenuW: that takes the picture away.
+        info.fMask = MIIM_STRING | MIIM_STATE;
+        info.fState = if enabled { MFS_ENABLED } else { MFS_GRAYED };
+        let mut text = wide(text);
+        info.dwTypeData = text.as_mut_ptr();
+        unsafe {
+            SetMenuItemInfoW(menu, id, 0 /* by command */, &info)
         };
-        with_wide(text, |text| unsafe {
-            ModifyMenuW(menu, id, MF_BYCOMMAND | state, id as usize, text);
-        });
     }
 
-    /// Show a named popup menu at the cursor (or below its owner control) and
-    /// return the chosen command id.
-    pub fn show_menu_var(&self, menu_var: &str, at_cursor: bool) -> Option<u32> {
+    /// `SHOWMENU` (59927): a named popup menu below a control, or else at the
+    /// cursor. Returns the chosen command id.
+    pub fn show_menu_var(&self, menu_var: &str, below: Option<&str>) -> Option<u32> {
         let menu = self.menu_for_var(menu_var)?;
-        let anchor = self
-            .menus
-            .iter()
-            .find(|m| m.var == menu_var)
-            .and_then(|m| self.hwnd_by_var(m.owner));
-        self.show_menu_handle(menu, anchor, at_cursor)
+        let anchor = below.and_then(|var| self.hwnd_by_var(var));
+        self.show_menu_handle(menu, anchor, anchor.is_none())
     }
 
     /// `_GUICTRLMENU_SETITEMBMP`: the picture in front of a menu item, in

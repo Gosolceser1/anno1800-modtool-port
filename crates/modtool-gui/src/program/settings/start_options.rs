@@ -145,7 +145,7 @@ impl<'a> StartOptions<'a> {
     }
 
     fn select(&self, row: usize) {
-        self.form.listview_select(self.list(), row);
+        self.form.listview_click(self.list(), row);
         self.show_cargo();
     }
 
@@ -165,7 +165,7 @@ impl<'a> StartOptions<'a> {
         self.form.set_text(&var, good);
         self.form.set_text(&amount_var(slot), amount);
         if !self.icons.set_plain(&self.form, &var, good, EMPTY) {
-            self.form.set_image(&var, self.icons.resources, EMPTY);
+            self.icons.show_plain_file(&self.form, &var, EMPTY); // 65159
         }
     }
 

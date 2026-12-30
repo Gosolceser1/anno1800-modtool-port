@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use modtool_gui::program::resources::Resources;
 use modtool_gui::ui::form::Lang;
-use modtool_gui::ui::native::{UiEvent, drain_events};
+use modtool_gui::ui::native::{UiEvent, drain_events, inspect};
 use modtool_gui::ui::tool_dialog::ToolDialog;
 use modtool_gui::windows::fertility_ui::{FertilityDialog, check_var};
 use windows_sys::Win32::Foundation::RECT;
@@ -68,6 +68,15 @@ fn saves_imports_and_restores() {
             .join("Temp/Fertility/000000 [FarmFix].xml")
             .is_file()
     );
+    // The tab control does not cover them.
+    let row = dialog.form.hwnd_by_var(&check_var(0, POTATO)).unwrap();
+    let drawn = inspect::drawn(row).unwrap();
+    let red = |x| drawn.get_pixel(x, 10).0[0];
+    let (sand, black) = (
+        (20..100).any(|x| red(x) == 0xDB),
+        (20..100).any(|x| red(x) < 0x60),
+    );
+    assert!(sand && black, "text on the window colour");
     assert_eq!(state(&dialog, 0, POTATO), 1);
     assert_eq!(state(&dialog, AFRICA, GRAIN), 0);
 

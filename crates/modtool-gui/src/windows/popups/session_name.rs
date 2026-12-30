@@ -146,7 +146,7 @@ impl<'a> SessionWindow<'a> {
             self.form.listview_add_row(LIST, std::slice::from_ref(name));
         }
         if !self.model.layouts.is_empty() {
-            self.form.listview_select(LIST, 0);
+            self.form.listview_click(LIST, 0);
             self.choose_layout(0);
         }
     }
