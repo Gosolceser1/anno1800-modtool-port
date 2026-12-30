@@ -1655,11 +1655,11 @@ fn save_language_files_format_escaping_and_dictionary_update() {
         assert!(path.is_file(), "missing {}", path.display());
     }
 
-    let expected = "<ModOps>\n  <ModOp Type=\"add\" Path=\"/TextExport/Texts\">\n\
-\t\t<Text>\n\t\t\t<GUID>1400000009</GUID>\n\t\t\t<Text>Farmer Workforce</Text>\n\t\t</Text>\n\
-\t\t<Text>\n\t\t\t<GUID>1400000001</GUID>\n\t\t\t<Text>Name &amp; &lt;name&gt;</Text>\n\t\t</Text>\n\
-\t\t<Text>\n\t\t\t<GUID>1400000002</GUID>\n\t\t\t<Text>Desc &amp; &lt;more&gt;</Text>\n\t\t</Text>\n\
-\t</ModOp>\n</ModOps>\n";
+    let expected = "<ModOps>\r\n  <ModOp Type=\"add\" Path=\"/TextExport/Texts\">\r\n\
+\x20\x20\x20\x20<Text>\r\n      <GUID>1400000009</GUID>\r\n      <Text>Farmer Workforce</Text>\r\n    </Text>\r\n\
+\x20\x20\x20\x20<Text>\r\n      <GUID>1400000001</GUID>\r\n      <Text>Name &amp; &lt;name&gt;</Text>\r\n    </Text>\r\n\
+\x20\x20\x20\x20<Text>\r\n      <GUID>1400000002</GUID>\r\n      <Text>Desc &amp; &lt;more&gt;</Text>\r\n    </Text>\r\n\
+\x20\x20</ModOp>\r\n</ModOps>";
     assert_eq!(read_file(&gui_dir.join("texts_english.xml")), expected);
     assert_eq!(read_file(&gui_dir.join("texts_taiwanese.xml")), expected);
     assert_mod_entries(
@@ -1697,7 +1697,7 @@ fn save_language_files_format_escaping_and_dictionary_update() {
     assert_eq!(report.files.len(), 11);
     assert_eq!(
         read_file(&gui_dir.join("texts_french.xml")),
-        "<ModOps>\n  <ModOp Type=\"add\" Path=\"/TextExport/Texts\">\n\t\t<Text>\n\t\t\t<GUID>1400000003</GUID>\n\t\t\t<Text>Only name</Text>\n\t\t</Text>\n\t</ModOp>\n</ModOps>\n"
+        "<ModOps>\r\n  <ModOp Type=\"add\" Path=\"/TextExport/Texts\">\r\n    <Text>\r\n      <GUID>1400000003</GUID>\r\n      <Text>Only name</Text>\r\n    </Text>\r\n  </ModOp>\r\n</ModOps>"
     );
     assert_eq!(dictionary.text_for_id("1400000003"), "Only name");
     assert!(dictionary.contains_key("1400000004"));
@@ -1711,7 +1711,7 @@ fn save_language_files_format_escaping_and_dictionary_update() {
         .expect("save empty");
     assert_eq!(report.entries_per_file, 0);
     let empty_expected =
-        "<ModOps>\n  <ModOp Type=\"add\" Path=\"/TextExport/Texts\">\n\t</ModOp>\n</ModOps>\n";
+        "<ModOps>\r\n  <ModOp Type=\"add\" Path=\"/TextExport/Texts\">\r\n  </ModOp>\r\n</ModOps>";
     for language in Language::ALL {
         assert_eq!(
             read_file(&gui_dir.join(language.text_file_name())),
@@ -1769,12 +1769,12 @@ fn save_language_file_single_with_extras_and_no_dictionary_update() {
         .save_language_file(&target, &input)
         .expect("save single file");
     assert_eq!(count, 4);
-    let expected = "<ModOps>\n  <ModOp Type=\"add\" Path=\"/TextExport/Texts\">\n\
-\t\t<Text>\n\t\t\t<GUID>1500000009</GUID>\n\t\t\t<Text>Chain product</Text>\n\t\t</Text>\n\
-\t\t<Text>\n\t\t\t<GUID>1500000002</GUID>\n\t\t\t<Text>Object</Text>\n\t\t</Text>\n\
-\t\t<Text>\n\t\t\t<GUID>1500000003</GUID>\n\t\t\t<Text>Description</Text>\n\t\t</Text>\n\
-\t\t<Text>\n\t\t\t<GUID>1500000001</GUID>\n\t\t\t<Text>Skin A &amp; B</Text>\n\t\t</Text>\n\
-\t</ModOp>\n</ModOps>\n";
+    let expected = "<ModOps>\r\n  <ModOp Type=\"add\" Path=\"/TextExport/Texts\">\r\n\
+\x20\x20\x20\x20<Text>\r\n      <GUID>1500000009</GUID>\r\n      <Text>Chain product</Text>\r\n    </Text>\r\n\
+\x20\x20\x20\x20<Text>\r\n      <GUID>1500000002</GUID>\r\n      <Text>Object</Text>\r\n    </Text>\r\n\
+\x20\x20\x20\x20<Text>\r\n      <GUID>1500000003</GUID>\r\n      <Text>Description</Text>\r\n    </Text>\r\n\
+\x20\x20\x20\x20<Text>\r\n      <GUID>1500000001</GUID>\r\n      <Text>Skin A &amp; B</Text>\r\n    </Text>\r\n\
+\x20\x20</ModOp>\r\n</ModOps>";
     assert_eq!(read_file(&target), expected);
     assert_mod_entries(
         &target,
@@ -2722,4 +2722,30 @@ fn refresh_texts_loads_mod_language_files_en_de_and_skips_disabled_or_missing() 
     );
     assert_eq!(report, RefreshTextsReport::default());
     assert!(none.is_empty());
+}
+
+/// `texts_english.xml` of a mod that ModTool 5.5 itself saved.
+#[test]
+fn language_files_are_byte_equal_to_the_original() {
+    let saved = "<ModOps>\r\n  <ModOp Type=\"add\" Path=\"/TextExport/Texts\">\r\n    <Text>\r\n      \
+                 <GUID>1400000000</GUID>\r\n      <Text>Beweis Getreide</Text>\r\n    </Text>\r\n  \
+                 </ModOp>\r\n</ModOps>";
+    assert_eq!(
+        modtool_features::translation::language_file_xml([("1400000000", "Beweis Getreide")]),
+        saved
+    );
+    // A description of several lines keeps no carriage return.
+    let text = modtool_features::translation::language_file_xml([("1400000000", "a\r\nb")]);
+    assert!(text.contains("<Text>a\nb</Text>"));
+}
+
+/// 44131: codes 58-64 stay, so a semicolon is kept.
+#[test]
+fn clean_string_is_the_same_everywhere() {
+    use modtool_features::{buildmenu, editors, editors_objects};
+    for (name, clean) in [("A;B c", "a;b_c"), ("Ä?ß.é", "aess_e")] {
+        assert_eq!(buildmenu::clean_string(name), clean);
+        assert_eq!(editors::clean_string(name, 1), clean);
+        assert_eq!(editors_objects::clean_string(name, 1), clean);
+    }
 }

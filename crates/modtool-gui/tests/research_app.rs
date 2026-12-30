@@ -1212,7 +1212,7 @@ fn research_help_panel_finder_catalog_and_pickers() {
     app.test_click("$BTTRIGGERUNHIDEPOPULATION");
     assert_eq!(
         app.test_form().text("$BTTRIGGERUNHIDEPOPULATION"),
-        "Gelehrte"
+        "Scholars"
     );
     assert_eq!(
         app.test_form().text("$ITRIGGERUNHIDEPOPULATIONGUID"),

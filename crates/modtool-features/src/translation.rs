@@ -2114,10 +2114,7 @@ impl GameTextDictionary {
     /// Port of `SAVELANGUAGE` (53908–53958): write one `<ModOps>` language
     /// file with the chain, name, description and extra entries.
     ///
-    /// The output is deterministic UTF-8/LF, built with XML escaping and no
-    /// external BeautifyXML. The original's hard-coded tab layout is kept for
-    /// the `<ModOp>`/`<Text>` body; the external formatter's indentation and
-    /// declaration are not reproduced. Returns the number of `<Text>` entries.
+    /// Returns the number of `<Text>` entries.
     pub fn save_language_file(
         &self,
         target: &Path,
@@ -2125,7 +2122,14 @@ impl GameTextDictionary {
     ) -> Result<usize, TranslationError> {
         let entries = self.language_entries(input);
         let count = entries.len();
-        write_text(target, &render_language_file(&entries))?;
+        write_text(
+            target,
+            &language_file_xml(
+                entries
+                    .iter()
+                    .map(|(guid, text)| (guid.as_str(), text.as_str())),
+            ),
+        )?;
         Ok(count)
     }
 
@@ -2142,7 +2146,11 @@ impl GameTextDictionary {
     ) -> Result<SaveLanguagesReport, TranslationError> {
         let entries = self.language_entries(input);
         let entries_per_file = entries.len();
-        let content = render_language_file(&entries);
+        let content = language_file_xml(
+            entries
+                .iter()
+                .map(|(guid, text)| (guid.as_str(), text.as_str())),
+        );
         let mut files = Vec::new();
         for language in Language::ALL {
             let target = gui_dir.join(language.text_file_name());
@@ -2558,16 +2566,21 @@ fn remove_any_text_entries(
     Ok(matches.len())
 }
 
-/// `SAVELANGUAGE`'s raw `<ModOps>` layout, with text node escaping.
-fn render_language_file(entries: &[(String, String)]) -> String {
-    let mut output = String::from("<ModOps>\n  <ModOp Type=\"add\" Path=\"/TextExport/Texts\">\n");
+/// A language file of a mod as `BeautifyXML.exe` leaves it (53957): CRLF, two
+/// spaces per level, no line break at the end.
+pub fn language_file_xml<'a>(entries: impl IntoIterator<Item = (&'a str, &'a str)>) -> String {
+    let mut output =
+        String::from("<ModOps>\r\n  <ModOp Type=\"add\" Path=\"/TextExport/Texts\">\r\n");
     for (guid, text) in entries {
-        output.push_str("\t\t<Text>\n");
-        output.push_str(&format!("\t\t\t<GUID>{}</GUID>\n", escape_xml_text(guid)));
-        output.push_str(&format!("\t\t\t<Text>{}</Text>\n", escape_xml_text(text)));
-        output.push_str("\t\t</Text>\n");
+        // The original's XML parser turns every line break into one LF.
+        let text = text.replace("\r\n", "\n").replace('\r', "\n");
+        output.push_str(&format!(
+            "    <Text>\r\n      <GUID>{}</GUID>\r\n      <Text>{}</Text>\r\n    </Text>\r\n",
+            escape_xml_text(guid),
+            escape_xml_text(&text)
+        ));
     }
-    output.push_str("\t</ModOp>\n</ModOps>\n");
+    output.push_str("  </ModOp>\r\n</ModOps>");
     output
 }
 

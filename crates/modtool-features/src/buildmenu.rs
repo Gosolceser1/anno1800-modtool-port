@@ -814,57 +814,9 @@ impl IconTable {
     }
 }
 
-/// `CLEANSTRING($NAME)` (44131–44168) with the default `$LOW = 1`.
-///
-/// The mapping order matches the AutoIt source: remove `| ? \ „ “ " * ' < = >
-/// : ,`; map `/ → -`, `@ → _`, `. → _`; map white space to `_`; lower-case;
-/// transliterate umlauts; finally replace every character outside `0-9 a-z`
-/// (and the already inserted `_`) with `_`.
-///
-/// The original loops `For $T = 1 To StringLen($NAME)` but performs the same
-/// idempotent replacement on every pass; a single pass is equivalent.
+/// `CLEANSTRING($NAME)` (44131) with its default `$LOW = 1`.
 pub fn clean_string(name: &str) -> String {
-    let mut out = String::with_capacity(name.len());
-    for ch in name.chars() {
-        let mapped: &str = match ch {
-            '|' | '?' | '\\' | '„' | '“' | '"' | '*' | '\'' | '<' | '=' | '>' | ':' | ',' => "",
-            '/' => "-",
-            '@' => "_",
-            '.' => "_",
-            ' ' => "_",
-            'Ä' => "Ae",
-            'Ü' => "Ue",
-            'Ö' => "Oe",
-            'ä' => "ae",
-            'ü' => "ue",
-            'ö' => "oe",
-            'ß' => "ss",
-            'é' => "e",
-            other => {
-                let lower = other.to_ascii_lowercase();
-                if lower.is_ascii_lowercase() || lower.is_ascii_digit() || lower == '_' {
-                    out.push(lower);
-                } else {
-                    out.push('_');
-                }
-                continue;
-            }
-        };
-        for c in mapped.chars() {
-            out.push(c);
-        }
-    }
-    // The final ASCII filter of CLEANSTRING: keep only 0-9, a-z and `_`.
-    out.to_lowercase()
-        .chars()
-        .map(|c| {
-            if c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect()
+    crate::editors::clean_string(name, 1)
 }
 
 fn validate_token(value: &str, what: &str) -> Result<String, BuildMenuError> {

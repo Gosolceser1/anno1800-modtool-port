@@ -522,76 +522,15 @@ pub fn autoit_int(value: &str) -> i64 {
     }
 }
 
-/// `CLEANSTRING($NAME, $LOW = 1)` (44131–44182).
-///
-/// `low = 0`: strip/replace characters only; `low = 1`: additionally space →
-/// `_`, umlaut/`é` transliteration, lower-case and ASCII sanitisation;
-/// `low = 2`: umlaut/`é` transliteration without lower-casing. The original
-/// replaces `.` with `_` before trying to remove `.xml`, so that removal never
-/// matches and a `.xml` suffix survives as `_xml` in every mode (`Icon.xml`
-/// → `icon_xml` for `low = 1`, `Icon_xml` for `low = 2`/`0`); the port keeps
-/// the same order.
+/// `CLEANSTRING($NAME, $LOW)` (44131).
 pub fn clean_string(name: &str, low: u8) -> String {
-    let mut value = name.to_owned();
-    for ch in [
-        '|', '?', '\\', '„', '“', '"', '*', '\'', '<', '=', '>', ':', ',',
-    ] {
-        value = value.replace(ch, "");
-    }
-    value = value
-        .chars()
-        .map(|ch| match ch {
-            '/' => '-',
-            '@' | '.' => '_',
-            _ => ch,
-        })
-        .collect();
-    if low == 1 {
-        value = value.replace(' ', "_");
-        value = value.replace(".xml", "");
-        for (from, to) in [
-            ("Ä", "Ae"),
-            ("Ü", "Ue"),
-            ("Ö", "Oe"),
-            ("ä", "ae"),
-            ("ü", "ue"),
-            ("ö", "oe"),
-            ("ß", "ss"),
-            ("é", "e"),
-        ] {
-            value = value.replace(from, to);
-        }
-        value = value.to_lowercase();
-        value = value
-            .chars()
-            .map(|ch| {
-                let code = ch as u32;
-                if !(48..=57).contains(&code)
-                    && !(65..=90).contains(&code)
-                    && !(97..=122).contains(&code)
-                {
-                    '_'
-                } else {
-                    ch
-                }
-            })
-            .collect();
-    } else if low == 2 {
-        value = value.replace(".xml", "");
-        for (from, to) in [
-            ("Ä", "Ae"),
-            ("Ü", "Ue"),
-            ("Ö", "Oe"),
-            ("ä", "ae"),
-            ("ü", "ue"),
-            ("ö", "oe"),
-            ("ß", "ss"),
-            ("é", "e"),
-        ] {
-            value = value.replace(from, to);
-        }
-    }
-    value
+    use crate::translation::CleanStringMode;
+    let mode = match low {
+        1 => CleanStringMode::Lower,
+        2 => CleanStringMode::KeepCase,
+        _ => CleanStringMode::Other,
+    };
+    crate::translation::clean_string(name, mode)
 }
 
 /// `TEXTFORID($ITEMID, $CLEAN = 0)` (44854–44868) for a borrowed name map.
