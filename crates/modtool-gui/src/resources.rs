@@ -15,6 +15,7 @@ use std::sync::{Mutex, PoisonError};
 
 use modtool_features::icons::IconLibrary;
 use modtool_features::modmanager::CompatibilityList;
+use modtool_features::translation::GameLanguage;
 
 use crate::form::Lang;
 use crate::texts::GameTexts;
@@ -310,12 +311,18 @@ impl Resources {
     }
 
     fn read_texts(&self, lang: Lang) -> Option<GameTexts> {
-        let path = self
-            .texts_path(lang)
-            .or_else(|| self.texts_path(Lang::English))?;
-        GameTexts::load(&path)
-            .map_err(|error| eprintln!("warning: {error}"))
-            .ok()
+        [lang, Lang::English].into_iter().find_map(|lang| {
+            let table = crate::paths::uses_home().then(|| {
+                let name = GameLanguage::from_language(lang).cache_file_name();
+                crate::paths::home(self).join("Temp").join(name)
+            });
+            if let Some(texts) = table.and_then(|path| GameTexts::load_table(&path).ok()) {
+                return Some(texts);
+            }
+            GameTexts::load(&self.texts_path(lang)?)
+                .map_err(|error| eprintln!("warning: {error}"))
+                .ok()
+        })
     }
 
     /// Read the texts from the files again (start-up).

@@ -1,9 +1,7 @@
 //! Game text cache used by `TEXTFORID` (AssetEditor.decoded.au3 44854-44866).
 //!
-//! The original loads `Temp/texts_<language>.cache`, built from the game's
-//! `data/config/gui/texts_<language>.xml`. The Rust port parses the game XML
-//! directly with `quick-xml` (pure Rust streaming parser) and exposes the same
-//! `GUID -> text` lookup. English is the default language, German is opt-in.
+//! The original reads `Temp/texts_<language>.cache`, made of the texts that the
+//! editors need. The game's `texts_<language>.xml` is only read without it.
 
 use std::collections::HashMap;
 use std::fs::File;
@@ -104,6 +102,14 @@ impl GameTexts {
                 _ => {}
             }
         }
+        Ok(Self {
+            map: Arc::new(RwLock::new(map)),
+        })
+    }
+
+    /// The text table in `Temp` (`CREATELANGUAGE`, 44247).
+    pub fn load_table(path: &Path) -> std::io::Result<Self> {
+        let map = modtool_features::translation::read_text_table(path)?;
         Ok(Self {
             map: Arc::new(RwLock::new(map)),
         })
@@ -254,5 +260,17 @@ mod tests {
         assert_eq!(empty.text_for_id("1010253"), "1010253");
         // Missing ids fall back to the trimmed id itself.
         assert_eq!(texts.text_for_id(" 424242 "), "424242");
+    }
+
+    /// The table names objects through their skin; a text that is not in it
+    /// belongs to nothing the editors show.
+    #[test]
+    fn the_table_decides_which_texts_exist() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("texts_English.cache");
+        std::fs::write(&path, "80154->Imperial Command Ship\r\n").unwrap();
+        let texts = GameTexts::load_table(&path).unwrap();
+        assert_eq!(texts.text_for_id("80154"), "Imperial Command Ship");
+        assert_eq!(texts.text_for_id("999"), "999");
     }
 }

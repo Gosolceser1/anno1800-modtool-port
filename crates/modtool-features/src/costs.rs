@@ -110,6 +110,29 @@ impl CostSlot {
     }
 }
 
+/// What a cost slot shows for the item at `index` (51218-51245): nothing
+/// without an amount, a default material without an ingredient, no amount for 0.
+pub fn shown_cost(ingredient: &str, amount: &str, africa: bool, index: usize) -> Option<CostSlot> {
+    if amount.is_empty() {
+        return None;
+    }
+    let default = if africa {
+        MATERIAL_AFRICA[index]
+    } else {
+        MATERIAL_DEFAULT[index]
+    };
+    let ingredient = if ingredient.is_empty() {
+        default
+    } else {
+        ingredient
+    };
+    let amount = if autoit_int(amount) == 0 { "" } else { amount };
+    Some(CostSlot {
+        ingredient: ingredient.to_owned(),
+        amount: amount.to_owned(),
+    })
+}
+
 /// One maintenance slot.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct MaintenanceSlot {
@@ -165,7 +188,6 @@ impl FarmFactoryCosts {
         let mut costs = Self::default();
         let root = doc.root();
         let read_limit = limit_ingredients.clamp(1, COST_SLOTS);
-        let clear_limit = limit_ingredients.min(COST_SLOTS);
         let mut assets: Vec<NodeId> = Vec::new();
         if let Some(root_element) = doc.root_element()
             && doc.name(root_element) == Some("Asset")
@@ -200,23 +222,8 @@ impl FarmFactoryCosts {
                         .child_text(*item, "Amount")
                         .map(|text| text.trim().to_owned())
                         .unwrap_or_default();
-                    // 51222: an entry without an amount leaves the slot empty.
-                    if amount.is_empty() {
-                        continue;
-                    }
-                    if ingredient.is_empty() {
-                        // Original fallback: the slot's default material for
-                        // the asset's region (51226-51236).
-                        let fallback = if costs.africa {
-                            MATERIAL_AFRICA[index]
-                        } else {
-                            MATERIAL_DEFAULT[index]
-                        };
-                        costs.ingredients[index].ingredient = fallback.to_owned();
-                        costs.ingredients[index].amount = amount;
-                    } else {
-                        costs.ingredients[index].ingredient = ingredient;
-                        costs.ingredients[index].amount = amount;
+                    if let Some(slot) = shown_cost(&ingredient, &amount, costs.africa, index) {
+                        costs.ingredients[index] = slot;
                     }
                 }
             }
@@ -245,14 +252,6 @@ impl FarmFactoryCosts {
                 }
             }
             break;
-        }
-
-        // Zero amounts are cleared in the UI (51239-51244), keeping the
-        // ingredient that is still shown in its slot.
-        for slot in costs.ingredients.iter_mut().take(clear_limit) {
-            if autoit_int(&slot.amount) == 0 {
-                slot.amount.clear();
-            }
         }
         costs
     }

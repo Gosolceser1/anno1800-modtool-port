@@ -10,6 +10,7 @@ use modtool_features::translation::{GameLanguage, Language};
 use modtool_gui::form::Lang;
 use modtool_gui::resources::Resources;
 use modtool_gui::startup::{Started, StartupKeys, run_startup};
+use modtool_gui::texts::GameTexts;
 use windows_sys::Win32::Foundation::{HWND, LPARAM};
 use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
@@ -337,18 +338,26 @@ fn a_later_start_only_adds_new_mods_to_the_collection() {
 }
 
 #[test]
-fn a_new_language_needs_no_new_caches_but_a_moved_program_does() {
+fn a_new_language_or_a_moved_program_gets_new_caches() {
     let setup = Setup::new().finished();
     setup.save_settings(|settings| {
         settings.language = Language::French;
         settings.game_language = GameLanguage::from_language(Language::French);
         settings.last_product = "5010".to_owned();
     });
-    let cache = setup.home().join("Temp/icons.cache");
-    write(&cache, "5010->C:\\old.png\r\n");
+    let table = setup.home().join("Temp/texts_french.cache");
+    assert!(!table.exists());
     let started = setup.start(DEFAULTS).unwrap();
     assert_eq!(started.settings.last_product, "5010");
     drop(started);
+    let texts = GameTexts::load_table(&table).unwrap();
+    assert_eq!(texts.text_for_id("5010"), "Coffee");
+
+    // With its text table nothing is made again.
+    let cache = setup.home().join("Temp/icons.cache");
+    fs::remove_file(setup.home().join("Temp/app_running")).unwrap();
+    write(&cache, "5010->C:\\old.png\r\n");
+    assert!(setup.start(DEFAULTS).is_some());
     let text = fs::read_to_string(&cache).unwrap();
     assert_eq!(text, "5010->C:\\old.png\r\n");
 
