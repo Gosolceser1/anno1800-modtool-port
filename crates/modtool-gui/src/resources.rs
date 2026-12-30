@@ -266,7 +266,14 @@ impl Resources {
     pub fn load_texts(&self, lang: Lang) -> Option<GameTexts> {
         let path = self.texts_path(lang)?;
         match GameTexts::load(&path) {
-            Ok(texts) => Some(texts),
+            Ok(mut texts) => {
+                if crate::paths::uses_home() {
+                    let file = lang.game_text_file();
+                    texts.overlay_mods(&crate::paths::game_mods_dir(self), file);
+                    texts.overlay_mods(&crate::paths::new_mods_dir(self), file);
+                }
+                Some(texts)
+            }
             Err(error) => {
                 eprintln!("warning: {error}");
                 None
