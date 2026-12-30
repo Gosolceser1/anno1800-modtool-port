@@ -1182,9 +1182,11 @@ impl VehicleApp {
             return;
         }
         match event {
-            UiEvent::Close { window } | UiEvent::Destroyed { window }
-                if window == self.form.hwnd as isize =>
-            {
+            UiEvent::Close { window } if window == self.form.hwnd as isize => {
+                self.save_quick_state();
+                self.quit = true;
+            }
+            UiEvent::Destroyed { window } if window == self.form.hwnd as isize => {
                 self.quit = true;
             }
             UiEvent::Command { window, id, code } if window == self.form.hwnd as isize => {

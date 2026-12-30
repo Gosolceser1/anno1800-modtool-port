@@ -673,7 +673,12 @@ fn effect_list_save_writes_validated_packaged_mod() {
     assert!(modops.errors().next().is_none());
 
     let tag = fs::read_to_string(folder.join("modtool.tag")).unwrap();
-    assert_eq!(tag, "[ModTool]\nEffect list\n\nGUIDs used:\n1400000077\n");
+    assert_eq!(tag, "[ModTool]\r\nEffect list\r\n");
+    for cache in ["_lEffectsMODs", "_lEffects", "_tAll"] {
+        let copy = editor_files.join(cache).join("1400000077 [my_list_MOD].xml");
+        assert_eq!(fs::read_to_string(copy).unwrap(), assets_xml, "{cache}");
+    }
+    assert_eq!(texts.text_for_id("1400000077"), "My List");
     for file in LANGUAGE_TEXT_FILES {
         let text_xml = fs::read_to_string(folder.join("data/config/gui").join(file)).unwrap();
         assert!(text_xml.contains("<GUID>1400000077</GUID>"));

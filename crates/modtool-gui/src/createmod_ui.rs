@@ -1,6 +1,6 @@
 //! The "Export MOD" window (`CREATEMOD`, AutoIt 53064–53283) and everything it
 //! writes: the mod folder in `new_mods` with `assets.xml`, icon, model
-//! (`FIXMODEL`), texts, `modtool.tag` and `modinfo.json`, and the installed
+//! (`FIXMODEL`), texts, `modtool.tag`, and the installed
 //! copy in the game's mods (`AUTOINSTALL`, 54390).
 //!
 //! An editor fills a [`CreateModRequest`] and calls [`open_create_mod`]. Tests
@@ -16,33 +16,24 @@
 //! * "Save" is disabled while the name cannot be a folder name. The original
 //!   closes the window without saving.
 //! * The mod being exported is not reported as a duplicate of itself.
-//! * `modinfo.json` is written for every mod. The original's `MAKEJSON` looks
-//!   in the wrong folder and writes a version that the mod loader rejects.
-//! * `modtool.desc` is written when there is a description.
+//! * `modinfo.Json` (public buildings) goes into the folder of the mod. The
+//!   original's `MAKEJSON` misses it when the names start with `_`.
 //!
 //! It never writes into the original program folder.
 
 use std::fs;
-use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::UI::WindowsAndMessaging::{IsWindow, SendMessageW};
 
-use modtool_core::path::SafeRelativePath;
 use modtool_features::buildmenu::clean_string;
 use modtool_features::export::{
-    ExportLayout, ExportPlan, ExportRequest, ExtraResource, InstallOptions, ModelCopyReport,
-    ModelDimensions, OverwritePolicy, derive_export_names, editor_tag_type, fix_model, plan_export,
-    render_export_outputs, vehicle_skin_language_entries,
+    ExportLayout, ExportPlan, ExportRequest, InstallOptions, ModelCopyReport, ModelDimensions,
+    OverwritePolicy, build_mod, plan_export,
 };
 use modtool_features::modmanager::{mod_delete, mod_get_guid};
-use modtool_features::translation::SaveLanguageInput;
-use modtool_mods::{
-    CollisionPolicy, DlcDependant, DlcDependency, GuidRangeDeclaration, InstallOutcome,
-    InstallRequest, LegacyEditor, ModInfo, ModOpsDocument, ModStore,
-};
+use modtool_mods::{InstallOutcome, LegacyEditor, ModOpsDocument};
 
 use crate::app::APP_TITLE;
 use crate::desaturate::ModalDesaturation;
@@ -52,10 +43,7 @@ use crate::infomsg_ui::{InfoMsg, InfoMsgOptions};
 use crate::native::{
     CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages, status,
 };
-use crate::packaging::{
-    ASSETS_XML_RELATIVE_PATH, LANGUAGE_TEXT_FILES, MOD_GUID_BASE, ModPackageRequest, TextEntry,
-    package_mod, sanitize_mod_folder_name,
-};
+use crate::packaging::{ASSETS_XML_RELATIVE_PATH, MOD_GUID_BASE, sanitize_mod_folder_name};
 use crate::resources::Resources;
 
 /// Form id in `form_data_extra`.
@@ -72,8 +60,6 @@ pub const DOUBLE_GUID_EXTRA_WIDTH: i32 = 240;
 pub const BASE_GUID_LOWEST: u32 = MOD_GUID_BASE;
 /// `$GGTARGET` folder default name (`new_mods`).
 pub const DEFAULT_NEW_MODS_DIR: &str = "new_mods";
-/// Legacy `MAKEJSON` file name (superseded by `modinfo.json`).
-pub const LEGACY_MODINFO_FILE: &str = "modinfo.Json";
 /// `$COL_SHADE` (38610 = `0xE0DAB4`, RGB warm beige/tan), ListView background
 /// in F14 and the per-row shade of duplicate rows in `$G_DBLLIST`.
 pub const COL_SHADE: u32 = 14_735_028;
@@ -147,8 +133,6 @@ fn paint_duplicate_list_rows(form: &NativeForm) {
 // Mod name and metadata helpers
 // ---------------------------------------------------------------------------
 
-static STAGE_COUNTER: AtomicU64 = AtomicU64::new(0);
-
 /// `CLEANSTRING` (44131–44182) as used by `CREATEMOD` (53166, 53231):
 /// lowercase ASCII `[a-z0-9_]`, umlauts transliterated, spaces, `.` and `/`
 /// (after the legacy intermediate `-` passes the final ASCII filter) become
@@ -191,272 +175,6 @@ pub fn target_mod_dir(layout: &ExportLayout, cleaned_mod_name: &str) -> PathBuf 
     layout
         .new_mods_dir
         .join(target_folder_name(layout, cleaned_mod_name))
-}
-
-/// Parse a comma/semicolon/newline separated list of mod IDs
-/// (`ModDependencies`, `LoadAfterIds`, `IncompatibleIds`, `DeprecateIds`).
-/// Tokens are trimmed; empty tokens are ignored; `"*"` is kept as the late
-/// phase marker of `LoadAfterIds`.
-pub fn parse_id_list(raw: &str) -> Result<Vec<String>, String> {
-    let mut ids = Vec::new();
-    for part in raw.split([',', ';', '\n', '\r']) {
-        let token = part.trim();
-        if token.is_empty() {
-            continue;
-        }
-        if token.chars().any(char::is_control) {
-            return Err(format!(
-                "invalid mod ID {token:?}: IDs must not contain control characters"
-            ));
-        }
-        ids.push(token.to_owned());
-    }
-    Ok(ids)
-}
-
-/// Parse `DLCDependencies` from `"ThePassage:required, Seatower:partly"`
-/// (separators `,`, `;` or newlines; dependants `required`, `partly`,
-/// `atLeastOneRequired`). Empty tokens are ignored; duplicates and unknown
-/// dependants are rejected.
-pub fn parse_dlc_dependencies(raw: &str) -> Result<Vec<DlcDependency>, String> {
-    let mut out: Vec<DlcDependency> = Vec::new();
-    for part in raw.split([',', ';', '\n', '\r']) {
-        let token = part.trim();
-        if token.is_empty() {
-            continue;
-        }
-        let Some((dlc, dependant)) = token.split_once(':') else {
-            return Err(format!(
-                "invalid DLC dependency {token:?}; expected DLC:dependant (required, partly or atLeastOneRequired)"
-            ));
-        };
-        let dlc = dlc.trim();
-        if dlc.is_empty() {
-            return Err(format!("DLC dependency {token:?} has an empty DLC name"));
-        }
-        let dependant: DlcDependant = dependant.trim().parse()?;
-        if out.iter().any(|existing| existing.dlc == dlc) {
-            return Err(format!("duplicate DLC dependency {dlc:?}"));
-        }
-        out.push(DlcDependency::new(dlc, dependant));
-    }
-    Ok(out)
-}
-
-/// Anno 1800 `modinfo.json` fields collected by the calling editor.
-///
-/// The dialog writes `modinfo.json` through
-/// [`modtool_mods::ModInfo`]/`package_mod` after `ModInfo::validate`; the
-/// default [`ModInfo::build`](CreateModInfo::build) ModID is
-/// `modtool_<cleaned mod name>` unless [`CreateModInfo::mod_id`] is set, the
-/// default version is `1.0.0` and the default description falls back to the
-/// request/export description.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CreateModInfo {
-    /// `ModID`; `None` derives `modtool_<cleaned mod name>`. `Some("")` is
-    /// rejected by `ModInfo::validate`.
-    pub mod_id: Option<String>,
-    /// `Version` (`MAJOR.Minor.patch`, default `1.0.0`).
-    pub version: String,
-    /// `Category` English text (e.g. `Buildings`, `Items`).
-    pub category: String,
-    /// `Description` English text; empty falls back to the request/export
-    /// description.
-    pub description: String,
-    /// `CreatorName`; `None`/empty falls back to `layout.author`.
-    pub creator: Option<String>,
-    /// `CreatorContact`.
-    pub creator_contact: Option<String>,
-    /// `ModDependencies`.
-    pub mod_dependencies: Vec<String>,
-    /// `LoadAfterIds` (`"*"` = late loading phase).
-    pub load_after_ids: Vec<String>,
-    /// `DeprecateIds`.
-    pub deprecate_ids: Vec<String>,
-    /// `IncompatibleIds`.
-    pub incompatible_ids: Vec<String>,
-    /// `DLCDependencies`.
-    pub dlc_dependencies: Vec<DlcDependency>,
-    /// `KnownIssues` (English entries).
-    pub known_issues: Vec<String>,
-    /// `ModioResourceId`.
-    pub modio_resource_id: Option<u64>,
-    /// `GuidRanges` declarations.
-    pub guid_ranges: Vec<GuidRangeDeclaration>,
-}
-
-impl CreateModInfo {
-    /// Metadata with the mandatory `Category` and the modern default
-    /// `Version = "1.0.0"`.
-    pub fn new(category: impl Into<String>) -> Self {
-        Self {
-            mod_id: None,
-            version: "1.0.0".to_owned(),
-            category: category.into(),
-            description: String::new(),
-            creator: None,
-            creator_contact: None,
-            mod_dependencies: Vec::new(),
-            load_after_ids: Vec::new(),
-            deprecate_ids: Vec::new(),
-            incompatible_ids: Vec::new(),
-            dlc_dependencies: Vec::new(),
-            known_issues: Vec::new(),
-            modio_resource_id: None,
-            guid_ranges: Vec::new(),
-        }
-    }
-
-    pub fn with_mod_id(mut self, id: impl Into<String>) -> Self {
-        self.mod_id = Some(id.into());
-        self
-    }
-
-    pub fn with_version(mut self, version: impl Into<String>) -> Self {
-        self.version = version.into();
-        self
-    }
-
-    pub fn with_category(mut self, category: impl Into<String>) -> Self {
-        self.category = category.into();
-        self
-    }
-
-    pub fn with_description(mut self, description: impl Into<String>) -> Self {
-        self.description = description.into();
-        self
-    }
-
-    pub fn with_creator(mut self, creator: impl Into<String>) -> Self {
-        self.creator = Some(creator.into());
-        self
-    }
-
-    pub fn with_creator_contact(mut self, contact: impl Into<String>) -> Self {
-        self.creator_contact = Some(contact.into());
-        self
-    }
-
-    pub fn with_mod_dependencies<I, S>(mut self, ids: I) -> Self
-    where
-        I: IntoIterator<Item = S>,
-        S: Into<String>,
-    {
-        self.mod_dependencies = ids.into_iter().map(Into::into).collect();
-        self
-    }
-
-    pub fn with_load_after_ids<I, S>(mut self, ids: I) -> Self
-    where
-        I: IntoIterator<Item = S>,
-        S: Into<String>,
-    {
-        self.load_after_ids = ids.into_iter().map(Into::into).collect();
-        self
-    }
-
-    pub fn with_deprecate_ids<I, S>(mut self, ids: I) -> Self
-    where
-        I: IntoIterator<Item = S>,
-        S: Into<String>,
-    {
-        self.deprecate_ids = ids.into_iter().map(Into::into).collect();
-        self
-    }
-
-    pub fn with_incompatible_ids<I, S>(mut self, ids: I) -> Self
-    where
-        I: IntoIterator<Item = S>,
-        S: Into<String>,
-    {
-        self.incompatible_ids = ids.into_iter().map(Into::into).collect();
-        self
-    }
-
-    pub fn with_dlc_dependencies(mut self, dependencies: Vec<DlcDependency>) -> Self {
-        self.dlc_dependencies = dependencies;
-        self
-    }
-
-    pub fn with_known_issue(mut self, issue: impl Into<String>) -> Self {
-        self.known_issues.push(issue.into());
-        self
-    }
-
-    pub fn with_modio_resource_id(mut self, id: u64) -> Self {
-        self.modio_resource_id = Some(id);
-        self
-    }
-
-    pub fn with_guid_ranges(mut self, declarations: Vec<GuidRangeDeclaration>) -> Self {
-        self.guid_ranges = declarations;
-        self
-    }
-
-    /// Build and validate the modern `modinfo.json` model for the cleaned mod
-    /// name. `default_creator` is normally `ExportLayout::author`;
-    /// `default_description` is the effective request/export description
-    /// (empty = omit `Description`).
-    pub fn build(
-        &self,
-        mod_name: &str,
-        default_creator: &str,
-        default_description: &str,
-    ) -> Result<ModInfo, String> {
-        let mod_id = match &self.mod_id {
-            Some(id) => id.trim().to_owned(),
-            None => format!("modtool_{mod_name}"),
-        };
-        let mut info = ModInfo::new(mod_id, self.version.trim(), self.category.trim(), mod_name);
-        let description = if self.description.trim().is_empty() {
-            default_description.trim()
-        } else {
-            self.description.trim()
-        };
-        if !description.is_empty() {
-            info = info.with_description_english(description);
-        }
-        let creator = self
-            .creator
-            .as_deref()
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .unwrap_or_else(|| default_creator.trim());
-        if !creator.is_empty() {
-            info = info.with_creator(creator);
-        }
-        if let Some(contact) = &self.creator_contact
-            && !contact.trim().is_empty()
-        {
-            info = info.with_creator_contact(contact.trim());
-        }
-        if !self.mod_dependencies.is_empty() {
-            info = info.with_mod_dependencies(self.mod_dependencies.iter().cloned());
-        }
-        if !self.load_after_ids.is_empty() {
-            info = info.with_load_after_ids(self.load_after_ids.iter().cloned());
-        }
-        if !self.deprecate_ids.is_empty() {
-            info = info.with_deprecate_ids(self.deprecate_ids.iter().cloned());
-        }
-        if !self.incompatible_ids.is_empty() {
-            info = info.with_incompatible_ids(self.incompatible_ids.iter().cloned());
-        }
-        for dependency in &self.dlc_dependencies {
-            info = info.with_dlc_dependency(dependency.dlc.trim(), dependency.dependant);
-        }
-        for issue in &self.known_issues {
-            info = info.with_known_issue_english(issue.clone());
-        }
-        if let Some(id) = self.modio_resource_id {
-            info = info.with_modio_resource_id(id);
-        }
-        if !self.guid_ranges.is_empty() {
-            info = info.with_guid_ranges(self.guid_ranges.clone());
-        }
-        info.validate().map_err(|error| error.to_string())?;
-        Ok(info)
-    }
 }
 
 /// `AUTOINSTALL` / checkbox defaults (`$G_AUTOINSTALL = 1`,
@@ -509,17 +227,11 @@ impl CreateModInstall {
 /// Complete input of one `CREATEMOD` dialog session.
 ///
 /// `export` carries the caller's save XML, outputs, names, registry, icon,
-/// model and extra resources; [`CreateModInfo`] supplies the modern
-/// `modinfo.json` fields; `description` is the `modtool.desc` body.
+/// model and extra resources.
 #[derive(Debug, Clone)]
 pub struct CreateModRequest {
     /// Caller export request (`$SAVENAME`, `$ONAME`, `$MODEL`, outputs, ...).
     pub export: ExportRequest,
-    /// Modern Anno 1800 `modinfo.json` fields.
-    pub info: CreateModInfo,
-    /// `modtool.desc` body; `None` falls back to `export.description` when
-    /// non-empty.
-    pub description: Option<String>,
     /// `AUTOINSTALL` / checkbox defaults.
     pub install: CreateModInstall,
     /// Count shown in `GUIDs used (N total)` (`UBound($G_USEDGUIDS)`); `None`
@@ -531,18 +243,10 @@ pub struct CreateModRequest {
 }
 
 impl CreateModRequest {
-    /// Request with defaults: `info` category = tag type / editor tag type,
-    /// version `1.0.0`, no description override, legacy install defaults.
+    /// Request with the default settings.
     pub fn new(export: ExportRequest) -> Self {
-        let category = export
-            .tag_type
-            .clone()
-            .filter(|value| !value.trim().is_empty())
-            .unwrap_or_else(|| editor_tag_type(export.editor).to_owned());
         Self {
             export,
-            info: CreateModInfo::new(category),
-            description: None,
             install: CreateModInstall::default(),
             used_guids_total: None,
             collector: String::new(),
@@ -567,18 +271,6 @@ impl CreateModRequest {
             }
         }
         lines.join("\r\n")
-    }
-
-    /// Effective description: explicit `description` when non-empty, else the
-    /// non-empty `export.description`.
-    pub fn effective_description(&self) -> Option<&str> {
-        self.description
-            .as_deref()
-            .filter(|value| !value.trim().is_empty())
-            .or_else(|| {
-                let description = self.export.description.as_str();
-                (!description.trim().is_empty()).then_some(description)
-            })
     }
 }
 
@@ -665,8 +357,6 @@ pub struct CreateModResult {
     pub icon_copied: bool,
     /// Icon was mirrored into the app `modgraphics` preview cache.
     pub icon_mirrored: bool,
-    /// The validated modern `modinfo.json` model.
-    pub modinfo: ModInfo,
     /// `<Text>` entries per language file (`SAVELANGUAGES`).
     pub texts_entries: usize,
     /// Number of `texts_<lang>.xml` files written (always 11).
@@ -699,9 +389,6 @@ pub struct CreateModResult {
     pub duplicate_guids: Vec<String>,
     /// `FIXMODEL` copy report (never present for Product/Item, 53277).
     pub model: Option<ModelCopyReport>,
-    /// Non-fatal notes (compat lint, fallback language files, replaced-folder
-    /// cache gap, ...).
-    pub notes: Vec<String>,
     /// Non-fatal warnings (duplicate GUIDs, icon/model/install, ...).
     pub warnings: Vec<String>,
 }
@@ -842,17 +529,7 @@ fn ensure_writable_target(resources: &Resources, layout: &ExportLayout) -> Resul
 }
 
 fn current_state_valid(request: &CreateModRequest, raw_name: &str) -> bool {
-    let Ok(cleaned) = validate_mod_name_input(raw_name, request.export.layout.sorter()) else {
-        return false;
-    };
-    request
-        .info
-        .build(
-            &cleaned,
-            &request.export.layout.author,
-            request.effective_description().unwrap_or(""),
-        )
-        .is_ok()
+    validate_mod_name_input(raw_name, request.export.layout.sorter()).is_ok()
 }
 
 // ---------------------------------------------------------------------------
@@ -1055,7 +732,7 @@ impl CreateModDialog {
         &self.removed_duplicates
     }
 
-    /// Current validation error of the mod name / `modinfo.json`, if any.
+    /// Current validation error of the mod name, if any.
     pub fn last_error(&self) -> Option<&str> {
         self.last_error.as_deref()
     }
@@ -1095,26 +772,14 @@ impl CreateModDialog {
         self.size_question = Some(Box::new(question));
     }
 
-    /// Validate the current `$IMODNAME_SAVE` text and build the modern
-    /// `modinfo.json` model for it.
-    pub fn validate_current(&self) -> Result<(String, ModInfo), String> {
+    /// The cleaned mod name of `$IMODNAME_SAVE`.
+    pub fn validate_current(&self) -> Result<String, String> {
         let raw = self.form.text("$IMODNAME_SAVE");
-        let cleaned = validate_mod_name_input(&raw, self.request.export.layout.sorter())
-            .map_err(|error| format!("{}: {error}", translate(self.lang, "Illegal name")))?;
-        let info = self
-            .request
-            .info
-            .build(
-                &cleaned,
-                &self.request.export.layout.author,
-                self.request.effective_description().unwrap_or(""),
-            )
-            .map_err(|error| format!("modinfo.json: {error}"))?;
-        Ok((cleaned, info))
+        validate_mod_name_input(&raw, self.request.export.layout.sorter())
+            .map_err(|error| format!("{}: {error}", translate(self.lang, "Illegal name")))
     }
 
-    /// Recompute the `$BTSAVE_SAVE` enabled state ("OK enable rules": valid
-    /// cleaned name and valid `modinfo.json`). Returns whether Save is enabled.
+    /// "Save" needs a usable name. Returns whether it is enabled.
     pub fn refresh_save_enabled(&mut self) -> bool {
         let result = self.validate_current();
         let valid = result.is_ok();
@@ -1284,8 +949,8 @@ impl CreateModDialog {
 
     /// Save handler (`$BTSAVE_SAVE`, 53229–53244 + 53247–53282).
     fn try_save(&mut self) -> bool {
-        let (cleaned, info) = match self.validate_current() {
-            Ok(values) => values,
+        let cleaned = match self.validate_current() {
+            Ok(name) => name,
             Err(error) => {
                 self.last_error = Some(error.clone());
                 self.refresh_save_enabled();
@@ -1370,7 +1035,6 @@ impl CreateModDialog {
         match perform_export(
             &self.request,
             &export,
-            info,
             &cleaned,
             install_checked,
             model_checked,
@@ -1454,7 +1118,7 @@ impl CreateModDialog {
             {
                 for guid in document.standard_guids() {
                     if guid.is_mod_guid() {
-                        remove_mod_wrappers(&editor_files, &guid.value().to_string());
+                        let _ = mod_delete(&editor_files, None, &guid.to_string(), false);
                     }
                 }
             }
@@ -1537,542 +1201,84 @@ impl CreateModDialog {
 // Packaging pipeline
 // ---------------------------------------------------------------------------
 
-struct StageRoot {
-    path: PathBuf,
-}
-
-impl StageRoot {
-    fn create(parent: &Path) -> Result<Self, String> {
-        for _ in 0..64 {
-            let counter = STAGE_COUNTER.fetch_add(1, Ordering::Relaxed);
-            let path = parent.join(format!(".createmod-stage-{}-{counter}", std::process::id()));
-            match fs::create_dir(&path) {
-                Ok(()) => return Ok(Self { path }),
-                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
-                Err(error) => {
-                    return Err(format!(
-                        "cannot create staging folder {}: {error}",
-                        path.display()
-                    ));
-                }
-            }
-        }
-        Err("cannot create a unique CREATEMOD staging folder".to_owned())
-    }
-}
-
-impl Drop for StageRoot {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.path);
-    }
-}
-
-fn remove_any(path: &Path) -> io::Result<()> {
-    if path.is_dir() {
-        fs::remove_dir_all(path)
-    } else {
-        fs::remove_file(path)
-    }
-}
-
-fn walk_files(dir: &Path, base: &Path, out: &mut Vec<String>) {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let Ok(file_type) = entry.file_type() else {
-            continue;
-        };
-        if file_type.is_dir() {
-            walk_files(&path, base, out);
-        } else if file_type.is_file() {
-            let relative = path
-                .strip_prefix(base)
-                .unwrap_or(&path)
-                .to_string_lossy()
-                .replace('\\', "/");
-            out.push(relative);
-        }
-    }
-}
-
-fn list_mod_files(mod_dir: &Path) -> Vec<String> {
-    let mut files = Vec::new();
-    walk_files(mod_dir, mod_dir, &mut files);
-    files.sort();
-    files
-}
-
-/// Remove `EditorFiles/**/<guid> *..._MOD].xml` wrappers (`MODDELETE`,
-/// 44687+, and `FILENAMEFROMID`, 48385+). Returns the number of files removed.
-fn remove_mod_wrappers(editor_files: &Path, guid: &str) -> usize {
-    let prefix = format!("{guid} ");
-    let mut candidates = Vec::new();
-    collect_wrappers(editor_files, &prefix, &mut candidates);
-    let mut removed = 0usize;
-    for path in candidates {
-        if fs::remove_file(&path).is_ok() {
-            removed += 1;
-        }
-    }
-    removed
-}
-
-fn collect_wrappers(dir: &Path, prefix: &str, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let Ok(file_type) = entry.file_type() else {
-            continue;
-        };
-        if file_type.is_dir() {
-            collect_wrappers(&path, prefix, out);
-        } else if file_type.is_file() {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if name.starts_with(prefix) && name.contains("_MOD].xml") {
-                out.push(path);
-            }
-        }
-    }
-}
-
-fn copy_extra_resource(
+/// Remove the `EditorFiles` entries of the mod that is replaced (`ASKOVERWRITE`
+/// 61283, `MODDELETE` 44687): its GUID and how many files went.
+fn forget_replaced_mod(
+    editor_files: &Path,
     mod_dir: &Path,
-    resource: &ExtraResource,
-    written: &mut Vec<String>,
-) -> Result<(), String> {
-    match resource {
-        ExtraResource::File {
-            source,
-            relative_path,
-        } => {
-            let safe = SafeRelativePath::parse(relative_path).map_err(|error| {
-                format!("unsafe extra resource path {relative_path:?}: {error}")
-            })?;
-            if !source.is_file() {
-                return Err(format!("missing extra resource file: {}", source.display()));
-            }
-            let destination = mod_dir.join(safe.as_path());
-            if let Some(parent) = destination.parent() {
-                fs::create_dir_all(parent)
-                    .map_err(|error| format!("cannot create {}: {error}", parent.display()))?;
-            }
-            fs::copy(source, &destination).map_err(|error| {
-                format!(
-                    "cannot copy extra resource {} to {}: {error}",
-                    source.display(),
-                    destination.display()
-                )
-            })?;
-            written.push(relative_path.replace('\\', "/"));
+    warnings: &mut Vec<String>,
+) -> (Option<String>, usize) {
+    let guid = mod_get_guid(mod_dir)
+        .ok()
+        .and_then(|guids| guids.into_iter().next());
+    let Some(guid) = guid else {
+        return (None, 0);
+    };
+    let removed = match mod_delete(editor_files, None, &guid, false) {
+        Ok(report) => report.deleted_editor_files.len(),
+        Err(error) => {
+            warnings.push(format!("MODDELETE {guid}: {error}"));
+            0
         }
-        ExtraResource::Directory {
-            source,
-            relative_path,
-        } => {
-            if relative_path.trim().is_empty() {
-                return Err("extra resource directory needs a non-empty relative path".to_owned());
-            }
-            let safe = SafeRelativePath::parse(relative_path).map_err(|error| {
-                format!("unsafe extra resource path {relative_path:?}: {error}")
-            })?;
-            if !source.is_dir() {
-                return Err(format!(
-                    "missing extra resource directory: {}",
-                    source.display()
-                ));
-            }
-            let base = relative_path
-                .trim()
-                .trim_end_matches(['/', '\\'])
-                .replace('\\', "/");
-            let destination = mod_dir.join(safe.as_path());
-            copy_directory_contents(source, &destination, &base, written)?;
-        }
-    }
-    Ok(())
+    };
+    (Some(guid), removed)
 }
 
-fn copy_directory_contents(
-    source: &Path,
-    destination: &Path,
-    relative_base: &str,
-    written: &mut Vec<String>,
-) -> Result<(), String> {
-    fs::create_dir_all(destination)
-        .map_err(|error| format!("cannot create {}: {error}", destination.display()))?;
-    let entries = fs::read_dir(source)
-        .map_err(|error| format!("cannot list {}: {error}", source.display()))?;
-    for entry in entries {
-        let entry = entry
-            .map_err(|error| format!("cannot read an entry of {}: {error}", source.display()))?;
-        let path = entry.path();
-        let name = entry.file_name().to_string_lossy().into_owned();
-        let target = destination.join(&name);
-        let relative = format!("{relative_base}/{name}");
-        let file_type = entry
-            .file_type()
-            .map_err(|error| format!("cannot stat {}: {error}", path.display()))?;
-        if file_type.is_dir() {
-            copy_directory_contents(&path, &target, &relative, written)?;
-        } else if file_type.is_file() {
-            fs::copy(&path, &target).map_err(|error| {
-                format!(
-                    "cannot copy extra resource {} to {}: {error}",
-                    path.display(),
-                    target.display()
-                )
-            })?;
-            written.push(relative);
-        }
-    }
-    Ok(())
-}
-
-/// Resolve the SAVELANGUAGES inputs of `export` (same defaults as
-/// `export::build_mod`) and return the mod-range `<Text>` entries.
-fn resolve_language_request(
-    export: &ExportRequest,
-    chain_guid: Option<&str>,
-) -> Result<(modtool_features::export::LanguagesRequest, Vec<TextEntry>), String> {
-    let mut languages = export.languages.clone().unwrap_or_default();
-    if languages.object_name.is_empty() {
-        languages.object_name = export.object_name.clone();
-    }
-    if languages.desc.is_empty() {
-        languages.desc = export.description.clone();
-    }
-    if languages.guid.is_empty() {
-        languages.guid = export.object_guid.clone();
-    }
-    if languages.desc_guid.is_empty() {
-        languages.desc_guid = export.description_guid.clone();
-    }
-    if languages.chain_guid.is_empty()
-        && let Some(chain) = chain_guid
-    {
-        languages.chain_guid = chain.to_owned();
-    }
-    if languages.output_guid.is_empty() {
-        languages.output_guid = export.object_guid.clone();
-    }
-    let dictionary = languages.dictionary.clone();
-    let mut raw_entries: Vec<(String, String)> = Vec::new();
-    if numeric_at_least(&languages.chain_guid, BASE_GUID_LOWEST) {
-        raw_entries.push((
-            languages.chain_guid.clone(),
-            dictionary.text_for_id(&languages.output_guid),
-        ));
-    }
-    if numeric_at_least(&languages.guid, BASE_GUID_LOWEST) {
-        raw_entries.push((languages.guid.clone(), languages.object_name.clone()));
-    }
-    if !languages.desc.is_empty() && numeric_at_least(&languages.desc_guid, BASE_GUID_LOWEST) {
-        raw_entries.push((languages.desc_guid.clone(), languages.desc.clone()));
-    }
-    for (guid, text) in &languages.extra_entries {
-        raw_entries.push((guid.clone(), text.clone()));
-    }
-    if !languages.skin_guids.is_empty() {
-        let skin_entries =
-            vehicle_skin_language_entries(&export.layout, &languages.skin_guids, &dictionary)
-                .map_err(|error| format!("vehicle skin language entries: {error}"))?;
-        raw_entries.extend(skin_entries);
-    }
-    let entries = raw_entries
-        .into_iter()
-        .filter(|(guid, text)| !text.is_empty() && numeric_at_least(guid, BASE_GUID_LOWEST))
-        .map(|(guid, text)| TextEntry::new(guid, text))
-        .collect();
-    Ok((languages, entries))
-}
-
-#[allow(clippy::too_many_arguments)]
 fn perform_export(
     request: &CreateModRequest,
     export: &ExportRequest,
-    info: ModInfo,
     cleaned: &str,
     install_checked: bool,
     model_checked: bool,
     install_flag: u8,
 ) -> Result<CreateModResult, String> {
-    let names = derive_export_names(
-        &export.layout,
-        export.editor,
-        &export.object_name,
-        Some(cleaned),
-        &export.region,
-    )
-    .map_err(|error| error.to_string())?;
-    sanitize_mod_folder_name(&names.folder_name)?;
-    let target_root = export.layout.new_mods_dir.clone();
-    let final_dir = target_root.join(&names.folder_name);
-    let mut notes: Vec<String> = Vec::new();
-    let mut warnings: Vec<String> = Vec::new();
-    let mut overwritten_guid: Option<String> = None;
-    let mut removed_wrappers = 0usize;
-
-    // ASKOVERWRITE 61283–61286: when overwriting an existing folder, read its
-    // first `Standard/GUID` (`MODGETGUID`) and remove that GUID's
-    // `EditorFiles/**/<guid> *..._MOD].xml` wrappers (`MODDELETE`, 44687–44723)
-    // before the new mod is written. `MODDELETE` runs with `$FROMANNO = 0`
-    // (its default), so only wrappers below the sandbox `<app_dir>/EditorFiles`
-    // are deleted; original/other-mod wrappers and the installed game copy are
-    // untouched. The layout was already checked against the shipped tree in
-    // `CreateModDialog::open`.
-    if export.overwrite == OverwritePolicy::Replace && final_dir.exists() {
-        match mod_get_guid(&final_dir) {
-            Ok(guids) => match guids.into_iter().next() {
-                Some(guid) => {
-                    overwritten_guid = Some(guid.clone());
-                    match mod_delete(&export.layout.editor_files(), None, &guid, false) {
-                        Ok(report) => {
-                            removed_wrappers = report.deleted_editor_files.len();
-                            notes.push(format!(
-                                "replaced previous mod GUID {guid}: removed {removed_wrappers} EditorFiles _MOD wrapper(s) (MODDELETE 61283–61286 / 44687–44723)"
-                            ));
-                        }
-                        Err(error) => warnings.push(format!(
-                            "MODDELETE cleanup for previous mod GUID {guid} failed: {error}"
-                        )),
-                    }
-                }
-                None => notes.push(
-                    "replaced an existing mod folder; its assets.xml has no Standard/GUID, so EditorFiles/_tAll wrappers were not removed"
-                        .to_owned(),
-                ),
-            },
-            Err(_) => notes.push(
-                "replaced an existing mod folder; its assets.xml has no readable Standard/GUID, so EditorFiles/_tAll wrappers were not removed"
-                    .to_owned(),
-            ),
-        }
-    }
-
-    let rendered = render_export_outputs(export).map_err(|error| error.to_string())?;
-    warnings.extend(rendered.warnings.clone());
-    let chain_guid = rendered
-        .chain
-        .as_ref()
-        .map(|chain| chain.chain_guid.clone());
-    let (languages, text_entries) = resolve_language_request(export, chain_guid.as_deref())?;
-
-    let description = request.effective_description().map(str::to_owned);
-    let tag_type = export
-        .tag_type
-        .clone()
-        .unwrap_or_else(|| editor_tag_type(export.editor).to_owned());
-
-    fs::create_dir_all(&target_root)
-        .map_err(|error| format!("cannot create {}: {error}", target_root.display()))?;
-    let stage = StageRoot::create(&target_root)?;
-
-    // 1. package_mod writes the complete staged mod folder.
-    let packaged = package_mod(&ModPackageRequest {
-        target_root: &stage.path,
-        folder_name: &names.folder_name,
-        content_type: &tag_type,
-        description: description.as_deref(),
-        assets_xml: &rendered.assets_xml,
-        texts: &text_entries,
-        modinfo: Some(&info),
-        overwrite: false,
-    })?;
-    notes.extend(packaged.notes.iter().cloned());
-    let staged_dir = packaged.folder;
-
-    // SAVELANGUAGES always wrote all eleven files, even without mod-range
-    // entries; package_mod skips empty text sets, so finish that case with
-    // the translation backend.
-    let mut texts_entries = text_entries.len();
-    if text_entries.is_empty() {
-        let gui_dir = staged_dir.join(crate::packaging::TEXTS_RELATIVE_DIR);
-        let extra_entries: Vec<(&str, &str)> = languages
-            .extra_entries
-            .iter()
-            .map(|(guid, text)| (guid.as_str(), text.as_str()))
-            .collect();
-        let input = SaveLanguageInput {
-            desc: &languages.desc,
-            object_name: &languages.object_name,
-            chain_guid: &languages.chain_guid,
-            output_guid: &languages.output_guid,
-            guid: &languages.guid,
-            desc_guid: &languages.desc_guid,
-            extra_entries: &extra_entries,
-        };
-        let mut dictionary = languages.dictionary.clone();
-        let report = dictionary
-            .save_languages_in_dir(&gui_dir, &input)
-            .map_err(|error| format!("SAVELANGUAGES failed: {error}"))?;
-        texts_entries = report.entries_per_file;
-        notes.push(
-            "SAVELANGUAGES wrote all 11 texts_<lang>.xml files without mod-range text entries (legacy parity; package_mod skips an empty text set)".to_owned(),
-        );
-    }
-
-    // 2. Icon (`$CURRENTICON`, 53267–53276).
-    let icon_relative = format!("data/modgraphics/icons/icon_{}.png", names.icon_name);
-    let mut icon_bytes: Option<Vec<u8>> = None;
-    if let Some(source) = &export.icon_source {
-        match fs::read(source) {
-            Ok(bytes) => {
-                let destination = staged_dir.join(&icon_relative);
-                if let Some(parent) = destination.parent() {
-                    fs::create_dir_all(parent)
-                        .map_err(|error| format!("cannot create {}: {error}", parent.display()))?;
-                }
-                fs::write(&destination, &bytes).map_err(|error| {
-                    format!("cannot write icon {}: {error}", destination.display())
-                })?;
-                icon_bytes = Some(bytes);
-            }
-            Err(error) if error.kind() == io::ErrorKind::NotFound => warnings.push(format!(
-                "icon source is missing: {}; icon not copied",
-                source.display()
-            )),
-            Err(error) => {
-                return Err(format!("cannot read icon {}: {error}", source.display()));
-            }
-        }
-    }
-
-    // 3. Model (`FIXMODEL`, 53277–53280, skipped for Product/Item).
-    let mut model_report: Option<ModelCopyReport> = None;
-    if !matches!(export.editor, LegacyEditor::Product | LegacyEditor::Item)
-        && let Some(model) = &export.model
-    {
-        let report = fix_model(&export.layout, &staged_dir, model, export.editor)
-            .map_err(|error| error.to_string())?;
-        warnings.extend(report.warnings.iter().cloned());
-        model_report = Some(report);
-    }
-
-    // 4. Extra resources (SAVESKINS etc.) are copied last into the staged
-    //    folder, so they participate in the atomic publish.
-    let mut extra_written: Vec<String> = Vec::new();
-    for resource in &export.extra_resources {
-        copy_extra_resource(&staged_dir, resource, &mut extra_written)?;
-    }
-    extra_written.sort();
-    extra_written.dedup();
-
-    // 5. Publish the staged folder atomically below new_mods.
-    let mut replaced_existing = false;
-    let mut leftover_paths: Vec<PathBuf> = Vec::new();
-    if final_dir.exists() {
-        let backup = stage.path.join("previous");
-        fs::rename(&final_dir, &backup).map_err(|error| {
-            format!(
-                "cannot move existing mod folder {} aside: {error}",
-                final_dir.display()
-            )
-        })?;
-        if let Err(error) = fs::rename(&staged_dir, &final_dir) {
-            let _ = fs::rename(&backup, &final_dir);
-            return Err(format!(
-                "cannot publish mod folder {}: {error}",
-                final_dir.display()
-            ));
-        }
-        replaced_existing = true;
-        if let Err(error) = remove_any(&backup) {
-            leftover_paths.push(backup);
-            warnings.push(format!(
-                "could not remove the previous mod folder after replacing it: {error}"
-            ));
-        }
-    } else {
-        fs::rename(&staged_dir, &final_dir).map_err(|error| {
-            format!("cannot publish mod folder {}: {error}", final_dir.display())
-        })?;
-    }
-
-    // 6. Mirror the icon into the app preview cache (53272–53275).
-    let mut icon_mirrored = false;
-    if let (Some(bytes), true) = (&icon_bytes, export.mirror_icon_to_app) {
-        let mirror_dir = export
-            .layout
-            .modgraphics_dir()
-            .join("data/modgraphics/icons");
-        let mirror_path = mirror_dir.join(format!("icon_{}.png", names.icon_name));
-        let result = fs::create_dir_all(&mirror_dir).and_then(|()| fs::write(&mirror_path, bytes));
-        match result {
-            Ok(()) => icon_mirrored = true,
-            Err(error) => warnings.push(format!(
-                "could not mirror icon to {}: {error}",
-                mirror_path.display()
-            )),
-        }
-    }
-
-    // 7. AUTOINSTALL (54390–54407).
-    let mut installed: Option<InstallOutcome> = None;
-    let mut install_error: Option<String> = None;
-    if let Some(target) = &export.install.target {
-        let store = ModStore::new(target);
-        let collision = if export.install.backup_existing {
-            CollisionPolicy::Backup
+    let mut warnings = Vec::new();
+    let mod_dir = target_mod_dir(&export.layout, cleaned);
+    let (overwritten_guid, removed_wrappers) =
+        if export.overwrite == OverwritePolicy::Replace && mod_dir.exists() {
+            forget_replaced_mod(&export.layout.editor_files(), &mod_dir, &mut warnings)
         } else {
-            CollisionPolicy::Replace
+            (None, 0)
         };
-        let install_request = InstallRequest::new(&final_dir)
-            .with_name(&names.folder_name)
-            .with_collision(collision);
-        match store.install(&install_request) {
-            Ok(outcome) => installed = Some(outcome),
-            Err(error) => {
-                let message = format!("MOD NOT installed: {error}");
-                warnings.push(message.clone());
-                install_error = Some(message);
-            }
-        }
-    } else if install_checked {
-        let message =
-            "AUTOINSTALL target (game mods directory) is not configured; mod was not installed"
-                .to_owned();
+    let result = build_mod(export).map_err(|error| error.to_string())?;
+    warnings.extend(result.warnings);
+    let mut install_error = result.install_error;
+    if install_checked && export.install.target.is_none() {
+        let message = "the folder of the game is not known; mod was not installed".to_owned();
         warnings.push(message.clone());
         install_error = Some(message);
     }
-
-    let files = list_mod_files(&final_dir);
-    let auto_install_models = if install_checked {
-        model_checked
-    } else {
-        request.install.initial_model_checked()
-    };
     Ok(CreateModResult {
-        mod_name: cleaned.to_owned(),
-        folder_name: names.folder_name,
-        mod_dir: final_dir,
-        files,
-        tag_type,
-        icon_name: names.icon_name,
-        icon_copied: icon_bytes.is_some(),
-        icon_mirrored,
-        modinfo: info,
-        texts_entries,
-        texts_files: LANGUAGE_TEXT_FILES.len(),
+        mod_name: result.mod_name,
+        folder_name: result.folder_name,
+        mod_dir: result.mod_dir,
+        files: result.files,
+        tag_type: result.plan.tag_type,
+        icon_name: result.plan.icon_name,
+        icon_copied: result.icon.as_ref().is_some_and(|icon| icon.copied),
+        icon_mirrored: result.icon.as_ref().is_some_and(|icon| icon.mirrored),
+        texts_entries: result.languages.entries_per_file,
+        texts_files: result.languages.files.len(),
         install_flag,
-        auto_install_models,
-        installed,
+        auto_install_models: if install_checked {
+            model_checked
+        } else {
+            request.install.initial_model_checked()
+        },
+        installed: result.install,
         install_error,
-        replaced_existing,
+        replaced_existing: result.replaced_existing,
         overwritten_guid,
         removed_wrappers,
-        leftover_paths,
-        allocated_guids: rendered
+        leftover_paths: result.leftover_paths,
+        allocated_guids: result
+            .rendered
             .allocated_guids
             .iter()
             .map(|guid| guid.to_string())
             .collect(),
-        duplicate_guids: rendered.duplicate_guids.clone(),
-        model: model_report,
-        notes,
+        duplicate_guids: result.duplicate_guids,
+        model: result.model,
         warnings,
     })
 }

@@ -17,7 +17,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     SendMessageW, SetForegroundWindow, SetWindowPos, WM_SETTEXT, WS_EX_TOPMOST,
 };
 
-use crate::editor_tools::shift_down;
+use crate::editor_tools::shift_pressed;
 use crate::form::{ControlSpec, FontSpec, Lang, Rect, WindowSpec};
 use crate::form_data_extra::form as extra_form;
 use crate::native::{CreateOptions, NativeForm, UiEvent, editor_origin, wide};
@@ -417,7 +417,7 @@ impl InfoMsg {
     /// (`55432`). No blocking `Sleep` is performed; `close_ms` is honoured by
     /// [`Self::tick_at`].
     pub fn open(options: &InfoMsgOptions, resources: &Resources) -> Result<Option<Self>, String> {
-        if options.shifted && !shift_down() {
+        if options.shifted && !shift_pressed() {
             return Ok(None);
         }
         let layout = layout_info_msg(options);

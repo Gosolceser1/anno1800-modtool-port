@@ -6,7 +6,6 @@ use std::path::Path;
 use modtool_anno::splitter::serialize_asset_xml;
 use modtool_core::asset_xml::{Document, NodeId};
 use modtool_features::translation::{GameTextDictionary, SaveLanguageInput};
-use modtool_mods::{Guid, ModMetadata};
 use windows_sys::Win32::Foundation::HWND;
 
 use crate::app::APP_TITLE;
@@ -556,8 +555,7 @@ pub(crate) fn write_object_mod(
         let folder = mod_dir.join(folder);
         fs::create_dir_all(&folder).map_err(|error| failed(&folder, error))?;
     }
-    let id = Guid::parse(guid).map_err(|_| format!("invalid GUID {guid:?}"))?;
-    let tag = ModMetadata::new(mod_type).tag_contents(&[id]);
+    let tag = format!("[ModTool]\r\n{mod_type}\r\n\r\n");
     let mut files = vec![
         ASSETS_XML_RELATIVE_PATH.to_owned(),
         MODTOOL_TAG_FILE.to_owned(),
@@ -628,12 +626,6 @@ pub(crate) fn ask_value(
         .single()
         .filter(|value| !value.is_empty())
         .map(str::to_owned)
-}
-
-/// `ISPRESSED(10)`: Shift is held down.
-pub(crate) fn shift_down() -> bool {
-    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_SHIFT};
-    unsafe { GetAsyncKeyState(VK_SHIFT.into()) < 0 }
 }
 
 /// `CURSORWAIT` (69833): busy cursor until this value is dropped.

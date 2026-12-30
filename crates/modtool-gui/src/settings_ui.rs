@@ -35,7 +35,7 @@ use windows_sys::Win32::UI::Controls::Dialogs::{
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::GetWindowRect;
 
-use crate::editor_tools::{ask_value, shift_down};
+use crate::editor_tools::{ask_value, shift_pressed};
 use crate::form::{COL_BACKCOLOR, ControlSpec, FontSpec, Kind, Lang, translate};
 use crate::form_data_extra;
 use crate::loader::LoadedCatalog;
@@ -2346,7 +2346,7 @@ pub fn open_global_settings(options: GlobalSettingsOptions<'_>) -> Result<Global
             }
             GlobalRequest::PickCargo { slot } => {
                 if let Some(cargo) = quick_load(dialog_hwnd, CARGO_FILTER, -4) {
-                    dialog.apply_cargo_pick(slot, &cargo, shift_down());
+                    dialog.apply_cargo_pick(slot, &cargo, shift_pressed());
                 }
                 None
             }

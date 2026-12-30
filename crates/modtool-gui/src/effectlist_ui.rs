@@ -1,8 +1,10 @@
-//! Native Win32 port of the `CREATEEFFECTLISTGUI` effect-list dialog (F48).
+//! The effect list window (`CREATEEFFECTLISTGUI` 68123): collects objects and
+//! effect lists and saves them as an effect target pool in a mod of its own
+//! (`EFFECTLISTTOARRAY` 68054). Also the "Contents" windows of the target
+//! lists (`TRACELISTFROMLV` 53011).
 //!
-//! AutoIt: `CREATEEFFECTLISTGUI` 68123, `EFFECTLISTTOARRAY` 68054,
-//! `GETOBJ` 47188, `TRACELISTFROMLV` 53011, `TRACELISTRECURSE` 53033,
-//! `CHECKINGREDIENTS` 66897, `QUICKCHOICE` 45681, `CREATEWINDOW` 67711
+//! Unlike the original, an effect list that contains itself does not loop
+//! forever, and Esc closes the window.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -13,17 +15,21 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{IsWindow, SetForegroundWindow}
 
 use modtool_core::asset_xml::Document;
 use modtool_features::editors_objects::effect_list_asset;
+use modtool_features::export::sorter_prefix;
 use modtool_features::translation::{CleanStringMode, clean_string};
 use modtool_mods::guid::Guid;
+use modtool_tools::beautify::beautify_modops;
 
 use crate::choice::{QuickChoice, QuickChoiceParams};
 use crate::desaturate::ModalDesaturation;
 use crate::dialogs::{LEGACY_GUID_BASE, set_used_guids, used_guids};
+use crate::editor_tools::write_object_mod;
 use crate::form::{Lang, translate};
 use crate::form_data_extra;
 use crate::loader::LoadedCatalog;
 use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, message_box};
-use crate::packaging::{ModPackageRequest, TextEntry, package_mod, validate_export_modops};
+use crate::packaging::{MODTOOL_TAG_FILE, sanitize_mod_folder_name, validate_export_modops};
+use crate::paths::home;
 use crate::quickload::{QuickLoad, QuickLoadEnv};
 use crate::resources::Resources;
 use crate::texts::GameTexts;
@@ -808,20 +814,14 @@ impl<'a> EffectListDialog<'a> {
         )
     }
 
-    /// `EFFECTLISTTOARRAY($ARRLIST)` (68054–68122) writer: builds the
-    /// `ItemEffectTargetPool` asset (`effect_list_asset`), wraps it in
-    /// `<ModOp GUID="6000018" Type="AddNextSibling">`, validates with
-    /// `validate_export_modops` and packages `lst_<clean>` through
-    /// `package_mod` (`modtool.tag` content type `Effect list`,
-    /// `SAVELANGUAGES` text for the new GUID). Returns the new GUID.
+    /// `EFFECTLISTTOARRAY` (68054): the mod `lst_<name>` with an effect target
+    /// pool of `guids`, and its entries in `EditorFiles`. Returns the new GUID.
     pub fn create_effect_list(&self, name: &str, guids: &[String]) -> Result<String, String> {
         let Some(mods_root) = self.options.mods_root else {
             return Err(
                 "Effect list save target (mods folder, $GGTARGET) is not configured".to_owned(),
             );
         };
-        let clean = clean_string(name, CleanStringMode::Lower);
-        let folder_name = format!("lst_{clean}");
         let targets: Vec<String> = guids
             .iter()
             .map(|guid| guid.trim().to_owned())
@@ -830,27 +830,53 @@ impl<'a> EffectListDialog<'a> {
         if targets.is_empty() {
             return Err("effect list has no target GUIDs".to_owned());
         }
+        let clean = clean_string(name, CleanStringMode::Lower);
+        let sorter =
+            sorter_prefix(crate::save_tools::settings(&home(self.resources)).modtool_first);
+        let folder_name = format!("{sorter}lst_{clean}");
+        sanitize_mod_folder_name(&folder_name)?;
         let guid = match self.options.free_guid {
             Some(allocate) => allocate(),
             None => legacy_free_guid(),
         };
         let asset = effect_list_asset(&guid, name, &targets).map_err(|error| error.to_string())?;
-        let modops = format!(
-            "<ModOps>\n<ModOp GUID=\"{EFFECT_LIST_MODOP_GUID}\" Type=\"AddNextSibling\">\n{asset}\n</ModOp>\n</ModOps>\n"
-        );
-        // Authoritative ModOps validation before anything is written.
-        validate_export_modops(&modops)?;
-        let texts = [TextEntry::new(guid.clone(), name.to_owned())];
-        package_mod(&ModPackageRequest {
-            target_root: mods_root,
-            folder_name: &folder_name,
-            content_type: EFFECT_LIST_CONTENT_TYPE,
-            description: None,
-            assets_xml: &modops,
-            texts: &texts,
-            modinfo: None,
-            overwrite: true,
-        })?;
+        let xml = beautify_modops(&format!(
+            "<ModOps><ModOp GUID=\"{EFFECT_LIST_MODOP_GUID}\" Type=\"AddNextSibling\">{asset}</ModOp></ModOps>"
+        ))
+        .map_err(|error| error.to_string())?;
+        validate_export_modops(&xml)?;
+        let mod_dir = mods_root.join(&folder_name);
+        write_object_mod(
+            &mod_dir,
+            EFFECT_LIST_CONTENT_TYPE,
+            xml.as_bytes(),
+            &guid,
+            name,
+            &[],
+        )?;
+        let write = |path: PathBuf, text: &str| {
+            fs::write(&path, text)
+                .map_err(|error| format!("cannot write {}: {error}", path.display()))
+        };
+        // 68115: no empty line at the end, unlike CREATEMODROOT.
+        write(
+            mod_dir.join(MODTOOL_TAG_FILE),
+            &format!("[ModTool]\r\n{EFFECT_LIST_CONTENT_TYPE}\r\n"),
+        )?;
+        // 68108-68114: the pickers find the list at once.
+        if let Some(editor_files) = self
+            .options
+            .editor_files
+            .or(self.resources.editor_files.as_deref())
+        {
+            for folder in ["_lEffectsMODs", "_lEffects", "_tAll"] {
+                let folder = editor_files.join(folder);
+                fs::create_dir_all(&folder)
+                    .map_err(|error| format!("cannot create {}: {error}", folder.display()))?;
+                write(folder.join(format!("{guid} [{clean}_MOD].xml")), &xml)?;
+            }
+        }
+        self.options.texts.insert(&guid, name);
         Ok(guid)
     }
 

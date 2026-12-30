@@ -1,13 +1,5 @@
-//! Tests for the native `CREATEMOD` (`F14`) dialog and its packaging
-//! pipeline: generated F14 inventory, real Win32 form creation (360/600 px),
-//! non-blocking interaction through synthetic `UiEvent`s, name/modinfo
-//! validation, duplicate-GUID handling, overwrite confirmation, auto-install
-//! hook, Enter/Esc/Close and a full round trip through
-//! `package_mod`/`render_export_outputs` into temporary directories.
-//!
-//! Nothing here writes into the shipped read-only `ModTool_5.5/` tree; every
-//! write target is a `tempfile` directory and the read-only `res/` folder is
-//! only used for bitmap/font resources.
+//! The `CREATEMOD` window: controls, names, mods with the same GUIDs,
+//! overwriting, installing and the files of the saved mod.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -20,8 +12,8 @@ use modtool_features::export::{
     ExportLayout, ExportRequest, ExtraResource, ModelDimensions, ModelRequest,
 };
 use modtool_gui::createmod_ui::{
-    COL_BLUE, COL_RED, COL_SHADE, CreateModDialog, CreateModInfo, CreateModRequest, NoticeLevel,
-    clean_mod_name, open_create_mod, parse_dlc_dependencies, parse_id_list, target_folder_name,
+    COL_BLUE, COL_RED, COL_SHADE, CreateModDialog, CreateModRequest, NoticeLevel,
+    clean_mod_name, open_create_mod, target_folder_name,
     target_mod_dir, validate_mod_name_input,
 };
 use modtool_gui::desaturate::{is_desaturated, set_test_setting};
@@ -30,9 +22,7 @@ use modtool_gui::form_data_extra::form;
 use modtool_gui::native::{CreateOptions, NativeForm, inspect};
 use modtool_gui::packaging::LANGUAGE_TEXT_FILES;
 use modtool_gui::resources::Resources;
-use modtool_mods::{
-    DlcDependant, DlcDependency, GuidRangeDeclaration, LegacyEditor, ModInfo, ModOpsDocument,
-};
+use modtool_mods::{LegacyEditor, ModOpsDocument};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -808,7 +798,7 @@ fn invalid_and_cleaned_mod_names_drive_save_enabled() {
     // A valid edit re-enables Save and shows the CLEANSTRING result.
     dialog.test_edit_mod_name("My Cool Mod!");
     assert!(dialog.form.is_enabled_var("$BTSAVE_SAVE"));
-    let (cleaned, _) = dialog.validate_current().expect("valid name");
+    let cleaned = dialog.validate_current().expect("valid name");
     assert_eq!(cleaned, "my_cool_mod_");
 
     // Reserved Windows name without sorter prefix is rejected.
@@ -823,150 +813,7 @@ fn invalid_and_cleaned_mod_names_drive_save_enabled() {
     assert!(dialog.last_error().unwrap().contains("reserved"));
     dialog.test_edit_mod_name("My Mod");
     assert!(dialog.form.is_enabled_var("$BTSAVE_SAVE"));
-    assert_eq!(dialog.validate_current().unwrap().0, "my_mod");
-}
-
-#[test]
-fn modinfo_validation_and_parsers() {
-    assert_eq!(
-        parse_id_list("mod-a, mod-b; mod-c\n*").unwrap(),
-        vec!["mod-a", "mod-b", "mod-c", "*"]
-    );
-    assert!(parse_id_list(" , ; \n").unwrap().is_empty());
-    assert!(parse_id_list("bad\u{0001}id").is_err());
-
-    let parsed = parse_dlc_dependencies(
-        "ThePassage:required, Seatower:partly; BrightHarvest:atLeastOneRequired",
-    )
-    .expect("DLC list parses");
-    assert_eq!(
-        parsed,
-        vec![
-            DlcDependency::new("ThePassage", DlcDependant::Required),
-            DlcDependency::new("Seatower", DlcDependant::Partly),
-            DlcDependency::new("BrightHarvest", DlcDependant::AtLeastOneRequired),
-        ]
-    );
-    assert!(parse_dlc_dependencies("ThePassage:maybe").is_err());
-    assert!(parse_dlc_dependencies("ThePassage").is_err());
-    assert!(parse_dlc_dependencies(":required").is_err());
-    assert!(parse_dlc_dependencies("ThePassage:required, ThePassage:partly").is_err());
-
-    let guid_ranges = vec![
-        GuidRangeDeclaration::Name("Vadim".to_owned()),
-        GuidRangeDeclaration::Range {
-            start: 1_400_000_000,
-            end: 1_400_000_099,
-            owner: "Vadim".to_owned(),
-        },
-    ];
-    let info = CreateModInfo::new("Buildings")
-        .with_mod_id("test-mod")
-        .with_version("2.1.0")
-        .with_description("Explicit description")
-        .with_creator("Vadim")
-        .with_creator_contact("https://example.invalid/vadim")
-        .with_mod_dependencies(["dep-mod", "other-mod"])
-        .with_load_after_ids(["*"])
-        .with_deprecate_ids(["old-mod"])
-        .with_incompatible_ids(["bad-mod"])
-        .with_dlc_dependencies(parsed.clone())
-        .with_known_issue("Known issue")
-        .with_modio_resource_id(42)
-        .with_guid_ranges(guid_ranges.clone())
-        .build("my_mod", "Fallback Author", "Fallback description")
-        .expect("valid ModInfo");
-    info.validate().expect("ModInfo validates");
-    assert_eq!(info.anno, Some(modtool_mods::ANNO_1800));
-    assert_eq!(info.mod_id, "test-mod");
-    assert_eq!(info.version, "2.1.0");
-    assert_eq!(info.category.english_text(), Some("Buildings"));
-    assert_eq!(info.mod_name.english_text(), Some("my_mod"));
-    assert_eq!(
-        info.description.as_ref().unwrap().english_text(),
-        Some("Explicit description")
-    );
-    assert_eq!(info.creator_name.as_deref(), Some("Vadim"));
-    assert_eq!(
-        info.creator_contact.as_deref(),
-        Some("https://example.invalid/vadim")
-    );
-    assert_eq!(info.mod_dependencies, vec!["dep-mod", "other-mod"]);
-    assert_eq!(info.load_after_ids, vec!["*"]);
-    assert!(info.is_late_phase());
-    assert_eq!(info.deprecate_ids, vec!["old-mod"]);
-    assert_eq!(info.incompatible_ids, vec!["bad-mod"]);
-    assert_eq!(info.dlc_dependencies, parsed);
-    assert_eq!(info.known_issues.len(), 1);
-    assert_eq!(info.known_issues[0].english_text(), Some("Known issue"));
-    assert_eq!(info.modio_resource_id, Some(42));
-    assert_eq!(info.guid_ranges, guid_ranges);
-
-    // Defaults: ModID derives from the cleaned mod name, version 1.0.0.
-    let defaults = CreateModInfo::new("Items")
-        .build("cool_mod", "Author", "Default description")
-        .expect("defaults validate");
-    assert_eq!(defaults.mod_id, "modtool_cool_mod");
-    assert_eq!(defaults.version, "1.0.0");
-    assert_eq!(defaults.creator_name.as_deref(), Some("Author"));
-    assert_eq!(
-        defaults.description.as_ref().unwrap().english_text(),
-        Some("Default description")
-    );
-
-    // Validation failures from ModInfo::validate.
-    let error = CreateModInfo::new("Items")
-        .with_version("1.0")
-        .build("m", "A", "")
-        .unwrap_err();
-    assert!(error.contains("Version"), "{error}");
-    let error = CreateModInfo::new("Items")
-        .with_mod_id("")
-        .build("m", "A", "")
-        .unwrap_err();
-    assert!(error.contains("ModID"), "{error}");
-    let error = CreateModInfo::new("").build("m", "A", "").unwrap_err();
-    assert!(error.contains("Category"), "{error}");
-    let error = CreateModInfo::new("Items")
-        .with_mod_dependencies([""])
-        .build("m", "A", "")
-        .unwrap_err();
-    assert!(error.contains("ModDependencies"), "{error}");
-    let error = CreateModInfo::new("Items")
-        .with_dlc_dependencies(vec![
-            DlcDependency::new("X", DlcDependant::Required),
-            DlcDependency::new("X", DlcDependant::Partly),
-        ])
-        .build("m", "A", "")
-        .unwrap_err();
-    assert!(error.contains("duplicate DLC"), "{error}");
-
-    // Invalid metadata disables Save in the real dialog.
-    let fixture = Fixture::new();
-    let resources = fixture.resources();
-    let mut request = CreateModRequest::new(factory_export(&fixture));
-    request.info = CreateModInfo::new("Buildings").with_version("1.0");
-    let mut dialog =
-        CreateModDialog::open(std::ptr::null_mut(), Lang::English, &resources, &request)
-            .expect("dialog opens with invalid metadata");
-    assert!(!dialog.form.is_enabled_var("$BTSAVE_SAVE"));
-    assert!(
-        dialog
-            .notices()
-            .iter()
-            .any(|notice| notice.text.contains("Version")),
-        "{:?}",
-        dialog.notices()
-    );
-    dialog.take_notices();
-    dialog.test_click("$BTSAVE_SAVE");
-    assert!(!dialog.done);
-    assert!(!fixture.new_mods.join("_test_factory_aw").exists());
-
-    request.info = CreateModInfo::new("Buildings").with_version("1.2.3");
-    let dialog = CreateModDialog::open(std::ptr::null_mut(), Lang::English, &resources, &request)
-        .expect("dialog opens with valid metadata");
-    assert!(dialog.form.is_enabled_var("$BTSAVE_SAVE"));
+    assert_eq!(dialog.validate_current().unwrap(), "my_mod");
 }
 
 // ---------------------------------------------------------------------------
@@ -992,21 +839,6 @@ fn packaging_round_trip_writes_all_files_and_valid_metadata() {
             ExtraResource::directory(&extra_dir, "data/extra/skins"),
         ]);
     let mut request = CreateModRequest::new(export);
-    request.info = CreateModInfo::new("Buildings")
-        .with_mod_id("factory-test-vadim")
-        .with_version("1.2.3")
-        .with_description("Modern factory description")
-        .with_creator("Vadim")
-        .with_creator_contact("https://example.invalid/vadim")
-        .with_mod_dependencies(["dep-mod", "other-mod"])
-        .with_load_after_ids(["*"])
-        .with_deprecate_ids(["old-mod"])
-        .with_incompatible_ids(["bad-mod"])
-        .with_dlc_dependencies(
-            parse_dlc_dependencies("ThePassage:required, Seatower:partly").unwrap(),
-        )
-        .with_known_issue("Test issue");
-    request.description = Some("Packaged factory mod".to_owned());
     request.install.auto_install = false;
     request.used_guids_total = Some(7);
 
@@ -1035,15 +867,12 @@ fn packaging_round_trip_writes_all_files_and_valid_metadata() {
     assert!(result.icon_mirrored);
     assert_eq!(result.texts_entries, 2);
     assert_eq!(result.texts_files, 11);
-    assert!(result.notes.is_empty(), "{:?}", result.notes);
     assert!(result.warnings.is_empty(), "{:?}", result.warnings);
 
     // Expected file set.
     let mut expected: Vec<String> = [
         "data/config/export/main/asset/assets.xml",
-        "modinfo.json",
         "modtool.tag",
-        "modtool.desc",
         "data/modgraphics/icons/icon_test_factory.png",
         "data/extra/skin.png",
         "data/extra/skins/notes.txt",
@@ -1075,17 +904,9 @@ fn packaging_round_trip_writes_all_files_and_valid_metadata() {
     assert!(assets_text.contains("<ModToolRegions>Moderate</ModToolRegions>"));
     assert!(assets_text.contains(FACTORY_GUID));
 
-    // Legacy metadata.
+    // 53262: res\modtool.tag and the type, no more.
     let tag = fs::read_to_string(mod_dir.join("modtool.tag")).unwrap();
-    assert!(
-        tag.starts_with("[ModTool]\nFactory\n\nGUIDs used:\n"),
-        "{tag:?}"
-    );
-    assert!(tag.contains(FACTORY_GUID), "{tag:?}");
-    assert_eq!(
-        fs::read_to_string(mod_dir.join("modtool.desc")).unwrap(),
-        "Packaged factory mod"
-    );
+    assert_eq!(tag, "[ModTool]\r\nFactory\r\n");
 
     // Icon in the mod folder and the app mirror.
     assert_eq!(
@@ -1107,41 +928,6 @@ fn packaging_round_trip_writes_all_files_and_valid_metadata() {
         fs::read(mod_dir.join("data/extra/skins/notes.txt")).unwrap(),
         b"skin notes"
     );
-
-    // Modern modinfo.json, validated through modtool-mods::ModInfo.
-    let json = fs::read_to_string(mod_dir.join("modinfo.json")).unwrap();
-    let info = ModInfo::from_json_str(&json).expect("modinfo.json is valid JSON");
-    info.validate().expect("modinfo.json validates");
-    assert!(ModInfo::unknown_top_level_fields(&json).unwrap().is_empty());
-    assert_eq!(info.anno, Some(modtool_mods::ANNO_1800));
-    assert_eq!(info.mod_id, "factory-test-vadim");
-    assert_eq!(info.version, "1.2.3");
-    assert_eq!(info.category.english_text(), Some("Buildings"));
-    assert_eq!(info.mod_name.english_text(), Some("test_factory_aw"));
-    assert_eq!(
-        info.description.as_ref().unwrap().english_text(),
-        Some("Modern factory description")
-    );
-    assert_eq!(info.creator_name.as_deref(), Some("Vadim"));
-    assert_eq!(
-        info.creator_contact.as_deref(),
-        Some("https://example.invalid/vadim")
-    );
-    assert_eq!(info.mod_dependencies, vec!["dep-mod", "other-mod"]);
-    assert_eq!(info.load_after_ids, vec!["*"]);
-    assert!(info.is_late_phase());
-    assert_eq!(info.deprecate_ids, vec!["old-mod"]);
-    assert_eq!(info.incompatible_ids, vec!["bad-mod"]);
-    assert_eq!(
-        info.dlc_dependencies,
-        vec![
-            DlcDependency::new("ThePassage", DlcDependant::Required),
-            DlcDependency::new("Seatower", DlcDependant::Partly),
-        ]
-    );
-    assert_eq!(info.known_issues.len(), 1);
-    assert_eq!(info.known_issues[0].english_text(), Some("Test issue"));
-    assert_eq!(result.modinfo, info);
 
     // All 11 language files are valid ModOps XML with the name/description
     // texts. SAVELANGUAGE writes `<ModOp Type="add" Path="/TextExport/Texts">`
@@ -1169,10 +955,6 @@ fn packaging_round_trip_writes_all_files_and_valid_metadata() {
         );
         assert!(text.contains("<Text>A test factory</Text>"), "{file}");
     }
-
-    // The packaged folder passes the offline updated-loader mod check.
-    let check = modtool_mods::check_mod_path(&mod_dir, None);
-    assert!(check.is_ok(), "{:?}", check.findings);
 }
 
 #[test]
@@ -1202,7 +984,7 @@ fn overwrite_confirmation_yes_no_and_safe_default() {
         &[("_test_factory_aw".to_owned(), Lang::English)]
     );
     assert!(existing.join("data/marker.txt").is_file());
-    assert!(!existing.join("modinfo.json").exists());
+    assert!(!existing.join("modtool.tag").exists());
 
     // 2. Without a callback the safe default denies overwriting.
     let mut dialog =
@@ -1221,15 +1003,7 @@ fn overwrite_confirmation_yes_no_and_safe_default() {
     let result = dialog.result.take().expect("replaced result");
     assert!(result.replaced_existing);
     assert!(!existing.join("data/marker.txt").exists());
-    assert!(existing.join("modinfo.json").is_file());
-    assert!(
-        result
-            .notes
-            .iter()
-            .any(|note| note.contains("_tAll") && note.contains("not removed")),
-        "{:?}",
-        result.notes
-    );
+    assert!(existing.join("modtool.tag").is_file());
     assert!(
         result
             .warnings
@@ -1279,7 +1053,7 @@ fn auto_install_copies_to_mods_dir_and_respects_model_checkbox() {
     );
     let installed = result.installed.as_ref().expect("install outcome");
     assert_eq!(installed.target, fixture.mods_dir.join("_test_factory_aw"));
-    assert!(installed.target.join("modinfo.json").is_file());
+    assert!(installed.target.join("modtool.tag").is_file());
     assert!(installed.target.join("modtool.tag").is_file());
     assert!(
         installed
@@ -1390,7 +1164,7 @@ fn save_button_saves_everything_else_cancels() {
     assert!(
         fixture
             .new_mods
-            .join("_test_factory_aw/modinfo.json")
+            .join("_test_factory_aw/modtool.tag")
             .is_file()
     );
 }
@@ -1451,7 +1225,7 @@ fn guid_list_names_every_guid() {
 }
 
 #[test]
-fn compat_lint_and_missing_icon_notes_are_reported_honestly() {
+fn missing_icon_is_a_warning() {
     let fixture = Fixture::new();
     let resources = fixture.resources();
     let save = factory_save_xml().replace(
@@ -1475,15 +1249,7 @@ fn compat_lint_and_missing_icon_notes_are_reported_honestly() {
         CreateModDialog::open(std::ptr::null_mut(), Lang::English, &resources, &request)
             .expect("dialog opens");
     assert!(dialog.test_click("$BTSAVE_SAVE"));
-    let result = dialog.result.take().expect("save result with notes");
-    assert!(
-        result
-            .notes
-            .iter()
-            .any(|note| note.contains("unknown_type") && note.contains("warning")),
-        "{:?}",
-        result.notes
-    );
+    let result = dialog.result.take().expect("save result");
     assert!(
         result
             .warnings
@@ -1524,7 +1290,6 @@ fn vanilla_guid_export_still_writes_eleven_text_files() {
     let export = ExportRequest::new(fixture.layout(), LegacyEditor::Item, "Test Item", "1010253")
         .with_save_xml(save);
     let mut request = CreateModRequest::new(export);
-    request.description = Some("Legacy vanilla item export".to_owned());
     request.install.auto_install = false;
     let mut dialog =
         CreateModDialog::open(std::ptr::null_mut(), Lang::English, &resources, &request)
@@ -1536,7 +1301,7 @@ fn vanilla_guid_export_still_writes_eleven_text_files() {
     assert_eq!(result.folder_name, "_test_item");
     assert_eq!(result.texts_entries, 0);
     assert_eq!(result.texts_files, 11);
-    assert_eq!(result.files.len(), 4 + 11, "{:?}", result.files);
+    assert_eq!(result.files.len(), 2 + 11, "{:?}", result.files);
     for file in LANGUAGE_TEXT_FILES {
         let path = result.mod_dir.join("data/config/gui").join(file);
         let text = fs::read_to_string(&path).unwrap_or_else(|e| panic!("{file}: {e}"));
@@ -1549,25 +1314,8 @@ fn vanilla_guid_export_still_writes_eleven_text_files() {
             document.errors().collect::<Vec<_>>()
         );
     }
-    assert!(
-        result
-            .notes
-            .iter()
-            .any(|note| note.contains("SAVELANGUAGES wrote all 11")),
-        "{:?}",
-        result.notes
-    );
-    let info =
-        ModInfo::from_json_str(&fs::read_to_string(result.mod_dir.join("modinfo.json")).unwrap())
-            .expect("modinfo.json parses");
-    info.validate().expect("modinfo.json validates");
-    assert_eq!(
-        info.description.unwrap().english_text(),
-        Some("Legacy vanilla item export")
-    );
     let tag = fs::read_to_string(result.mod_dir.join("modtool.tag")).unwrap();
-    assert!(tag.starts_with("[ModTool]\nItem\n"), "{tag:?}");
-    assert!(tag.contains("1010253"), "{tag:?}");
+    assert_eq!(tag, "[ModTool]\r\nItem\r\n");
 }
 
 #[test]
@@ -1918,14 +1666,7 @@ fn overwrite_removes_old_guid_wrappers_and_keeps_others() {
     );
     assert!(longer_guid.exists(), "longer GUID prefix untouched");
     assert!(!existing.join("data/marker.txt").exists());
-    assert!(existing.join("modinfo.json").is_file());
-    assert!(
-        result.notes.iter().any(|note| note.contains(old_guid)
-            && note.contains("removed 2 EditorFiles _MOD wrapper(s)")
-            && note.contains("MODDELETE")),
-        "{:?}",
-        result.notes
-    );
+    assert!(existing.join("modtool.tag").is_file());
     // Only the sandbox EditorFiles tree was touched; the shipped distribution
     // has no such wrapper.
     assert!(
@@ -1972,6 +1713,6 @@ fn overwrite_removes_old_guid_wrappers_and_keeps_others() {
     assert!(dialog.info_overlay().is_none());
     assert!(old_wrapper.is_file(), "declined overwrite keeps wrappers");
     assert!(existing.join("data/marker.txt").is_file());
-    assert!(!existing.join("modinfo.json").exists());
+    assert!(!existing.join("modtool.tag").exists());
     drop(dialog);
 }

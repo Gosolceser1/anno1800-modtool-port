@@ -177,7 +177,7 @@ fn vehicle_binds_schooner_and_dumps_report() {
     assert_eq!(form.combo_selected("$CMESHPLACEMENT"), Some(1));
     assert_eq!(form.combo_selected("$CPATHPLANNERLAYER"), Some(1));
     assert_eq!(form.comboex_count("$CPROJECTILE"), 17);
-    assert_eq!(form.comboex_selected("$CPROJECTILE"), None);
+    assert_eq!(form.comboex_selected("$CPROJECTILE"), Some(0));
     assert_eq!(form.text("$TRADEROUTEPROPERTIES[0]"), "50");
     assert_eq!(form.text("$TRADEROUTEPROPERTIES[1]"), "8");
     assert_eq!(form.text("$TRADEROUTEPROPERTIES[2]"), "400");
@@ -727,8 +727,9 @@ fn vehicle_airship_export_preserves_vector_elements_and_auto_cargo() {
         assert_eq!(form.text("$IAMOUNT2"), "50");
         assert_eq!(form.text("$IAMOUNT3"), "25");
         assert_eq!(form.text("$IAMOUNT4"), "");
-        assert_eq!(form.text("$IINGREDIENTGUID1"), "");
-        assert_eq!(form.text("$IINGREDIENTGUID2"), "");
+        // Amounts without a material show the default one (51218).
+        assert_eq!(form.text("$IINGREDIENTGUID1"), "1010017");
+        assert_eq!(form.text("$IINGREDIENTGUID2"), "1010196");
         assert_eq!(form.text("$IINGREDIENTGUID3"), "1010224");
         assert_eq!(form.text("$IINGREDIENTGUID4"), "");
         assert_eq!(form.text("$BTINGREDIENT1"), "");
@@ -1446,7 +1447,9 @@ fn vehicle_clone_language_reset_buttons_and_clicks() {
     app.test_edit_text("$INAME", "Mein Schiff");
 
     // --- Reload discards unsaved edits and restores the catalog asset.
+    // The editor opens again with the object of the game (72197).
     app.test_click("$BTRELOAD");
+    let mut app = load_vehicle("100438", None, None);
     assert_eq!(app.test_form().text("$INAME"), "Schooner");
     assert_eq!(app.test_form().text("$IGUID"), "100438");
     assert_eq!(app.test_form().text("$IGUID_D"), "1083");

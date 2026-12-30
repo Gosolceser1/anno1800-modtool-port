@@ -1257,7 +1257,7 @@ fn reset_modop_matches_autoi_element_shape_exactly() {
     let rendered =
         render_trigger_reset_modop(g(1_400_000_027), &[g(1_400_000_025), g(1_400_000_026)]);
     let expected = xml(r#"
-<ModOp Type="addnextSibling" GUID="130248">
+<ModOp Type="addNextSibling" GUID="130248">
 <Asset>
 <Template>Trigger</Template>
 <Values>
@@ -1406,7 +1406,7 @@ fn reset_trigger_respects_flag_absence_and_reports_bad_documents() {
     let path = temp.path().join("triggers.xml");
     fs::write(
         &path,
-        "<ModOps>\n<ModOp Type=\"addnextSibling\" GUID='130248'><Asset><Template>Trigger</Template><Values><Standard><GUID>1400000001</GUID></Standard></Values></Asset></ModOp>\n</ModOps>\n",
+        "<ModOps>\n<ModOp Type=\"addNextSibling\" GUID='130248'><Asset><Template>Trigger</Template><Values><Standard><GUID>1400000001</GUID></Standard></Values></Asset></ModOp>\n</ModOps>\n",
     )
     .expect("write file");
     let before = fs::read(&path).expect("read before");
@@ -1470,7 +1470,7 @@ fn reset_trigger_respects_flag_absence_and_reports_bad_documents() {
         Err(TriggerError::InvalidValue { .. })
     ));
     // Non-UTF-8 declaration is normalized when the result is UTF-8 text.
-    let latin = "<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?>\n<ModOps>\n<ModOp Type=\"addnextSibling\" GUID='130248'><Asset><Template>Trigger</Template><Values><Standard><GUID>1400000001</GUID></Standard></Values></Asset></ModOp>\n</ModOps>\n";
+    let latin = "<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?>\n<ModOps>\n<ModOp Type=\"addNextSibling\" GUID='130248'><Asset><Template>Trigger</Template><Values><Standard><GUID>1400000001</GUID></Standard></Values></Asset></ModOp>\n</ModOps>\n";
     let appended = append_trigger_reset_xml(latin, &mut registry).expect("latin declaration");
     let updated = appended.xml().expect("updated");
     assert!(updated.starts_with("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<ModOps>"));
@@ -2125,12 +2125,12 @@ fn find_triggers_skips_malformed_definitions_and_still_writes_cache() {
     let root = temp.path().join("EditorFiles");
     fs::write(
         root.join("Trigger").join("900 [broken].xml"),
-        "<ModOps><ModOp Type=\"addnextSibling\" GUID='130248'><Asset><Template>Trigger</Template>",
+        "<ModOps><ModOp Type=\"addNextSibling\" GUID='130248'><Asset><Template>Trigger</Template>",
     )
     .expect("write broken definition");
     fs::write(
         root.join("Trigger").join("901 [not-a-trigger].xml"),
-        "<ModOps><ModOp Type=\"addnextSibling\" GUID='130248'><Asset><Template>Product</Template></Asset></ModOp></ModOps>",
+        "<ModOps><ModOp Type=\"addNextSibling\" GUID='130248'><Asset><Template>Product</Template></Asset></ModOp></ModOps>",
     )
     .expect("write unrelated definition");
     let store = TriggerCacheStore::new(&root);
@@ -3549,7 +3549,7 @@ fn real_retail_trigger_assets_parse_and_import() {
     // 130249 / 141003 exercise population and unlock reading.
     let wrap = |block: &str| -> String {
         format!(
-            "<ModOps>\n<ModOp Type=\"addnextSibling\" GUID='130248'>\n{block}\n</ModOp>\n</ModOps>\n"
+            "<ModOps>\n<ModOp Type=\"addNextSibling\" GUID='130248'>\n{block}\n</ModOp>\n</ModOps>\n"
         )
     };
     if let Some((block, _)) = find(130_248) {
@@ -3597,7 +3597,7 @@ fn legacy_windows1252_trigger_file_reads_and_reset_normalizes_to_utf8() {
     let path = temp.path().join("legacy-trigger.xml");
     // Declared ISO-8859-1, CRLF, 'ä' as byte 0xE4, no XML declaration BOM.
     let mut bytes = Vec::new();
-    bytes.extend_from_slice(b"<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?>\r\n<ModOps>\r\n<ModOp Type=\"addnextSibling\" GUID='130248'><Asset><Template>Trigger</Template><Values><Standard><GUID>1400000001</GUID><Name>Forschungsinstitut ");
+    bytes.extend_from_slice(b"<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?>\r\n<ModOps>\r\n<ModOp Type=\"addNextSibling\" GUID='130248'><Asset><Template>Trigger</Template><Values><Standard><GUID>1400000001</GUID><Name>Forschungsinstitut ");
     bytes.push(0xE4);
     bytes.extend_from_slice(b"</Name></Standard><Trigger><TriggerCondition><Template>ConditionAlwaysTrue</Template></TriggerCondition></Trigger></Values></Asset></ModOp>\r\n</ModOps>\r\n");
     fs::write(&path, &bytes).expect("write legacy file");

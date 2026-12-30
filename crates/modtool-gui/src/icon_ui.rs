@@ -192,7 +192,7 @@ use modtool_features::icons::{
 };
 use modtool_features::translation::GuiTranslations;
 
-use crate::editor_tools::shift_down;
+use crate::editor_tools::shift_pressed;
 use crate::form::{Condition, ControlSpec, FontSpec, Kind, Lang, Rect, WindowSpec, translate};
 use crate::form_data_extra;
 use crate::infomsg_ui::{ProgressOptions, ProgressOverlay};
@@ -1423,19 +1423,19 @@ impl ImportImageDialog {
                     "$IPIC" => {
                         let pixel = self.cursor_image_pixel().or(self.cursor_pixel);
                         if let Some((x, y)) = pixel {
-                            self.pick_color_at_image_pixel(x, y, shift_down());
+                            self.pick_color_at_image_pixel(x, y, shift_pressed());
                         }
                         false
                     }
                     "$BTCHOOSEPENSIZE" => {
                         if code == EN_CHANGE || code == BN_CLICKED {
-                            self.sync_inputs_from_form(shift_down());
+                            self.sync_inputs_from_form(shift_pressed());
                         }
                         false
                     }
                     "$BTCHOOSETRANPARENT" => {
                         if code == EN_CHANGE || code == BN_CLICKED {
-                            self.sync_inputs_from_form(shift_down());
+                            self.sync_inputs_from_form(shift_pressed());
                         }
                         false
                     }
@@ -1472,7 +1472,7 @@ impl ImportImageDialog {
             UiEvent::Notify { window, id, .. } if window == hwnd => {
                 match self.form.instance_by_control_id(id) {
                     Some("F06-I0017") | Some("F06-I0020") => {
-                        self.sync_inputs_from_form(shift_down());
+                        self.sync_inputs_from_form(shift_pressed());
                     }
                     _ => {}
                 }

@@ -10,12 +10,12 @@ use modtool_gui::form::{Lang, WindowSpec};
 use modtool_gui::native::{CreateOptions, NativeForm, UiEvent, inspect};
 use modtool_gui::resources::Resources;
 use modtool_gui::translator_ui::{TranslatorOptions, TranslatorUi, gui_translator};
-use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    BM_CLICK, EnumWindows, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetDlgItem,
+    BM_CLICK, CreateWindowExW, EnumWindows, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetDlgItem,
     GetSystemMetrics, GetWindow, GetWindowLongPtrW, GetWindowRect, PostMessageW, SendMessageW,
-    WM_CLOSE,
+    WM_CLOSE, WS_CHILD, WS_VISIBLE,
 };
 
 const WS_POPUP: u32 = 0x8000_0000;
@@ -603,4 +603,58 @@ fn blocking_gui_translator_disables_parent_and_pumps_real_messages() {
     assert!(!is_desaturated(parent.hwnd));
     assert!(find_owned_dialog(parent.hwnd).is_none());
     set_test_setting(None);
+}
+
+#[test]
+fn a_click_on_the_editor_translates_the_control_below_the_mouse() {
+    let folder = tempfile::tempdir().unwrap();
+    let resources = resources();
+    let editor = make_parent("editor");
+    let label = |text: &str, x: i32| {
+        let class: Vec<u16> = "Static\0".encode_utf16().collect();
+        let text: Vec<u16> = text.encode_utf16().chain([0]).collect();
+        unsafe {
+            CreateWindowExW(
+                0,
+                class.as_ptr(),
+                text.as_ptr(),
+                WS_CHILD | WS_VISIBLE,
+                x,
+                10,
+                80,
+                20,
+                editor.hwnd,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null(),
+            )
+        }
+    };
+    let known = label("Trigger", 10);
+    let name = label("Sheep farm of my own", 110);
+    let asked = Cell::new(0);
+    let answer = |old: &str| {
+        asked.set(asked.get() + 1);
+        assert_eq!(old, "Trigger");
+        Some("Unlock rules".to_owned())
+    };
+    let options = TranslatorOptions {
+        edit_prompt: Some(&answer),
+        ..TranslatorOptions::new(folder.path())
+    };
+    let mut panel = TranslatorUi::open(editor.hwnd, Lang::English, &resources, &options).unwrap();
+    // The editor's window is at (40, 40).
+    assert!(!panel.click_editor(POINT { x: 160, y: 60 }), "a name");
+    assert!(!panel.click_editor(POINT { x: 60, y: 200 }), "no control");
+    assert_eq!(asked.get(), 0);
+    assert!(panel.click_editor(POINT { x: 60, y: 60 }));
+    assert_eq!(window_text(known), "Unlock rules");
+    assert_eq!(window_text(name), "Sheep farm of my own");
+    assert!(panel.changed);
+    let saved = GuiTranslations::load(&panel.local_file).unwrap();
+    assert!(
+        saved
+            .translation_rows()
+            .contains(&("Trigger".to_owned(), "Unlock rules".to_owned()))
+    );
 }
