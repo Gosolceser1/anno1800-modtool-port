@@ -1,7 +1,6 @@
 //! `features` command handlers: expose the ported `modtool-features` backends.
 //!
-//! Full user-facing reference (flags, JSON shapes, examples):
-//! `docs/FEATURES_CLI.md`.
+//! `modtool <command> --help` lists the options.
 //!
 //! | Command | Backend (`modtool-features`) | AutoIt source |
 //! |---|---|---|

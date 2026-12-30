@@ -104,7 +104,7 @@ pub fn disable_alien_sessions(
                     let file_name = file_entry.file_name();
                     let file_name = file_name.to_string_lossy();
                     let lower = file_name.to_ascii_lowercase();
-                    if file_entry.path().is_file() && lower.contains(".a7t") {
+                    if modtool_core::files::is_file(&file_entry) && lower.contains(".a7t") {
                         has_session_maps = true;
                         break 'outer;
                     }

@@ -290,7 +290,7 @@ pub fn list_mods(mods_root: &Path, prefix: &str) -> Vec<String> {
         .into_iter()
         .flatten()
         .flatten()
-        .filter(|entry| entry.path().is_dir())
+        .filter(modtool_core::files::is_dir)
         .map(|entry| entry.file_name().to_string_lossy().into_owned())
         .filter(|name| {
             name.get(..prefix.len())

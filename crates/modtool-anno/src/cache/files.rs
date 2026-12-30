@@ -47,7 +47,7 @@ pub(super) fn count_subdirectories(path: Option<&PathBuf>) -> usize {
         .map(|entries| {
             entries
                 .flatten()
-                .filter(|entry| entry.path().is_dir())
+                .filter(modtool_core::files::is_dir)
                 .count()
         })
         .unwrap_or(0)
@@ -105,8 +105,8 @@ pub(super) fn list_xml_files(dir: &Path) -> Result<Vec<PathBuf>, CacheError> {
     let entries = fs::read_dir(dir).map_err(|source| CacheError::io(dir, source))?;
     let mut files: Vec<PathBuf> = entries
         .flatten()
+        .filter(modtool_core::files::is_file)
         .map(|entry| entry.path())
-        .filter(|path| path.is_file())
         .filter(|path| {
             path.extension()
                 .map(|extension| extension.to_string_lossy().eq_ignore_ascii_case("xml"))

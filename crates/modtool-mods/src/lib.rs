@@ -3,8 +3,7 @@
 //!
 //! The crate is toolkit-neutral (no CLI/GUI types) and built over
 //! [`modtool_core::asset_xml`] and [`modtool_anno`]. Recovered legacy behavior
-//! comes from the AutoIt analysis in `_research/reports/autoit.md` §6.2–6.5/§9
-//! and the excerpts in `_research/autoit/{mod_ops,saveproduct,createmod}.txt`.
+//! comes from the decoded AutoIt program; numbers in comments are its lines.
 //!
 //! # Modules
 //!

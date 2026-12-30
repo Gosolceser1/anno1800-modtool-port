@@ -97,7 +97,7 @@ impl Resources {
         if let Some(dir) = &paths.res_dir {
             if let Ok(entries) = fs::read_dir(dir) {
                 for entry in entries.flatten() {
-                    if entry.path().is_file() {
+                    if modtool_core::files::is_file(&entry) {
                         let name = entry.file_name().to_string_lossy().into_owned();
                         paths.res_index.insert(name.to_lowercase(), name);
                     }
@@ -224,7 +224,7 @@ impl Resources {
                 .map(|entries| {
                     entries
                         .flatten()
-                        .filter(|entry| entry.path().is_file())
+                        .filter(modtool_core::files::is_file)
                         .map(|entry| entry.file_name().to_string_lossy().into_owned())
                         .collect()
                 })

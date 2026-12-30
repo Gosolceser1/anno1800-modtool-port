@@ -15,8 +15,7 @@
 //! Factory `1010280` (concrete factory), Item `110936`, Ship `100438` and Public
 //! `1010516`; Docklands, Research (GODLIKE) and World Map/Session open their own
 //! workspace, research or session data. English is the default language.
-//! `--help` lists every editor, option and helper; full coverage and status live
-//! in `FORM_COVERAGE.md` and `PORTING_REPORT.md`.
+//! `--help` lists every editor, option and helper.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -89,9 +88,7 @@ OTHER:
 All nine editors and the native tool UIs (QuickLoad, QUICKCHOICE, XML search,
 translator, effect list, shared dialogs/pickers, settings, history, icons, mod
 manager/composer, asset splitter, demand preview, build-menu/chain editors, ...)
-run natively on Win32. Full form coverage (63/63) and status live in:
-  crates/modtool-gui/FORM_COVERAGE.md
-  crates/modtool-gui/PORTING_REPORT.md"#;
+run natively on Win32. What is done and what is left: docs/PORT_PROGRESS.md"#;
 
 fn parse_lang(value: &str) -> Lang {
     match value.to_ascii_lowercase().as_str() {

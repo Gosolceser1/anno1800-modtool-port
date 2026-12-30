@@ -57,15 +57,4 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo build --release -p modtool-cli -p modtool-gui
-
-# Read-only distribution integrity check (expect rows=1566 missing=0 mismatches=0)
-$bad = 0; $missing = 0
-Import-Csv docs\MODTOOL_5.5_SHA256.csv | ForEach-Object {
-  $p = Join-Path (Get-Location) $_.relative_path
-  if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { $missing++; return }
-  $f = Get-Item -LiteralPath $p -Force
-  $h = (Get-FileHash -Algorithm SHA256 -LiteralPath $p).Hash
-  if ($h.ToLower() -ne $_.sha256.ToLower() -or $f.Length -ne [int64]$_.size_bytes) { $bad++ }
-}
-"rows=1566 missing=$missing mismatches=$bad"
 ```

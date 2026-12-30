@@ -269,8 +269,8 @@ fn docklands_release_texts(temp_dir: &Path, game_language: &GameLanguage) -> Opt
     let entries = fs::read_dir(&dir).ok()?;
     let mut candidates: Vec<PathBuf> = entries
         .filter_map(Result::ok)
+        .filter(modtool_core::files::is_file)
         .map(|entry| entry.path())
-        .filter(|path| path.is_file())
         .filter(|path| {
             path.file_name()
                 .and_then(|name| name.to_str())

@@ -1,4 +1,4 @@
-//! Writing files without leaving half of one behind, and copying folders.
+//! Writing files without leaving half of one behind, and walking and copying folders.
 
 use std::fs;
 use std::io::{self, Write};
@@ -27,6 +27,21 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
         let _ = fs::remove_file(&temporary);
     }
     result
+}
+
+/// Whether an entry of a folder is a file, links followed like `Path::is_file`. Windows tells it
+/// together with the folder's list; asking for each path again costs a second per 10,000 files.
+pub fn is_file(entry: &fs::DirEntry) -> bool {
+    entry
+        .file_type()
+        .is_ok_and(|kind| kind.is_file() || (kind.is_symlink() && entry.path().is_file()))
+}
+
+/// The same for folders, like `Path::is_dir`.
+pub fn is_dir(entry: &fs::DirEntry) -> bool {
+    entry
+        .file_type()
+        .is_ok_and(|kind| kind.is_dir() || (kind.is_symlink() && entry.path().is_dir()))
 }
 
 /// Copies a folder and replaces the files that `target` already has.
@@ -60,5 +75,17 @@ mod tests {
         copy_tree(&from, &to).unwrap();
         copy_tree(&from, &to).unwrap();
         assert_eq!(fs::read(to.join("a/b.txt")).unwrap(), b"two");
+    }
+
+    #[test]
+    fn entries_tell_files_from_folders() {
+        let folder = tempfile::tempdir().unwrap();
+        fs::create_dir(folder.path().join("sub")).unwrap();
+        fs::write(folder.path().join("file"), b"").unwrap();
+        for entry in fs::read_dir(folder.path()).unwrap().flatten() {
+            assert_eq!(is_file(&entry), entry.path().is_file());
+            assert_eq!(is_dir(&entry), entry.path().is_dir());
+            assert_ne!(is_file(&entry), is_dir(&entry));
+        }
     }
 }

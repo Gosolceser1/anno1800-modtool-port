@@ -146,7 +146,7 @@ pub fn update_build_menus_with_progress(
             Ok(entries) => {
                 let mut names: Vec<String> = entries
                     .filter_map(Result::ok)
-                    .filter(|entry| entry.path().is_dir())
+                    .filter(modtool_core::files::is_dir)
                     .filter_map(|entry| entry.file_name().into_string().ok())
                     .collect();
                 crate::modmanager::sort_names(&mut names);

@@ -671,7 +671,10 @@ pub fn find_prefixed_xml(dir: &Path, prefix: &str) -> Result<Vec<PathBuf>, Tools
             continue;
         };
         let lower = name.to_ascii_lowercase();
-        if lower.starts_with(&prefix_lower) && lower.ends_with(".xml") && entry.path().is_file() {
+        if lower.starts_with(&prefix_lower)
+            && lower.ends_with(".xml")
+            && modtool_core::files::is_file(&entry)
+        {
             matches.push(entry.path());
         }
     }
