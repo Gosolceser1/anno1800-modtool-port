@@ -6,8 +6,6 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use image::RgbaImage;
-use quick_xml::Reader;
-use quick_xml::events::Event as XmlEvent;
 use windows_sys::Win32::Foundation::{HWND, POINT, RECT};
 use windows_sys::Win32::Graphics::Gdi::{RDW_INVALIDATE, RDW_UPDATENOW, RedrawWindow};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
@@ -121,78 +119,11 @@ pub struct WorldMapApp {
     started: Instant,
 }
 
-/// Parse `texts_<lang>.xml` into a `NameTable` (`TEXTFORID` dictionary).
-fn load_name_table(path: &Path) -> NameTable {
-    let Ok(file) = std::fs::File::open(path) else {
-        return NameTable::new();
-    };
-    let mut reader = Reader::from_reader(std::io::BufReader::new(file));
-    reader.config_mut().trim_text(false);
-    let mut buffer = Vec::new();
-    let mut stack: Vec<Vec<u8>> = Vec::new();
-    let mut pairs: Vec<(String, String)> = Vec::new();
-    let mut guid = String::new();
-    let mut text = String::new();
-    let at = |stack: &[Vec<u8>], suffix: &[&[u8]]| -> bool {
-        stack.len() >= suffix.len()
-            && stack[stack.len() - suffix.len()..]
-                .iter()
-                .zip(suffix)
-                .all(|(a, b)| a.as_slice() == *b)
-    };
-    loop {
-        buffer.clear();
-        match reader.read_event_into(&mut buffer) {
-            Ok(XmlEvent::Start(element)) => {
-                stack.push(element.name().as_ref().to_vec());
-                if at(&stack, &[b"TextExport", b"Texts", b"Text"]) {
-                    guid.clear();
-                    text.clear();
-                }
-            }
-            Ok(XmlEvent::End(element)) => {
-                if element.name().as_ref() == b"Text"
-                    && stack.len() == 3
-                    && at(&stack, &[b"TextExport", b"Texts", b"Text"])
-                {
-                    let g = guid.trim().to_owned();
-                    if !g.is_empty() {
-                        pairs.push((g, text.clone()));
-                    }
-                }
-                stack.pop();
-            }
-            Ok(XmlEvent::Text(value)) => {
-                let unescaped = value
-                    .unescape()
-                    .map(|cow| cow.into_owned())
-                    .unwrap_or_default();
-                if stack.last().is_some_and(|name| name == b"GUID") {
-                    guid.push_str(&unescaped);
-                } else if at(&stack, &[b"TextExport", b"Texts", b"Text", b"Text"]) {
-                    text.push_str(&unescaped);
-                }
-            }
-            Ok(XmlEvent::CData(value)) => {
-                if at(&stack, &[b"TextExport", b"Texts", b"Text", b"Text"]) {
-                    text.push_str(&String::from_utf8_lossy(value.as_ref()));
-                }
-            }
-            Ok(XmlEvent::Eof) | Err(_) => break,
-            _ => {}
-        }
-    }
-    NameTable::from_pairs(pairs)
-}
-
 /// `TEXTFORID` base names for the current UI language; falls back to the five
 /// stock session names when the game texts are unavailable.
 fn base_names(resources: &Resources, lang: Lang) -> NameTable {
-    if let Some(path) = resources.texts_path(lang) {
-        let table = load_name_table(&path);
-        if !table.is_empty() {
-            return table;
-        }
+    if let Some(texts) = resources.load_texts(lang) {
+        return NameTable::from_pairs(texts.pairs());
     }
     NameTable::from_pairs([
         ("180023", "Old World"),

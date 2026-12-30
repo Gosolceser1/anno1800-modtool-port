@@ -854,10 +854,8 @@ impl BuildMenuContext {
         let menu_db = orig_ef
             .join("_lGlobalBuildMenu")
             .join("000000 BuildMenus.xml");
-        let names = resources
-            .texts_path(lang)
-            .and_then(|path| load_name_table(&path).ok())
-            .unwrap_or_default();
+        let texts = resources.load_texts(lang).unwrap_or_default();
+        let names = NameTable::from_pairs(texts.pairs());
         Self {
             layout,
             assets,
@@ -1068,8 +1066,8 @@ impl BuildMenuContext {
             if !path.is_file() {
                 continue;
             }
-            if let Ok(pairs) = load_name_pairs(&path) {
-                for (guid, text) in pairs {
+            if let Ok(texts) = GameTexts::load(&path) {
+                for (guid, text) in texts.pairs() {
                     self.names.insert(guid, text);
                 }
             }
@@ -1331,82 +1329,6 @@ fn run_picker_plan(
         plan.width,
         plan.height,
     )
-}
-
-/// Parse a `texts_<lang>.xml` / `texts_*.xml` ModOps file into `(GUID, text)`
-/// pairs.
-fn load_name_pairs(path: &Path) -> Result<Vec<(String, String)>, String> {
-    use quick_xml::Reader;
-    use quick_xml::events::Event;
-    use std::io::BufReader;
-
-    let file =
-        fs::File::open(path).map_err(|error| format!("cannot open {}: {error}", path.display()))?;
-    let mut reader = Reader::from_reader(BufReader::new(file));
-    reader.config_mut().trim_text(false);
-    let mut buffer = Vec::new();
-    let mut stack: Vec<Vec<u8>> = Vec::new();
-    let mut guid = String::new();
-    let mut text = String::new();
-    let mut map: HashMap<String, String> = HashMap::new();
-    // Retail `texts_<lang>.xml`: TextExport/Texts/Text; custom mod language
-    // files (`ADDGUITEXT`): ModOps/ModOp/Text.
-    let is_text_root = |stack: &[Vec<u8>]| {
-        stack.len() >= 3
-            && stack[2] == b"Text"
-            && ((stack[0] == b"TextExport" && stack[1] == b"Texts")
-                || (stack[0] == b"ModOps" && stack[1] == b"ModOp"))
-    };
-    loop {
-        buffer.clear();
-        match reader.read_event_into(&mut buffer) {
-            Ok(Event::Start(element)) => {
-                let name = element.name().as_ref().to_vec();
-                stack.push(name);
-                if stack.len() == 3 && is_text_root(&stack) {
-                    guid.clear();
-                    text.clear();
-                }
-            }
-            Ok(Event::End(element)) => {
-                if element.name().as_ref() == b"Text" && stack.len() == 3 && is_text_root(&stack) {
-                    let key = guid.trim();
-                    if !key.is_empty() {
-                        map.entry(key.to_owned()).or_insert_with(|| text.clone());
-                    }
-                }
-                stack.pop();
-            }
-            Ok(Event::Text(value)) => {
-                let unescaped = value
-                    .unescape()
-                    .map(|cow| cow.into_owned())
-                    .unwrap_or_default();
-                if stack.last().is_some_and(|name| name == b"GUID") {
-                    guid.push_str(&unescaped);
-                } else if stack.len() == 4 && is_text_root(&stack) && stack[3] == b"Text" {
-                    text.push_str(&unescaped);
-                }
-            }
-            Ok(Event::CData(value)) => {
-                if stack.len() == 4 && is_text_root(&stack) && stack[3] == b"Text" {
-                    text.push_str(&String::from_utf8_lossy(value.as_ref()));
-                }
-            }
-            Ok(Event::Eof) => break,
-            Err(error) => {
-                return Err(format!("cannot parse {}: {error}", path.display()));
-            }
-            _ => {}
-        }
-    }
-    Ok(map.into_iter().collect())
-}
-
-/// Parse a `texts_<lang>.xml` file into a [`NameTable`] (same lookup as
-/// `GameTexts`, but insertable like `$ODICTIONARY`).
-fn load_name_table(path: &Path) -> Result<NameTable, String> {
-    Ok(NameTable::from_pairs(load_name_pairs(path)?))
 }
 
 /// Staging helper: build the backend ModOps part against a throw-away

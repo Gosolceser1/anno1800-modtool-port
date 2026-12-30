@@ -210,7 +210,6 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 use modtool_core::asset_xml::{Document, NodeId};
 use modtool_features::icons::IconLibrary;
-use modtool_features::modmanager::CompatibilityList;
 
 use crate::form::{ControlSpec, Lang, translate};
 use crate::form_data_extra;
@@ -1239,14 +1238,6 @@ fn set_window_text(hwnd: HWND, text: &str) {
     }
 }
 
-fn load_icon_library(layout: &DemandLayout, resources: &Resources) -> IconLibrary {
-    let compatibility = resources
-        .res_file("unsupported.guid")
-        .and_then(|path| CompatibilityList::load(&path).ok())
-        .unwrap_or_default();
-    IconLibrary::load_modtool_caches(layout.app_dir(), &compatibility)
-}
-
 // ---------------------------------------------------------------------------
 // DemandPreviewPanel
 // ---------------------------------------------------------------------------
@@ -1307,7 +1298,7 @@ impl DemandPreviewPanel {
         };
         let copy_report = ensure_population_copy(layout)?;
         let texts = resources.load_texts(lang).unwrap_or_default();
-        let icons = load_icon_library(layout, resources);
+        let icons = IconLibrary::load_modtool_caches(layout.app_dir(), &resources.compatibility());
         let position = if parent.is_null() {
             (PREVIEW_OFFSET_X, PREVIEW_OFFSET_Y)
         } else {

@@ -8,7 +8,7 @@ use modtool_features::icons::{
     IconScanLayout, IconScanReport, ScanListSource, TEMPLATES_FACTORIES, TEMPLATES_FARMS,
     TEMPLATES_ITEMS, TEMPLATES_PRODUCTS, TEMPLATES_PUBLIC, TEMPLATES_VEHICLES,
     blend_icon_over_base_files, blend_icon_rgba, generate_icon_library,
-    generate_icon_library_with_progress, icon_category, icon_copy, mod_get_template,
+    generate_icon_library_with_progress, icon_category, icon_copy, mod_get_template, object_saved,
     safe_icon_relative, sanitize_component, scan_object_io, topng,
 };
 use modtool_features::modmanager::CompatibilityList;
@@ -812,6 +812,59 @@ fn load_modtool_caches_applies_compatibility_and_placeholders() {
         assert!(types.contains(&"Lumberjack"));
         assert!(types.contains(&"Citrus"));
     }
+}
+
+#[test]
+fn a_saved_factory_changes_the_dictionaries_and_their_files() {
+    let temp = tempfile::tempdir().unwrap();
+    let app = temp.path();
+    let caches = app.join("Temp");
+    write_file(
+        &caches.join("inputs.cache"),
+        b"150->11;12\r\n151->11;000000\r\n",
+    );
+    write_file(
+        &caches.join("outputs.cache"),
+        b"20->1500;150;151\r\n21->150\r\n",
+    );
+    let old_icon = app.join("modgraphics/data/ui/old.png");
+    let new_icon = app.join("modgraphics/data/modgraphics/icons/new.png");
+    touch(&old_icon);
+    touch(&new_icon);
+    let icons = format!("150->{}\r\n151->{0}\r\n", old_icon.display());
+    write_file(&caches.join("icons.cache"), icons.as_bytes());
+    let file = app.join("EditorFiles/_tFactoriesMODs/150 [Mill_MOD].xml");
+    write_file(
+        &file,
+        b"<ModOps><ModOp><Asset><Template>FactoryBuilding7</Template><Values>\
+          <Standard><GUID>150</GUID><IconFilename>data/modgraphics/icons/new.png</IconFilename></Standard>\
+          <Building><AssociatedRegions>Arctic</AssociatedRegions></Building>\
+          <FactoryBase><FactoryInputs><Item><Product>13</Product></Item></FactoryInputs>\
+          <FactoryOutputs><Item><Product>22</Product></Item></FactoryOutputs></FactoryBase>\
+          </Values></Asset></ModOp></ModOps>",
+    );
+
+    let compatibility = CompatibilityList::new();
+    IconLibrary::change_modtool_caches(app, &compatibility, |library| {
+        object_saved(library, &app.join("modgraphics"), &file, &compatibility);
+    })
+    .unwrap();
+
+    let check = |library: &IconLibrary| {
+        assert_eq!(library.inputs("150"), Some("13;000000"));
+        assert_eq!(library.inputs("151"), Some("11;000000"));
+        assert_eq!(library.outputs("20"), Some("1500;151"));
+        assert_eq!(library.outputs("21"), None);
+        assert_eq!(library.outputs("22"), Some("150"));
+        assert_eq!(library.region("150"), Some("Arctic"));
+        assert_eq!(library.icon_path("150"), Some(new_icon.as_path()));
+        assert_eq!(library.icon_path("151"), Some(old_icon.as_path()));
+    };
+    check(&IconLibrary::load_modtool_caches(app, &compatibility));
+    // Another folder first: now the files are read again.
+    let other = tempfile::tempdir().unwrap();
+    assert!(IconLibrary::load_modtool_caches(other.path(), &compatibility).icons_is_empty());
+    check(&IconLibrary::load_modtool_caches(app, &compatibility));
 }
 
 struct ProgressLookups {

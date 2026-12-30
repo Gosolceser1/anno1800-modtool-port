@@ -9,17 +9,23 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::io::BufReader;
 use std::path::Path;
+use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard};
 
 use quick_xml::Reader;
 use quick_xml::events::Event;
 
-/// `GUID -> localized text` dictionary (TEXTFORID).
-#[derive(Debug, Default)]
+/// `GUID -> localized text` dictionary (TEXTFORID). Copies share their
+/// entries like the original's `$ODICTIONARY`: a new text is known everywhere.
+#[derive(Debug, Default, Clone)]
 pub struct GameTexts {
-    map: HashMap<String, String>,
+    map: Arc<RwLock<HashMap<String, String>>>,
 }
 
 impl GameTexts {
+    fn map(&self) -> RwLockReadGuard<'_, HashMap<String, String>> {
+        self.map.read().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// Parse a `texts_<lang>.xml` file (`<TextExport><Texts><Text><GUID>..</GUID>
     /// <Text>..</Text></Text>`).
     pub fn load(path: &Path) -> Result<Self, String> {
@@ -98,19 +104,41 @@ impl GameTexts {
                 _ => {}
             }
         }
-        Ok(Self { map })
+        Ok(Self {
+            map: Arc::new(RwLock::new(map)),
+        })
     }
 
     /// `ADDTEXT` (53357): add or replace one text.
-    pub fn insert(&mut self, id: &str, text: &str) {
+    pub fn insert(&self, id: &str, text: &str) {
         self.map
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
             .insert(id.trim().to_owned(), text.replace('\u{200b}', ""));
+    }
+
+    /// Add a text unless the object already has one.
+    pub fn insert_missing(&self, id: &str, text: &str) {
+        if !self.contains(id) {
+            self.insert(id, text);
+        }
+    }
+
+    /// All `(GUID, text)` entries, sorted by GUID text.
+    pub fn pairs(&self) -> Vec<(String, String)> {
+        let map = self.map();
+        let mut pairs: Vec<_> = map
+            .iter()
+            .map(|(id, text)| (id.clone(), text.clone()))
+            .collect();
+        pairs.sort();
+        pairs
     }
 
     /// `READMODLANGTEXT` (44531): the texts of a mod replace the game's.
     /// `[AssetData(guid) Text]` means the text of that object.
-    pub fn overlay(&mut self, path: &Path) -> Result<(), String> {
-        for (id, text) in Self::load(path)?.map {
+    pub fn overlay(&self, path: &Path) -> Result<(), String> {
+        for (id, text) in Self::load(path)?.pairs() {
             let text = if text.contains("[AssetData(") {
                 self.text_for_id(&text.replace("[AssetData(", "").replace(") Text]", ""))
             } else {
@@ -122,7 +150,7 @@ impl GameTexts {
     }
 
     /// Texts of all active mods below `mods` (`CreateCache`).
-    pub fn overlay_mods(&mut self, mods: &Path, file: &str) {
+    pub fn overlay_mods(&self, mods: &Path, file: &str) {
         let mut folders: Vec<_> = std::fs::read_dir(mods)
             .into_iter()
             .flatten()
@@ -144,11 +172,11 @@ impl GameTexts {
 
     /// Number of loaded entries (for startup diagnostics/tests).
     pub fn len(&self) -> usize {
-        self.map.len()
+        self.map().len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.map.is_empty()
+        self.map().is_empty()
     }
 
     /// `TEXTFORID` (44854–44866): look up the localized text; fall back to the
@@ -160,7 +188,7 @@ impl GameTexts {
         if id.is_empty() {
             return String::new();
         }
-        match self.map.get(id) {
+        match self.map().get(id) {
             Some(text) => text.replace("&amp;", "&"),
             None if id == "0" => String::new(),
             None => id.to_owned(),
@@ -169,7 +197,7 @@ impl GameTexts {
 
     /// Whether an explicit text exists for this GUID.
     pub fn contains(&self, id: &str) -> bool {
-        self.map.contains_key(id.trim())
+        self.map().contains_key(id.trim())
     }
 }
 

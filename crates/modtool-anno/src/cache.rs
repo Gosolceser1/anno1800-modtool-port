@@ -1024,8 +1024,8 @@ pub struct IntegrateContext<'a> {
     pub is_mod_tool: bool,
     /// Port of `this_author` (from `modinfo.Json` / previous value).
     pub author: &'a str,
-    /// ModTool root, used for the absolute icon paths stored in `icons.cache`.
-    pub app_root: &'a Path,
+    /// `modgraphics` and `res` give the absolute icon paths in `icons.cache`.
+    pub layout: &'a CacheLayout,
 }
 
 /// Counters returned by [`EditorCache::integrate`].
@@ -1337,11 +1337,11 @@ impl EditorCache {
             .children_named(root, "ModOp")
             .flat_map(|modop| document.children_named(modop, "Asset"))
             .collect();
-        let app_root = absolute_windows_path(context.app_root);
-        let noicon = format!("{app_root}\\res\\noicon.png");
-        let icon_list = format!("{app_root}\\res\\icon_list.png");
-        let icon_pool = format!("{app_root}\\res\\icon_pool.png");
-        let modgraphics = format!("{app_root}\\modgraphics");
+        let res = absolute_windows_path(&context.layout.res_dir);
+        let noicon = format!("{res}\\noicon.png");
+        let icon_list = format!("{res}\\icon_list.png");
+        let icon_pool = format!("{res}\\icon_pool.png");
+        let modgraphics = absolute_windows_path(&context.layout.modgraphics_dir);
 
         for asset in assets {
             report.assets_seen += 1;
@@ -1715,16 +1715,15 @@ impl EditorCache {
     /// catches it); the port records a warning and continues.
     pub fn add_internal_mods(
         &mut self,
-        editor_files_dir: &Path,
-        app_root: &Path,
+        layout: &CacheLayout,
         log: &mut BuildLog,
     ) -> Result<InternalModsReport, CacheError> {
-        let t_all = editor_files_dir.join("_tAll");
+        let t_all = layout.t_all_dir();
         let files = list_xml_files(&t_all)?;
         let context = IntegrateContext {
             is_mod_tool: false,
             author: "",
-            app_root,
+            layout,
         };
         let mut report = InternalModsReport {
             directory: t_all,
@@ -1767,7 +1766,7 @@ impl EditorCache {
         &mut self,
         folder: &Path,
         info: &str,
-        app_root: &Path,
+        layout: &CacheLayout,
         progress_total: usize,
         log: &mut BuildLog,
     ) -> ExternalModsReport {
@@ -1869,7 +1868,7 @@ impl EditorCache {
             let context = IntegrateContext {
                 is_mod_tool: is_modtool,
                 author: &author,
-                app_root,
+                layout,
             };
             let integrated = self.integrate(&assets_document, &context, log);
             let generated_files = log.generated_mod_files.len() - generated_before;
@@ -3678,19 +3677,18 @@ impl CacheBuilder {
         cache.integrate_anno_lang(&texts_path, &mut log)?;
 
         // mods in NEW_MODS / internal assets
-        let app_root = self.layout.app_root.clone();
         if let Some(prepared) = &raw_prepared {
             for file in &prepared.files {
                 let document = Document::parse(&file.xml)?;
                 let context = IntegrateContext {
                     is_mod_tool: false,
                     author: "",
-                    app_root: &app_root,
+                    layout: &self.layout,
                 };
                 cache.integrate(&document, &context, &mut log);
             }
         } else {
-            cache.add_internal_mods(&self.layout.editor_files_dir, &app_root, &mut log)?;
+            cache.add_internal_mods(&self.layout, &mut log)?;
         }
 
         let task_total = count_subdirectories(Some(&self.layout.new_mods_dir))
@@ -3705,14 +3703,14 @@ impl CacheBuilder {
         let _ = cache.add_external_mods(
             &self.layout.temp_dir,
             "ModTool: ",
-            &app_root,
+            &self.layout,
             task_total,
             &mut log,
         );
         let _ = cache.add_external_mods(
             &self.layout.new_mods_dir,
             "ModTool: ",
-            &app_root,
+            &self.layout,
             task_total,
             &mut log,
         );
@@ -3721,7 +3719,7 @@ impl CacheBuilder {
                 let _ = cache.add_external_mods(
                     &anno.join("mods"),
                     "Anno 1800: ",
-                    &app_root,
+                    &self.layout,
                     task_total,
                     &mut log,
                 );
@@ -3824,7 +3822,7 @@ impl CacheBuilder {
         let mut cache = EditorCache::new(&language);
         let mut log = BuildLog::default();
         cache.init_templates(&self.layout.res_dir)?;
-        let _ = cache.add_external_mods(mods_dir, "ModTool: ", &self.layout.app_root, 0, &mut log);
+        let _ = cache.add_external_mods(mods_dir, "ModTool: ", &self.layout, 0, &mut log);
         cache.prepare_save_lines();
 
         let t_all = self.layout.t_all_dir();

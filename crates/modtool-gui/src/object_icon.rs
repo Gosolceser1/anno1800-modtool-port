@@ -5,6 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use modtool_core::asset_xml::NodeId;
+use modtool_features::icons::{IconCategory, icon_category};
 
 use crate::form::{Lang, translate};
 use crate::icon_ui::decode_image;
@@ -29,11 +30,12 @@ pub struct IconContext<'a> {
     pub lang: Lang,
 }
 
-/// Follow `BaseAssetGUID` while looking for `path` below `Values`.
+/// Follow `BaseAssetGUID` while looking for `path` below `Values`. A mod's
+/// version of an object counts more than the game's, like in the caches.
 pub(crate) fn value(loaded: &LoadedCatalog, guid: &str, path: &[&str]) -> Option<String> {
     let mut guid = guid.trim().to_owned();
     for _ in 0..8 {
-        let node: NodeId = loaded.index.first_node_for_guid(&guid)?;
+        let node: NodeId = loaded.node_of(loaded.record_of(&guid, true)?)?;
         let document = &loaded.document;
         if let Some(text) = document
             .find_path(node, path)
@@ -58,10 +60,37 @@ impl IconContext<'_> {
         value(self.loaded?, guid, &["Values", "Standard", "IconFilename"])
     }
 
-    /// `ICONFORID($ID)` as an existing file.
+    /// `ICONFORID($ID)` as an existing file. Objects without a picture of
+    /// their own have one of three general pictures in `icons.cache`.
     pub fn icon_file(&self, guid: &str) -> Option<PathBuf> {
-        let icon = self.icon_name(guid)?;
-        resolve_icon_path(self.resources, &icon)
+        match self.icon_name(guid) {
+            Some(icon) => resolve_icon_path(self.resources, &icon),
+            None => self
+                .resources
+                .res_file(match self.template(guid)?.as_str() {
+                    "ItemEffectTargetPool" => "icon_list.png",
+                    "AssetPool" => "icon_pool.png",
+                    _ => "noicon.png",
+                }),
+        }
+    }
+
+    /// `MODGETTEMPLATE($ID)` (66930)
+    fn template(&self, guid: &str) -> Option<String> {
+        let loaded = self.loaded?;
+        let prefer_mods = crate::quickload::quickload_memory().prefer_mods;
+        let record = &loaded.catalog.assets[loaded.record_of(guid.trim(), prefer_mods)?];
+        Some(record.effective_template.clone())
+    }
+
+    /// Rarity of an item (`GETRARITY_INTERNAL` 47274); its template when the
+    /// game does not say. `None` for all other objects.
+    fn rarity(&self, guid: &str) -> Option<String> {
+        let template = self.template(guid)?;
+        if icon_category(&template) != Some(IconCategory::Items) {
+            return None;
+        }
+        value(self.loaded?, guid, &["Values", "Item", "Rarity"]).or(Some(template))
     }
 
     /// `GETREGION_INTERNAL($ID, 0)` (47290).
@@ -110,9 +139,10 @@ impl IconContext<'_> {
         self.blend(form, var, file.as_deref(), "bt_empty.bmp");
     }
 
-    /// `GUICTRLSETPNG($CONTROL, $ID, $BACKFILE)`: region backdrop, icon and
-    /// the tooltip name / region / GUID ("empty" without a GUID). The GUID is
-    /// also the button's text, which Alt+click reads (49229).
+    /// `GUICTRLSETPNG($CONTROL, $ID, $BACKFILE)`: icon on the backdrop of the
+    /// item's rarity or the object's region, and the tooltip name / rarity or
+    /// region / GUID ("empty" without a GUID). The GUID is also the button's
+    /// text, which Alt+click reads (49229).
     pub fn set_png(&self, form: &NativeForm, var: &str, guid: &str, backdrop: &str) {
         let guid = guid.trim();
         form.set_text(var, guid);
@@ -123,16 +153,19 @@ impl IconContext<'_> {
         }
         let region = self.region(guid);
         let mut tip = self.texts.text_for_id(guid);
-        let mut backdrop = backdrop;
-        if !region.is_empty() {
+        let mut backdrop = backdrop.to_owned();
+        if let Some(rarity) = self.rarity(guid) {
+            tip = format!("{tip}\r\n{}", translate(self.lang, &rarity));
+            backdrop = format!("back_{rarity}.bmp");
+        } else if !region.is_empty() {
             let label = warehouse_region_label(&region, &|token| translate(self.lang, token));
             tip = format!("{tip}\r\n{label}");
             let regional = warehouse_region_backdrop(&region);
             if regional != DEFAULT_BACKDROP {
-                backdrop = regional;
+                backdrop = regional.to_owned();
             }
         }
-        self.blend(form, var, self.icon_file(guid).as_deref(), backdrop);
+        self.blend(form, var, self.icon_file(guid).as_deref(), &backdrop);
         form.update_tip(var, &format!("{tip}\r\nGUID: {guid}"));
     }
 

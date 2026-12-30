@@ -667,15 +667,6 @@ pub fn load_factory_index(app_dir: &Path, compatibility: &CompatibilityList) -> 
     filter_factory_index(index, compatibility)
 }
 
-/// `$ODICTCOMPAT`: GUIDs listed in `res/unsupported.guid` (44367–44371).
-/// Missing or unreadable files yield an empty list.
-fn load_compatibility(resources: &Resources) -> CompatibilityList {
-    resources
-        .res_file("unsupported.guid")
-        .and_then(|path| CompatibilityList::load(&path).ok())
-        .unwrap_or_default()
-}
-
 /// True for controls whose tooltips are set at runtime (`SETFARMFACTORYTIPS`,
 /// `GETTIP`, tier preview); they get a placeholder tooltip so the native
 /// tooltip control creates a tool that `update_tip` can update.
@@ -1153,7 +1144,7 @@ impl MenuEditorDialog {
             Some(icons) => icons.clone(),
             None => default_icon_table(&params.layout),
         };
-        let compatibility = load_compatibility(params.resources);
+        let compatibility = params.resources.compatibility();
         let factory_index = load_factory_index(&params.layout.app_dir, &compatibility);
         let mut dialog = Self {
             form,
