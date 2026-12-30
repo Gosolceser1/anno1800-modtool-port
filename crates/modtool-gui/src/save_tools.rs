@@ -90,7 +90,7 @@ fn take_over_shared_mods(game_mods: &Path, new_mods: &Path, modtool_first: bool)
         let source = game_mods.join(&folder);
         let target = new_mods.join(&folder);
         if source.is_dir()
-            && let Err(error) = crate::paths::copy_tree(&source, &target)
+            && let Err(error) = modtool_core::files::copy_tree(&source, &target)
         {
             eprintln!("warning: {}: {error}", target.display());
         }

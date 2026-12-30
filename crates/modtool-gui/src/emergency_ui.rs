@@ -255,7 +255,7 @@ fn values_below(document: &Document, node: NodeId, parent: &str, name: &str) -> 
 pub fn write_trigger_mod(template: &Path, target: &Path, guids: &[String]) -> Result<(), String> {
     const END: &str = "</UnlockAssets>";
     let file = target.join(ASSETS);
-    crate::paths::copy_tree(template, target)
+    modtool_core::files::copy_tree(template, target)
         .map_err(|error| format!("cannot write {}: {error}", target.display()))?;
     let xml = modtool_core::autoit::read_text(&file)
         .map_err(|error| format!("cannot read {}: {error}", file.display()))?;

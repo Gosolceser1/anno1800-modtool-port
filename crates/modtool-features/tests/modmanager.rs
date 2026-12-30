@@ -5,10 +5,10 @@ use std::path::{Path, PathBuf};
 
 use modtool_features::modmanager::{
     AnnoModsFilter, CompatibilityList, ModListIcon, ModManager, ModManagerError, ModOrigin,
-    NameGuid, PickupLayout, anno_mods, assets_xml_in, composer_type, get_anno_mods, get_mod_type,
-    is_sep_mod, list_icon, mod_delete, mod_find, mod_get_guid, mod_name_guid, mod_read_tag,
-    pickup_folder, pickup_mods, pickup_mods_internal, read_mod_tag, refresh_modman_lists, sorter,
-    underscore_mods, underscore_mods_dir, underscore_rename_target, validate_mod_folder_name,
+    PickupLayout, anno_mods, assets_xml_in, composer_type, get_anno_mods, get_mod_type, is_sep_mod,
+    list_icon, mod_delete, mod_find, mod_get_guid, mod_read_tag, pickup_mods, pickup_mods_internal,
+    read_mod_tag, refresh_modman_lists, sorter, underscore_mods, underscore_mods_dir,
+    underscore_rename_target, validate_mod_folder_name,
 };
 use modtool_features::translation::GameTextDictionary;
 
@@ -583,24 +583,7 @@ fn mod_delete_scoped_editor_files_and_buildmenu_mods() {
 }
 
 #[test]
-fn name_guid_sep_mod_and_tag_helpers() {
-    let parsed = mod_name_guid("1010318 [Baumwollweberei].xml").unwrap();
-    assert_eq!(
-        parsed,
-        NameGuid {
-            guid: "1010318".to_owned(),
-            name: "Baumwollweberei".to_owned()
-        }
-    );
-    let parsed = mod_name_guid("7 [Äpfel & Birnen].XML").unwrap();
-    assert_eq!(parsed.name, "Äpfel & Birnen");
-    assert_eq!(
-        mod_name_guid("7 [NoExtension]").unwrap().name,
-        "NoExtension"
-    );
-    assert!(mod_name_guid("no separator.xml").is_none());
-    assert!(mod_name_guid("1 [A [B]].xml").is_none());
-
+fn sep_mod_and_tag_helpers() {
     assert_eq!(is_sep_mod("_yard_a"), Some("Ship yard"));
     assert_eq!(is_sep_mod("yard_a"), Some("Ship yard"));
     assert_eq!(is_sep_mod("__0fert_x"), Some("Fertility"));
@@ -1010,17 +993,6 @@ fn pickup_mods_copies_assets_icons_and_production_chains() {
         pickup_mods_internal(&layout, &texts, mod_root, Some("a/b"), false),
         Err(ModManagerError::InvalidFolderName(_))
     ));
-
-    // Pickup switch table.
-    assert_eq!(pickup_folder("Product"), "_pProductsMODs");
-    assert_eq!(pickup_folder("Farm"), "_tFarmsMODs");
-    assert_eq!(pickup_folder("Factory"), "_tFactoriesMODs");
-    assert_eq!(pickup_folder("Item"), "_iItemsMODs");
-    assert_eq!(pickup_folder("Vehicle"), "_sShipsMODs");
-    assert_eq!(pickup_folder("Public"), "_tPublicMODs");
-    assert_eq!(pickup_folder("Farm Field"), "_tFarmfieldsMODs");
-    assert_eq!(pickup_folder("effect list"), "_lEffects");
-    assert_eq!(pickup_folder("anything else"), "_uUnknownMODs");
 }
 
 #[test]

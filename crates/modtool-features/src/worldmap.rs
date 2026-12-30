@@ -67,8 +67,6 @@ pub const WORLD_MAP_XML: &str = "world_map_01.xml";
 pub const WORLD_MAP_OK: &str = "world_map_01.ok";
 /// `$G_ASSETXML` relative to the session mod folder.
 pub const ASSET_XML_REL: &str = "data/config/export/main/asset/assets.xml";
-/// German text asset relative to the session mod folder.
-pub const TEXTS_GERMAN_REL: &str = "data/config/gui/texts_german.xml";
 /// Session maps relative to the session mod folder.
 pub const SESSIONS_MAPS_REL: &str = "data/sessions/maps";
 /// Mod graphics relative to the session mod folder.
@@ -559,9 +557,6 @@ impl SessionRegion {
         }
     }
 }
-
-/// The default region for `GETSESSIONNAME($DEFREGION = 0)`.
-pub const DEFAULT_SESSION_REGION: SessionRegion = SessionRegion::Moderate;
 
 // ---------------------------------------------------------------------------
 // Pure geometry (CALCX / RECALCX / CALCZ / RECALCZ / GETDISTANCE / GETDURATION)
