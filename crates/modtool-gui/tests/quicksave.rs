@@ -8,25 +8,20 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use modtool_features::translation::{GameTextDictionary, Language};
-use modtool_gui::packaging::{
-    LANGUAGE_TEXT_FILES, MOD_GUID_BASE, TextEntry, texts_modops_xml, validate_export_modops,
-};
+use modtool_gui::packaging::{LANGUAGE_TEXT_FILES, validate_export_modops};
 use modtool_gui::quicksave::{
     CleanupReport, DEFAULT_LOADED_VERSION, GUI_CHECKED, GUI_UNCHECKED, MOD_WRAPPER_PATTERN,
     ModToolData, ModToolVersionDate, QuickControl, QuickListView, QuickSave, QuickSaveKind,
     QuickSaveRequest, QuickSaveWorkspace, TriggerMode, TriggerState, TriggerTarget,
-    apply_add_this_text, apply_modtool_data_to_xml, cleanup_editor_files, clear_quick_files,
-    consume_quick, load_language_file, load_languages, load_modtool_data, load_quick,
-    mod_texts_dir, modtool_block_xml, parse_menu_string, parse_modtool_data, pending_text_entries,
-    quick_check_state, quick_listview_path, quick_save_path, render_language_modops,
-    restore_editor_state, save_languages, save_quick, sorted_mod_folder_name,
-    write_modtool_data_file,
+    apply_modtool_data_to_xml, cleanup_editor_files, clear_quick_files, consume_quick,
+    load_modtool_data, load_quick, mod_texts_dir, modtool_block_xml, parse_menu_string,
+    parse_modtool_data, quick_check_state, quick_listview_path, quick_save_path,
+    restore_editor_state, save_quick, sorted_mod_folder_name, write_modtool_data_file,
 };
 use modtool_gui::resources::Resources;
 use modtool_mods::compiler::LegacyEditor;
 use modtool_mods::guid::Guid;
-use modtool_mods::{IssueCode, ModOpsDocument};
+use modtool_mods::ModOpsDocument;
 
 const ASSET_GUID: &str = "1400001000";
 
@@ -707,292 +702,6 @@ fn modtool_block_round_trips_through_rewrite() {
 // ===========================================================================
 // Language texts (SAVELANGUAGES / ADDTHISTEXT)
 // ===========================================================================
-
-#[test]
-fn add_this_text_dictionary_update_and_pending_entries() {
-    let entries = pending_text_entries("1400000001", "New Name", "1400000002", "New Desc");
-    assert_eq!(
-        entries,
-        vec![
-            TextEntry::new("1400000001", "New Name"),
-            TextEntry::new("1400000002", "New Desc")
-        ]
-    );
-    let mut dictionary = GameTextDictionary::new();
-    apply_add_this_text(
-        &mut dictionary,
-        "1400000001",
-        "New Name",
-        "1400000002",
-        "New Desc",
-    );
-    assert_eq!(dictionary.text_for_id("1400000001"), "New Name");
-    assert_eq!(dictionary.text_for_id("1400000002"), "New Desc");
-    assert_eq!(dictionary.text_for_id("999"), "999");
-    // ADDTHISTEXT overwrites existing entries (DICTREPLACE).
-    apply_add_this_text(&mut dictionary, "1400000001", "Renamed", "1400000002", "");
-    assert_eq!(dictionary.text_for_id("1400000001"), "Renamed");
-    assert_eq!(dictionary.text_for_id("1400000002"), "");
-}
-
-#[test]
-fn save_languages_writes_all_eleven_and_load_round_trips() {
-    let temp = tempfile::tempdir().unwrap();
-    let gui_dir = temp.path().join("mod/data/config/gui");
-    let name = "New <Name> & \"Quoted\"";
-    let desc = "A description & more";
-    let mut entries = pending_text_entries("1400000001", name, "1400000002", desc);
-    entries.push(TextEntry::new("1010253", "vanilla asset id is skipped"));
-    entries.push(TextEntry::new("1400000003", ""));
-    entries.push(TextEntry::new("", "empty guid is skipped"));
-
-    let report = save_languages(&gui_dir, &entries, None).unwrap();
-    assert_eq!(report.gui_dir, gui_dir);
-    assert_eq!(report.files.len(), 11);
-    assert_eq!(report.entries_written, 2);
-    assert_eq!(report.skipped_entries, 3);
-    assert_eq!(report.notes.len(), 1);
-    assert!(
-        report.notes[0].contains("MissingGuid"),
-        "{}",
-        report.notes[0]
-    );
-    assert!(report.notes[0].contains("legacy"), "{}", report.notes[0]);
-    let names: Vec<String> = report.files.iter().map(|path| file_name(path)).collect();
-    assert_eq!(
-        names,
-        LANGUAGE_TEXT_FILES
-            .iter()
-            .map(|name| (*name).to_owned())
-            .collect::<Vec<_>>()
-    );
-    assert_eq!(
-        Language::ALL
-            .iter()
-            .map(|language| language.text_file_name())
-            .collect::<Vec<_>>(),
-        names
-    );
-
-    let expected = render_language_modops(&entries);
-    assert_eq!(
-        expected,
-        texts_modops_xml(&entries).unwrap(),
-        "mod-range entries exist, so the packaging renderer is used"
-    );
-    // The legacy validator error is exactly the accepted MissingGuid finding.
-    assert!(validate_export_modops(&expected).is_err());
-    let modops = ModOpsDocument::parse(&expected).unwrap();
-    let errors: Vec<_> = modops.errors().collect();
-    assert_eq!(errors.len(), 1);
-    assert_eq!(errors[0].code, IssueCode::MissingGuid);
-    assert!(expected.contains("<ModOp Type=\"add\" Path=\"/TextExport/Texts\">"));
-    assert!(expected.contains("<GUID>1400000001</GUID>"));
-    assert!(expected.contains("<Text>New &lt;Name&gt; &amp; &quot;Quoted&quot;</Text>"));
-    assert!(expected.contains("<Text>A description &amp; more</Text>"));
-    assert!(!expected.contains("1010253"));
-    assert!(!expected.contains("1400000003"));
-    assert!(!expected.contains("empty guid"));
-
-    for file in &report.files {
-        assert!(file.is_file(), "{}", file.display());
-        assert_eq!(fs::read_to_string(file).unwrap(), expected);
-    }
-
-    // Load all eleven back: XML-unescaped text round-trips verbatim.
-    let loaded = load_languages(&gui_dir, None).unwrap();
-    assert_eq!(loaded.files.len(), 11);
-    let expected_entries = vec![
-        TextEntry::new("1400000001", name),
-        TextEntry::new("1400000002", desc),
-    ];
-    for (file, expected_name) in loaded.files.iter().zip(LANGUAGE_TEXT_FILES) {
-        assert_eq!(file.file_name, expected_name);
-        assert_eq!(file.entries, expected_entries, "{}", file.file_name);
-    }
-    assert_eq!(loaded.first().unwrap().file_name, "texts_english.xml");
-    assert_eq!(
-        loaded.file("texts_german.xml").unwrap().entries,
-        expected_entries
-    );
-    assert_eq!(
-        load_language_file(&gui_dir.join("texts_taiwanese.xml")).unwrap(),
-        expected_entries
-    );
-}
-
-#[test]
-fn save_languages_subset_empty_and_validation_rules() {
-    let temp = tempfile::tempdir().unwrap();
-    let entries = pending_text_entries("1400000001", "Name", "1400000002", "Desc");
-
-    // Specified subset writes only those files.
-    let subset_dir = temp.path().join("subset");
-    let report = save_languages(
-        &subset_dir,
-        &entries,
-        Some(&[Language::English, Language::German]),
-    )
-    .unwrap();
-    assert_eq!(report.files.len(), 2);
-    assert!(subset_dir.join("texts_english.xml").is_file());
-    assert!(subset_dir.join("texts_german.xml").is_file());
-    assert!(!subset_dir.join("texts_french.xml").exists());
-    let loaded = load_languages(&subset_dir, Some(&[Language::German])).unwrap();
-    assert_eq!(loaded.files.len(), 1);
-    assert_eq!(loaded.files[0].file_name, "texts_german.xml");
-    assert_eq!(loaded.files[0].entries.len(), 2);
-    // Loading all eleven from a subset folder reports the missing file.
-    let err = load_languages(&subset_dir, None).unwrap_err();
-    assert!(err.contains("texts_french.xml"), "{err}");
-    let err = load_languages(&subset_dir, Some(&[Language::French])).unwrap_err();
-    assert!(err.contains("texts_french.xml"), "{err}");
-
-    // Duplicate languages are rejected.
-    let err = save_languages(
-        &subset_dir,
-        &entries,
-        Some(&[Language::English, Language::English]),
-    )
-    .unwrap_err();
-    assert!(err.contains("duplicate language"), "{err}");
-    // Duplicates on load are rejected too (before reading files).
-    assert!(load_languages(&subset_dir, Some(&[Language::English, Language::English])).is_err());
-
-    // Empty subset: nothing written, directory not even created.
-    let empty_subset_dir = temp.path().join("empty_subset");
-    let report = save_languages(&empty_subset_dir, &entries, Some(&[])).unwrap();
-    assert!(report.files.is_empty());
-    assert_eq!(report.entries_written, 2);
-    assert!(!empty_subset_dir.exists());
-    let loaded = load_languages(&empty_subset_dir, Some(&[])).unwrap();
-    assert!(loaded.files.is_empty());
-    assert!(loaded.file("texts_english.xml").is_none());
-    assert!(loaded.first().is_none());
-
-    // No mod-range entries: all 11 files still written with the legacy empty
-    // TextExport/Texts ModOp (SAVELANGUAGE always wrote them).
-    let empty_dir = temp.path().join("empty_texts");
-    let vanilla = vec![
-        TextEntry::new("1010253", "vanilla"),
-        TextEntry::new("1400000004", ""),
-    ];
-    let report = save_languages(&empty_dir, &vanilla, None).unwrap();
-    assert_eq!(report.files.len(), 11);
-    assert_eq!(report.entries_written, 0);
-    assert_eq!(report.skipped_entries, 2);
-    assert_eq!(report.notes.len(), 1);
-    assert!(report.notes[0].contains("MissingGuid"));
-    let content = fs::read_to_string(empty_dir.join("texts_english.xml")).unwrap();
-    assert_eq!(content, render_language_modops(&vanilla));
-    assert_eq!(
-        content,
-        "<ModOps>\n  <ModOp Type=\"add\" Path=\"/TextExport/Texts\">\n\t</ModOp>\n</ModOps>\n"
-    );
-    assert!(!content.contains("<Text>"));
-    assert!(validate_export_modops(&content).is_err());
-    let loaded = load_languages(&empty_dir, None).unwrap();
-    assert_eq!(loaded.files.len(), 11);
-    assert!(loaded.files.iter().all(|file| file.entries.is_empty()));
-}
-
-#[test]
-fn language_error_paths_and_link_refusal() {
-    let temp = tempfile::tempdir().unwrap();
-    let entries = pending_text_entries("1400000001", "Name", "1400000002", "Desc");
-
-    // Missing file on load.
-    let missing = temp.path().join("nope/texts_english.xml");
-    let err = load_language_file(&missing).unwrap_err();
-    assert!(err.contains("cannot read"), "{err}");
-
-    // Wrong root element (retail TextExport/Texts instead of ModOps patch).
-    let wrong_root = temp_file(
-        temp.path(),
-        "retail.xml",
-        "<TextExport><Texts><Text><GUID>1400000001</GUID><Text>X</Text></Text></Texts></TextExport>",
-    );
-    let err = load_language_file(&wrong_root).unwrap_err();
-    assert!(err.contains("expected <ModOps>"), "{err}");
-
-    // Missing <GUID> / inner <Text> / empty GUID.
-    let no_guid = temp_file(
-        temp.path(),
-        "no_guid.xml",
-        "<ModOps><ModOp Type=\"add\" Path=\"/TextExport/Texts\"><Text><Text>x</Text></Text></ModOp></ModOps>",
-    );
-    assert!(load_language_file(&no_guid).unwrap_err().contains("<GUID>"));
-    let no_text = temp_file(
-        temp.path(),
-        "no_text.xml",
-        "<ModOps><ModOp Type=\"add\" Path=\"/TextExport/Texts\"><Text><GUID>1400000001</GUID></Text></ModOp></ModOps>",
-    );
-    assert!(load_language_file(&no_text).unwrap_err().contains("<Text>"));
-    let empty_guid = temp_file(
-        temp.path(),
-        "empty_guid.xml",
-        "<ModOps><ModOp Type=\"add\" Path=\"/TextExport/Texts\"><Text><GUID> </GUID><Text>x</Text></Text></ModOp></ModOps>",
-    );
-    assert!(
-        load_language_file(&empty_guid)
-            .unwrap_err()
-            .contains("empty <GUID>")
-    );
-
-    // Undecodable / rootless garbage is an honest error.
-    let garbage = temp.path().join("garbage.xml");
-    fs::write(&garbage, [0u8, 1, 2, 3, 255]).unwrap();
-    assert!(load_language_file(&garbage).is_err());
-
-    // A folder with only some of the eleven files fails load_languages(None)
-    // naming the first missing file.
-    let partial_dir = temp.path().join("partial");
-    fs::create_dir_all(&partial_dir).unwrap();
-    fs::write(
-        partial_dir.join("texts_english.xml"),
-        render_language_modops(&entries),
-    )
-    .unwrap();
-    let loaded = load_languages(&partial_dir, Some(&[Language::English])).unwrap();
-    assert_eq!(loaded.files.len(), 1);
-    let err = load_languages(&partial_dir, None).unwrap_err();
-    assert!(err.contains("texts_german.xml"), "{err}");
-
-    // Target gui_dir is an existing file -> error.
-    let file_target = temp_file(temp.path(), "not_a_dir", "x");
-    let err = save_languages(&file_target, &entries, None).unwrap_err();
-    assert!(err.contains("not a directory"), "{err}");
-
-    // Invalid Windows folder name -> filesystem error naming the path.
-    let invalid = temp.path().join("bad|name");
-    let err = save_languages(&invalid, &entries, Some(&[Language::English])).unwrap_err();
-    assert!(err.contains("bad|name"), "{err}");
-
-    // Existing text file replaced by a directory -> atomic write error.
-    let dir_collision = temp.path().join("collision");
-    fs::create_dir_all(dir_collision.join("texts_english.xml")).unwrap();
-    let err = save_languages(&dir_collision, &entries, Some(&[Language::English])).unwrap_err();
-    assert!(err.contains("not a regular file"), "{err}");
-
-    // Reparse/symlink gui_dir is refused and its target stays untouched.
-    let outside = temp.path().join("outside");
-    fs::create_dir_all(&outside).unwrap();
-    fs::write(outside.join("keep.txt"), "keep").unwrap();
-    let link_dir = temp.path().join("linked_gui");
-    if make_junction(&link_dir, &outside) {
-        let err = save_languages(&link_dir, &entries, Some(&[Language::English])).unwrap_err();
-        assert!(err.contains("link/reparse"), "{err}");
-        assert!(!outside.join("texts_english.xml").exists());
-        assert_eq!(
-            fs::read_to_string(outside.join("keep.txt")).unwrap(),
-            "keep"
-        );
-        let _ = fs::remove_dir(&link_dir);
-    }
-
-    // MOD_GUID_BASE mirrors $G_BASEGUIDLOWEST.
-    assert_eq!(MOD_GUID_BASE, 1_400_000_000);
-}
 
 // ===========================================================================
 // Quick save / quick load (.quick files)
@@ -1940,15 +1649,6 @@ fn helpers_never_write_into_the_shipped_modtool_tree() {
     let assets = temp_file(temp.path(), "assets.xml", &product_assets());
     write_modtool_data_file(&assets, LegacyEditor::Product, &full_data(), "Author").unwrap();
     assert!(assets.starts_with(temp.path()));
-    let entries = pending_text_entries("1400000001", "Name", "1400000002", "Desc");
-    let lang_dir = temp.path().join("gui");
-    let lang_report = save_languages(&lang_dir, &entries, None).unwrap();
-    assert!(
-        lang_report
-            .files
-            .iter()
-            .all(|file| file.starts_with(temp.path()))
-    );
     // The shipped tree's quick files / mod language folder are unchanged.
     if let Some(root) = &shipped {
         let after: Vec<bool> = QuickSaveKind::ALL

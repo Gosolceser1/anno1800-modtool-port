@@ -6,7 +6,6 @@ use std::path::Path;
 use modtool_anno::splitter::serialize_asset_xml;
 use modtool_core::asset_xml::{Document, NodeId};
 use modtool_features::translation::{GameTextDictionary, SaveLanguageInput};
-use modtool_mods::{Guid, ModMetadata};
 use windows_sys::Win32::Foundation::HWND;
 
 use crate::app::APP_TITLE;
@@ -122,13 +121,17 @@ impl Tools<'_> {
         let game_dir = modtool_features::settings::Settings::load(&app_dir)
             .map(|load| load.settings.game_path)
             .unwrap_or_default();
-        let options = crate::settings_ui::GlobalSettingsOptions::new(
-            self.hwnd,
-            self.lang,
-            self.resources,
-            &app_dir,
-            &game_dir,
-        );
+        let options = crate::settings_ui::GlobalSettingsOptions {
+            texts: Some(self.texts),
+            loaded: self.loaded,
+            ..crate::settings_ui::GlobalSettingsOptions::new(
+                self.hwnd,
+                self.lang,
+                self.resources,
+                &app_dir,
+                &game_dir,
+            )
+        };
         if let Err(error) = crate::settings_ui::open_global_settings(options) {
             message_box(
                 self.hwnd,
@@ -142,15 +145,7 @@ impl Tools<'_> {
     /// Tools menu `$M_DEFFERTILITY`: native `CREATEFERTILITYGUI` (F29,
     /// 58707–58795).
     pub(crate) fn open_fertility_dialog(&self) {
-        let options = fertility_options(self.hwnd, self.lang, self.resources);
-        if let Err(error) = crate::fertility_ui::create_fertility_gui(options, self.resources) {
-            message_box(
-                self.hwnd,
-                &format!("Could not open the Fertility Editor: {error}"),
-                APP_TITLE,
-                0x30,
-            );
-        }
+        crate::fertility_ui::edit_fertilities(self.hwnd, self.lang, self.resources);
     }
 
     /// Emergency trigger (`$M_DEFEMERGENCY`).
@@ -363,7 +358,7 @@ impl Tools<'_> {
         message_box(self.hwnd, text, APP_TITLE, YES_NO) == ID_YES
     }
 
-    fn settings(&self) -> modtool_features::settings::Settings {
+    pub(crate) fn settings(&self) -> modtool_features::settings::Settings {
         modtool_features::settings::Settings::load(&crate::paths::home(self.resources))
             .map(|load| load.settings)
             .unwrap_or_default()
@@ -495,7 +490,7 @@ pub(crate) fn read_current_asset(resources: &Resources) -> Option<String> {
 }
 
 fn asset_in_file(path: &Path) -> Option<String> {
-    let document = Document::parse(&fs::read_to_string(path).ok()?).ok()?;
+    let document = Document::parse(&modtool_core::autoit::read_text(path).ok()?).ok()?;
     let root = document.root_element()?;
     let asset = document.descendants_named(root, "Asset").next()?;
     serialize_asset_xml(&document, asset).ok()
@@ -531,7 +526,7 @@ pub(crate) fn model_guid_for_file(
         .iter()
         .find(|guid| {
             editor_files.is_some_and(|files| {
-                crate::clonefarmfield_ui::find_field_wrapper(files, guid, false).is_some()
+                crate::load_helpers::object_file(files, guid, false).is_some()
             })
         })
         .or(guids.first())
@@ -566,8 +561,7 @@ pub(crate) fn write_object_mod(
         let folder = mod_dir.join(folder);
         fs::create_dir_all(&folder).map_err(|error| failed(&folder, error))?;
     }
-    let id = Guid::parse(guid).map_err(|_| format!("invalid GUID {guid:?}"))?;
-    let tag = ModMetadata::new(mod_type).tag_contents(&[id]);
+    let tag = format!("[ModTool]\r\n{mod_type}\r\n\r\n");
     let mut files = vec![
         ASSETS_XML_RELATIVE_PATH.to_owned(),
         MODTOOL_TAG_FILE.to_owned(),
@@ -597,7 +591,7 @@ fn is_mod_guid(guid: &str) -> bool {
 /// The object files of an `EditorFiles` folder: its `xml.List`, else what is
 /// in the folder.
 fn listed_files(folder: &std::path::Path) -> Vec<String> {
-    if let Ok(list) = std::fs::read_to_string(folder.join("xml.List")) {
+    if let Ok(list) = modtool_core::autoit::read_text(folder.join("xml.List")) {
         return list
             .lines()
             .map(|line| line.trim().to_owned())
@@ -829,31 +823,6 @@ pub(crate) fn mod_tools_manager(resources: &Resources) -> modtool_features::modm
         .with_modtool_first(settings.modtool_first)
 }
 
-/// Opening options for `CREATEFERTILITYGUI` (F29): the module's sandbox
-/// layout keeps the pristine `EditorFiles/Fertility` template read-only from
-/// the resources, while the working copy, `new_mods` and the auto-install game
-/// `mods` folder live in the writable `<settings-app-root>/mod-tools` sandbox
-/// (deviation: the original installed into `$GGANNOPATH\mods`; the shipped
-/// tree and the user's game folder stay untouched).
-pub(crate) fn fertility_options(
-    parent: HWND,
-    lang: Lang,
-    resources: &Resources,
-) -> crate::fertility_ui::FertilityOptions {
-    let root = crate::paths::home(resources);
-    let mut options = crate::fertility_ui::FertilityOptions::sandbox(parent, lang, resources);
-    options.layout.work_dir = root.join("Temp").join("Fertility");
-    options.layout.new_mods_dir = crate::paths::new_mods_dir(resources);
-    options.layout.game_mods_dir = Some(crate::paths::game_mods_dir(resources));
-    // `$G_AUTOINSTALL` (38377, default 1) from the settings INI.
-    options.auto_install = modtool_features::settings::Settings::load(
-        &crate::settings_ui::settings_app_root(resources),
-    )
-    .map(|load| load.settings.auto_install)
-    .unwrap_or(true);
-    options
-}
-
 /// Recursive copy used to seed the writable tool sandbox from read-only
 /// shipped resources. Never overwrites existing sandbox files.
 pub(crate) fn copy_sandbox_tree(
@@ -897,6 +866,7 @@ pub(crate) fn trigger_editor_files(resources: &Resources) -> Option<std::path::P
 pub(crate) fn trigger_asset_pools(
     resources: &Resources,
     scope: crate::trigger_output::AssetPoolScope,
+    progress: &mut dyn FnMut(usize, &str),
 ) -> (crate::trigger_output::AssetPoolIndex, Vec<String>) {
     let Some(shipped) = resources.editor_files.as_ref() else {
         return (Default::default(), Vec::new());
@@ -904,7 +874,7 @@ pub(crate) fn trigger_asset_pools(
     if !shipped.join("_tAll").is_dir() {
         return (Default::default(), Vec::new());
     }
-    match crate::trigger_output::load_asset_pools(shipped, scope) {
+    match crate::trigger_output::load_asset_pools(shipped, scope, progress) {
         Ok(pools) => {
             let warnings = pools.warnings().to_vec();
             (pools, warnings)

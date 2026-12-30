@@ -962,256 +962,29 @@ fn reset_language_file_copies_seed_or_rebuilds_atomically() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn game_text_caches_last_wins_cleanup_and_fallbacks() {
+fn a_text_table_keeps_numbered_lines_and_the_first_text() {
     let temp = scratch_dir();
-    let cache_dir = temp.path().join("Temp");
-    let original = "\u{FEFF}GUID->Header line\r\n\
-2->Coal &amp; Coke\r\n\
-10->Description Ten\r\n\
-11->Included -> Text\r\n\
-12->Has\u{200B}Zero\u{200B}Width<br/>and<br />break<br>end\r\n\
-0->zero key\r\n\
--1->negative key\r\n\
-abc->non numeric key\r\n\
-13->\r\n\
-14->&amp; raw\r\n\
-10->Original duplicate later\r\n\
-15->No trailing newline";
-    write_file(&cache_dir.join("texts_original.cache"), original);
+    let table = temp.path().join("texts_English.cache");
     write_file(
-        &cache_dir.join("texts_german.cache"),
-        "2->Kohle & Koks\r\n10->Beschreibung Zehn\r\n15->Fünfzehn\r\n2->Kohle (später)",
+        &table,
+        "\u{FEFF}80154->Imperial Command Ship\r\n2->Coal & Coke\r\n2->later\r\nname->x\r\n0->zero\r\n13->\r\n\
+         14->Zero\u{200B}Width -> kept",
     );
-
-    let dictionary =
-        GameTextDictionary::from_caches(&cache_dir, &game_language("german")).expect("load caches");
-    // Current language: last valid line wins, values cleaned.
-    assert_eq!(dictionary.len(), 3);
-    assert_eq!(dictionary.text_for_id("2"), "Kohle (später)");
-    assert_eq!(dictionary.text_for_id("10"), "Beschreibung Zehn");
-    assert_eq!(dictionary.text_for_id("15"), "Fünfzehn");
-    assert_eq!(dictionary.get("2"), Some("Kohle (später)"));
-    assert!(dictionary.contains_key("2"));
-    assert!(!dictionary.contains_key("11"));
-    // Missing current-language keys fall back to the raw ID, not English.
-    assert_eq!(dictionary.text_for_id("11"), "11");
-    assert_eq!(dictionary.text_for_id("12"), "12");
-    assert_eq!(dictionary.text_for_id("0"), "");
-    assert_eq!(dictionary.text_for_id(""), "");
-    assert_eq!(dictionary.text_for_id("999"), "999");
-
-    // Original cache: explicit header/invalid lines skipped, duplicates last-wins,
-    // text may contain "->", "-" etc., U+200B and br variants removed, literal
-    // "&amp;" is preserved (entities were already decoded when the cache was made).
-    assert_eq!(dictionary.original_len(), 7);
-    assert_eq!(dictionary.original_text("2"), Some("Coal &amp; Coke"));
+    let texts = read_text_table(&table).unwrap();
+    let mut found: Vec<_> = texts
+        .iter()
+        .map(|(id, text)| (id.as_str(), text.as_str()))
+        .collect();
+    found.sort();
     assert_eq!(
-        dictionary.original_text("10"),
-        Some("Original duplicate later")
+        found,
+        [
+            ("13", ""),
+            ("14", "ZeroWidth -> kept"),
+            ("2", "Coal & Coke"),
+            ("80154", "Imperial Command Ship"),
+        ]
     );
-    assert_eq!(dictionary.original_text("11"), Some("Included -> Text"));
-    assert_eq!(
-        dictionary.original_text("12"),
-        Some("HasZeroWidthandbreakend")
-    );
-    assert_eq!(dictionary.original_text("13"), Some(""));
-    assert_eq!(dictionary.original_text("14"), Some("&amp; raw"));
-    assert_eq!(dictionary.original_text("15"), Some("No trailing newline"));
-    assert_eq!(dictionary.original_text("0"), None);
-    assert_eq!(dictionary.original_text("-1"), None);
-    assert_eq!(dictionary.original_text("999"), None);
-
-    // Missing language cache -> fall back to the original texts instead of IDs.
-    let fallback_dir = temp.path().join("fallback");
-    write_file(&fallback_dir.join("texts_original.cache"), original);
-    let fallback =
-        GameTextDictionary::from_caches(&fallback_dir, &game_language("english")).unwrap();
-    assert_eq!(fallback.len(), 7);
-    assert_eq!(fallback.text_for_id("2"), "Coal &amp; Coke");
-    assert_eq!(fallback.text_for_id("10"), "Original duplicate later");
-    assert_eq!(fallback.text_for_id("11"), "Included -> Text");
-
-    // Empty language cache -> same fallback.
-    let empty_lang_dir = temp.path().join("empty_lang");
-    write_file(&empty_lang_dir.join("texts_original.cache"), original);
-    write_file(&empty_lang_dir.join("texts_english.cache"), "");
-    let fallback =
-        GameTextDictionary::from_caches(&empty_lang_dir, &game_language("english")).unwrap();
-    assert_eq!(fallback.len(), 7);
-    assert_eq!(fallback.text_for_id("2"), "Coal &amp; Coke");
-
-    // Language cache with only invalid lines -> same fallback.
-    let junk_lang_dir = temp.path().join("junk_lang");
-    write_file(&junk_lang_dir.join("texts_original.cache"), original);
-    write_file(
-        &junk_lang_dir.join("texts_english.cache"),
-        "garbage line\r\nno arrow\r\n0->zero\r\n",
-    );
-    let fallback =
-        GameTextDictionary::from_caches(&junk_lang_dir, &game_language("english")).unwrap();
-    assert_eq!(fallback.len(), 7);
-    assert_eq!(fallback.text_for_id("2"), "Coal &amp; Coke");
-
-    // A language cache with valid entries replaces the original texts.
-    let good_lang_dir = temp.path().join("good_lang");
-    write_file(&good_lang_dir.join("texts_original.cache"), original);
-    write_file(
-        &good_lang_dir.join("texts_english.cache"),
-        "2->Coal & Coke\r\n2->Coal update\r\n",
-    );
-    let good = GameTextDictionary::from_caches(&good_lang_dir, &game_language("english")).unwrap();
-    assert_eq!(good.len(), 1);
-    assert_eq!(good.text_for_id("2"), "Coal update");
-    assert_eq!(good.text_for_id("10"), "10");
-    assert_eq!(good.original_len(), 7);
-
-    // Windows-1252 fallback for undeclared legacy bytes.
-    let cp1252_dir = temp.path().join("cp1252");
-    fs::create_dir_all(&cp1252_dir).unwrap();
-    fs::write(cp1252_dir.join("texts_original.cache"), b"2->Caf\xe9\r\n").unwrap();
-    let cp1252 = GameTextDictionary::from_caches(&cp1252_dir, &game_language("english")).unwrap();
-    assert_eq!(cp1252.text_for_id("2"), "Café");
-    assert_eq!(cp1252.original_text("2"), Some("Café"));
-
-    // UTF-8 BOM in the cache is stripped.
-    let bom_dir = temp.path().join("bom");
-    fs::create_dir_all(&bom_dir).unwrap();
-    let mut bom_bytes = vec![0xEF, 0xBB, 0xBF];
-    bom_bytes.extend_from_slice("2->Kaffee\r\n".as_bytes());
-    fs::write(bom_dir.join("texts_original.cache"), bom_bytes).unwrap();
-    let bom = GameTextDictionary::from_caches(&bom_dir, &game_language("english")).unwrap();
-    assert_eq!(bom.text_for_id("2"), "Kaffee");
-
-    // Missing and empty original caches are structured errors (AutoIt exited).
-    let missing_dir = temp.path().join("missing_cache");
-    fs::create_dir_all(&missing_dir).unwrap();
-    assert!(matches!(
-        GameTextDictionary::from_caches(&missing_dir, &game_language("english")),
-        Err(TranslationError::MissingTextCache(_))
-    ));
-    let empty_dir = temp.path().join("empty_cache");
-    fs::create_dir_all(&empty_dir).unwrap();
-    fs::write(empty_dir.join("texts_original.cache"), b"").unwrap();
-    assert!(matches!(
-        GameTextDictionary::from_caches(&empty_dir, &game_language("english")),
-        Err(TranslationError::EmptyTextCache(_))
-    ));
-}
-
-#[test]
-fn text_cache_resolution_handles_canonical_and_legacy_casing() {
-    let temp = scratch_dir();
-
-    // Canonical cache names use the $G_LANG_NAMES spelling written by
-    // CreateCache.exe / modtool-anno::cache; unknown retail languages keep the
-    // lower-case name.
-    let canonical_pairs = [
-        ("english", "texts_English.cache"),
-        ("german", "texts_German.cache"),
-        ("french", "texts_French.cache"),
-        ("italian", "texts_Italian.cache"),
-        ("chinese", "texts_Chinese.cache"),
-        ("japanese", "texts_Japanese.cache"),
-        ("korean", "texts_Korean.cache"),
-        ("polish", "texts_Polish.cache"),
-        ("russian", "texts_Russian.cache"),
-        ("spanish", "texts_Spanish.cache"),
-        ("taiwanese", "texts_Taiwanese.cache"),
-        ("brazilian", "texts_brazilian.cache"),
-    ];
-    for (name, canonical) in canonical_pairs {
-        let language = game_language(name);
-        assert_eq!(language.canonical_cache_file_name(), canonical);
-        assert_eq!(
-            language.cache_file_name(),
-            format!("texts_{}.cache", language.as_str())
-        );
-    }
-
-    // Canonical-cased Temp/texts_German.cache is found when German is
-    // requested (GameLanguage lower-cases its input internally).
-    let canonical_dir = temp.path().join("canonical");
-    let original = "2->Coal\r\n10->Ten\r\n";
-    write_file(&canonical_dir.join("texts_original.cache"), original);
-    write_file(&canonical_dir.join("texts_German.cache"), "2->Kohle\r\n");
-    let german = GameLanguage::new("GERMAN").expect("valid language");
-    assert_eq!(german.as_str(), "german");
-    let found = resolve_cache_file(&canonical_dir, &german).expect("canonical cache found");
-    assert_eq!(found, canonical_dir.join("texts_German.cache"));
-    assert_eq!(
-        found.file_name().and_then(|name| name.to_str()),
-        Some("texts_German.cache")
-    );
-    let dictionary = GameTextDictionary::from_caches(&canonical_dir, &german).expect("load caches");
-    assert_eq!(dictionary.text_for_id("2"), "Kohle");
-    assert_eq!(dictionary.original_text("2"), Some("Coal"));
-
-    // Legacy lower-case text cache files are still accepted.
-    let legacy_dir = temp.path().join("legacy");
-    write_file(&legacy_dir.join("texts_original.cache"), original);
-    write_file(
-        &legacy_dir.join("texts_english.cache"),
-        "2->Coal legacy\r\n",
-    );
-    let english = game_language("english");
-    let found = resolve_cache_file(&legacy_dir, &english).expect("legacy cache found");
-    assert_eq!(found, legacy_dir.join("texts_english.cache"));
-    let dictionary =
-        GameTextDictionary::from_caches(&legacy_dir, &english).expect("load legacy cache");
-    assert_eq!(dictionary.text_for_id("2"), "Coal legacy");
-
-    // Any other ASCII casing is found as a compatibility fallback; the
-    // actual on-disk spelling is returned.
-    let mixed_dir = temp.path().join("mixed");
-    write_file(&mixed_dir.join("texts_original.cache"), original);
-    write_file(&mixed_dir.join("TEXTS_FRENCH.CACHE"), "2->Charbon\r\n");
-    let french = game_language("french");
-    let found = resolve_cache_file(&mixed_dir, &french).expect("mixed-case cache found");
-    assert_eq!(found, mixed_dir.join("TEXTS_FRENCH.CACHE"));
-    let dictionary =
-        GameTextDictionary::from_caches(&mixed_dir, &french).expect("load mixed-case cache");
-    assert_eq!(dictionary.text_for_id("2"), "Charbon");
-
-    // Original cache resolution is ASCII-case-insensitive too, and unknown
-    // retail language caches keep their legacy lower-case name.
-    let mixed_original_dir = temp.path().join("mixed_original");
-    write_file(&mixed_original_dir.join("TEXTS_ORIGINAL.CACHE"), original);
-    write_file(
-        &mixed_original_dir.join("texts_brazilian.cache"),
-        "2->Carvão\r\n",
-    );
-    let brazilian = GameLanguage::new("brazilian").expect("retail language");
-    let found = resolve_cache_file(&mixed_original_dir, &brazilian).expect("retail cache found");
-    assert_eq!(found, mixed_original_dir.join("texts_brazilian.cache"));
-    let dictionary =
-        GameTextDictionary::from_caches(&mixed_original_dir, &brazilian).expect("load caches");
-    assert_eq!(dictionary.text_for_id("2"), "Carvão");
-
-    // Missing language cache: None and fallback to the original texts.
-    // Directories and similarly named non-cache files are ignored.
-    let missing_lang_dir = temp.path().join("missing_lang");
-    write_file(&missing_lang_dir.join("texts_original.cache"), original);
-    fs::create_dir_all(missing_lang_dir.join("texts_English.cache")).unwrap();
-    write_file(&missing_lang_dir.join("texts_english.xml"), "<Texts/>");
-    assert_eq!(resolve_cache_file(&missing_lang_dir, &english), None);
-    let fallback =
-        GameTextDictionary::from_caches(&missing_lang_dir, &english).expect("fallback caches");
-    assert_eq!(fallback.text_for_id("2"), "Coal");
-
-    // Missing cache directory: None, and a missing original cache is still a
-    // structured error even when the language cache exists.
-    let absent_dir = temp.path().join("absent");
-    assert_eq!(resolve_cache_file(&absent_dir, &german), None);
-    assert!(matches!(
-        GameTextDictionary::from_caches(&absent_dir, &german),
-        Err(TranslationError::MissingTextCache(_))
-    ));
-    let no_original = temp.path().join("no_original");
-    write_file(&no_original.join("texts_German.cache"), "2->Kohle\r\n");
-    assert!(matches!(
-        GameTextDictionary::from_caches(&no_original, &german),
-        Err(TranslationError::MissingTextCache(_))
-    ));
 }
 
 #[test]
@@ -1655,11 +1428,11 @@ fn save_language_files_format_escaping_and_dictionary_update() {
         assert!(path.is_file(), "missing {}", path.display());
     }
 
-    let expected = "<ModOps>\n  <ModOp Type=\"add\" Path=\"/TextExport/Texts\">\n\
-\t\t<Text>\n\t\t\t<GUID>1400000009</GUID>\n\t\t\t<Text>Farmer Workforce</Text>\n\t\t</Text>\n\
-\t\t<Text>\n\t\t\t<GUID>1400000001</GUID>\n\t\t\t<Text>Name &amp; &lt;name&gt;</Text>\n\t\t</Text>\n\
-\t\t<Text>\n\t\t\t<GUID>1400000002</GUID>\n\t\t\t<Text>Desc &amp; &lt;more&gt;</Text>\n\t\t</Text>\n\
-\t</ModOp>\n</ModOps>\n";
+    let expected = "<ModOps>\r\n  <ModOp Type=\"add\" Path=\"/TextExport/Texts\">\r\n\
+\x20\x20\x20\x20<Text>\r\n      <GUID>1400000009</GUID>\r\n      <Text>Farmer Workforce</Text>\r\n    </Text>\r\n\
+\x20\x20\x20\x20<Text>\r\n      <GUID>1400000001</GUID>\r\n      <Text>Name &amp; &lt;name&gt;</Text>\r\n    </Text>\r\n\
+\x20\x20\x20\x20<Text>\r\n      <GUID>1400000002</GUID>\r\n      <Text>Desc &amp; &lt;more&gt;</Text>\r\n    </Text>\r\n\
+\x20\x20</ModOp>\r\n</ModOps>";
     assert_eq!(read_file(&gui_dir.join("texts_english.xml")), expected);
     assert_eq!(read_file(&gui_dir.join("texts_taiwanese.xml")), expected);
     assert_mod_entries(
@@ -1697,7 +1470,7 @@ fn save_language_files_format_escaping_and_dictionary_update() {
     assert_eq!(report.files.len(), 11);
     assert_eq!(
         read_file(&gui_dir.join("texts_french.xml")),
-        "<ModOps>\n  <ModOp Type=\"add\" Path=\"/TextExport/Texts\">\n\t\t<Text>\n\t\t\t<GUID>1400000003</GUID>\n\t\t\t<Text>Only name</Text>\n\t\t</Text>\n\t</ModOp>\n</ModOps>\n"
+        "<ModOps>\r\n  <ModOp Type=\"add\" Path=\"/TextExport/Texts\">\r\n    <Text>\r\n      <GUID>1400000003</GUID>\r\n      <Text>Only name</Text>\r\n    </Text>\r\n  </ModOp>\r\n</ModOps>"
     );
     assert_eq!(dictionary.text_for_id("1400000003"), "Only name");
     assert!(dictionary.contains_key("1400000004"));
@@ -1711,7 +1484,7 @@ fn save_language_files_format_escaping_and_dictionary_update() {
         .expect("save empty");
     assert_eq!(report.entries_per_file, 0);
     let empty_expected =
-        "<ModOps>\n  <ModOp Type=\"add\" Path=\"/TextExport/Texts\">\n\t</ModOp>\n</ModOps>\n";
+        "<ModOps>\r\n  <ModOp Type=\"add\" Path=\"/TextExport/Texts\">\r\n  </ModOp>\r\n</ModOps>";
     for language in Language::ALL {
         assert_eq!(
             read_file(&gui_dir.join(language.text_file_name())),
@@ -1769,12 +1542,12 @@ fn save_language_file_single_with_extras_and_no_dictionary_update() {
         .save_language_file(&target, &input)
         .expect("save single file");
     assert_eq!(count, 4);
-    let expected = "<ModOps>\n  <ModOp Type=\"add\" Path=\"/TextExport/Texts\">\n\
-\t\t<Text>\n\t\t\t<GUID>1500000009</GUID>\n\t\t\t<Text>Chain product</Text>\n\t\t</Text>\n\
-\t\t<Text>\n\t\t\t<GUID>1500000002</GUID>\n\t\t\t<Text>Object</Text>\n\t\t</Text>\n\
-\t\t<Text>\n\t\t\t<GUID>1500000003</GUID>\n\t\t\t<Text>Description</Text>\n\t\t</Text>\n\
-\t\t<Text>\n\t\t\t<GUID>1500000001</GUID>\n\t\t\t<Text>Skin A &amp; B</Text>\n\t\t</Text>\n\
-\t</ModOp>\n</ModOps>\n";
+    let expected = "<ModOps>\r\n  <ModOp Type=\"add\" Path=\"/TextExport/Texts\">\r\n\
+\x20\x20\x20\x20<Text>\r\n      <GUID>1500000009</GUID>\r\n      <Text>Chain product</Text>\r\n    </Text>\r\n\
+\x20\x20\x20\x20<Text>\r\n      <GUID>1500000002</GUID>\r\n      <Text>Object</Text>\r\n    </Text>\r\n\
+\x20\x20\x20\x20<Text>\r\n      <GUID>1500000003</GUID>\r\n      <Text>Description</Text>\r\n    </Text>\r\n\
+\x20\x20\x20\x20<Text>\r\n      <GUID>1500000001</GUID>\r\n      <Text>Skin A &amp; B</Text>\r\n    </Text>\r\n\
+\x20\x20</ModOp>\r\n</ModOps>";
     assert_eq!(read_file(&target), expected);
     assert_mod_entries(
         &target,
@@ -2722,4 +2495,30 @@ fn refresh_texts_loads_mod_language_files_en_de_and_skips_disabled_or_missing() 
     );
     assert_eq!(report, RefreshTextsReport::default());
     assert!(none.is_empty());
+}
+
+/// `texts_english.xml` of a mod that ModTool 5.5 itself saved.
+#[test]
+fn language_files_are_byte_equal_to_the_original() {
+    let saved = "<ModOps>\r\n  <ModOp Type=\"add\" Path=\"/TextExport/Texts\">\r\n    <Text>\r\n      \
+                 <GUID>1400000000</GUID>\r\n      <Text>Beweis Getreide</Text>\r\n    </Text>\r\n  \
+                 </ModOp>\r\n</ModOps>";
+    assert_eq!(
+        modtool_features::translation::language_file_xml([("1400000000", "Beweis Getreide")]),
+        saved
+    );
+    // A description of several lines keeps no carriage return.
+    let text = modtool_features::translation::language_file_xml([("1400000000", "a\r\nb")]);
+    assert!(text.contains("<Text>a\nb</Text>"));
+}
+
+/// 44131: codes 58-64 stay, so a semicolon is kept.
+#[test]
+fn clean_string_is_the_same_everywhere() {
+    use modtool_features::{buildmenu, editors, editors_objects};
+    for (name, clean) in [("A;B c", "a;b_c"), ("Ä?ß.é", "aess_e")] {
+        assert_eq!(buildmenu::clean_string(name), clean);
+        assert_eq!(editors::clean_string(name, 1), clean);
+        assert_eq!(editors_objects::clean_string(name, 1), clean);
+    }
 }

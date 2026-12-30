@@ -1,103 +1,18 @@
 //! Native Win32 port of the `GUITRANSLATOR` GUI translation editor panel (F56).
 //!
-//! Source of truth: `_research/autoit/AssetEditor.decoded.au3` (ModTool 5.5,
-//! unchanged in 5.55). Line ranges below refer to that file.
-//!
-//! | AutoIt function | Lines | Rust |
-//! |---|---|---|
-//! | `GUITRANSLATOR` | 74582–74710 | [`TranslatorUi`], [`TranslatorOptions`], [`gui_translator`], [`TranslatorOutcome`] |
-//! | `REFRESHTRANSLIST` | 74499–74514 | `GuiTranslations::translation_rows` + [`TranslatorUi::refresh_list`] |
-//! | `CREATELANGXML` | 74515–74533 | `modtool_features::translation::create_language_xml` |
-//! | Reset branch (`$RELOAD`) | 74660–74669 | `modtool_features::translation::reset_language_file` |
-//! | double-click edit (`$IDDBLCLK = 68001`) | 74633–74647 | [`TranslatorUi::edit_selected`] (`GETUSERVALUE`, `update_translation_by_gui`, `SETLANG`) |
-//! | parent-control click edit | 74671–74708 | [`TranslatorUi::control_clicked`], [`TranslatorUi::prompt_and_edit_control`] (`GuiTranslations::apply_control_edit`) |
-//! | `CREATEWINDOW` chrome | 67711–67732 | generated F56 table (`form_data_extra::form("F56")`) |
-//!
-//! The panel is the 400×692 frameless layered popup at the right edge of the
-//! main shell: `$GX = $G_GUI_X + $G_GUI_W` decremented until `$GX + 400 <=
-//! @DesktopWidth`, `y = $G_GUI_Y` (74612). Controls come straight from the
-//! generated F56 inventory: `$RELOAD` "Reset" (55, 652, 90, 24) and
-//! `$CLOSESAVE` "Close" (255, 652, 90, 24), both 11 pt Bookman with tooltips,
-//! `CREATEWINDOW(400, 692)` chrome pictures, and the `$LTRANS` ListView
-//! `GUI Text|Translation` (8, 48, 384, 596; `LVS_REPORT|LVS_SHOWSELALWAYS`,
-//! columns 192/192, 11 pt Bookman, `$COL_BACKCOLOR` background).
-//!
-//! # Behaviour
-//!
-//! * Opening runs `CREATELANGXML`: `local/trans_<suffix>.xml` (under the
-//!   writable `app_dir`, the `@ScriptDir` equivalent) is created/completed
-//!   from the shipped `res/trans_ger.xml` seed, then `REFRESHTRANSLIST`
-//!   fills the ListView from the file's `<Item><gui>/<trans>` pairs.
-//! * Double-clicking a row (`NM_DBLCLK` → `$IDDBLCLK = 68001`) prompts
-//!   `GETUSERVALUE("Enter translation", …, $OLD, 0)` (ported single-input
-//!   prompt in `app::build_prompt`), writes the new text into the cell and
-//!   through `update_translation_by_gui` into the XML file, then runs the
-//!   `SETLANG($G_LANG)` hook.
-//! * `$RELOAD` ("Reset") runs `reset_language_file`: German copies
-//!   `res/trans_ger.xml` byte-for-byte to `local/trans_ger.xml`; other
-//!   languages regenerate the skeleton from the seed. The list is refreshed.
-//! * `$CLOSESAVE` ("Close"), `Esc` and window close finish the panel; the
-//!   `SETLANG` hook runs, the parent is re-enabled/shown/foregrounded.
-//! * The parent-control edit of 74671–74708 is exposed as
-//!   [`TranslatorUi::control_clicked`] / [`TranslatorUi::prompt_and_edit_control`]
-//!   on the non-blocking core (translation value match → GUI key match → add a
-//!   new mapping via `apply_control_edit`), so apps can route a clicked
-//!   control's text through it.
-//!
-//! # Fixed legacy defects / deviations
-//!
-//! 1. **`$VEHICLEGUI` copy-paste bug** (74644, 74672–74673): the original
-//!    polls `ISPRESSED("01", $VEHICLEGUI)` for parent-control clicks, which
-//!    only returns true when the *ship editor* is the active window (the
-//!    helper checks `WinGetHandle("[active]") = $PARENT`). Editing translations
-//!    by clicking controls in any other editor was therefore dead. The port
-//!    does not poll the mouse behind the panel; the same backend edit is
-//!    available to every caller through [`TranslatorUi::control_clicked`].
-//! 2. **Parent-control edits before `trans_ger.xml` exists** (74691–74705):
-//!    the original only created a new mapping when the clicked text existed in
-//!    `local/trans_ger.xml`; `GuiTranslations::apply_control_edit` (the shared
-//!    `modtool-features` port) adds a mapping for any clicked control, so
-//!    non-German dictionaries work too.
-//! 3. **`_XMLUPDATEFIELD` XPath interpolation**: apostrophes/quotes in GUI
-//!    strings broke the original XPath; the backend matches DOM text
-//!    directly and updates every matching duplicate Item.
-//! 4. **Double-click without a selected row**: `_LVGETSELINDEX` returned -1 and
-//!    the original still prompted and edited `Item[gui='']`; the port ignores
-//!    double-clicks when no row is selected.
-//! 5. **`Es`/close**: the source panel has no keyboard handling; `Esc` and
-//!    window close finish the panel like `$CLOSESAVE` (added for consistency).
-//! 6. **Failed `CREATELANGXML` early return** (74628–74631): the original
-//!    returned with the parent still disabled and the panel visible; the port
-//!    returns a structured `Err` from [`TranslatorUi::open`] and never leaves
-//!    a half-open dialog. Reset errors leave the existing file intact and are
-//!    reported as a notice/message box.
-//! 7. **Screenshot dimming / GDI+ effects / cursor changes** (`_GDIPLUS_*`,
-//!    `GUISetCursor`, 74593–74625): the parent dimming is adopted in the
-//!    blocking loop through `dialogs::ModalDesaturation::unconditional(parent,
-//!    -100, -5)` + `overlay_ui::Desaturation` — the parent is disabled
-//!    (74602), its client area captured and desaturated through the source's
-//!    `For $S = 0 To -100 Step -5` cumulative schedule (final grayscale frame
-//!    painted once in a non-focusable child overlay instead of 21 animated
-//!    GDI+ passes), and re-enabled on every exit. As in the source this does
-//!    not consult `$G_DESATURATE_VALUE` (unlike `DESATURATEGUI_ON`, 74560);
-//!    when capture fails/blank the real guard still disables/restores the
-//!    parent (`painted() == false`). The `GUISetCursor` cursor changes are
-//!    still visual-only and not ported; the plain parent disable remains as
-//!    fallback when the guard is inactive (e.g. a nested dialog already holds
-//!    `overlay_ui`'s single desaturation slot).
-//! 8. **`SETLANG($G_LANG)`** is a hook ([`TranslatorOptions::set_lang`]); the
-//!    core records `changed`/`resets` in [`TranslatorOutcome`] so the caller
-//!    can reload its translation dictionary.
-//! 9. **Progress splash** `_PROGRESSON("Creating language file")` (74517) is
-//!    not shown; the file creation is synchronous.
+//! AutoIt: `GUITRANSLATOR` 74582, `REFRESHTRANSLIST` 74499,
+//! `CREATELANGXML` 74515, `CREATEWINDOW` 67711
 
 use std::path::{Path, PathBuf};
 
-use windows_sys::Win32::Foundation::{HWND, RECT};
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
+use windows_sys::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, GetAsyncKeyState, VK_LBUTTON};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetSystemMetrics, GetWindowRect, IsWindow, SetForegroundWindow,
+    EnumChildWindows, GetCursorPos, GetForegroundWindow, GetSystemMetrics, GetWindowRect,
+    GetWindowTextW, GetWindowThreadProcessId, IsWindow, IsWindowVisible, SetForegroundWindow,
+    SetWindowTextW,
 };
+use windows_sys::core::BOOL;
 
 use modtool_features::translation::{
     ControlEditOutcome, GuiTranslations, Language, create_language_xml, local_translation_path,
@@ -205,6 +120,56 @@ fn run_translation_prompt(
 /// Test/embedding hook replacing `GETUSERVALUE("Enter translation", …)`:
 /// receives the current text and returns the new text (`None` = cancel).
 pub type EditPromptFn<'a> = &'a dyn Fn(&str) -> Option<String>;
+/// `GETCURRENTCONTROL` (the control below the mouse) of the editor, which is
+/// disabled while the panel is open: the smallest visible control at the
+/// screen position, with its text.
+fn control_at(editor: HWND, point: POINT) -> Option<(HWND, String)> {
+    unsafe extern "system" fn collect(window: HWND, found: LPARAM) -> BOOL {
+        unsafe { (*(found as *mut Vec<HWND>)).push(window) };
+        1
+    }
+    let mut windows: Vec<HWND> = Vec::new();
+    unsafe { EnumChildWindows(editor, Some(collect), &raw mut windows as LPARAM) };
+    windows
+        .into_iter()
+        .filter(|&window| unsafe { IsWindowVisible(window) != 0 })
+        .filter_map(|window| {
+            let mut area: RECT = unsafe { std::mem::zeroed() };
+            unsafe { GetWindowRect(window, &mut area) };
+            let inside = (area.left..area.right).contains(&point.x)
+                && (area.top..area.bottom).contains(&point.y);
+            let size = (area.right - area.left) * (area.bottom - area.top);
+            inside.then_some((size, window))
+        })
+        .min_by_key(|(size, _)| *size)
+        .map(|(_, window)| (window, window_text(window)))
+}
+
+fn window_text(window: HWND) -> String {
+    let mut text = [0_u16; 512];
+    let length = unsafe { GetWindowTextW(window, text.as_mut_ptr(), text.len() as i32) };
+    String::from_utf16_lossy(&text[..length.max(0) as usize])
+}
+
+/// Where the left mouse button was pressed and let go, while this program is
+/// in front.
+fn mouse_click() -> Option<POINT> {
+    let held = || unsafe { GetAsyncKeyState(VK_LBUTTON.into()) < 0 };
+    if !held() {
+        return None;
+    }
+    let mut process = 0;
+    unsafe { GetWindowThreadProcessId(GetForegroundWindow(), &mut process) };
+    let mut point = POINT { x: 0, y: 0 };
+    if process != std::process::id() || unsafe { GetCursorPos(&mut point) } == 0 {
+        return None;
+    }
+    while held() {
+        crate::native::pump_messages(10);
+    }
+    Some(point)
+}
+
 /// `SETLANG($G_LANG)` hook (74642, 74650, 74682, 74688, 74701).
 pub type SetLangFn<'a> = &'a dyn Fn();
 
@@ -454,6 +419,38 @@ impl<'a> TranslatorUi<'a> {
         Some(self.control_clicked(old_text, &new_text))
     }
 
+    /// A click on the editor at the screen position `point` (74671): asks for
+    /// another text for the control below it. Texts the program does not
+    /// translate (names, numbers) are left alone.
+    pub fn click_editor(&mut self, point: POINT) -> bool {
+        let Some((control, old)) = control_at(self.parent, point) else {
+            return false;
+        };
+        if old.is_empty() || !self.is_program_text(&old) {
+            return false;
+        }
+        let Some(new) = self.prompt_for(&old).filter(|new| !new.is_empty()) else {
+            return false;
+        };
+        if let Err(error) = self.control_clicked(&old, &new) {
+            self.notice = Some(error);
+            return false;
+        }
+        let text: Vec<u16> = new.encode_utf16().chain([0]).collect();
+        unsafe { SetWindowTextW(control, text.as_ptr()) };
+        true
+    }
+
+    /// In this language's list, or in the German one (74692).
+    fn is_program_text(&self, text: &str) -> bool {
+        let listed = |rows: &[(String, String)]| {
+            rows.iter().any(|(gui, trans)| gui == text || trans == text)
+        };
+        listed(&self.rows)
+            || GuiTranslations::load(&self.res_dir.join("trans_ger.xml"))
+                .is_ok_and(|german| german.translation_rows().iter().any(|(gui, _)| gui == text))
+    }
+
     /// `$RELOAD` ("Reset", 74660–74669): German copies the seed bytes over
     /// `local/trans_ger.xml`; other languages regenerate the skeleton.
     pub fn reset(&mut self) -> Result<(), String> {
@@ -466,6 +463,12 @@ impl<'a> TranslatorUi<'a> {
         self.resets += 1;
         self.changed = true;
         Ok(())
+    }
+
+    fn contains(&self, point: POINT) -> bool {
+        let mut area: RECT = unsafe { std::mem::zeroed() };
+        unsafe { GetWindowRect(self.form.hwnd, &mut area) };
+        (area.left..area.right).contains(&point.x) && (area.top..area.bottom).contains(&point.y)
     }
 
     fn finish(&mut self) {
@@ -533,6 +536,11 @@ impl<'a> TranslatorUi<'a> {
             if q {
                 quit = true;
                 break;
+            }
+            if let Some(point) = mouse_click()
+                && !self.contains(point)
+            {
+                self.click_editor(point);
             }
             for event in events {
                 self.handle_event(event);

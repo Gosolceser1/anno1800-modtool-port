@@ -31,7 +31,7 @@ use crate::form::{Lang, translate};
 use crate::infomsg_ui::{ProgressOptions, ProgressOverlay};
 use crate::loader::LoadedCatalog;
 use crate::messages::Messages;
-use crate::native::{NativeForm, status};
+use crate::native::{NativeForm, pump_messages, status};
 use crate::product::{TriggerMode, TriggerState, TriggerTarget};
 use crate::quicksave::ModToolBlock;
 use crate::resources::Resources;
@@ -43,7 +43,7 @@ use crate::trigger_output::{
 /// `$G_BASEGUIDLOWEST`
 const LOWEST: u32 = modtool_features::export::BASE_GUID_LOWEST;
 
-fn settings(app_root: &Path) -> Settings {
+pub(crate) fn settings(app_root: &Path) -> Settings {
     Settings::load(app_root)
         .map(|load| load.settings)
         .unwrap_or_default()
@@ -256,12 +256,13 @@ pub(crate) fn find_triggers(
         // FINDINASSETPOOL (63131) shows a progress window.
         let mut options = ProgressOptions::main(translate(lang, "Searching..."), "");
         options.parent = Some(parent);
-        let progress = ProgressOverlay::open(&options, resources).ok();
-        let pools = trigger_asset_pools(resources, scope);
-        if let Some(mut progress) = progress {
-            progress.close();
-        }
-        pools
+        let mut window = ProgressOverlay::open(&options, resources).ok();
+        trigger_asset_pools(resources, scope, &mut |percent, file| {
+            if let Some(window) = &mut window {
+                window.set_progress(percent as i32, "", file);
+                pump_messages(0);
+            }
+        })
     };
     for warning in warnings {
         eprintln!("warning: {warning}");
@@ -304,6 +305,59 @@ pub(crate) fn save_triggers(app_root: &Path, guid: &str, state: &TriggerState) {
     }
 }
 
+/// All GUIDs that `GETFREEGUID` must not return.
+fn used_guid_registry(loaded: Option<&LoadedCatalog>) -> GuidRegistry {
+    let session = dialogs::guid_session_base().and_then(|base| u32::try_from(base).ok());
+    let mut registry = GuidRegistry::with_base(session.unwrap_or(LOWEST));
+    if let Some(loaded) = loaded {
+        registry.collect_catalog(&loaded.catalog);
+    }
+    if session.is_some() {
+        for guid in dialogs::used_guids() {
+            if let Ok(guid) = u32::try_from(guid)
+                && guid > 0
+            {
+                registry.insert(Guid::new(guid), "used");
+            }
+        }
+    }
+    registry
+}
+
+fn remember_used_guids(registry: &GuidRegistry) {
+    if dialogs::guid_session_base().is_some() {
+        for guid in registry.guids() {
+            dialogs::add_used_guid(u64::from(guid.value()));
+        }
+    }
+}
+
+/// `XML_OUTPUTTRIGGERRESET` (54668): a trigger that registers all triggers of
+/// the ModOps document `xml` again, when the user's setting asks for it. Farm,
+/// Factory, Vehicle and Public call it once their other ModOps are written.
+pub(crate) fn append_reset_trigger(
+    xml: String,
+    loaded: Option<&LoadedCatalog>,
+    resources: &Resources,
+) -> Result<String, String> {
+    if !settings(&crate::paths::home(resources)).create_reset_triggers {
+        return Ok(xml);
+    }
+    let mut registry = used_guid_registry(loaded);
+    let document = modtool_core::asset_xml::Document::parse(&xml).map_err(|e| e.to_string())?;
+    for guid in modtool_features::export::standard_guids_in_document(&document) {
+        if let Ok(guid) = guid.trim().parse::<u32>()
+            && guid > 0
+        {
+            registry.insert(Guid::new(guid), "exported");
+        }
+    }
+    let report =
+        crate::trigger_output::apply_trigger_reset(&xml, &mut registry, ResetTriggerMode::Append)?;
+    remember_used_guids(&registry);
+    Ok(report.xml)
+}
+
 /// Input of [`append_export_triggers`].
 pub(crate) struct ExportTriggers<'a> {
     pub guid: &'a str,
@@ -312,8 +366,8 @@ pub(crate) struct ExportTriggers<'a> {
     pub state: &'a TriggerState,
     /// `$CHAINGUID`, unlocked together with the object.
     pub chain_guid: Option<&'a str>,
-    /// `XML_OUTPUTTRIGGERRESET` (54668): Farm, Factory, Vehicle and Public
-    /// call it, Product and Item do not. The user's setting decides.
+    /// Call [`append_reset_trigger`] directly after the triggers. Editors
+    /// that write other ModOps in between call it themselves.
     pub reset: bool,
 }
 
@@ -347,25 +401,14 @@ pub(crate) fn append_export_triggers(
     let state = trigger_output_state_from_ui(triggers.state);
     let mut options = OutputTriggersOptions::new();
     options.output.chain_guid = chain;
-    if triggers.reset && settings(&crate::paths::home(resources)).create_reset_triggers {
-        options.reset = ResetTriggerMode::Append;
-    }
     let names = crate::trigger_output::trigger_names_for(asset, &state, &options.output, texts);
-    let session = dialogs::guid_session_base().and_then(|base| u32::try_from(base).ok());
-    let mut registry = GuidRegistry::with_base(session.unwrap_or(LOWEST));
-    if let Some(loaded) = loaded {
-        registry.collect_catalog(&loaded.catalog);
-    }
+    let mut registry = used_guid_registry(loaded);
     registry.insert(asset, "exported asset");
     let extra = triggers
         .extra_guids
         .iter()
         .filter_map(|guid| guid.trim().parse::<u32>().ok());
-    let used = dialogs::used_guids()
-        .into_iter()
-        .filter(|_| session.is_some())
-        .filter_map(|guid| u32::try_from(guid).ok());
-    for guid in extra.chain(used).filter(|&guid| guid > 0) {
+    for guid in extra.filter(|&guid| guid > 0) {
         registry.insert(Guid::new(guid), "used");
     }
     let report = crate::trigger_output::append_output_triggers(
@@ -376,12 +419,13 @@ pub(crate) fn append_export_triggers(
         &options,
         &names,
     )?;
-    if session.is_some() {
-        for guid in registry.guids() {
-            dialogs::add_used_guid(u64::from(guid.value()));
-        }
-    }
-    Ok((report.xml, report.lint_findings, report.collector))
+    remember_used_guids(&registry);
+    let xml = if triggers.reset {
+        append_reset_trigger(report.xml, loaded, resources)?
+    } else {
+        report.xml
+    };
+    Ok((xml, report.lint_findings, report.collector))
 }
 
 // ---------------------------------------------------------------------------
@@ -392,7 +436,7 @@ pub(crate) fn append_export_triggers(
 /// the game's own objects.
 pub(crate) fn load_modtool_block(editor_files: Option<&Path>, guid: &str) -> Option<ModToolBlock> {
     let prefer_mods = crate::quickload::quickload_memory().prefer_mods;
-    let file = crate::clonefarmfield_ui::find_field_wrapper(editor_files?, guid, prefer_mods)?;
+    let file = crate::load_helpers::object_file(editor_files?, guid, prefer_mods)?;
     if !file.to_string_lossy().contains("_MOD].xml") {
         return None;
     }
@@ -411,7 +455,7 @@ pub(crate) fn keep_working_copy(resources: &Resources, guid: &str) {
     }
     let prefer_mods = crate::quickload::quickload_memory().prefer_mods;
     let Some(file) = resources.editor_files.as_deref().and_then(|dir| {
-        crate::clonefarmfield_ui::find_field_wrapper(dir, guid.trim(), prefer_mods)
+        crate::load_helpers::object_file(dir, guid.trim(), prefer_mods)
     }) else {
         return;
     };

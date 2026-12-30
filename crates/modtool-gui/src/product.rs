@@ -1,65 +1,4 @@
 //! Product editor data binding to the new Rust engine.
-//!
-//! Field mapping follows the recovered AutoIt code:
-//! * `LOADPRODUCTXML_INTERNAL` (AssetEditor.decoded.au3 50429-50552)
-//! * `XMLREADEXPEDITION` (61446-61480)
-//! * `GETREGIONSTRING` (48226-48253) / `SETREGIONSTRING`
-//! * `UPDATEGUIDLABEL` (50552-50558) / `GETFREEGUID` (57401-57410)
-//! * `SAVEPRODUCT` (55985-56238)
-//! * `FINDTRIGGERS` trigger-cache reader (63313-63482)
-//! * `UPDATEPRODUCTUSAGELIST` / `GETUSAGELISTS` (50560-50578, 47483-47530)
-//! * `FARMCREATEWAREHOUSE` (66351-66388), `CHECKWAREHOUSE` (57552-57564),
-//!   `UPDATEWAREHOUSE` (57565-57603), `GUICTRLSETPNG` product slot metadata
-//!   (49200-49255) — the 20-slot warehouse icon grid
-//!
-//! Text is resolved from the game text cache (`TEXTFORID`, 44854-44866); the
-//! `Name` shown in the editor is the localized object text, not the raw
-//! `<Name>` (which is only a fallback id). Editing keeps the new value in the
-//! model; [`ProductModel::write_field`] writes it into the tolerant DOM (used
-//! by export and tests). Untouched XML nodes are never modified.
-//!
-//! # Warehouse icon grid (`$MENUARR[0..19]`)
-//!
-//! `FARMCREATEWAREHOUSE` (66351-66388; called as
-//! `FARMCREATEWAREHOUSE($DX, $DY, 4, 5)` at 57625) creates the 4×5 = 20
-//! `$MENUARR[0..19]` icon buttons plus `$LPRODUCTLISTS` (`List|ID|Pos`,
-//! 66364: column 0 = `TEXTFORID(list GUID)`, column 1 = list GUID used by
-//! `FILENAMEWILD`/`UPDATEWAREHOUSE`, column 2 = `Pos` = successor product GUID
-//! written by `CHECKWAREHOUSE` and consumed by `SAVEPRODUCT`
-//! `addprevsibling`, 56137-56160). The buttons start with
-//! `bt_res_empty_good.bmp` (66383) and no data/tip.
-//!
-//! * [`update_warehouse_grid`] mirrors `UPDATEWAREHOUSE($OFFSET)`
-//!   (57565-57603): `offset == -1` or an empty `$PRODUCT_WAREHOUSEARR` cache
-//!   reloads the selected list's `//Product` XML ([`WarehouseListPayload`]),
-//!   appends the current product GUID (`_ARRAYADD`, 57582), renders the
-//!   visible slice shifted by `OFFSET`, inserts the current-product icon
-//!   before the row's `Pos` product (57588-57591, shifting later slots),
-//!   clears leftover slots to `bt_empty_default.bmp` with data/tip `""`
-//!   (57595-57601), and returns `$PRODUCT_WAREHOUSEARR[0]`.
-//! * [`check_warehouse_click`] mirrors `CHECKWAREHOUSE($NMSG, $OFFSET)`
-//!   (57552-57564): reads the clicked slot's `GUICtrlRead` data, writes it
-//!   into the selected row's column 2 (`Pos`), runs `UPDATEWAREHOUSE`, and
-//!   returns `$RET`.
-//! * `GUICTRLSETPNG($CONTROL, $ID, Default, 1, 0, 1)` (49200-49255) fills the
-//!   slot metadata: `GUICtrlSetData($CONTROL, $ID)` (49229) → `GUICtrlRead`
-//!   yields the product GUID (or `""` after the clear branch at 57598);
-//!   `$TTIP` = `TEXTFORID($ID)` [+ `\r\n` + translated region] + `\r\nGUID: `
-//!   + `$ID` (49207-49227); backdrop `back_factory.bmp` by default or
-//!   `back_<Region>.bmp` (`Moderate` > `Colony01` > `Arctic` > `Africa`
-//!   `StringInStr` priority, 49211-49221), falling back to
-//!   `back_factory.bmp` when missing (49234-49236); front image `ICONFORID`
-//!   → `$CURRENTICON` (`$DEFCURRENT = 1`, 49230-49243) → backdrop.
-//!
-//! Source quirks preserved on purpose (see [`update_warehouse_grid`]):
-//! `$DEL_ME = _ARRAYSEARCH($PRODUCT_WAREHOUSEARR, $MYGUID)` (57581) is dead
-//! code and `_ARRAYADD` appends unconditionally, so the current product is
-//! always appended (duplicating it when the XML list already contains it);
-//! the clear loop (57596-57600) starts at the final `$T` without adding `$Z`,
-//! so a position insertion in a short list (< 20 visible entries) clears the
-//! last rendered tail slot; and `If $MENUARR[$T] = 0 Then ExitLoop` (57593)
-//! checks control index `T`, so the loop stops after `T = 20` (index 19 is
-//! the last written slot; further writes are no-ops).
 
 use modtool_core::autoit::autoit_int;
 use std::fs;
@@ -601,10 +540,10 @@ impl ProductModel {
                     .map_err(|error| error.to_string())
             }
             ProductField::Expedition => {
-                let attribute =
-                    ensure_path(document, self.node, &["Values", "ExpeditionAttribute"])?;
-                ensure_child(document, attribute, "BaseMorale")?;
-                remove_path(document, attribute, &["ExpeditionAttributes"])?;
+                let values = ensure_path(document, self.node, &["Values"])?;
+                remove_path(document, values, &["ExpeditionAttribute"])?;
+                let attribute = ensure_child(document, values, "ExpeditionAttribute")?;
+                replace_text(document, attribute, "BaseMorale", &self.morale)?;
                 let attributes = new_element(document, "ExpeditionAttributes")?;
                 document
                     .append_child(attribute, attributes)
@@ -638,63 +577,40 @@ impl ProductModel {
         }
     }
 
-    /// Apply every editor field to the DOM (the XML side of `SAVEPRODUCT`).
-    /// Trigger generation, the demand fragment, the `<ModTool>` block and the
-    /// F14 packaging/language files are handled by the editor export flow
-    /// (`app.rs::prepare_product_export` → `createmod_ui`/`packaging`).
-    pub fn apply_all(&self, document: &mut Document) -> Result<(), String> {
+    /// `SAVEPRODUCT` (56058-56134): all fields in the order of the original,
+    /// which decides where they stand in the file. `icon` is the packaged one.
+    pub fn write_export(&self, document: &mut Document, icon: Option<&str>) -> Result<(), String> {
+        replace_text(document, self.node, "Template", "Product")?;
+        self.write_field(document, ProductField::Guid)?;
+        self.write_field(document, ProductField::Name)?;
+        let standard = ensure_path(document, self.node, &["Values", "Standard"])?;
+        if let Some(icon) = icon {
+            replace_text(document, standard, "IconFilename", icon)?;
+        }
+        replace_text(
+            document,
+            standard,
+            "InfoDescription",
+            &self.description_guid,
+        )?;
+        // 56064: "-" stands for no ID.
+        match self.object_id.trim() {
+            "" | "-" => remove_path(document, standard, &["ID"])?,
+            id => replace_text(document, standard, "ID", id)?,
+        }
         for field in [
-            ProductField::Guid,
-            ProductField::Name,
             ProductField::Price,
             ProductField::Category,
             ProductField::CivLevel,
-            ProductField::StorageLevel,
             ProductField::Regions,
-            ProductField::ProductionRegions,
-            ProductField::Rail,
-            ProductField::Street,
-            ProductField::Strategic,
-            ProductField::Abstract,
-            ProductField::Morale,
             ProductField::Expedition,
+            ProductField::Abstract,
+            ProductField::Strategic,
+            ProductField::Street,
+            ProductField::StorageLevel,
+            ProductField::ProductionRegions,
         ] {
             self.write_field(document, field)?;
-        }
-        // Description: best effort when the Text asset exists.
-        if self.description_node.is_some() {
-            self.write_field(document, ProductField::Description)?;
-        }
-        Ok(())
-    }
-
-    /// Export-only references of `SAVEPRODUCT` (56062–56063): the exported icon
-    /// path (when an icon is packaged) and the description text GUID.
-    pub fn write_export_references(
-        &self,
-        document: &mut Document,
-        icon_filename: Option<&str>,
-    ) -> Result<(), String> {
-        if let Some(icon) = icon_filename {
-            set_path_text(
-                document,
-                self.node,
-                &["Values", "Standard", "IconFilename"],
-                icon,
-            )?;
-        }
-        // 56064: "-" stands for no ID.
-        match self.object_id.trim() {
-            "" | "-" => remove_path(document, self.node, &["Values", "Standard", "ID"])?,
-            id => set_path_text(document, self.node, &["Values", "Standard", "ID"], id)?,
-        }
-        if !self.description_guid.trim().is_empty() {
-            set_path_text(
-                document,
-                self.node,
-                &["Values", "Standard", "InfoDescription"],
-                &self.description_guid,
-            )?;
         }
         Ok(())
     }
@@ -735,9 +651,22 @@ fn set_path_text(
     path: &[&str],
     value: &str,
 ) -> Result<(), String> {
-    let target = ensure_path(document, parent, path)?;
+    let (name, parents) = path.split_last().expect("path");
+    let parent = ensure_path(document, parent, parents)?;
+    replace_text(document, parent, name, value)
+}
+
+/// `_XMLREPLACE` (54366): the new element stands last in its parent.
+fn replace_text(
+    document: &mut Document,
+    parent: NodeId,
+    name: &str,
+    value: &str,
+) -> Result<(), String> {
+    remove_path(document, parent, &[name])?;
+    let element = ensure_child(document, parent, name)?;
     document
-        .set_text_content(target, value)
+        .set_text_content(element, value)
         .map_err(|error| error.to_string())
 }
 
@@ -756,10 +685,7 @@ fn set_flag(
 ) -> Result<(), String> {
     let product = ensure_path(document, asset, &["Values", "Product"])?;
     if enabled {
-        let element = ensure_child(document, product, name)?;
-        document
-            .set_text_content(element, "1")
-            .map_err(|error| error.to_string())
+        replace_text(document, product, name, "1")
     } else {
         remove_path(document, product, &[name])
     }
@@ -826,7 +752,7 @@ fn expedition_attribute_guids(editor_files: Option<&Path>) -> Vec<(String, Strin
     let mut entries = Vec::new();
     if let Some(editor_files) = editor_files {
         if let Ok(contents) =
-            fs::read_to_string(editor_files.join("_lExpeditionAll").join("xml.list"))
+            modtool_core::autoit::read_text(editor_files.join("_lExpeditionAll").join("xml.list"))
         {
             for line in contents.lines() {
                 let line = line.trim();
@@ -1622,7 +1548,7 @@ pub fn load_trigger_state(
         return TriggerState::default();
     };
     let path = editor_files.join("_tTriggers").join(format!("{guid}.xml"));
-    let Ok(contents) = fs::read_to_string(&path) else {
+    let Ok(contents) = modtool_core::autoit::read_text(&path) else {
         return TriggerState::default();
     };
     let lines: Vec<&str> = contents.lines().collect();

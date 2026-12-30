@@ -27,15 +27,6 @@
 //!   wrappers (recursively, like `_FILEDELETE`'s folder loop), direct
 //!   `Temp\*.quick` files and — only for an empty filter — direct
 //!   `Temp\*.cache` files, and reports the counts in [`CleanupReport`].
-//! * **Language files** (`ADDTHISTEXT` 53360–53364, `SAVELANGUAGES`
-//!   53899–53907, `SAVELANGUAGE` 53908–53958, `OBJTOLANGDICT` 53875–53884):
-//!   per-language `data/config/gui/texts_<lang>.xml` ModOps written from
-//!   pending new/changed name/description texts ([`pending_text_entries`],
-//!   [`save_languages`], [`load_languages`]). The renderer reuses
-//!   `crate::packaging::texts_modops_xml` / [`TextEntry`]; `OBJTOLANGDICT`
-//!   and `SAVETEXTTOLANGUAGEFILES` remain in
-//!   `modtool_features::translation::GameTextDictionary::obj_to_lang_dict` /
-//!   `translation::save_text_to_language_files`.
 //!
 //! There are no `MODTOOL_*` files in the 5.5 source: persistent state lives in
 //! the `<ModTool>` block of `assets.xml`, transient state in `Temp\*.quick`,
@@ -58,7 +49,6 @@
 //! | `DEFSAVE` callers (`DEFCANCEL`, editor switches, `CHECKGLOBALSWITCH`) | 52050–52066, 71757–71760, 72185–72263, 72416–72420, 73495–73499, 73848–73851, 74295–74298 | call [`save_quick`] before switching/closing; call [`consume_quick`] on load |
 //! | `_ISCHECKED` / `$GUI_CHECKED` / `$GUI_UNCHECKED` | 44892–44902, 15616–15618 | [`GUI_CHECKED`], [`GUI_UNCHECKED`], [`quick_check_state`] |
 //! | `ADDTHISTEXT` | 53360–53364 | [`pending_text_entries`], [`apply_add_this_text`] |
-//! | `SAVELANGUAGES` / `SAVELANGUAGE` | 53899–53958 | [`save_languages`], [`SaveLanguagesReport`] |
 //! | `OBJTOLANGDICT` / `SAVETEXTTOLANGUAGEFILES` | 53875–53898 | `translation::GameTextDictionary::obj_to_lang_dict`, `translation::save_text_to_language_files` (reused, not duplicated) |
 //! | language round-trip read | — | [`load_language_file`], [`load_languages`], [`LoadedLanguages`] |
 //! | `SORTER` | 67472–67476 | [`sorted_mod_folder_name`] + `modtool_features::export::sorter_prefix` |
@@ -98,13 +88,11 @@
 //!
 //! ```no_run
 //! use std::path::Path;
-//! use modtool_features::translation::Language;
-//! use modtool_gui::packaging::TextEntry;
 //! use modtool_gui::quicksave::{
 //!     QuickControl, QuickListView, QuickSaveKind, QuickSaveRequest, QuickSaveWorkspace,
-//!     pending_text_entries, save_languages, save_quick, restore_editor_state,
+//!     save_quick, restore_editor_state,
 //! };
-//! # fn demo(app_dir: &Path, assets_xml: &Path, mod_gui_dir: &Path) {
+//! # fn demo(app_dir: &Path, assets_xml: &Path) {
 //! let workspace = QuickSaveWorkspace::new(app_dir);
 //! // $DEFCANCEL / editor switch / CHECKGLOBALSWITCH (72056–72072):
 //! let request = QuickSaveRequest {
@@ -124,9 +112,6 @@
 //! # let save = QuickSave { kind: QuickSaveKind::Product, path: Default::default(), current_icon: String::new(), controls: Vec::new(), list_views: Vec::new() };
 //! let _ = apply_quick_state(form, &save);
 //! # }
-//! // SAVELANGUAGES after ADDTHISTEXT (53360–53364, 53899–53958):
-//! let texts = pending_text_entries("1400000001", "My Product", "1400000002", "Description");
-//! let _ = save_languages(mod_gui_dir, &texts, Some(&[Language::English, Language::German]));
 //! // Loading an exported assets.xml (LOADMODTOOLDATA + DEFLOAD, 48852–49039):
 //! let restored = restore_editor_state(&workspace, QuickSaveKind::Product, assets_xml);
 //! # let _ = restored;
@@ -207,22 +192,6 @@
 //!     `Err` (source 48857–48861 showed an empty info box and returned);
 //!     [`restore_editor_state`] then does not consume the quick file, like
 //!     the source skipping `DEFLOAD()` on that early return.
-//! 12. **Legacy language ModOp vs. `validate_export_modops`.** `SAVELANGUAGE`
-//!     writes `<ModOp Type="add" Path="/TextExport/Texts">` without a `GUID`
-//!     attribute (53914). `crate::packaging::validate_export_modops` is
-//!     called for every generated language file, but its asset-oriented
-//!     validator reports `MissingGuid` for that exact legacy text operation.
-//!     [`save_languages`] accepts only that documented shape (all `ModOp`s are
-//!     `add` + `/TextExport/Texts` with valid `<Text>` children) and records
-//!     the finding in [`SaveLanguagesReport::notes`]; any other validation
-//!     error fails the save.
-//! 13. **Language selection & atomic writes.** `SAVELANGUAGES` always wrote
-//!     all eleven files; [`save_languages`] writes all eleven by default
-//!     (`languages: None`) or a validated subset without duplicates; an empty
-//!     subset writes nothing. Every file is validated and replaced atomically;
-//!     a reparse/symlink `gui_dir` or target file is refused. Empty input
-//!     still writes the legacy empty `TextExport/Texts` ModOp like 53913–53955
-//!     (unlike `packaging::package_mod`, which skips empty text sets).
 //! 14. **`ADDTHISTEXT`** (53360–53364) reads `$INAME`/`$IDESC`; the port takes
 //!     explicit strings ([`apply_add_this_text`], [`pending_text_entries`])
 //!     and delegates the dictionary update to
@@ -284,16 +253,14 @@ use modtool_core::asset_xml::{Document, NodeId};
 use modtool_features::export::{
     self, BASE_GUID_LOWEST, write_modtool_data as export_write_modtool_data,
 };
-use modtool_features::translation::{GameTextDictionary, Language};
 use modtool_features::triggers::parse_modtool_trigger_string;
 use modtool_mods::compiler::LegacyEditor;
-use modtool_mods::{IssueCode, ModOpsDocument};
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::UI::WindowsAndMessaging::SendMessageW;
 
 use crate::form::{ControlSpec, Kind};
 use crate::native::NativeForm;
-use crate::packaging::{self, TEXTS_RELATIVE_DIR, TextEntry};
+use crate::packaging::{self, TEXTS_RELATIVE_DIR};
 
 pub use modtool_features::export::{FACTORY_TIER_FIELDS, ModToolData};
 pub use modtool_features::triggers::{TriggerMode, TriggerState, TriggerTarget};
@@ -1637,7 +1604,7 @@ pub fn load_quick(
             continue;
         }
         let sidecar = quick_listview_path(&path, control.instance);
-        let sidecar_text = fs::read_to_string(&sidecar).map_err(|error| {
+        let sidecar_text = modtool_core::autoit::read_text(&sidecar).map_err(|error| {
             format!(
                 "cannot read list-view sidecar {} for {}: {error}",
                 sidecar.display(),
@@ -2636,324 +2603,6 @@ pub fn restore_editor_state_from_xml(
     let block = parse_modtool_data(assets_xml)?;
     let quick = consume_quick(workspace, kind)?;
     Ok(QuickSaveState { kind, block, quick })
-}
-
-// ---------------------------------------------------------------------------
-// SAVELANGUAGES / ADDTHISTEXT (53360–53364, 53899–53958)
-// ---------------------------------------------------------------------------
-
-/// Empty `SAVELANGUAGE` document (53913–53955 when no mod-range entry exists).
-fn empty_language_modops_xml() -> String {
-    "<ModOps>\n  <ModOp Type=\"add\" Path=\"/TextExport/Texts\">\n\t</ModOp>\n</ModOps>\n"
-        .to_owned()
-}
-
-/// `ADDTHISTEXT($GUID, $GUID_D)` (53360–53364): pending name/description
-/// [texts](TextEntry) in source order (name under `name_guid`, description
-/// under `description_guid`).
-pub fn pending_text_entries(
-    name_guid: &str,
-    name: &str,
-    description_guid: &str,
-    description: &str,
-) -> Vec<TextEntry> {
-    vec![
-        TextEntry::new(name_guid, name),
-        TextEntry::new(description_guid, description),
-    ]
-}
-
-/// `ADDTHISTEXT($GUID, $GUID_D)` dictionary update (53360–53364): store the
-/// object name under `name_guid` and the description under
-/// `description_guid` in `$ODICTIONARY`
-/// (`GameTextDictionary::add_this_text`).
-pub fn apply_add_this_text(
-    dictionary: &mut GameTextDictionary,
-    name_guid: &str,
-    name: &str,
-    description_guid: &str,
-    description: &str,
-) {
-    dictionary.add_this_text(name_guid, description_guid, name, description);
-}
-
-/// True when `document` is exactly the legacy `SAVELANGUAGE` text patch:
-/// `<ModOps>` with one or more `<ModOp Type="add" Path="/TextExport/Texts">`
-/// children, each containing only `<Text><GUID>…</GUID><Text>…</Text></Text>`
-/// entries with numeric GUIDs. Only this shape is allowed to carry
-/// `validate_export_modops`' `MissingGuid` finding (deviation 12).
-fn is_legacy_text_modops(document: &ModOpsDocument) -> bool {
-    let doc = document.document();
-    let Some(root) = doc.root_element() else {
-        return false;
-    };
-    if doc.name(root) != Some("ModOps") {
-        return false;
-    }
-    let mut ops = 0usize;
-    for child in doc.child_elements(root) {
-        if doc.name(child) != Some("ModOp") {
-            return false;
-        }
-        ops += 1;
-        if doc.attr(child, "Type").as_deref() != Some("add") {
-            return false;
-        }
-        if doc.attr(child, "Path").as_deref() != Some("/TextExport/Texts") {
-            return false;
-        }
-        for node in doc.child_elements(child) {
-            if doc.name(node) != Some("Text") {
-                return false;
-            }
-            let (Some(guid_node), Some(text_node)) =
-                (doc.child(node, "GUID"), doc.child(node, "Text"))
-            else {
-                return false;
-            };
-            if doc
-                .child_elements(node)
-                .any(|entry| Some(entry) != Some(guid_node) && Some(entry) != Some(text_node))
-            {
-                return false;
-            }
-            let guid = doc.text_content(guid_node).unwrap_or_default();
-            if guid.trim().parse::<u64>().is_err() {
-                return false;
-            }
-        }
-    }
-    ops > 0
-}
-
-/// Validate a generated `texts_<lang>.xml` document with
-/// `crate::packaging::validate_export_modops`.
-///
-/// The legacy `SAVELANGUAGE` ModOp has no `GUID` attribute (53914), which the
-/// asset-oriented validator reports as `MissingGuid`; that single finding is
-/// accepted for the exact legacy text-patch shape and returned as a note.
-/// Any other finding is an error.
-fn validate_language_modops(xml: &str) -> Result<Vec<String>, String> {
-    match packaging::validate_export_modops(xml) {
-        Ok(notes) => Ok(notes),
-        Err(error) => {
-            let Ok(document) = ModOpsDocument::parse(xml) else {
-                return Err(error);
-            };
-            let errors: Vec<_> = document.errors().collect();
-            if document.root_name() == Some("ModOps")
-                && !errors.is_empty()
-                && errors
-                    .iter()
-                    .all(|issue| issue.code == IssueCode::MissingGuid)
-                && is_legacy_text_modops(&document)
-            {
-                Ok(vec![format!(
-                    "SAVELANGUAGE text ModOp has no GUID attribute (legacy format, 53914); validate_export_modops reports MissingGuid ({error}) and the legacy /TextExport/Texts patch shape is accepted"
-                )])
-            } else {
-                Err(error)
-            }
-        }
-    }
-}
-
-/// Report from [`save_languages`] (`SAVELANGUAGES`, 53899–53907).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SaveLanguagesReport {
-    /// Directory that received `texts_<lang>.xml`.
-    pub gui_dir: PathBuf,
-    /// Written files in language-list order.
-    pub files: Vec<PathBuf>,
-    /// Number of `<Text>` entries written into each file (mod-range GUIDs
-    /// with non-empty text).
-    pub entries_written: usize,
-    /// Input entries filtered out (GUID below `$G_BASEGUIDLOWEST` or empty
-    /// text, 53921–53932 / packaging rule).
-    pub skipped_entries: usize,
-    /// Validation notes (includes the legacy `MissingGuid` note of the
-    /// GUID-less SAVELANGUAGE ModOp).
-    pub notes: Vec<String>,
-}
-
-fn requested_languages(languages: Option<&[Language]>) -> Result<Vec<Language>, String> {
-    let list: Vec<Language> = match languages {
-        Some(selected) => selected.to_vec(),
-        None => Language::ALL.to_vec(),
-    };
-    let mut seen = BTreeSet::new();
-    for language in &list {
-        if !seen.insert(language.text_file_name()) {
-            return Err(format!(
-                "duplicate language {} in SAVELANGUAGES request",
-                language.text_file_name()
-            ));
-        }
-    }
-    Ok(list)
-}
-
-/// Render the `SAVELANGUAGE` ModOps body for `entries` without writing
-/// (`texts_modops_xml`, or the empty legacy document when no mod-range entry
-/// exists).
-pub fn render_language_modops(entries: &[TextEntry]) -> String {
-    packaging::texts_modops_xml(entries).unwrap_or_else(empty_language_modops_xml)
-}
-
-/// `SAVELANGUAGES` / `SAVELANGUAGE` (53899–53958): write
-/// `texts_<lang>.xml` for the selected languages (`None` = all eleven
-/// `$G_LANGUAGE_TEXTFILES`) into `gui_dir` (created when missing).
-///
-/// Entries follow the `SAVELANGUAGE` rules enforced by
-/// `packaging::texts_modops_xml`: GUIDs at or above `$G_BASEGUIDLOWEST`
-/// (`1400000000`) with non-empty text are written as `<Text>` children of
-/// `Type="add" Path="/TextExport/Texts"`. Every file is validated with
-/// [`validate_language_modops`] (which calls
-/// `crate::packaging::validate_export_modops`) and replaced atomically.
-///
-/// `languages = Some(&[])` writes nothing and returns an empty report;
-/// duplicate languages are rejected. The Vehicle editor's skin rows
-/// (`SAVELANGUAGE` 53933–53953) are computed by
-/// `modtool_features::export::vehicle_skin_language_entries` and passed as
-/// extra `entries`.
-pub fn save_languages(
-    gui_dir: &Path,
-    entries: &[TextEntry],
-    languages: Option<&[Language]>,
-) -> Result<SaveLanguagesReport, String> {
-    let selected = requested_languages(languages)?;
-    let written = packaging::mod_text_entries(entries).len();
-    let skipped_entries = entries.len().saturating_sub(written);
-    let xml = render_language_modops(entries);
-    let notes = validate_language_modops(&xml)?;
-    let mut report = SaveLanguagesReport {
-        gui_dir: gui_dir.to_path_buf(),
-        files: Vec::with_capacity(selected.len()),
-        entries_written: written,
-        skipped_entries,
-        notes,
-    };
-    if selected.is_empty() {
-        return Ok(report);
-    }
-    ensure_regular_dir(gui_dir, "language text directory")?;
-    for language in selected {
-        let target = gui_dir.join(language.text_file_name());
-        write_atomic(&target, xml.as_bytes())?;
-        report.files.push(target);
-    }
-    Ok(report)
-}
-
-/// One loaded `texts_<lang>.xml` file.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LoadedLanguageFile {
-    /// Basename (`texts_english.xml`, …).
-    pub file_name: String,
-    /// Full path that was read.
-    pub path: PathBuf,
-    /// `<Text>` entries in document order.
-    pub entries: Vec<TextEntry>,
-}
-
-/// Result of [`load_languages`].
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct LoadedLanguages {
-    /// Loaded files in requested language order.
-    pub files: Vec<LoadedLanguageFile>,
-}
-
-impl LoadedLanguages {
-    /// Loaded file by basename (`texts_english.xml`).
-    pub fn file(&self, file_name: &str) -> Option<&LoadedLanguageFile> {
-        self.files.iter().find(|file| file.file_name == file_name)
-    }
-
-    /// Entries of the first requested file (`languages[0]` or English for
-    /// `None`).
-    pub fn first(&self) -> Option<&LoadedLanguageFile> {
-        self.files.first()
-    }
-}
-
-/// Parse one `texts_<lang>.xml` written in the `SAVELANGUAGE` ModOps format
-/// (`<ModOps><ModOp Type="add" Path="/TextExport/Texts"><Text><GUID>…</GUID>
-/// <Text>…</Text></Text></ModOp></ModOps>`).
-///
-/// Missing/unreadable files, invalid XML, a root other than `<ModOps>`, and
-/// `<Text>` entries without a `<GUID>`/`<Text>` child are errors.
-pub fn load_language_file(path: &Path) -> Result<Vec<TextEntry>, String> {
-    let bytes =
-        fs::read(path).map_err(|error| format!("cannot read {}: {error}", path.display()))?;
-    let document = Document::parse_bytes(&bytes)
-        .map_err(|error| format!("invalid language XML {}: {error}", path.display()))?;
-    let Some(root) = document.root_element() else {
-        return Err(format!("{} has no root element", path.display()));
-    };
-    if document.name(root) != Some("ModOps") {
-        return Err(format!(
-            "{} root is <{}>, expected <ModOps> (SAVELANGUAGE format)",
-            path.display(),
-            document.name(root).unwrap_or("")
-        ));
-    }
-    let mut entries = Vec::new();
-    for modop in document.children_named(root, "ModOp") {
-        for node in document.children_named(modop, "Text") {
-            let Some(guid_node) = document.child(node, "GUID") else {
-                return Err(format!(
-                    "{}: <Text> entry has no <GUID> child",
-                    path.display()
-                ));
-            };
-            let Some(text_node) = document.child(node, "Text") else {
-                return Err(format!(
-                    "{}: <Text> entry has no inner <Text> child",
-                    path.display()
-                ));
-            };
-            let guid = document
-                .text_content(guid_node)
-                .map(|text| text.trim().to_owned())
-                .unwrap_or_default();
-            if guid.is_empty() {
-                return Err(format!(
-                    "{}: <Text> entry has an empty <GUID>",
-                    path.display()
-                ));
-            }
-            let text = document
-                .text_content(text_node)
-                .map(|text| text.into_owned())
-                .unwrap_or_default();
-            entries.push(TextEntry::new(guid, text));
-        }
-    }
-    Ok(entries)
-}
-
-/// Load `texts_<lang>.xml` for the selected languages (`None` = all eleven
-/// `$G_LANGUAGE_TEXTFILES`) from `gui_dir`.
-///
-/// Every requested file must exist and parse; missing or malformed files
-/// return `Err` naming the file. `Some(&[])` returns an empty report.
-pub fn load_languages(
-    gui_dir: &Path,
-    languages: Option<&[Language]>,
-) -> Result<LoadedLanguages, String> {
-    let selected = requested_languages(languages)?;
-    let mut files = Vec::with_capacity(selected.len());
-    for language in selected {
-        let file_name = language.text_file_name().to_owned();
-        let path = gui_dir.join(&file_name);
-        let entries = load_language_file(&path)?;
-        files.push(LoadedLanguageFile {
-            file_name,
-            path,
-            entries,
-        });
-    }
-    Ok(LoadedLanguages { files })
 }
 
 #[cfg(test)]

@@ -649,7 +649,7 @@ fn effect_list_save_writes_validated_packaged_mod() {
     assert!(used_guids().is_empty(), "callback allocator used");
 
     // Package layout: lst_my_list with assets.xml, modtool.tag and 11 texts.
-    let folder = mods_root.join("_lst_my_list");
+    let folder = mods_root.join("lst_my_list");
     assert!(folder.is_dir(), "mod folder {}", folder.display());
     let assets_xml =
         fs::read_to_string(folder.join("data/config/export/main/asset/assets.xml")).unwrap();
@@ -673,7 +673,12 @@ fn effect_list_save_writes_validated_packaged_mod() {
     assert!(modops.errors().next().is_none());
 
     let tag = fs::read_to_string(folder.join("modtool.tag")).unwrap();
-    assert_eq!(tag, "[ModTool]\nEffect list\n\nGUIDs used:\n1400000077\n");
+    assert_eq!(tag, "[ModTool]\r\nEffect list\r\n");
+    for cache in ["_lEffectsMODs", "_lEffects", "_tAll"] {
+        let copy = editor_files.join(cache).join("1400000077 [my_list_MOD].xml");
+        assert_eq!(fs::read_to_string(copy).unwrap(), assets_xml, "{cache}");
+    }
+    assert_eq!(texts.text_for_id("1400000077"), "My List");
     for file in LANGUAGE_TEXT_FILES {
         let text_xml = fs::read_to_string(folder.join("data/config/gui").join(file)).unwrap();
         assert!(text_xml.contains("<GUID>1400000077</GUID>"));
@@ -681,16 +686,7 @@ fn effect_list_save_writes_validated_packaged_mod() {
     }
     assert!(!folder.join("modinfo.json").exists());
 
-    // The pickers, the next window and the editor find the list.
-    for folder in ["_tAll", "_lEffectsMODs"] {
-        let file = editor_files
-            .join(folder)
-            .join("1400000077 [my_list_MOD].xml");
-        assert_eq!(read_effect_targets(&file).unwrap(), ["500"]);
-    }
-    assert_eq!(texts.text_for_id("1400000077"), "My List");
-
-    // Saving the same list again replaces the mod.
+    // The pure writer is reusable (replaces the folder with overwrite=true).
     let second = dialog
         .create_effect_list("My List", &["101".to_owned()])
         .unwrap();
@@ -747,7 +743,7 @@ fn effect_list_save_cancel_missing_root_and_legacy_guid_sequence() {
     assert!(!dialog.done);
     assert_eq!(dialog.result, None);
     let notice = dialog.take_notice().expect("save error notice");
-    assert!(notice.contains("Illegal name"), "{notice}");
+    assert!(notice.contains("not configured"), "{notice}");
     drop(dialog);
 
     // Name prompt cancelled or empty -> stays open without writing.
@@ -793,7 +789,7 @@ fn effect_list_save_cancel_missing_root_and_legacy_guid_sequence() {
     }));
     assert_eq!(dialog.result.as_deref(), Some("1400000000"));
     assert_eq!(used_guids(), vec![1_400_000_000]);
-    assert!(mods_root.join("_lst_first_list").is_dir());
+    assert!(mods_root.join("lst_first_list").is_dir());
     let mut second =
         EffectListDialog::open(parent.hwnd, Lang::English, &resources, &options).unwrap();
     let second_hwnd = second.form.hwnd as isize;
@@ -812,7 +808,7 @@ fn effect_list_save_cancel_missing_root_and_legacy_guid_sequence() {
     assert_eq!(second.result.as_deref(), Some("1400000001"));
     assert_eq!(used_guids(), vec![1_400_000_000, 1_400_000_001]);
     // CLEANSTRING removes '<' and '>' -> "secondlist" -> folder lst_secondlist.
-    let folder = mods_root.join("_lst_secondlist");
+    let folder = mods_root.join("lst_secondlist");
     assert!(folder.is_dir(), "cleaned folder {}", folder.display());
     let assets_xml =
         fs::read_to_string(folder.join("data/config/export/main/asset/assets.xml")).unwrap();

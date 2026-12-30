@@ -172,6 +172,7 @@ impl ItemApp {
         let chosen =
             crate::language_ui::choose_language(self.form.hwnd, self.lang, &self.resources);
         if let Some(lang) = chosen {
+            self.save_quick_state();
             self.lang = lang;
             self.next_editor = None;
             self.quit = true;

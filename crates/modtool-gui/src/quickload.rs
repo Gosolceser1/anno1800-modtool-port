@@ -156,7 +156,7 @@
 //!   24, Arial 11) and the dynamic `QUICKLABEL` rows from the computed
 //!   [`QuickPreviewLayout`];
 //! * the layout comes from
-//!   [`crate::quickpreview_ui::build_quick_preview_layout`] over the
+//!   [`crate::itempreview_ui::build_quick_preview_layout`] over the
 //!   `EditorFiles/_tAll/<ID> *.xml` wrapper (`find_preview_wrapper`, honouring
 //!   `$G_PREFER_MODS`), the dialog's `TEXTFORID` dictionary and
 //!   `res/item_dict.txt`; the icon is resolved through the dialog's
@@ -177,7 +177,7 @@
 //! (43785-43788), `FILTERXML` (71128-71145) and the Item editor
 //! `$BTACTIONBUFF` picker (72925-72927) — map to these preview-enabled calls
 //! (in 5.5 `$DO_SHOWPREVIEW` is written but never read by QuickLoad itself).
-//! The standalone [`crate::quickpreview_ui::QuickPreview`] popup remains
+//! The standalone [`crate::itempreview_ui::QuickPreview`] popup remains
 //! available for callers outside QuickLoad.
 //!
 //! # Blocking picker for editors
@@ -337,16 +337,16 @@ use crate::dialogs::{GetUserValueOptions, get_user_value};
 use crate::form::{
     Condition, ControlSpec, FontSpec, Kind, Lang, Rect, WindowSpec, translate, translation_de,
 };
-use crate::itempreview_ui::{find_preview_wrapper, load_item_dictionary};
+use crate::itempreview_ui::{
+    QUICK_WINDOW_WIDTH, QuickPreviewLayout, build_quick_preview_layout, find_preview_wrapper,
+    load_item_dictionary,
+};
 use crate::loader::LoadedCatalog;
 use crate::model_viewer::{
     ModelViewer, ModelViewerOptions, model_viewer_button_image, open_model_viewer,
 };
 use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, pump_messages};
 use crate::product::parse_list_file_name;
-use crate::quickpreview_ui::{
-    QUICK_WINDOW_WIDTH, QuickPreviewLayout, build_quick_preview_layout,
-};
 use crate::resources::Resources;
 use crate::search_ui::{FilterXmlOptions, FilterXmlResult, filter_xml};
 use crate::texts::GameTexts;
@@ -1587,7 +1587,7 @@ fn valid_asset_guids_from_editor_files(editor_files: &Path) -> Vec<String> {
         .unwrap_or_default();
     dirs.sort();
     for dir in dirs {
-        let Ok(contents) = fs::read_to_string(dir.join("xml.list")) else {
+        let Ok(contents) = modtool_core::autoit::read_text(dir.join("xml.list")) else {
             continue;
         };
         for line in contents.lines() {
@@ -2294,7 +2294,7 @@ impl QuickLoad {
                 // folder starting with the name.
                 if let Some(editor_files) = &self.editor_files {
                     let list = editor_files.join(prefix).join("xml.list");
-                    if let Ok(text) = fs::read_to_string(list) {
+                    if let Ok(text) = modtool_core::autoit::read_text(list) {
                         folders.extend(
                             text.lines()
                                 .map(str::trim)
@@ -2396,7 +2396,7 @@ impl QuickLoad {
             .as_ref()
             .and_then(|index| index.get(guid))
             .and_then(|path| {
-                fs::read_to_string(path)
+                modtool_core::autoit::read_text(path)
                     .ok()
                     .and_then(|xml| xml_tag_text(&xml, "Template"))
             });
@@ -2544,7 +2544,7 @@ impl QuickLoad {
                 let dir = editor_files.join(folder);
                 let list_file = dir.join("xml.list");
                 let mut lines: Vec<String> = Vec::new();
-                if let Ok(contents) = fs::read_to_string(&list_file) {
+                if let Ok(contents) = modtool_core::autoit::read_text(&list_file) {
                     lines.extend(contents.lines().map(str::to_owned));
                 } else if let Ok(entries) = fs::read_dir(&dir) {
                     for entry in entries.flatten() {
@@ -2645,7 +2645,7 @@ impl QuickLoad {
                     // QREFRESHLIST("#_gFilter", ..., $SEARCHFILTER = $STEXT):
                     // reads the written `_gFilterObjects/xml.list` and keeps
                     // rows whose translated name or GUID contains the search.
-                    match fs::read_to_string(&path) {
+                    match modtool_core::autoit::read_text(&path) {
                         Ok(contents) => {
                             for line in contents.lines() {
                                 let line = line.trim();

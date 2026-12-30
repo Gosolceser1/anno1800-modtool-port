@@ -14,7 +14,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 use modtool_anno::splitter::serialize_asset_xml;
 use modtool_core::asset_xml::Document;
-use modtool_features::costs::MATERIAL_DEFAULT;
+use modtool_features::costs::shown_cost;
 use modtool_features::docklands::TradeRouteSettings;
 use modtool_features::editors_objects::{
     CostItem, GlobalTradeSettings, MaintenanceItem, ShipyardState, VEHICLE_TEMPLATES, VehicleModel,
@@ -253,24 +253,6 @@ fn attackable_field(model: &VehicleModel, index: usize) -> Option<&Option<String
         5 => Some(&attackable.can_be_attacked_by_player),
         _ => None,
     }
-}
-
-/// Ingredient and amount shown in a cost slot (51218-51245): empty without an
-/// amount, a default material without an ingredient, no amount for 0.
-fn cost_slot(costs: &[CostItem], index: usize) -> (&str, &str) {
-    let Some(item) = costs.get(index) else {
-        return ("", "");
-    };
-    let Some(amount) = item.amount.as_deref().filter(|amount| !amount.is_empty()) else {
-        return ("", "");
-    };
-    let ingredient = item
-        .ingredient
-        .as_deref()
-        .filter(|ingredient| !ingredient.is_empty())
-        .unwrap_or(MATERIAL_DEFAULT[index]);
-    let zero = autoit_int(amount) == 0;
-    (ingredient, if zero { "" } else { amount })
 }
 
 /// Write `model.costs[index]` field, extending with empty `CostItem`s only
@@ -928,7 +910,19 @@ impl VehicleApp {
 
             // XMLGETCOSTSFARMSFACTORIES (51196): 4 visible slots, 6 hidden GUIDs.
             for index in 0..6 {
-                let (ingredient, amount) = cost_slot(&model.costs, index);
+                let cost = model
+                    .costs
+                    .get(index)
+                    .and_then(|item| {
+                        shown_cost(
+                            item.ingredient.as_deref().unwrap_or(""),
+                            item.amount.as_deref().unwrap_or(""),
+                            false,
+                            index,
+                        )
+                    })
+                    .unwrap_or_default();
+                let (ingredient, amount) = (cost.ingredient.as_str(), cost.amount.as_str());
                 let slot = index + 1;
                 form.set_text(&format!("$IINGREDIENTGUID{slot}"), ingredient);
                 if index < 4 {
@@ -1182,9 +1176,11 @@ impl VehicleApp {
             return;
         }
         match event {
-            UiEvent::Close { window } | UiEvent::Destroyed { window }
-                if window == self.form.hwnd as isize =>
-            {
+            UiEvent::Close { window } if window == self.form.hwnd as isize => {
+                self.save_quick_state();
+                self.quit = true;
+            }
+            UiEvent::Destroyed { window } if window == self.form.hwnd as isize => {
                 self.quit = true;
             }
             UiEvent::Command { window, id, code } if window == self.form.hwnd as isize => {
@@ -2710,12 +2706,11 @@ impl VehicleApp {
         state.cloned = true;
     }
 
-    /// `$BTRELOAD`: load the ship again as it is on disk.
+    /// `$BTRELOAD` (72197): forget the quick files and open the editor again.
     fn reload(&mut self) {
         clear_quick_sandbox(&self.resources);
-        if let Some(guid) = self.state.as_ref().map(|state| state.source_guid.clone()) {
-            self.load_search_result_guid(&guid);
-        }
+        self.next_editor = Some(EditorKind::Vehicle);
+        self.quit = true;
     }
 
     /// `$BTSWITCHLANG` (72187): ModTool starts again in the chosen language.

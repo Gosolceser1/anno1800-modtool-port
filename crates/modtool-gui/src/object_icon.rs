@@ -139,6 +139,13 @@ impl IconContext<'_> {
         self.blend(form, var, file.as_deref(), "bt_empty.bmp");
     }
 
+    /// `CONTROLSETIMAGE($CONTROL, $ODICTICONS.Item($ID), $BACK)`: only the
+    /// picture. `false` without one.
+    pub(crate) fn set_plain(&self, form: &NativeForm, var: &str, guid: &str, back: &str) -> bool {
+        self.icon_file(guid)
+            .is_some_and(|file| self.blend(form, var, Some(&file), back))
+    }
+
     /// `GUICTRLSETPNG($CONTROL, $ID, $BACKFILE)`: icon on the backdrop of the
     /// item's rarity or the object's region, and the tooltip name / rarity or
     /// region / GUID ("empty" without a GUID). The GUID is also the button's

@@ -146,8 +146,14 @@ pub fn run_startup<'a>(
     mark_app_running(home).map_err(|error| error.to_string())?;
 
     stage.show_wait();
+    let text_table = settings.effective_game_language(home).cache_file_name();
     if !split && cache_intact(home) {
-        stage.refresh_collection(home, &settings)?;
+        if temp.join(text_table).is_file() {
+            stage.refresh_collection(home, &settings)?;
+        } else {
+            // The language was changed: the original shows numbers then.
+            stage.create_cache(home, &settings)?;
+        }
     } else {
         stage.create_cache(home, &settings)?;
         // 43025-43030
@@ -528,7 +534,7 @@ impl<'a> Stage<'a> {
 }
 
 /// The saved place of the editor window, if it is still on a screen.
-fn saved_origin(settings: &Settings) -> Option<(i32, i32)> {
+pub(crate) fn saved_origin(settings: &Settings) -> Option<(i32, i32)> {
     let (x, y) = (settings.window_x, settings.window_y);
     // A point in the title bar.
     let title = POINT {
@@ -551,7 +557,7 @@ const SPLIT_DONE: &str = "_done";
 fn cache_intact(home: &Path) -> bool {
     let cache = |name: &str| home.join(format!("Temp/{name}.cache"));
     let moved = || {
-        fs::read_to_string(cache("icons")).is_ok_and(|icons| {
+        modtool_core::autoit::read_text(cache("icons")).is_ok_and(|icons| {
             icons
                 .lines()
                 .filter_map(|line| line.split_once("->"))
