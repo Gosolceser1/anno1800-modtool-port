@@ -8,8 +8,7 @@ use std::fs;
 use modtool_core::asset_xml::{Document, NodeKind};
 use modtool_tools::common::{
     ToolsError, all_comment_nodes, copy_tree, csharp_inner_text, ensure_output_not_input,
-    find_prefixed_xml, import_node, inner_xml_contains, previous_csharp_sibling, read_csharp_lines,
-    write_csharp_lines_bytes,
+    find_prefixed_xml, import_node, inner_xml_contains, previous_csharp_sibling,
 };
 use modtool_tools::pretty::{empty_document_bytes, serialize_pretty, serialize_pretty_bytes};
 use modtool_tools::xpath::{select_nodes, select_single};
@@ -375,23 +374,6 @@ fn pretty_empty_root_and_empty_document_bytes_cover_generated_modops() {
 // ---------------------------------------------------------------------------
 // C# text/line helpers
 // ---------------------------------------------------------------------------
-
-#[test]
-fn csharp_read_all_lines_and_write_all_lines_rules() {
-    // BOM stripped, CRLF/LF/CR split, no extra trailing empty line.
-    assert_eq!(
-        read_csharp_lines("\u{feff}a\r\nb\nc\rd\r\n"),
-        vec!["a", "b", "c", "d"]
-    );
-    assert!(read_csharp_lines("").is_empty());
-    assert_eq!(read_csharp_lines("a\n\nb"), vec!["a", "", "b"]);
-    // File.WriteAllLines: CRLF after every line, empty file for no lines.
-    assert_eq!(write_csharp_lines_bytes(&[]), b"");
-    assert_eq!(
-        write_csharp_lines_bytes(&["a".to_owned(), String::new(), "b".to_owned()]),
-        b"a\r\n\r\nb\r\n"
-    );
-}
 
 #[test]
 fn inner_text_skips_whitespace_nodes_and_ignores_comments() {

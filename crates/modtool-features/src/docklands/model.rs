@@ -441,16 +441,6 @@ impl TradeTriggerInfo {
     pub fn kind(&self) -> TradeTriggerKind {
         TradeTriggerKind::parse(&self.type_name)
     }
-
-    /// Parsed integer amount, when the raw text is a non-negative integer.
-    pub fn amount_u32(&self) -> Option<u32> {
-        parse_u32_text(&self.amount)
-    }
-
-    /// Parsed context GUID, when present and numeric.
-    pub fn context_guid(&self) -> Option<Guid> {
-        parse_guid_text(&self.context)
-    }
 }
 
 /// Data for the `$IPLAYERCOUNTER` / `$ICOUNTERAMOUNT` / `$ICONTEXT` /
@@ -816,12 +806,6 @@ impl DocklandsConfig {
     /// Override the `EditorFiles` root used for the trigger state cache.
     pub fn with_editor_files_dir(mut self, path: impl Into<PathBuf>) -> Self {
         self.editor_files_dir = path.into();
-        self
-    }
-
-    /// Override the `<ModTool>/modgraphics` root.
-    pub fn with_graphics_dir(mut self, path: impl Into<PathBuf>) -> Self {
-        self.graphics_dir = path.into();
         self
     }
 

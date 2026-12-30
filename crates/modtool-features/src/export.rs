@@ -1312,8 +1312,8 @@ pub fn export_templates(
 
     let mut files = Vec::with_capacity(blocks.len());
     for (name, output_lines) in &blocks {
-        let mut content = output_lines.join("\n");
-        content.push('\n');
+        let mut content = output_lines.join("\r\n");
+        content.push_str("\r\n");
         let path = templates_dir.join(format!("{name}.xml"));
         write_atomic(&path, content.as_bytes())?;
         files.push(path);

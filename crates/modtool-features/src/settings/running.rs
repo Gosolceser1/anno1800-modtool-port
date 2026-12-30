@@ -71,10 +71,7 @@ pub fn prepare_exit(settings: &mut Settings, app_dir: &Path) -> Result<ExitPlan,
 ///
 /// The original saved the INI, deleted `app_running`, launched the old
 /// `AssetEditor.exe` and exited without waiting or writing caches. The port
-/// returns the saved path and cache request; the caller performs the restart
-/// (`modtool-gui::app::run` consumes the F44 `AboutOutcome` through
-/// `settings_ui::take_restart_request` / `apply_about_outcome` and rebuilds
-/// the engine in-process) and never launches the legacy executable.
+/// returns the saved path and cache request; the caller performs the restart.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RestartPlan {
     /// Configuration file written by [`Settings::save`].

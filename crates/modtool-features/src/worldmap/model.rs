@@ -439,12 +439,6 @@ impl WorldMapLayout {
         }
     }
 
-    /// Override `SORTER()` (`"_"` or `""`).
-    pub fn with_sorter(mut self, sorter_prefix: impl Into<String>) -> Self {
-        self.sorter_prefix = sorter_prefix.into();
-        self
-    }
-
     /// Anno install directory (`$GGANNOPATH`).
     pub fn game_dir(&self) -> &Path {
         &self.game_dir

@@ -41,8 +41,8 @@ use modtool_tools::common::{
 };
 use modtool_tools::pretty::save_pretty;
 use modtool_tools::worldmap::{
-    DeleteWorldMapReport, FixWorldMapReport, ReplaceSplinesReport, SplineVariant, delete_world_map,
-    fix_world_map, read_splines, replace_splines_in_document,
+    DeleteWorldMapReport, FixWorldMapReport, ReplaceSplinesReport, delete_world_map, fix_world_map,
+    read_splines, replace_splines_in_document,
 };
 use modtool_tools::xpath;
 

@@ -365,14 +365,6 @@ impl ResearchData {
         }
     }
 
-    /// The cost row addressed by a list target, mutably.
-    pub fn target_cost_mut(&mut self, target: &GodlikeTarget) -> Option<&mut CraftingCost> {
-        match target {
-            GodlikeTarget::Quality(quality) => Some(self.quality_mut(*quality)),
-            GodlikeTarget::Item(guid) => self.godlike_mut(guid).map(|row| &mut row.cost),
-        }
-    }
-
     /// `UPDATEONERESEARCH` target selection as a typed error.
     pub fn require_target_mut(
         &mut self,

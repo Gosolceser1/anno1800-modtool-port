@@ -1311,7 +1311,7 @@ fn reset_trigger_is_appended_to_generated_document_and_validated() {
         other => panic!("expected appended reset, got {other:?}"),
     };
     let updated = outcome.xml().expect("updated xml").to_owned();
-    assert!(updated.trim_end().ends_with("</ModOps>"));
+    assert!(updated.trim_end().ends_with("</ModOps>"), "{updated}");
 
     let parsed = ModOpsDocument::parse(&updated).expect("parse updated");
     assert!(
