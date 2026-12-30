@@ -18,6 +18,7 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 use thiserror::Error;
 
+pub use encode::write_7bit;
 pub use types::*;
 
 const NONE_TAG_ID: u16 = 1;

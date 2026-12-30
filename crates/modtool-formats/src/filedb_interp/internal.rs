@@ -18,9 +18,9 @@ use crate::filedb::{
 };
 
 use super::convert::{decode_hex, hex_upper};
-use super::rules::is_xml_name;
 use super::xml::{VNode, ValueTree};
 use super::{InternalCompressionRule, InterpreterError};
+use crate::filedb_xml::is_xml_name;
 
 /// Rename a nested FileDB tag/attribute name the way the interpreter does
 /// (`Original` -> `Replacement`). Only an exact whole-name match is replaced.

@@ -12,6 +12,7 @@ use roxmltree::Document;
 use super::convert::{Structure, TextEncoding, ValueType};
 use super::xml::ValueTree;
 use super::{Interpreter, InterpreterError};
+use crate::filedb_xml::is_xml_name;
 
 #[derive(Debug, Clone)]
 pub(super) struct ConvertRule {
@@ -367,15 +368,6 @@ fn parse_segment(raw: &str) -> Result<Segment, String> {
         rest = &rest[close + 1..];
     }
     Ok(Segment { name, predicates })
-}
-
-pub(super) fn is_xml_name(name: &str) -> bool {
-    let mut chars = name.chars();
-    let Some(first) = chars.next() else {
-        return false;
-    };
-    (first.is_ascii_alphabetic() || first == '_')
-        && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
 }
 
 #[cfg(test)]

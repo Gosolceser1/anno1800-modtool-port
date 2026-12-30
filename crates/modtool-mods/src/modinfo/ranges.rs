@@ -129,12 +129,7 @@ impl<'de> Deserialize<'de> for GuidRangeDeclaration {
     }
 }
 
-fn parse_declared_guid(value: &str) -> Option<u32> {
-    if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
-        return None;
-    }
-    value.parse::<u32>().ok()
-}
+use modtool_core::parse::parse_decimal_u32 as parse_declared_guid;
 
 /// Whether a GUID is in the documented personal-use range
 /// (`2001000000–2001009999`). These GUIDs work for local experiments but

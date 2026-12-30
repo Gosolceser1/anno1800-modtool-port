@@ -164,7 +164,7 @@ pub(super) fn write_dictionary(
     Ok(())
 }
 
-pub(super) fn write_7bit(out: &mut Vec<u8>, mut value: u32) {
+pub fn write_7bit(out: &mut Vec<u8>, mut value: u32) {
     while value >= 0x80 {
         out.push((value as u8 & 0x7f) | 0x80);
         value >>= 7;
