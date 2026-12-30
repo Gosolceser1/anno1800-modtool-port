@@ -13,12 +13,12 @@ mod tips;
 mod window;
 
 pub use create::*;
-pub(crate) use list_view::*;
+use list_view::*;
 pub use message::*;
 pub use modal::*;
-pub(crate) use paint::*;
-pub(crate) use tabs::*;
-pub(crate) use tips::*;
+use paint::*;
+use tabs::*;
+use tips::*;
 pub(crate) use window::*;
 
 use std::cell::{Cell, RefCell};

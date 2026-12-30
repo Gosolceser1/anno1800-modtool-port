@@ -18,6 +18,7 @@ pub mod modmanager;
 pub mod public;
 pub mod research;
 pub mod settings;
+pub mod ship;
 pub mod translation;
 pub mod triggers;
 pub mod worldmap;

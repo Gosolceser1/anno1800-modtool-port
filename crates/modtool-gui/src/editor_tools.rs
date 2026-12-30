@@ -174,7 +174,7 @@ impl Tools<'_> {
             .collect();
         let _wait = WaitCursor::new();
         let hide = crate::quickload::hide_unsupported(self.resources);
-        let compatible = crate::modman_ui::icon_compatibility(self.resources);
+        let compatible = self.resources.compatibility();
         let mut rows: Vec<[String; 2]> = Vec::new();
         for folder in folders {
             let Some(folder) = self
@@ -648,10 +648,25 @@ pub(crate) fn alt_click(
     crate::mouse::object_behind_button(loaded, &form.text(var))
 }
 
+/// `ISPRESSED(11)`
+pub(crate) fn ctrl_pressed() -> bool {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL};
+    unsafe { GetKeyState(i32::from(VK_CONTROL)) < 0 }
+}
+
 /// `ISPRESSED(10)`
 pub(crate) fn shift_pressed() -> bool {
-    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_SHIFT};
-    unsafe { GetKeyState(i32::from(VK_SHIFT)) < 0 }
+    key_pressed(windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_SHIFT)
+}
+
+/// `ISPRESSED(11)`
+pub(crate) fn control_pressed() -> bool {
+    key_pressed(windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_CONTROL)
+}
+
+fn key_pressed(key: u16) -> bool {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetKeyState;
+    unsafe { GetKeyState(i32::from(key)) < 0 }
 }
 
 /// Whether the left mouse button is held on the control `var`.

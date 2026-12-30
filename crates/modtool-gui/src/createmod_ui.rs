@@ -11,8 +11,8 @@ use std::path::{Path, PathBuf};
 
 use modtool_features::buildmenu::clean_string;
 use modtool_features::export::{
-    ExportLayout, ExportPlan, ExportRequest, InstallOptions, ModelDimensions, OverwritePolicy,
-    build_mod, plan_export,
+    ExportLayout, ExportRequest, InstallOptions, ModelDimensions, OverwritePolicy, build_mod,
+    plan_export,
 };
 use modtool_features::modmanager::{mod_delete, mod_get_guid};
 use modtool_mods::{LegacyEditor, ModOpsDocument};
@@ -76,7 +76,7 @@ impl CreateModRequest {
     }
 
     /// The GUIDs with their use, one per line.
-    fn guids_text(&self, plan: &ExportPlan) -> String {
+    fn guids_text(&self) -> String {
         let export = &self.export;
         let mut lines = vec![format!("{} (object name)", export.object_guid)];
         if !matches!(export.description_guid.trim(), "" | "0") {
@@ -86,14 +86,6 @@ impl CreateModRequest {
         for entry in more.filter(|entry| !entry.is_empty()) {
             if !lines.iter().any(|line| line == entry) {
                 lines.push(entry.to_owned());
-            }
-        }
-        for guid in &plan.collector_guids {
-            if !lines
-                .iter()
-                .any(|line| line.split(' ').next() == Some(guid))
-            {
-                lines.push(guid.clone());
             }
         }
         lines.join("\r\n") + "\r\n"
@@ -204,7 +196,7 @@ impl<'a> ExportWindow<'a> {
         form.update_tip("F14-I0020", &title);
         form.set_text("$IOBJNAME_SAVE", &request.export.object_name);
         form.set_text(NAME, &plan.default_mod_name);
-        form.set_text("$IGUIDS_SAVE", &request.guids_text(&plan));
+        form.set_text("$IGUIDS_SAVE", &request.guids_text());
         let install = &request.install;
         form.set_checked(INSTALL, install.auto_install);
         form.set_checked(

@@ -9,7 +9,7 @@ use modtool_anno::progress::parallel;
 use modtool_core::path::SafeRelativePath;
 use modtool_features::settings::TextureQuality;
 use modtool_formats::dds::decode_dds_png;
-use modtool_formats::game::{archive_load_order, archive_rank, discover_latest};
+use modtool_formats::game::{archive_load_order, archive_rank, discover_newest_versions};
 use modtool_formats::rda::RdaArchive;
 
 /// What the progress window shows. `main` and `sub` are translation keys,
@@ -80,10 +80,11 @@ pub(crate) fn extract_game_files(
         percent: 0,
     });
 
-    // The newest version of every wanted file, by archive.
+    // The newest version of every wanted file, by archive. RDAExtract.exe also
+    // keeps old icons and models that a game update deleted.
     let wanted = wanted_files(quality);
     let mut files: BTreeMap<String, Vec<(usize, PathBuf)>> = BTreeMap::new();
-    for entry in discover_latest(&maindata).map_err(|error| error.to_string())? {
+    for entry in discover_newest_versions(&maindata).map_err(|error| error.to_string())? {
         if !is_wanted(&entry.path, &wanted) {
             continue;
         }

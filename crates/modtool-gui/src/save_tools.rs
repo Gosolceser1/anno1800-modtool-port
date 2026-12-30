@@ -437,6 +437,20 @@ pub(crate) fn append_export_triggers(
     Ok((xml, report.notes, report.collector))
 }
 
+/// `BEAUTIFYXML($FILE, 1)` (59583): the German names of the objects as
+/// comments behind their numbers.
+pub(crate) fn add_name_comments(resources: &Resources, xml: &mut String) {
+    use modtool_core::asset_xml::Document;
+    use modtool_tools::beautify::{comment_file, read_dictionary, read_properties};
+    let folder = crate::paths::home(resources).join("source_xml");
+    let names = read_dictionary(&folder.join("texts_german.xml"));
+    let tags = read_properties(&folder.join("properties.xml"));
+    if let (Ok(names), Ok(tags), Ok(mut document)) = (names, tags, Document::parse(xml)) {
+        comment_file(&mut document, &tags, &names);
+        *xml = document.to_string();
+    }
+}
+
 // ---------------------------------------------------------------------------
 // The <ModTool> block
 // ---------------------------------------------------------------------------

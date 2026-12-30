@@ -96,8 +96,6 @@ pub mod trigger_output;
 pub(crate) mod trigger_panel;
 pub mod trigger_state;
 pub mod vehicle;
-pub mod vehicle_app;
-pub mod vehicle_skins;
 pub mod worldmap_app;
 
 pub use app::{APP_TITLE, DEFAULT_PRODUCT_GUID, EditorKind, LaunchOptions, run};

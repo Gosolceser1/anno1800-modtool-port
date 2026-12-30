@@ -57,7 +57,7 @@ fn vehicle_form_creates_real_win32_controls() {
 #[test]
 fn vehicle_app_initialises_controls_without_loading() {
     use modtool_gui::app::{EditorKind, LaunchOptions};
-    use modtool_gui::vehicle_app::VehicleApp;
+    use modtool_gui::vehicle::VehicleApp;
 
     let opts = LaunchOptions {
         editor: EditorKind::Vehicle,
@@ -69,14 +69,14 @@ fn vehicle_app_initialises_controls_without_loading() {
     // `VEHICLE_EDITOR` 73566–73598 / `CREATEVEHICLEGUI`.
     assert_eq!(form.text("$LBTOP"), "Vehicle Editor");
     assert_eq!(form.text("$LBAPPTITLE"), "");
-    assert_eq!(form.combo_selected("$CPATHPLANNERLAYER"), Some(0));
+    assert_eq!(form.combo_selected("$CPATHPLANNERLAYER"), None);
     assert_eq!(form.combo_selected("$CMESHPLACEMENT"), Some(0));
     assert_eq!(
         form.comboex_count("$CPROJECTILE"),
         17,
         "\"---\" + 16 shipped projectiles"
     );
-    assert_eq!(form.comboex_selected("$CPROJECTILE"), None);
+    assert_eq!(form.comboex_selected("$CPROJECTILE"), Some(0));
     assert_eq!(form.text("$TRADEROUTEPROPERTIES[0]"), "50");
     assert_eq!(form.text("$TRADEROUTEPROPERTIES[1]"), "8");
     assert_eq!(form.text("$TRADEROUTEPROPERTIES[2]"), "400");
@@ -116,7 +116,7 @@ fn vehicle_app_initialises_controls_without_loading() {
             "{var} stays hidden like the source"
         );
     }
-    assert!(app.test_state().is_none());
+    assert!(app.test_ship().is_none());
 }
 
 #[test]

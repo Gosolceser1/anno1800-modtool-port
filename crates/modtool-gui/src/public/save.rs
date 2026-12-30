@@ -241,7 +241,6 @@ impl PublicApp {
         );
         crate::mod_export::attach_export_model(
             &mut request,
-            &self.resources,
             &app_root,
             model.terrain != TerrainType::Terrain,
         );

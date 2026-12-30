@@ -207,7 +207,8 @@ impl IconContext<'_> {
     pub fn update_icon(&self, form: &NativeForm, icon: &str, backdrop: &str) {
         let file = resolve_icon_path(self.resources, icon);
         self.blend(form, "$BTICON", file.as_deref(), backdrop);
-        form.update_tip("$BTICON", &icon.replace('/', "\\"));
+        let shown = crate::icon_ui::current_icon(self.resources, icon).unwrap_or_default();
+        form.update_tip("$BTICON", &shown);
     }
 }
 
@@ -229,8 +230,8 @@ fn existing_icon_file(path: PathBuf) -> Option<PathBuf> {
     None
 }
 
-/// The file of an icon: a full path, or a name below the own `modgraphics`,
-/// the ModTool folder, `EditorFiles` or `res`.
+/// The file of an icon: a full path, or a name below `modgraphics`, the
+/// ModTool folder or `res`.
 pub(crate) fn resolve_icon_path(resources: &Resources, icon: &str) -> Option<PathBuf> {
     let raw = icon.trim();
     if raw.is_empty() {
@@ -240,27 +241,13 @@ pub(crate) fn resolve_icon_path(resources: &Resources, icon: &str) -> Option<Pat
         return Some(found);
     }
     if let Some(relative) = safe_icon_relative(raw) {
-        // Icons of own mods (53272).
-        let own = crate::paths::home(resources).join("modgraphics");
-        if let Some(found) = existing_icon_file(own.join(&relative)) {
-            return Some(found);
-        }
-        if let Some(modtool_dir) = &resources.modtool_dir {
-            for base in [modtool_dir.join("modgraphics"), modtool_dir.clone()] {
-                if let Some(found) = existing_icon_file(base.join(&relative)) {
-                    return Some(found);
-                }
-            }
-        }
-        if let Some(editor_files) = &resources.editor_files
-            && let Some(found) = existing_icon_file(editor_files.join(&relative))
-        {
-            return Some(found);
-        }
-        if let Some(res_dir) = &resources.res_dir
-            && let Some(found) = existing_icon_file(res_dir.join(&relative))
-        {
-            return Some(found);
+        let own = Some(crate::icon_ui::modgraphics_dir(resources));
+        let found = [own, resources.modtool_dir.clone()]
+            .into_iter()
+            .flatten()
+            .find_map(|folder| existing_icon_file(folder.join(&relative)));
+        if found.is_some() {
+            return found;
         }
     }
     resources.res_file(raw)

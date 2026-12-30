@@ -448,56 +448,29 @@ impl ProductApp {
     }
 
     /// Current `$CURRENTICON`: the last icon chosen in this session, else the
-    /// loaded object's `<Standard><IconFilename>` under the shipped
-    /// `modgraphics` folder (`@ScriptDir & "\modgraphics\" & IconFilename`).
+    /// loaded object's `<Standard><IconFilename>` in the
+    /// `modgraphics` folder.
     pub(super) fn current_icon_path(&self) -> Option<String> {
         if let Some(icon) = &self.current_icon {
             return Some(icon.clone());
         }
         let model = self.model.as_ref()?;
-        let icon = model.icon_filename.trim();
-        if icon.is_empty() {
-            return None;
-        }
-        if let Some(file) = crate::object_icon::resolve_icon_path(&self.resources, icon) {
-            return Some(file.to_string_lossy().into_owned());
-        }
-        let root = crate::icon_ui::resolve_modgraphics_dir(&self.resources)?;
-        Some(
-            root.join(icon.replace('/', "\\"))
-                .to_string_lossy()
-                .into_owned(),
-        )
+        crate::icon_ui::current_icon(&self.resources, &model.icon_filename)
     }
 
-    /// `$BTICON`: `GETITEMIMAGE` + `UPDATEICON` (43645–43665, 43721–43740,
-    /// 71755–71756 / 71975–71976 / 72471–72472 / 73442–73443 / 73739–73740 /
-    /// 74242–74243). Converted icons go to the writable
-    /// `<settings-app-root>/modgraphics` sandbox (deviation: the shipped
-    /// `ModTool_5.5/ModTool/modgraphics` is never written).
+    /// `GETITEMIMAGE` (43645)
     pub(super) fn open_icon_chooser_dialog(&mut self) {
-        let chosen = {
-            let modgraphics = self.tools().tool_sandbox_root().join("modgraphics");
-            let current = self.current_icon_path();
-            let options = crate::icon_ui::IconChooserOptions {
-                current_icon: current.as_deref(),
-                ctrl_pressed: unsafe {
-                    (windows_sys::Win32::UI::Input::KeyboardAndMouse::GetKeyState(
-                        windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_CONTROL as i32,
-                    ) as i16)
-                        < 0
-                },
-                modgraphics_dir: Some(modgraphics.as_path()),
-                pick_file: None,
-                background: None,
-            };
-            crate::icon_ui::get_item_image(self.form.hwnd, self.lang, &self.resources, &options)
-        };
-        if let Some(path) = chosen {
-            let icon = path.replace('/', "\\");
-            self.current_icon = Some(icon.clone());
+        let current = self.current_icon_path();
+        let chosen = crate::icon_ui::choose_object_icon(
+            self.form.hwnd,
+            self.lang,
+            &self.resources,
+            current.as_deref(),
+        );
+        if let Some(icon) = chosen {
             self.icons()
-                .update_icon(&self.form, &icon, "back_factory.bmp");
+                .update_icon(&self.form, &icon, crate::object_icon::DEFAULT_BACKDROP);
+            self.current_icon = Some(icon);
         }
     }
 

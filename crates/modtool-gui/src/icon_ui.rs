@@ -1,188 +1,26 @@
-//! Native icon dialogs and icon chooser / icon library UIs (wave 4B).
+//! Pictures of objects: the "Simple Icon Editor" (`IMPORTIMAGE`, 43415), the
+//! click on the big picture (`GETITEMIMAGE`, 43645) and "Create icon library"
+//! (`GENICONLIB`, 43150).
 //!
-//! Source: `_research/autoit/AssetEditor.decoded.au3` (5.5; none of these
-//! functions changed in 5.55). Line ranges below refer to that file. Every
-//! window is built on the generic [`NativeForm`] runtime with real Win32
-//! controls; images are decoded/encoded in-process with the `image` crate (and
-//! [`modtool_features::icons::topng`] for DDS), never through GDI+/texconv or
-//! any external process.
-//!
-//! | AutoIt function | Lines | Rust entry point |
-//! |---|---|---|
-//! | `IMPORTIMAGE` | 43415–43633 | [`import_image`], [`import_image_static`], [`ImportImageDialog`], [`ImportImageOptions`], [`ImportImageResult`], [`import_image_specs`] |
-//! | `UPDATETRANSPARENCY` | 43634–43644 | [`ImportImageDialog::pick_color_at_image_pixel`], [`ImportImageDialog::save_current`], [`apply_key_transparency`] |
-//! | `GETITEMIMAGE` | 43645–43665 | [`get_item_image`], [`plan_item_image`], [`icon_destination_path`], [`IconChooserOptions`], [`ItemImageAction`] |
-//! | `UPDATEICON` (data part) | 43721–43740 | [`update_icon`] |
-//! | `GUILAYERED` | 58234–58244 | [`gui_layered`], [`layered_specs`], [`LayeredOptions`], [`LayeredWindow`] |
-//! | `CREATEWINDOW` (`$MODE = 0`) | 67704–67722 | frame pictures inside [`layered_specs`] / [`icon_chooser_specs`] |
-//! | `GUICTRLPNG` | 58246–58267 | `compose_icon_button` / `set_cell` bitmap blending (`back_factory.bmp` + front image) |
-//! | `ICONCHOOSERDRAW` | 58268–58296 | [`IconChooserState::draw_cells`] |
-//! | `ICUPDATEARR` | 58297–58302 | [`IconChooserState::refresh_entries`], [`list_icon_entries`] |
-//! | `ICONCHOOSERLOOP` | 58303–58344 | [`IconChooserState::handle_event`], [`create_icon_chooser_gui`] |
-//! | `CREATEICONCHOOSERGUI` | 58345–58369 | [`IconChooserState::open`], [`open_icon_chooser`], [`icon_chooser_specs`] |
-//! | `GENICONLIB` menu trigger | 52234–52237 | [`select_and_generate_icon_library`], [`generate_icon_library_with_resources`], [`generate_icon_library_with_options`], [`icon_library_directory`], [`select_icon_library_directory`] |
-//! | `GENICONLIB` | 43150–43177 | [`generate_icon_library_with_options`] (`generate_icon_library_with_progress`, F38 overlay, `GenIconOptions`/`GenIconStage`) |
-//! | `_PROGRESSON` / `_PROGRESSSET` / `_PROGRESSOFF` (GENICONLIB) | 43152 / 43156 / 43175 / 43176 → 63160–63245 | [`ProgressOverlay`] (`ProgressKind::Main`, 460×87 topmost) driven by the backend `(processed, total)` callback |
-//! | `ICONFORID` (UI helper) | 44885–44891 | [`icon_for_item`] (delegates to `modtool_features::icons::IconLibrary::icon_for_id`) |
-//!
-//! The icon backend is `modtool_features::icons` (`IconLibrary`, `icon_for_id`,
-//! `icon_path`, `generate_icon_library`, `topng`, `scan_object_io`,
-//! `decode_dds_png`); translations use [`crate::form::translate`] (the shipped
-//! `trans_ger.xml` table) and texts use [`crate::texts::GameTexts`] /
-//! `modtool_features::translation::{GameTextDictionary, GuiTranslations}`.
-//!
-//! # Entry points
-//!
-//! * [`gui_layered`] – `GUILAYERED` helper: frameless 800×640-style popup with
-//!   `WS_EX_LAYERED`, magenta colour key `0x00FF00FF`, `CREATEWINDOW` border
-//!   pictures and the yellow 20 pt bold title label. Returns a [`LayeredWindow`]
-//!   (live [`NativeForm`]) that callers own.
-//! * [`import_image`] – blocking `IMPORTIMAGE($NEWIMAGE, $DESTFILE, $MODE)`
-//!   helper. `mode = 0` converts to a 128×128 PNG without UI; any other mode
-//!   opens the 732×520 "Simple Icon Editor" (`$MODE = 1`), disables `parent`,
-//!   pumps messages, and returns `Some(ImportImageResult)` when Save or Cancel
-//!   wrote `dest_file` (`None` on Esc/close).
-//! * [`get_item_image`] – blocking `GETITEMIMAGE($HWNDFROM)` icon-button
-//!   handler. Held Ctrl edits `$CURRENTICON` in the Simple Icon Editor; without
-//!   Ctrl an image file is chosen and converted. Returns the new icon path
-//!   (`$DESTFILE`, which `UPDATEICON` stores as `$CURRENTICON`) or `None` when
-//!   cancelled.
-//! * [`create_icon_chooser_gui`] / [`IconChooserState`] – blocking and
-//!   non-blocking `CREATEICONCHOOSERGUI` (800×640 layered "Icon Chooser"
-//!   with 96 bitmap cells, `..` parent navigation and OK/Cancel). Returns the
-//!   chosen full file path as `String` (`None`/`""` on cancel, matching the
-//!   AutoIt return).
-//! * [`ImportImageDialog`] – non-blocking core (`open` + `handle_event`) of
-//!   the Simple Icon Editor with testable pixel/color operations.
-//! * [`select_and_generate_icon_library`] – Tools → "Create icon library"
-//!   (`DirCreate(@ScriptDir & "\Icons")`, folder picker, `GENICONLIB` inside
-//!   the F38 [`ProgressOverlay`] owned by the editor window);
-//!   [`generate_icon_library_with_resources`] is the non-interactive core
-//!   (same default F38 overlay, no parent) and
-//!   [`generate_icon_library_with_options`] exposes the overlay
-//!   parent/origin, headless mode and the [`GenIconProgressHook`] test seam.
-//!
-//! # Deliberate deviations / fixed legacy defects
-//!
-//! 1. **Color-key byte order** (43582–43603): AutoIt decomposed
-//!    `PixelGetColor` as if it were a `COLORREF` (`$CB = low byte`, `$CR = high
-//!    byte`) and rebuilt the GDI+ key range byte-swapped with alpha `0x00`.
-//!    The port uses plain sRGB `[r, g, b]`; the transparency key matches
-//!    pixels whose R/G/B each lie inside `picked ± tolerance` (clamped 0..255).
-//!    "Delete" paints the picked color; the preview and `UPDATETRANSPARENCY`
-//!    make keyed colors transparent. The magenta half-stroke / GDI+ scratch
-//!    bitmap artifact of the original painting loop (43555–43563) is not
-//!    reproduced.
-//! 2. **`IMPORTIMAGE` painting coordinates**: the original used screen mouse
-//!    coordinates `($_X - 4) / 4` and assumed the dialog was at screen origin.
-//!    The port maps the cursor relative to the `$IPIC` preview control
-//!    (`ScreenToClient`, 512 → 128 scale).
-//! 3. **`IMPORTIMAGE` tolerance/pen clamping**: tolerance is clamped to 0..255
-//!    (source lines 43521–43522); pen size is additionally clamped to 1..128
-//!    (source allowed 0/negative values, which drew nothing or inverted rects).
-//! 4. **`IMPORTIMAGE` image formats**: PNG/BMP/JPG are decoded by the `image`
-//!    crate and DDS through the pure-Rust `modtool_features::icons::topng`
-//!    decode in a temporary folder. TGA/GIF (listed in the source file filter)
-//!    are not enabled in the `image` dependency of this crate; selecting one
-//!    reports an error instead of silently failing. Output is always PNG
-//!    (128×128, resized with a bicubic filter like
-//!    `_GDIPlus_ImageResize(..., HighQualityBicubic)`).
-//! 5. **`IMPORTIMAGE` keyboard / close**: the original frameless popup had
-//!    only Cancel (writes the *original* 128×128 image to `$DESTFILE`!) and
-//!    Save (applies the color key with `UPDATETRANSPARENCY` and writes the
-//!    edited image). Enter = Save and Esc / window close = cancel *without*
-//!    writing (returns `None`) were added; the Cancel button keeps its
-//!    original save-original semantics.
-//! 6. **Accidental black-key bake**: starting a right-button stroke or
-//!    changing tolerance bakes the current key range (source
-//!    `UPDATETRANSPARENCY` in the paint loop). Before any color is picked
-//!    `$MINCOL/$MAXCOL` were empty (= black), so the original made black
-//!    pixels transparent as soon as the stroke started. The port only bakes
-//!    once a key range is active; Shift still bakes the previous range before
-//!    picking/adjusting ("Hold shift to add colors").
-//! 7. **`GUICTRLPNG`**: the original blended a resized `back_factory.bmp`
-//!    with the resized front image through GDI+. The port performs the same
-//!    alpha-over blend in Rust and uploads a 60×60 DIB to `BM_SETIMAGE`.
-//!    Resource names: `back_factory.bmp`, `bt_folder.png` and `bt_folder_up.png`
-//!    resolve from the shipped `res/`; `bt_empty.png` (58289) is not shipped
-//!    (original defect — the legacy GDI+ front load fails and leaves the plain
-//!    backdrop), so empty cells show the `back_factory.bmp` backdrop like the
-//!    original.
-//! 8. **`ICONCHOOSERDRAW` off-by-one**: `$ICONARR[0] > $BTNCOUNT + $START`
-//!    (58277) dropped the last two entries and showed nothing for folders
-//!    with one or two entries. The port fills cells `1..=95` with entries
-//!    `0..=94` (cell 0 is `..`), so a directory with one file is selectable.
-//!    Entries beyond 95 are not shown (the source created 96 buttons, the
-//!    `$ARRBTN[256]` surplus was never drawn and had no scrolling).
-//! 9. **`ICONCHOOSERLOOP` keyboard/close**: OK and Cancel return `""`
-//!    (`None`) like the source; Esc, Enter and window close also cancel
-//!    instead of leaving a modal loop running. `$MODE` of
-//!    `CREATEICONCHOOSERGUI` is unused in the source and kept as a parameter
-//!    for signature parity.
-//! 10. **`GUILAYERED` sizing**: the source `GUICreate` coordinates are
-//!     honoured directly (`x`/`y` explicit or centred on the 1600×692 main
-//!     shell); `CREATEWINDOW` pictures use the requested width/height.
-//! 11. **Destination directories and empty `$CURRENTICON`**:
-//!     `<modgraphics>/data/modgraphics/icons` and the selected icon-library
-//!     folder are created when missing (the original assumed the first existed
-//!     and created `Icons` only in the menu handler). Ctrl+click with an empty
-//!     `$CURRENTICON` returns no action instead of editing
-//!     `<icons>\.png`.
-//! 12. **No message boxes**: errors and unsupported formats are returned as
-//!     `Result`/`Option` and only the blocking wrappers show a native
-//!     `message_box`.
-//! 13. **GENICONLIB progress overlay (F38)**: `_PROGRESSON(GT("Creating icon
-//!     library..."), "in .\\Icons", -1, -1, $PARENT)` (43152), `_PROGRESSSET`
-//!     (43156, 43175) and `_PROGRESSOFF` (43176) are wired through
-//!     [`ProgressOverlay`] (`ProgressKind::Main`, 460×87, topmost, parent
-//!     disabled): the overlay opens with main text `translate(lang, "Creating
-//!     icon library...")` and sub text `"in .\\Icons"`, is owned by the
-//!     selected parent (editor window; `None` for the parentless
-//!     [`generate_icon_library_with_resources`]), and receives
-//!     `(processed, total)` progress from
-//!     `modtool_features::icons::generate_icon_library_with_progress`. Percent
-//!     is computed as integer `processed * 100 / total` (floored) instead of
-//!     AutoIt's floating-point percentage; the final callback `(total, total)`
-//!     always sets 100 %, and an empty library's `(0, 0)` maps to 100 %.
-//!     `IconLibrary` iterates its ordered dictionary (insertion order) rather
-//!     than AutoIt's hash-dictionary key order, so the sequence of 100-key
-//!     progress steps is the same cadence but the keys processed at each step
-//!     follow insertion order. Overlay creation failure is recorded in
-//!     [`GenIconLibraryOutcome::progress_overlay_error`] (the compatibility
-//!     wrappers print a warning) and never aborts generation; the overlay is
-//!     closed on both success and backend error. `GenIconOptions::show_progress
-//!     = false` disables the window; `GenIconOptions::progress_hook` observes
-//!     the real overlay at [`GenIconStage::Opened`] / `Updated`.
-//!
-//! # Not ported / GUI-only
-//!
-//! * `IMPORTOBJECT` (49386+) bitmap preview and `_GDIPLUS_*` helper details;
-//!   `SHOWITEMINFO` (60639, dead in 5.5).
-//! * `_CREATEIMAGELIST` thread / `ADDTOIMAGELIST` / `CREATEIMAGELIST` Win32
-//!   image lists (the chooser uses real `BS_BITMAP` buttons like
-//!   `CREATEICONCHOOSERGUI`, not the editor list-view image list).
-//! * Drag-and-drop of image files onto the chooser/editor (never existed in
-//!   AutoIt either); native `IFileDialog` is replaced by `GetOpenFileNameW`
-//!   and `SHBrowseForFolderW` for file/folder selection.
+//! Differences from the original:
+//! * The transparent colour is compared per channel; the original swapped the
+//!   colour bytes (43582).
+//! * Painting follows the preview wherever the window is; the original assumed
+//!   the top left corner of the screen.
+//! * Black pixels stay when a stroke starts before a colour was chosen.
+//! * Escape closes the editor without writing; Cancel writes the unchanged
+//!   picture, like the original.
 
-use std::collections::HashMap;
-use std::ffi::c_void;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use windows_sys::Win32::Foundation::{HWND, POINT, RECT};
+use windows_sys::Win32::Foundation::{HWND, POINT};
 use windows_sys::Win32::Graphics::Gdi::ScreenToClient;
-use windows_sys::Win32::UI::Controls::Dialogs::{
-    GetOpenFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_HIDEREADONLY, OFN_NOCHANGEDIR,
-    OFN_PATHMUSTEXIST, OPENFILENAMEW,
-};
 use windows_sys::Win32::UI::Controls::UDM_SETRANGE32;
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    EnableWindow, GetAsyncKeyState, VK_ESCAPE, VK_RBUTTON, VK_RETURN,
-};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, GetAsyncKeyState, VK_RBUTTON};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, GetWindowRect, PostMessageW, SendMessageW, SetForegroundWindow, WM_CLOSE,
+    GetCursorPos, PostMessageW, SendMessageW, SetForegroundWindow, WM_CLOSE,
 };
 
 use image::{Rgba, RgbaImage};
@@ -192,12 +30,12 @@ use modtool_features::icons::{
 };
 use modtool_features::translation::GuiTranslations;
 
-use crate::editor_tools::shift_pressed;
-use crate::form::{Condition, ControlSpec, FontSpec, Kind, Lang, Rect, WindowSpec, translate};
+use crate::editor_tools::{ctrl_pressed, shift_pressed};
+use crate::file_dialog::{pick_file, pick_folder};
+use crate::form::{ControlSpec, Lang, translate};
 use crate::form_data_extra;
-use crate::native::{
-    CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages, wide,
-};
+use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages};
+use crate::object_icon::{alpha_blend_over, resize_bicubic};
 use crate::popups::{ProgressOptions, ProgressOverlay};
 use crate::resources::Resources;
 
@@ -205,21 +43,6 @@ use crate::resources::Resources;
 // Constants
 // ---------------------------------------------------------------------------
 
-/// `$COL_BACKCOLOR` (38611) from the shared AutoIt palette in [`crate::form`].
-const COL_BACKCOLOR: i32 = crate::form::COL_BACKCOLOR as i32;
-/// `$COL_YELLOW` (38609) from the shared AutoIt palette in [`crate::form`].
-const COL_YELLOW: i32 = crate::form::COL_YELLOW as i32;
-/// `$G_LVFONT` (38671).
-const BOOKMAN: &str = crate::form::G_LVFONT;
-/// AutoIt's default dialog face before `GUISetFont` (live dumps: `MS Shell Dlg
-/// -11 px`).
-const SHELL: &str = crate::form::AUTOIT_DEFAULT_FONT_FACE;
-const WINDOW_BG: u32 = crate::form::COL_BACKCOLOR;
-/// `_WINAPI_SETLAYEREDWINDOWATTRIBUTES($GUI, 16711935)` – magenta colour key.
-pub const MAGENTA_KEY: u32 = crate::form::LAYERED_COLOR_KEY;
-const WS_POPUP_STYLE: u32 = 0x8000_0000;
-const WS_EX_LAYERED_STYLE: u32 = 0x0008_0000;
-const GUI_WS_EX_PARENTDRAG: i32 = 0x0010_0000;
 /// `$G_GUI_W` / `$G_GUI_H` of the 1600×692 main shell used for centring.
 const MAIN_W: i32 = 1600;
 const MAIN_H: i32 = 692;
@@ -235,25 +58,6 @@ pub const IMPORT_IMAGE_PIXELS: u32 = 128;
 /// Preview scale factor (`$IMGSIZE / 128`).
 pub const IMPORT_IMAGE_SCALE: i32 = 4;
 
-/// `$GUIW = 800` (58346) – Icon Chooser width.
-pub const ICON_CHOOSER_WIDTH: i32 = 800;
-/// `$GUIH = 640` (58347).
-pub const ICON_CHOOSER_HEIGHT: i32 = 640;
-/// `For $DY = 0 To 7` × `For $DX = 0 To 11` (58271–58272 / 58359–58360).
-pub const ICON_CHOOSER_ROWS: usize = 8;
-pub const ICON_CHOOSER_COLS: usize = 12;
-/// `$ARRBTN[256]`, only the first 96 cells are created/drawn.
-pub const ICON_CHOOSER_CELLS: usize = 96;
-pub const ICON_CHOOSER_CELL_SIZE: i32 = 60;
-/// `ICONCHOOSERLOOP(..., $START = 1, ...)` (58368): entry 0 is the `..` cell.
-pub const ICON_CHOOSER_START_INDEX: usize = 1;
-/// First button position `16 + $DX * 64, 56 + $DY * 64` (58361).
-pub const ICON_CHOOSER_X0: i32 = 16;
-pub const ICON_CHOOSER_Y0: i32 = 56;
-pub const ICON_CHOOSER_STEP: i32 = 64;
-
-const VK_RETURN_U32: u32 = VK_RETURN as u32;
-const VK_ESCAPE_U32: u32 = VK_ESCAPE as u32;
 /// `BN_CLICKED` / `STN_CLICKED` = 0.
 const BN_CLICKED: u16 = 0;
 /// `EN_CHANGE` (0x0300).
@@ -265,319 +69,18 @@ const MB_ICONERROR: u32 = 0x10;
 // Shared helpers
 // ---------------------------------------------------------------------------
 
-fn leak(text: String) -> &'static str {
-    Box::leak(text.into_boxed_str())
-}
-
-/// English/German pair for an AutoIt `GT`/`GUI_TRANSLATE`/`GUI_TRANSLATE` key.
-fn pair(key: &str) -> (&'static str, &'static str) {
-    (
-        leak(translate(Lang::English, key)),
-        leak(translate(Lang::German, key)),
-    )
-}
-
-/// `GuiCreate` with `$WS_POPUP` (optionally `$WS_EX_LAYERED` + colour key).
-fn popup_window(
-    function: &'static str,
-    line: u32,
-    width: i32,
-    height: i32,
-    layered: bool,
-) -> WindowSpec {
-    WindowSpec {
-        title: "",
-        width,
-        height,
-        style: WS_POPUP_STYLE,
-        exstyle: if layered { WS_EX_LAYERED_STYLE } else { 0 },
-        color_key: if layered { MAGENTA_KEY } else { 0 },
-        background: WINDOW_BG,
-        function,
-        source_line: line,
-    }
-}
-
 /// Owner + centring options (`$G_GUI_X + ($G_GUI_W - $GUIW) / 2` over the
 /// 1600×692 shell); without a parent the window is centred on the monitor.
 fn create_options(parent: HWND, width: i32, height: i32) -> CreateOptions {
-    if parent.is_null() {
-        CreateOptions {
-            position: None,
-            owner: None,
-            manual_guid: false,
-            hidden: true,
-            initial_text: &[],
-            owner_offset: None,
-        }
-    } else {
-        CreateOptions {
-            position: None,
-            owner: Some(parent),
-            manual_guid: false,
-            hidden: true,
-            initial_text: &[],
-            owner_offset: Some(((MAIN_W - width) / 2, (MAIN_H - height) / 2)),
-        }
+    let over_parent = !parent.is_null();
+    CreateOptions {
+        position: None,
+        owner: over_parent.then_some(parent),
+        manual_guid: false,
+        hidden: true,
+        initial_text: &[],
+        owner_offset: over_parent.then_some(((MAIN_W - width) / 2, (MAIN_H - height) / 2)),
     }
-}
-
-fn base_spec(function: &'static str, font: FontSpec) -> ControlSpec {
-    ControlSpec {
-        instance: "",
-        line: 0,
-        function,
-        kind: Kind::Label,
-        var: "",
-        text_key: "",
-        text_en: "",
-        text_de: "",
-        rect: Rect::new(0, 0, 0, 0),
-        style_value: -1,
-        style_expr: "",
-        exstyle_value: -1,
-        exstyle_expr: "",
-        parent: "",
-        image: "",
-        images: &[],
-        dynamic_image: false,
-        tooltip_key: "",
-        tooltip_en: "",
-        tooltip_de: "",
-        font,
-        fg: -1,
-        bg: -3,
-        visible: true,
-        enabled: true,
-        checked: false,
-        condition: Condition::None,
-        init_kinds: &[],
-        init_lines: &[],
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn spec_label(
-    instance: &'static str,
-    line: u32,
-    function: &'static str,
-    var: &'static str,
-    text: (&'static str, &'static str),
-    rect: Rect,
-    font: FontSpec,
-    fg: i32,
-    bg: i32,
-) -> ControlSpec {
-    ControlSpec {
-        instance,
-        line,
-        function,
-        kind: Kind::Label,
-        var,
-        text_en: text.0,
-        text_de: text.1,
-        rect,
-        font,
-        fg,
-        bg,
-        ..base_spec(function, font)
-    }
-}
-
-fn spec_pic(
-    instance: &'static str,
-    line: u32,
-    function: &'static str,
-    rect: Rect,
-    image: &'static str,
-    drag: bool,
-) -> ControlSpec {
-    let font = FontSpec::new(8.5, 400, SHELL);
-    ControlSpec {
-        instance,
-        line,
-        function,
-        kind: Kind::Pic,
-        rect,
-        exstyle_value: if drag { GUI_WS_EX_PARENTDRAG } else { -1 },
-        image,
-        images: &[],
-        font,
-        ..base_spec(function, font)
-    }
-}
-
-/// `CREATEWINDOW($GUIW, $GUIH, 0, 0)` (67704–67722): eight border/top pictures
-/// with `$GUI_WS_EX_PARENTDRAG` on top of the `$COL_BACKCOLOR` window.
-fn create_window_specs(function: &'static str, width: i32, height: i32) -> Vec<ControlSpec> {
-    let pics = [
-        ("top_clear.bmp", Rect::new(0, 0, width - 50, 40), 67713),
-        ("back_w.bmp", Rect::new(0, 40, 4, height - 40), 67714),
-        (
-            "back_e.bmp",
-            Rect::new(width - 4, 40, 4, height - 40),
-            67715,
-        ),
-        ("back_s.bmp", Rect::new(0, height - 4, width, 4), 67716),
-        ("back_sw.bmp", Rect::new(0, height - 16, 16, 16), 67717),
-        (
-            "back_se.bmp",
-            Rect::new(width - 16, height - 16, 16, 16),
-            67718,
-        ),
-        ("back_nw.bmp", Rect::new(0, 0, 16, 16), 67719),
-        ("back_ne.bmp", Rect::new(width - 16, 0, 16, 16), 67720),
-    ];
-    let names: [&'static str; 8] = [
-        "CW-TOP", "CW-W", "CW-E", "CW-S", "CW-SW", "CW-SE", "CW-NW", "CW-NE",
-    ];
-    pics.into_iter()
-        .enumerate()
-        .map(|(index, (image, rect, line))| {
-            spec_pic(names[index], line, function, rect, image, true)
-        })
-        .collect()
-}
-
-/// `GUILAYERED($TOP_TEXT, $GUIW, $GUIH, $GUIX, $GUIY, $PARENT)`
-/// (58234–58244) control table: the eight `CREATEWINDOW` frame pictures and
-/// the title label `(16, 4, $GUIW - 108, 36)` in 20 pt bold yellow with a
-/// transparent background (`$COL_YELLOW`, `$GUI_BKCOLOR_TRANSPARENT`).
-///
-/// `top_text` is translated with [`translate`] for English and German.
-pub fn layered_specs(width: i32, height: i32, top_text: &str) -> Vec<ControlSpec> {
-    let text = pair(top_text);
-    layered_specs_pair(width, height, text)
-}
-
-fn layered_specs_pair(
-    width: i32,
-    height: i32,
-    text: (&'static str, &'static str),
-) -> Vec<ControlSpec> {
-    let mut specs = create_window_specs("CREATEWINDOW", width, height);
-    // GUILAYERED 58239–58242:
-    // GUICtrlCreateLabel(GUI_TRANSLATE($TOP_TEXT), 16, 4, $GUIW - 108, 36)
-    // The source label is anonymous; the synthetic variable `$LBTOP` makes it
-    // addressable by the runtime and tests.
-    specs.push(spec_label(
-        "LAYER-TITLE",
-        58239,
-        "GUILAYERED",
-        "$LBTOP",
-        text,
-        Rect::new(16, 4, width - 108, 36),
-        FontSpec::new(20.0, 800, BOOKMAN),
-        COL_YELLOW,
-        -2,
-    ));
-    specs
-}
-
-/// Options of [`gui_layered`] (`GUILAYERED` parameters 58234).
-#[derive(Debug, Clone, Copy)]
-pub struct LayeredOptions<'a> {
-    /// `$TOP_TEXT` – English source key translated via `GUI_TRANSLATE`.
-    pub top_text: &'a str,
-    /// `$GUIW`.
-    pub width: i32,
-    /// `$GUIH`.
-    pub height: i32,
-    /// `$GUIX` (`None` = `-1`, centre over the 1600 px shell).
-    pub x: Option<i32>,
-    /// `$GUIY` (`None` = `-1`, centre over the 692 px shell).
-    pub y: Option<i32>,
-}
-
-impl<'a> LayeredOptions<'a> {
-    /// Defaults for the only source caller (`CREATEICONCHOOSERGUI`,
-    /// 58348): 800×640 centred "Icon Chooser".
-    pub fn icon_chooser() -> Self {
-        Self {
-            top_text: "Icon Chooser",
-            width: ICON_CHOOSER_WIDTH,
-            height: ICON_CHOOSER_HEIGHT,
-            x: None,
-            y: None,
-        }
-    }
-}
-
-/// Live window returned by [`gui_layered`].
-pub struct LayeredWindow {
-    /// Created native form (window + `CREATEWINDOW` pictures + title label).
-    pub form: NativeForm,
-    /// Translated title text displayed in the label.
-    pub title: String,
-}
-
-/// `GUILAYERED($TOP_TEXT, $GUIW, $GUIH, $GUIX = -1, $GUIY = -1, $PARENT = 0)`
-/// (58234–58244).
-///
-/// Creates a frameless `WS_POPUP | WS_EX_LAYERED` window of the requested
-/// size, runs `CREATEWINDOW($GUIW, $GUIH)` (magenta-keyed `$COL_BACKCOLOR`
-/// background, eight border pictures), adds the yellow 20 pt bold title label
-/// (`$COL_YELLOW`, transparent background) and applies
-/// `SetLayeredWindowAttributes(hwnd, 0x00FF00FF, 0, LWA_COLORKEY)` (done by
-/// [`NativeForm::create`] from the window spec).
-///
-/// `x`/`y` default to the source centring formula
-/// `$G_GUI_X + ($G_GUI_W - $GUIW) / 2` / `$G_GUI_Y + ($G_GUI_H - $GUIH) / 2`
-/// over the 1600×692 shell; explicit values are used as absolute screen
-/// coordinates.
-pub fn gui_layered(
-    parent: HWND,
-    lang: Lang,
-    resources: &Resources,
-    options: &LayeredOptions<'_>,
-) -> Result<LayeredWindow, String> {
-    if options.width <= 0 || options.height <= 0 {
-        return Err(format!(
-            "GUILAYERED requires a positive size (got {}x{})",
-            options.width, options.height
-        ));
-    }
-    let text = pair(options.top_text);
-    let specs = layered_specs_pair(options.width, options.height, text);
-    let specs: &'static [ControlSpec] = Box::leak(specs.into_boxed_slice());
-    let window = popup_window("GUILAYERED", 58237, options.width, options.height, true);
-    let position = if let (Some(x), Some(y)) = (options.x, options.y) {
-        Some((x, y))
-    } else if !parent.is_null() {
-        let mut rect: RECT = unsafe { std::mem::zeroed() };
-        unsafe {
-            GetWindowRect(parent, &mut rect);
-        }
-        Some((
-            options
-                .x
-                .unwrap_or(rect.left + (MAIN_W - options.width) / 2),
-            options
-                .y
-                .unwrap_or(rect.top + (MAIN_H - options.height) / 2),
-        ))
-    } else {
-        None
-    };
-    let form = NativeForm::create(
-        &window,
-        specs,
-        &[],
-        resources,
-        lang,
-        CreateOptions {
-            position,
-            owner: (!parent.is_null()).then_some(parent),
-            manual_guid: false,
-            hidden: false,
-            initial_text: &[],
-            owner_offset: None,
-        },
-    )?;
-    Ok(LayeredWindow {
-        form,
-        title: translate(lang, options.top_text),
-    })
 }
 
 /// Blocking modal loop shared by the icon dialogs: disables `parent` while
@@ -694,68 +197,6 @@ fn decode_dds_image(path: &Path) -> Result<RgbaImage, String> {
     })();
     let _ = fs::remove_dir_all(&dir);
     result
-}
-
-fn resize_rgba(
-    image: &RgbaImage,
-    width: u32,
-    height: u32,
-    filter: image::imageops::FilterType,
-) -> RgbaImage {
-    if image.width() == width && image.height() == height {
-        return image.clone();
-    }
-    image::imageops::resize(image, width, height, filter)
-}
-
-/// Bicubic resize used for input/background images
-/// (`_GDIPlus_ImageResize(..., $GDIP_INTERPOLATIONMODE_HIGHQUALITYBICUBIC)`).
-fn resize_bicubic(image: &RgbaImage, width: u32, height: u32) -> RgbaImage {
-    resize_rgba(
-        image,
-        width,
-        height,
-        image::imageops::FilterType::CatmullRom,
-    )
-}
-
-/// Alpha-composite `src` over `dst` in place (same dimensions).
-fn alpha_blend_over(dst: &mut RgbaImage, src: &RgbaImage) {
-    let (width, height) = dst.dimensions();
-    for y in 0..height.min(src.height()) {
-        for x in 0..width.min(src.width()) {
-            let top = src.get_pixel(x, y).0;
-            let sa = top[3] as u32;
-            if sa == 0 {
-                continue;
-            }
-            if sa == 255 {
-                dst.put_pixel(x, y, Rgba([top[0], top[1], top[2], 255]));
-                continue;
-            }
-            let bottom = dst.get_pixel(x, y).0;
-            let da = bottom[3] as u32;
-            let out_a = sa + (da * (255 - sa) + 127) / 255;
-            let blend = |s: u32, d: u32| -> u8 {
-                let value = (s * sa + d * da * (255 - sa) / 255 + out_a / 2) / out_a.max(1);
-                value.min(255) as u8
-            };
-            dst.put_pixel(
-                x,
-                y,
-                Rgba([
-                    blend(top[0] as u32, bottom[0] as u32),
-                    blend(top[1] as u32, bottom[1] as u32),
-                    blend(top[2] as u32, bottom[2] as u32),
-                    out_a.min(255) as u8,
-                ]),
-            );
-        }
-    }
-}
-
-fn solid_rgba(width: u32, height: u32, rgb: [u8; 3]) -> RgbaImage {
-    RgbaImage::from_pixel(width, height, Rgba([rgb[0], rgb[1], rgb[2], 255]))
 }
 
 fn encode_png(image: &RgbaImage) -> Result<Vec<u8>, String> {
@@ -1128,7 +569,8 @@ impl ImportImageDialog {
     /// pixels are skipped (key colour preview, 43601–43611).
     fn compose_preview(&self) -> RgbaImage {
         let mut canvas = if self.solid_background {
-            solid_rgba(IMPORT_IMAGE_PIXELS, IMPORT_IMAGE_PIXELS, [255, 0, 255])
+            let size = IMPORT_IMAGE_PIXELS;
+            RgbaImage::from_pixel(size, size, Rgba([255, 0, 255, 255]))
         } else {
             self.background.clone()
         };
@@ -1149,7 +591,7 @@ impl ImportImageDialog {
     /// upscale of the 128×128 preview).
     pub fn refresh_preview(&mut self) {
         self.preview = self.compose_preview();
-        let display = resize_rgba(
+        let display = image::imageops::resize(
             &self.preview,
             IMPORT_IMAGE_SIZE,
             IMPORT_IMAGE_SIZE,
@@ -1393,7 +835,7 @@ impl ImportImageDialog {
     }
 
     /// Feed one UI event to the Simple Icon Editor. Returns `true` when the
-    /// dialog finished (`result()` holds the outcome; `None` on Esc/close).
+    /// dialog finished (`result()` holds the outcome). Esc and Enter do nothing.
     pub fn handle_event(&mut self, event: UiEvent) -> bool {
         let hwnd = self.form.hwnd as isize;
         match event {
@@ -1401,19 +843,6 @@ impl ImportImageDialog {
                 self.cancel_silent();
                 true
             }
-            UiEvent::Key { vk, .. } => match vk {
-                VK_RETURN_U32 => {
-                    if let Err(error) = self.save_current() {
-                        self.error = Some(error);
-                    }
-                    self.done
-                }
-                VK_ESCAPE_U32 => {
-                    self.cancel_silent();
-                    true
-                }
-                _ => false,
-            },
             UiEvent::Command { window, id, code } if window == hwnd => {
                 let Some(var) = self.form.var_by_control_id(id) else {
                     return false;
@@ -1565,7 +994,7 @@ pub struct IconChooserOptions<'a> {
     /// `ISPRESSED("11")` – Ctrl held while clicking `$BTICON`.
     pub ctrl_pressed: bool,
     /// `$APPGFX` – the ModTool `modgraphics` folder (defaults to
-    /// `<modtool_dir>/modgraphics` from [`Resources`]).
+    /// [`modgraphics_dir`]).
     pub modgraphics_dir: Option<&'a Path>,
     /// Injected file-open dialog replacement (returns `None` on cancel);
     /// when omitted, `GetOpenFileNameW` is shown.
@@ -1594,12 +1023,36 @@ pub enum ItemImageAction {
     },
 }
 
-/// `$APPGFX` (`<modtool_dir>/modgraphics`) from [`Resources`].
-pub fn resolve_modgraphics_dir(resources: &Resources) -> Option<PathBuf> {
-    resources
-        .modtool_dir
-        .as_ref()
-        .map(|dir| dir.join("modgraphics"))
+/// `$APPGFX`: the pictures and models of the game, and those of own mods.
+pub(crate) fn modgraphics_dir(resources: &Resources) -> PathBuf {
+    crate::paths::home(resources).join("modgraphics")
+}
+
+/// `$CURRENTICON`: `icon` of an object as a full path.
+pub(crate) fn current_icon(resources: &Resources, icon: &str) -> Option<String> {
+    let icon = icon.trim();
+    if icon.is_empty() {
+        return None;
+    }
+    let file = crate::object_icon::resolve_icon_path(resources, icon)
+        .unwrap_or_else(|| modgraphics_dir(resources).join(icon.replace('/', "\\")));
+    Some(file.to_string_lossy().into_owned())
+}
+
+/// A click on the big picture of an object (43645): another picture, or with
+/// Ctrl the current one in the icon editor.
+pub(crate) fn choose_object_icon(
+    owner: HWND,
+    lang: Lang,
+    resources: &Resources,
+    current: Option<&str>,
+) -> Option<String> {
+    let options = IconChooserOptions {
+        current_icon: current,
+        ctrl_pressed: ctrl_pressed(),
+        ..Default::default()
+    };
+    get_item_image(owner, lang, resources, &options).map(|icon| icon.replace('/', "\\"))
 }
 
 /// `$DESTFILE = $APPGFX & "data\modgraphics\icons\" & $FILE & ".png"`
@@ -1614,46 +1067,6 @@ pub fn icon_destination_path(modgraphics_dir: &Path, source: &Path) -> PathBuf {
         .join("modgraphics")
         .join("icons")
         .join(format!("{stem}.png"))
-}
-
-/// `filter` holds pairs of name and pattern, each ended by a zero character.
-pub(crate) fn open_image_file_dialog(
-    owner: HWND,
-    initial_dir: &Path,
-    title: &str,
-    filter: &str,
-) -> Option<PathBuf> {
-    let mut file = [0u16; 1024];
-    let filter = wide(filter);
-    let title_wide = wide(title);
-    let dir_text = initial_dir.to_string_lossy().into_owned();
-    let dir_wide = wide(&dir_text);
-    let mut ofn: OPENFILENAMEW = unsafe { std::mem::zeroed() };
-    ofn.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32;
-    ofn.hwndOwner = owner;
-    ofn.lpstrFilter = filter.as_ptr();
-    ofn.lpstrFile = file.as_mut_ptr();
-    ofn.nMaxFile = file.len() as u32;
-    ofn.lpstrInitialDir = if dir_text.is_empty() {
-        std::ptr::null()
-    } else {
-        dir_wide.as_ptr()
-    };
-    ofn.lpstrTitle = title_wide.as_ptr();
-    ofn.Flags =
-        OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_HIDEREADONLY;
-    let ok = unsafe { GetOpenFileNameW(&mut ofn) };
-    if ok == 0 {
-        return None;
-    }
-    let len = file
-        .iter()
-        .position(|&unit| unit == 0)
-        .unwrap_or(file.len());
-    if len == 0 {
-        return None;
-    }
-    Some(PathBuf::from(String::from_utf16_lossy(&file[..len])))
 }
 
 /// Pure planning half of `GETITEMIMAGE($HWNDFROM)` (43645–43665):
@@ -1673,7 +1086,7 @@ pub fn plan_item_image(
     let modgraphics = options
         .modgraphics_dir
         .map(Path::to_path_buf)
-        .or_else(|| resolve_modgraphics_dir(resources))?;
+        .unwrap_or_else(|| modgraphics_dir(resources));
     if options.ctrl_pressed {
         let current = options.current_icon.filter(|icon| !icon.is_empty())?;
         let source = PathBuf::from(current);
@@ -1692,12 +1105,12 @@ pub fn plan_item_image(
                 .join("2kimages")
                 .join("main")
                 .join("3dicons");
-            open_image_file_dialog(
+            pick_file(
                 parent,
-                &initial,
                 &translate(lang, "Choose image"),
-                "Images (*.png;*.bmp;*.jpg;*.tga;*.gif)\0*.png;*.bmp;*.jpg;*.tga;*.gif\0\
-                 All files (*.*)\0*.*\0",
+                "Images (*.png;*.bmp;*.jpg;*.tga;*.gif)\0*.png;*.bmp;*.jpg;*.tga;*.gif\0",
+                &initial,
+                "",
             )?
         }
     };
@@ -1752,592 +1165,9 @@ pub fn get_item_image(
     }
 }
 
-/// Data part of `UPDATEICON($NEWIMAGE, $HWNDFROM = 0)` (43721–43740):
-/// `$CURRENTICON = StringReplace($NEWIMAGE, "/", "\")`; when `Int($GUID) > 0`
-/// `ADDICON($GUID, $CURRENTICON)`. Returns the new `$CURRENTICON` string.
-///
-/// The bitmap blending into `$BTICON` / tooltip update / `$BTTEMPLATE`
-/// refresh are editor-window concerns handled by the callers.
-pub fn update_icon(library: &mut IconLibrary, guid: &str, new_image: &Path) -> String {
-    let current = new_image.to_string_lossy().replace('/', "\\");
-    let numeric = {
-        let trimmed = guid.trim();
-        let digits: String = trimmed.chars().take_while(char::is_ascii_digit).collect();
-        digits.parse::<i64>().unwrap_or(0)
-    };
-    if numeric > 0 {
-        library.add_icon(guid.trim(), Path::new(&current));
-    }
-    current
-}
-
-/// `ICONFORID($ITEMID)` (44885–44891) for UI callers (icon buttons use
-/// `ICONFORID`/`GUICTRLSETPNG` in the editors). Delegates to
-/// [`IconLibrary::icon_for_id`].
-pub fn icon_for_item(library: &IconLibrary, guid: &str) -> String {
-    library.icon_for_id(guid)
-}
-
-// ---------------------------------------------------------------------------
-// CREATEICONCHOOSERGUI / ICONCHOOSERLOOP / ICONCHOOSERDRAW / ICUPDATEARR
-// (58268–58369)
-// ---------------------------------------------------------------------------
-
-/// One entry of the icon chooser directory listing (`ICUPDATEARR`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct IconChooserEntry {
-    /// Full path (`$BRETURNPATH = True` in `__FILELISTTOARRAY`).
-    pub path: PathBuf,
-    /// File or folder name.
-    pub name: String,
-    /// `StringInStr(FileGetAttrib($path), "D")`.
-    pub is_dir: bool,
-}
-
-/// `ICUPDATEARR()` (58297–58302): immediate subdirectories first, then files,
-/// both as full paths and sorted case-insensitively (`_FILELISTTOARRAY(..., "*.*",
-/// $FLTA_FOLDERS/$FLTA_FILES, True)`). Missing/unreadable directories yield an
-/// empty list (`__FILELISTTOARRAY`'s `[0]`-only empty array).
-pub fn list_icon_entries(dir: &Path) -> Vec<IconChooserEntry> {
-    let Ok(read_dir) = fs::read_dir(dir) else {
-        return Vec::new();
-    };
-    let mut folders: Vec<IconChooserEntry> = Vec::new();
-    let mut files: Vec<IconChooserEntry> = Vec::new();
-    for entry in read_dir.filter_map(Result::ok) {
-        let path = entry.path();
-        let name = entry.file_name().to_string_lossy().into_owned();
-        let is_dir = fs::metadata(&path)
-            .map(|meta| meta.is_dir())
-            .unwrap_or(false);
-        let item = IconChooserEntry { path, name, is_dir };
-        if item.is_dir {
-            folders.push(item);
-        } else {
-            files.push(item);
-        }
-    }
-    let sort = |items: &mut Vec<IconChooserEntry>| {
-        items.sort_by(|left, right| {
-            left.name
-                .to_lowercase()
-                .cmp(&right.name.to_lowercase())
-                .then_with(|| left.name.cmp(&right.name))
-        });
-    };
-    sort(&mut folders);
-    sort(&mut files);
-    folders.extend(files);
-    folders
-}
-
-/// `$APPGFX & "data\ui\2kimages\main\3dicons"` (58366) – initial icon chooser
-/// directory (`$ICCURRENTDIR`).
-pub fn default_icon_chooser_dir(resources: &Resources) -> Option<PathBuf> {
-    resources.modtool_dir.as_ref().map(|dir| {
-        dir.join("modgraphics")
-            .join("data")
-            .join("ui")
-            .join("2kimages")
-            .join("main")
-            .join("3dicons")
-    })
-}
-
-/// Control variable of icon chooser cell `cell` (`$ARRBTN[cell]`).
-pub fn icon_chooser_cell_var(cell: usize) -> String {
-    format!("$ICBTN{cell}")
-}
-
-/// Control table of `CREATEICONCHOOSERGUI($PARENT, $MODE = 0)` (58345–58369):
-///
-/// * `GUILAYERED("Icon Chooser", 800, 640)` window frame + title label;
-/// * `$__OK` at `(int((800-160)/3), 600, 80, 24)` = `(213, 600, 80, 24)` and
-///   `$__CANCEL` at `(int(80 + 2*(800-160)/3), 600, 80, 24)` =
-///   `(506, 600, 80, 24)` in 10 pt Bookman with `$COL_BACKCOLOR`;
-/// * 96 `BS_BITMAP` buttons (`$ARRBTN[0..95]`) at `(16 + dx*64, 56 + dy*64)`
-///   60×60, each with a unique synthetic variable `$ICBTN<n>` and a
-///   placeholder tooltip so `ICONCHOOSERDRAW` can update text and tooltip.
-pub fn icon_chooser_specs() -> Vec<ControlSpec> {
-    let title = pair("Icon Chooser");
-    let ok = pair("OK");
-    let cancel = pair("Cancel");
-    let mut specs = layered_specs_pair(ICON_CHOOSER_WIDTH, ICON_CHOOSER_HEIGHT, title);
-    let button_font = FontSpec::new(10.0, 200, BOOKMAN);
-    let row_buttons_width = 80;
-    let ok_x = (ICON_CHOOSER_WIDTH - 2 * row_buttons_width) / 3;
-    let cancel_x = row_buttons_width + 2 * (ICON_CHOOSER_WIDTH - 2 * row_buttons_width) / 3;
-    specs.push(ControlSpec {
-        instance: "IC-OK",
-        line: 58352,
-        function: "CREATEICONCHOOSERGUI",
-        kind: Kind::Button,
-        var: "$__OK",
-        text_en: ok.0,
-        text_de: ok.1,
-        rect: Rect::new(ok_x, ICON_CHOOSER_HEIGHT - 40, row_buttons_width, 24),
-        font: button_font,
-        bg: COL_BACKCOLOR,
-        ..base_spec("CREATEICONCHOOSERGUI", button_font)
-    });
-    specs.push(ControlSpec {
-        instance: "IC-CANCEL",
-        line: 58355,
-        function: "CREATEICONCHOOSERGUI",
-        kind: Kind::Button,
-        var: "$__CANCEL",
-        text_en: cancel.0,
-        text_de: cancel.1,
-        rect: Rect::new(cancel_x, ICON_CHOOSER_HEIGHT - 40, row_buttons_width, 24),
-        font: button_font,
-        bg: COL_BACKCOLOR,
-        ..base_spec("CREATEICONCHOOSERGUI", button_font)
-    });
-    let cell_font = FontSpec::new(8.5, 400, SHELL);
-    let mut cell = 0usize;
-    for dy in 0..ICON_CHOOSER_ROWS {
-        for dx in 0..ICON_CHOOSER_COLS {
-            let var: &'static str = leak(format!("$ICBTN{cell}"));
-            let instance: &'static str = leak(format!("ICBTN-{cell:03}"));
-            specs.push(ControlSpec {
-                instance,
-                line: 58361,
-                function: "CREATEICONCHOOSERGUI",
-                kind: Kind::Button,
-                var,
-                text_en: "",
-                text_de: "",
-                rect: Rect::new(
-                    ICON_CHOOSER_X0 + dx as i32 * ICON_CHOOSER_STEP,
-                    ICON_CHOOSER_Y0 + dy as i32 * ICON_CHOOSER_STEP,
-                    ICON_CHOOSER_CELL_SIZE,
-                    ICON_CHOOSER_CELL_SIZE,
-                ),
-                style_value: 128, // $BS_BITMAP
-                tooltip_en: " ",
-                tooltip_de: " ",
-                font: cell_font,
-                ..base_spec("CREATEICONCHOOSERGUI", cell_font)
-            });
-            cell += 1;
-        }
-    }
-    specs
-}
-
-/// Non-blocking core of `CREATEICONCHOOSERGUI` / `ICONCHOOSERLOOP`
-/// (58268–58369): layered 800×640 "Icon Chooser" with 96 bitmap cells.
-///
-/// Cell 0 is always `..` (`bt_folder_up.png`); cells `1..=95` show entries
-/// `0..=94` of [`entries`](Self::entries) (`bt_folder.png` for directories,
-/// the image itself blended over `back_factory.bmp` for files, full path as
-/// button text and tooltip, `bt_empty.png` / `""` / `""` for empty cells).
-/// Clicking a directory navigates into it, clicking a file returns its full
-/// path, OK/Cancel/Esc/close cancel (`result() == None`).
-pub struct IconChooserState {
-    /// Native window (layered popup) with the 107 child controls.
-    pub form: NativeForm,
-    pub lang: Lang,
-    current_dir: PathBuf,
-    entries: Vec<IconChooserEntry>,
-    resources: Resources,
-    background: RgbaImage,
-    image_cache: HashMap<PathBuf, RgbaImage>,
-    cell_vars: Vec<&'static str>,
-    cell_tooltips: Vec<String>,
-    /// Chosen full path (clicked file) or `None`.
-    pub result: Option<String>,
-    /// Dialog finished (file chosen or cancelled).
-    pub done: bool,
-    /// A file was chosen (`result` is `Some`).
-    pub accepted: bool,
-}
-
-impl IconChooserState {
-    /// Build and show the Icon Chooser (`CREATEICONCHOOSERGUI`,
-    /// 58345–58369). `start_dir` defaults to
-    /// [`default_icon_chooser_dir`] (`<modtool>/modgraphics/data/ui/2kimages/
-    /// main/3dicons`). The window is drawn before it is shown
-    /// (`ICONCHOOSERDRAW` then `GUISetState(@SW_SHOW)`, 58305–58306).
-    pub fn open(
-        parent: HWND,
-        lang: Lang,
-        resources: &Resources,
-        start_dir: Option<&Path>,
-    ) -> Result<Self, String> {
-        let current_dir = start_dir
-            .map(Path::to_path_buf)
-            .or_else(|| default_icon_chooser_dir(resources))
-            .unwrap_or_default();
-        let specs = icon_chooser_specs();
-        let background = Resources::res_file(resources, "back_factory.bmp")
-            .and_then(|path| decode_raster(&path).ok())
-            .map(|image| {
-                resize_bicubic(
-                    &image,
-                    ICON_CHOOSER_CELL_SIZE as u32,
-                    ICON_CHOOSER_CELL_SIZE as u32,
-                )
-            })
-            .unwrap_or_else(|| {
-                solid_rgba(
-                    ICON_CHOOSER_CELL_SIZE as u32,
-                    ICON_CHOOSER_CELL_SIZE as u32,
-                    [64, 64, 64],
-                )
-            });
-        let cell_vars: Vec<&'static str> = specs
-            .iter()
-            .filter(|spec| spec.var.starts_with("$ICBTN"))
-            .map(|spec| spec.var)
-            .collect();
-        let specs: &'static [ControlSpec] = Box::leak(specs.into_boxed_slice());
-        let window = popup_window(
-            "GUILAYERED",
-            58237,
-            ICON_CHOOSER_WIDTH,
-            ICON_CHOOSER_HEIGHT,
-            true,
-        );
-        let form = NativeForm::create(
-            &window,
-            specs,
-            &[],
-            resources,
-            lang,
-            create_options(parent, ICON_CHOOSER_WIDTH, ICON_CHOOSER_HEIGHT),
-        )?;
-        let mut state = Self {
-            form,
-            lang,
-            current_dir,
-            entries: Vec::new(),
-            resources: resources.clone(),
-            background,
-            image_cache: HashMap::new(),
-            cell_vars,
-            cell_tooltips: vec![String::new(); ICON_CHOOSER_CELLS],
-            result: None,
-            done: false,
-            accepted: false,
-        };
-        state.refresh_entries();
-        state.draw_cells();
-        state.form.show();
-        Ok(state)
-    }
-
-    /// `$ICCURRENTDIR`.
-    pub fn current_dir(&self) -> &Path {
-        &self.current_dir
-    }
-
-    /// Current directory listing (`ICUPDATEARR` result).
-    pub fn entries(&self) -> &[IconChooserEntry] {
-        &self.entries
-    }
-
-    /// `ICUPDATEARR()`: reload [`entries`](Self::entries) from
-    /// [`current_dir`](Self::current_dir).
-    pub fn refresh_entries(&mut self) {
-        self.entries = list_icon_entries(&self.current_dir);
-    }
-
-    /// Tooltip currently assigned to a cell (`GUI CtrlSetTip` value).
-    pub fn cell_tooltip(&self, cell: usize) -> &str {
-        self.cell_tooltips
-            .get(cell)
-            .map(String::as_str)
-            .unwrap_or("")
-    }
-
-    fn icon_bitmap(&mut self, front: Option<&Path>) -> RgbaImage {
-        let key = front
-            .map(Path::to_path_buf)
-            .unwrap_or_else(|| PathBuf::from("<empty>"));
-        if let Some(cached) = self.image_cache.get(&key) {
-            return cached.clone();
-        }
-        let mut composed = self.background.clone();
-        if let Some(front) = front {
-            if let Ok(decoded) = decode_image(front) {
-                let resized = resize_bicubic(
-                    &decoded,
-                    ICON_CHOOSER_CELL_SIZE as u32,
-                    ICON_CHOOSER_CELL_SIZE as u32,
-                );
-                composed = self.background.clone();
-                alpha_blend_over(&mut composed, &resized);
-            }
-        }
-        self.image_cache.insert(key, composed.clone());
-        composed
-    }
-
-    fn set_cell(&mut self, cell: usize, bitmap: &RgbaImage, text: &str, tooltip: &str) {
-        let Some(var) = self.cell_vars.get(cell).copied() else {
-            return;
-        };
-        self.form.set_image_rgba(var, bitmap);
-        self.form.set_text(var, text);
-        self.form.update_tip(var, tooltip);
-        if let Some(slot) = self.cell_tooltips.get_mut(cell) {
-            *slot = tooltip.to_owned();
-        }
-    }
-
-    /// `ICONCHOOSERDRAW($BTNARR, $ICONARR, $START = 1)` (58268–58296):
-    /// fills cell 0 with `..` and cells `1..=95` with the first 95 entries
-    /// (folders `bt_folder.png`, files their own image, both over
-    /// `back_factory.bmp`), text and tooltip = full path; remaining cells get
-    /// `bt_empty.png`, `""` and `""`. Fixes the source off-by-one that hid the
-    /// last two entries (deviation 8).
-    pub fn draw_cells(&mut self) {
-        let entries = self.entries.clone();
-        let folder_up = self.resources.res_file("bt_folder_up.png");
-        let folder = self.resources.res_file("bt_folder.png");
-        // AutoIt asks for `$APPRES & "bt_empty.png"` (58289). The shipped
-        // distribution has no `bt_empty.png` (only the 30x21 solid
-        // `$COL_BACKCOLOR` `bt_empty.bmp`), so the legacy `GUICTRLPNG` front
-        // load fails and the cell shows the resized `back_factory.bmp` backdrop
-        // alone — exactly what `icon_bitmap(None)` produces. Keeping the lookup
-        // lets an alternative res/ that ships `bt_empty.png` composite it.
-        let empty = self.resources.res_file("bt_empty.png");
-        let cells = ICON_CHOOSER_CELLS;
-        let mut plan: Vec<(usize, RgbaImage, String, String)> = Vec::with_capacity(cells);
-        let up_bitmap = self.icon_bitmap(folder_up.as_deref());
-        plan.push((0, up_bitmap, "..".to_owned(), "..".to_owned()));
-        for cell in 1..cells {
-            let index = cell - ICON_CHOOSER_START_INDEX;
-            if let Some(entry) = entries.get(index) {
-                let front = if entry.is_dir {
-                    folder.as_deref()
-                } else {
-                    Some(entry.path.as_path())
-                };
-                let bitmap = self.icon_bitmap(front);
-                let text = entry.path.to_string_lossy().into_owned();
-                plan.push((cell, bitmap, text.clone(), text));
-            } else {
-                let bitmap = self.icon_bitmap(empty.as_deref());
-                plan.push((cell, bitmap, String::new(), String::new()));
-            }
-        }
-        for (cell, bitmap, text, tooltip) in plan {
-            self.set_cell(cell, &bitmap, &text, &tooltip);
-        }
-    }
-
-    /// Navigate to `dir`, reload the listing and redraw the cells.
-    pub fn navigate_to(&mut self, dir: &Path) {
-        self.current_dir = dir.to_path_buf();
-        self.refresh_entries();
-        self.draw_cells();
-    }
-
-    fn cancel(&mut self) {
-        self.result = None;
-        self.done = true;
-        self.accepted = false;
-    }
-
-    /// Activate a cell like `ICONCHOOSERLOOP` (58316–58331). Returns `true`
-    /// when a file was chosen (dialog finished).
-    pub fn activate_cell(&mut self, cell: usize) -> bool {
-        if cell == 0 {
-            // 58317–58321: `..` goes to the parent folder (StringLeft up to
-            // the last backslash).
-            if let Some(parent) = self.current_dir.parent() {
-                if !parent.as_os_str().is_empty() {
-                    let parent = parent.to_path_buf();
-                    self.navigate_to(&parent);
-                }
-            }
-            return false;
-        }
-        let index = cell - ICON_CHOOSER_START_INDEX;
-        let Some(entry) = self.entries.get(index).cloned() else {
-            return false;
-        };
-        if entry.is_dir {
-            // 58324–58329: directories are entered, files chosen.
-            self.navigate_to(&entry.path);
-            false
-        } else {
-            self.result = Some(entry.path.to_string_lossy().into_owned());
-            self.done = true;
-            self.accepted = true;
-            true
-        }
-    }
-
-    /// Feed one UI event to the Icon Chooser (58307–58343). Returns `true`
-    /// when the dialog finished.
-    pub fn handle_event(&mut self, event: UiEvent) -> bool {
-        let hwnd = self.form.hwnd as isize;
-        match event {
-            UiEvent::Close { window } if window == hwnd => {
-                self.cancel();
-                true
-            }
-            UiEvent::Key {
-                vk: VK_ESCAPE_U32 | VK_RETURN_U32,
-                ..
-            } => {
-                self.cancel();
-                true
-            }
-            UiEvent::Command { window, id, code } if window == hwnd => {
-                if code != BN_CLICKED {
-                    return false;
-                }
-                let Some(var) = self.form.var_by_control_id(id) else {
-                    return false;
-                };
-                match var {
-                    "$__OK" | "$__CANCEL" => {
-                        self.cancel();
-                        true
-                    }
-                    other => match self.cell_vars.iter().position(|var| *var == other) {
-                        Some(cell) => self.activate_cell(cell),
-                        None => false,
-                    },
-                }
-            }
-            _ => false,
-        }
-    }
-}
-
-impl ModalCore for IconChooserState {
-    type Output = Option<String>;
-
-    fn form_ref(&self) -> &NativeForm {
-        &self.form
-    }
-
-    fn process_event(&mut self, event: UiEvent) -> bool {
-        self.handle_event(event)
-    }
-
-    fn take_result(&mut self) -> Option<String> {
-        self.result.take()
-    }
-}
-
-/// Open the non-blocking Icon Chooser state (`CREATEICONCHOOSERGUI`).
-pub fn open_icon_chooser(
-    parent: HWND,
-    lang: Lang,
-    resources: &Resources,
-    start_dir: Option<&Path>,
-) -> Result<IconChooserState, String> {
-    IconChooserState::open(parent, lang, resources, start_dir)
-}
-
-/// `CREATEICONCHOOSERGUI($PARENT, $MODE = 0)` (58345–58369), blocking modal
-/// wrapper.
-///
-/// Returns the chosen file's full path (clicking a file), or `None` for OK,
-/// Cancel, Esc, close (AutoIt returns `""`). `$MODE` is unused in the source.
-pub fn create_icon_chooser_gui(
-    parent: HWND,
-    lang: Lang,
-    resources: &Resources,
-    mode: i32,
-) -> Option<String> {
-    let _ = mode;
-    match IconChooserState::open(parent, lang, resources, None) {
-        Ok(state) => run_modal(state, parent, true),
-        Err(error) => {
-            message_box(parent, &error, "ModTool", MB_ICONERROR);
-            None
-        }
-    }
-}
-
 // ---------------------------------------------------------------------------
 // GENICONLIB menu trigger (52234–52237)
 // ---------------------------------------------------------------------------
-
-/// `@ScriptDir & "\Icons"` – default icon library root created by the Tools
-/// menu handler (52235).
-pub fn icon_library_directory(resources: &Resources) -> Option<PathBuf> {
-    resources.modtool_dir.as_ref().map(|dir| dir.join("Icons"))
-}
-
-/// `FileSelectFolder(GT("Select destination folder"), @ScriptDir & "\Icons",
-/// 0, "")` (52236) through `SHBrowseForFolderW`.
-pub fn select_icon_library_directory(
-    parent: HWND,
-    lang: Lang,
-    resources: &Resources,
-) -> Option<PathBuf> {
-    if let Some(dir) = icon_library_directory(resources) {
-        let _ = fs::create_dir_all(&dir);
-    }
-    browse_for_folder(parent, &translate(lang, "Select destination folder"))
-}
-
-#[repr(C)]
-struct BrowseInfoW {
-    hwnd_owner: HWND,
-    pidl_root: *mut c_void,
-    display_name: *mut u16,
-    title: *const u16,
-    flags: u32,
-    callback: *const c_void,
-    lparam: isize,
-    image: i32,
-}
-
-#[link(name = "shell32")]
-unsafe extern "system" {
-    fn SHBrowseForFolderW(info: *const BrowseInfoW) -> *mut c_void;
-    fn SHGetPathFromIDListW(pidl: *const c_void, path: *mut u16) -> i32;
-}
-
-#[link(name = "ole32")]
-unsafe extern "system" {
-    fn CoTaskMemFree(pointer: *const c_void);
-}
-
-fn browse_for_folder(owner: HWND, title: &str) -> Option<PathBuf> {
-    let title_wide = wide(title);
-    let mut display = [0u16; 260];
-    let info = BrowseInfoW {
-        hwnd_owner: owner,
-        pidl_root: std::ptr::null_mut(),
-        display_name: display.as_mut_ptr(),
-        title: title_wide.as_ptr(),
-        // BIF_RETURNONLYFSDIRS | BIF_EDITBOX | BIF_NEWDIALOGSTYLE
-        flags: 0x0001 | 0x0010 | 0x0040,
-        callback: std::ptr::null(),
-        lparam: 0,
-        image: 0,
-    };
-    let pidl = unsafe { SHBrowseForFolderW(&info) };
-    if pidl.is_null() {
-        return None;
-    }
-    let mut path = [0u16; 260];
-    let ok = unsafe { SHGetPathFromIDListW(pidl, path.as_mut_ptr()) };
-    unsafe {
-        CoTaskMemFree(pidl as *const c_void);
-    }
-    if ok == 0 {
-        return None;
-    }
-    let len = path
-        .iter()
-        .position(|&unit| unit == 0)
-        .unwrap_or(path.len());
-    if len == 0 {
-        return None;
-    }
-    Some(PathBuf::from(String::from_utf16_lossy(&path[..len])))
-}
 
 /// Lifecycle stage of the F38 GENICONLIB progress overlay passed to a
 /// [`GenIconProgressHook`].
@@ -2429,41 +1259,7 @@ fn icon_library_percent(processed: usize, total: usize) -> i32 {
     scaled.checked_div(total).unwrap_or(100) as i32
 }
 
-/// Non-interactive core of the Tools → "Create icon library" action
-/// (52234–52237): builds `TEXTFORID`/`GT`/`MODGETTEMPLATE` lookups from
-/// [`Resources`] (game texts XML, `local/trans_ger.xml`,
-/// `EditorFiles/_tAll`) and runs
-/// [`modtool_features::icons::generate_icon_library_with_progress`]
-/// (`GENICONLIB`, 43150–43177) into `destination`.
-///
-/// Keeps the original 4-argument signature and the source default (F38
-/// overlay enabled, `parent: None`). Overlay creation failures are logged as a
-/// warning and never abort generation. Use
-/// [`generate_icon_library_with_options`] to pass the editor `parent`/origin,
-/// disable the overlay or observe it with a hook.
-pub fn generate_icon_library_with_resources(
-    lang: Lang,
-    resources: &Resources,
-    library: &IconLibrary,
-    destination: &Path,
-) -> Result<IconLibraryReport, String> {
-    generate_icon_library_with_options(
-        lang,
-        resources,
-        library,
-        destination,
-        GenIconOptions::default(),
-    )
-    .map(|outcome| {
-        if let Some(error) = &outcome.progress_overlay_error {
-            eprintln!("warning: GENICONLIB progress overlay could not be created: {error}");
-        }
-        outcome.report
-    })
-}
-
-/// [`generate_icon_library_with_resources`] with explicit F38 overlay
-/// options (`parent`, `show_progress`, `progress_hook`).
+/// `GENICONLIB` (43150) into `destination`.
 ///
 /// The F38 [`ProgressOverlay`] (`ProgressKind::Main`, 460×87, topmost) is
 /// opened before the backend runs (`_PROGRESSON`, 43152 → 63160–63186) with
@@ -2482,16 +1278,8 @@ pub fn generate_icon_library_with_options(
 ) -> Result<GenIconLibraryOutcome, String> {
     let texts = resources.load_texts(lang).unwrap_or_default();
     let texts = texts.dictionary();
-    let gui = resources.modtool_dir.as_ref().and_then(|dir| {
-        // GUI_TRANSLATE loads `local\trans_<language suffix>.xml` for the
-        // current UI language (English has no dictionary in the shipped
-        // tree, so GT returns the English source keys).
-        GuiTranslations::load(
-            &dir.join("local")
-                .join(format!("trans_{}.xml", lang.suffix())),
-        )
-        .ok()
-    });
+    let local = resources.cache_dir().join("local");
+    let gui = GuiTranslations::load(&local.join(lang.gui_file_name())).ok();
     let t_all = resources
         .editor_files
         .clone()
@@ -2561,7 +1349,10 @@ pub fn select_and_generate_icon_library(
     resources: &Resources,
     library: &IconLibrary,
 ) -> Option<IconLibraryReport> {
-    let destination = select_icon_library_directory(parent, lang, resources)?;
+    let folder = crate::paths::home(resources).join("Icons");
+    let _ = fs::create_dir_all(&folder);
+    let title = translate(lang, "Select destination folder");
+    let destination = pick_folder(parent, &title, &folder)?;
     let options = GenIconOptions::new().with_parent(parent);
     match generate_icon_library_with_options(lang, resources, library, &destination, options) {
         Ok(outcome) => {
