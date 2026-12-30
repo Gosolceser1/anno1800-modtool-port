@@ -562,7 +562,8 @@ mod tests {
         replace->//Replace/Old#x\n\
         replace->//Replace/New#x\n\
         header->//4#Twice\n\
-        percent->//Factory/Productivity#Not again\n";
+        percent->//Factory/Productivity#Not again\n\
+        end->//Replace#end\n";
     const ITEM: &str = "<ModOps><Asset><Template>GuildhouseItem</Template><Values>\
         <Standard><GUID>190001</GUID></Standard><Item><Rarity>Rare</Rarity></Item>\
         <ItemEffect><EffectTargets><Item><GUID>1</GUID></Item><Item><GUID>2</GUID></Item></EffectTargets></ItemEffect>\
@@ -627,11 +628,15 @@ mod tests {
 
     #[test]
     fn the_strip_ends_at_its_bottom() {
-        let many = "int->//Factory/Workforce#Workforce\n".repeat(60);
-        let strip = preview(ITEM, &many, Place::Strip);
+        let many: String = (0..60)
+            .map(|n| format!("int->//Factory/W{n}#Workforce\n"))
+            .collect();
+        let values: String = (0..60).map(|n| format!("<W{n}>5</W{n}>")).collect();
+        let item = ITEM.replace("<Factory>", &format!("<Factory>{values}"));
+        let strip = preview(&item, &many, Place::Strip);
         let last = strip.labels.last().expect("labels").rect;
         assert!(last.y <= STRIP_BOTTOM && last.y + last.h <= STRIP_BOTTOM);
-        let window = preview(ITEM, &many, Place::Window);
+        let window = preview(&item, &many, Place::Window);
         assert_eq!(window.labels.len(), 2 + 2 * 60);
     }
 
