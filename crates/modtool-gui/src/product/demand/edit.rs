@@ -155,7 +155,10 @@ impl PopulationDemandEditor {
                 }
             }
         }
-        let after = doc.to_bytes();
+        let after = match beautify_modops(&doc.to_string()) {
+            Ok(xml) => xml.into_bytes(),
+            Err(error) => return Err(self.fail(format!("err: saveDemandValues(): {error}"))),
+        };
         let modified = after != bytes;
         if modified {
             if let Err(error) = write_atomic(&path, &after) {
@@ -358,7 +361,10 @@ impl PopulationDemandEditor {
         }
         let mut notes = Vec::new();
         if removed {
-            let after = doc.to_bytes();
+            let after = match beautify_modops(&doc.to_string()) {
+                Ok(xml) => xml.into_bytes(),
+                Err(error) => return Err(self.fail(format!("err: delConsumer(): {error}"))),
+            };
             if after != bytes
                 && let Err(error) = write_atomic(&path, &after)
             {

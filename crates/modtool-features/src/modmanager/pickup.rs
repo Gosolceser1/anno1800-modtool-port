@@ -292,7 +292,7 @@ fn extract_first_modop_document(doc: &Document) -> Option<Vec<u8>> {
     let root = wrapper.root_element()?;
     let imported = import_node(&mut wrapper, doc, modop).ok()??;
     wrapper.append_child(root, imported).ok()?;
-    Some(serialize_pretty_bytes(&wrapper))
+    Some(beautify_modops(&wrapper.to_string()).ok()?.into_bytes())
 }
 
 /// Copy the app-relative `data/modgraphics/icons` folder of a mod into
