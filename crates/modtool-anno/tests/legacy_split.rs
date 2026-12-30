@@ -15,8 +15,7 @@ use modtool_anno::legacy_split::{
     TemplateList, builtin_used_templates, bundled_used_templates, find_all_nodes, fix_file,
     format_document, make_file_name, modtool_folders_for_template, parse_legacy_args,
     plan_local_source, read_property_names, read_translator, run_legacy_split,
-    sanitize_comment_text, 
-    serialize_legacy_document, validate_output_root,
+    sanitize_comment_text, serialize_legacy_document, validate_output_root,
 };
 use modtool_core::asset_xml::{Document, NodeId, NodeKind};
 use tempfile::tempdir;
@@ -2767,47 +2766,6 @@ fn legacy_help_and_empty_asset_documents_do_not_panic() {
     );
     let text = error_text(&error);
     assert!(text.contains("assets.xml"), "{text}");
-}
-
-// ---------------------------------------------------------------------------
-// Real retail data (skipped gracefully when absent)
-// ---------------------------------------------------------------------------
-
-struct RealRetail {
-    source: LocalSource,
-    assets: PathBuf,
-}
-
-fn real_retail() -> Option<RealRetail> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let candidates = [
-        (
-            root.join("target/retail-current/data33/data/config/export/main/asset/assets.xml"),
-            root.join("target/retail-current/data27/data/config/export/main/asset/templates.xml"),
-            root.join("target/retail-current/data31/data/config/export/main/asset/properties.xml"),
-            root.join("target/retail-current/data33/data/config/gui/texts_english.xml"),
-        ),
-        (
-            root.join("target/retail-live/data/config/export/main/asset/assets.xml"),
-            root.join("target/retail-live/data/config/export/main/asset/templates.xml"),
-            root.join("target/retail-live/data/config/export/main/asset/properties.xml"),
-            root.join("target/retail-live/data/config/gui/texts_english.xml"),
-        ),
-    ];
-    for (assets, templates, properties, texts) in candidates {
-        if assets.is_file() && templates.is_file() && properties.is_file() && texts.is_file() {
-            return Some(RealRetail {
-                source: LocalSource {
-                    assets: assets.clone(),
-                    templates,
-                    properties,
-                    texts: Some(texts),
-                },
-                assets,
-            });
-        }
-    }
-    None
 }
 
 // ---------------------------------------------------------------------------

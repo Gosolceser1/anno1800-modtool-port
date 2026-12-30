@@ -1140,4 +1140,3 @@ fn evaluate_function(
         }
     }
 }
-

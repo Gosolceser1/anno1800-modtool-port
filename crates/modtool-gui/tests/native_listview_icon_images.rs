@@ -1,4 +1,4 @@
-//! Real Win32 tests for the raw RGBA ListView icon-image APIs in `native.rs`
+//! Real Win32 tests for the raw RGBA ListView icon-image APIs in `native/mod.rs`
 //! (shared `LVSIL_SMALL` `HIMAGELIST` with `listview_set_item_icon`,
 //! `listview_enable_icon_images`, `listview_add_item_icon_rgba`,
 //! `listview_set_item_icon_rgba`, `listview_set_item_icon_index`) and the

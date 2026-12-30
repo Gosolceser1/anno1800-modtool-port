@@ -1,6 +1,7 @@
 //! What `WatchDog.exe` does for `FILTERXML`: find assets by the values below
 //! an XPath expression. Supports the expressions of `filter_all.txt`.
 
+use modtool_tools::watchdog::group_templates;
 use std::collections::HashSet;
 
 use modtool_core::asset_xml::{Document, NodeId, NodeKind};
@@ -463,78 +464,6 @@ fn split_comparison(expr: &str) -> Option<(&str, &str, &str)> {
         index += 1;
     }
     None
-}
-
-/// WatchDog template groups (`G_ALL_*`, `group_templates`).
-fn group_templates(command: &str) -> Option<Vec<&'static str>> {
-    const PRODUCTS: &[&str] = &["Product"];
-    const FARMS: &[&str] = &[
-        "FarmBuilding",
-        "FreeAreaBuilding",
-        "HeavyFreeAreaBuilding",
-        "FreeAreaRecipeBuilding",
-        "FarmBuilding_Arctic",
-        "HeavyFreeAreaBuilding_Arctic",
-        "FreeAreaBuilding_Arctic",
-    ];
-    const FACTORIES: &[&str] = &[
-        "FactoryBuilding7",
-        "FactoryBuilding7_Arctic",
-        "HeavyFactoryBuilding",
-        "SlotFactoryBuilding7",
-        "SlotFactoryBuilding7_Arctic",
-        "FactoryBuilding7_BuildPermit",
-    ];
-    const ITEMS: &[&str] = &[
-        "GuildhouseItem",
-        "HarborOfficeItem",
-        "ShipSpecialist",
-        "TownhallItem",
-        "VehicleItem",
-        "CultureItem",
-        "QuestItem",
-        "ItemSpecialAction",
-    ];
-    const VEHICLES: &[&str] = &["TradeShip", "AirShip", "TradeShipPermit", "WarShip"];
-    const PUBLIC: &[&str] = &[
-        "PowerplantBuilding",
-        "PublicServiceBuilding",
-        "PublicServiceBuildingWithBus",
-        "CityInstitutionBuilding",
-        "CityInstitutionBuilding_Africa",
-        "CultureBuilding",
-        "HarborDepot",
-        "HarborLandingStage7",
-        "HarborLandingStage7_BuildPermit",
-        "DocklandStorageModule",
-        "HarborWarehouse7",
-        "Warehouse",
-        "Guildhouse",
-        "Heater_Arctic",
-        "Market",
-    ];
-    const SKINS: &[&str] = &["Skin"];
-    let mut values: Vec<&'static str> = Vec::new();
-    match command {
-        "*" => {
-            values.extend_from_slice(PRODUCTS);
-            values.extend_from_slice(FARMS);
-            values.extend_from_slice(FACTORIES);
-            values.extend_from_slice(ITEMS);
-            values.extend_from_slice(VEHICLES);
-            values.extend_from_slice(PUBLIC);
-            values.extend_from_slice(SKINS);
-        }
-        ";Product" => values.extend_from_slice(PRODUCTS),
-        ";Farm" => values.extend_from_slice(FARMS),
-        ";Factory" => values.extend_from_slice(FACTORIES),
-        ";Item" => values.extend_from_slice(ITEMS),
-        ";Vehicle" => values.extend_from_slice(VEHICLES),
-        ";Public" => values.extend_from_slice(PUBLIC),
-        ";Skin" => values.extend_from_slice(SKINS),
-        _ => return None,
-    }
-    Some(values)
 }
 
 /// WatchDog `CreateResult` comparison operator (`parse_comparison`).

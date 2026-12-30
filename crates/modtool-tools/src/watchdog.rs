@@ -1991,4 +1991,3 @@ fn parse_comparison(text: &str) -> Result<Comparison, ToolsError> {
         other => Err(ToolsError::InvalidComparison(other.to_owned())),
     }
 }
-

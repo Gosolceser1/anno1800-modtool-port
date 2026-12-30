@@ -118,9 +118,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use modtool_anno::legacy_split::{
-    self, FIXLIST, FixFileReport, FormatReport, Language,
-};
+use modtool_anno::legacy_split::{self, FIXLIST, FixFileReport, FormatReport, Language};
 use modtool_core::asset_xml::{Document, NodeId, NodeKind};
 use serde::Serialize;
 
@@ -921,4 +919,3 @@ pub fn fix_file(base: &mut Document, fix: &Document) -> Result<FixFileReport, To
 pub fn find_all_nodes(document: &Document, asset: NodeId) -> Vec<String> {
     legacy_split::find_all_nodes(document, asset)
 }
-

@@ -136,6 +136,7 @@ fn real_names() -> NameMap {
         ("101282", "Corn Field"),
         ("101253", "Coffee Field"),
         ("101280", "Banana Field"),
+        ("1010569", "Potato Fertility"),
     ]);
     let texts = workspace_root().join("target/retail-live/data/config/gui/texts_english.xml");
     if texts.is_file()
@@ -3069,6 +3070,7 @@ fn factory_index_from_cache_and_assets() {
     let index = FactoryIndex::from_cache_text(
         "100->1;2\n200->3\nbad-line\n",
         "1->10;20\n2->30\n10->40;40\n",
+        "10->Moderate\n",
     );
     assert_eq!(
         index.inputs.get("100"),
