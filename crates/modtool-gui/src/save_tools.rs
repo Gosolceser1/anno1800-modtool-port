@@ -10,7 +10,8 @@ use modtool_features::buildmenu::{
     BuildMenuLayout, UpdateBuildMenusOptions, update_build_menus_with_progress,
 };
 use modtool_features::modmanager::{
-    PickupLayout, mod_get_guid, pickup_mods_internal, remember_production_chains, underscore_mods,
+    PickupLayout, mod_get_guid, pickup_mods_internal, remember_production_chains, sorter,
+    underscore_mods,
 };
 use modtool_features::settings::Settings;
 use modtool_features::translation::GameTextDictionary;
@@ -51,11 +52,13 @@ fn settings(app_root: &Path) -> Settings {
 // Start (_STARTUP 43077-43079)
 // ---------------------------------------------------------------------------
 
-/// The last start-up steps: bring all mods to the chosen load order, collect
-/// the used GUIDs and build the construction menu with the installed mods.
+/// The last start-up steps: take the shared mods over from the game, bring all
+/// mods to the chosen load order, collect the used GUIDs and build the
+/// construction menu with the installed mods.
 pub(crate) fn start_session(resources: &Resources) {
     let home = crate::paths::home(resources);
     let settings = settings(&home);
+    take_over_shared_mods(resources, settings.modtool_first);
     if let Err(error) = underscore_mods(
         &crate::paths::game_dir(resources),
         &crate::paths::new_mods_dir(resources),
@@ -68,6 +71,21 @@ pub(crate) fn start_session(resources: &Resources) {
         eprintln!("warning: {error}");
     }
     refresh_build_menus(resources, &home);
+}
+
+/// The mods that several editors add to, as they are installed in the game
+/// (43072-43075).
+fn take_over_shared_mods(resources: &Resources, modtool_first: bool) {
+    for name in ["0Global", "0GlobalStart", "0Chains", "0Menus"] {
+        let folder = format!("{}{name}", sorter(modtool_first));
+        let source = crate::paths::game_mods_dir(resources).join(&folder);
+        let target = crate::paths::new_mods_dir(resources).join(&folder);
+        if source.is_dir()
+            && let Err(error) = crate::paths::copy_tree(&source, &target)
+        {
+            eprintln!("warning: {}: {error}", target.display());
+        }
+    }
 }
 
 /// Read the user's base GUID again (`$G_BASEGUID`), after a settings change.

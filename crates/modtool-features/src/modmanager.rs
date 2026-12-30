@@ -1,13 +1,11 @@
 //! Mod folders of ModTool and the game: lists and types for the MOD Manager,
-//! switching mods on and off, taking exported mods over into `EditorFiles`,
-//! and splitting faulty mods for the construction menu.
+//! switching mods on and off and taking exported mods over into `EditorFiles`.
 //!
 //! What the original does wrong and this port does right:
 //! * `GETMODTYPE` tested `yard_` twice, so trade routes had no type (47899).
 //! * `MODNAMEGUID` returned the GUID in both fields (66944).
 //! * `UNDERSCOREMODS` has a typo in its mode test (47999); a mod that cannot
 //!   be renamed is reported and does not stop the others.
-//! * `MODCOLLECTFIXMOD` read the file it had just moved away (66953).
 //! * Folder names and GUIDs from lists are checked before anything is deleted,
 //!   and links are never followed.
 
@@ -40,8 +38,6 @@ pub const PACKAGE_DIR_FILE: &str = "package_dir.txt";
 /// Anno Mod Loader metadata file (case-insensitive on Windows; legacy
 /// ModTool wrote `modinfo.Json`).
 pub const MODINFO_FILE: &str = "modinfo.json";
-/// Default `$G_GAME_LANGUAGE` (38955).
-pub const DEFAULT_GAME_LANGUAGE: &str = "german";
 /// `$ODICTCOMPAT` value (44370): reason returned by `MODCHECKCOMPATIBILITY`.
 pub const UNSUPPORTED_REASON: &str = "Unsupported";
 /// EditorFiles folder receiving mods whose type matches no switch branch.
@@ -1790,122 +1786,10 @@ pub fn pickup_mods_internal(
 }
 
 // ---------------------------------------------------------------------------
-// MODCOLLECTFIXMOD (66953–67002)
+// Safe directory copy / move helpers
 // ---------------------------------------------------------------------------
 
-/// Why [`mod_collect_fix_mod`] left a mod untouched (`Return 0`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ModFixSkip {
-    /// Folder name starts with `.` or `-`.
-    HiddenOrDisabled,
-    /// `modtool.tag` exists (ModTool mods are not "Alien").
-    HasModToolTag,
-    /// `data/config/gui/texts_<language>.xml` does not exist.
-    MissingTexts,
-}
-
-/// Result of a successful [`mod_collect_fix_mod`] run.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ModFixReport {
-    /// Rewritten texts file.
-    pub texts_file: PathBuf,
-    /// Replacements performed in the texts file.
-    pub texts_replacements: usize,
-    /// Rewritten `assets.xml`, when it exists.
-    pub assets_file: Option<PathBuf>,
-    /// Replacements performed in `assets.xml`.
-    pub assets_replacements: usize,
-    /// `.guid` backups created (only backups that did not exist before).
-    pub backups_created: Vec<PathBuf>,
-}
-
-/// Outcome of [`mod_collect_fix_mod`].
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ModFixOutcome {
-    /// Files were rewritten.
-    Fixed(ModFixReport),
-    /// Mod skipped (original returned `0`).
-    Skipped(ModFixSkip),
-}
-
-fn replace_bytes(haystack: &[u8], needle: &[u8], replacement: &[u8]) -> (Vec<u8>, usize) {
-    if needle.is_empty() {
-        return (haystack.to_vec(), 0);
-    }
-    let mut output = Vec::with_capacity(haystack.len());
-    let mut count = 0;
-    let mut position = 0;
-    while position < haystack.len() {
-        if position + needle.len() <= haystack.len()
-            && &haystack[position..position + needle.len()] == needle
-        {
-            output.extend_from_slice(replacement);
-            position += needle.len();
-            count += 1;
-        } else {
-            output.push(haystack[position]);
-            position += 1;
-        }
-    }
-    (output, count)
-}
-
-fn replace_texts_guids(bytes: &[u8], mapping: &[(String, String)]) -> (Vec<u8>, usize) {
-    let mut current = bytes.to_vec();
-    let mut total = 0;
-    for (old, new) in mapping {
-        if old.is_empty() || new.is_empty() {
-            continue;
-        }
-        let (next, count) = replace_bytes(
-            &current,
-            format!(">{old}<").as_bytes(),
-            format!(">{new}<").as_bytes(),
-        );
-        current = next;
-        total += count;
-    }
-    (current, total)
-}
-
-fn replace_assets_guids(bytes: &[u8], mapping: &[(String, String)]) -> (Vec<u8>, usize) {
-    let mut current = bytes.to_vec();
-    let mut total = 0;
-    for (old, new) in mapping {
-        if old.is_empty() || new.is_empty() {
-            continue;
-        }
-        for (prefix, suffix) in [('>', '<'), ('"', '"'), ('\'', '\'')] {
-            let needle = format!("{prefix}{old}{suffix}");
-            let replacement = format!("{prefix}{new}{suffix}");
-            let (next, count) = replace_bytes(&current, needle.as_bytes(), replacement.as_bytes());
-            current = next;
-            total += count;
-        }
-    }
-    (current, total)
-}
-
-fn backup_suffix_path(path: &Path) -> PathBuf {
-    let mut name = path.as_os_str().to_os_string();
-    name.push(".guid");
-    PathBuf::from(name)
-}
-
-fn ensure_guid_backup(
-    path: &Path,
-    original: &[u8],
-    backups_created: &mut Vec<PathBuf>,
-) -> Result<(), ModManagerError> {
-    let backup = backup_suffix_path(path);
-    if backup.exists() {
-        return Ok(());
-    }
-    fs::write(&backup, original).map_err(|error| io_error(&backup, error))?;
-    backups_created.push(backup);
-    Ok(())
-}
-
+/// Write a file completely or not at all; links are refused.
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), ModManagerError> {
     if let Ok(metadata) = fs::symlink_metadata(path)
         && is_link_or_reparse(&metadata)
@@ -1933,86 +1817,6 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), ModManagerError> {
     }
     Ok(())
 }
-
-/// `MODCOLLECTFIXMOD($MODROOT, $MOD, $LOWEST)` (66953–67002), dead code in
-/// 5.5, ported as the Alien-mod GUID text fixer.
-///
-/// * Skips folders starting with `.`/`-` ([`ModFixSkip::HiddenOrDisabled`]),
-///   folders with `modtool.tag` ([`ModFixSkip::HasModToolTag`]) and folders
-///   without `data/config/gui/texts_<language>.xml`
-///   ([`ModFixSkip::MissingTexts`], original read error before any rewrite).
-/// * Texts file: replaces every `>{old}<` with `>{new}<`.
-/// * `assets.xml` (when present): replaces every `>{old}<`, `"{old}"` and
-///   `'{old}'` with the new GUID.
-/// * Before the first rewrite of a file copies the original bytes to
-///   `<file>.guid` when that backup does not already exist.
-/// * Replacements work on raw bytes, so UTF-8 BOMs and Windows-1252
-///   characters are preserved; files are replaced atomically and no `.in`
-///   scratch files remain.
-///
-/// The original read the moved-away file and returned 0 for every
-/// mod; this implementation performs the intended fix. The unused `$LOWEST`
-/// argument is not part of the Rust signature.
-pub fn mod_collect_fix_mod(
-    mod_root: &Path,
-    mod_name: &str,
-    problematic_guids: &[(String, String)],
-    language: &str,
-) -> Result<ModFixOutcome, ModManagerError> {
-    validate_mod_folder_name(mod_name)?;
-    if mod_name.starts_with('.') || mod_name.starts_with('-') {
-        return Ok(ModFixOutcome::Skipped(ModFixSkip::HiddenOrDisabled));
-    }
-    let folder = mod_root.join(mod_name);
-    if find_child_ci(&folder, MODTOOL_TAG_FILE).is_some_and(|path| path.exists()) {
-        return Ok(ModFixOutcome::Skipped(ModFixSkip::HasModToolTag));
-    }
-    validate_mod_folder_name(language)
-        .map_err(|_| ModManagerError::InvalidFolderName(language.to_owned()))?;
-    let texts_path = folder
-        .join("data")
-        .join("config")
-        .join("gui")
-        .join(format!("texts_{language}.xml"));
-    let texts_original = match fs::read(&texts_path) {
-        Ok(bytes) => bytes,
-        Err(error) if is_not_found(&error) => {
-            return Ok(ModFixOutcome::Skipped(ModFixSkip::MissingTexts));
-        }
-        Err(error) => return Err(io_error(&texts_path, error)),
-    };
-    let mut backups_created = Vec::new();
-    ensure_guid_backup(&texts_path, &texts_original, &mut backups_created)?;
-    let (texts_fixed, texts_replacements) = replace_texts_guids(&texts_original, problematic_guids);
-    write_atomic(&texts_path, &texts_fixed)?;
-
-    let assets_path = assets_xml_in(&folder);
-    let mut assets_file = None;
-    let mut assets_replacements = 0;
-    match fs::read(&assets_path) {
-        Ok(assets_original) => {
-            ensure_guid_backup(&assets_path, &assets_original, &mut backups_created)?;
-            let (assets_fixed, count) = replace_assets_guids(&assets_original, problematic_guids);
-            write_atomic(&assets_path, &assets_fixed)?;
-            assets_replacements = count;
-            assets_file = Some(assets_path);
-        }
-        Err(error) if is_not_found(&error) => {}
-        Err(error) => return Err(io_error(&assets_path, error)),
-    }
-
-    Ok(ModFixOutcome::Fixed(ModFixReport {
-        texts_file: texts_path,
-        texts_replacements,
-        assets_file,
-        assets_replacements,
-        backups_created,
-    }))
-}
-
-// ---------------------------------------------------------------------------
-// Safe directory copy / move helpers
-// ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 struct CopyStats {
@@ -2080,8 +1884,7 @@ pub struct ModMoveOutcome {
 /// `$APPRES = <app>/res`, `$GGTARGET = <app>/new_mods`,
 /// `$GGPACKAGES = <app>/new_mods_packages`,
 /// `$APPRES & "BonusMods" = <app>/res/BonusMods`, Anno `mods` =
-/// `<anno>/mods`, `$G_MODTOOL_FIRST` and `$G_GAME_LANGUAGE` (default
-/// `german`).
+/// `<anno>/mods` and `$G_MODTOOL_FIRST`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModManager {
     /// `@ScriptDir`: ModTool root.
@@ -2096,14 +1899,12 @@ pub struct ModManager {
     pub bonus_mods_dir: PathBuf,
     /// `$G_MODTOOL_FIRST` (`SORTER()` = `"_"` when true).
     pub modtool_first: bool,
-    /// `$G_GAME_LANGUAGE` (`texts_<language>.xml`).
-    pub language: String,
 }
 
 impl ModManager {
     /// Manager rooted at ModTool `app_dir` and game `anno_dir`, with the
     /// INILOAD defaults (`new_mods`, `new_mods_packages`, `res/BonusMods`,
-    /// `modtool_first = true`, language `german`).
+    /// `modtool_first = true`).
     pub fn new(app_dir: impl Into<PathBuf>, anno_dir: impl Into<PathBuf>) -> Self {
         let app_dir = app_dir.into();
         Self {
@@ -2113,7 +1914,6 @@ impl ModManager {
             app_dir,
             anno_dir: anno_dir.into(),
             modtool_first: true,
-            language: DEFAULT_GAME_LANGUAGE.to_owned(),
         }
     }
 
@@ -2123,27 +1923,9 @@ impl ModManager {
         self
     }
 
-    /// Set `$G_GAME_LANGUAGE`.
-    pub fn with_language(mut self, language: impl Into<String>) -> Self {
-        self.language = language.into();
-        self
-    }
-
     /// Override `$GGTARGET`.
     pub fn with_new_mods_dir(mut self, dir: impl Into<PathBuf>) -> Self {
         self.new_mods_dir = dir.into();
-        self
-    }
-
-    /// Override `$GGPACKAGES`.
-    pub fn with_packages_dir(mut self, dir: impl Into<PathBuf>) -> Self {
-        self.packages_dir = dir.into();
-        self
-    }
-
-    /// Override the bonus-mods folder.
-    pub fn with_bonus_mods_dir(mut self, dir: impl Into<PathBuf>) -> Self {
-        self.bonus_mods_dir = dir.into();
         self
     }
 
@@ -2463,16 +2245,6 @@ impl ModManager {
             dry_run,
         )
     }
-
-    /// [`mod_collect_fix_mod`] using this manager's `$G_GAME_LANGUAGE`.
-    pub fn fix_mod_guids(
-        &self,
-        mod_root: &Path,
-        mod_name: &str,
-        problematic_guids: &[(String, String)],
-    ) -> Result<ModFixOutcome, ModManagerError> {
-        mod_collect_fix_mod(mod_root, mod_name, problematic_guids, &self.language)
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -2549,270 +2321,6 @@ pub fn get_anno_mods(anno_dir: &Path, filter: AnnoModsFilter) -> Vec<String> {
 /// `<anno_dir>/mods` (60219–60234).
 pub fn anno_mods(anno_dir: &Path) -> Vec<String> {
     get_anno_mods(anno_dir, AnnoModsFilter::All)
-}
-
-// ---------------------------------------------------------------------------
-// SPLITMOD (74315–74377)
-// ---------------------------------------------------------------------------
-
-/// Pure filter step of `SPLITMOD` (`74321–74375`): extracts every `<ModOp>`
-/// block from an `assets.xml` text, validates it as a one-ModOp `<ModOps>`
-/// document, and keeps it only when one of the three population/construction
-/// probes matches.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct SplitModFilterReport {
-    /// Kept single-ModOp documents in source order, each wrapped as
-    /// `<ModOps>\n…\n</ModOps>\n` (the text written to the split file).
-    pub kept: Vec<String>,
-    /// Well-formed candidate ModOps discarded because none of the probes matched.
-    pub dropped: usize,
-    /// Candidates whose wrapped text could not be parsed as XML (the legacy
-    /// `_XMLFILEOPEN` failure branch; no file is kept).
-    pub unparsed: usize,
-    /// `<!-- … -->` comment blocks skipped by the line scanner.
-    pub comment_blocks_skipped: usize,
-}
-
-fn split_mod_has_path_and_guid(doc: &Document, node: NodeId, marker: &str) -> bool {
-    if doc
-        .attr(node, "Path")
-        .is_some_and(|path| path.contains(marker))
-        && doc.attr(node, "GUID").is_some()
-    {
-        return true;
-    }
-    doc.child_elements(node)
-        .any(|child| split_mod_has_path_and_guid(doc, child, marker))
-}
-
-/// The three `_XMLGETVALUE` probes of `SPLITMOD` (`74338–74340` / `74363–74365`):
-///
-/// 1. `//*[contains(@Path,'PopulationInputs')]/@GUID`
-/// 2. `//Asset[Template='PopulationLevel7']/Values/Standard/GUID`
-/// 3. `//*[contains(@Path,'ConstructionCategory')]/@GUID`
-fn split_mod_is_relevant(doc: &Document) -> bool {
-    let root = doc.root();
-    if split_mod_has_path_and_guid(doc, root, "PopulationInputs")
-        || split_mod_has_path_and_guid(doc, root, "ConstructionCategory")
-    {
-        return true;
-    }
-    doc.descendants_named(root, "Asset").any(|asset| {
-        doc.child_text(asset, "Template")
-            .is_some_and(|template| template.trim() == "PopulationLevel7")
-            && doc
-                .find_path(asset, &["Values", "Standard", "GUID"])
-                .is_some()
-    })
-}
-
-/// `SPLITMOD` line scanner + probe filter (74320–74375) over `assets_xml`.
-///
-/// Faithful to the legacy scanner's rules: lines containing both `<!--` and
-/// `-->` are skipped, multi-line comments are skipped through their closing
-/// line, a line containing `<ModOp ` and `/>` is a single-line ModOp, and a
-/// line containing `<ModOp ` without `/>` starts a block collected through
-/// the line containing `</ModOp>`. Each candidate is wrapped in
-/// `<ModOps>…</ModOps>` and kept only when one of the three probes matches
-/// and the wrapped document parses.
-///
-/// Fixed legacy defects (documented): a non-self-closing single-line ModOp
-/// (`<ModOp …>…</ModOp>` without `/>`) was truncated to a lone `</ModOp>`
-/// because the `While` loop was skipped; the port keeps the whole line. An
-/// unterminated block at EOF is closed with `</ModOps>` instead of scanning
-/// past the array. Invalid candidates (`_XMLFILEOPEN` failure) are counted as
-/// `unparsed` and never written as stray temp files.
-pub fn filter_split_mod_xml(assets_xml: &str) -> SplitModFilterReport {
-    let lines: Vec<&str> = assets_xml.lines().collect();
-    let mut report = SplitModFilterReport::default();
-    let mut index = 0usize;
-    while index < lines.len() {
-        let line = lines[index];
-        if line.contains("<!--") && line.contains("-->") {
-            report.comment_blocks_skipped += 1;
-            index += 1;
-            continue;
-        }
-        if line.contains("<!--") && !line.contains("-->") {
-            report.comment_blocks_skipped += 1;
-            while index < lines.len() && !lines[index].contains("-->") {
-                index += 1;
-            }
-            if index < lines.len() {
-                index += 1; // consume the closing comment line
-            }
-            continue;
-        }
-        let block: Vec<&str> = if line.contains("<ModOp ") && line.contains("/>") {
-            index += 1;
-            vec![line]
-        } else if line.contains("<ModOp ") {
-            let mut block = vec![line];
-            index += 1;
-            while !block.last().is_some_and(|last| last.contains("</ModOp>")) && index < lines.len()
-            {
-                block.push(lines[index]);
-                index += 1;
-            }
-            block
-        } else {
-            index += 1;
-            continue;
-        };
-        let candidate = format!("<ModOps>\n{}\n</ModOps>\n", block.join("\n"));
-        let Ok(document) = Document::parse(&candidate) else {
-            report.unparsed += 1;
-            continue;
-        };
-        if split_mod_is_relevant(&document) {
-            report.kept.push(candidate);
-        } else {
-            report.dropped += 1;
-        }
-    }
-    report
-}
-
-/// Result of [`split_mod`].
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct SplitModReport {
-    /// Mod folder name scanned (`$MODROOT`).
-    pub mod_folder: String,
-    /// `<mods_root>/<mod_folder>/data/config/export/main/asset/assets.xml`.
-    pub assets_path: PathBuf,
-    /// `<temp_root>/splitmods` directory receiving the kept files.
-    pub output_dir: PathBuf,
-    /// Kept split files (`<mod_folder>%04d.xml`, sequential from `0000`).
-    pub files: Vec<PathBuf>,
-    /// Number of kept ModOps (`files.len()`).
-    pub kept: usize,
-    /// Candidate ModOps discarded because the probes did not match.
-    pub dropped: usize,
-    /// Candidates that failed to parse (counted, not written).
-    pub unparsed: usize,
-    /// Comment blocks skipped by the line scanner.
-    pub comment_blocks_skipped: usize,
-    /// `$ORGFILE` patched in-process via [`crate::buildmenu::apply_menu_modops`],
-    /// when supplied (in-process replacement for `XMLPATCH`, 60209–60218).
-    pub org_file: Option<PathBuf>,
-    /// Patch counters accumulated over the kept ModOps.
-    pub ops_applied: usize,
-    pub ops_skipped_no_match: usize,
-    pub ops_skipped_unsupported: usize,
-    pub patch_warnings: Vec<String>,
-}
-
-/// `SPLITMOD($MODROOT, $ORGFILE)` (74315–74377) — in-process port.
-///
-/// Reads `<mods_root>/<mod_folder>/data/config/export/main/asset/assets.xml`
-/// (normally `<anno_dir>/mods`), filters the ModOps through
-/// [`filter_split_mod_xml`], and writes each kept single-ModOp document to
-/// `<temp_root>/splitmods/<mod_folder>%04d.xml` (index starts at `0000`,
-/// incrementing only for kept ModOps like `$COUNT += 1`). When `org_file` is
-/// supplied each kept ModOp is applied to that document through
-/// [`crate::buildmenu::apply_menu_modops`] (the in-process replacement for
-/// the external `xmltest.exe` call in `XMLPATCH`, 60209–60218) and the
-/// result is written back to `org_file` when at least one operation applied.
-///
-/// Safety: `mod_folder` must be one portable path component
-/// ([`validate_mod_folder_name`]); the output files are always inside
-/// `<temp_root>/splitmods` with safe names. Callers pass a writable sandbox
-/// `temp_root`/`org_file` (never the shipped `ModTool_5.5` tree); the source
-/// `assets.xml` is only read.
-///
-/// Deviations: a missing `assets.xml` returns [`ModManagerError::ModNotFound`]
-/// instead of the legacy silent `Return 0`; candidate files whose XML fails
-/// to parse are counted in `unparsed` and never left on disk (legacy left them
-/// until overwritten); the write order/validation is done before creating the
-/// final file. `$ORGFILE` patch failures/warnings are collected in
-/// `patch_warnings` instead of being ignored.
-pub fn split_mod(
-    mods_root: &Path,
-    mod_folder: &str,
-    temp_root: &Path,
-    org_file: Option<&Path>,
-) -> Result<SplitModReport, ModManagerError> {
-    validate_mod_folder_name(mod_folder)?;
-    let mod_dir = mods_root.join(mod_folder);
-    let assets_path = assets_xml_in(&mod_dir);
-    if !assets_path.is_file() {
-        return Err(ModManagerError::ModNotFound(assets_path));
-    }
-    let bytes = fs::read(&assets_path).map_err(|error| io_error(&assets_path, error))?;
-    let text = String::from_utf8_lossy(&bytes);
-    let filtered = filter_split_mod_xml(&text);
-    let output_dir = temp_root.join("splitmods");
-    fs::create_dir_all(&output_dir).map_err(|error| io_error(&output_dir, error))?;
-
-    let mut report = SplitModReport {
-        mod_folder: mod_folder.to_owned(),
-        assets_path,
-        output_dir: output_dir.clone(),
-        kept: filtered.kept.len(),
-        dropped: filtered.dropped,
-        unparsed: filtered.unparsed,
-        comment_blocks_skipped: filtered.comment_blocks_skipped,
-        org_file: org_file.map(Path::to_path_buf),
-        ..SplitModReport::default()
-    };
-
-    for (index, document) in filtered.kept.iter().enumerate() {
-        let path = output_dir.join(format!("{mod_folder}{index:04}.xml"));
-        fs::write(&path, document.as_bytes()).map_err(|error| io_error(&path, error))?;
-        report.files.push(path);
-    }
-
-    if let Some(org_path) = org_file {
-        let parsed_base = fs::read(org_path).map_err(|error| io_error(org_path, error));
-        let base_bytes = match parsed_base {
-            Ok(bytes) => bytes,
-            Err(error) => {
-                report
-                    .patch_warnings
-                    .push(format!("XMLPATCH base {}: {error}", org_path.display()));
-                return Ok(report);
-            }
-        };
-        let base_text = String::from_utf8_lossy(&base_bytes);
-        let mut base_doc = match Document::parse(&base_text) {
-            Ok(doc) => doc,
-            Err(error) => {
-                report
-                    .patch_warnings
-                    .push(format!("XMLPATCH base {}: {error}", org_path.display()));
-                return Ok(report);
-            }
-        };
-        let mut any_applied = false;
-        for (index, document) in filtered.kept.iter().enumerate() {
-            let Ok(patch_doc) = Document::parse(document) else {
-                report.patch_warnings.push(format!(
-                    "XMLPATCH patch {}: parse failure",
-                    report
-                        .files
-                        .get(index)
-                        .map(|path| path.display().to_string())
-                        .unwrap_or_default()
-                ));
-                continue;
-            };
-            let patch = crate::buildmenu::apply_menu_modops(&mut base_doc, &patch_doc);
-            report.ops_applied += patch.ops_applied;
-            report.ops_skipped_no_match += patch.ops_skipped_no_match;
-            report.ops_skipped_unsupported += patch.ops_skipped_unsupported;
-            any_applied |= patch.ops_applied > 0;
-            report.patch_warnings.extend(
-                patch
-                    .warnings
-                    .into_iter()
-                    .map(|warning| format!("XMLPATCH {}: {warning}", org_path.display())),
-            );
-        }
-        if any_applied {
-            fs::write(org_path, base_doc.to_bytes()).map_err(|error| io_error(org_path, error))?;
-        }
-    }
-    Ok(report)
 }
 
 #[cfg(test)]

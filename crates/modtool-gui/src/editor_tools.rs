@@ -486,14 +486,12 @@ pub(crate) fn splitter_readonly_source(
 /// The mod folders of ModTool and the game with the user's load order.
 pub(crate) fn mod_tools_manager(
     resources: &Resources,
-    lang: Lang,
 ) -> modtool_features::modmanager::ModManager {
     let home = crate::paths::home(resources);
     let settings = modtool_features::settings::Settings::load(&home)
         .map(|load| load.settings)
         .unwrap_or_default();
     modtool_features::modmanager::ModManager::new(&home, crate::paths::game_dir(resources))
-        .with_language(lang.game_language_name())
         .with_new_mods_dir(crate::paths::new_mods_dir(resources))
         .with_modtool_first(settings.modtool_first)
 }

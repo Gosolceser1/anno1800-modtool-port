@@ -41,7 +41,6 @@ pub mod buildmenu_ui;
 pub mod catalog_query;
 pub mod choice;
 pub mod clonefarmfield_ui;
-pub mod collectguids_ui;
 pub mod composer_ui;
 pub mod createmod_ui;
 pub mod demand_ui;
