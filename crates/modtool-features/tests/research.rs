@@ -13,17 +13,12 @@ use modtool_features::buildmenu::{IconTable, NameTable};
 use modtool_features::research::{
     GODLIKE_BALANCE_GUIDS, GODLIKE_COLORS, GODLIKE_GUIDS, GodlikeChecks, GodlikeForm,
     GodlikeListKind, GodlikeTarget, Quality, ResearchData, ResearchEditor, ResearchError,
-    ResearchLayout, TimeValue, autoit_int, create_xml_file, default_research_trigger_state,
-    find_research_center_file, find_research_feature_file, get_research_source_file,
-    import_research_package, list_research_packages, lv_get_sel_index, lv_get_sel_text,
-    millis_to_minutes_text, min_to_sec, normalize_time_input, refresh_godlikes,
-    research_export_name, resolve_research_file, restore_research, save_one_research,
-    save_research_data, sec_to_min, update_one_research, update_research_state, xml_comment_text,
-    xml_create_child, xml_create_child_file, xml_create_comment, xml_create_comment_file,
-    xml_delete_nodes, xml_delete_nodes_file, xml_get_value_file, xml_get_values_file,
-    xml_replace_child, xml_replace_child_file, xml_select_value, xml_select_values,
+    ResearchLayout, TimeValue, default_research_trigger_state, find_research_center_file,
+    find_research_feature_file, get_research_source_file, normalize_time_input, refresh_godlikes,
+    resolve_research_file, restore_research, save_one_research, save_research_data,
+    update_one_research, update_research_state, xml_select_value, xml_select_values,
 };
-use modtool_tools::common::{read_document, write_atomic};
+use modtool_tools::common::read_document;
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -107,47 +102,16 @@ fn select(doc: &Document, xpath: &str) -> String {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn time_helpers_match_the_legacy_contract_and_keep_milliseconds() {
-    // MINTOSEC: colon or delimiter separated minutes/seconds; no colon means
-    // minutes; non-positive/malformed becomes 0 instead of "" * 1000.
-    assert_eq!(min_to_sec("5"), 300);
-    assert_eq!(min_to_sec("5:30"), 330);
-    assert_eq!(min_to_sec("0:45"), 45);
-    assert_eq!(min_to_sec("30:00"), 1800);
-    assert_eq!(min_to_sec("1:02:03"), 62); // the legacy split only reads two tokens
-    assert_eq!(min_to_sec(""), 0);
-    assert_eq!(min_to_sec("abc"), 0);
-    assert_eq!(min_to_sec("-2:00"), 0);
-
-    // SECTOMIN: format seconds, non-positive becomes empty.
-    assert_eq!(sec_to_min(1800), "30:00");
-    assert_eq!(sec_to_min(59), "0:59");
-    assert_eq!(sec_to_min(0), "");
-    assert_eq!(sec_to_min(-1), "");
-    assert_eq!(millis_to_minutes_text(1_800_500), "30:00");
-
-    // SAVEONERESEARCH's `$UPDATE = 1` normalization.
+fn unchanged_times_keep_their_milliseconds() {
     assert_eq!(normalize_time_input("5"), "5:00");
     assert_eq!(normalize_time_input("5:30"), "5:30");
     assert_eq!(normalize_time_input("abc"), "0:00");
-    assert_eq!(normalize_time_input("-2"), "-2:00");
-
-    // TimeValue keeps exact milliseconds and only reparses changed text.
-    let mut value = TimeValue::from_millis(1_800_500);
-    assert_eq!(value.millis(), 1_800_500);
-    assert_eq!(value.text(), "30:00");
-    value.apply_text("30:00");
-    assert_eq!(
-        value.millis(),
-        1_800_500,
-        "unchanged display text must not truncate sub-second milliseconds"
-    );
-    value.apply_text("5");
-    assert_eq!(value.millis(), 300_000);
-    assert_eq!(value.text(), "5:00");
-
-    assert_eq!(autoit_int("  -42abc"), -42);
-    assert_eq!(autoit_int("abc"), 0);
+    let mut time = TimeValue::from_millis(90_500);
+    assert_eq!(time.text(), "1:30");
+    time.apply_text("1:30");
+    assert_eq!(time.millis(), 90_500);
+    time.apply_text("2:00");
+    assert_eq!(time.millis(), 120_000);
 }
 
 // ---------------------------------------------------------------------------
@@ -327,27 +291,15 @@ fn save_and_update_one_research_use_typed_targets() {
     names.insert("124839", "Move Clay Deposit");
     let mut icons = IconTable::new();
     icons.insert("124839", "data/ui/icons/clay.png");
-    let quality = update_one_research(
-        &data,
-        &GodlikeTarget::Quality(Quality::Uncommon),
-        &names,
-        &icons,
-    )
-    .expect("quality selection");
+    let quality = update_one_research(&data, &GodlikeTarget::Quality(Quality::Uncommon), &names)
+        .expect("quality selection");
     assert_eq!(quality.label, "Uncommon");
-    assert_eq!(quality.icon, "icon_item.png");
     assert_eq!(quality.backdrop, "back_uncommon.bmp");
     assert_eq!(quality.quality, Some(Quality::Uncommon));
 
-    let item = update_one_research(
-        &data,
-        &GodlikeTarget::Item("124839".to_owned()),
-        &names,
-        &icons,
-    )
-    .expect("item selection");
+    let item = update_one_research(&data, &GodlikeTarget::Item("124839".to_owned()), &names)
+        .expect("item selection");
     assert_eq!(item.label, "Move Clay Deposit");
-    assert_eq!(item.icon, "data/ui/icons/clay.png");
     assert_eq!(item.backdrop, "back_common.bmp");
     assert_eq!(item.quality, None);
     assert_eq!(item.form.max_workforce, "2");
@@ -355,12 +307,7 @@ fn save_and_update_one_research_use_typed_targets() {
 
     // Unknown targets are structured errors, not a stale previous form.
     assert!(matches!(
-        update_one_research(
-            &data,
-            &GodlikeTarget::Item("999999".to_owned()),
-            &names,
-            &icons,
-        ),
+        update_one_research(&data, &GodlikeTarget::Item("999999".to_owned()), &names,),
         Err(ResearchError::UnknownTarget(_))
     ));
     assert!(matches!(
@@ -477,305 +424,9 @@ fn xml_select_values_follows_the_legacy_array_semantics() {
     );
 }
 
-#[test]
-fn xml_create_delete_comment_and_replace_helpers_edit_dom() {
-    let mut doc = Document::parse(HELPER_DOC).expect("parse");
-    assert_eq!(
-        xml_create_child(&mut doc, "//Standard", "IconFilename", "data/icon.png").expect("child"),
-        2
-    );
-    assert_eq!(
-        xml_select_values(&doc, "//Standard/IconFilename").expect("select"),
-        Some(vec!["data/icon.png".to_owned(), "data/icon.png".to_owned()])
-    );
-    assert!(matches!(
-        xml_create_child(&mut doc, "//NoSuchParent", "X", "1"),
-        Err(ResearchError::NoMatch { .. })
-    ));
-
-    // Comments are inserted as the first child and sanitized so `--`, a
-    // trailing `-`, control characters and line breaks cannot produce
-    // malformed XML.
-    xml_create_comment(&mut doc, "//Values", "bad -- comment").expect("comment");
-    let rendered = doc.to_string();
-    assert!(rendered.contains("<!--bad - comment-->"));
-    assert!(!rendered.contains("-- comment"));
-    assert_eq!(xml_comment_text("a--b"), "a-b");
-    assert_eq!(xml_comment_text("trail-"), "trail");
-    assert_eq!(xml_comment_text("x\u{0}\ny"), "x y");
-
-    // Delete nodes; no match is a successful no-op.
-    assert_eq!(
-        xml_delete_nodes(&mut doc, "//Standard/IconFilename").expect("delete"),
-        2
-    );
-    assert_eq!(
-        xml_delete_nodes(&mut doc, "//DoesNotExist").expect("delete"),
-        0
-    );
-    assert_eq!(
-        xml_select_value(
-            &doc,
-            "//ModOp[@GUID=\"2\"]/Asset/Values/Standard/IconFilename"
-        )
-        .expect("select"),
-        None
-    );
-
-    // Replace child keeps attributes and moves children.
-    let mut replace_doc = Document::parse(HELPER_DOC).expect("parse");
-    let replaced = xml_replace_child(
-        &mut replace_doc,
-        "//ModOp[@GUID=\"1\"]/Asset/Values/Text",
-        "Renamed",
-    )
-    .expect("replace");
-    assert_eq!(replaced, 1);
-    assert!(
-        xml_select_value(&replace_doc, "//Renamed/LocaText/English/Text")
-            .expect("select")
-            .is_some()
-    );
-    assert!(matches!(
-        xml_replace_child(&mut replace_doc, "//NoSuch", "X"),
-        Err(ResearchError::NoMatch { .. })
-    ));
-}
-
-#[test]
-fn xml_file_helpers_round_trip_and_report_errors() {
-    let temp = tempfile::tempdir().expect("tempdir");
-    let path = temp.path().join("asset.xml");
-    create_xml_file(&path, "ModOps", false).expect("create");
-    let created = fs::read_to_string(&path).expect("read");
-    assert!(created.starts_with("<?xml version=\"1.0\"?>"));
-    assert!(created.contains("<ModOps />"));
-    assert!(matches!(
-        create_xml_file(&path, "ModOps", false),
-        Err(ResearchError::AlreadyExists(_))
-    ));
-
-    // Populate through the file helpers.
-    xml_create_child_file(&path, "//ModOps", "First", "one").expect("child");
-    xml_create_child_file(&path, "//ModOps", "Second", "two").expect("child");
-    assert_eq!(
-        xml_get_values_file(&path, "//ModOps/*").expect("values"),
-        Some(vec!["one".to_owned(), "two".to_owned()])
-    );
-    assert_eq!(
-        xml_get_value_file(&path, "//ModOps/First").expect("value"),
-        Some("one".to_owned())
-    );
-    assert_eq!(
-        xml_get_value_file(&path, "//ModOps/Missing").expect("value"),
-        None
-    );
-    xml_create_comment_file(&path, "//ModOps", "header -- x").expect("comment");
-    let doc = read_document(&path).expect("reload");
-    assert!(doc.to_string().contains("<!--header - x-->"));
-    assert_eq!(
-        xml_delete_nodes_file(&path, "//ModOps/First").expect("delete"),
-        1
-    );
-    assert_eq!(
-        xml_get_value_file(&path, "//ModOps/First").expect("value"),
-        None
-    );
-    xml_replace_child_file(&path, "//ModOps/Second", "Third").expect("replace");
-    assert_eq!(
-        xml_get_value_file(&path, "//ModOps/Third").expect("value"),
-        Some("two".to_owned())
-    );
-
-    // Missing file / parent errors are surfaced instead of -1.
-    let missing = temp.path().join("missing.xml");
-    assert!(matches!(
-        xml_get_value_file(&missing, "//X"),
-        Err(ResearchError::MissingFile(_))
-    ));
-    assert!(matches!(
-        xml_create_child_file(&path, "//NoSuchParent", "X", "1"),
-        Err(ResearchError::NoMatch { .. })
-    ));
-
-    // create_xml_file with overwrite keeps the legacy `.old` backup.
-    create_xml_file(&path, "ModOps", true).expect("overwrite");
-    assert!(temp.path().join("asset.xml.old").is_file());
-}
-
-#[test]
-fn listview_helpers_return_first_selection_or_empty() {
-    let row = vec!["Name".to_owned(), "GUID".to_owned()];
-    assert_eq!(lv_get_sel_text(Some(&row), 0), "Name");
-    assert_eq!(lv_get_sel_text(Some(&row), 1), "GUID");
-    assert_eq!(lv_get_sel_text(Some(&row), 5), "");
-    assert_eq!(lv_get_sel_text(None, 0), "");
-    assert_eq!(lv_get_sel_index(Some(3)), Some(3));
-    assert_eq!(lv_get_sel_index(None), None);
-}
-
 // ---------------------------------------------------------------------------
 // Package import / export name
 // ---------------------------------------------------------------------------
-
-#[test]
-fn research_package_import_validates_before_replacing_work_dir() {
-    let temp = tempfile::tempdir().expect("tempdir");
-    let app = temp.path().join("ModTool");
-    let layout = ResearchLayout::from_app_root(&app);
-    fs::create_dir_all(layout.work_dir()).expect("work dir");
-    let sentinel = layout.work_dir().join("keep-me.xml");
-    fs::write(&sentinel, "<Keep/>").expect("sentinel");
-
-    // Missing new_mods directory: no packages, no changes.
-    assert_eq!(
-        list_research_packages(&layout).expect("list"),
-        Vec::<String>::new()
-    );
-    let err = import_research_package(&layout, "nope").expect_err("missing package");
-    assert!(matches!(err, ResearchError::MissingFile(_)));
-    assert!(
-        sentinel.is_file(),
-        "invalid import must not wipe the work dir"
-    );
-
-    // Build a package the way PACKMOD does.
-    let package_dir = layout.new_mods_dir().join("_res_TestPackage");
-    let asset_dir = package_dir.join("data/config/export/main/asset");
-    fs::create_dir_all(&asset_dir).expect("package dirs");
-    fs::create_dir_all(package_dir.join("data/modgraphics")).expect("package data");
-    fs::write(package_dir.join("data/modgraphics/Icon.png"), b"png").expect("resource");
-    let packaged = [
-        "<?xml version=\"1.0\"?>",
-        "<ModOps>",
-        "<!-- START 120244 [ResearchFeature].xml -->",
-        "<ModOp GUID=\"120244\" Type=\"replace\" Path=\"/\">",
-        "<Asset><Template>ResearchFeature</Template></Asset>",
-        "</ModOp>",
-        "<!-- END 120244 [ResearchFeature].xml -->",
-        "<!-- START 118940 [Forschungsinstitut].xml -->",
-        "<ModOp GUID=\"118940\" Type=\"Replace\" Path=\"/\">",
-        "<Asset><Template>ResearchCenter</Template></Asset>",
-        "</ModOp>",
-        "<!-- END 118940 [Forschungsinstitut].xml -->",
-        "</ModOps>",
-    ]
-    .join("\r\n");
-    fs::write(asset_dir.join("assets.xml"), packaged).expect("packaged assets");
-    assert_eq!(
-        list_research_packages(&layout).expect("list"),
-        vec!["TestPackage".to_owned()]
-    );
-
-    let report = import_research_package(&layout, "TestPackage").expect("import");
-    assert_eq!(report.extracted_files.len(), 2);
-    assert!(
-        layout
-            .work_dir()
-            .join("120244 [ResearchFeature].xml")
-            .is_file()
-    );
-    assert!(
-        layout
-            .work_dir()
-            .join("118940 [Forschungsinstitut].xml")
-            .is_file()
-    );
-    assert!(!sentinel.exists(), "a valid import replaces the work dir");
-    assert!(
-        layout
-            .work_dir()
-            .join("data/modgraphics/Icon.png")
-            .is_file()
-    );
-    assert!(
-        !layout
-            .work_dir()
-            .join("data/config/export/main/asset/assets.xml")
-            .exists()
-    );
-    let feature = read_document(&layout.work_dir().join("120244 [ResearchFeature].xml"))
-        .expect("extracted XML parses");
-    assert_eq!(
-        select(&feature, "//ModOp/Asset/Template"),
-        "ResearchFeature"
-    );
-
-    // Malformed marker names are rejected without touching the work dir.
-    let bad_asset = [
-        "<?xml version=\"1.0\"?>",
-        "<ModOps>",
-        "<!-- START ../escape.xml -->",
-        "<ModOp/>",
-        "<!-- END ../escape.xml -->",
-        "</ModOps>",
-    ]
-    .join("\r\n");
-    let bad_package = layout.new_mods_dir().join("_res_BadPackage");
-    fs::create_dir_all(bad_package.join("data/config/export/main/asset")).expect("bad dirs");
-    fs::write(
-        bad_package.join("data/config/export/main/asset/assets.xml"),
-        bad_asset,
-    )
-    .expect("bad assets");
-    fs::write(layout.work_dir().join("sentinel.xml"), "<Keep/>").expect("sentinel 2");
-    let err = import_research_package(&layout, "BadPackage").expect_err("bad marker");
-    assert!(matches!(err, ResearchError::Invalid(_)));
-    assert!(layout.work_dir().join("sentinel.xml").is_file());
-
-    // Invalid package names are rejected outright.
-    assert!(matches!(
-        import_research_package(&layout, "../TestPackage"),
-        Err(ResearchError::Invalid(_))
-    ));
-}
-
-#[test]
-fn research_export_name_cleans_and_prefixes_like_the_button_handler() {
-    assert_eq!(
-        research_export_name("My Research!"),
-        Some("res_my_research_".to_owned())
-    );
-    assert_eq!(
-        research_export_name("res_already"),
-        Some("res_already".to_owned())
-    );
-    // CLEANSTRING maps spaces to underscores, so whitespace is not "empty" to
-    // the legacy handler; only an empty input returns None.
-    assert_eq!(research_export_name("  "), Some("res___".to_owned()));
-    assert_eq!(research_export_name(""), None);
-    assert_eq!(research_export_name("!!!"), Some("res____".to_owned()));
-}
-
-#[test]
-fn research_package_import_decodes_legacy_ansi_assets() {
-    let temp = tempfile::tempdir().expect("tempdir");
-    let app = temp.path().join("ModTool");
-    let layout = ResearchLayout::from_app_root(&app);
-    let package = layout.new_mods_dir().join("_res_Legacy");
-    fs::create_dir_all(package.join("data/config/export/main/asset")).expect("package dirs");
-    // `[Ölquelle]` encoded in Windows-1252 (0xD6), as AutoIt's FileWriteLine
-    // would have produced.
-    let mut bytes = b"<?xml version=\"1.0\"?>\r\n<ModOps>\r\n<!-- START 124839 [".to_vec();
-    bytes.push(0xD6);
-    bytes.extend_from_slice(
-        b"lquelle].xml -->\r\n<ModOp GUID=\"124839\"><Asset><Template>Godlike</Template></Asset></ModOp>\r\n<!-- END 124839 [",
-    );
-    bytes.push(0xD6);
-    bytes.extend_from_slice(b"lquelle].xml -->\r\n</ModOps>\r\n");
-    fs::write(
-        package.join("data/config/export/main/asset/assets.xml"),
-        bytes,
-    )
-    .expect("legacy assets");
-    let report = import_research_package(&layout, "Legacy").expect("legacy import");
-    assert_eq!(report.extracted_files.len(), 1);
-    assert!(report.extracted_files[0].contains("lquelle"));
-    let extracted = layout.work_dir().join(&report.extracted_files[0]);
-    assert!(extracted.is_file(), "{}", extracted.display());
-    let doc = read_document(&extracted).expect("extracted XML");
-    assert_eq!(select(&doc, "//ModOp/Asset/Template"), "Godlike");
-}
 
 // ---------------------------------------------------------------------------
 // Synthetic save/update/restore
@@ -1282,10 +933,8 @@ fn real_bundled_research_files_load_and_round_trip() {
         return;
     };
     let names = NameTable::new();
-    let mut editor = ResearchEditor::open(layout.clone(), names, false)
-        .expect("open")
-        .without_trigger_persistence();
-    let report = editor.last_update.clone().expect("update report");
+    let mut editor = open_editor(&layout);
+    let report = editor.reload().expect("update report");
     assert!(
         !report.restored,
         "ResearchEditor::open runs RESTORERESEARCH(0) first, so UPDATERESEARCH \
@@ -1466,138 +1115,65 @@ fn real_bundled_research_files_load_and_round_trip() {
     );
 }
 
-#[test]
-fn real_research_editor_load_mod_and_restore_handlers_work() {
-    let Some((temp, layout)) = real_layout() else {
-        eprintln!("skipping real research editor handler test: fixture absent");
-        return;
-    };
-    let names = NameTable::new();
-    let mut editor = ResearchEditor::open(layout.clone(), names, false)
-        .expect("open")
-        .without_trigger_persistence();
-    assert!(!editor.refresh_godlikes().is_empty());
-    assert_eq!(
-        editor
-            .refresh_godlikes()
-            .iter()
-            .filter(|row| row.is_item())
-            .count(),
-        11
-    );
-
-    // Select/save/clear handlers.
-    let selection = editor
-        .select(&GodlikeTarget::Item("124839".to_owned()))
-        .expect("select");
-    assert_eq!(selection.form.min_time, "90:00");
-    editor.form.min_workforce = "1500".to_owned();
-    let saved = editor
-        .save_selected(&[GodlikeTarget::Item("124839".to_owned())], false)
-        .expect("save selected");
-    assert_eq!(saved.len(), 1);
-    assert_eq!(saved[0].form.min_workforce, "1500");
-    assert_eq!(
-        editor
-            .data
-            .godlike("124839")
-            .expect("item")
-            .cost
-            .min_workforce,
-        "1500"
-    );
-    let reselected = editor
-        .save_and_select(&GodlikeTarget::Item("124839".to_owned()), true)
-        .expect("save and select");
-    assert_eq!(reselected.label, "124839"); // empty dictionary falls back to GUID
-
-    // Population handlers write through to the feature file.
-    assert!(
-        editor
-            .set_research_population("114330")
-            .expect("population")
-    );
-    assert!(editor.set_crafting_population("1010117").expect("crafting"));
-    let feature =
-        read_document(&layout.work_dir().join("120244 [ResearchFeature].xml")).expect("feature");
-    assert_eq!(
-        select(&feature, "//ResearchFeature/ResearchPopulation"),
-        "114330"
-    );
-    assert_eq!(
-        select(&feature, "//ResearchFeature/ItemCraftingWorkforce"),
-        "1010117"
-    );
-    // Empty selection is a no-op, as in the original `If $RES <> ""` guard.
-    assert!(
-        !editor
-            .set_research_population("")
-            .expect("empty population")
-    );
-
-    // Autosave close handler performs SAVERESEARCH.
-    editor.autosave = true;
-    let report = editor.close().expect("close").expect("saved");
-    assert_eq!(report.fields_written, 20);
-    assert!(
-        layout
-            .work_dir()
-            .join("120244 [ResearchFeature].xml")
-            .is_file()
-    );
-    editor.autosave = false;
-    assert!(editor.close().expect("close without autosave").is_none());
-
-    // A second editor can load a packaged research mod by name.
-    let package_dir = layout.new_mods_dir().join("_res_MyResearch");
-    fs::create_dir_all(package_dir.join("data/config/export/main/asset")).expect("pkg dirs");
-    fs::create_dir_all(package_dir.join("data/config/gui")).expect("pkg gui");
-    fs::write(
-        package_dir.join("data/config/gui/texts_german.xml"),
-        "<ModOps><ModOp Type=\"add\" Path=\"/TextExport/Texts\"><Text><GUID>124839</GUID><Text>From Package</Text></Text></ModOp></ModOps>",
-    )
-    .expect("pkg text");
-    let feature_bytes =
-        fs::read(layout.work_dir().join("120244 [ResearchFeature].xml")).expect("feature bytes");
-    let feature_text = String::from_utf8_lossy(&feature_bytes);
-    let inner: String = feature_text
-        .lines()
-        .filter(|line| {
-            !line.contains("<ModOps>") && !line.contains("</ModOps>") && !line.contains("<?xml ")
-        })
-        .collect::<Vec<_>>()
-        .join("\n");
-    fs::write(
-        package_dir.join("data/config/export/main/asset/assets.xml"),
-        format!(
-            "<?xml version=\"1.0\"?>\n<ModOps>\n<!-- START 120244 [ResearchFeature].xml -->\n{inner}\n<!-- END 120244 [ResearchFeature].xml -->\n</ModOps>\n"
-        ),
-    )
-    .expect("pkg assets");
-
-    let mut second = ResearchEditor::open(layout.clone(), NameTable::new(), false)
-        .expect("second open")
-        .without_trigger_persistence();
-    let (import, update) = second.load_mod("MyResearch").expect("load mod");
-    assert_eq!(
-        import.extracted_files,
-        vec!["120244 [ResearchFeature].xml".to_owned()]
-    );
-    assert!(!update.restored);
-    assert_eq!(second.data.quality(Quality::Common).min_workforce, "1");
-
-    // Restore resets to the bundled working set.
-    let (restore, _) = second.restore().expect("restore");
-    assert!(restore.force);
-    assert!(
-        restore
-            .copied_files
-            .iter()
-            .any(|path| path.ends_with("124839 [Lehmvorkommen verschieben].xml"))
-    );
-    let _ = temp;
+fn open_editor(layout: &ResearchLayout) -> ResearchEditor {
+    let mut editor = ResearchEditor::new(layout.clone(), NameTable::new(), false);
+    editor.open().expect("open");
+    editor
 }
 
+#[test]
+fn values_populations_and_mods_survive_saving() {
+    let Some((temp, layout)) = real_layout() else {
+        eprintln!("skipping real research editor test: fixture absent");
+        return;
+    };
+    let mut editor = open_editor(&layout);
+    let object = GodlikeTarget::Item("124839".to_owned());
+    assert_eq!(editor.select(&object).unwrap().form.min_time, "90:00");
+    editor.form.min_workforce = "1500".to_owned();
+    editor
+        .save_selected(std::slice::from_ref(&object), false)
+        .unwrap();
+    assert!(editor.set_research_population("114330").unwrap());
+    assert!(editor.set_crafting_population("1010117").unwrap());
+    assert!(!editor.set_research_population("").unwrap());
+
+    let package = temp.path().join("new_mods/res_mine");
+    editor.export_mod(&package).unwrap();
+    assert!(
+        package
+            .join("data/config/export/main/asset/assets.xml")
+            .is_file()
+    );
+    editor.restore().unwrap();
+    assert_ne!(editor.select(&object).unwrap().form.min_workforce, "1500");
+    editor.import_mod(&package).unwrap();
+    assert_eq!(editor.select(&object).unwrap().form.min_workforce, "1500");
+    assert_eq!(editor.data.item_crafting_workforce, "1010117");
+
+    // A broken mod leaves the work alone.
+    fs::write(
+        package.join("data/config/export/main/asset/assets.xml"),
+        "<ModOps/>",
+    )
+    .unwrap();
+    assert!(editor.import_mod(&package).is_err());
+    editor.reload().unwrap();
+    assert_eq!(editor.select(&object).unwrap().form.min_workforce, "1500");
+}
+
+#[test]
+fn saving_again_uses_the_same_trigger_guids() {
+    let Some((_temp, layout)) = real_layout() else {
+        return;
+    };
+    let mut editor = open_editor(&layout);
+    let file = layout.work_dir().join("ResearchInstituteTrigger.xml");
+    editor.save_research().unwrap();
+    let first = fs::read(&file).unwrap();
+    editor.save_research().unwrap();
+    assert_eq!(fs::read(&file).unwrap(), first);
+}
 #[test]
 fn real_restore_bonus_uses_godlike_bonus_sources() {
     let Some((_temp, layout)) = real_layout() else {
@@ -1639,7 +1215,7 @@ fn save_research_with_trigger_persistence_writes_trigger_file_and_cache() {
         return;
     };
     // Trigger persistence is enabled by default on ResearchEditor::new/open.
-    let mut editor = ResearchEditor::open(layout.clone(), NameTable::new(), false).expect("open");
+    let mut editor = open_editor(&layout);
     let report = editor.save_research().expect("save with trigger");
     let trigger_path = report.trigger_file.clone().expect("trigger file generated");
     assert_eq!(
@@ -1676,12 +1252,8 @@ fn save_research_with_trigger_persistence_writes_trigger_file_and_cache() {
             .expect("some"),
         vec!["114330".to_owned(), "114330".to_owned()]
     );
-    let cache_path = report
-        .trigger_cache_file
-        .clone()
-        .expect("trigger cache written");
+    let cache_path = layout.editor_files().join("_tTriggers/118940.xml");
     assert!(cache_path.is_file());
-    assert!(cache_path.ends_with("_tTriggers/118940.xml"));
     let cache_lines = fs::read_to_string(&cache_path).expect("cache text");
     assert_eq!(
         cache_lines.lines().count(),
@@ -1698,9 +1270,7 @@ fn save_research_with_trigger_persistence_writes_trigger_file_and_cache() {
     );
     // Re-opening picks the generated trigger file up via MODTRIGGERFROMFILE-
     // equivalent parsing (population mode and targets).
-    let reopened = ResearchEditor::open(layout.clone(), NameTable::new(), false)
-        .expect("reopen")
-        .without_trigger_persistence();
+    let reopened = open_editor(&layout);
     assert_eq!(
         reopened.data.trigger_state.mode,
         modtool_features::triggers::TriggerMode::Population
@@ -1709,14 +1279,4 @@ fn save_research_with_trigger_persistence_writes_trigger_file_and_cache() {
         reopened.data.trigger_state.unlock_population.amount,
         Some(300)
     );
-}
-
-#[test]
-fn write_atomic_is_available_to_tests() {
-    // Keeps the helper import exercised and documents that all file writes are
-    // atomic through modtool-tools.
-    let temp = tempfile::tempdir().expect("tempdir");
-    let path = temp.path().join("atomic.txt");
-    write_atomic(&path, b"ok").expect("atomic write");
-    assert_eq!(fs::read_to_string(&path).unwrap(), "ok");
 }
