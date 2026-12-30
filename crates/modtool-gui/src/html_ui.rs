@@ -44,18 +44,43 @@
 //!   `u`/`ins`/`s`/`strike`/`del`/`sub`/`sup`/`small`/`big`/`code`/`font`/
 //!   `center`/`blockquote`, `ul`/`ol`/`li`, `table`/`tr`/`td`/`th`, `a`
 //!   `href`/`name`/`id`, `img` `src`/`width`/`height`/`align`/`hspace`/
-//!   `vspace`/`alt`, inline `style` declarations and legacy `color`/`face`/
+//!   `vspace`/`alt`, inline `style` declarations, the CSS `font`/`margin`/
+//!   `padding`/`border`/`background` shorthands, legacy `color`/`face`/
 //!   `size`/`align`/`bgcolor`/`link`/`text` attributes, HTML comments,
 //!   Word `o:p` / `<![if …]>` markers, and named/numeric entities
-//!   ([`decode_entities`]). `<style>` CSS rules, scripts, VML and ActiveX are
-//!   not interpreted.
+//!   ([`decode_entities`]). Scripts, VML and ActiveX are not interpreted.
+//! * **in-document `<style>` blocks** are parsed by [`parse_css`] into
+//!   [`HtmlCssRule`]s and cascaded per element ([`resolve_element_style`]):
+//!   compound selectors with tag, `.class`, `#id`, combined `tag.class.class#id`
+//!   and `a:link`, comma lists, specificity `id × 100 + class/pseudo × 10 + tag`
+//!   with source-order tie-breaks, overridden by inline `style`. Supported
+//!   declarations: font family/size/weight/style/`font` shorthand, colour,
+//!   background(-color), `text-align`, `text-decoration`, margins, paddings,
+//!   `border`/`border-width`/`border-color`/`border-style`, `width`/`height`
+//!   (`px`/`pt`/`%`), `line-height`, `text-indent`, `vertical-align`,
+//!   `border-collapse`, `display:none`. This applies the shipped Word CSS
+//!   (`p.MsoNormal`, `p.MsoListParagraphCxSpFirst/Middle/Last`, `a:link`,
+//!   `span.MsoHyperlink`, …) — Word-only conditional-comment blocks
+//!   (`<!--[if !mso]>` VML behavior, `<!--[if gte mso 10]>` table style) and
+//!   `@font-face`/`@page` at-rules stay hidden like in IE.
 //! * the layout engine (pure Rust text measuring through GDI
 //!   `GetTextExtentPoint32W`, see [`HtmlPanel`] evidence helpers) wraps text in
 //!   the content viewport, resolves font sizes/families/weights/italics/
-//!   underlines/strikethrough/colours/backgrounds, paragraph margins, hanging
-//!   indents, list bullets/numbers, horizontal rules, bordered tables and
-//!   word-wrapped cells. The body `bgcolor`/`text`/`link` colours are honoured
-//!   (`#D8CDA4` beige page, `#0563C1` underlined links in the shipped page).
+//!   underlines/strikethrough/colours/backgrounds, per-run `line-height`,
+//!   paragraph margins/paddings/backgrounds/borders, hanging indents, list
+//!   bullets/numbers, horizontal rules (`width`/`align`/`size`/CSS colour),
+//!   CSS table borders/backgrounds/padding/widths, **`colspan`/`rowspan`
+//!   grids** and word-wrapped cells. The body `bgcolor`/`text`/`link` colours
+//!   are honoured (`#D8CDA4` beige page, `#0563C1` underlined links in the
+//!   shipped page).
+//! * **font families follow IE's resolution**: a named family is used only if
+//!   installed as a system font (`EnumFontFamiliesExW`; the bundled
+//!   `BOOKOS.TTF` loaded `FR_PRIVATE|FR_NOT_ENUM` for the GUI controls is
+//!   invisible to IE), then generic families (`serif` → Times New Roman,
+//!   `sans-serif` → Arial, `monospace` → Courier New), else Times New Roman.
+//!   On the reference machine the shipped `"Bookman Old Style",serif` page
+//!   therefore renders in Times New Roman exactly like the live IE screenshots
+//!   (same heading widths, line breaks and page height).
 //! * **images** (`<img src>` resolved relative to the help file's directory,
 //!   `html/`, `res/` and the ModTool directory; BMP/PNG/JPEG decoded with the
 //!   `image` crate already in the workspace) are drawn inline or floated left
@@ -102,26 +127,37 @@
 //!
 //! # HTML subset / rendering deviations from IE
 //!
-//! * No JavaScript, no external CSS stylesheet interpretation, no CSS layout
-//!   engine, no ActiveX/VML: `<style>` blocks and `class` selectors are
-//!   ignored (the shipped Word page carries all visual formatting in inline
-//!   `style` attributes, which are honoured); Word's VML `<v:shape>` blocks
-//!   live inside HTML comments and are skipped, the downlevel-revealed
+//! * No JavaScript, external stylesheets (`<link rel=stylesheet>`), CSS
+//!   layout/positioning, ActiveX or VML: Word's VML `<v:shape>` blocks live
+//!   inside HTML comments and are skipped, the downlevel-revealed
 //!   `<![if !vml]>` fallback `<img>` elements are rendered.
-//! * Text is always wrapped to the viewport (the shipped page's inline
-//!   `style` fonts/colours match the IE screenshots; the page background,
-//!   red 18 pt notice, 24 pt bold editor headings, blue underlined links and
-//!   beige page are reproduced).
+//! * Stylesheet selectors support compound tag/`.class`/`#id`/`:link`
+//!   selectors, comma lists and specificity; descendant/child/sibling
+//!   combinators, attribute selectors and dynamic/structural pseudo-classes
+//!   (`:visited`, `:hover`, `:active`, `:first-child`, …) are parsed as inert
+//!   rules. There is no visited-link tracking (all links use the `:link` /
+//!   body `link` colour). `@font-face`, `@page`, `@media` and other at-rules
+//!   are skipped. CSS borders are uniform (`border`/`border-width` shorthand);
+//!   per-side `border-top/right/bottom/left` variants are ignored. CSS-height
+//!   on blocks is not enforced (table cells honour `height`).
+//! * Text is always wrapped to the viewport; the reference screenshots'
+//!   layout is reproduced down to line breaks (IE's Times New Roman fallback,
+//!   24 pt bold headings, 18 pt red notice, 12 pt body, 19 px line boxes,
+//!   beige page, blue underlined links, Word list indents and 7 pt bullet
+//!   spacers).
 //! * Images are scaled to fit the content width (IE would show a horizontal
 //!   scrollbar for the 849 px screenshots); GIF is not enabled in the
 //!   `image` crate feature set (PNG/JPEG/BMP/DDS via `image` are decoded),
 //!   SVG and other formats show the placeholder box.
 //! * Left-floated (`align=left`) images reserve horizontal space for the
-//!   following lines/paragraphs; complex CSS floats and `vspace`/`hspace`
-//!   nuances are approximated.
-//! * Table `colspan`/`rowspan` and CSS borders are not implemented; `border`
-//!   attributes draw a 1 px grid, `width`/`height`/`bgcolor`/`cellpadding`/
-//!   `align` are honoured.
+//!   following lines/paragraphs; complex CSS floats (`float:`/`position:`) and
+//!   `vspace`/`hspace` nuances are approximated.
+//! * Tables: `colspan`/`rowspan` are laid out on the cell grid (rowspan
+//!   heights are enforced against the spanned rows), `border`/`cellpadding`/
+//!   `cellspacing`/`width`/`height`/`bgcolor` attributes and CSS width,
+//!   padding, background, border and `border-collapse` are honoured; table
+//!   row/col `span` width distribution for spanning cells with explicit widths
+//!   divides the width evenly across the spanned columns.
 //! * The content text is still kept in the read-only `EDIT` window text (used
 //!   by `WM_GETTEXT`, [`HtmlPanel::content_text`], tests and evidence dumps);
 //!   the window itself paints the styled document.
@@ -1059,6 +1095,7 @@ impl HtmlElement {
 }
 
 /// Node of the parsed HTML tree.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq)]
 pub enum HtmlNode {
     Element(HtmlElement),
@@ -4214,7 +4251,7 @@ impl<'a> LayoutEngine<'a> {
         let available = (flow.right - flow.left).max(1);
         let width = match element
             .attr("width")
-            .and_then(|value| parse_css_length(value))
+            .and_then(parse_css_length)
             .or(declared.width)
         {
             Some(length) => resolve_length_px(length, available).clamp(1, available.max(1)),
@@ -4269,11 +4306,7 @@ impl<'a> LayoutEngine<'a> {
         let attr_width = element.attr("width").and_then(|value| {
             let value = value.trim();
             if let Some(percent) = value.strip_suffix('%') {
-                percent
-                    .trim()
-                    .parse::<f32>()
-                    .ok()
-                    .map(|percent| HtmlLength::Percent(percent))
+                percent.trim().parse::<f32>().ok().map(HtmlLength::Percent)
             } else {
                 parse_attr_px(Some(value)).map(|px| HtmlLength::Px(px as f32))
             }
@@ -5940,10 +5973,48 @@ fn paint_to_dc(hwnd: HWND, hdc: HDC, width: i32, height: i32) {
                     if !rect_intersects(&shifted, width, height) {
                         continue;
                     }
+                    let stroke = (*border_width)
+                        .max(1)
+                        .min(((shifted.right - shifted.left) / 2).max(1))
+                        .min(((shifted.bottom - shifted.top) / 2).max(1));
+                    let strips = [
+                        (
+                            shifted.left,
+                            shifted.top,
+                            shifted.right,
+                            shifted.top + stroke,
+                        ),
+                        (
+                            shifted.left,
+                            shifted.bottom - stroke,
+                            shifted.right,
+                            shifted.bottom,
+                        ),
+                        (
+                            shifted.left,
+                            shifted.top + stroke,
+                            shifted.left + stroke,
+                            shifted.bottom - stroke,
+                        ),
+                        (
+                            shifted.right - stroke,
+                            shifted.top + stroke,
+                            shifted.right,
+                            shifted.bottom - stroke,
+                        ),
+                    ];
                     unsafe {
                         let brush = CreateSolidBrush(rgb_to_colorref(*color));
-                        for _ in 0..(*border_width).max(1) {
-                            FrameRect(hdc, &shifted, brush);
+                        for (left, top, right, bottom) in strips {
+                            if right > left && bottom > top {
+                                let strip = RECT {
+                                    left,
+                                    top,
+                                    right,
+                                    bottom,
+                                };
+                                FillRect(hdc, &strip, brush);
+                            }
                         }
                         DeleteObject(brush as HGDIOBJ);
                     }
@@ -7448,5 +7519,112 @@ mod tests {
         let plain = document_from_plain_text("eins\nzwei");
         assert_eq!(plain.root.len(), 2);
         assert!(doc_has_visible_content(&plain));
+    }
+
+    #[test]
+    fn css_parser_cascade_font_shorthand_and_box_styles_parse() {
+        let css = "/* comment */ <!-- @font-face { font-family: X; } \
+            @page WordSection1 { margin: 2cm; } \
+            p.MsoNormal, li.MsoNormal { margin: 0cm 0cm 8pt 0cm; line-height: 105%; \
+                font-size: 11pt; font-family: \"Calibri\", sans-serif; } \
+            a:link { color: #0563C1; text-decoration: underline; } \
+            a:visited { color: #954F72; } \
+            #lead { color: #C00000; } .note { color: #808080; } \
+            p.note.wide { color: #0070C0; } \
+            .desc .child { color: #FF00FF; } -->";
+        let rules = parse_css(css);
+        assert!(!rules.iter().any(|rule| rule.selector.contains("@page")));
+        assert!(!rules.iter().any(|rule| rule.selector.contains("font-face")));
+        let normal = rules
+            .iter()
+            .find(|rule| rule.selector == "p.MsoNormal")
+            .unwrap();
+        assert_eq!(normal.style.margin_top_pt, Some(0.0));
+        assert_eq!(normal.style.margin_bottom_pt, Some(8.0));
+        assert_eq!(normal.style.font_size_pt, Some(11.0));
+        assert_eq!(normal.style.line_height, Some(1.05));
+        assert_eq!(
+            normal.style.font_family.as_deref(),
+            Some("\"Calibri\", sans-serif")
+        );
+        assert_eq!(normal.compound.specificity, 11);
+        let link = rules.iter().find(|rule| rule.selector == "a:link").unwrap();
+        assert!(link.compound.link_pseudo && !link.compound.never_matches);
+        assert_eq!(link.compound.specificity, 11);
+        assert_eq!(link.style.color, Some(0x05_63C1));
+        assert_eq!(link.style.underline, Some(true));
+        let visited = rules
+            .iter()
+            .find(|rule| rule.selector == "a:visited")
+            .unwrap();
+        assert!(visited.compound.never_matches, "no visited-link tracking");
+        let descendant = rules
+            .iter()
+            .find(|rule| rule.selector == ".desc .child")
+            .unwrap();
+        assert!(descendant.compound.never_matches, "combinators unsupported");
+
+        // Cascade: tag < class < tag.class.class < id; later rule merges;
+        // inline style overrides everything.
+        let cascade = parse_css(
+            "p { color: #112233; } .note { color: #808080; } \
+             p.note.wide { color: #0070C0; } #lead { color: #C00000; } \
+             #lead { font-weight: bold; }",
+        );
+        let mut element = HtmlElement {
+            tag: "p".to_owned(),
+            ..HtmlElement::default()
+        };
+        element
+            .attrs
+            .push(("class".to_owned(), "note wide".to_owned()));
+        let style = resolve_element_style(&cascade, &element);
+        assert_eq!(style.color, Some(0x00_70C0));
+        element.attrs.push(("id".to_owned(), "lead".to_owned()));
+        let style = resolve_element_style(&cascade, &element);
+        assert_eq!(style.color, Some(0xC0_0000), "id beats classes and tag");
+        assert_eq!(style.bold, Some(true), "later #lead rule merges");
+        element.style.color = Some(0x12_3456);
+        let style = resolve_element_style(&cascade, &element);
+        assert_eq!(style.color, Some(0x12_3456), "inline style wins");
+
+        // CSS `font` shorthand (used by Word's list bullet spacers).
+        let font = parse_inline_style("font:7.0pt \"Times New Roman\"");
+        assert_eq!(font.font_size_pt, Some(7.0));
+        assert_eq!(font.font_family.as_deref(), Some("\"Times New Roman\""));
+        assert_eq!(font.bold, Some(false));
+        assert_eq!(font.italic, Some(false));
+        let font = parse_inline_style("font: bold italic 12pt/1.2 Arial, sans-serif");
+        assert_eq!(font.font_size_pt, Some(12.0));
+        assert_eq!(font.line_height, Some(1.2));
+        assert_eq!(font.bold, Some(true));
+        assert_eq!(font.italic, Some(true));
+        assert_eq!(font.font_family.as_deref(), Some("Arial, sans-serif"));
+
+        // Padding / border / width / border-collapse declarations.
+        let boxed = parse_inline_style(
+            "padding: 4px 8px; border: 2px solid #804000; width: 50%; \
+             border-collapse: collapse; margin-left: 20px; margin-right: 10px",
+        );
+        assert_eq!(boxed.padding_top_pt, Some(3.0), "4px = 3pt");
+        assert_eq!(boxed.padding_left_pt, Some(6.0), "8px = 6pt");
+        assert_eq!(boxed.border_width_pt, Some(1.5), "2px = 1.5pt");
+        assert_eq!(boxed.border_color, Some(0x80_4000));
+        assert_eq!(boxed.width, Some(HtmlLength::Percent(50.0)));
+        assert!(boxed.border_collapse);
+        assert_eq!(boxed.margin_left_pt, Some(15.0));
+        assert_eq!(boxed.margin_right_pt, Some(7.5));
+        let none_border = parse_inline_style("border: none");
+        assert_eq!(none_border.border_width_pt, Some(0.0));
+
+        // IE-like font-family resolution: missing named fonts fall through to
+        // the generic family, finally Times New Roman.
+        assert_eq!(
+            resolve_font_face("\"Definitely Missing Font 123\",serif"),
+            "times new roman"
+        );
+        assert_eq!(resolve_font_face("monospace"), "courier new");
+        assert_eq!(resolve_font_face("Arial, sans-serif"), "arial");
+        assert_eq!(resolve_font_face(""), "times new roman");
     }
 }

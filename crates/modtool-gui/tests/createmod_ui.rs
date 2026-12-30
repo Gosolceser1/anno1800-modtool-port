@@ -246,7 +246,7 @@ fn make_parent(resources: &Resources, title: &'static str) -> NativeForm {
         style: 0x8000_0000, // WS_POPUP
         exstyle: 0,
         color_key: 0,
-        background: 0x00DA_CF_A7,
+        background: 0x00DA_CFA7,
         function: "CREATEMOD_TEST_PARENT",
         source_line: 0,
     };

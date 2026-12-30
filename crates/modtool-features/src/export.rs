@@ -3639,6 +3639,89 @@ fn append_modops_xml(document: &mut Document, fragment_xml: &str) -> Result<usiz
     Ok(appended)
 }
 
+// ---------------------------------------------------------------------------
+// SAVEPRODUCT warehouse list ModOps (56135–56175)
+// ---------------------------------------------------------------------------
+
+/// Fixed storage-list GUID written by `SAVEPRODUCT` (56164–56175).
+pub const PRODUCT_STORAGE_LIST_GUID: &str = "120055";
+
+/// `Standard/IconFilename` value written by `SAVEPRODUCT` (56050–56056):
+/// `data/modgraphics/icons/icon_<clean lower name>.png`.
+pub fn product_icon_filename(display_name: &str) -> String {
+    format!(
+        "data/modgraphics/icons/icon_{}.png",
+        buildmenu::clean_string(display_name)
+    )
+}
+
+/// `SAVEPRODUCT` 56135–56175 warehouse-list ModOps: for each `(list_guid,
+/// position)` row of `$LPRODUCTLISTS` (column 1 = list GUID, column 2 =
+/// insertion position) emit the three ModOps of the source — `add` to
+/// `/Values/ProductList/List`, `remove` of
+/// `/Values/ProductList/List/Item[Product=<guid>]`, then `add` (empty position)
+/// or `addprevsibling` at `/Values/ProductList/List/Item[Product='<pos>']` —
+/// followed by the fixed `120055` `ProductStorageList/ProductList` triple.
+///
+/// The returned string is indented for insertion inside `<ModOps>` (2-space
+/// indentation like the AutoIt file writes). Returns an empty string when
+/// `guid` is blank. The caller inserts it after `OUTPUTTRIGGERS` and before
+/// `SAVEDEMANDDATA` (Product `app.rs::prepare_product_export`), matching the
+/// original `SAVEPRODUCT` order 56041 → 56135–56175 → 56176.
+pub fn product_list_modops(guid: &str, rows: &[(String, String)]) -> String {
+    let guid = guid.trim();
+    if guid.is_empty() {
+        return String::new();
+    }
+    let guid_attr = escape_xml_text(guid);
+    let mut out = String::new();
+    let push_item_add = |out: &mut String, op_type: &str, list: &str, path: &str| {
+        let list = escape_xml_text(list);
+        let path = escape_xml_text(path);
+        out.push_str(&format!(
+            "  <ModOp Type=\"{op_type}\" GUID=\"{list}\" Path=\"{path}\">\n    <Item>\n      <Product>{guid_attr}</Product>\n    </Item>\n  </ModOp>\n"
+        ));
+    };
+    for (list, position) in rows {
+        let list = list.trim();
+        if list.is_empty() {
+            continue;
+        }
+        push_item_add(&mut out, "add", list, "/Values/ProductList/List");
+        out.push_str(&format!(
+            "  <ModOp Type=\"remove\" GUID=\"{}\" Path=\"/Values/ProductList/List/Item[Product={guid_attr}]\" />\n",
+            escape_xml_text(list)
+        ));
+        let position = position.trim();
+        if position.is_empty() {
+            push_item_add(&mut out, "add", list, "/Values/ProductList/List");
+        } else {
+            push_item_add(
+                &mut out,
+                "addprevsibling",
+                list,
+                &format!("/Values/ProductList/List/Item[Product='{position}']"),
+            );
+        }
+    }
+    push_item_add(
+        &mut out,
+        "add",
+        PRODUCT_STORAGE_LIST_GUID,
+        "/Values/ProductStorageList/ProductList",
+    );
+    out.push_str(&format!(
+        "  <ModOp Type=\"remove\" GUID=\"{PRODUCT_STORAGE_LIST_GUID}\" Path=\"/Values/ProductStorageList/ProductList/Item[Product={guid_attr}]\" />\n"
+    ));
+    push_item_add(
+        &mut out,
+        "add",
+        PRODUCT_STORAGE_LIST_GUID,
+        "/Values/ProductStorageList/ProductList",
+    );
+    out
+}
+
 /// Render every `OUTPUT*` piece and the `ModTool` block onto the save XML.
 ///
 /// This is the in-memory part of the save pipeline: it reads `$SAVENAME`,

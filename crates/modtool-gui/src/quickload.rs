@@ -5,20 +5,31 @@
 //!
 //! The dialog is built with the same generic [`crate::native::NativeForm`]
 //! runtime as the Product editor, so every element is a real Win32 control:
-//! a 780×640 frameless layered popup owned by the parent (the source's
-//! non-preview size, `$GLOBALX = 0`; with `$G_ITEM_PREVIEW = 1` the original
-//! widens the same window to 1140×640, see the deviations), `top_clear`/
-//! `back_*` chrome, six category buttons (`$QLCATBTNS[0..5]`, 46524-46539),
-//! a SysListView32 pick list with the original `Name|GUID|Region| ` columns
-//! and widths (192/84/100/100, 46541-46556), the 12 tag buttons
-//! (`$QL_BTN[0..11]`), fallback icon button (`$SELICON`), count button
-//! (`$QLCOUNT`), native OK/Cancel buttons, mod delete/create-list buttons,
-//! XML finder button, search mode + filter edit + clear, model viewer toggle
-//! and the original list caches (`EditorFiles/_pProducts*`, `_lList*`, ...).
-//! That is the full 42-control table of `QUICKLOAD` (46524-46624) +
-//! `CREATEWINDOW` (67711-67732) in source creation order (43 windows with the
-//! ListView's `SysHeader32`, matching the 43 QuickLoad rows in the live r74
-//! dump), 1:1 for the non-preview dialog.
+//! a frameless layered popup owned by the parent, `top_clear`/`back_*` chrome,
+//! six category buttons (`$QLCATBTNS[0..5]`, 46524-46539), a SysListView32
+//! pick list with the original `Name|GUID|Region| ` columns and widths
+//! (192/84/100/100, 46541-46556), the 12 tag buttons (`$QL_BTN[0..11]`),
+//! fallback icon button (`$SELICON`), count button (`$QLCOUNT`), native
+//! OK/Cancel buttons, mod delete/create-list buttons, XML finder button,
+//! search mode + filter edit + clear, model viewer toggle and the original
+//! list caches (`EditorFiles/_pProducts*`, `_lList*`, ...). That is the full
+//! 42-control table of `QUICKLOAD` (46524-46624) + `CREATEWINDOW`
+//! (67711-67732) in source creation order (43 windows with the ListView's
+//! `SysHeader32`, matching the 43 QuickLoad rows in the live r74 dump).
+//!
+//! Window size and `$GLOBALX` model (46508-46518):
+//!
+//! * preview off (`$G_ITEM_PREVIEW = 0`): **780×640**, `$GLOBALX = 0`, 42
+//!   QuickLoad controls, centred on the owner at
+//!   `owner + ((1600 - 780) / 2, (692 - 640) / 2)` = `(+410, +26)`;
+//! * preview on (`$G_ITEM_PREVIEW = 1`, `open_with_preview(..., true)` /
+//!   `pick_*_preview*`): **1140×640**, `$GLOBALX = 360`, every shifted
+//!   QuickLoad control moved right by 360 (`$BX`/`$DX`), `$QTOP` at x = 16
+//!   with width `$GUIW - 108 = 1032`, `$BTSEARCH` (x = 16) and the finder
+//!   label (x = 40) staying in the left column, and the `QUICKPREVIEW_INTERNAL`
+//!   controls created inside the same window at x = 0..369 (live dump r74:
+//!   1710×960 @150% = 1140×640, preview controls `$PREVICON` 21,78,96,96 ->
+//!   14,52,64,64 etc.), centred at `(+230, +26)`.
 //!
 //! # Behaviour parity (from the live dumps + `QREFRESHLIST`/`UPDATELVICONS`)
 //!
@@ -55,14 +66,50 @@
 //!   `QLGETFILEFILTER($APPMODE)` via [`QuickLoad::open_with_appmode`] /
 //!   [`QuickLoad::set_appmode`].
 //!
-//! Local Search (green edit) filters the current list by name/GUID/region
-//! substring. Global Search (`$G_QUICK_SEARCH_MODE = 1`, the source default;
-//! 39698) approximates `FINDASSET($STEXT, $ODICTVALIDASSETS)` (70669-70710)
-//! plus the `EDITORFROMTEMPLATE` filter: it scans the loaded catalog
-//! (templates from `$__TEMPLATES_*`, 38229-38234) or, without a catalog, all
-//! GUIDs in the `EditorFiles/*/xml.list` caches + `_tAll/*_MOD].xml` names,
-//! matching GUID or display text case-insensitively for queries longer than
-//! one character (`StringLen($STEXT) > 1`).
+//! # Search modes (46751-46795)
+//!
+//! Both modes only evaluate searches longer than one character
+//! (`StringLen($STEXT) > 1`).
+//!
+//! * **Global Search** (`$G_QUICK_SEARCH_MODE = 1`, the source default;
+//!   39698): builds `$ODICTVALIDASSETS` from the `EditorFiles/*/xml.list`
+//!   caches + `_tAll/*_MOD].xml` names (`INITVALIDASSETS` 44265-44282; the
+//!   loaded catalog is only used when no `EditorFiles` root is supplied),
+//!   applies `FINDASSET($STEXT, $ODICTVALIDASSETS)` (case-insensitive substring
+//!   of the GUID or `TEXTFORID(GUID)`, 70699-70708), keeps hits matching
+//!   `EDITORFROMTEMPLATE(MODGETTEMPLATE(E))` (`$__TEMPLATES_*`, 38229-38234)
+//!   or — with `$G_GLOBAL_SEARCH = 1`
+//!   ([`QuickLoad::set_global_asset_search`], set by `GETMODEL` 72577-72579) —
+//!   translated non-editor assets (`TEXTFORID(E) <> E`), writes
+//!   `GUID [TEXTFORID(GUID)].xml` lines (CRLF) to the writable sandbox
+//!   [`quickload_filter_list_path`] (`<work_root>/EditorFiles/_gFilterObjects/
+//!   xml.list`; never the shipped tree) and reads that list back with the
+//!   `$SEARCHFILTER` name/GUID match
+//!   (`QREFRESHLIST($QPICKLIST1, "#_gFilter", 0, "", 1, $STEXT, 1)`), selecting
+//!   row 0. The same sandbox file is what the FilterXML result picker reads
+//!   via `QUICKLOAD("", "#_gFilter", ...)`.
+//! * **Local Search** (green edit): reloads the active category rows and keeps
+//!   only rows whose column 0 (display name) contains the text
+//!   (case-insensitive `StringInStr`, 46780-46787).
+//!
+//! # Selection memory (`$DEFCATELEMARR` / `$ODICTLASTSELECT` / `$G_PREFER_MODS`)
+//!
+//! Cross-dialog tag selection mirrors the AutoIt globals with a resettable
+//! in-process store ([`QuickLoadMemory`], [`quickload_memory`],
+//! [`reset_quickload_memory`]):
+//!
+//! * opening a resolved filter records `$ODICTLASTSELECT[filter] = tag` when
+//!   absent, and reuses the remembered tag when `tag >= 0` (46498-46505);
+//! * clicking `$QL_BTN[T]` updates `$ODICTLASTSELECT[filter] = T`, `$Q_TAG`
+//!   and `$G_PREFER_MODS` (`1` when the caption contains `"MODs"`, 46690-46700);
+//! * clicking a category button stores the current tag in
+//!   `$DEFCATELEMARR[$LASTCAT]` and reloads the new filter with
+//!   `$DEFCATELEMARR[$T]` (initial defaults `[3, 1, 1, 5, 3, 7]`, 46669-46685).
+//!
+//! The store is thread-local (the port UI runs on one thread, so this matches
+//! the globals in the application while isolating parallel test threads);
+//! `$G_PREFER_MODS` also drives `FILENAMEWILD` wrapper lookup in the preview
+//! strip.
 //!
 //! # Tool integrations
 //!
@@ -94,13 +141,34 @@
 //! * F1-F6 (`CHECKKEYBOARD` 52147-52163) select the six category buttons
 //!   `$QLCATBTNS[0..5]`.
 //!
-//! # Item preview strip
+//! # Embedded item preview strip
 //!
-//! [`crate::itempreview_ui::QuickPreview`] (`QUICKPREVIEW_INTERNAL`
-//! 46135-46450 / `QUICKPREVIEW` 46466-46468) shows the selected item's
-//! properties in the 360 px strip left of QuickLoad while `show_preview` is
-//! enabled. It updates on open, selection changes (46745), search/filter,
-//! category/tag refreshes, and closes on accept/cancel/Esc/Close/drop/BTSEARCH.
+//! `QUICKPREVIEW_INTERNAL` (46135-46450) / `QUICKPREVIEW` (46466-46468, called
+//! at 46745) is rendered inside the widened 1140×640 QuickLoad window whenever
+//! `show_preview` (`$G_ITEM_PREVIEW`) is enabled:
+//!
+//! * the preview controls are real children of the QuickLoad window at
+//!   x = 0..369: a 1 px outline (`_GDIPLUS_GRAPHICSDRAWRECT(13, 51, 356, 544)`
+//!   modelled as four 1 px labels), `$PREVICON` (14, 52, 64, 64, icon blended
+//!   over `res/back_factory.bmp` + `Name`/`GUID` tooltip), `$QP_BKLABEL`
+//!   (84, 53, 280, 64, rarity/shade colour), `$QP_NAME` (88, 58, 276, h,
+//!   Arial 11 bold, white or black on shade), `$QP_SECOND` (88, 58 + h, 276,
+//!   24, Arial 11) and the dynamic `QUICKLABEL` rows from the computed
+//!   [`QuickPreviewLayout`];
+//! * the layout comes from
+//!   [`crate::itempreview_ui::build_quick_preview_layout`] over the
+//!   `EditorFiles/_tAll/<ID> *.xml` wrapper (`find_preview_wrapper`, honouring
+//!   `$G_PREFER_MODS`), the dialog's `TEXTFORID` dictionary and
+//!   `res/item_dict.txt`; the icon is resolved through the dialog's
+//!   `$ODICTICONS` (`ICONFORID`);
+//! * it updates on open, selection changes (46745), search/filter,
+//!   category/tag refreshes; a selected GUID without wrapper/GUID hides the
+//!   strip controls honestly; malformed XML is recorded in
+//!   [`QuickLoad::last_preview_error`] without a modal box;
+//! * accept/cancel/Close/Esc-cancel/drop hide the strip together with the
+//!   dialog (Esc with an active search clears the search and keeps the strip,
+//!   as in `CHECKKEYBOARD` 46811-46819); `$BTSEARCH` closes it before F54.
+//!
 //! Enable it with [`QuickLoad::open_with_preview`]`(..., true)`,
 //! [`QuickLoad::set_show_preview`], [`QuickLoad::with_preview`], or the
 //! blocking [`pick_quickload_preview`] / [`pick_import_object_preview`]
@@ -109,8 +177,8 @@
 //! (43785-43788), `FILTERXML` (71128-71145) and the Item editor
 //! `$BTACTIONBUFF` picker (72925-72927) — map to these preview-enabled calls
 //! (in 5.5 `$DO_SHOWPREVIEW` is written but never read by QuickLoad itself).
-//! A selected GUID without an `_tAll` wrapper hides the strip; malformed XML
-//! is recorded in [`QuickLoad::last_preview_error`] without a modal box.
+//! The standalone [`crate::itempreview_ui::QuickPreview`] popup remains
+//! available for callers outside QuickLoad.
 //!
 //! # Blocking picker for editors
 //!
@@ -140,34 +208,51 @@
 //!
 //! # Deliberate deviations / remaining approximations
 //!
-//! * **Preview strip is a separate popup and opt-in.** The source widens
-//!   QuickLoad to 1140 px (`$GLOBALX = 360` while `$G_ITEM_PREVIEW = 1`,
-//!   46511-46516; live dump r74 shows the 1710×960 @150% = 1140×640 window
-//!   with every QuickLoad control shifted right by 360) and places the
-//!   preview controls inside the same window; the port keeps the 780 px
-//!   dialog matching `$GLOBALX = 0` and hosts the 360 px strip in an owned
-//!   layered popup at `(QuickLoad.x - 360, QuickLoad.y)` — the
-//!   `$POS[0] - 360, $POS[1]` arguments QuickLoad passes at 46745. Preview
-//!   defaults off (preserving the existing 780 px API/tests) and maps the
-//!   `$DO_SHOWPREVIEW` call sites to explicit preview-enabled calls.
-//! * **Global Search approximates `FINDASSET`.** The real `FINDASSET`
-//!   iterates `$ODICTVALIDASSETS`, filters through `EDITORFROMTEMPLATE`
-//!   (`$G_GLOBAL_SEARCH = 0`) and writes `EditorFiles/_gFilterObjects/xml.list`
-//!   before reloading `#_gFilter`; the port searches in memory (loaded catalog
-//!   records with an editor-family template, or the EditorFiles caches when
-//!   no catalog is loaded), does not write `_gFilterObjects/xml.list`, and
-//!   matches display names via the port's text fallback. `$G_GLOBAL_SEARCH = 1`
-//!   (include translated non-editor assets) is not modelled.
-//! * **Local Search is slightly broader than the source.** AutoIt deletes
-//!   rows whose column 0 (display name) lacks the typed text (case-insensitive
-//!   `StringInStr`); the port also matches GUID and region substrings, and
-//!   applies any non-empty query instead of waiting for two characters. The
+//! * **Preview strip implementation details.** The source deletes and
+//!   recreates `$CTARR_PREVIEW` controls on every `QUICKPREVIEW_INTERNAL` call
+//!   (`GUICtrlDelete` + `GUICtrlCreate*`) and draws the border with GDI+
+//!   `DrawRect`; the port pre-creates the fixed preview controls plus a hidden
+//!   pool of 40 dynamic label slots (`$QP_L00`..) inside the widened form and
+//!   shows/updates/hides them (rect/text/colour/Arial 200/800 font), and
+//!   models the 1 px outline with four 1 px labels at (13, 51)-(369, 595).
+//!   The standalone `QuickPreview` popup is not used by QuickLoad any more;
+//!   [`QuickLoad::preview_hwnd`] returns the QuickLoad window itself while the
+//!   strip is visible and [`QuickLoad::quick_preview`] exposes a
+//!   [`QuickPreviewPanel`] (layout + icon state). Preview is still opt-in per
+//!   dialog (the port API mirrors `$G_ITEM_PREVIEW` per call rather than a
+//!   process global); toggling [`QuickLoad::set_show_preview`] at runtime
+//!   rebuilds the native form between the 780 and 1140 layouts at the same
+//!   position (closing an open model viewer). `$PREVICON` is blank when no
+//!   `$ODICTICONS` icon exists (like a failed `GUICTRLPUREPNG`), and the
+//!   preview labels use the dialog's `TEXTFORID` dictionary passed to
+//!   `refresh`.
+//! * **Global Search: in-memory approximation rest + sandbox result list.**
+//!   The result list is written to and read back from the sandbox
+//!   `<work_root>/EditorFiles/_gFilterObjects/xml.list` (same path/format as
+//!   the FilterXML picker; the shipped `EditorFiles/_gFilterObjects/xml.LIST`
+//!   is never touched). Differences: when no `EditorFiles` root is supplied
+//!   the candidate GUIDs come from the loaded catalog instead of
+//!   `$ODICTVALIDASSETS`; templates for assets without a catalog record come
+//!   from the `_tAll` wrapper `<Template>` (missing wrapper => not an editor
+//!   template, like `EDITORFROMTEMPLATE("") = 0`); entries in `_tAll` whose
+//!   `Int(file name)` is 0 are skipped; the source's temporary
+//!   `QREFRESHLIST("#_gFilter")` relabels tag buttons while results are shown
+//!   (the port keeps the active category tag buttons); write/read failures are
+//!   recorded in [`QuickLoad::global_filter_error`] silently; `$G_GLOBAL_SEARCH`
+//!   is enabled through [`QuickLoad::set_global_asset_search`] (default 0;
+//!   callers such as `GETMODEL` must opt in).
+//! * **Local Search count.** Matching follows the source's name-only rule for
+//!   queries of at least two characters, but `$QLCOUNT` shows the filtered row
+//!   count; AutoIt reloads the full list first (updating `$QLCOUNT`) and then
+//!   deletes rows from the ListView without refreshing the count text. The
 //!   search box keeps its text when switching categories/tags (source clears
 //!   `$LASTTEXT` and re-applies the filter; equivalent result).
-//! * **Category memory is per-dialog.** The source remembers the last tag per
-//!   category (`$DEFCATELEMARR`, 38307) and per filter (`$ODICTLASTSELECT`,
-//!   46498-46502) in globals shared across dialogs; the port resets the tag to
-//!   `All` when a category button is clicked and has no cross-dialog memory.
+//! * **Selection memory is thread-local and out-of-range tags clamp to All.**
+//!   [`QuickLoadMemory`] mirrors `$DEFCATELEMARR`, `$ODICTLASTSELECT`,
+//!   `$G_PREFER_MODS` and `$Q_TAG` per thread (single UI thread in the app;
+//!   isolated test threads). A remembered/default category tag larger than the
+//!   folder count selects tag 0 (All folders) in the port, whereas the source
+//!   lists all folders without highlighting any tag button.
 //! * **`$SHOWICON` gates only `$SELICON`.** Rows are painted from
 //!   `$ODICTICONS`/`$G_LVICONLIST` independently, exactly as `UPDATELVICONS`
 //!   does; the icon dictionary is loaded synchronously from `Temp/icons.cache`
@@ -800,6 +885,7 @@ fn qpic(
 
 /// Build the QuickLoad control table in AutoIt creation order (source lines in
 /// comments): QUICKLOAD 46524-46624 + CREATEWINDOW 67711-67732.
+#[cfg(test)]
 fn quickload_specs(topmenu: bool) -> Vec<ControlSpec> {
     quickload_specs_for(topmenu, false)
 }
@@ -1351,6 +1437,9 @@ fn preview_control_specs() -> Vec<ControlSpec> {
             "",
             false,
         ));
+    }
+    for spec in &mut specs {
+        spec.function = "QUICKPREVIEW_INTERNAL";
     }
     specs
 }
@@ -1993,7 +2082,8 @@ impl QuickLoad {
             self.form.set_visible_var(var, false);
         }
         for index in 0..QUICK_PREVIEW_LABEL_SLOTS {
-            self.form.set_visible_var(&format!("$QP_L{index:02}"), false);
+            self.form
+                .set_visible_var(&format!("$QP_L{index:02}"), false);
         }
     }
 
@@ -2073,7 +2163,8 @@ impl QuickLoad {
             }
         };
         let dictionary = load_item_dictionary(env.resources);
-        let layout = match build_quick_preview_layout(&document, env.texts, &dictionary, self.lang) {
+        let layout = match build_quick_preview_layout(&document, env.texts, &dictionary, self.lang)
+        {
             Ok(Some(layout)) => layout,
             Ok(None) => {
                 self.close_quick_preview();
@@ -2148,10 +2239,7 @@ impl QuickLoad {
         for index in 0..QUICK_PREVIEW_LABEL_SLOTS {
             let var = format!("$QP_L{index:02}");
             if let Some(label) = layout.labels.get(index) {
-                self.set_rect_var(
-                    &var,
-                    Rect::new(label.x, label.y, label.w, label.h),
-                );
+                self.set_rect_var(&var, Rect::new(label.x, label.y, label.w, label.h));
                 if let Some(hwnd) = self.form.hwnd_by_var(&var) {
                     let font = preview_font(label.weight);
                     unsafe {
@@ -2159,7 +2247,8 @@ impl QuickLoad {
                     }
                 }
                 self.form.set_text(&var, &label.text);
-                self.form.set_fg_color_var(&var, Some(label.fg.unwrap_or(0)));
+                self.form
+                    .set_fg_color_var(&var, Some(label.fg.unwrap_or(0)));
                 if label.bg >= 0 {
                     self.form.set_bk_color_var(&var, Some(label.bg as u32));
                 }
@@ -2495,10 +2584,7 @@ impl QuickLoad {
                 // MODGETTEMPLATE + EDITORFROMTEMPLATE filter, or translated
                 // non-editor assets in `$G_GLOBAL_SEARCH = 1` mode.
                 let template = self.template_for(&guid, env.loaded);
-                let editor = template
-                    .as_deref()
-                    .and_then(editor_from_template)
-                    .is_some();
+                let editor = template.as_deref().and_then(editor_from_template).is_some();
                 let has_text = display != guid;
                 if !editor && !(self.global_asset_search && has_text) {
                     continue;
@@ -3450,7 +3536,7 @@ impl Drop for QuickLoad {
 
 /// Preselect the `initial` row after the first refresh: a GUID or a
 /// case-insensitive display name (the port's `$G_LASTQUICK` equivalent).
-fn preselect_initial(quickload: &mut QuickLoad, initial: &str) {
+fn preselect_initial(quickload: &mut QuickLoad, initial: &str, env: &QuickLoadEnv<'_>) {
     let initial = initial.trim();
     if initial.is_empty() {
         return;
@@ -3462,6 +3548,11 @@ fn preselect_initial(quickload: &mut QuickLoad, initial: &str) {
     {
         quickload.form.listview_select("$QPICKLIST1", index);
         quickload.selected_guid = Some(quickload.items[index].guid.clone());
+        // Keep the selection-dependent UI in sync ($SELICON, mod buttons,
+        // embedded quick preview) after overriding the initial selection.
+        quickload.update_selicon(env);
+        quickload.update_mod_buttons(env.resources);
+        quickload.sync_quick_preview(env);
     }
 }
 
@@ -3624,27 +3715,43 @@ fn pick_quickload_internal<F>(
 where
     F: FnMut(&mut QuickLoad, &QuickLoadEnv<'_>) -> bool,
 {
-    let mut quickload = QuickLoad::open(
-        parent,
-        lang,
-        filter,
-        tag,
-        mode,
-        "",
-        resources,
-        editor_files,
-        loaded,
-        texts,
-    )?;
-    preselect_initial(&mut quickload, initial);
+    // Build the final layout directly (780×640 without preview or the widened
+    // 1140×640 dialog with the embedded strip, centred at owner +
+    // (1600 - width) / 2) instead of resizing after creation.
+    let mut quickload = if show_preview {
+        QuickLoad::open_with_preview(
+            parent,
+            lang,
+            filter,
+            tag,
+            mode,
+            "",
+            resources,
+            editor_files,
+            loaded,
+            texts,
+            true,
+        )?
+    } else {
+        QuickLoad::open(
+            parent,
+            lang,
+            filter,
+            tag,
+            mode,
+            "",
+            resources,
+            editor_files,
+            loaded,
+            texts,
+        )?
+    };
     let env = QuickLoadEnv {
         resources,
         loaded,
         texts,
     };
-    if show_preview {
-        quickload.set_show_preview(&env, true);
-    }
+    preselect_initial(&mut quickload, initial, &env);
     let dialog_hwnd = quickload.form.hwnd;
     let has_parent = !parent.is_null() && unsafe { IsWindow(parent) } != 0;
     if has_parent {
@@ -4066,5 +4173,93 @@ mod tests {
             row_background_colour(&item("1500000099", "TestMod (MOD)", false)),
             Some(COL_INCOMPAT)
         );
+    }
+
+    #[test]
+    fn preview_specs_match_wide_layout_and_quickpreview_controls() {
+        let specs = quickload_specs_for(true, true);
+        // 42 QuickLoad controls + 4 border lines + $PREVICON + $BKLABEL +
+        // name + second line + 40 hidden dynamic-label slots.
+        assert_eq!(specs.len(), 42 + 4 + 4 + QUICK_PREVIEW_LABEL_SLOTS);
+        let by_var = |var: &str| specs.iter().find(|spec| spec.var == var).unwrap();
+        // $GLOBALX = 360 shifted QuickLoad controls (46524-46624, r74 / 1.5).
+        assert_eq!(by_var("$QLCATBTNS[0]").rect, Rect::new(376, 56, 85, 22));
+        assert_eq!(by_var("$QLCATBTNS[5]").rect, Rect::new(822, 56, 85, 22));
+        assert_eq!(by_var("$QPICKLIST1").rect, Rect::new(376, 80, 532, 516));
+        assert_eq!(by_var("$QLSHADE").rect, Rect::new(376, 56, 532, 540));
+        assert_eq!(by_var("$SELICON").rect, Rect::new(954, 56, 128, 128));
+        assert_eq!(by_var("$QL_BTN[0]").rect, Rect::new(930, 190, 176, 25));
+        assert_eq!(
+            by_var("$QL_BTN[11]").rect,
+            Rect::new(930, 190 + 11 * 28, 176, 25)
+        );
+        assert_eq!(by_var("$QLCOUNT").rect, Rect::new(930, 564, 176, 24));
+        assert_eq!(by_var("$OK").rect, Rect::new(930, 592, 84, 25));
+        assert_eq!(by_var("$CANCEL").rect, Rect::new(1022, 592, 84, 25));
+        assert_eq!(
+            by_var("$Q_BT_DELETE_SELECTED").rect,
+            Rect::new(910, 56, 24, 24)
+        );
+        assert_eq!(
+            by_var("$Q_BT_DELETE_SELECTED_WITH_MOD").rect,
+            Rect::new(910, 88, 24, 24)
+        );
+        assert_eq!(
+            by_var("$Q_BT_CREATE_LIST").rect,
+            Rect::new(910, 152, 24, 24)
+        );
+        assert_eq!(by_var("$BTSEARCHMODE").rect, Rect::new(376, 600, 128, 24));
+        assert_eq!(by_var("$ISEARCH").rect, Rect::new(506, 600, 344, 24));
+        assert_eq!(by_var("$BTCLEAR").rect, Rect::new(854, 600, 24, 24));
+        assert_eq!(by_var("$Q_TOGGLE_MODEL").rect, Rect::new(880, 600, 24, 24));
+        // Unshifted controls: title spans 16..1048 (1140 - 108), finder button
+        // and label stay at x = 16 / 40.
+        assert_eq!(by_var("$QTOP").rect, Rect::new(16, 4, 1032, 36));
+        assert_eq!(by_var("$BTSEARCH").rect, Rect::new(16, 596, 16, 32));
+        let footer = specs
+            .iter()
+            .find(|spec| spec.var.is_empty() && spec.text_en == "XML-based asset finder")
+            .unwrap();
+        assert_eq!(footer.rect, Rect::new(40, 596, 256, 32));
+        // Embedded QUICKPREVIEW_INTERNAL controls, hidden until applied.
+        let preview = [
+            ("$QP_BORDER_T", Rect::new(13, 51, 357, 1)),
+            ("$QP_BORDER_B", Rect::new(13, 595, 357, 1)),
+            ("$QP_BORDER_L", Rect::new(13, 51, 1, 545)),
+            ("$QP_BORDER_R", Rect::new(369, 51, 1, 545)),
+            ("$PREVICON", Rect::new(14, 52, 64, 64)),
+            ("$QP_BKLABEL", Rect::new(84, 53, 280, 64)),
+            ("$QP_NAME", Rect::new(88, 58, 276, 24)),
+            ("$QP_SECOND", Rect::new(88, 82, 276, 24)),
+            ("$QP_L00", Rect::new(20, 138, 1, 1)),
+        ];
+        for (var, rect) in preview {
+            let spec = by_var(var);
+            assert_eq!(spec.rect, rect, "{var}");
+            assert!(!spec.visible, "{var} initially hidden");
+            assert_eq!(spec.function, "QUICKPREVIEW_INTERNAL", "{var}");
+        }
+        assert_eq!(by_var("$QP_NAME").font, FontSpec::new(11.0, 800, "Arial"));
+        assert_eq!(by_var("$QP_SECOND").font, FontSpec::new(11.0, 200, "Arial"));
+        assert_eq!(by_var("$QP_L00").font, FontSpec::new(11.0, 200, "Arial"));
+        assert_eq!(by_var("$PREVICON").style_value, 0x80);
+        // TOPMENU = 0 preview layout: pick list moves to y = 56/h = 540 at x=376.
+        let specs = quickload_specs_for(false, true);
+        let pick = specs.iter().find(|spec| spec.var == "$QPICKLIST1").unwrap();
+        assert_eq!(pick.rect, Rect::new(376, 56, 532, 540));
+        let cat = specs
+            .iter()
+            .find(|spec| spec.var == "$QLCATBTNS[0]")
+            .unwrap();
+        assert!(!cat.visible);
+    }
+
+    #[test]
+    fn shared_memory_defaults_match_autoit_globals() {
+        let memory = QuickLoadMemory::default();
+        assert_eq!(memory.category_tags, [3, 1, 1, 5, 3, 7]);
+        assert!(memory.last_select.is_empty());
+        assert!(!memory.prefer_mods);
+        assert_eq!(memory.current_tag, -1);
     }
 }

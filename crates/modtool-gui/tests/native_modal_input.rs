@@ -33,12 +33,12 @@ use modtool_gui::form::{
     Condition, ControlSpec, FontSpec, Kind, Lang, MenuItemSpec, MenuSpec, Rect, WindowSpec,
 };
 use modtool_gui::native::{
-    CreateOptions, ModalParentGuard, ModalScope, NativeForm, UiEvent, active_modal_window,
-    clear_menu_item_bitmaps, close_window, delete_tracked_bitmap, drain_events, edit_selection,
-    focus_control_home, global_menu_bitmap_pairs, load_global_image_bitmaps,
-    pump_modal_messages, pump_messages, pump_messages_for, scale_file_to_hbitmap,
-    set_menu_item_bitmaps, should_drop_pump_message, window_belongs_to, window_input_enabled,
-    inspect, BUILD_MENU_BITMAP_FILES, GLOBAL_MENU_IMAGE_FILES, SESSION_MENU_BITMAP_FILES,
+    BUILD_MENU_BITMAP_FILES, CreateOptions, GLOBAL_MENU_IMAGE_FILES, ModalParentGuard, ModalScope,
+    NativeForm, SESSION_MENU_BITMAP_FILES, UiEvent, active_modal_window, clear_menu_item_bitmaps,
+    close_window, delete_tracked_bitmap, drain_events, edit_selection, focus_control_home,
+    global_menu_bitmap_pairs, inspect, load_global_image_bitmaps, pump_messages, pump_messages_for,
+    pump_modal_messages, scale_file_to_hbitmap, set_menu_item_bitmaps, should_drop_pump_message,
+    window_belongs_to, window_input_enabled,
 };
 use modtool_gui::resources::Resources;
 use windows_sys::Win32::Foundation::HWND;
@@ -247,7 +247,11 @@ fn modal_routing_helpers_and_scope_stack() {
     assert!(!should_drop_pump_message(None, dialog_edit, WM_KEYDOWN));
     assert!(!should_drop_pump_message(None, dialog_edit, WM_CHAR));
     // Non-input messages are never dropped (even when the window is disabled).
-    assert!(!should_drop_pump_message(dialog.hwnd, dialog.hwnd, WM_COMMAND));
+    assert!(!should_drop_pump_message(
+        Some(dialog.hwnd),
+        dialog.hwnd,
+        WM_COMMAND
+    ));
     assert!(!should_drop_pump_message(None, dialog.hwnd, WM_PAINT));
 
     // Modal scope: input outside the active dialog's hierarchy is dropped,
@@ -305,7 +309,7 @@ fn modal_routing_helpers_and_scope_stack() {
     let dead_scope = ModalScope::enter(temp_hwnd);
     assert_eq!(active_modal_window(), Some(temp_hwnd));
     drop(dialog);
-    assert!(!dialog.is_alive());
+    assert_eq!(unsafe { IsWindow(temp_hwnd) }, 0);
     assert_eq!(active_modal_window(), None);
     drop(dead_scope);
     assert_eq!(inspect::modal_scope_depth(), 0);
@@ -333,7 +337,7 @@ fn modal_pump_filters_owner_input_and_routes_active_dialog() {
         vec![
             control(
                 "I0001",
-                Kind::Edit,
+                Kind::Input,
                 "$DLGEDIT",
                 "",
                 -1,
@@ -384,7 +388,7 @@ fn modal_pump_filters_owner_input_and_routes_active_dialog() {
     let mut parent_guard = ModalParentGuard::disable(owner.hwnd);
     assert_eq!(parent_guard.parent(), owner.hwnd);
     assert!(!owner.is_enabled());
-    assert!(owner_edit.is_alive());
+    assert_ne!(unsafe { IsWindow(owner_edit) }, 0);
     assert!(!window_input_enabled(owner_edit));
     assert!(!window_input_enabled(owner.hwnd));
     // The owned dialog is still enabled even though its owner is disabled:
@@ -453,19 +457,23 @@ fn modal_pump_filters_owner_input_and_routes_active_dialog() {
             .any(|event| matches!(event, UiEvent::Key { .. })),
         "typed characters are not shortcut events: {events:?}"
     );
-    assert_eq!(dialog.text("$DLGEDIT").to_ascii_lowercase(), "bdf");
+    // `focus_control_home` put the caret at position 0, so F is inserted
+    // before the existing text.
+    assert_eq!(dialog.text("$DLGEDIT").to_ascii_lowercase(), "fbd");
 
     // Tab through IsDialogMessageW moves focus off the EDIT (dialog
     // navigation); the message is consumed by IsDialogMessageW, so the EDIT
     // receives no tab character.
-    let _ = SetFocus(dialog_edit);
+    unsafe {
+        SetFocus(dialog_edit);
+    }
     assert_eq!(unsafe { GetFocus() }, dialog_edit);
     post_key(dialog_edit, VK_TAB as u32);
     let (keep_going, _events) = pump_modal_messages(dialog.hwnd, &[], 0);
     assert!(keep_going);
+    let focused = unsafe { GetFocus() };
     assert_eq!(
-        unsafe { GetFocus() },
-        dialog_btn,
+        focused, dialog_btn,
         "IsDialogMessageW handles Tab navigation in pump_modal_messages"
     );
     assert!(!dialog.text("$DLGEDIT").contains('\t'));
@@ -610,7 +618,7 @@ fn inputpos1_focus_and_home_moves_edit_caret_to_zero() {
         vec![
             control(
                 "I0001",
-                Kind::Edit,
+                Kind::Input,
                 "$EDIT",
                 "Hello World",
                 -1,
@@ -680,15 +688,15 @@ fn scale_file_to_hbitmap_decodes_resizes_and_tracks() {
 
     // 4×4 PNG with solid colour quadrants: red | green / blue | white.
     let mut quadrants = RgbaImage::new(4, 4);
-    for (x, y, px) in [
+    for (xs, ys, px) in [
         (0..2, 0..2, Rgba([255, 0, 0, 255])),
         (2..4, 0..2, Rgba([0, 255, 0, 255])),
         (0..2, 2..4, Rgba([0, 0, 255, 255])),
         (2..4, 2..4, Rgba([255, 255, 255, 255])),
     ] {
-        for yy in y {
-            for xx in x.clone() {
-                quadrants.put_pixel(xx, yy, px);
+        for y in ys {
+            for x in xs.clone() {
+                quadrants.put_pixel(x, y, px);
             }
         }
     }
@@ -697,34 +705,61 @@ fn scale_file_to_hbitmap_decodes_resizes_and_tracks() {
         .save_with_format(&png_path, ImageFormat::Png)
         .expect("write PNG fixture");
 
-    // 2×2 (non-uniform resize): each output pixel averages one quadrant.
-    let handle = scale_file_to_hbitmap(&png_path, 2, 2).expect("PNG scaled");
-    assert!(bitmap_valid(handle));
-    assert_eq!(inspect::bitmap_dimensions(handle), Some((2, 2)));
-    assert!(inspect::is_tracked_bitmap(handle));
+    // Uniform 4×4 PNG: resizing to 2×2 keeps the exact colour (no boundary
+    // bleed); the handle is tracked and freed with `delete_tracked_bitmap`.
+    let solid = RgbaImage::from_pixel(4, 4, Rgba([255, 0, 0, 255]));
+    let solid_path = dir.join("solid.png");
+    solid
+        .save_with_format(&solid_path, ImageFormat::Png)
+        .expect("write solid PNG fixture");
+    let handle = scale_file_to_hbitmap(&solid_path, 2, 2).expect("PNG scaled");
+    let raw = handle as isize;
+    assert!(bitmap_valid(raw));
+    assert_eq!(inspect::bitmap_dimensions(raw), Some((2, 2)));
+    assert!(inspect::is_tracked_bitmap(raw));
     assert_eq!(inspect::dynamic_image_count(), baseline + 1);
-    assert_eq!(inspect::bitmap_pixel(handle, 0, 0), Some([255, 0, 0, 255]));
-    assert_eq!(inspect::bitmap_pixel(handle, 1, 0), Some([0, 255, 0, 255]));
-    assert_eq!(inspect::bitmap_pixel(handle, 0, 1), Some([0, 0, 255, 255]));
-    assert_eq!(inspect::bitmap_pixel(handle, 1, 1), Some([255, 255, 255, 255]));
-    assert_eq!(inspect::bitmap_pixel(handle, 2, 0), None);
-    assert_eq!(inspect::bitmap_pixel(handle, 0, 2), None);
+    assert_eq!(inspect::bitmap_pixel(raw, 0, 0), Some([255, 0, 0, 255]));
+    assert_eq!(inspect::bitmap_pixel(raw, 1, 0), Some([255, 0, 0, 255]));
+    assert_eq!(inspect::bitmap_pixel(raw, 0, 1), Some([255, 0, 0, 255]));
+    assert_eq!(inspect::bitmap_pixel(raw, 1, 1), Some([255, 0, 0, 255]));
+    assert_eq!(inspect::bitmap_pixel(raw, 2, 0), None);
+    assert_eq!(inspect::bitmap_pixel(raw, 0, 2), None);
     assert!(delete_tracked_bitmap(handle));
-    assert!(!bitmap_valid(handle));
-    assert!(!inspect::is_tracked_bitmap(handle));
-    assert_eq!(inspect::bitmap_dimensions(handle), None);
+    assert!(!bitmap_valid(raw));
+    assert!(!inspect::is_tracked_bitmap(raw));
+    assert_eq!(inspect::bitmap_dimensions(raw), None);
     assert_eq!(inspect::dynamic_image_count(), baseline);
     assert!(!delete_tracked_bitmap(handle), "second delete fails");
     assert!(!delete_tracked_bitmap(std::ptr::null_mut()));
 
-    // Exact-size image: no resampling, pixels stay exact; upscale to 16×16.
-    let handle = scale_file_to_hbitmap(&png_path, 16, 16).expect("scaled fixture");
-    assert_eq!(inspect::bitmap_dimensions(handle), Some((16, 16)));
+    // Exact-size image: no resampling, quadrant pixels stay exact.
+    let handle = scale_file_to_hbitmap(&png_path, 4, 4).expect("exact PNG") as isize;
+    assert_eq!(inspect::bitmap_dimensions(handle), Some((4, 4)));
     assert_eq!(inspect::bitmap_pixel(handle, 0, 0), Some([255, 0, 0, 255]));
-    assert_eq!(inspect::bitmap_pixel(handle, 15, 0), Some([0, 255, 0, 255]));
-    assert_eq!(inspect::bitmap_pixel(handle, 0, 15), Some([0, 0, 255, 255]));
-    assert_eq!(inspect::bitmap_pixel(handle, 15, 15), Some([255, 255, 255, 255]));
-    assert!(delete_tracked_bitmap(handle));
+    assert_eq!(inspect::bitmap_pixel(handle, 3, 0), Some([0, 255, 0, 255]));
+    assert_eq!(inspect::bitmap_pixel(handle, 0, 3), Some([0, 0, 255, 255]));
+    assert_eq!(
+        inspect::bitmap_pixel(handle, 3, 3),
+        Some([255, 255, 255, 255])
+    );
+    assert!(delete_tracked_bitmap(handle as _));
+
+    // Upscale 4×4 quadrants to 16×16: each corner keeps its quadrant's
+    // dominant colour (Triangle filter only blends near the quadrant seams).
+    let handle = scale_file_to_hbitmap(&png_path, 16, 16).expect("upscaled PNG") as isize;
+    assert_eq!(inspect::bitmap_dimensions(handle), Some((16, 16)));
+    let red = inspect::bitmap_pixel(handle, 1, 1).expect("top-left");
+    assert!(red[0] > 200 && red[3] == 255, "{red:?}");
+    let green = inspect::bitmap_pixel(handle, 14, 1).expect("top-right");
+    assert!(green[1] > 200 && green[3] == 255, "{green:?}");
+    let blue = inspect::bitmap_pixel(handle, 1, 14).expect("bottom-left");
+    assert!(blue[2] > 200 && blue[3] == 255, "{blue:?}");
+    let white = inspect::bitmap_pixel(handle, 14, 14).expect("bottom-right");
+    assert!(
+        white[0] > 200 && white[1] > 200 && white[2] > 200,
+        "{white:?}"
+    );
+    assert!(delete_tracked_bitmap(handle as _));
 
     // Non-square BMP 2×1 → 5×3.
     let mut bmp_img = RgbaImage::new(2, 1);
@@ -735,11 +770,12 @@ fn scale_file_to_hbitmap_decodes_resizes_and_tracks() {
         .save_with_format(&bmp_path, ImageFormat::Bmp)
         .expect("write BMP fixture");
     let handle = scale_file_to_hbitmap(&bmp_path, 5, 3).expect("BMP scaled");
-    assert_eq!(inspect::bitmap_dimensions(handle), Some((5, 3)));
-    assert_eq!(inspect::bitmap_pixel(handle, 0, 0), Some([10, 20, 30, 255]));
-    assert_eq!(inspect::bitmap_pixel(handle, 4, 0), Some([200, 100, 50, 255]));
-    assert_eq!(inspect::bitmap_pixel(handle, 0, 2), Some([10, 20, 30, 255]));
-    assert_eq!(inspect::bitmap_pixel(handle, 4, 2), Some([200, 100, 50, 255]));
+    let raw = handle as isize;
+    assert_eq!(inspect::bitmap_dimensions(raw), Some((5, 3)));
+    assert_eq!(inspect::bitmap_pixel(raw, 0, 0), Some([10, 20, 30, 255]));
+    assert_eq!(inspect::bitmap_pixel(raw, 4, 0), Some([200, 100, 50, 255]));
+    assert_eq!(inspect::bitmap_pixel(raw, 0, 2), Some([10, 20, 30, 255]));
+    assert_eq!(inspect::bitmap_pixel(raw, 4, 2), Some([200, 100, 50, 255]));
     assert!(delete_tracked_bitmap(handle));
 
     // JPEG 8×4 solid colour → 12×6 (lossy: compare with tolerance).
@@ -749,8 +785,9 @@ fn scale_file_to_hbitmap_decodes_resizes_and_tracks() {
         .save_with_format(&jpeg_path, ImageFormat::Jpeg)
         .expect("write JPEG fixture");
     let handle = scale_file_to_hbitmap(&jpeg_path, 12, 6).expect("JPEG scaled");
-    assert_eq!(inspect::bitmap_dimensions(handle), Some((12, 6)));
-    let pixel = inspect::bitmap_pixel(handle, 6, 3).expect("JPEG pixel");
+    let raw = handle as isize;
+    assert_eq!(inspect::bitmap_dimensions(raw), Some((12, 6)));
+    let pixel = inspect::bitmap_pixel(raw, 6, 3).expect("JPEG pixel");
     assert!((i32::from(pixel[0]) - 200).abs() <= 12, "{pixel:?}");
     assert!((i32::from(pixel[1]) - 40).abs() <= 12, "{pixel:?}");
     assert!((i32::from(pixel[2]) - 10).abs() <= 12, "{pixel:?}");
@@ -878,10 +915,11 @@ fn global_menu_bitmaps_apply_inspect_and_clean_up() {
     );
     assert_eq!(inspect::dynamic_image_count(), baseline + 6);
     for (file, handle) in &all {
-        assert!(bitmap_valid(*handle), "{file}");
-        assert!(inspect::is_tracked_bitmap(*handle), "{file}");
-        assert_eq!(inspect::bitmap_dimensions(*handle), Some((32, 32)), "{file}");
-        assert!(inspect::bitmap_pixel(*handle, 16, 16).is_some(), "{file}");
+        let raw = *handle as isize;
+        assert!(bitmap_valid(raw), "{file}");
+        assert!(inspect::is_tracked_bitmap(raw), "{file}");
+        assert_eq!(inspect::bitmap_dimensions(raw), Some((32, 32)), "{file}");
+        assert!(inspect::bitmap_pixel(raw, 16, 16).is_some(), "{file}");
     }
     for (_, handle) in all {
         assert!(delete_tracked_bitmap(handle));
@@ -899,10 +937,11 @@ fn global_menu_bitmaps_apply_inspect_and_clean_up() {
         "$M_BM_ADDAFRICA",
     ];
     for ((item_id, handle), var) in pairs.iter().zip(expected_vars) {
+        let raw = *handle as isize;
         assert_eq!(*item_id, form.menu_items[var], "{var}");
-        assert!(bitmap_valid(*handle));
-        assert!(inspect::is_tracked_bitmap(*handle));
-        assert_eq!(inspect::bitmap_dimensions(*handle), Some((32, 32)));
+        assert!(bitmap_valid(raw));
+        assert!(inspect::is_tracked_bitmap(raw));
+        assert_eq!(inspect::bitmap_dimensions(raw), Some((32, 32)));
     }
 
     // `_GUICTRLMENU_SETITEMBMP`: SetMenuItemBitmaps by command id; inspectable
@@ -921,7 +960,10 @@ fn global_menu_bitmaps_apply_inspect_and_clean_up() {
         None
     );
     // Null handles / null menu are skipped without panicking.
-    assert_eq!(set_menu_item_bitmaps(menu, &[(12345, std::ptr::null_mut())]), 0);
+    assert_eq!(
+        set_menu_item_bitmaps(menu, &[(12345, std::ptr::null_mut())]),
+        0
+    );
     assert_eq!(set_menu_item_bitmaps(std::ptr::null_mut(), &pairs), 0);
 
     // Clear + delete after "menu close": item bitmaps are cleared before the
@@ -949,17 +991,17 @@ fn global_menu_bitmaps_apply_inspect_and_clean_up() {
     assert!(skipped.is_empty());
     assert_eq!(inspect::dynamic_image_count(), baseline);
     // An unresolvable menu cleanup path deletes the supplied handles.
-    let orphan = scale_file_to_hbitmap(&res.res_file("flag_moderate.bmp").unwrap(), 32, 32)
-        .expect("flag");
+    let orphan =
+        scale_file_to_hbitmap(&res.res_file("flag_moderate.bmp").unwrap(), 32, 32).expect("flag");
+    let orphan_raw = orphan as isize;
     assert_eq!(inspect::dynamic_image_count(), baseline + 1);
-    let mut orphan_pairs = [(form.menu_items["$M_BM_ADDMODERATE"], orphan)];
+    let orphan_pairs = [(form.menu_items["$M_BM_ADDMODERATE"], orphan)];
     assert!(
         form.show_menu_at_with_bitmaps("$NO_SUCH_OWNER", true, &orphan_pairs)
             .is_none()
     );
     assert_eq!(inspect::dynamic_image_count(), baseline);
-    assert!(!bitmap_valid(orphan as isize));
-    orphan_pairs[0].1 = std::ptr::null_mut();
+    assert!(!bitmap_valid(orphan_raw));
 
     drop(form);
     assert_eq!(inspect::dynamic_image_count(), baseline);

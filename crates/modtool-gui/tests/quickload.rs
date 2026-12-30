@@ -11,7 +11,8 @@ use modtool_gui::form::{Lang, WindowSpec};
 use modtool_gui::native::{CreateOptions, NativeForm, UiEvent};
 use modtool_gui::quickload::{
     QuickLoad, QuickLoadEnv, pick_import_object_preview_with, pick_import_object_with,
-    pick_quickload_preview_with, pick_quickload_with, quickload_work_root,
+    pick_quickload_preview_with, pick_quickload_with, quickload_filter_list_path, quickload_memory,
+    quickload_work_root, reset_quickload_memory,
 };
 use modtool_gui::resources::Resources;
 use modtool_gui::texts::GameTexts;
@@ -91,6 +92,25 @@ fn editor_files(dir: &std::path::Path) -> std::path::PathBuf {
         "3924 [Medicine].xml\n12260 [PerkJackOfAllTraits].xml\n",
     )
     .unwrap();
+    // `_tAll` wrappers (`MODGETTEMPLATE`): the three product fixtures are
+    // Product-template assets so Global Search (`EDITORFROMTEMPLATE`) keeps
+    // them; 501954/3924/12260 intentionally have no wrapper (not editor
+    // templates) and are therefore filtered out of Global Search.
+    fs::create_dir_all(root.join("_tAll")).unwrap();
+    for (guid, name) in [
+        ("1010200", "Fische"),
+        ("1010203", "Seife"),
+        ("1010002", "Sekt"),
+    ] {
+        fs::write(
+            root.join("_tAll").join(format!("{guid} [{name}].xml")),
+            format!(
+                "<ModOps><ModOp Type=\"replace\" GUID=\"{guid}\"><Asset><Template>Product</Template>\
+                 <Values><Standard><GUID>{guid}</GUID></Standard></Values></Asset></ModOp></ModOps>"
+            ),
+        )
+        .unwrap();
+    }
     root
 }
 
@@ -448,10 +468,13 @@ fn editor_dirs(root: &Path) -> Vec<String> {
 
 #[test]
 fn quickload_expands_product_folders_tags_and_list_cache() {
+    reset_quickload_memory();
     let dir = tempfile::tempdir().unwrap();
     let texts = texts(dir.path());
     let _files = editor_files(dir.path());
-    let resources = Resources::default();
+    let mut resources = Resources::default();
+    // Sandbox root for the Global Search `_gFilterObjects/xml.list` write.
+    resources.workspace_root = Some(dir.path().to_path_buf());
     let env = env(&resources, &texts);
     let mut ql = open(dir.path(), "#_pProducts", 1, 0, &texts);
     // QREFRESHLIST: `_pProducts*` folders except `_pProductsAll`, sorted, tags
@@ -531,6 +554,7 @@ fn quickload_expands_product_folders_tags_and_list_cache() {
 
 #[test]
 fn quickload_ok_cancel_double_click_and_warehouse_mode() {
+    reset_quickload_memory();
     let dir = tempfile::tempdir().unwrap();
     let texts = texts(dir.path());
     let _files = editor_files(dir.path());
@@ -629,6 +653,7 @@ fn quickload_ok_cancel_double_click_and_warehouse_mode() {
 
 #[test]
 fn quickload_topmenu_import_shows_categories_and_starts_at_tag_2() {
+    reset_quickload_memory();
     let dir = tempfile::tempdir().unwrap();
     let texts = texts(dir.path());
     let _files = editor_files(dir.path());
@@ -670,6 +695,7 @@ fn quickload_topmenu_import_shows_categories_and_starts_at_tag_2() {
 
 #[test]
 fn quickload_f_keys_categories_and_model_viewer_toggle() {
+    reset_quickload_memory();
     let dir = tempfile::tempdir().unwrap();
     let texts = texts(dir.path());
     let _files = editor_files(dir.path());
@@ -677,14 +703,21 @@ fn quickload_f_keys_categories_and_model_viewer_toggle() {
     let env = env(&resources, &texts);
 
     // F1-F6 map to $QLCATBTNS[0..5] (CHECKKEYBOARD 52147-52163): F1 Products,
-    // F2 Farms, F3 Factories, F4 Items, F5 Vehicles, F6 Public.
+    // F2 Farms, F3 Factories, F4 Items, F5 Vehicles, F6 Public. Category
+    // clicks store the current tag in $DEFCATELEMARR[$LASTCAT] and reload with
+    // $DEFCATELEMARR[$T] (46669-46685), so F1 on the current Products
+    // category keeps the current tag (2 = Luxury -> Champagne).
     let mut ql = open_with(dir.path(), "*", 2, 0, &texts, &resources);
     assert_eq!(ql.category, 0);
     assert_eq!(ql.items.len(), 1, "tag 2 = Luxury -> Champagne");
     assert!(!ql.handle_event(key_event(F1), &env));
     assert_eq!(ql.category, 0);
-    assert_eq!(ql.tag, 0);
-    assert_eq!(ql.items.len(), 3);
+    assert_eq!(ql.tag, 2);
+    assert_eq!(ql.items.len(), 1);
+    assert_eq!(quickload_memory().category_tags[0], 2);
+    // First Farms/Factories/Items/Vehicles/Public clicks use the source
+    // defaults [3, 1, 1, 5, 3, 7]; with no such folders in the fixture the
+    // port clamps out-of-range tags to All.
     for (vk, category) in [(F2, 1usize), (F3, 2), (F4, 3), (F5, 4), (F6, 5)] {
         assert!(!ql.handle_event(key_event(vk), &env));
         assert_eq!(ql.category, category, "vk {vk:#x}");
@@ -694,9 +727,13 @@ fn quickload_f_keys_categories_and_model_viewer_toggle() {
     }
     assert!(!ql.handle_event(key_event(F1), &env));
     assert_eq!(ql.category, 0);
-    assert_eq!(ql.items.len(), 3);
+    assert_eq!(ql.tag, 2);
+    assert_eq!(ql.items.len(), 1);
 
     // F7 toggles the native in-process ModelViewer for the selected item.
+    // Reset the per-thread tag memory so the explicit tag 1 (Basics -> Fish)
+    // is not overridden by the remembered tag 2 recorded above.
+    reset_quickload_memory();
     let mut ql = open_with(dir.path(), "#_pProducts", 1, 0, &texts, &resources);
     assert_eq!(ql.selected_guid.as_deref(), Some("1010200"));
     let button = ql
@@ -764,6 +801,7 @@ fn quickload_f_keys_categories_and_model_viewer_toggle() {
 
 #[test]
 fn quickload_btsearch_opens_native_filterxml_and_returns_results() {
+    reset_quickload_memory();
     let dir = tempfile::tempdir().unwrap();
     let texts = texts(dir.path());
     let _files = editor_files(dir.path());
@@ -832,6 +870,7 @@ fn quickload_btsearch_opens_native_filterxml_and_returns_results() {
 
 #[test]
 fn quickload_delete_selected_mod_in_sandbox_and_guards_shipped_tree() {
+    reset_quickload_memory();
     let dir = tempfile::tempdir().unwrap();
     let texts = texts(dir.path());
     let mut resources = Resources::discover(None, None, None, None, None);
@@ -1000,6 +1039,7 @@ fn quickload_delete_selected_mod_in_sandbox_and_guards_shipped_tree() {
 
 #[test]
 fn pick_quickload_blocking_helper_accept_cancel_empty_and_initial() {
+    reset_quickload_memory();
     let dir = tempfile::tempdir().unwrap();
     let texts = texts(dir.path());
     let files = editor_files(dir.path());
@@ -1121,6 +1161,9 @@ fn pick_quickload_blocking_helper_accept_cancel_empty_and_initial() {
     assert_eq!(unsafe { IsWindowEnabled(parent_hwnd) }, 1);
 
     // `initial` preselects by GUID or display name after the first refresh.
+    // Reset the tag memory so tag 0 (All) is used instead of the remembered
+    // tag 2 from the ImportObject picker above.
+    reset_quickload_memory();
     let result = pick_quickload_with(
         parent_hwnd,
         Lang::English,
@@ -1182,6 +1225,7 @@ fn pick_quickload_blocking_helper_accept_cancel_empty_and_initial() {
 
 #[test]
 fn quickload_create_list_writes_selected_rows_to_sandbox() {
+    reset_quickload_memory();
     let dir = tempfile::tempdir().unwrap();
     let texts = texts(dir.path());
     let files = editor_files(dir.path());
@@ -1327,7 +1371,8 @@ fn quickload_create_list_writes_selected_rows_to_sandbox() {
 }
 
 #[test]
-fn quickload_preview_follows_selection_refresh_and_closes() {
+fn quickload_preview_embeds_strip_in_widened_dialog_and_closes() {
+    reset_quickload_memory();
     let dir = tempfile::tempdir().unwrap();
     let (files, resources, texts) = preview_fixture(dir.path());
     let env = env(&resources, &texts);
@@ -1337,22 +1382,59 @@ fn quickload_preview_follows_selection_refresh_and_closes() {
     assert_eq!(ql.selected_guid.as_deref(), Some("1500000999"));
     assert!(!ql.quick_preview_visible());
     assert!(ql.preview_hwnd().is_none());
+    assert_eq!(window_rect(ql.form.hwnd).2, 780);
+    assert_eq!(window_rect(ql.form.hwnd).3, 640);
+    assert!(
+        ql.form.hwnd_by_var("$QP_NAME").is_none(),
+        "no preview controls in the 780 px layout"
+    );
 
-    // Enabling preview with a selected item that has no `_tAll` wrapper keeps
-    // the strip hidden honestly (no error notice).
+    // Enabling preview rebuilds the form as the widened 1140×640 layout
+    // ($GLOBALX = 360) with the preview strip embedded at x = 0..360. The
+    // selected item has no `_tAll` wrapper → strip hidden honestly; the window
+    // is still widened because `$G_ITEM_PREVIEW = 1` widens regardless.
     ql.set_show_preview(&env, true);
     assert!(ql.show_preview);
+    let (_, _, w, h) = window_rect(ql.form.hwnd);
+    assert_eq!((w, h), (1140, 640));
     assert!(!ql.quick_preview_visible());
     assert!(ql.preview_hwnd().is_none());
     assert!(ql.last_preview_error.is_none());
+    assert!(!ql.form.is_visible_var("$QP_NAME"));
+    // QuickLoad controls shifted +360 (r74 dump / 1.5); left column stays.
+    assert_eq!(control_rect(&ql, "$QLCATBTNS[0]"), (376, 56, 85, 22));
+    assert_eq!(control_rect(&ql, "$QLCATBTNS[5]"), (822, 56, 85, 22));
+    // Explicit "#_pProducts" filter hides the category row (TOPMENU = 0), so
+    // the pick list sits at y = 56 with height 540 (46547).
+    assert_eq!(control_rect(&ql, "$QPICKLIST1"), (376, 56, 532, 540));
+    assert_eq!(control_rect(&ql, "$SELICON"), (954, 56, 128, 128));
+    assert_eq!(control_rect(&ql, "$QL_BTN[0]"), (930, 190, 176, 25));
+    assert_eq!(control_rect(&ql, "$QLCOUNT"), (930, 564, 176, 24));
+    assert_eq!(control_rect(&ql, "$OK"), (930, 592, 84, 25));
+    assert_eq!(control_rect(&ql, "$CANCEL"), (1022, 592, 84, 25));
+    assert_eq!(
+        control_rect(&ql, "$Q_BT_DELETE_SELECTED"),
+        (910, 56, 24, 24)
+    );
+    assert_eq!(control_rect(&ql, "$BTSEARCHMODE"), (376, 600, 128, 24));
+    assert_eq!(control_rect(&ql, "$ISEARCH"), (506, 600, 344, 24));
+    assert_eq!(control_rect(&ql, "$BTCLEAR"), (854, 600, 24, 24));
+    assert_eq!(control_rect(&ql, "$Q_TOGGLE_MODEL"), (880, 600, 24, 24));
+    // Bottom-left finder button/label and the wide title are not shifted.
+    assert_eq!(control_rect(&ql, "$BTSEARCH"), (16, 596, 16, 32));
+    assert_eq!(control_rect(&ql, "$QTOP"), (16, 4, 1032, 36));
+    // Embedded preview frame (`_GDIPLUS_GRAPHICSDRAWRECT(13, 51, 356, 544)`).
+    assert_eq!(control_rect(&ql, "$QP_BORDER_T"), (13, 51, 357, 1));
+    assert_eq!(control_rect(&ql, "$QP_BORDER_L"), (13, 51, 1, 545));
 
-    // Select Other Item (row 1) -> strip appears at (QuickLoad.x - 360, y).
+    // Select Other Item (row 1) → embedded strip appears with source rects.
     select_row(&mut ql, 1, &env);
     assert_eq!(ql.selected_guid.as_deref(), Some("1400000101"));
     assert!(ql.quick_preview_visible());
-    let hwnd1 = ql.preview_hwnd().expect("preview hwnd");
+    assert_eq!(ql.preview_hwnd(), Some(ql.form.hwnd));
     {
         let preview = ql.quick_preview().expect("preview strip");
+        assert_eq!(preview.id, "1400000101");
         assert_eq!(preview.layout.guid, "1400000101");
         assert_eq!(preview.layout.second_line, "Uncommon");
         assert!(
@@ -1367,21 +1449,45 @@ fn quickload_preview_follows_selection_refresh_and_closes() {
                 .label_texts()
                 .contains(&"Affects Brick, Clay")
         );
-        let (ql_x, ql_y, ql_w, ql_h) = window_rect(ql.form.hwnd);
-        let (p_x, p_y, p_w, p_h) = window_rect(preview.hwnd());
-        assert_eq!((ql_w, ql_h), (780, 640));
-        assert_eq!((p_w, p_h), (360, 640));
-        assert_eq!(p_x, ql_x - 360);
-        assert_eq!(p_y, ql_y);
     }
+    // `QUICKPREVIEW_INTERNAL` controls are children of the QuickLoad window:
+    // `$PREVICON` (14, 52, 64, 64), `$BKLABEL` (84, 53, 280, 64), name at
+    // (88, 58, 276, name_h), second line below it, all at x = 0 + $XOFF/$YOFF.
+    assert_eq!(control_rect(&ql, "$PREVICON"), (14, 52, 64, 64));
+    assert_eq!(control_rect(&ql, "$QP_BKLABEL"), (84, 53, 280, 64));
+    let name_h = ql.quick_preview().unwrap().layout.name_rect.h;
+    assert_eq!(control_rect(&ql, "$QP_NAME"), (88, 58, 276, name_h));
+    assert_eq!(control_rect(&ql, "$QP_SECOND"), (88, 58 + name_h, 276, 24));
+    assert_eq!(ql.form.text("$QP_NAME"), "Other Item");
+    assert_eq!(ql.form.text("$QP_SECOND"), "Uncommon");
+    assert!(ql.form.is_visible_var("$QP_BORDER_T"));
+    assert!(ql.form.is_visible_var("$QP_BORDER_R"));
+    assert_eq!(
+        ql.quick_preview().unwrap().layout.rarity_color,
+        modtool_gui::itempreview_ui::COL_UNCOMMON
+    );
+    // Dynamic labels fill the visible slots in layout order; the rest stay
+    // hidden. Slot geometry matches the computed layout.
+    let labels = ql.quick_preview().unwrap().layout.label_texts();
+    assert!(!labels.is_empty());
+    for (index, text) in labels.iter().enumerate() {
+        let var = format!("$QP_L{index:02}");
+        assert!(ql.form.is_visible_var(&var), "{var} visible for {text}");
+        assert_eq!(ql.form.text(&var), *text);
+    }
+    assert!(!ql.form.is_visible_var(&format!("$QP_L{:02}", labels.len())));
+    let first = ql.quick_preview().unwrap().layout.labels[0].clone();
+    assert_eq!(
+        control_rect(&ql, "$QP_L00"),
+        (first.x, first.y, first.w, first.h)
+    );
 
-    // Select Test Item (row 2) -> preview updates to Rare/Affects; the
-    // previous popup is destroyed by the in-place rebuild.
+    // Select Test Item (row 2) → preview updates in place to Rare/Affects; no
+    // dialog/popup window is recreated.
+    let dialog_hwnd = ql.form.hwnd;
     select_row(&mut ql, 2, &env);
     assert_eq!(ql.selected_guid.as_deref(), Some("1400000100"));
-    let hwnd2 = ql.preview_hwnd().expect("preview hwnd");
-    assert_ne!(hwnd2, hwnd1);
-    assert_eq!(unsafe { IsWindow(hwnd1) }, 0);
+    assert_eq!(ql.form.hwnd, dialog_hwnd);
     {
         let preview = ql.quick_preview().expect("preview strip");
         assert_eq!(preview.layout.guid, "1400000100");
@@ -1390,6 +1496,8 @@ fn quickload_preview_follows_selection_refresh_and_closes() {
         assert!(labels.contains(&"Equipped in Guildhouse"), "{labels:?}");
         assert!(labels.contains(&"Affects Brick, Clay"), "{labels:?}");
     }
+    assert_eq!(ql.form.text("$QP_NAME"), "Test Item");
+    assert_eq!(ql.form.text("$QP_SECOND"), "Rare");
 
     // Search refresh updates the preview for the filtered selection.
     ql.search = "test".to_owned();
@@ -1401,13 +1509,17 @@ fn quickload_preview_follows_selection_refresh_and_closes() {
             .map(|preview| preview.layout.guid.as_str()),
         Some("1400000100")
     );
-    // Empty result hides and destroys the strip (no stale preview).
+    // Empty result hides the preview controls (no stale preview); the widened
+    // window remains 1140×640.
     ql.search = "zzz".to_owned();
     ql.refresh(&env);
     assert!(ql.items.is_empty());
     assert!(!ql.quick_preview_visible());
+    assert!(ql.quick_preview().is_none());
     assert!(ql.preview_hwnd().is_none());
-    assert_eq!(unsafe { IsWindow(hwnd2) }, 0);
+    assert!(!ql.form.is_visible_var("$QP_NAME"));
+    assert!(!ql.form.is_visible_var("$QP_BORDER_T"));
+    assert_eq!(window_rect(ql.form.hwnd).2, 1140);
     // Another search shows the matching item's preview again.
     ql.search = "other".to_owned();
     ql.refresh(&env);
@@ -1425,7 +1537,7 @@ fn quickload_preview_follows_selection_refresh_and_closes() {
     assert_eq!(ql.items.len(), 3);
     assert_eq!(ql.selected_guid.as_deref(), Some("1400000101"));
     assert!(ql.quick_preview_visible());
-    // Tag button refresh: select Test Item then click "All" -> the handler
+    // Tag button refresh: select Test Item then click "All" → the handler
     // clears the selection and refresh picks row 0 (no wrapper), hiding the
     // strip.
     select_row(&mut ql, 2, &env);
@@ -1433,19 +1545,30 @@ fn quickload_preview_follows_selection_refresh_and_closes() {
     assert!(!click(&mut ql, "$QL_BTN[0]", &env));
     assert_eq!(ql.selected_guid.as_deref(), Some("1500000999"));
     assert!(!ql.quick_preview_visible());
+    assert!(ql.quick_preview().is_none());
 
-    // Runtime toggle off/on.
+    // Runtime toggle off rebuilds the 780×640 layout without preview controls;
+    // toggle on rebuilds 1140×640 and shows the strip for the selection again.
     select_row(&mut ql, 2, &env);
     assert!(ql.quick_preview_visible());
-    let hwnd3 = ql.preview_hwnd().unwrap();
     ql.set_show_preview(&env, false);
     assert!(!ql.show_preview);
     assert!(ql.quick_preview.is_none());
-    assert_eq!(unsafe { IsWindow(hwnd3) }, 0);
+    let (_, _, w, h) = window_rect(ql.form.hwnd);
+    assert_eq!((w, h), (780, 640));
+    assert!(ql.form.hwnd_by_var("$QP_NAME").is_none());
+    // Explicit filter -> TOPMENU = 0: pick list at y = 56, height 540.
+    assert_eq!(control_rect(&ql, "$QPICKLIST1"), (16, 56, 532, 540));
+    assert_eq!(ql.selected_guid.as_deref(), Some("1400000100"));
     ql.set_show_preview(&env, true);
+    assert!(ql.show_preview);
+    assert_eq!(window_rect(ql.form.hwnd).2, 1140);
     assert!(ql.quick_preview_visible());
-    let hwnd4 = ql.preview_hwnd().unwrap();
-
+    assert_eq!(
+        ql.quick_preview()
+            .map(|preview| preview.layout.guid.as_str()),
+        Some("1400000100")
+    );
     // Accept closes the strip together with QuickLoad.
     let window = ql.form.hwnd as isize;
     assert!(ql.handle_event(
@@ -1458,61 +1581,56 @@ fn quickload_preview_follows_selection_refresh_and_closes() {
     ));
     assert!(ql.accepted && ql.done);
     assert!(ql.quick_preview.is_none());
-    assert_eq!(unsafe { IsWindow(hwnd4) }, 0);
     drop(ql);
 
-    // Cancel, Esc, Close event and Drop each destroy the preview popup.
+    // Cancel, Esc/Close and Drop hide the embedded strip (no separate popup).
+    reset_quickload_memory();
     let mut ql = open_files(&files, "#_pProducts", 1, 0, &texts, &resources);
     ql.set_show_preview(&env, true);
     select_row(&mut ql, 1, &env);
-    let hwnd = ql.preview_hwnd().unwrap();
+    assert!(ql.quick_preview_visible());
     assert!(click(&mut ql, "$CANCEL", &env));
     assert!(ql.done && !ql.accepted);
     assert!(ql.quick_preview.is_none());
-    assert_eq!(unsafe { IsWindow(hwnd) }, 0);
+    assert!(!ql.quick_preview_visible());
+    assert!(!ql.form.is_visible_var("$QP_NAME"));
+    drop(ql);
 
+    // Esc with an active search clears the search (strip stays); Esc with an
+    // empty search cancels the dialog (source QuickLoad CHECKKEYBOARD).
+    reset_quickload_memory();
     let mut ql = open_files(&files, "#_pProducts", 1, 0, &texts, &resources);
     ql.set_show_preview(&env, true);
     select_row(&mut ql, 1, &env);
-    let hwnd = ql.preview_hwnd().unwrap();
+    assert!(ql.quick_preview_visible());
+    ql.search = "other".to_owned();
+    ql.form.set_text("$ISEARCH", "other");
+    assert!(!ql.handle_event(key_event(VK_ESCAPE), &env));
+    assert!(ql.search.is_empty());
+    assert!(!ql.done);
+    assert!(ql.quick_preview_visible());
     assert!(ql.handle_event(key_event(VK_ESCAPE), &env));
-    assert!(!ql.accepted);
-    assert_eq!(unsafe { IsWindow(hwnd) }, 0);
+    assert!(ql.done && !ql.accepted);
+    assert!(ql.quick_preview.is_none());
 
+    reset_quickload_memory();
     let mut ql = open_files(&files, "#_pProducts", 1, 0, &texts, &resources);
     ql.set_show_preview(&env, true);
     select_row(&mut ql, 1, &env);
-    let hwnd = ql.preview_hwnd().unwrap();
     let window = ql.form.hwnd as isize;
     assert!(ql.handle_event(UiEvent::Close { window }, &env));
     assert!(ql.quick_preview.is_none());
-    assert_eq!(unsafe { IsWindow(hwnd) }, 0);
 
+    reset_quickload_memory();
     let mut ql = open_files(&files, "#_pProducts", 1, 0, &texts, &resources);
     ql.set_show_preview(&env, true);
     select_row(&mut ql, 1, &env);
-    let hwnd = ql.preview_hwnd().unwrap();
+    let hwnd = ql.form.hwnd;
     drop(ql);
     assert_eq!(unsafe { IsWindow(hwnd) }, 0);
 
-    // Esc addressed to the preview popup closes only the strip.
-    let mut ql = open_files(&files, "#_pProducts", 1, 0, &texts, &resources);
-    ql.set_show_preview(&env, true);
-    select_row(&mut ql, 1, &env);
-    let hwnd = ql.preview_hwnd().unwrap();
-    assert!(!ql.handle_event(
-        UiEvent::Key {
-            vk: VK_ESCAPE,
-            ctrl: false,
-            window: hwnd as isize,
-        },
-        &env
-    ));
-    assert!(ql.quick_preview.is_none());
-    assert!(!ql.done);
-    assert_eq!(unsafe { IsWindow(hwnd) }, 0);
-
-    // `open_with_preview` / `with_preview` enable the strip immediately.
+    // `open_with_preview` / `with_preview` build the widened layout directly.
+    reset_quickload_memory();
     let ql = QuickLoad::open_with_preview(
         std::ptr::null_mut(),
         Lang::English,
@@ -1534,15 +1652,21 @@ fn quickload_preview_follows_selection_refresh_and_closes() {
             .map(|preview| preview.layout.guid.as_str()),
         Some("1400000100")
     );
+    assert_eq!(window_rect(ql.form.hwnd).2, 1140);
+    assert_eq!(ql.preview_hwnd(), Some(ql.form.hwnd));
     drop(ql);
+    reset_quickload_memory();
     let ql = open_files(&files, "#_pProducts", 2, 0, &texts, &resources);
+    assert_eq!(window_rect(ql.form.hwnd).2, 780);
     assert!(!ql.quick_preview_visible());
     let ql = ql.with_preview(&env, true);
     assert!(ql.quick_preview_visible());
+    assert_eq!(window_rect(ql.form.hwnd).2, 1140);
     drop(ql);
 
     // Malformed wrapper XML records `last_preview_error` without a modal and
     // hides the strip.
+    reset_quickload_memory();
     fs::write(
         files.join("_tAll/1400000104 [Broken].xml"),
         "<!DOCTYPE ModOps><ModOps></ModOps>",
@@ -1574,13 +1698,14 @@ fn quickload_preview_follows_selection_refresh_and_closes() {
 
 #[test]
 fn pick_quickload_preview_variants_show_strip() {
+    reset_quickload_memory();
     let dir = tempfile::tempdir().unwrap();
     let (files, resources, texts) = preview_fixture(dir.path());
     let parent = make_parent("quickload-preview-pick-parent");
     let parent_hwnd = parent.hwnd;
 
     // Preview-enabled blocking picker: initial GUID selects Test Item and its
-    // preview strip is visible during the hook.
+    // embedded preview strip is visible during the hook in the widened dialog.
     let dialog_hwnd = Cell::new(0isize);
     let result = pick_quickload_preview_with(
         parent_hwnd,
@@ -1607,10 +1732,16 @@ fn pick_quickload_preview_variants_show_strip() {
                     .label_texts()
                     .contains(&"Equipped in Guildhouse")
             );
+            // Strips are children of the widened 1140×640 dialog and offset
+            // +230/-? by the owner-centred source formula.
+            let (_, _, w, h) = window_rect(ql.form.hwnd);
+            assert_eq!((w, h), (1140, 640));
+            let (parent_x, parent_y, _, _) = window_rect(parent_hwnd);
             let (ql_x, ql_y, _, _) = window_rect(ql.form.hwnd);
-            let (p_x, p_y, p_w, p_h) = window_rect(preview.hwnd());
-            assert_eq!((p_x, p_y), (ql_x - 360, ql_y));
-            assert_eq!((p_w, p_h), (360, 640));
+            assert_eq!((ql_x, ql_y), (parent_x + 230, parent_y + 26));
+            assert_eq!(ql.preview_hwnd(), Some(ql.form.hwnd));
+            assert_eq!(control_rect(ql, "$PREVICON"), (14, 52, 64, 64));
+            assert_eq!(ql.form.text("$QP_NAME"), "Test Item");
             let window = ql.form.hwnd as isize;
             ql.handle_event(
                 UiEvent::Key {
@@ -1628,7 +1759,9 @@ fn pick_quickload_preview_variants_show_strip() {
     assert_eq!(unsafe { IsWindowEnabled(parent_hwnd) }, 1);
     assert_eq!(unsafe { IsWindow(dialog_hwnd.get() as HWND) }, 0);
 
-    // ImportObject preview variant: Luxury tag 2 -> Test Item; Esc cancels.
+    // ImportObject preview variant in a fresh tag-memory: Luxury tag 2 ->
+    // Test Item; Esc cancels.
+    reset_quickload_memory();
     let result = pick_import_object_preview_with(
         parent_hwnd,
         Lang::English,
@@ -1647,6 +1780,7 @@ fn pick_quickload_preview_variants_show_strip() {
                     .map(|preview| preview.layout.guid.as_str()),
                 Some("1400000100")
             );
+            assert_eq!(window_rect(ql.form.hwnd).2, 1140);
             let window = ql.form.hwnd as isize;
             ql.handle_event(
                 UiEvent::Key {
@@ -1799,6 +1933,7 @@ fn rich_editor_files(dir: &Path) -> std::path::PathBuf {
 
 #[test]
 fn quickload_layout_controls_columns_fonts_match_source_and_dumps() {
+    reset_quickload_memory();
     let dir = tempfile::tempdir().unwrap();
     let texts = texts(dir.path());
     let _files = editor_files(dir.path());
@@ -1932,6 +2067,7 @@ fn quickload_layout_controls_columns_fonts_match_source_and_dumps() {
 
 #[test]
 fn quickload_tag_order_labels_columns_rarity_and_row_colours() {
+    reset_quickload_memory();
     let dir = tempfile::tempdir().unwrap();
     let texts = texts(dir.path());
     let files = rich_editor_files(dir.path());
@@ -2071,7 +2207,9 @@ fn quickload_tag_order_labels_columns_rarity_and_row_colours() {
 
     // German UI strings from the live r74 dump (Auswählen / Produkte /
     // Grundbedürfnisse / Baumaterial / ... / MODs (Produkte) / 5 Objekte /
-    // OK / Abbruch / Globale Suche).
+    // OK / Abbruch / Globale Suche). Reset the tag memory so the explicit
+    // tag 0 is not overridden by the remembered tag from the earlier opens.
+    reset_quickload_memory();
     let ql_de = QuickLoad::open(
         std::ptr::null_mut(),
         Lang::German,
@@ -2109,6 +2247,7 @@ fn quickload_tag_order_labels_columns_rarity_and_row_colours() {
 
 #[test]
 fn quickload_row_icons_selicon_blend_and_showicon_flag() {
+    reset_quickload_memory();
     let dir = tempfile::tempdir().unwrap();
     let texts = texts(dir.path());
     let files = rich_editor_files(dir.path());
@@ -2210,7 +2349,9 @@ fn quickload_row_icons_selicon_blend_and_showicon_flag() {
 
     // $SHOWICON = 0 (open_with_appmode parameter): $SELICON stays on the
     // back_button48 fallback with no tooltip, while row icons stay painted
-    // (UPDATELVICONS is not gated by $SHOWICON in the source).
+    // (UPDATELVICONS is not gated by $SHOWICON in the source). Fresh tag
+    // memory so tag 0 (All) is used instead of the remembered MODs tag.
+    reset_quickload_memory();
     let mut ql = QuickLoad::open_with_appmode(
         std::ptr::null_mut(),
         Lang::English,
@@ -2261,6 +2402,7 @@ fn quickload_row_icons_selicon_blend_and_showicon_flag() {
 
 #[test]
 fn quickload_appmode_maps_category_filter_and_switches_tabs() {
+    reset_quickload_memory();
     let dir = tempfile::tempdir().unwrap();
     let texts = texts(dir.path());
     let files = rich_editor_files(dir.path());
@@ -2341,10 +2483,12 @@ fn quickload_appmode_maps_category_filter_and_switches_tabs() {
 
 #[test]
 fn quickload_global_and_local_search_follow_source_modes() {
+    reset_quickload_memory();
     let dir = tempfile::tempdir().unwrap();
     let texts = texts(dir.path());
     let _files = editor_files(dir.path());
-    let resources = Resources::default();
+    let mut resources = Resources::default();
+    resources.workspace_root = Some(dir.path().to_path_buf());
     let env = env(&resources, &texts);
     let mut ql = open(dir.path(), "#_pProducts", 1, 0, &texts);
     assert!(ql.global_search);
@@ -2384,13 +2528,18 @@ fn quickload_global_and_local_search_follow_source_modes() {
     ql.refresh(&env);
     assert!(ql.items.is_empty());
     assert_eq!(ql.form.text("$QLCOUNT"), "0 Objects");
-    // Tag "All" includes Luxury -> Champagne matches locally (name/guid).
+    // Tag "All" includes Luxury -> Champagne matches locally by display name.
     assert!(!click(&mut ql, "$QL_BTN[0]", &env));
     assert_eq!(
         ql.items.iter().map(|i| i.name.as_str()).collect::<Vec<_>>(),
         vec!["Champagne"]
     );
+    // Local Search only matches column 0 (display name) — a GUID substring is
+    // not matched (46780-46787), and one-character queries keep the full list.
     ql.search = "1010002".to_owned();
+    ql.refresh(&env);
+    assert!(ql.items.is_empty());
+    ql.search = "champagne".to_owned();
     ql.refresh(&env);
     assert_eq!(
         ql.items.iter().map(|i| i.name.as_str()).collect::<Vec<_>>(),
@@ -2402,6 +2551,9 @@ fn quickload_global_and_local_search_follow_source_modes() {
         ql.items.iter().map(|i| i.name.as_str()).collect::<Vec<_>>(),
         vec!["Fish"]
     );
+    ql.search = "f".to_owned();
+    ql.refresh(&env);
+    assert_eq!(ql.items.len(), 3, "one-character local query not evaluated");
     assert!(!click(&mut ql, "$BTCLEAR", &env));
     assert!(ql.search.is_empty());
     assert_eq!(ql.items.len(), 3);
@@ -2412,4 +2564,529 @@ fn quickload_global_and_local_search_follow_source_modes() {
     ql.refresh(&env);
     assert!(ql.items.is_empty());
     assert_eq!(ql.form.text("$QLCOUNT"), "0 Objects");
+}
+
+// ---------------------------------------------------------------------------
+// Second fidelity pass: embedded 1140×640 preview layout, Global Search file
+// side effects ($G_GLOBAL_SEARCH + sandbox _gFilterObjects/xml.list) and
+// cross-dialog tag memory ($DEFCATELEMARR / $ODICTLASTSELECT / $G_PREFER_MODS).
+// ---------------------------------------------------------------------------
+
+#[test]
+fn quickload_embedded_preview_geometry_matches_wide_dump() {
+    reset_quickload_memory();
+    let dir = tempfile::tempdir().unwrap();
+    let (files, resources, texts) = preview_fixture(dir.path());
+    let parent = make_parent("quickload-wide-preview-parent");
+    let (parent_x, parent_y, _, _) = window_rect(parent.hwnd);
+
+    // Widened preview dialog: 1140×640, centred with the source formula
+    // $G_GUI_X + ($G_GUI_W - $GUIW) / 2 = owner.x + (1600 - 1140) / 2 = +230,
+    // $G_GUI_Y + (692 - 640) / 2 = +26 (46517-46518).
+    let ql = QuickLoad::open_with_preview(
+        parent.hwnd,
+        Lang::English,
+        "*",
+        2,
+        0,
+        "",
+        &resources,
+        Some(&files),
+        None,
+        &texts,
+        true,
+    )
+    .expect("preview QuickLoad opens");
+    let (ql_x, ql_y, ql_w, ql_h) = window_rect(ql.form.hwnd);
+    assert_eq!((ql_w, ql_h), (1140, 640));
+    assert_eq!((ql_x, ql_y), (parent_x + 230, parent_y + 26));
+    assert!(ql.topmenu);
+    assert_eq!(ql.tag, 2);
+    assert!(ql.quick_preview_visible());
+    assert_eq!(ql.preview_hwnd(), Some(ql.form.hwnd));
+    // QuickLoad controls shifted by $GLOBALX = 360: r74 dump (physical 1710×960
+    // at 150% DPI) / 1.5 gives these logical rectangles (TOPMENU = 1).
+    assert_eq!(control_rect(&ql, "$QLCATBTNS[0]"), (376, 56, 85, 22));
+    assert_eq!(control_rect(&ql, "$QLCATBTNS[5]"), (822, 56, 85, 22));
+    assert_eq!(control_rect(&ql, "$QPICKLIST1"), (376, 80, 532, 516));
+    assert_eq!(control_rect(&ql, "$SELICON"), (954, 56, 128, 128));
+    assert_eq!(control_rect(&ql, "$QL_BTN[0]"), (930, 190, 176, 25));
+    assert_eq!(control_rect(&ql, "$QLCOUNT"), (930, 564, 176, 24));
+    assert_eq!(control_rect(&ql, "$OK"), (930, 592, 84, 25));
+    assert_eq!(control_rect(&ql, "$CANCEL"), (1022, 592, 84, 25));
+    assert_eq!(
+        control_rect(&ql, "$Q_BT_DELETE_SELECTED"),
+        (910, 56, 24, 24)
+    );
+    assert_eq!(
+        control_rect(&ql, "$Q_BT_DELETE_SELECTED_WITH_MOD"),
+        (910, 88, 24, 24)
+    );
+    assert_eq!(control_rect(&ql, "$Q_BT_CREATE_LIST"), (910, 152, 24, 24));
+    assert_eq!(control_rect(&ql, "$BTSEARCHMODE"), (376, 600, 128, 24));
+    assert_eq!(control_rect(&ql, "$ISEARCH"), (506, 600, 344, 24));
+    assert_eq!(control_rect(&ql, "$BTCLEAR"), (854, 600, 24, 24));
+    assert_eq!(control_rect(&ql, "$Q_TOGGLE_MODEL"), (880, 600, 24, 24));
+    // Title spans both columns; finder button/label stay in the left column.
+    assert_eq!(control_rect(&ql, "$QTOP"), (16, 4, 1032, 36));
+    assert_eq!(control_rect(&ql, "$BTSEARCH"), (16, 596, 16, 32));
+    // Chrome pictures use $GUIW = 1140 (CREATEWINDOW 67711-67732).
+    let children = modtool_gui::native::inspect::children(ql.form.hwnd);
+    let chrome: Vec<(i32, i32, i32, i32)> = children
+        .iter()
+        .filter(|c| c.class == "Static" && c.style & 0x0F == 0x0E) // SS_BITMAP
+        .map(|c| (c.rect.0 - ql_x, c.rect.1 - ql_y, c.rect.2, c.rect.3))
+        .collect();
+    for expected in [
+        (0, 0, 1140, 40),    // top_clear.bmp
+        (0, 40, 4, 600),     // back_w.bmp
+        (1136, 40, 4, 600),  // back_e.bmp
+        (0, 636, 1140, 4),   // back_s.bmp
+        (1124, 624, 16, 16), // back_se.bmp
+        (1124, 0, 16, 16),   // back_ne.bmp
+    ] {
+        assert!(chrome.contains(&expected), "missing chrome {expected:?}");
+    }
+    // Embedded QUICKPREVIEW_INTERNAL controls in the left 360 px: r74 dump
+    // (previcon 21,78,96,96 / bklabel 126,79,420,96 / name 132,87,414,30 /
+    // second 132,117,414,36) divided by 1.5.
+    assert_eq!(control_rect(&ql, "$PREVICON"), (14, 52, 64, 64));
+    assert_eq!(control_rect(&ql, "$QP_BKLABEL"), (84, 53, 280, 64));
+    let name_h = ql.quick_preview().unwrap().layout.name_rect.h;
+    assert_eq!(control_rect(&ql, "$QP_NAME"), (88, 58, 276, name_h));
+    assert_eq!(control_rect(&ql, "$QP_SECOND"), (88, 58 + name_h, 276, 24));
+    assert_eq!(ql.form.text("$QP_NAME"), "Test Item");
+    assert_eq!(ql.form.text("$QP_SECOND"), "Rare");
+    assert!(ql.form.is_visible_var("$PREVICON"));
+    assert!(ql.form.is_visible_var("$QP_BKLABEL"));
+    assert!(ql.form.is_visible_var("$QP_BORDER_T"));
+    assert!(ql.form.is_visible_var("$QP_BORDER_B"));
+    assert!(ql.form.is_visible_var("$QP_BORDER_L"));
+    assert!(ql.form.is_visible_var("$QP_BORDER_R"));
+    // Header colours: Rare background, white text; dynamic labels black.
+    let layout = &ql.quick_preview().unwrap().layout;
+    assert_eq!(layout.rarity_color, modtool_gui::itempreview_ui::COL_RARE);
+    assert!(!layout.shade);
+    // Preview controls are real children of the QuickLoad window (no popup).
+    let preview_vars = [
+        "$PREVICON",
+        "$QP_BKLABEL",
+        "$QP_NAME",
+        "$QP_SECOND",
+        "$QP_BORDER_T",
+        "$QP_BORDER_B",
+        "$QP_BORDER_L",
+        "$QP_BORDER_R",
+    ];
+    for var in preview_vars {
+        let hwnd = ql.form.hwnd_by_var(var).unwrap_or_else(|| panic!("{var}"));
+        let mut rect = RECT::default();
+        unsafe {
+            GetWindowRect(hwnd, &mut rect);
+        }
+        assert!(rect.left - ql_x >= 0 && rect.right <= ql_x + 1140, "{var}");
+    }
+    drop(ql);
+
+    // Non-preview dialog stays 780×640 at owner.x + (1600 - 780) / 2 = +410.
+    reset_quickload_memory();
+    let ql = QuickLoad::open(
+        parent.hwnd,
+        Lang::English,
+        "#_pProducts",
+        2,
+        0,
+        "",
+        &resources,
+        Some(&files),
+        None,
+        &texts,
+    )
+    .expect("non-preview QuickLoad opens");
+    let (ql_x, ql_y, ql_w, ql_h) = window_rect(ql.form.hwnd);
+    assert_eq!((ql_w, ql_h), (780, 640));
+    assert_eq!((ql_x, ql_y), (parent_x + 410, parent_y + 26));
+    // Explicit "#_pProducts" filter hides the category row (TOPMENU = 0).
+    assert_eq!(control_rect(&ql, "$QPICKLIST1"), (16, 56, 532, 540));
+    assert!(ql.form.hwnd_by_var("$QP_NAME").is_none());
+    drop(parent);
+}
+
+fn write_search_texts(dir: &Path) -> GameTexts {
+    let path = dir.join("texts_search.xml");
+    fs::write(
+        &path,
+        "<TextExport><Texts>
+          <Text><GUID>1010200</GUID><Text>Fish</Text></Text>
+          <Text><GUID>1010203</GUID><Text>Soap</Text></Text>
+          <Text><GUID>1010002</GUID><Text>Champagne</Text></Text>
+          <Text><GUID>999001</GUID><Text>Special Asset</Text></Text>
+        </Texts></TextExport>",
+    )
+    .unwrap();
+    GameTexts::load(&path).unwrap()
+}
+
+fn global_search_fixture(dir: &Path) -> std::path::PathBuf {
+    let root = dir.join("EditorFiles");
+    let files: &[(&str, &str)] = &[
+        (
+            "_pProductsBasics/xml.list",
+            "1010200 [Fische].xml\n1010203 [Seife].xml\n",
+        ),
+        ("_pProductsLuxury/xml.list", "1010002 [Sekt].xml\n"),
+        // Non-editor assets: 999001 has translated text, 999002 has none.
+        (
+            "_lSpecials/xml.list",
+            "999001 [Specialmodell].xml\n999002 [Plainmodell].xml\n",
+        ),
+        (
+            "_tAll/1010200 [Fische].xml",
+            "<ModOps><ModOp Type=\"replace\" GUID=\"1010200\"><Asset><Template>Product</Template>\
+             <Values><Standard><GUID>1010200</GUID></Standard></Values></Asset></ModOp></ModOps>",
+        ),
+        (
+            "_tAll/1010203 [Seife].xml",
+            "<ModOps><ModOp Type=\"replace\" GUID=\"1010203\"><Asset><Template>Product</Template>\
+             <Values><Standard><GUID>1010203</GUID></Standard></Values></Asset></ModOp></ModOps>",
+        ),
+        (
+            "_tAll/1010002 [Sekt].xml",
+            "<ModOps><ModOp Type=\"replace\" GUID=\"1010002\"><Asset><Template>Product</Template>\
+             <Values><Standard><GUID>1010002</GUID></Standard></Values></Asset></ModOp></ModOps>",
+        ),
+        (
+            "_tAll/999001 [Specialmodell].xml",
+            "<ModOps><ModOp Type=\"replace\" GUID=\"999001\"><Asset><Template>CustomModel</Template>\
+             <Values><Standard><GUID>999001</GUID></Standard></Values></Asset></ModOp></ModOps>",
+        ),
+        (
+            "_tAll/999002 [Plainmodell].xml",
+            "<ModOps><ModOp Type=\"replace\" GUID=\"999002\"><Asset><Template>SomethingElse</Template>\
+             <Values><Standard><GUID>999002</GUID></Standard></Values></Asset></ModOp></ModOps>",
+        ),
+    ];
+    for (rel, contents) in files {
+        write_file(&root.join(rel), contents);
+    }
+    root
+}
+
+#[test]
+fn quickload_global_search_writes_sandbox_filter_list_and_global_mode() {
+    reset_quickload_memory();
+    let dir = tempfile::tempdir().unwrap();
+    let texts = write_search_texts(dir.path());
+    let files = global_search_fixture(dir.path());
+    let mut resources = Resources::default();
+    resources.workspace_root = Some(dir.path().to_path_buf());
+    let env = env(&resources, &texts);
+    let shipped_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../ModTool_5.5/ModTool/EditorFiles/_gFilterObjects");
+    let shipped_list = shipped_root.join("xml.LIST");
+    let shipped_before = fs::read(&shipped_list).ok();
+    let mut shipped_entries_before: Vec<String> = fs::read_dir(&shipped_root)
+        .map(|entries| {
+            entries
+                .flatten()
+                .filter_map(|entry| entry.file_name().into_string().ok())
+                .collect()
+        })
+        .unwrap_or_default();
+    shipped_entries_before.sort();
+    let sandbox_list = quickload_filter_list_path(&resources);
+    let sandbox_editor_files = quickload_work_root(&resources).join("EditorFiles");
+    assert_ne!(
+        sandbox_editor_files
+            .canonicalize()
+            .unwrap_or_else(|_| sandbox_editor_files.clone()),
+        shipped_root
+            .parent()
+            .unwrap()
+            .canonicalize()
+            .unwrap_or_else(|_| shipped_root.parent().unwrap().to_path_buf())
+    );
+    assert!(sandbox_list.starts_with(dir.path()));
+
+    let mut ql = open_files(&files, "#_pProducts", 1, 0, &texts, &resources);
+    assert!(ql.global_search);
+    assert!(!ql.global_asset_search);
+
+    // Non-editor asset with translated text: excluded while
+    // $G_GLOBAL_SEARCH = 0 (EDITORFROMTEMPLATE("CustomModel") = 0). The
+    // sandbox result list is still created/cleared by the search.
+    ql.search = "special".to_owned();
+    ql.refresh(&env);
+    assert!(ql.items.is_empty());
+    assert_eq!(ql.form.text("$QLCOUNT"), "0 Objects");
+    assert_eq!(ql.global_filter_error(), None);
+    assert_eq!(ql.last_global_filter_file(), Some(sandbox_list.as_path()));
+    assert_eq!(fs::read(&sandbox_list).unwrap(), b"");
+    assert!(ql.notices.is_empty());
+
+    // $G_GLOBAL_SEARCH = 1 (GETMODEL 72577-72579): translated non-editor
+    // assets are kept; re-runs the active Global Search immediately.
+    ql.set_global_asset_search(&env, true);
+    assert!(ql.global_asset_search);
+    assert_eq!(
+        row_guids(&ql),
+        vec![("Special Asset".to_owned(), "999001".to_owned())]
+    );
+    assert_eq!(ql.form.text("$QLCOUNT"), "1 Objects");
+    assert_eq!(
+        fs::read_to_string(&sandbox_list).unwrap(),
+        "999001 [Special Asset].xml\r\n"
+    );
+    assert!(ql.quick_preview.is_none() || !ql.show_preview);
+
+    // Untranslated non-editor GUID: TEXTFORID(999002) == "999002", so even
+    // $G_GLOBAL_SEARCH = 1 excludes it (46476/46763).
+    ql.search = "999002".to_owned();
+    ql.refresh(&env);
+    assert!(ql.items.is_empty());
+    assert_eq!(fs::read(&sandbox_list).unwrap(), b"");
+
+    // Editor-template asset (Product) is kept in both modes; the list is
+    // overwritten with only the current hits.
+    ql.search = "fish".to_owned();
+    ql.refresh(&env);
+    assert_eq!(
+        row_guids(&ql),
+        vec![("Fish".to_owned(), "1010200".to_owned())]
+    );
+    assert_eq!(
+        fs::read_to_string(&sandbox_list).unwrap(),
+        "1010200 [Fish].xml\r\n"
+    );
+    ql.search = "1010002".to_owned();
+    ql.refresh(&env);
+    assert_eq!(
+        row_guids(&ql),
+        vec![("Champagne".to_owned(), "1010002".to_owned())]
+    );
+    assert_eq!(
+        fs::read_to_string(&sandbox_list).unwrap(),
+        "1010002 [Champagne].xml\r\n"
+    );
+    // Turning $G_GLOBAL_SEARCH off again re-runs the active search.
+    ql.search = "special".to_owned();
+    ql.refresh(&env);
+    assert_eq!(ql.items.len(), 1);
+    ql.set_global_asset_search(&env, false);
+    assert!(ql.items.is_empty());
+    assert_eq!(fs::read(&sandbox_list).unwrap(), b"");
+    // Write a persistent result list for the filter-picker read-back below.
+    ql.set_global_asset_search(&env, true);
+    assert_eq!(ql.items.len(), 1);
+    assert_eq!(
+        fs::read_to_string(&sandbox_list).unwrap(),
+        "999001 [Special Asset].xml\r\n"
+    );
+    drop(ql);
+
+    // Filter picker reading the written sandbox list: QUICKLOAD("", "#_gFilter",
+    // 0, 1, ...) with the sandbox EditorFiles root expands `_gFilterObjects`
+    // and reads its xml.list.
+    reset_quickload_memory();
+    let mut picker = QuickLoad::open(
+        std::ptr::null_mut(),
+        Lang::English,
+        "#_gFilter",
+        0,
+        1,
+        "",
+        &resources,
+        Some(&sandbox_editor_files),
+        None,
+        &texts,
+    )
+    .expect("filter picker opens over sandbox EditorFiles");
+    assert_eq!(picker.folders, vec!["_gFilterObjects".to_owned()]);
+    assert_eq!(picker.items.len(), 1);
+    assert_eq!(picker.items[0].guid, "999001");
+    assert_eq!(picker.items[0].name, "Special Asset");
+    assert!(click(&mut picker, "$OK", &env));
+    assert_eq!(
+        picker.result.as_ref().map(|r| r.text.as_str()),
+        Some("Special Asset->999001")
+    );
+    drop(picker);
+
+    // The shipped ModTool_5.5/EditorFiles/_gFilterObjects cache was never
+    // touched (only its shipped `xml.LIST` remains; bytes + directory entries
+    // unchanged).
+    assert_eq!(fs::read(&shipped_list).ok(), shipped_before);
+
+    let mut shipped_entries_after: Vec<String> = fs::read_dir(&shipped_root)
+        .map(|entries| {
+            entries
+                .flatten()
+                .filter_map(|entry| entry.file_name().into_string().ok())
+                .collect()
+        })
+        .unwrap_or_default();
+    shipped_entries_after.sort();
+    assert_eq!(shipped_entries_after, shipped_entries_before);
+
+    // Write failure (target is a directory) is recorded silently: no notice
+    // box, empty result list, error exposed via `global_filter_error`.
+    reset_quickload_memory();
+    let dir2 = tempfile::tempdir().unwrap();
+    let texts2 = write_search_texts(dir2.path());
+    let files2 = global_search_fixture(dir2.path());
+    let mut resources2 = Resources::default();
+    resources2.workspace_root = Some(dir2.path().to_path_buf());
+    let env2 = QuickLoadEnv {
+        resources: &resources2,
+        loaded: None,
+        texts: &texts2,
+    };
+    let blocked = quickload_filter_list_path(&resources2);
+    fs::create_dir_all(&blocked).unwrap();
+    let mut ql2 = open_files(&files2, "#_pProducts", 1, 0, &texts2, &resources2);
+    ql2.search = "fish".to_owned();
+    ql2.refresh(&env2);
+    assert!(ql2.items.is_empty());
+    assert!(ql2.global_filter_error().is_some());
+    assert_eq!(ql2.last_global_filter_file(), None);
+    assert!(ql2.notices.is_empty());
+}
+
+#[test]
+fn quickload_shared_tag_memory_follows_defcatelemarr_and_odictlastselect() {
+    reset_quickload_memory();
+    let fresh = quickload_memory();
+    assert_eq!(fresh.category_tags, [3, 1, 1, 5, 3, 7]);
+    assert!(!fresh.prefer_mods);
+    assert_eq!(fresh.current_tag, -1);
+    assert!(fresh.last_select.is_empty());
+
+    let dir = tempfile::tempdir().unwrap();
+    let texts = texts(dir.path());
+    let files = rich_editor_files(dir.path());
+    let resources = Resources::discover(None, Some(&shipped_res_dir()), Some(&files), None, None);
+    let env = env(&resources, &texts);
+
+    // First open of "#_pProducts": absent from $ODICTLASTSELECT -> tag 0 is
+    // recorded; $Q_TAG becomes the initial tag (46500-46506).
+    let mut ql = open_files(&files, "*", 0, 0, &texts, &resources);
+    assert_eq!(ql.category, 0);
+    assert_eq!(ql.tag, 0);
+    assert_eq!(ql.items.len(), 5);
+    {
+        let memory = quickload_memory();
+        assert_eq!(memory.last_select.get("#_pProducts"), Some(&0));
+        assert_eq!(memory.current_tag, 0);
+    }
+    // Tag click updates $ODICTLASTSELECT[$FILEFILTER] = T; Construction has
+    // no "MODs" caption -> $G_PREFER_MODS = 0.
+    assert!(!click(&mut ql, "$QL_BTN[2]", &env));
+    assert_eq!(ql.tag, 2);
+    assert_eq!(ql.items.len(), 1);
+    assert_eq!(ql.items[0].guid, "1010002");
+    {
+        let memory = quickload_memory();
+        assert_eq!(memory.last_select.get("#_pProducts"), Some(&2));
+        assert_eq!(memory.current_tag, 2);
+        assert!(!memory.prefer_mods);
+    }
+    drop(ql);
+
+    // Reopen the same filter with tag 0: the remembered tag 2 wins
+    // (46498-46502 `$ODICTLASTSELECT.Exists($FILEFILTER) And $TAG >= 0`).
+    let mut ql = open_files(&files, "*", 0, 0, &texts, &resources);
+    assert_eq!(ql.tag, 2);
+    assert_eq!(ql.items.len(), 1);
+    assert_eq!(ql.items[0].guid, "1010002");
+
+    // Category switch Farms: current Products tag 2 is stored in
+    // $DEFCATELEMARR[0]; Farms uses its default tag 1 (`_tFarms1Moderate`).
+    assert!(!click(&mut ql, "$QLCATBTNS[1]", &env));
+    assert_eq!(ql.category, 1);
+    assert_eq!(ql.tag, 1);
+    assert_eq!(
+        ql.folders,
+        vec!["_tFarms1Moderate", "_tFarms2Colony01", "_tFarmsMODs"]
+    );
+    assert_eq!(
+        row_guids(&ql),
+        vec![("Zuckerrohrplantage".to_owned(), "1010329".to_owned())]
+    );
+    assert_eq!(quickload_memory().category_tags[0], 2);
+    assert_eq!(quickload_memory().category_tags[1], 1);
+    // Tag click on Farms: 2Colony01 -> last_select["#_tFarms"] = 2.
+    assert!(!click(&mut ql, "$QL_BTN[2]", &env));
+    assert_eq!(ql.tag, 2);
+    assert_eq!(
+        row_guids(&ql),
+        vec![("Tabakplantage".to_owned(), "1010330".to_owned())]
+    );
+    assert_eq!(quickload_memory().last_select.get("#_tFarms"), Some(&2));
+    // MODs (Farms) caption sets $G_PREFER_MODS = 1 (46692-46699).
+    assert!(!click(&mut ql, "$QL_BTN[3]", &env));
+    assert_eq!(ql.tag, 3);
+    assert!(ql.items.is_empty());
+    assert!(quickload_memory().prefer_mods);
+    assert_eq!(quickload_memory().current_tag, 3);
+    // Switching back to All clears $G_PREFER_MODS (caption "All").
+    assert!(!click(&mut ql, "$QL_BTN[0]", &env));
+    assert_eq!(ql.tag, 0);
+    assert_eq!(ql.items.len(), 2);
+    assert!(!quickload_memory().prefer_mods);
+    assert_eq!(quickload_memory().last_select.get("#_tFarms"), Some(&0));
+    drop(ql);
+
+    // Category Items: stores Farms tag 0 in $DEFCATELEMARR[1]; Items uses its
+    // default tag 5, which exceeds the two fixture folders and clamps to All
+    // in the port (source loads all folders without highlighting a tag).
+    let mut ql = open_files(&files, "*", 0, 0, &texts, &resources);
+    assert_eq!(ql.tag, 2, "remembered Products tag");
+    assert!(!click(&mut ql, "$QLCATBTNS[3]", &env));
+    assert_eq!(ql.category, 3);
+    assert_eq!(ql.tag, 0);
+    assert_eq!(ql.items.len(), 1);
+    assert_eq!(ql.items[0].guid, "111106");
+    // The previous category was Products (0), so only $DEFCATELEMARR[0] was
+    // updated; Farms' entry keeps the default tag 1 (tag clicks inside Farms
+    // only touch $ODICTLASTSELECT, not $DEFCATELEMARR).
+    assert_eq!(quickload_memory().category_tags[1], 1);
+    assert!(!click(&mut ql, "$QLCATBTNS[1]", &env));
+    assert_eq!(ql.category, 1);
+    assert_eq!(ql.tag, 1);
+    assert_eq!(
+        row_guids(&ql),
+        vec![("Zuckerrohrplantage".to_owned(), "1010329".to_owned())]
+    );
+    // Back to Products: $DEFCATELEMARR[0] = 2 (saved when switching to Items).
+    assert!(!click(&mut ql, "$QLCATBTNS[0]", &env));
+    assert_eq!(ql.category, 0);
+    assert_eq!(ql.tag, 2);
+    assert_eq!(ql.items.len(), 1);
+    assert_eq!(ql.items[0].guid, "1010002");
+    assert_eq!(quickload_memory().category_tags[0], 2);
+    assert_eq!(quickload_memory().category_tags[3], 0);
+    drop(ql);
+
+    // Reset restores the AutoIt initial values; a fresh open records tag 0
+    // again and shows All folders.
+    reset_quickload_memory();
+    let cleared = quickload_memory();
+    assert_eq!(cleared.category_tags, [3, 1, 1, 5, 3, 7]);
+    assert!(cleared.last_select.is_empty());
+    assert!(!cleared.prefer_mods);
+    assert_eq!(cleared.current_tag, -1);
+    let ql = open_files(&files, "*", 0, 0, &texts, &resources);
+    assert_eq!(ql.tag, 0);
+    assert_eq!(ql.items.len(), 5);
+    assert_eq!(quickload_memory().last_select.get("#_pProducts"), Some(&0));
+    drop(ql);
+
+    // Negative initial tag: recorded raw in $ODICTLASTSELECT and normalised
+    // with `$TAG *= -1` for the active selection (46503-46505).
+    reset_quickload_memory();
+    let ql = open_files(&files, "#_pProducts", -1, 0, &texts, &resources);
+    assert_eq!(ql.tag, 1);
+    assert_eq!(ql.items.len(), 3, "Basics folder");
+    assert_eq!(quickload_memory().last_select.get("#_pProducts"), Some(&-1));
+    assert_eq!(quickload_memory().current_tag, 1);
 }

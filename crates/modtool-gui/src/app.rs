@@ -45,8 +45,8 @@
 //!   (Product 56193, Factory 53700, Farm 54336, Item 57219, Vehicle 59566,
 //!   Public 61053): interactive exports open the native `MOD exportieren` /
 //!   `Export MOD` dialog (`createmod_ui::open_create_mod`) with a
-//!   `CreateModRequest` built from the live model (`build_create_mod_request`
-//!   + `test_last_create_request` test seams): name, object/description GUIDs,
+//!   `CreateModRequest` built from the live model (`build_create_mod_request` /
+//!   `test_last_create_request` test seams): name, object/description GUIDs,
 //!   save XML, `<ModTool>` data, region, icon, install defaults. The dialog
 //!   derives the final folder name (`derive_export_names` / `plan_export`),
 //!   asks `Mod exists. Overwrite?` about that final name, runs
@@ -1316,6 +1316,9 @@ pub(crate) fn finish_startup_session(
         )
     })?;
     let mut settings = load.settings;
+    if let Some(value) = take_auto_install_models() {
+        settings.auto_install_models = value;
+    }
     let language = ui_language(lang);
     let language_changed = settings.language != language;
     settings.language = language;
@@ -1336,6 +1339,24 @@ pub(crate) fn finish_startup_session(
         let _ = modtool_features::settings::clear_app_running(app_dir);
         format!("exit cleanup failed for {}: {error}", app_dir.display())
     })
+}
+
+/// Last F14 `$G_AUTOINSTALLMODELS` committed by Save (`CreateModResult`),
+/// persisted into the exit INI by [`finish_startup_session`].
+static AUTO_INSTALL_MODELS_STATE: Mutex<Option<bool>> = Mutex::new(None);
+
+/// Record the F14 dialog's committed `auto_install_models` checkbox.
+pub(crate) fn remember_auto_install_models(value: bool) {
+    if let Ok(mut guard) = AUTO_INSTALL_MODELS_STATE.lock() {
+        *guard = Some(value);
+    }
+}
+
+fn take_auto_install_models() -> Option<bool> {
+    AUTO_INSTALL_MODELS_STATE
+        .lock()
+        .ok()
+        .and_then(|mut guard| guard.take())
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -1585,6 +1606,7 @@ pub fn run(options: LaunchOptions) -> Result<(), String> {
     let mut options = options;
     let _ = take_editor_session();
     let _ = take_in_process_restart();
+    let _ = take_auto_install_models();
     let mut exit_guard: Option<StartupExitGuard> = None;
     let mut first_editor = true;
     'run: loop {
@@ -4535,12 +4557,14 @@ impl App {
             self.write_product_xml_file(&path, &bundle);
             return;
         }
-        let _ = crate::createmod_ui::open_create_mod(
+        if let Some(result) = crate::createmod_ui::open_create_mod(
             self.form.hwnd,
             self.lang,
             &self.resources,
             &request,
-        );
+        ) {
+            remember_auto_install_models(result.auto_install_models);
+        }
     }
 
     /// F14 `CREATEMOD` request built from the current Product model (also the
@@ -4592,15 +4616,13 @@ impl App {
         self.demand_set_current();
         self.save_demand_values(true);
         self.allocate_changed_description_guid();
-        let Some(model) = self.model.clone() else {
-            return None;
-        };
+        let model = self.model.clone()?;
         // SAVEPRODUCT 56062: the asset points at the icon CREATEMOD copies. When
         // no icon file is available the loaded path is kept (it is still valid).
         let exported_icon = self
             .current_icon_path()
             .filter(|path| Path::new(path).is_file())
-            .map(|_| product_icon_filename(&model.name));
+            .map(|_| modtool_features::export::product_icon_filename(&model.name));
         let loaded = self.loaded.as_mut()?;
         let mut notes: Vec<String> = Vec::new();
         // Apply all fields to the working DOM (SAVEPRODUCT field writes).
@@ -5088,6 +5110,12 @@ impl App {
     #[doc(hidden)]
     pub fn test_set_export_root(&mut self, root: &Path) {
         self.export_root_override = Some(root.to_path_buf());
+    }
+
+    /// Test/evidence instrumentation: set `$CURRENTICON` for export requests.
+    #[doc(hidden)]
+    pub fn test_set_current_icon(&mut self, icon: &str) {
+        self.current_icon = Some(icon.to_owned());
     }
 
     /// Test/evidence instrumentation: trigger CHECKKEYBOARD handling (F9 etc.).
@@ -5617,22 +5645,6 @@ fn history_lookup_for(
     lookup
 }
 
-/// `OUTPUTTRIGGERS($OUTFILE, $GUID, $CHAINGUID)` (53493, 54074, 56041, 56381,
-/// 59429, 60734): append the generated trigger ModOps to an editor-built
-/// `<ModOps>` document for mod-range GUIDs (`$GUID >= $G_BASEGUIDLOWEST`).
-/// The `GuidRegistry` is seeded with the loaded catalog and the exported
-/// companion GUIDs so allocated trigger GUIDs never collide. Returns the final
-/// XML, the lint findings and the `$GGUIDCOLLECTOR` segment; non-mod GUIDs
-/// return the input unchanged.
-/// `data/modgraphics/icons/icon_<CLEANSTRING(name)>.png` (SAVEPRODUCT 56062),
-/// the path `CREATEMOD` copies the icon to.
-fn product_icon_filename(name: &str) -> String {
-    format!(
-        "data/modgraphics/icons/icon_{}.png",
-        modtool_features::buildmenu::clean_string(name)
-    )
-}
-
 /// First free GUID that is neither in the catalog nor in `used`.
 pub(crate) fn free_text_guid(
     loaded: &crate::loader::LoadedCatalog,
@@ -5706,6 +5718,13 @@ fn product_list_modops(
     Ok(out)
 }
 
+/// `OUTPUTTRIGGERS($OUTFILE, $GUID, $CHAINGUID)` (53493, 54074, 56041, 56381,
+/// 59429, 60734): append the generated trigger ModOps to an editor-built
+/// `<ModOps>` document for mod-range GUIDs (`$GUID >= $G_BASEGUIDLOWEST`).
+/// The `GuidRegistry` is seeded with the loaded catalog and the exported
+/// companion GUIDs so allocated trigger GUIDs never collide. Returns the final
+/// XML, the lint findings and the `$GGUIDCOLLECTOR` segment; non-mod GUIDs
+/// return the input unchanged.
 fn append_export_triggers(
     output: &str,
     object_guid: &str,
@@ -6517,7 +6536,11 @@ mod tests {
         // 1. The F14 request built from the current Product model derives the
         // final folder name with the Moderate region suffix (`_aw`, CREATEMOD
         // 53169–53174), not the unsuffixed object name checked at 56187.
+        let icon = scratch.join("icon_cotton.png");
+        fs::write(&icon, b"\x89PNG\r\n\x1a\n").expect("write icon");
+        app.test_set_current_icon(&icon.to_string_lossy());
         let mut request = app.build_create_mod_request().expect("build F14 request");
+        assert_eq!(request.export.icon_source.as_deref(), Some(icon.as_path()));
         assert!(app.test_last_create_request().is_some());
         assert_eq!(
             request.export.editor,
@@ -6572,6 +6595,14 @@ mod tests {
             first_folder
                 .join("data/config/gui/texts_english.xml")
                 .is_file()
+        );
+        assert!(
+            first
+                .files
+                .iter()
+                .any(|file| file == "data/modgraphics/icons/icon_cotton.png"),
+            "{:?}",
+            first.files
         );
         assert_eq!(first.texts_files, 11);
         assert!(!first.replaced_existing);
