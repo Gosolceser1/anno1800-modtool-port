@@ -481,6 +481,7 @@ mod tests {
         let mut window = FilterWindow::open(std::ptr::null_mut(), icons).expect("window");
         assert_eq!(window.form.text("$IVALUEXML"), "StorageLevel");
         assert_eq!(window.form.text("$IVALUE"), "0");
+        assert!(window.typed.is_some(), "the first value is looked up, too");
         assert_eq!(window.form.comboex_count("$CBCOMMAND"), 4);
 
         // Objects by a number
@@ -514,7 +515,6 @@ mod tests {
         window.form.comboex_select("$CBPROPERTY", 1);
         window.changed("$CBPROPERTY", CBN_SELCHANGE);
         assert_eq!(window.kind, 3);
-        assert!(window.typed.is_some(), "the first value is looked up, too");
         window.form.set_text("$IVALUELABEL", "wood");
         window.old_value = window.form.text("$IVALUE");
         window.look_up();
