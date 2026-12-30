@@ -3,6 +3,7 @@
 //! own (`ITEMPREVIEW_INTERNAL` 45853) and beside the object list
 //! (`QUICKPREVIEW_INTERNAL` 46135, see [`crate::quickload`]).
 
+use modtool_features::object_files::find_by_id;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -372,21 +373,10 @@ pub fn build(
     })
 }
 
-/// `FILENAMEWILD($ID & " *")` (48414): the file of an object in `_tAll`, the
-/// one of a mod only when mods are preferred or there is no other.
+/// The file of an object in `_tAll` with the setting for mods.
 pub fn object_file(editor_files: &Path, guid: &str) -> Option<PathBuf> {
-    let start = format!("{guid} ");
-    let mut found: Vec<PathBuf> = fs::read_dir(editor_files.join("_tAll"))
-        .ok()?
-        .flatten()
-        .filter(|entry| entry.file_name().to_string_lossy().starts_with(&start))
-        .map(|entry| entry.path())
-        .collect();
-    found.sort();
     let prefer_mods = crate::quickload::memory().prefer_mods;
-    let is_mod = |path: &PathBuf| path.to_string_lossy().ends_with("_MOD].xml");
-    let wanted = found.iter().position(|path| is_mod(path) == prefer_mods);
-    (!found.is_empty()).then(|| found.swap_remove(wanted.unwrap_or(0)))
+    find_by_id(&editor_files.join("_tAll"), guid, prefer_mods)
 }
 
 pub fn read_document(path: &Path) -> Option<Document> {

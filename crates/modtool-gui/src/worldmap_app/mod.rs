@@ -358,8 +358,4 @@ impl WorldMapApp {
     pub fn is_closed(&self) -> bool {
         self.quit
     }
-
-    pub fn dispatch_for_test(&mut self, event: UiEvent) {
-        self.dispatch(event);
-    }
 }

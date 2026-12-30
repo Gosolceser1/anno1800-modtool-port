@@ -254,7 +254,7 @@ fn sessions_are_added_renamed_deleted_and_discarded() {
 
     // Closing asks first; "Yes" restores the files.
     app.messages().answer(None);
-    app.dispatch_for_test(UiEvent::Key {
+    app.dispatch(UiEvent::Key {
         vk: 0x1B,
         ctrl: false,
         window: 0,
@@ -351,7 +351,7 @@ fn help_opens_in_its_own_window_and_escape_closes_the_map() {
     app.click("$BTHELPREPLACETRELAWNEY");
     assert!(modtool_gui::help::window().is_some());
     assert!(!app.is_closed());
-    app.dispatch_for_test(escape);
+    app.dispatch(escape);
     assert!(app.is_closed());
 }
 

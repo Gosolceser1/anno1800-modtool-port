@@ -123,89 +123,17 @@ pub fn get_region_internal(
     regions.get_region_internal(id, translate, gui)
 }
 
-fn wildcard_matches(dir: &Path, prefix: &str) -> Vec<PathBuf> {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return Vec::new();
-    };
-    let mut paths: Vec<PathBuf> = entries
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| path.is_file())
-        .filter(|path| {
-            path.file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| name.starts_with(prefix))
-        })
-        .collect();
-    paths.sort();
-    paths
-}
-
-fn choose_non_mod_wrapper(candidates: Vec<PathBuf>) -> Option<PathBuf> {
-    if let Some(original) = candidates.iter().find(|path| {
-        path.file_name()
-            .is_some_and(|name| !name.to_string_lossy().contains("_MOD].xml"))
-    }) {
-        return Some(original.clone());
-    }
-    candidates.into_iter().next()
-}
-
-/// `FILENAMEWILD($FNAME)` subset (48414–48444) used by [`get_region`]:
-///
-/// 1. search the input path's own directory for names starting with the input
-///    file name (`$FNAME & "*"`), preferring a non-`_MOD].xml` wrapper;
-/// 2. if none matches, repeat in `t_all_dir` with the input's file stem
-///    (`@ScriptDir & "\EditorFiles\_tAll\" & $FILE & "*"`);
-/// 3. when the selected file is missing or zero bytes, fall back to
-///    `<t_all_dir>/<same file name>`;
-/// 4. when `prefer_mods` is true (`$G_PREFER_MODS > 0`), prefer the
-///    `…_MOD].xml` sibling when it exists.
-///
-/// Deviations: directory order is sorted (AutoIt used `FileFindFirstFile`
-/// order); symlinks are listed as plain files (read-only resolution).
+/// `FILENAMEWILD($FNAME)` (48414).
 pub fn filename_wild(file: &str, t_all_dir: &Path, prefer_mods: bool) -> Option<PathBuf> {
-    let raw = file.trim();
-    if raw.is_empty() {
-        return None;
-    }
-    let path = Path::new(raw);
-    let raw_name = path.file_name()?.to_string_lossy().into_owned();
-    let parent = path
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-        .map(Path::to_path_buf)
-        .unwrap_or_else(|| PathBuf::from("."));
-    let mut selected = choose_non_mod_wrapper(wildcard_matches(&parent, &raw_name));
-    if selected.is_none() {
-        let stem = path
-            .file_stem()
-            .map(|stem| stem.to_string_lossy().into_owned())
-            .unwrap_or_else(|| raw_name.clone());
-        selected = choose_non_mod_wrapper(wildcard_matches(t_all_dir, &stem));
-    }
-    let mut result = selected?;
-    let usable = fs::metadata(&result)
-        .map(|metadata| metadata.is_file() && metadata.len() > 0)
-        .unwrap_or(false);
-    if !usable && let Some(name) = result.file_name() {
-        let fallback = t_all_dir.join(name);
-        if fallback.is_file() {
-            result = fallback;
-        }
-    }
-    if prefer_mods
-        && let Some(name) = result.file_name().and_then(|name| name.to_str())
-        && let Some(mod_name) = name
-            .strip_suffix("].xml")
-            .map(|stem| format!("{stem}_MOD].xml"))
-    {
-        let candidate = result.with_file_name(mod_name);
-        if candidate.is_file() {
-            result = candidate;
-        }
-    }
-    Some(result)
+    let path = Path::new(file.trim());
+    let folder = path.parent().filter(|folder| !folder.as_os_str().is_empty());
+    let name = path.file_name()?.to_string_lossy();
+    crate::object_files::find_by_start(
+        folder.unwrap_or(Path::new(".")),
+        &name,
+        t_all_dir,
+        prefer_mods,
+    )
 }
 
 /// `GETREGION($FILE, $TRANSLATE = 0)` (47265–47273) with the fixed lookup.

@@ -15,6 +15,7 @@ pub mod guid;
 pub mod history;
 pub mod icons;
 pub mod modmanager;
+pub mod object_files;
 pub mod public;
 pub mod research;
 pub mod settings;

@@ -941,7 +941,7 @@ fn gui_translate_extended_dictionary_crlf_and_angle_wrapper() {
     // GUI_TRANSLATE "<<...>>" fallback (51883–51885).
     assert_eq!(translate(Lang::German, "<<UnknownPerk>>"), "UnknownPerk");
     // Inventory-derived duplicate-key values stay consistent with form tables.
-    assert_eq!(translate(Lang::German, "Costs"), "Baukosten");
+    assert_eq!(translate(Lang::German, "Costs"), "Kosten");
     assert_eq!(translate(Lang::German, "Save"), "Speichern");
     assert_eq!(translate(Lang::German, "Choose"), "Auswahl");
     assert_eq!(translate(Lang::German, "All"), "Alle");

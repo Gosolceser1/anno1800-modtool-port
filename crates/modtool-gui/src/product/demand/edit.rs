@@ -462,7 +462,7 @@ impl PopulationDemandEditor {
             .editor_files()
             .join("PopulationLevel7")
             .join("org");
-        let Some(source_file) = find_reset_file(&org_dir, guid) else {
+        let Some(source_file) = modtool_features::object_files::find_by_id(&org_dir, guid, false) else {
             let message = self.fail(format!(
                 "err: RESETPOPULATION({guid}): no reset file in {}",
                 org_dir.display()

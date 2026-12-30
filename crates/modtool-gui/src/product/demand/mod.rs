@@ -10,7 +10,7 @@ mod xml;
 
 pub use modtool_core::autoit::{autoit_int, autoit_round};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use modtool_core::asset_xml::{Document, NodeId};
 use modtool_features::buildmenu::apply_menu_modops;
