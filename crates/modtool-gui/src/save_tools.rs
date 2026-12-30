@@ -38,9 +38,7 @@ use crate::popups::{
 use crate::quicksave::ModToolBlock;
 use crate::resources::Resources;
 use crate::texts::GameTexts;
-use crate::trigger_output::{
-    AssetPoolScope, OutputTriggersOptions, ResetTriggerMode, TriggerCacheStore,
-};
+use crate::trigger_output::{AssetPoolScope, TriggerCacheStore};
 use crate::trigger_state::{TriggerMode, TriggerState, TriggerTarget};
 use modtool_features::triggers::{TriggerDefinitionFile, TriggerRole};
 
@@ -107,8 +105,8 @@ pub(crate) fn refresh_base_guid(resources: &Resources) {
 
 /// `UPDATEBUILDMENUS()` (74393) with the settings of `app_root`: put the
 /// construction menu of the editors together from the original one and the
-/// installed mods. When that takes long, the user sees the progress and may
-/// choose mods to leave out (once per start).
+/// installed mods. When that takes long, the user may choose mods to leave out
+/// (once per start).
 pub(crate) fn refresh_build_menus(resources: &Resources, app_root: &Path) {
     static ASKED: AtomicBool = AtomicBool::new(false);
     let settings = settings(app_root);
@@ -124,20 +122,15 @@ pub(crate) fn refresh_build_menus(resources: &Resources, app_root: &Path) {
     let owner = unsafe { GetActiveWindow() };
     let title = translate(lang, "Updating construction menu");
     let started = Instant::now();
-    let mut window: Option<ProgressOverlay> = None;
+    let progress = ProgressOptions {
+        parent: (!owner.is_null()).then_some(owner),
+        ..ProgressOptions::main(title.clone(), "")
+    };
+    let mut window = ProgressOverlay::open(&progress, resources).ok();
     let mut choose_mods = false;
     let result = update_build_menus_with_progress(&layout, &options, &mut |index, count, name| {
-        if started.elapsed() > Duration::from_millis(500) {
-            if window.is_none() {
-                let options = ProgressOptions {
-                    parent: (!owner.is_null()).then_some(owner),
-                    ..ProgressOptions::main(title.clone(), name)
-                };
-                window = ProgressOverlay::open(&options, resources).ok();
-            }
-            if let Some(window) = &mut window {
-                window.set_progress((100 * index / count.max(1)) as i32, &title, name);
-            }
+        if let Some(window) = &mut window {
+            window.set_progress((100 * index / count.max(1)) as i32, &title, name);
         }
         if started.elapsed() > Duration::from_secs(5) && !ASKED.swap(true, Ordering::Relaxed) {
             let question = "This takes a long time... Disable problem mods from scanning?";
@@ -373,10 +366,9 @@ pub(crate) fn append_reset_trigger(
             registry.insert(Guid::new(guid), "exported");
         }
     }
-    let report =
-        crate::trigger_output::apply_trigger_reset(&xml, &mut registry, ResetTriggerMode::Append)?;
+    let xml = crate::trigger_output::append_reset(xml, &mut registry)?;
     remember_used_guids(&registry);
-    Ok(report.xml)
+    Ok(xml)
 }
 
 /// Input of [`append_export_triggers`].
@@ -413,19 +405,12 @@ pub(crate) fn append_export_triggers(
         .chain_guid
         .and_then(|guid| guid.trim().parse::<u32>().ok())
         .map(Guid::new);
-    // 53492: a new chain needs its triggers even for an original building.
-    if !triggers.for_game_objects
-        && ![Some(asset), chain]
-            .into_iter()
-            .flatten()
-            .any(|guid| crate::trigger_output::should_output_triggers(guid, LOWEST))
-    {
+    // 53492, 54073
+    let own = |guid: Option<&str>| guid.is_some_and(modtool_core::autoit::reaches_own_guids);
+    if !triggers.for_game_objects && !own(Some(triggers.guid)) && !own(triggers.chain_guid) {
         return Ok(unchanged());
     }
     let state = trigger_output_state_from_ui(triggers.state);
-    let mut options = OutputTriggersOptions::new();
-    options.output.chain_guid = chain;
-    let names = crate::trigger_output::trigger_names_for(asset, &state, &options.output, texts);
     let mut registry = used_guid_registry(loaded);
     registry.insert(asset, "exported asset");
     let extra = triggers
@@ -440,8 +425,8 @@ pub(crate) fn append_export_triggers(
         &mut registry,
         asset,
         &state,
-        &options,
-        &names,
+        chain,
+        texts,
     )?;
     remember_used_guids(&registry);
     let xml = if triggers.reset {
@@ -449,7 +434,21 @@ pub(crate) fn append_export_triggers(
     } else {
         report.xml
     };
-    Ok((xml, report.lint_findings, report.collector))
+    Ok((xml, report.notes, report.collector))
+}
+
+/// `BEAUTIFYXML($FILE, 1)` (59583): the German names of the objects as
+/// comments behind their numbers.
+pub(crate) fn add_name_comments(resources: &Resources, xml: &mut String) {
+    use modtool_core::asset_xml::Document;
+    use modtool_tools::beautify::{comment_file, read_dictionary, read_properties};
+    let folder = crate::paths::home(resources).join("source_xml");
+    let names = read_dictionary(&folder.join("texts_german.xml"));
+    let tags = read_properties(&folder.join("properties.xml"));
+    if let (Ok(names), Ok(tags), Ok(mut document)) = (names, tags, Document::parse(xml)) {
+        comment_file(&mut document, &tags, &names);
+        *xml = document.to_string();
+    }
 }
 
 // ---------------------------------------------------------------------------

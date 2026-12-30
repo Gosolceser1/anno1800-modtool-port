@@ -15,7 +15,6 @@ use modtool_features::translation::GameTextDictionary;
 use modtool_features::triggers::participant_for_key;
 use modtool_mods::compiler::LegacyEditor;
 use windows_sys::Win32::Foundation::HWND;
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL};
 
 use crate::app::{APP_TITLE, EditorKind, LaunchOptions};
 use crate::createmod_ui::CreateModRequest;
@@ -240,10 +239,6 @@ fn tables(
     }
 }
 
-fn ctrl_pressed() -> bool {
-    unsafe { GetKeyState(i32::from(VK_CONTROL)) < 0 }
-}
-
 impl HistoryHost for BuildingApp {
     fn history_context(&self) -> crate::history::HistoryContext<'_> {
         crate::history::HistoryContext {
@@ -454,7 +449,13 @@ impl BuildingApp {
         // FARMCREATECOSTS 66280-66285: ModTool sets the check box itself.
         form.set_enabled_var("$MAINFACTORYCHECK", !self.handles_main_factory());
         form.set_text("$LBAPPTITLE", "");
+        // Only the factory starts with a chosen trigger (72327).
+        let mode = match self.kind {
+            BuildingKind::Factory => TriggerMode::Always,
+            BuildingKind::Farm => TriggerMode::Unset,
+        };
         let trigger = TriggerState {
+            mode,
             bind: crate::trigger_panel::bound(),
             ..TriggerState::default()
         };

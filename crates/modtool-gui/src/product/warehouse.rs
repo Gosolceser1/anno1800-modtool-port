@@ -147,7 +147,7 @@ impl ProductApp {
     pub(super) fn add_product_list(&mut self) {
         let lists = "_lListModerate;_lListColony01;_lListArctic;_lListAfrica";
         for guid in self.quick_load(&QuickRequest::new(lists, -1)) {
-            let row = [self.texts.text_for_id(&guid), guid];
+            let row = [self.icons().name_of(&guid), guid];
             self.form.listview_add_row("$LPRODUCTLISTS", &row);
         }
         self.sync_warehouse_model_from_listview();

@@ -2952,8 +2952,7 @@ fn fallback_bitmaps_fonts_and_palette_constants_match_visual_evidence() {
         assert!(path.is_file(), "{name}");
     }
     // Legacy names referenced by the AutoIt source but absent from the shipped
-    // res/ tree (original load failures; documented in icon_ui/settings_ui/
-    // buildmenu_ui and the form image audit above).
+    // res/ tree (original load failures; see the form image audit above).
     for name in [
         "bt_empty.png",
         "bt_buildmenu.bmp",

@@ -208,10 +208,7 @@ impl BuildingApp {
         if self.is_factory() {
             append(&mut output, &outputs.xml);
         }
-        let mut collector = format!(
-            "{} (object name);{} (description text);",
-            model.guid, model.description_guid
-        );
+        let mut collector = String::new();
         if let Some(chain) = &outputs.chain_guid {
             collector.push_str(&format!("{chain} (production chain);"));
         }
@@ -333,12 +330,7 @@ impl BuildingApp {
             &self.resources,
             &app_root,
         );
-        crate::mod_export::attach_export_model(
-            &mut request,
-            &self.resources,
-            &app_root,
-            model.terrain_index > 0,
-        );
+        crate::mod_export::attach_export_model(&mut request, &app_root, model.terrain_index > 0);
         Ok(request)
     }
 }

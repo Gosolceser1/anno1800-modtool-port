@@ -17,10 +17,10 @@ use crate::resources::Resources;
 pub const DEFAULT_AUTHOR: &str = "Pogobuckel";
 
 /// Author for the `<ModTool>` block (`ModToolAuthor`, `$G_MOD_AUTHOR`):
-/// `Settings::load(<settings_app_root>)` user name, falling back to
+/// `Settings::load(<home>)` user name, falling back to
 /// [`DEFAULT_AUTHOR`].
 pub(crate) fn modtool_author(resources: &Resources) -> String {
-    let root = crate::settings_ui::settings_app_root(resources);
+    let root = crate::paths::home(resources);
     Settings::load(&root)
         .ok()
         .map(|load| load.settings.user_name.trim().to_owned())
@@ -68,7 +68,7 @@ pub(crate) fn apply_export_modtool_block(
 pub(crate) fn export_app_root(resources: &Resources, override_root: Option<&Path>) -> PathBuf {
     override_root
         .map(Path::to_path_buf)
-        .unwrap_or_else(|| crate::settings_ui::settings_app_root(resources))
+        .unwrap_or_else(|| crate::paths::home(resources))
 }
 
 /// Export layout rooted at `app_root` with the session author/version and the
@@ -150,10 +150,7 @@ pub(crate) fn apply_create_mod_install_defaults(
 ) {
     let settings = Settings::load(app_root)
         .map(|load| load.settings)
-        .or_else(|_| {
-            Settings::load(&crate::settings_ui::settings_app_root(resources))
-                .map(|load| load.settings)
-        })
+        .or_else(|_| Settings::load(&crate::paths::home(resources)).map(|load| load.settings))
         .unwrap_or_default();
     request.install.auto_install = settings.auto_install;
     request.install.backup_existing = settings.backup_mods;
@@ -189,7 +186,46 @@ pub(crate) fn model_path_for_guid(
                 .map(|text| text.trim().to_owned())
                 .filter(|text| !text.is_empty())
         })
-        .or_else(|| crate::vehicle::model_filename_for_guid(editor_files, guid))
+        .or_else(|| cached_model_file(editor_files, guid))
+}
+
+/// `OUTPUTMODEL`/`XGETMODELSTRING` 54613–54667: the first
+/// `Object/Variations/Item/Filename` in an `EditorFiles/_tAll/<GUID> [*` cache
+/// file for a selected model GUID.
+fn cached_model_file(editor_files: Option<&Path>, model_guid: &str) -> Option<String> {
+    let editor_files = editor_files?;
+    let dir = editor_files.join("_tAll");
+    let entries = fs::read_dir(&dir).ok()?;
+    let prefix = format!("{model_guid} [");
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if !name.starts_with(&prefix) || !name.ends_with(".xml") {
+            continue;
+        }
+        let Ok(contents) = modtool_core::autoit::read_text(entry.path()) else {
+            continue;
+        };
+        let mut inside_object = false;
+        for line in contents.lines() {
+            let trimmed = line.trim();
+            if trimmed.contains("<Object>") {
+                inside_object = true;
+                continue;
+            }
+            if inside_object {
+                if trimmed.contains("</Object>") {
+                    break;
+                }
+                if let Some(start) = trimmed.find("<Filename>") {
+                    let rest = &trimmed[start + "<Filename>".len()..];
+                    if let Some(end) = rest.find("</Filename>") {
+                        return Some(rest[..end].to_owned());
+                    }
+                }
+            }
+        }
+    }
+    None
 }
 
 /// `CREATEMOD` 53278 → `FIXMODEL`: package the exported object's model.
@@ -199,7 +235,6 @@ pub(crate) fn model_path_for_guid(
 /// custom model is always requested, so a missing file is reported.
 pub(crate) fn attach_export_model(
     request: &mut CreateModRequest,
-    resources: &Resources,
     app_root: &Path,
     zero_terrain_height: bool,
 ) {
@@ -209,13 +244,7 @@ pub(crate) fn attach_export_model(
     let normalized = model.replace('\\', "/");
     let custom = normalized.contains("modgraphics");
     let relative = normalized.replace("modgraphics", "graphics");
-    let source = [
-        Some(app_root.join("modgraphics")),
-        crate::icon_ui::resolve_modgraphics_dir(resources),
-    ]
-    .into_iter()
-    .flatten()
-    .find(|root| root.join(&relative).is_file());
+    let source = Some(app_root.join("modgraphics")).filter(|root| root.join(&relative).is_file());
     // 53150: `$ODICTCFG` holds the models of the game's own objects.
     request.install.model_is_original = is_game_model(app_root, &normalized).unwrap_or(!custom);
     if source.is_none() && !custom {
@@ -265,19 +294,13 @@ fn is_game_model(app_root: &Path, model: &str) -> Option<bool> {
     }))
 }
 
-/// Status lines recorded after the F14 dialog closes with a result.
+/// Status lines after a mod was saved.
 pub(crate) fn create_mod_export_status(result: &CreateModResult) -> String {
     format!(
-        "createmod_ok: true\nexport_ok: true\nexport_path: {}\nexport_mod_name: {}\nexport_folder_name: {}\nexport_files: {}\nexport_texts_files: {}\nexport_replaced: {}\nexport_overwritten_guid: {}\nexport_removed_wrappers: {}\nexport_auto_install_models: {}\nexport_warnings: {:?}\n",
+        "createmod_ok: true\nexport_ok: true\nexport_path: {}\nexport_folder_name: {}\nexport_files: {}\nexport_warnings: {:?}\n",
         result.mod_dir.display(),
-        result.mod_name,
         result.folder_name,
         result.files.len(),
-        result.texts_files,
-        result.replaced_existing,
-        result.overwritten_guid.as_deref().unwrap_or(""),
-        result.removed_wrappers,
-        result.auto_install_models,
         result.warnings
     )
 }

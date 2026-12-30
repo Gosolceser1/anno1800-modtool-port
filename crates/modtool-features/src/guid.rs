@@ -13,9 +13,7 @@ use std::path::{Path, PathBuf};
 
 use modtool_core::asset_xml::{Document, NodeId};
 use modtool_core::files::atomic_write;
-use modtool_mods::guid::{
-    GUID_RANGE_HIGH, GUID_RANGE_LOW, Guid, GuidError, GuidRegistry,
-};
+use modtool_mods::guid::{GUID_RANGE_HIGH, GUID_RANGE_LOW, Guid, GuidError, GuidRegistry};
 
 /// `$G_GUID_MIN` (source 38600) = `$G_BASEGUIDLOWEST` (38958).
 pub const GUID_MIN: u32 = GUID_RANGE_LOW;
@@ -295,7 +293,11 @@ pub fn workforce_for_region(
     };
     let own = region.workforce();
     let known = own.iter().any(|own| own.to_string() == guid);
-    let new = if known { guid.to_owned() } else { own[0].to_string() };
+    let new = if known {
+        guid.to_owned()
+    } else {
+        own[0].to_string()
+    };
     (new, Some(region.default_participant()))
 }
 

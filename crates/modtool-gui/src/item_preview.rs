@@ -165,9 +165,11 @@ impl Builder<'_> {
         Ok(())
     }
 
-    fn paragraph(&mut self, text: String) -> Result<(), Full> {
-        let (_, height) = string_size(&text, 11.0, 200, ARIAL, 344);
-        self.put(text, self.x, 344, height, false)?;
+    /// Text of several lines, as wide as it needs or `whole` width.
+    fn paragraph(&mut self, text: String, whole: bool) -> Result<(), Full> {
+        let (width, height) = string_size(&text, 11.0, 200, ARIAL, 344);
+        let width = if whole { 344 } else { width };
+        self.put(text, self.x, width, height, false)?;
         self.y += height;
         Ok(())
     }
@@ -203,7 +205,7 @@ impl Builder<'_> {
             match kind {
                 "simple_list" => {
                     let names = self.names(&found);
-                    self.paragraph(names)?;
+                    self.paragraph(names, false)?;
                 }
                 "text" => {
                     if self.place == Place::Window || !first.trim().is_empty() {
@@ -286,7 +288,7 @@ impl Builder<'_> {
                                 format!("{old} => {}", self.texts.text_for_id(&new))
                             })
                             .collect();
-                        self.paragraph(lines.join("\r\n"))?;
+                        self.paragraph(lines.join("\r\n"), false)?;
                     }
                 }
                 _ => {}
@@ -355,7 +357,7 @@ pub fn build(
         }
         if let Some(targets) = values(document, "//ItemEffect/EffectTargets/Item/GUID") {
             let text = format!("{} {}", builder.gt("Affects"), builder.names(&targets));
-            builder.paragraph(text)?;
+            builder.paragraph(text, true)?;
         }
         builder.properties(document, properties)
     })();
@@ -641,5 +643,32 @@ mod tests {
         let document = Document::parse_bytes(b"<Assets/>").expect("xml");
         let none = build(&document, &[], &texts(), Lang::English, Place::Window);
         assert_eq!(none, None);
+    }
+
+    #[test]
+    fn the_window_closes_with_escape() {
+        let document = Document::parse_bytes(ITEM.as_bytes()).expect("xml");
+        let (resources, texts) = (Resources::default(), texts());
+        let icons = IconContext {
+            loaded: None,
+            resources: &resources,
+            texts: &texts,
+            lang: Lang::English,
+        };
+        let parent = std::ptr::null_mut();
+        let window = ItemPreview::open(parent, &icons, &document, Some((30, 40)));
+        let mut window = window.expect("window").expect("object");
+        let own = window.form.hwnd as isize;
+        let key = |vk| UiEvent::Key {
+            vk,
+            ctrl: false,
+            window: own,
+        };
+        assert!(!window.handle_event(key(0x41)) && window.handle_event(key(0x1B)));
+        assert!(!window.handle_event(UiEvent::Close { window: 1 }));
+        assert!(window.handle_event(UiEvent::Close { window: own }));
+        let empty = Document::parse_bytes(b"<Assets/>").expect("xml");
+        let none = ItemPreview::open(parent, &icons, &empty, None).expect("window");
+        assert!(none.is_none());
     }
 }

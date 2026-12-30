@@ -118,7 +118,7 @@ pub fn show_object(resources: &Resources, texts: &GameTexts, guid: &str, mode: u
     let Some(window) = window() else {
         return;
     };
-    let modgraphics = crate::paths::home(resources).join("modgraphics");
+    let modgraphics = crate::icon_ui::modgraphics_dir(resources);
     let (model, region) = model_and_region(resources, guid).unwrap_or_default();
     let subject = Subject {
         file: match model.as_str() {

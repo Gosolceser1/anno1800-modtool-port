@@ -205,7 +205,12 @@ fn value_window(
     if let Some((_, default)) = values.get(1) {
         let mut items = vec![(*default).to_owned()];
         items.extend(list.iter().filter(|item| !item.is_empty()).cloned());
-        items.dedup();
+        let mut seen = Vec::new();
+        items.retain(|item| {
+            let new = !seen.contains(item);
+            seen.push(item.clone());
+            new
+        });
         form.combo_set_items(INPUTS[1], &items, Some(0));
     }
     Ok(Entry {
@@ -320,6 +325,7 @@ pub fn ask_model_size(parent: HWND, lang: Lang, resources: &Resources) -> Option
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_drive::{Drive, ENTER, ESCAPE, then, then_click, then_press};
 
     #[test]
     fn a_value_is_cleaned_and_remembered() {
@@ -334,9 +340,11 @@ mod tests {
             accept: needs_first,
             ..open(&[("Name", "")], &[])
         };
-        assert!(!entry.accept(), "an empty value is not accepted");
+        assert!(!entry.press(ENTER), "an empty value is not accepted");
         entry.form.set_text(INPUTS[0], "My Mod");
-        assert!(entry.accept());
+        assert!(entry.click_on("$_NO") && entry.press(ESCAPE) && entry.close_window());
+        assert_eq!(entry.result, None);
+        assert!(entry.click_on("$_OK"));
         let cleaned = clean_string("My Mod", CleanStringMode::Lower);
         assert_eq!(entry.result, Some(vec![cleaned.clone()]));
         assert_eq!(open(&[("Name", "")], &[]).form.text(INPUTS[0]), cleaned);
@@ -345,5 +353,39 @@ mod tests {
         let mut entry = open(&[("Name", "a"), ("Type", "Number")], &list);
         assert!(entry.accept());
         assert_eq!(entry.result, Some(vec!["a".into(), "Number".into()]));
+    }
+
+    #[test]
+    fn a_name_with_a_description_and_a_model_size() {
+        let resources = Resources::default();
+        let parent = std::ptr::null_mut();
+        let ask = || {
+            let texts = ("Mill", "Old");
+            ask_name_and_description(parent, Lang::English, &resources, "Name", texts, false)
+        };
+        then(|form| {
+            assert_eq!(form.text(INPUTS[1]), "Old");
+            form.set_text(INPUTS[1], "New");
+            None
+        });
+        then_click("$_OK");
+        assert_eq!(ask(), Some(("Mill".to_owned(), "New".to_owned())));
+        then_click("$_NO");
+        assert_eq!(ask(), None);
+        then_press(ESCAPE);
+        assert_eq!(ask(), None);
+
+        then_press(ESCAPE);
+        then(|form| {
+            form.set_text(INPUTS[1], "5");
+            None
+        });
+        then_click("$_OK");
+        let size = ask_model_size(parent, Lang::English, &resources);
+        assert_eq!(
+            size,
+            Some(("3".to_owned(), "5".to_owned())),
+            "Esc does nothing"
+        );
     }
 }

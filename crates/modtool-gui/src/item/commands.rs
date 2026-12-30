@@ -69,7 +69,7 @@ impl ItemApp {
             }
             return;
         }
-        if !crate::settings_ui::shortcut_allowed(&self.resources, vk, ctrl) {
+        if !crate::editor_tools::shortcut_allowed(&self.resources, vk, ctrl) {
             return;
         }
         match vk {

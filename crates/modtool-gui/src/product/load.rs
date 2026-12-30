@@ -190,7 +190,7 @@ impl ProductApp {
         }
     }
 
-    /// Writable quicksave workspace (`<settings_app_root>/quicksave`, or the
+    /// Writable quicksave workspace (`<home>/quicksave`, or the
     /// test override).
     pub(super) fn quick_workspace(&self) -> crate::quicksave::QuickSaveWorkspace {
         quick_workspace(&self.resources, self.quick_root_override.as_deref())

@@ -40,31 +40,9 @@ impl ItemApp {
 
     /// Tools menu `$M_DEFSETTINGS`: native `CREATEABOUTGUI` (F44, 65472–65743).
     pub(super) fn open_about_dialog(&mut self) {
-        let app_dir = crate::settings_ui::settings_app_root(&self.resources);
-        let options = crate::settings_ui::AboutOptions::new(
-            self.form.hwnd,
-            self.lang,
-            &self.resources,
-            &app_dir,
-        );
-        match crate::settings_ui::open_about(options) {
-            Ok(outcome) => {
-                let hwnd = self.form.hwnd;
-                if apply_about_outcome(&self.resources, &outcome, |notice| {
-                    message_box(hwnd, notice, APP_TITLE, 0x30);
-                }) {
-                    self.quit = true;
-                    self.next_editor = None;
-                }
-            }
-            Err(error) => {
-                message_box(
-                    self.form.hwnd,
-                    &format!("Could not open the configuration: {error}"),
-                    APP_TITLE,
-                    0x30,
-                );
-            }
+        if crate::settings::configure(self.form.hwnd, self.lang, &self.resources) {
+            self.quit = true;
+            self.next_editor = None;
         }
     }
 
@@ -99,34 +77,19 @@ impl ItemApp {
         })
     }
 
-    /// `$BTICON`: `GETITEMIMAGE` + `UPDATEICON` (43645–43665, 43721–43740,
-    /// 71755–71756 / 71975–71976 / 72471–72472 / 73442–73443 / 73739–73740 /
-    /// 74242–74243). Converted icons go to the writable
-    /// `<settings-app-root>/modgraphics` sandbox (deviation: the shipped
-    /// `ModTool_5.5/ModTool/modgraphics` is never written).
+    /// `GETITEMIMAGE` (43645)
     pub(super) fn open_icon_chooser_dialog(&mut self) {
-        let chosen = {
-            let modgraphics = self.tools().tool_sandbox_root().join("modgraphics");
-            let current = self.current_icon_path();
-            let options = crate::icon_ui::IconChooserOptions {
-                current_icon: current.as_deref(),
-                ctrl_pressed: unsafe {
-                    (windows_sys::Win32::UI::Input::KeyboardAndMouse::GetKeyState(
-                        windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_CONTROL as i32,
-                    ) as i16)
-                        < 0
-                },
-                modgraphics_dir: Some(modgraphics.as_path()),
-                pick_file: None,
-                background: None,
-            };
-            crate::icon_ui::get_item_image(self.form.hwnd, self.lang, &self.resources, &options)
-        };
-        if let Some(path) = chosen {
-            let icon = path.replace('/', "\\");
-            self.current_icon = Some(icon.clone());
+        let current = self.current_icon_path();
+        let chosen = crate::icon_ui::choose_object_icon(
+            self.form.hwnd,
+            self.lang,
+            &self.resources,
+            current.as_deref(),
+        );
+        if let Some(icon) = chosen {
             self.icons()
-                .update_icon(&self.form, &icon, "back_factory.bmp");
+                .update_icon(&self.form, &icon, crate::object_icon::DEFAULT_BACKDROP);
+            self.current_icon = Some(icon);
         }
     }
 

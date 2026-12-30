@@ -3070,6 +3070,7 @@ fn factory_index_from_cache_and_assets() {
     let index = FactoryIndex::from_cache_text(
         "100->1;2\n200->3\nbad-line\n",
         "1->10;20\n2->30\n10->40;40\n",
+        "10->Moderate\n",
     );
     assert_eq!(
         index.inputs.get("100"),

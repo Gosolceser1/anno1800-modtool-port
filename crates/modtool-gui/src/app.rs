@@ -86,36 +86,6 @@ pub(crate) fn take_in_process_restart() -> bool {
     IN_PROCESS_RESTART_REQUESTED.swap(false, Ordering::SeqCst)
 }
 
-/// Apply an F44 [`crate::settings_ui::AboutOutcome`]: when maintenance
-/// requested `RELOADAPP`, run the backend `take_restart_request` (INISAVE +
-/// remove `Temp/app_running`, `prepare_restart`) and arm the in-process
-/// restart; returns `true` when the caller editor must quit and let [`run`]
-/// rebuild it. Errors are reported through `notice` and leave the flag clear.
-pub(crate) fn apply_about_outcome(
-    resources: &Resources,
-    outcome: &crate::settings_ui::AboutOutcome,
-    mut notice: impl FnMut(&str),
-) -> bool {
-    crate::save_tools::refresh_base_guid(resources);
-    if !outcome.restart_requested {
-        return false;
-    }
-    let app_dir = crate::settings_ui::settings_app_root(resources);
-    match crate::settings_ui::take_restart_request(outcome, &app_dir) {
-        Ok(Some(_restart)) => {
-            request_in_process_restart();
-            true
-        }
-        Ok(None) => false,
-        Err(error) => {
-            notice(&format!(
-                "Could not prepare the in-process restart; continue without restarting: {error}"
-            ));
-            false
-        }
-    }
-}
-
 /// Template of `guid`: loaded catalog asset (effective template, else declared)
 /// or `EditorFiles/_tAll/<guid> [*.xml]` root `<Template>` fallback.
 pub(crate) fn template_for_guid(
@@ -196,14 +166,8 @@ pub(crate) fn template_editor_kind(template: &str) -> Option<EditorKind> {
         EditorKind::Vehicle,
         EditorKind::Public,
     ];
-    let template = template.trim();
-    crate::quickload::EDITOR_TEMPLATES
-        .iter()
-        .position(|list| {
-            list.iter()
-                .any(|entry| entry.eq_ignore_ascii_case(template))
-        })
-        .map(|index| KINDS[index])
+    let editor = crate::quickload::editor_of_template(template.trim())?;
+    KINDS.get(editor as usize - 1).copied()
 }
 
 /// True when [`run`] should execute the startup orchestration before entering
@@ -503,7 +467,7 @@ fn run_editor(options: LaunchOptions) -> Result<Left, String> {
             run(Editor::new(options)?, Editor::run_loop)
         }
         EditorKind::Vehicle => {
-            use crate::vehicle_app::VehicleApp as Editor;
+            use crate::vehicle::VehicleApp as Editor;
             run(Editor::new(options)?, Editor::run_loop)
         }
         EditorKind::Public => {
@@ -659,40 +623,5 @@ mod tests {
             editor_after_close(EditorKind::Farm, Some(EditorKind::Farm)),
             None
         );
-    }
-
-    #[test]
-    fn apply_about_outcome_arms_in_process_restart_and_prepares_restart_plan() {
-        use modtool_features::settings::{Settings, mark_app_running};
-        let dir = tempfile::tempdir().expect("tempdir");
-        let workspace = dir.path().join("ws");
-        let mut resources = Resources::default();
-        resources.workspace_root = Some(workspace);
-        let app_dir = crate::settings_ui::settings_app_root(&resources);
-        fs::create_dir_all(app_dir.join("Temp")).expect("temp dir");
-        mark_app_running(&app_dir).expect("mark running");
-        assert!(app_dir.join("Temp/app_running").is_file());
-        let outcome = crate::settings_ui::AboutOutcome {
-            settings: Settings::default(),
-            close_reason: crate::settings_ui::AboutClose::Restart,
-            requests: Vec::new(),
-            handled_requests: Vec::new(),
-            notices: Vec::new(),
-            maintenance: None,
-            underscore: None,
-            released_guids: None,
-            restart_requested: true,
-            saved: None,
-        };
-        let _ = take_in_process_restart();
-        let mut notices: Vec<String> = Vec::new();
-        assert!(apply_about_outcome(&resources, &outcome, |notice| {
-            notices.push(notice.to_owned());
-        }));
-        assert!(notices.is_empty(), "{notices:?}");
-        assert!(take_in_process_restart(), "run() is asked to restart");
-        assert!(!take_in_process_restart(), "flag is consumed once");
-        assert!(!app_dir.join("Temp/app_running").exists());
-        assert!(app_dir.join("AssetEditor.ini").is_file());
     }
 }
