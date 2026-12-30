@@ -470,6 +470,8 @@ impl CustomAssetKind {
 pub struct BuildMenuLayout {
     /// ModTool root (`@ScriptDir`).
     pub app_dir: PathBuf,
+    /// Templates such as `chain_add.xml` (`$APPRES`).
+    pub res_dir: PathBuf,
     /// Anno `mods` directory (may be a test directory; never created implicitly
     /// except by functions that write custom menus, which create the needed
     /// subdirectories under it).
@@ -485,8 +487,10 @@ pub struct BuildMenuLayout {
 impl BuildMenuLayout {
     /// Create a layout with the default sorter (`"_"`), base GUID and text files.
     pub fn new(app_dir: impl Into<PathBuf>, mods_root: impl Into<PathBuf>) -> Self {
+        let app_dir = app_dir.into();
         Self {
-            app_dir: app_dir.into(),
+            res_dir: app_dir.join("res"),
+            app_dir,
             mods_root: mods_root.into(),
             sorter_prefix: "_".to_owned(),
             base_guid_lowest: BASE_GUID_LOWEST,
@@ -498,6 +502,12 @@ impl BuildMenuLayout {
     /// `false` → `""`.
     pub fn with_modtool_first(mut self, modtool_first: bool) -> Self {
         self.sorter_prefix = (if modtool_first { "_" } else { "" }).to_owned();
+        self
+    }
+
+    /// Read the templates from the program's own `res` folder.
+    pub fn with_res_dir(mut self, res_dir: impl Into<PathBuf>) -> Self {
+        self.res_dir = res_dir.into();
         self
     }
 
@@ -524,7 +534,7 @@ impl BuildMenuLayout {
 
     /// `$APPRES`: `res/`.
     pub fn res_dir(&self) -> PathBuf {
-        self.app_dir.join("res")
+        self.res_dir.clone()
     }
 
     /// `$APPTEMP`: `Temp/`.
@@ -1733,7 +1743,9 @@ pub fn host_menus(menu_xml: &Path, guid: &str) -> Result<Vec<String>, BuildMenuE
     let doc = parse_document(menu_xml)?;
     let mut hosts: Vec<String> = Vec::new();
     for modop in doc.descendants_named(doc.root(), "ModOp") {
-        if modop_item_buildings(&doc, modop).iter().any(|item| item == guid)
+        if modop_item_buildings(&doc, modop)
+            .iter()
+            .any(|item| item == guid)
             && let Some(host) = doc.attr(modop, "GUID").map(|host| host.trim().to_owned())
             && !hosts.contains(&host)
         {
@@ -1885,11 +1897,7 @@ pub fn export_custom_assets(
     let root = root_modops(&target)?;
     let of = |doc: &Document| -> Vec<NodeId> {
         doc.descendants_named(doc.root(), "ModOp")
-            .filter(|modop| {
-                guids
-                    .iter()
-                    .any(|guid| modop_belongs_to(doc, *modop, guid))
-            })
+            .filter(|modop| guids.iter().any(|guid| modop_belongs_to(doc, *modop, guid)))
             .collect()
     };
     for modop in of(&target) {
@@ -2334,14 +2342,15 @@ pub struct BuildMenuOutput {
     pub rows_written: usize,
 }
 
-fn insert_item_path(position_id: &str, emergency_position: i64) -> String {
+/// `building` is the GUID as the caller writes it: quoted (54568) or not (75523).
+fn insert_item_path(building: &str, position_id: &str, emergency_position: i64) -> String {
     let emergency = if emergency_position <= 0 {
         1
     } else {
         emergency_position
     };
     format!(
-        "/Values/ConstructionCategory/BuildingList/Item[Building={position_id} or (position()={emergency} and (not(../Item[Building='{position_id}'])))]"
+        "/Values/ConstructionCategory/BuildingList/Item[Building={building} or (position()={emergency} and (not(../Item[Building='{position_id}'])))]"
     )
 }
 
@@ -2362,9 +2371,10 @@ fn replace_building_comment() -> &'static str {
 ///   same export, if any.  For a row whose host menu is an original
 ///   (`menu_id < $G_BASEGUIDLOWEST`) the chain GUID is inserted instead of the
 ///   object GUID, as in the original condition.
-/// * `cursor_position` — `$LASTBUTTONPRESSED + $G_MENUBUTTONSTART` of the
-///   current preview (stored in `$MENUSTRING`; 0 when none).
 /// * `layout` — supplies `$G_BASEGUIDLOWEST`.
+///
+/// `$MENUSTRING` keeps the fallback position of every row; the original wrote
+/// the last clicked menu button there and lost it.
 ///
 /// Fixed defect: the AutoIt code overwrote `$GUID` with `$CHAINGUID` and kept
 /// using the chain GUID for later rows; here the effective GUID is recomputed
@@ -2377,7 +2387,6 @@ pub fn output_build_menu(
     list: &BuildMenuList,
     object_guid: &str,
     chain_guid: Option<&str>,
-    cursor_position: i64,
     layout: &BuildMenuLayout,
 ) -> Result<BuildMenuOutput, BuildMenuError> {
     let object_guid = validate_token(object_guid, "object GUID")?;
@@ -2402,7 +2411,7 @@ pub fn output_build_menu(
         } else {
             row.emergency_position
         };
-        let path = insert_item_path(&position_id, emergency);
+        let path = insert_item_path(&format!("'{position_id}'"), &position_id, emergency);
         match row.mode {
             InsertMode::Before | InsertMode::After => {
                 let op_type = if row.mode == InsertMode::Before {
@@ -2418,9 +2427,7 @@ pub fn output_build_menu(
                 output.xml.push_str(&format!(
                     "<ModOp Type=\"{op_type}\" GUID='{menu_id}' Path=\"{path}\">\n<!-- Build Menu -->\n<Item>\n<Building>{effective}</Building>\n</Item>\n</ModOp>\n"
                 ));
-                menu_string.push_str(&format!(
-                    "{command};{menu_id};{position_id};{cursor_position};"
-                ));
+                menu_string.push_str(&format!("{command};{menu_id};{position_id};{emergency};"));
                 output.rows_written += 1;
             }
             InsertMode::Replace => {
@@ -2442,9 +2449,7 @@ pub fn output_build_menu(
                 output.xml.push_str(&format!(
                     "<ModOp Type=\"remove\" GUID='{menu_id}' Path=\"{replace_path}\" />\n\n"
                 ));
-                menu_string.push_str(&format!(
-                    "replace;{menu_id};{position_id};{cursor_position};"
-                ));
+                menu_string.push_str(&format!("replace;{menu_id};{position_id};{emergency};"));
                 output.rows_written += 1;
             }
         }
@@ -3536,7 +3541,7 @@ fn append_insert_menu_modop(
             "fallback position must not be negative".to_owned(),
         ));
     }
-    let path = insert_item_path(position_id.trim(), fallback_position);
+    let path = insert_item_path(position_id.trim(), position_id.trim(), fallback_position);
     let modop = append_el_attr(
         doc,
         root,

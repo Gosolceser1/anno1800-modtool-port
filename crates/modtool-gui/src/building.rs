@@ -1,27 +1,18 @@
-//! Farm / Factory data model over the new Rust engine.
-//!
-//! Field mapping follows `LOADFARMXML_INTERNAL` (51291-51628),
-//! `LOADFACTORYXML_INTERNAL` (50839-51047), `XMLREADINCIDENTINFECTABLE`
-//! (50721-50799), `FFILLFERTILITY` (62779-62787), `XMLGETCOSTSFARMSFACTORIES`
-//! (51196-51256) and the XML writes of `SAVEFARM` (54004-54335) /
-//! `SAVEFACTORY7` (53413-53738) / `XML_MAKESAVEINCIDENTINFECTABLE`
-//! (53780-53885) / `XMLOUTPUTTERRAINTYPE` (59358-59388).
-//!
-//! Everything is read from and written to the `modtool-core` DOM; the model is
-//! the editor's in-memory state until Export serializes the modified asset as
-//! a ModOps XML file and opens the native F14 `CREATEMOD` dialog
-//! (`createmod_ui::open_create_mod`, which packages the mod with `package_mod`
-//! and optionally installs it). `--auto-save` writes only the raw ModOps XML.
+//! What the Farm and Factory editors know about the open building, and how it
+//! is read from (`LOADFARMXML_INTERNAL` 51291, `LOADFACTORYXML_INTERNAL` 50839)
+//! and written to an asset (`SAVEFARM` 54004, `SAVEFACTORY7` 53413).
 
 use std::fs;
 use std::path::Path;
 
 use modtool_core::asset_xml::{Document, NodeId};
+use modtool_features::editors::autoit_int;
 
 use crate::form::{Lang, translate};
 use crate::loader::LoadedCatalog;
 use crate::product::{
-    TriggerState, find_text_element, free_guid, load_trigger_state, parse_list_file_name,
+    MOD_GUID_BASE, TriggerState, find_text_element, free_guid, load_trigger_state,
+    parse_list_file_name,
 };
 use crate::texts::GameTexts;
 
@@ -274,7 +265,6 @@ pub struct BuildingModel {
     pub kind: BuildingKind,
     pub record_index: usize,
     pub node: NodeId,
-    pub description_node: Option<NodeId>,
 
     pub guid: String,
     pub name: String,
@@ -338,6 +328,8 @@ pub struct BuildingModel {
     // Factory slot / production chain.
     pub work_area_index: usize,
     pub chain_guid: String,
+    /// Buildings on the chain buttons, in the order of `ModToolTiers` (48791).
+    pub tiers: [String; 14],
     pub build_menu_rows: Vec<[String; 7]>,
     pub effect_rows: Vec<[String; 2]>,
     pub incident: [String; 19],
@@ -373,6 +365,51 @@ impl BuildingModel {
             }
         }
         parts.join(";")
+    }
+
+    /// Tick the regions named in `Moderate;Africa`.
+    pub fn set_regions(&mut self, regions: &str) {
+        self.regions = REGION_NAMES.map(|name| regions.contains(name));
+    }
+
+    /// `CONVERTREGION` 57775-57843: tractor, silo and fertilizer of the region.
+    pub fn convert_farm_buildings(&mut self, region: &str) {
+        let Some(region) = ["Moderate", "Colony01", "Africa"]
+            .iter()
+            .position(|name| region.contains(name))
+        else {
+            return;
+        };
+        let convert = |guid: &mut String, group: [&str; 3]| {
+            let known = group.contains(&guid.as_str());
+            let change = known && guid != group[region];
+            if change {
+                group[region].clone_into(guid);
+            }
+            change
+        };
+        if convert(&mut self.booster_guid, ["269837", "269848", "119026"]) {
+            "Tractor".clone_into(&mut self.motorizable_type);
+        }
+        if convert(&mut self.booster_guid, ["269957", "269958", "119025"]) {
+            "Silo".clone_into(&mut self.motorizable_type);
+        }
+        convert(&mut self.obj_fert_guid, ["25240", "25241", "25242"]);
+    }
+
+    /// `CONVERTREGION` 57870: timber and bricks, in Africa wanza timber and mud
+    /// bricks.
+    pub fn convert_materials(&mut self) {
+        for slot in &mut self.ingredients {
+            let guid = match (slot.guid.as_str(), self.regions[3]) {
+                ("114356", false) => "1010196",
+                ("114402", false) => "1010205",
+                ("1010196", true) => "114356",
+                ("1010205", true) => "114402",
+                _ => continue,
+            };
+            guid.clone_into(&mut slot.guid);
+        }
     }
 
     pub fn terrain_xml(&self) -> &'static str {
@@ -438,37 +475,41 @@ impl BuildingModel {
                 value
             }
         };
-        let object_id = text_at(&["Values", "Standard", "ID"]);
+        // ZEROFARM (48472) and ZEROFACTORY (50592)
+        let object_id = or_default(
+            text_at(&["Values", "Standard", "ID"]),
+            match kind {
+                BuildingKind::Farm => "",
+                BuildingKind::Factory => "-",
+            },
+        );
         let icon_filename = text_at(&["Values", "Standard", "IconFilename"]);
         let description_guid = text_at(&["Values", "Standard", "InfoDescription"]);
-        let description_node = find_text_element(loaded, &description_guid);
-        let mut description = if description_guid.is_empty() {
-            String::new()
+        // A building without a description gets a new text GUID (50883).
+        let (description_guid, mut description) = if description_guid.is_empty() {
+            (free_guid(loaded), String::new())
         } else {
-            texts.text_for_id(&description_guid)
+            let mut text = texts.text_for_id(&description_guid);
+            if text == description_guid {
+                text = find_text_element(loaded, &description_guid)
+                    .and_then(|node| document.text_content(node))
+                    .map(|text| text.into_owned())
+                    .unwrap_or_default();
+            }
+            (description_guid, text)
         };
-        if description == description_guid {
-            description = description_node
-                .and_then(|text_node| document.text_content(text_node))
-                .map(|text| text.into_owned())
-                .unwrap_or_default();
-        }
         if description.trim().is_empty() {
             // `If GUICtrlRead($IDESC) = "" Then GUICtrlSetData($IDESC, TEXTFORID("11143"))`.
             description = texts.text_for_id("11143");
         }
 
-        let mut regions = [false; 4];
-        if has(&["Values", "Building", "AssociatedRegions"]) {
-            let region_string = text_at(&["Values", "Building", "AssociatedRegions"]);
-            if region_string.is_empty() {
-                regions[2] = true; // SETREGIONSTRING("Arctic")
-            } else {
-                for (index, region) in REGION_NAMES.iter().enumerate() {
-                    regions[index] = region_string.contains(region);
-                }
-            }
-        }
+        // SETREGIONSTRING (47650); a building without regions is Arctic (50912).
+        let region_string = text_at(&["Values", "Building", "AssociatedRegions"]);
+        let regions = if region_string.is_empty() {
+            [false, false, true, false]
+        } else {
+            REGION_NAMES.map(|region| region_string.contains(region))
+        };
         let terrain_index = match text_at(&["Values", "Building", "TerrainType"]).as_str() {
             "Coast" => 1,
             "Water_Excluding_Coast" => 2,
@@ -502,20 +543,18 @@ impl BuildingModel {
                 .unwrap_or(0)
         };
 
-        // Model: `GETMODELID($FILENAME)` uses the EditorFiles/_tAll cache; when
-        // the cache is missing the filename is kept and displayed verbatim.
         let model_filename = text_at(&["Values", "Object", "Variations", "Item", "Filename"]);
         let model_guid = if model_filename.is_empty() {
             String::new()
         } else {
-            resolve_model_guid(editor_files, &model_filename).unwrap_or_default()
+            crate::editor_tools::model_guid_for_file(loaded, editor_files, &model_filename)
+                .unwrap_or_default()
         };
         let sound_guid = guid.clone();
 
         // Costs: XMLGETCOSTSFARMSFACTORIES 51196-51256.
         let mut ingredients: [CostSlot; 6] = std::array::from_fn(|_| CostSlot::default());
-        let africa = regions[3];
-        // The source reads Items by index; pick them directly from the DOM.
+        let africa = region_string == "Africa"; // 51214
         if let Some(costs) = document.find_path(node, &["Values", "Cost", "Costs"]) {
             let items: Vec<NodeId> = document.children_named(costs, "Item").collect();
             for (index, item) in items.iter().take(6).enumerate() {
@@ -532,14 +571,14 @@ impl BuildingModel {
                 } else {
                     ingredient
                 };
-                ingredients[index] = CostSlot {
-                    guid: ingredient,
-                    amount: if amount.parse::<f64>().unwrap_or(0.0) == 0.0 {
-                        String::new()
-                    } else {
-                        amount
-                    },
-                };
+                // An entry without an amount is not read (51221).
+                if !amount.is_empty() {
+                    let none = amount.parse::<f64>().unwrap_or(0.0) as i64 == 0;
+                    ingredients[index] = CostSlot {
+                        guid: ingredient,
+                        amount: if none { String::new() } else { amount },
+                    };
+                }
             }
         }
         let mut maintenance: [CostSlot; 2] = std::array::from_fn(|_| CostSlot::default());
@@ -563,7 +602,8 @@ impl BuildingModel {
                 };
             }
         }
-        let influence_cost_type = text_at(&["Values", "Cost", "InfluenceCostType"]);
+        let influence_cost_type =
+            or_default(text_at(&["Values", "Cost", "InfluenceCostType"]), "None");
         let influence_cost_points = text_at(&["Values", "Cost", "InfluenceCostPoints"]);
 
         // Flags.
@@ -630,16 +670,17 @@ impl BuildingModel {
                     .child_text(item, "StorageAmount")
                     .map(|text| text.trim().to_owned())
                     .unwrap_or_default();
-                if !guid.is_empty() && !amount.is_empty() && !storage.is_empty() {
-                    inputs[index] = OutputSlot {
-                        guid,
-                        amount,
-                        storage,
-                    };
+                if guid.is_empty() || amount.is_empty() || storage.is_empty() {
+                    break; // 50968
                 }
+                inputs[index] = OutputSlot {
+                    guid,
+                    amount,
+                    storage,
+                };
             }
         }
-        let cycle_time = text_at(&["Values", "FactoryBase", "CycleTime"]);
+        let cycle_time = or_default(text_at(&["Values", "FactoryBase", "CycleTime"]), "30");
         let output_name = if output.guid.is_empty() {
             String::new()
         } else {
@@ -659,7 +700,7 @@ impl BuildingModel {
             && text_at(&["Values", "FreeAreaProductivity", "CutTree"]) != "0";
         let hard_config_raw = text_at(&["Values", "ModuleOwner", "HardFarmsConfig"]);
         let hard_config = if hard_config_raw.is_empty() {
-            String::new()
+            "0".to_owned()
         } else {
             texts.text_for_id(&hard_config_raw)
         };
@@ -671,7 +712,7 @@ impl BuildingModel {
             .position(|(id, _)| !id.is_empty() && *id == work_area)
             .unwrap_or(0);
         let chain_guid = {
-            let value = text_at(&["Values", "ModTool", "ModToolProductionChain"]);
+            let value = text_at(&["ModTool", "ModToolProductionChain"]);
             if value.is_empty() {
                 if kind == BuildingKind::Factory {
                     free_guid(loaded)
@@ -683,8 +724,6 @@ impl BuildingModel {
             }
         };
 
-        let build_menu_rows =
-            build_menu_rows_for(editor_files, &guid, &chain_guid, kind, texts, lang);
         let effect_rows = effect_rows_for(editor_files, &guid, texts, lang);
 
         // Incident infection chance factors (XMLREADINCIDENTINFECTABLE 50721-50799).
@@ -705,7 +744,6 @@ impl BuildingModel {
             kind,
             record_index,
             node,
-            description_node,
             guid,
             name,
             baseline_description: description.clone(),
@@ -758,7 +796,8 @@ impl BuildingModel {
             cut_tree,
             work_area_index,
             chain_guid,
-            build_menu_rows,
+            tiers: Default::default(),
+            build_menu_rows: Vec::new(),
             effect_rows,
             incident,
             trigger,
@@ -766,152 +805,45 @@ impl BuildingModel {
         })
     }
 
-    /// Write every mapped editor field into the bound DOM (the XML side of
-    /// `SAVEFARM` / `SAVEFACTORY7`). Returns notes for source save steps that
-    /// are not represented in this XML write (build-menu ModOps /
-    /// `AddToProductivity`, `SoundEmitter` copy, region/fertility helpers);
-    /// the F14 export flow (`createmod_ui` → `packaging::package_mod`)
-    /// handles the mod folder, `modtool.tag`, icon copy and `SAVELANGUAGES`
-    /// texts separately.
-    pub fn write_all(&self, document: &mut Document) -> Result<Vec<String>, String> {
-        let node = self.node;
-        let mut notes: Vec<String> = Vec::new();
-
-        // Standard/*.
-        set_path_text(document, node, &["Values", "Standard", "GUID"], &self.guid)?;
-        set_path_text(document, node, &["Values", "Standard", "Name"], &self.name)?;
-        let clean_name = clean_icon_name(&self.name);
-        set_path_text(
-            document,
-            node,
-            &["Values", "Standard", "IconFilename"],
-            &format!("data/modgraphics/icons/icon_{clean_name}.png"),
-        )?;
-        if !self.description_guid.is_empty() {
-            set_path_text(
-                document,
-                node,
-                &["Values", "Standard", "InfoDescription"],
-                &self.description_guid,
-            )?;
+    /// Write the editor's values into `node`, a copy of the building's asset.
+    pub fn write_all(&self, document: &mut Document, node: NodeId) -> Result<(), String> {
+        let icon = modtool_features::buildmenu::clean_string(&self.name).to_lowercase();
+        let regions = self.region_string();
+        set_path_text(document, node, &["Template"], self.saved_template())?;
+        for (field, value) in [
+            ("GUID", self.guid.as_str()),
+            ("Name", &self.name),
+            (
+                "IconFilename",
+                &format!("data/modgraphics/icons/icon_{icon}.png"),
+            ),
+            ("InfoDescription", &self.description_guid),
+        ] {
+            set_path_text(document, node, &["Values", "Standard", field], value)?;
         }
+        let id = ["Values", "Standard", "ID"];
         if self.object_id.is_empty() || self.object_id == "-" {
-            remove_path(document, node, &["Values", "Standard", "ID"])?;
+            remove_path(document, node, &id)?;
         } else {
-            set_path_text(
-                document,
-                node,
-                &["Values", "Standard", "ID"],
-                &self.object_id,
-            )?;
+            set_path_text(document, node, &id, &self.object_id)?;
         }
-        if let Some(description_node) = self.description_node {
-            if !self.description.is_empty() {
-                document
-                    .set_text_content(description_node, &self.description)
-                    .map_err(|error| error.to_string())?;
-            }
-        }
-        // Template is kept from the loaded asset (SAVEFARM/SAVEFACTORY7 write
-        // $LOADEDTEMPLATE or the default template for the editor).
-
-        // Building/AssociatedRegions + terrain (XMLOUTPUTTERRAINTYPE).
         set_path_text(
             document,
             node,
             &["Values", "Building", "AssociatedRegions"],
-            &self.region_string(),
+            &regions,
         )?;
-        set_path_text(
-            document,
-            node,
-            &["Values", "Building", "TerrainType"],
-            self.terrain_xml(),
-        )?;
-        let (decal, invisible, base_tiles) = if self.add_decal && self.terrain_index > 0 {
-            if self.region_string().contains("Arctic") {
-                ("114826", "113478", "1")
-            } else {
-                ("100446", "102459", "1")
-            }
-        } else {
-            ("0", "0", "0")
-        };
-        set_path_text(
-            document,
-            node,
-            &["Values", "Blocking", "GroundDecalAsset"],
-            decal,
-        )?;
-        if self.add_decal && self.terrain_index > 0 {
-            set_path_text(
-                document,
-                node,
-                &["Values", "Blocking", "GroundDecalInvisible"],
-                invisible,
-            )?;
-        } else {
-            set_path_text(
-                document,
-                node,
-                &["Values", "Blocking", "GroundDecalAssetExtra"],
-                "0",
-            )?;
-            set_path_text(
-                document,
-                node,
-                &["Values", "Blocking", "GroundDecalInvisible"],
-                invisible,
-            )?;
-        }
-        set_path_text(
-            document,
-            node,
-            &["Values", "Blocking", "HasBuildingBaseTiles"],
-            base_tiles,
-        )?;
-
-        // Cost/Costs rebuilt from the six ingredient slots.
-        remove_path(document, node, &["Values", "Cost", "Costs"])?;
-        let costs = ensure_path(document, node, &["Values", "Cost", "Costs"])?;
-        for slot in &self.ingredients {
-            if slot.guid.is_empty() {
-                continue;
-            }
-            let item = append_item(document, costs, "Item")?;
-            set_path_text(document, item, &["Ingredient"], &slot.guid)?;
-            set_path_text(document, item, &["Amount"], &slot.amount)?;
-        }
-        if self.influence_cost_type.trim().is_empty() {
-            remove_path(document, node, &["Values", "Cost", "InfluenceCostType"])?;
-        } else {
-            set_path_text(
-                document,
-                node,
-                &["Values", "Cost", "InfluenceCostType"],
-                &self.influence_cost_type,
-            )?;
-        }
-        if self.influence_cost_points.trim().is_empty() {
-            remove_path(document, node, &["Values", "Cost", "InfluenceCostPoints"])?;
-        } else {
-            set_path_text(
-                document,
-                node,
-                &["Values", "Cost", "InfluenceCostPoints"],
-                &self.influence_cost_points,
-            )?;
-        }
-
-        // Object/Variations/Item/Filename (when a model is chosen).
+        self.write_terrain(document, node, &regions)?;
+        self.write_costs(document, node)?;
         if !self.model_filename.is_empty() {
             remove_path(document, node, &["Values", "Object", "Variations"])?;
-            let variations = ensure_path(document, node, &["Values", "Object", "Variations"])?;
-            let item = append_item(document, variations, "Item")?;
-            set_path_text(document, item, &["Filename"], &self.model_filename)?;
+            set_path_text(
+                document,
+                node,
+                &["Values", "Object", "Variations", "Item", "Filename"],
+                &self.model_filename,
+            )?;
         }
-
-        // Participant archetype.
         let archetype = self
             .participant_index
             .and_then(|index| PARTICIPANT_ARCHETYPES.get(index).copied())
@@ -922,299 +854,307 @@ impl BuildingModel {
             &["Values", "Selection", "ParticipantMessageArcheType"],
             archetype,
         )?;
-
-        // Factory7/NeededFertility.
-        if self.fertility_guid.is_empty() || self.fertility_index == 0 {
-            remove_path(document, node, &["Values", "Factory7", "NeededFertility"])?;
+        let fertility = ["Values", "Factory7", "NeededFertility"];
+        if self.fertility_index == 0 {
+            remove_path(document, node, &fertility)?;
         } else {
+            set_path_text(document, node, &fertility, &self.fertility_guid)?;
+        }
+        self.write_production(document, node)?;
+        match self.kind {
+            BuildingKind::Factory => self.write_factory(document, node)?,
+            BuildingKind::Farm if self.has_modules => {
+                self.write_modules(document, node, &regions)?;
+            }
+            BuildingKind::Farm => self.write_free_area(document, node)?,
+        }
+        self.write_supply(document, node)?;
+        self.write_incidents(document, node)
+    }
+
+    /// `$LOADEDTEMPLATE`, or the editor's own template (53446, 54049).
+    fn saved_template(&self) -> &str {
+        match (self.template.is_empty(), self.kind) {
+            (false, _) => &self.template,
+            (true, BuildingKind::Farm) => "FarmBuilding",
+            (true, BuildingKind::Factory) => "FactoryBuilding7",
+        }
+    }
+
+    /// `XMLOUTPUTTERRAINTYPE` (59358)
+    fn write_terrain(
+        &self,
+        document: &mut Document,
+        node: NodeId,
+        regions: &str,
+    ) -> Result<(), String> {
+        set_path_text(
+            document,
+            node,
+            &["Values", "Building", "TerrainType"],
+            self.terrain_xml(),
+        )?;
+        let blocking = ensure_path(document, node, &["Values", "Blocking"])?;
+        let (decal, invisible, tiles) = if !self.add_decal || self.terrain_index == 0 {
+            set_path_text(document, blocking, &["GroundDecalAssetExtra"], "0")?;
+            ("0", "0", "0")
+        } else if regions.contains("Arctic") {
+            ("114826", "113478", "1")
+        } else {
+            ("100446", "102459", "1")
+        };
+        set_path_text(document, blocking, &["GroundDecalAsset"], decal)?;
+        set_path_text(document, blocking, &["GroundDecalInvisible"], invisible)?;
+        set_path_text(document, blocking, &["HasBuildingBaseTiles"], tiles)
+    }
+
+    fn write_costs(&self, document: &mut Document, node: NodeId) -> Result<(), String> {
+        let cost = ensure_path(document, node, &["Values", "Cost"])?;
+        remove_path(document, cost, &["Costs"])?;
+        let costs = ensure_child(document, cost, "Costs")?;
+        for slot in self.ingredients.iter().filter(|slot| !slot.guid.is_empty()) {
+            let item = append_item(document, costs, "Item")?;
+            set_path_text(document, item, &["Ingredient"], &slot.guid)?;
+            set_path_text(document, item, &["Amount"], &slot.amount)?;
+        }
+        for (field, value) in [
+            ("InfluenceCostType", &self.influence_cost_type),
+            ("InfluenceCostPoints", &self.influence_cost_points),
+        ] {
+            remove_path(document, cost, &[field])?;
+            if !value.is_empty() {
+                set_path_text(document, cost, &[field], value)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn write_production(&self, document: &mut Document, node: NodeId) -> Result<(), String> {
+        let base = ensure_path(document, node, &["Values", "FactoryBase"])?;
+        set_path_text(document, base, &["IsMainFactory"], flag(self.main_factory))?;
+        write_products(
+            document,
+            base,
+            "FactoryOutputs",
+            std::slice::from_ref(&self.output),
+        )?;
+        let cycle = match self.cycle_time.as_str() {
+            "" => "30",
+            time => time,
+        };
+        set_path_text(document, base, &["CycleTime"], cycle)?;
+        if self.kind == BuildingKind::Factory {
+            write_products(document, base, "FactoryInputs", &self.inputs)?;
+        }
+        Ok(())
+    }
+
+    /// Railroad and mine or river slot (53557-53576, 53613).
+    fn write_factory(&self, document: &mut Document, node: NodeId) -> Result<(), String> {
+        let values = ensure_child(document, node, "Values")?;
+        if self.rail {
             set_path_text(
                 document,
-                node,
-                &["Values", "Factory7", "NeededFertility"],
-                &self.fertility_guid,
+                values,
+                &["LogisticNode", "PathLayers"],
+                "Street;Railway",
+            )?;
+        } else {
+            remove_path(document, values, &["LogisticNode"])?;
+            ensure_child(document, values, "LogisticNode")?;
+        }
+        if !self.saved_template().contains("SlotFactoryBuilding7") {
+            return Ok(());
+        }
+        remove_path(document, values, &["Slot"])?;
+        let slot = ensure_child(document, values, "Slot")?;
+        let index = self.work_area_index;
+        if index != 9 {
+            let area = WORK_AREAS.get(index).map_or("", |(id, _)| *id);
+            set_path_text(document, slot, &["SlotType"], work_area_tag(index))?;
+            set_path_text(document, slot, &["WorkArea"], area)?;
+        }
+        match index {
+            10 | 11 => {
+                set_path_text(document, slot, &["WorkAreaPathSnapDummy"], "slot_main")?;
+                set_path_text(document, slot, &["WorkAreaSupportsLogistic"], "1")
+            }
+            9 => {
+                set_path_text(document, slot, &["WorkAreaPathSnapDummy"], "slot_station")?;
+                set_path_text(document, slot, &["SnapsToSlot"], "1")
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// A farm with fields (54159-54212).
+    fn write_modules(
+        &self,
+        document: &mut Document,
+        node: NodeId,
+        regions: &str,
+    ) -> Result<(), String> {
+        const WATERED: &str = "LowWater;MediumWater;HighWater;FullWater";
+        let values = ensure_child(document, node, "Values")?;
+        remove_path(document, values, &["FreeAreaProductivity"])?;
+        let owner = ensure_child(document, values, "ModuleOwner")?;
+        if autoit_int(&self.obj_fert_guid) > 0 {
+            set_path_text(
+                document,
+                owner,
+                &["FertilizerModuleData", "Module"],
+                &self.obj_fert_guid,
+            )?;
+        } else {
+            remove_path(document, owner, &["FertilizerModuleData"])?;
+        }
+        let radius = match autoit_int(&self.build_radius) {
+            0 => "0",
+            _ => self.build_radius.as_str(),
+        };
+        set_path_text(document, owner, &["ModuleBuildRadius"], radius)?;
+        remove_path(document, owner, &["ModuleLimits"])?;
+        set_path_text(
+            document,
+            owner,
+            &["ModuleLimits", "Main", "Limit"],
+            &self.num_modules,
+        )?;
+        remove_path(document, owner, &["ConstructionOptions"])?;
+        set_path_text(
+            document,
+            owner,
+            &["ConstructionOptions", "Item", "ModuleGUID"],
+            &self.module_guid,
+        )?;
+        set_path_text(document, owner, &["AdditionalModule"], &self.booster_guid)?;
+
+        let irrigated = (self.irrigation || self.irrigation_profit) && regions.contains("Africa");
+        let mut fields = vec![("EnableIrrigationFertilizer", flag(irrigated))];
+        if irrigated {
+            fields.push((
+                "IrrigationLevelsWorking",
+                if self.irrigation {
+                    WATERED
+                } else {
+                    "NoWater;LowWater;MediumWater;HighWater;FullWater"
+                },
+            ));
+            if self.irrigation {
+                fields.push(("AmountNonIrrigatedModulesRequiredForInfolayer", "4"));
+                fields.push(("MissingIrrigationInfolayerIcon", "125036"));
+            }
+            if self.irrigation_profit {
+                fields.push(("IrrigationLevelsBoosting", WATERED));
+                fields.push(("MaxProductivityBoostForBoostedModules", "100"));
+            }
+        }
+        if irrigated {
+            // The original keeps these, so a removed tick came back on loading.
+            for field in [
+                "AmountNonIrrigatedModulesRequiredForInfolayer",
+                "MissingIrrigationInfolayerIcon",
+                "IrrigationLevelsBoosting",
+                "MaxProductivityBoostForBoostedModules",
+            ] {
+                remove_path(document, owner, &[field])?;
+            }
+        }
+        for (field, value) in fields {
+            set_path_text(document, owner, &[field], value)?;
+        }
+
+        remove_path(document, values, &["Motorizable"])?;
+        let booster = self.motorizable_type.to_lowercase();
+        if booster.contains("tractor") || booster.contains("silo") {
+            set_path_text(
+                document,
+                values,
+                &["Motorizable", "MotorizableType"],
+                &self.motorizable_type,
             )?;
         }
+        Ok(())
+    }
 
-        // FactoryBase: IsMainFactory, FactoryOutputs, CycleTime, FactoryInputs.
-        set_path_text(
-            document,
-            node,
-            &["Values", "FactoryBase", "IsMainFactory"],
-            if self.main_factory { "1" } else { "0" },
-        )?;
-        remove_path(document, node, &["Values", "FactoryBase", "FactoryOutputs"])?;
-        let outputs = ensure_path(document, node, &["Values", "FactoryBase", "FactoryOutputs"])?;
-        if !self.output.guid.is_empty() {
-            let item = append_item(document, outputs, "Item")?;
-            set_path_text(document, item, &["Product"], &self.output.guid)?;
-            set_path_text(document, item, &["Amount"], &self.output.amount)?;
-            set_path_text(document, item, &["StorageAmount"], &self.output.storage)?;
-        }
-        let cycle = if self.cycle_time.trim().is_empty() {
-            "30"
-        } else {
-            self.cycle_time.as_str()
+    /// A farm that works its surroundings (54213-54245): only filled values
+    /// are changed.
+    fn write_free_area(&self, document: &mut Document, node: NodeId) -> Result<(), String> {
+        let values = ensure_child(document, node, "Values")?;
+        remove_path(document, values, &["ModuleOwner"])?;
+        let area = ensure_child(document, values, "FreeAreaProductivity")?;
+        let area_type = match self.free_area_type.as_str() {
+            "-" => "",
+            value => value,
         };
-        set_path_text(
-            document,
-            node,
-            &["Values", "FactoryBase", "CycleTime"],
-            cycle,
-        )?;
-        if self.kind == BuildingKind::Factory {
-            remove_path(document, node, &["Values", "FactoryBase", "FactoryInputs"])?;
-            let factory_inputs =
-                ensure_path(document, node, &["Values", "FactoryBase", "FactoryInputs"])?;
-            for input in &self.inputs {
-                if input.guid.is_empty() {
-                    continue;
-                }
-                let item = append_item(document, factory_inputs, "Item")?;
-                set_path_text(document, item, &["Product"], &input.guid)?;
-                set_path_text(document, item, &["Amount"], &input.amount)?;
-                set_path_text(document, item, &["StorageAmount"], &input.storage)?;
-            }
-            // LogisticNode/PathLayers (SAVEFACTORY7 53613-53618).
-            if self.rail {
-                set_path_text(
-                    document,
-                    node,
-                    &["Values", "LogisticNode", "PathLayers"],
-                    "Street;Railway",
-                )?;
-            } else {
-                remove_path(document, node, &["Values", "LogisticNode"])?;
-                let logistic = ensure_path(document, node, &["Values", "LogisticNode"])?;
-                let _ = logistic;
-            }
-            // Slot/WorkArea for SlotFactory templates (53550-53566).
-            if self.template.contains("SlotFactoryBuilding7") {
-                remove_path(document, node, &["Values", "Slot"])?;
-                let slot = ensure_path(document, node, &["Values", "Slot"])?;
-                if self.work_area_index != 0 {
-                    if let Some((id, _)) = WORK_AREAS.get(self.work_area_index) {
-                        let tag = work_area_tag(self.work_area_index);
-                        set_path_text(document, slot, &["SlotType"], tag)?;
-                        set_path_text(document, slot, &["WorkArea"], id)?;
-                    }
-                }
-                match self.work_area_index {
-                    10 | 11 => {
-                        set_path_text(document, slot, &["WorkAreaPathSnapDummy"], "slot_main")?;
-                        set_path_text(document, slot, &["WorkAreaSupportsLogistic"], "1")?;
-                    }
-                    9 => {
-                        set_path_text(document, slot, &["WorkAreaPathSnapDummy"], "slot_station")?;
-                        set_path_text(document, slot, &["SnapsToSlot"], "1")?;
-                    }
-                    _ => {}
-                }
+        for (field, value) in [
+            ("MaxWorkerAmount", self.max_workers.as_str()),
+            ("NeededAreaPercent", &self.needed_area_percent),
+            ("InfluenceRadius", &self.influence_radius),
+            ("WorkerPause", &self.worker_pause),
+            ("WorkerUnit", &self.worker_unit),
+            ("FreeAreaType", area_type),
+            ("CutTree", if self.cut_tree { "" } else { "0" }),
+        ] {
+            if !value.is_empty() {
+                set_path_text(document, area, &[field], value)?;
             }
         }
-
-        // Maintenance/Maintenances rebuilt from two slots (InactiveAmount = Amount/2,
-        // SAVEFARM 54253-54265 / SAVEFACTORY7 53622-53639).
-        remove_path(document, node, &["Values", "Maintenance"])?;
-        let maintenance = ensure_path(document, node, &["Values", "Maintenance", "Maintenances"])?;
-        for slot in &self.maintenance {
-            if slot.guid.is_empty() {
-                continue;
+        // The tick has to turn a stored 0 on again; the original forgets that.
+        if self.cut_tree {
+            let off = document
+                .child_text(area, "CutTree")
+                .is_some_and(|text| text.trim() == "0");
+            if off {
+                set_path_text(document, area, &["CutTree"], "1")?;
             }
-            let item = append_item(document, maintenance, "Item")?;
+        }
+        Ok(())
+    }
+
+    /// Maintenance, electricity and heat.
+    fn write_supply(&self, document: &mut Document, node: NodeId) -> Result<(), String> {
+        let values = ensure_child(document, node, "Values")?;
+        remove_path(document, values, &["Maintenance"])?;
+        let maintenances = ensure_path(document, values, &["Maintenance", "Maintenances"])?;
+        for slot in self.maintenance.iter().filter(|slot| !slot.guid.is_empty()) {
+            let item = append_item(document, maintenances, "Item")?;
+            let half = slot.amount.trim().parse::<f64>().unwrap_or(0.0) / 2.0;
             set_path_text(document, item, &["Product"], &slot.guid)?;
             set_path_text(document, item, &["Amount"], &slot.amount)?;
-            let inactive = slot.amount.parse::<f64>().unwrap_or(0.0) / 2.0;
             set_path_text(
                 document,
                 item,
                 &["InactiveAmount"],
-                &format!("{}", inactive.trunc() as i64),
+                &(half as i64).to_string(),
             )?;
         }
-
-        // Industrializable flags.
-        ensure_path(document, node, &["Values", "Industrializable"])?;
+        let industry = ensure_child(document, values, "Industrializable")?;
         set_path_text(
             document,
-            node,
-            &["Values", "Industrializable", "MandatoryIndustrialization"],
-            if self.mandatory_industry { "1" } else { "0" },
+            industry,
+            &["MandatoryIndustrialization"],
+            flag(self.mandatory_industry),
         )?;
         set_path_text(
             document,
-            node,
-            &["Values", "Industrializable", "BoostedByIndustrialization"],
-            if self.boosted_industry { "1" } else { "0" },
+            industry,
+            &["BoostedByIndustrialization"],
+            flag(self.boosted_industry),
         )?;
-
-        // Heated.
-        remove_path(document, node, &["Values", "Heated"])?;
-        let heated = ensure_path(document, node, &["Values", "Heated"])?;
+        remove_path(document, values, &["Heated"])?;
+        let heated = ensure_child(document, values, "Heated")?;
+        set_path_text(document, heated, &["RequiresHeat"], flag(self.heated))?;
         if self.heated {
-            set_path_text(document, heated, &["RequiresHeat"], "1")?;
             set_path_text(document, heated, &["MissingHeatInfolayer"], "116919")?;
-        } else {
-            set_path_text(document, heated, &["RequiresHeat"], "0")?;
         }
+        Ok(())
+    }
 
-        // Farm production-type panel: ModuleOwner vs FreeAreaProductivity
-        // (SAVEFARM 54159-54245).
-        if self.kind == BuildingKind::Farm {
-            if self.has_modules {
-                remove_path(document, node, &["Values", "FreeAreaProductivity"])?;
-                set_path_text(
-                    document,
-                    node,
-                    &["Values", "ModuleOwner", "FertilizerModuleData", "Module"],
-                    &self.obj_fert_guid,
-                )?;
-                if self.obj_fert_guid.is_empty() {
-                    remove_path(
-                        document,
-                        node,
-                        &["Values", "ModuleOwner", "FertilizerModuleData"],
-                    )?;
-                }
-                if self.booster_guid.is_empty() {
-                    remove_path(
-                        document,
-                        node,
-                        &["Values", "ModuleOwner", "AdditionalModule"],
-                    )?;
-                } else {
-                    set_path_text(
-                        document,
-                        node,
-                        &["Values", "ModuleOwner", "AdditionalModule"],
-                        &self.booster_guid,
-                    )?;
-                }
-                let fr = if self.build_radius.parse::<i64>().unwrap_or(0) == 0 {
-                    "0"
-                } else {
-                    self.build_radius.as_str()
-                };
-                set_path_text(
-                    document,
-                    node,
-                    &["Values", "ModuleOwner", "ModuleBuildRadius"],
-                    fr,
-                )?;
-                remove_path(document, node, &["Values", "ModuleOwner", "ModuleLimits"])?;
-                set_path_text(
-                    document,
-                    node,
-                    &["Values", "ModuleOwner", "ModuleLimits", "Main", "Limit"],
-                    &self.num_modules,
-                )?;
-                remove_path(
-                    document,
-                    node,
-                    &["Values", "ModuleOwner", "ConstructionOptions"],
-                )?;
-                set_path_text(
-                    document,
-                    node,
-                    &[
-                        "Values",
-                        "ModuleOwner",
-                        "ConstructionOptions",
-                        "Item",
-                        "ModuleGUID",
-                    ],
-                    &self.module_guid,
-                )?;
-                if !self.motorizable_type.is_empty() {
-                    set_path_text(
-                        document,
-                        node,
-                        &["Values", "Motorizable", "MotorizableType"],
-                        &self.motorizable_type,
-                    )?;
-                } else {
-                    remove_path(document, node, &["Values", "Motorizable"])?;
-                }
-                if self.irrigation {
-                    set_path_text(
-                        document,
-                        node,
-                        &["Values", "ModuleOwner", "EnableIrrigationFertilizer"],
-                        "1",
-                    )?;
-                    set_path_text(
-                        document,
-                        node,
-                        &["Values", "ModuleOwner", "IrrigationLevelsWorking"],
-                        "LowWater;MediumWater;HighWater;FullWater",
-                    )?;
-                    set_path_text(
-                        document,
-                        node,
-                        &[
-                            "Values",
-                            "ModuleOwner",
-                            "AmountNonIrrigatedModulesRequiredForInfolayer",
-                        ],
-                        "4",
-                    )?;
-                    set_path_text(
-                        document,
-                        node,
-                        &["Values", "ModuleOwner", "MissingIrrigationInfolayerIcon"],
-                        "125036",
-                    )?;
-                    if self.irrigation_profit {
-                        set_path_text(
-                            document,
-                            node,
-                            &["Values", "ModuleOwner", "IrrigationLevelsBoosting"],
-                            "LowWater;MediumWater;HighWater;FullWater",
-                        )?;
-                        set_path_text(
-                            document,
-                            node,
-                            &[
-                                "Values",
-                                "ModuleOwner",
-                                "MaxProductivityBoostForBoostedModules",
-                            ],
-                            "100",
-                        )?;
-                    } else {
-                        remove_path(
-                            document,
-                            node,
-                            &["Values", "ModuleOwner", "IrrigationLevelsBoosting"],
-                        )?;
-                    }
-                } else {
-                    set_path_text(
-                        document,
-                        node,
-                        &["Values", "ModuleOwner", "EnableIrrigationFertilizer"],
-                        "0",
-                    )?;
-                }
-            } else {
-                remove_path(document, node, &["Values", "ModuleOwner"])?;
-                self.save_free_area(document)?;
-                if !self.motorizable_type.is_empty() {
-                    set_path_text(
-                        document,
-                        node,
-                        &["Values", "Motorizable", "MotorizableType"],
-                        &self.motorizable_type,
-                    )?;
-                } else {
-                    remove_path(document, node, &["Values", "Motorizable"])?;
-                }
-            }
-        }
-
-        // IncidentInfectable rebuilt from the 19 fields
-        // (XML_MAKESAVEINCIDENTINFECTABLE 53780-53885).
+    /// `XML_MAKESAVEINCIDENTINFECTABLE` (53780)
+    fn write_incidents(&self, document: &mut Document, node: NodeId) -> Result<(), String> {
         remove_path(document, node, &["Values", "IncidentInfectable"])?;
-        let incident = ensure_path(
+        let factors = ensure_path(
             document,
             node,
             &[
@@ -1223,94 +1163,15 @@ impl BuildingModel {
                 "IncidentInfectionChanceFactors",
             ],
         )?;
-        for (index, field) in INCIDENT_FIELDS.iter().enumerate() {
-            let value = self.incident[index].trim();
-            if value.is_empty() {
-                continue;
+        for group in ["Explosion", "Fire", "Riot", "Illness"] {
+            let parent = append_item(document, factors, group)?;
+            for (field, value) in INCIDENT_FIELDS.iter().zip(&self.incident) {
+                if field.group == group && !value.is_empty() {
+                    set_path_text(document, parent, &[field.element], value)?;
+                }
             }
-            let group = ensure_child(document, incident, field.group)?;
-            let element = ensure_child(document, group, field.element)?;
-            document
-                .set_text_content(element, value)
-                .map_err(|error| error.to_string())?;
         }
-
-        // Notes: source save steps not represented in this XML asset write.
-        notes.push(
-            "language text export (ADDTHISTEXT/SAVELANGUAGES) and new description GUID allocation"
-                .to_owned(),
-        );
-        notes.push("mod folder creation (CREATEMOD), modtool.tag and icon export".to_owned());
-        notes.push(
-            "build-menu ModOps (Menu array / production chain ModOps) and AddToProductivity ModOp"
-                .to_owned(),
-        );
-        notes.push("SoundEmitter copy from the selected sound asset (COPYSECTIONXML)".to_owned());
-        notes.push("region/fertility helper ModOps and language/quick-save files".to_owned());
-        Ok(notes)
-    }
-
-    fn save_free_area(&self, document: &mut Document) -> Result<bool, String> {
-        let node = self.node;
-        remove_path(document, node, &["Values", "FreeAreaProductivity"])?;
-        let free = ensure_path(document, node, &["Values", "FreeAreaProductivity"])?;
-        let set = |document: &mut Document,
-                   parent: NodeId,
-                   name: &str,
-                   value: &str|
-         -> Result<(), String> {
-            let element = ensure_child(document, parent, name)?;
-            document
-                .set_text_content(element, value)
-                .map_err(|error| error.to_string())
-        };
-        let num_or = |value: &str, default: &str| {
-            if value.trim().is_empty() {
-                default.to_owned()
-            } else {
-                value.trim().to_owned()
-            }
-        };
-        set(
-            document,
-            free,
-            "InfluenceRadius",
-            &num_or(&self.influence_radius, "0"),
-        )?;
-        set(
-            document,
-            free,
-            "NeededAreaPercent",
-            &num_or(&self.needed_area_percent, "0"),
-        )?;
-        set(
-            document,
-            free,
-            "MaxWorkerAmount",
-            &num_or(&self.max_workers, "0"),
-        )?;
-        set(
-            document,
-            free,
-            "WorkerPause",
-            &num_or(&self.worker_pause, "0"),
-        )?;
-        if !self.worker_unit.is_empty() {
-            set(document, free, "WorkerUnit", &self.worker_unit)?;
-        }
-        set(
-            document,
-            free,
-            "FreeAreaType",
-            &num_or(&self.free_area_type, "1"),
-        )?;
-        set(
-            document,
-            free,
-            "CutTree",
-            if self.cut_tree { "1" } else { "0" },
-        )?;
-        Ok(true)
+        Ok(())
     }
 
     /// Write the current value of an input/checkbox/combobox back into the
@@ -1494,102 +1355,39 @@ pub fn work_area_combo_items(lang: Lang) -> Vec<String> {
         .collect()
 }
 
-/// `GETMODELID` 47529-47547: find `<GUID> [name].xml` under `_tAll` whose XML
-/// contains `<Filename>{filename}</Filename>`. Returns the GUID, if cached.
-fn resolve_model_guid(editor_files: Option<&Path>, filename: &str) -> Option<String> {
-    let editor_files = editor_files?;
-    let dir = editor_files.join("_tAll");
-    let entries = fs::read_dir(&dir).ok()?;
-    let needle = format!("<Filename>{filename}</Filename>");
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.extension().and_then(|ext| ext.to_str()) != Some("xml") {
-            continue;
-        }
-        let name = path.file_name()?.to_string_lossy().to_string();
-        let Ok(contents) = fs::read_to_string(&path) else {
-            continue;
-        };
-        if contents.contains(&needle) {
-            return parse_list_file_name(&name).map(|(guid, _)| guid);
-        }
+/// `CONVERTGUID` (57732): the workforce of a building in `region`, and the
+/// participant this region belongs to. Goods that are no workforce stay; with
+/// several regions the workforce is removed.
+pub fn workforce_for_region(
+    guid: &str,
+    region: &str,
+    workforce: &[String],
+) -> (String, Option<usize>) {
+    const REGIONS: [(&str, usize, &[&str]); 4] = [
+        (
+            "Moderate",
+            0,
+            &[
+                "1010052", "1010115", "1010116", "1010117", "1010128", "124478",
+            ],
+        ),
+        ("Colony01", 5, &["1010366", "1010367"]),
+        ("Arctic", 7, &["112653", "112654"]),
+        ("Africa", 9, &["114340", "114341"]),
+    ];
+    if !workforce.iter().any(|known| known == guid) {
+        return (guid.to_owned(), None);
     }
-    None
-}
-
-/// `MENUSUSING` 47590-47622 + `GETPRODCHAIN`, using the recovered EditorFiles
-/// caches. The shipped cache has `_lMenuAll/xml.list` but no menu XML files,
-/// so this yields no rows unless the cache is populated (same as the original
-/// in this distribution).
-pub fn build_menu_rows_for(
-    editor_files: Option<&Path>,
-    object_guid: &str,
-    chain_guid: &str,
-    _kind: BuildingKind,
-    texts: &GameTexts,
-    lang: Lang,
-) -> Vec<[String; 7]> {
-    let mut rows = Vec::new();
-    let Some(editor_files) = editor_files else {
-        return rows;
-    };
-    let Ok(contents) = fs::read_to_string(editor_files.join("_lMenuAll").join("xml.list")) else {
-        return rows;
-    };
-    let search = format!("<Building>{chain_guid}</Building>");
-    for line in contents.lines() {
-        let line = line.trim();
-        if line.is_empty() {
-            continue;
-        }
-        let Some((menu_guid, _name)) = parse_list_file_name(line) else {
-            continue;
-        };
-        let Some(xml) = find_cache_file(editor_files, &menu_guid) else {
-            continue;
-        };
-        if !xml.contains(&search) {
-            continue;
-        }
-        rows.push([
-            texts.text_for_id(&menu_guid),
-            translate(lang, "replace"),
-            texts.text_for_id(chain_guid),
-            menu_guid.clone(),
-            chain_guid.to_owned(),
-            "2".to_owned(),
-            "1".to_owned(),
-        ]);
+    if region.contains(';') {
+        return (String::new(), None);
     }
-    let _ = object_guid;
-    rows
-}
-
-/// Find a menu XML file by GUID in the EditorFiles cache layers the original
-/// searches (`_lMenuAll`, `_lGlobalBuildMenu`, ...).
-fn find_cache_file(editor_files: &Path, guid: &str) -> Option<String> {
-    for layer in [
-        "_lMenuAll",
-        "_lGlobalBuildMenu",
-        "_lMenuTown",
-        "_lMenuGoods",
-        "_lMenuMODs",
-    ] {
-        let dir = editor_files.join(layer);
-        let Ok(entries) = fs::read_dir(&dir) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let name = entry.file_name().to_string_lossy().to_string();
-            if name.starts_with(&format!("{guid} ["))
-                && name.ends_with(".xml")
-                && let Ok(contents) = fs::read_to_string(entry.path())
-            {
-                return Some(contents);
-            }
+    match REGIONS.iter().find(|(name, ..)| *name == region) {
+        Some((_, participant, own)) => {
+            let new = if own.contains(&guid) { guid } else { own[0] };
+            (new.to_owned(), Some(*participant))
         }
+        None => (guid.to_owned(), None),
     }
-    None
 }
 
 /// `GETEFFECTLISTS` 47450-47471: scan `_lEffects/*.xml` for the object GUID and
@@ -1628,46 +1426,33 @@ pub fn effect_rows_for(
     rows
 }
 
-/// `CLEANSTRING` for the generated icon filename on save.
-fn clean_icon_name(name: &str) -> String {
-    name.chars()
-        .map(|ch| {
-            if ch.is_alphanumeric() || ch == '_' || ch == '-' {
-                ch
-            } else {
-                '_'
-            }
-        })
-        .collect::<String>()
-        .trim_matches('_')
-        .to_lowercase()
+/// The ModOps document of `SAVEFARM` (54053) / `SAVEFACTORY7` (53456) around
+/// the asset: an original building is replaced, an own one is added.
+pub fn modops_wrapper(kind: BuildingKind, guid: &str, author: &str, asset_xml: &str) -> String {
+    let note = match kind {
+        BuildingKind::Farm => "",
+        BuildingKind::Factory => "<!-- ModTool Factory -->\n",
+    };
+    let own = guid
+        .parse::<u64>()
+        .is_ok_and(|value| value >= MOD_GUID_BASE);
+    let open = if own {
+        "<ModOp GUID='100451' Type=\"addNextSibling\">".to_owned()
+    } else {
+        format!("<ModOp GUID='{guid}' Type=\"replace\" Path=\"/\">")
+    };
+    let author = author.replace("--", "-");
+    format!(
+        "<?xml version=\"1.0\"?>\n<!-- Author: {author} -->\n<ModOps>\n{note}{open}\n{asset_xml}\n</ModOp>\n</ModOps>\n"
+    )
 }
 
-/// Wrap a serialized `<Asset>` in the ModOps envelope written by `SAVEFARM`
-/// (54053-54059) / `SAVEFACTORY7` (53456-53463): existing assets use
-/// `Type="replace" Path="/"`, mod-range GUIDs use
-/// `Type="addNextSibling"` with anchor 100451.
-pub fn modops_wrapper(kind: BuildingKind, guid: &str, asset_xml: &str) -> String {
-    let mut output = String::new();
-    output.push_str("<?xml version=\"1.0\"?>\n");
-    output.push_str("<!-- Author: Pogobuckel -->\n");
-    output.push_str("<ModOps>\n");
-    if kind == BuildingKind::Factory {
-        output.push_str("<!-- ModTool Factory -->\n");
-    }
-    let is_new = guid
-        .parse::<u64>()
-        .is_ok_and(|value| value >= 1_400_000_000);
-    if is_new {
-        output.push_str("<ModOp GUID='100451' Type=\"addNextSibling\">\n");
+fn or_default(value: String, default: &str) -> String {
+    if value.is_empty() {
+        default.to_owned()
     } else {
-        output.push_str(&format!(
-            "<ModOp GUID='{guid}' Type=\"replace\" Path=\"/\">\n"
-        ));
+        value
     }
-    output.push_str(asset_xml);
-    output.push_str("\n</ModOp>\n</ModOps>\n");
-    output
 }
 
 fn default_material(africa: bool, index: usize) -> &'static str {
@@ -1732,6 +1517,28 @@ fn remove_path(document: &mut Document, parent: NodeId, path: &[&str]) -> Result
     Ok(())
 }
 
+fn flag(on: bool) -> &'static str {
+    if on { "1" } else { "0" }
+}
+
+/// `FactoryBase/<name>` with one `<Item>` per filled product.
+fn write_products(
+    document: &mut Document,
+    base: NodeId,
+    name: &str,
+    slots: &[OutputSlot],
+) -> Result<(), String> {
+    remove_path(document, base, &[name])?;
+    let list = ensure_child(document, base, name)?;
+    for slot in slots.iter().filter(|slot| !slot.guid.is_empty()) {
+        let item = append_item(document, list, "Item")?;
+        set_path_text(document, item, &["Product"], &slot.guid)?;
+        set_path_text(document, item, &["Amount"], &slot.amount)?;
+        set_path_text(document, item, &["StorageAmount"], &slot.storage)?;
+    }
+    Ok(())
+}
+
 fn append_item(document: &mut Document, parent: NodeId, name: &str) -> Result<NodeId, String> {
     let item = new_element(document, name)?;
     document
@@ -1758,9 +1565,14 @@ mod tests {
     }
 
     #[test]
-    fn icon_name_cleaning_is_filename_safe() {
-        assert_eq!(clean_icon_name("Grain Farm!"), "grain_farm");
-        assert_eq!(clean_icon_name("agriculture_01"), "agriculture_01");
+    fn workforce_follows_the_region() {
+        let list = ["1010052", "1010117", "114340"].map(str::to_owned);
+        let convert = |guid, region| workforce_for_region(guid, region, &list);
+        assert_eq!(convert("1010117", "Africa"), ("114340".into(), Some(9)));
+        assert_eq!(convert("1010117", "Moderate"), ("1010117".into(), Some(0)));
+        assert_eq!(convert("1010117", "Moderate;Africa"), (String::new(), None));
+        assert_eq!(convert("1010017", "Africa"), ("1010017".into(), None));
+        assert_eq!(convert("1010117", ""), ("1010117".into(), None));
     }
 }
 

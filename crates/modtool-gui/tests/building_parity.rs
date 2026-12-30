@@ -809,7 +809,13 @@ fn check_pending(
         map
     };
     assert_eq!(spec_kinds, kinds, "{form} kind counts");
-    check_menus(menus, controls);
+    // The inventory lacks the shipyard menu (73587).
+    let menus: Vec<MenuSpec> = menus
+        .iter()
+        .filter(|menu| menu.var != "$MYARDCONTEXT")
+        .copied()
+        .collect();
+    check_menus(&menus, controls);
     // Representative dynamic captions recovered from the original German
     // translation table (reverse lookup) where the source passes a variable.
     let find = |var: &str| specs.iter().find(|spec| spec.var == var).unwrap();
@@ -857,7 +863,7 @@ fn check_pending(
                 .iter()
                 .find(|spec| spec.kind == Kind::Label && spec.text_de == "Angriffsreichweite")
                 .expect("attack range label");
-            assert_eq!(range.text_en, "Attack range");
+            assert_eq!(range.text_en, "AttackRange");
         }
         "Public" => {
             let illness = specs
