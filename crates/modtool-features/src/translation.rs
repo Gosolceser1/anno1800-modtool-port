@@ -587,14 +587,6 @@ impl FromStr for GameLanguage {
     }
 }
 
-/// The `GAMESWITCHLANG` backend: map a 0-based choice index to the lower-case
-/// game language name.
-pub fn game_language_for_choice(index: usize) -> Result<GameLanguage, TranslationError> {
-    Language::from_index(index)
-        .map(Language::game_language)
-        .ok_or_else(|| TranslationError::InvalidLanguageSelection(index.to_string()))
-}
-
 /// Resolve the game language to use for a game-texts directory.
 ///
 /// Fixes `INILOAD` (55202–55204), which fell back to German when
@@ -2273,15 +2265,6 @@ pub struct RemoveGuiTextReport {
     pub missing_files: Vec<PathBuf>,
 }
 
-/// Report from [`save_text_to_language_files`].
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct SaveTextToLanguageFilesReport {
-    /// Existing files that were rewritten.
-    pub updated_files: Vec<PathBuf>,
-    /// Language files that did not exist and were skipped.
-    pub missing_files: Vec<PathBuf>,
-}
-
 /// `<mod_root>\data\config\gui`.
 pub fn mod_gui_dir(mod_root: &Path) -> PathBuf {
     mod_root.join("data").join("config").join("gui")
@@ -2534,42 +2517,6 @@ pub fn remove_gui_text(
     Ok(report)
 }
 
-/// Port of `SAVETEXTTOLANGUAGEFILES` (53885–53898).
-///
-/// `gui_dir` is the mod's `data/config/gui` directory (`$GGTARGET & SORTER() &
-/// $MODFOLDER & "\data\config\gui"`). Existing language files get the
-/// `<GUID>`/`<Text>` entry in every `<ModOp>`; missing files are skipped and
-/// reported (fixing the original infinite loop). A same-GUID entry is replaced
-/// instead of duplicated.
-pub fn save_text_to_language_files(
-    gui_dir: &Path,
-    guid: &str,
-    text: &str,
-) -> Result<SaveTextToLanguageFilesReport, TranslationError> {
-    let mut report = SaveTextToLanguageFilesReport::default();
-    let mut plans: Vec<(PathBuf, Vec<u8>)> = Vec::new();
-    for language in Language::ALL {
-        let path = gui_dir.join(language.text_file_name());
-        if !path.exists() {
-            report.missing_files.push(path);
-            continue;
-        }
-        let bytes = fs::read(&path).map_err(|source| io_error(&path, source))?;
-        let mut document = parse_document_bytes(&path, &bytes)?;
-        let modops = ensure_modops(&mut document, &path)?;
-        remove_modop_text_entries(&mut document, guid, &path)?;
-        for modop in modops {
-            append_mod_text_entry(&mut document, modop, guid, text, &path)?;
-        }
-        report.updated_files.push(path.clone());
-        plans.push((path, document.to_bytes()));
-    }
-    for (path, bytes) in plans {
-        write_bytes(&path, &bytes)?;
-    }
-    Ok(report)
-}
-
 // ---------------------------------------------------------------------------
 // Numeric helpers
 // ---------------------------------------------------------------------------
@@ -2656,140 +2603,6 @@ pub fn read_text_table(path: &Path) -> std::io::Result<HashMap<String, String>> 
 // ---------------------------------------------------------------------------
 // Language state: GUISWITCHLANG / GAMESWITCHLANG / SETLANG backend
 // ---------------------------------------------------------------------------
-
-/// Backend state of `SETLANG`, `GAMESWITCHLANG` and `GUISWITCHLANG`: the UI
-/// language (`$G_LANG`), the game language (`$G_GAME_LANGUAGE`) and the GUI
-/// dictionary (`$ODICTTRANS`, `None` until loaded like the initial `0`).
-///
-/// The default is English for both languages (the task's required default;
-/// AutoIt's `INILOAD` default was German, 55120–55121). `GUISWITCHLANG`'s
-/// dialog, wait splash, `*.quick` cleanup and `RELOADAPP` (the GUI rebuilds
-/// editor forms in place; the F44 restart runs through
-/// `modtool-gui::app::run`), and `SETLANG`'s bitmap/HTML/button updates are
-/// GUI-side and not part of this type.
-/// `local_dir` arguments are the `local` directory itself (for example
-/// `@ScriptDir\local`), not the application root; [`local_translation_path`]
-/// composes that path from an application root.
-#[derive(Debug, Clone, Default)]
-pub struct LanguageSelection {
-    ui_language: Language,
-    game_language: GameLanguage,
-    gui_translations: Option<GuiTranslations>,
-}
-
-impl LanguageSelection {
-    /// Explicit UI and game language state, no GUI dictionary loaded yet.
-    pub fn new(ui_language: Language, game_language: GameLanguage) -> Self {
-        Self {
-            ui_language,
-            game_language,
-            gui_translations: None,
-        }
-    }
-
-    /// English UI and game language, no GUI dictionary loaded yet.
-    pub fn english() -> Self {
-        Self::default()
-    }
-
-    /// Current UI language (`$G_LANG`).
-    pub fn ui_language(&self) -> Language {
-        self.ui_language
-    }
-
-    /// Current game language (`$G_GAME_LANGUAGE`).
-    pub fn game_language(&self) -> &GameLanguage {
-        &self.game_language
-    }
-
-    /// Loaded GUI dictionary, if `SETLANG`/`load_gui_translations` ran.
-    pub fn gui_translations(&self) -> Option<&GuiTranslations> {
-        self.gui_translations.as_ref()
-    }
-
-    /// Set the game language without touching the UI language.
-    pub fn set_game_language(&mut self, game_language: GameLanguage) {
-        self.game_language = game_language;
-    }
-
-    /// Port of `SETLANG` (52965–52977) for an explicit language: load
-    /// `trans_<suffix>.xml` directly below `local_dir` (`CREATEGUITRANS`,
-    /// creating an empty file when missing) and set the UI language. GUI
-    /// bitmap, HTML home and Home/Close label updates are GUI-only.
-    pub fn set_language(
-        &mut self,
-        local_dir: &Path,
-        language: Language,
-    ) -> Result<(), TranslationError> {
-        let file = local_dir.join(language.gui_file_name());
-        let translations = GuiTranslations::load_or_create(&file)?;
-        self.ui_language = language;
-        self.gui_translations = Some(translations);
-        Ok(())
-    }
-
-    /// `SETLANG(Int($RES))`: set the UI language from a 0-based choice index.
-    /// An out-of-range index is an error and leaves state unchanged.
-    pub fn set_ui_language(
-        &mut self,
-        local_dir: &Path,
-        response: usize,
-    ) -> Result<(), TranslationError> {
-        let language = Language::from_index(response)
-            .ok_or_else(|| TranslationError::InvalidLanguageSelection(response.to_string()))?;
-        self.set_language(local_dir, language)
-    }
-
-    /// Initial `$ODICTTRANS = CREATEGUITRANS($G_LANG)` load (55389) for the
-    /// currently selected UI language.
-    pub fn load_gui_translations(&mut self, local_dir: &Path) -> Result<(), TranslationError> {
-        let file = local_dir.join(self.ui_language.gui_file_name());
-        let translations = GuiTranslations::load_or_create(&file)?;
-        self.gui_translations = Some(translations);
-        Ok(())
-    }
-
-    /// Port of `GAMESWITCHLANG($RES)` (52955–52964): set the game language to
-    /// the lower-cased name of choice `response`.
-    pub fn game_switch_lang(&mut self, response: usize) -> Result<GameLanguage, TranslationError> {
-        let language = game_language_for_choice(response)?;
-        self.game_language = language.clone();
-        Ok(language)
-    }
-
-    /// Backend of `GUISWITCHLANG` (52936–52954): select the UI language,
-    /// load its GUI dictionary and set the matching game language.
-    ///
-    /// The quick-choice dialog, wait splash, `Temp\*.quick` deletion and
-    /// `RELOADAPP` restart are GUI/application-layer work: editors rebuild
-    /// their forms in place, and F44's `RELOADAPP` is handled by
-    /// `modtool-gui::app::run`.
-    pub fn switch_language(
-        &mut self,
-        local_dir: &Path,
-        response: usize,
-    ) -> Result<(), TranslationError> {
-        let language = Language::from_index(response)
-            .ok_or_else(|| TranslationError::InvalidLanguageSelection(response.to_string()))?;
-        let file = local_dir.join(language.gui_file_name());
-        let translations = GuiTranslations::load_or_create(&file)?;
-        self.ui_language = language;
-        self.game_language = Language::game_language(language);
-        self.gui_translations = Some(translations);
-        Ok(())
-    }
-
-    /// Port of `GUI_TRANSLATE`/`GT` through the current dictionary; falls back
-    /// to the unchanged text before the dictionary is loaded.
-    pub fn translate(&self, text: &str) -> String {
-        gui_translate(self.gui_translations.as_ref(), text)
-    }
-
-    /// Port of `GT` (51888–51890).
-    pub fn gt(&self, text: &str) -> String {
-        self.translate(text)
-    }
-}
 
 /// Report of [`refresh_texts`] (`REFRESHTEXTS` 44653–44668 text pass,
 /// `DOREFRESH` first loop 44559–44572, `READMODLANGTEXT` 44531–44558).

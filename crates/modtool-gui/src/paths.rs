@@ -182,7 +182,7 @@ pub fn replace_mod(source: &Path, target_dir: &Path, name: &str) -> Result<PathB
         .tempdir_in(target_dir)
         .map_err(fail)?;
     let new = staging.path().join("new");
-    copy_tree(source, &new).map_err(fail)?;
+    modtool_core::files::copy_tree(source, &new).map_err(fail)?;
     let old = staging.path().join("old");
     let had_old = target.exists();
     if had_old {
@@ -201,21 +201,6 @@ pub fn replace_mod(source: &Path, target_dir: &Path, name: &str) -> Result<PathB
         return Err(fail(error));
     }
     Ok(target)
-}
-
-/// Copy a folder and replace the files that `target` already has.
-pub(crate) fn copy_tree(source: &Path, target: &Path) -> std::io::Result<()> {
-    std::fs::create_dir_all(target)?;
-    for entry in std::fs::read_dir(source)? {
-        let entry = entry?;
-        let destination = target.join(entry.file_name());
-        if entry.file_type()?.is_dir() {
-            copy_tree(&entry.path(), &destination)?;
-        } else {
-            std::fs::copy(entry.path(), destination)?;
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]

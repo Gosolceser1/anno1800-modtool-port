@@ -972,7 +972,7 @@ fn retail_farm_and_factory_bind_to_retail_data() {
         farm.description
     );
     assert!(!farm.model_filename.is_empty());
-    assert!(farm.trigger.mode == modtool_gui::product::TriggerMode::Always);
+    assert!(farm.trigger.mode == modtool_gui::trigger_state::TriggerMode::Always);
 
     let factory = BuildingModel::load(
         &loaded,

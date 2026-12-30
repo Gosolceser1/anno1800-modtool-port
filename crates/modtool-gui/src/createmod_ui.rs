@@ -254,7 +254,8 @@ impl CreateModRequest {
         }
     }
 
-    /// `$GGUIDCOLLECTOR` with one GUID per line (53176).
+    /// `$GGUIDCOLLECTOR` with one GUID per line (53176); every entry ends with
+    /// a line break.
     fn guids_text(&self, plan: &ExportPlan) -> String {
         let export = &self.export;
         let mut lines = vec![format!("{} (object name)", export.object_guid)];
@@ -275,7 +276,7 @@ impl CreateModRequest {
                 lines.push(guid.clone());
             }
         }
-        lines.join("\r\n")
+        lines.join("\r\n") + "\r\n"
     }
 }
 
@@ -1080,7 +1081,7 @@ impl CreateModDialog {
         }
     }
 
-    /// `$BTHELPSAVE` (53216)
+    /// `$BTHELPSAVE` (53216): `INFOBOX("#savemod")`.
     fn open_help(&mut self) {
         crate::help::show("#savemod", self.lang, &self.resources);
     }

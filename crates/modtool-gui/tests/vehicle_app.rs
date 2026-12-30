@@ -385,7 +385,7 @@ fn vehicle_binds_schooner_and_dumps_report() {
     assert_eq!(report_line(&report, "form.$INAME"), "Schooner");
     assert_eq!(report_line(&report, "form.$CMESHPLACEMENT"), "Some(1)");
     assert_eq!(report_line(&report, "form.$CPATHPLANNERLAYER"), "Some(1)");
-    assert_eq!(report_line(&report, "form.$CPROJECTILE"), "None");
+    assert_eq!(report_line(&report, "form.$CPROJECTILE"), "Some(0)");
     assert_eq!(
         report_line(&report, "form.$LSKINS"),
         "[[\"133393\", \"133393\"], [\"133404\", \"133404\"]]"

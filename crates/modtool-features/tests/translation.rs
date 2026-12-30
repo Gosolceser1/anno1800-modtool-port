@@ -224,10 +224,6 @@ fn language_table_and_defaults_match_autoit() {
             Some(language)
         );
         assert_eq!(language.game_language(), game_language(game_names[index]));
-        assert_eq!(
-            game_language_for_choice(index).unwrap(),
-            game_language(game_names[index])
-        );
         let parsed: Language = names[index].parse().expect("parse GUI name");
         assert_eq!(parsed, language);
         let parsed_index: Language = index.to_string().parse().expect("parse index");
@@ -244,10 +240,6 @@ fn language_table_and_defaults_match_autoit() {
         "Klingon".parse::<Language>(),
         Err(TranslationError::InvalidLanguage(_))
     ));
-    assert_eq!(
-        game_language_for_choice(11).unwrap_err().to_string(),
-        "invalid language selection \"11\""
-    );
 
     // Game language identifiers are validated and normalized so they cannot
     // escape the mod/cache directory through a filename.
@@ -308,142 +300,6 @@ fn language_table_and_defaults_match_autoit() {
     assert_eq!(BASE_GUID_LOWEST, 1_400_000_000);
     assert_eq!(LEGACY_TRANSLATION_SEED, "trans_ger.xml");
     assert_eq!(MOD_GUI_DIR, "data/config/gui");
-}
-
-#[test]
-fn language_selection_switches_and_falls_back() {
-    let temp = scratch_dir();
-    let app_dir = temp.path().join("app");
-    let local_dir = app_dir.join("local");
-    write_file(
-        &local_dir.join("trans_ger.xml"),
-        r#"<?xml version="1.0"?>
-<Translations>
-	<Item><gui>Close</gui><trans>Schließen</trans></Item>
-	<Item><gui>Home</gui><trans>Startseite</trans></Item>
-	<Item><gui>&lt;&lt;No translate&gt;&gt;</gui><trans>Bleibt</trans></Item>
-</Translations>
-"#,
-    );
-
-    let mut selection = LanguageSelection::default();
-    assert_eq!(selection.ui_language(), Language::English);
-    assert_eq!(selection.game_language().as_str(), "english");
-    assert!(selection.gui_translations().is_none());
-    // Before CREATEGUITRANS ($ODICTTRANS = 0) autoit GUI_TRANSLATE returns
-    // the text untouched, markers included.
-    assert_eq!(selection.translate("Close"), "Close");
-    assert_eq!(selection.gt("<<Close>>"), "<<Close>>");
-    assert_eq!(gui_translate(None, "<<Close>>"), "<<Close>>");
-
-    // SETLANG/CREATEGUITRANS for English creates the missing local file.
-    selection
-        .load_gui_translations(&local_dir)
-        .expect("load current UI translations");
-    assert!(local_dir.join("trans_eng.xml").is_file());
-    assert!(selection.gui_translations().is_some());
-    assert_eq!(selection.translate("Close"), "Close");
-    assert_eq!(selection.translate("<<Close>>"), "Close");
-
-    // GUISWITCHLANG + SETLANG + GAMESWITCHLANG backend for German.
-    selection
-        .switch_language(&local_dir, 1)
-        .expect("switch to German");
-    assert_eq!(selection.ui_language(), Language::German);
-    assert_eq!(selection.game_language().as_str(), "german");
-    let translations = selection.gui_translations().expect("German dictionary");
-    assert_eq!(translations.len(), 3);
-    assert_eq!(selection.translate("Close"), "Schließen");
-    assert_eq!(selection.gt("Home"), "Startseite");
-    assert_eq!(selection.gt("<<No translate>>"), "Bleibt");
-    assert_eq!(selection.translate("Unknown"), "Unknown");
-    assert_eq!(
-        html_home_path(&app_dir, selection.ui_language()),
-        app_dir.join("html").join("ger").join("modtool.htm")
-    );
-
-    // GAMESWITCHLANG alone changes the game language, not the UI dictionary.
-    assert_eq!(
-        selection.game_switch_lang(2).unwrap(),
-        game_language("french")
-    );
-    assert_eq!(selection.ui_language(), Language::German);
-    assert_eq!(selection.game_language().as_str(), "french");
-
-    // SETLANG alone changes the UI language; game language is untouched.
-    selection
-        .set_ui_language(&local_dir, 4)
-        .expect("switch UI to Chinese");
-    assert_eq!(selection.ui_language(), Language::Chinese);
-    assert_eq!(selection.game_language().as_str(), "french");
-    assert!(local_dir.join("trans_chn.xml").is_file());
-    assert_eq!(selection.translate("Close"), "Close");
-
-    // Invalid selections are rejected without changing state.
-    let before_ui = selection.ui_language();
-    let before_game = selection.game_language().clone();
-    let before_rows = selection
-        .gui_translations()
-        .expect("dictionary")
-        .translation_rows();
-    assert!(matches!(
-        selection.set_ui_language(&local_dir, 11),
-        Err(TranslationError::InvalidLanguageSelection(_))
-    ));
-    assert!(matches!(
-        selection.switch_language(&local_dir, 11),
-        Err(TranslationError::InvalidLanguageSelection(_))
-    ));
-    assert!(matches!(
-        selection.game_switch_lang(11),
-        Err(TranslationError::InvalidLanguageSelection(_))
-    ));
-    assert_eq!(selection.ui_language(), before_ui);
-    assert_eq!(selection.game_language(), &before_game);
-    assert_eq!(
-        selection
-            .gui_translations()
-            .expect("dictionary")
-            .translation_rows(),
-        before_rows
-    );
-
-    selection
-        .set_language(&local_dir, Language::German)
-        .expect("set German");
-    assert_eq!(selection.translate("Close"), "Schließen");
-    selection.set_game_language(game_language("brazilian"));
-    assert_eq!(selection.game_language().as_str(), "brazilian");
-    assert_eq!(selection.translate("Home"), "Startseite");
-
-    // INILOAD fallback fix: missing requested game text file -> English, never German.
-    let game_texts = temp.path().join("game_texts");
-    fs::create_dir_all(&game_texts).unwrap();
-    write_file(&game_texts.join("texts_english.xml"), "<TextExport/>");
-    write_file(&game_texts.join("texts_german.xml"), "<TextExport/>");
-    write_file(&game_texts.join("texts_brazilian.xml"), "<TextExport/>");
-    assert_eq!(
-        resolve_game_language_fallback(&game_language("german"), &game_texts),
-        game_language("german")
-    );
-    assert_eq!(
-        resolve_game_language_fallback(&game_language("brazilian"), &game_texts),
-        game_language("brazilian")
-    );
-    assert_eq!(
-        resolve_game_language_fallback(&game_language("french"), &game_texts),
-        game_language("english")
-    );
-    assert_eq!(
-        resolve_game_language_fallback(&game_language("klingon"), &game_texts),
-        game_language("english")
-    );
-    let empty_dir = temp.path().join("empty_game_texts");
-    fs::create_dir_all(&empty_dir).unwrap();
-    assert_eq!(
-        resolve_game_language_fallback(&game_language("german"), &empty_dir),
-        game_language("english")
-    );
 }
 
 // ---------------------------------------------------------------------------
@@ -1774,91 +1630,6 @@ fn add_and_remove_gui_text_helpers() {
         &mod_gui_dir(&multi).join("texts_english.xml"),
         &[("1400000999", "Keep")],
     );
-}
-
-#[test]
-fn save_text_to_language_files_skips_missing_and_replaces_duplicates() {
-    let temp = scratch_dir();
-    let gui_dir = temp
-        .path()
-        .join("mod")
-        .join("data")
-        .join("config")
-        .join("gui");
-    let author = r#"<ModOps>
-  <ModOp Type="add" Path="/TextExport/Texts">
-    <Text>
-      <GUID>1400000600</GUID>
-      <Text>Existing</Text>
-    </Text>
-  </ModOp>
-</ModOps>
-"#;
-    write_file(&gui_dir.join("texts_english.xml"), author);
-    write_file(&gui_dir.join("texts_german.xml"), author);
-
-    let report = save_text_to_language_files(&gui_dir, "1400000700", "Field & <text>")
-        .expect("append field text");
-    assert_eq!(
-        report.updated_files,
-        vec![
-            gui_dir.join("texts_english.xml"),
-            gui_dir.join("texts_german.xml")
-        ]
-    );
-    assert_eq!(report.missing_files.len(), 9);
-    for path in &report.updated_files {
-        assert_mod_entries(
-            path,
-            &[("1400000600", "Existing"), ("1400000700", "Field & <text>")],
-        );
-    }
-
-    // Calling again replaces the same GUID rather than duplicating it; missing
-    // files are still skipped and reported (the original looped forever).
-    let report = save_text_to_language_files(&gui_dir, "1400000700", "Field updated")
-        .expect("replace field text");
-    assert_eq!(report.updated_files.len(), 2);
-    assert_eq!(report.missing_files.len(), 9);
-    for path in &report.updated_files {
-        assert_mod_entries(
-            path,
-            &[("1400000600", "Existing"), ("1400000700", "Field updated")],
-        );
-    }
-    assert_eq!(
-        read_file(&gui_dir.join("texts_english.xml"))
-            .matches("1400000700")
-            .count(),
-        1
-    );
-
-    // No existing language files: all missing, no error and no directory created.
-    let none_dir = temp
-        .path()
-        .join("no_files")
-        .join("data")
-        .join("config")
-        .join("gui");
-    let report = save_text_to_language_files(&none_dir, "1400000700", "Nowhere").unwrap();
-    assert!(report.updated_files.is_empty());
-    assert_eq!(report.missing_files.len(), 11);
-    assert!(!none_dir.exists());
-
-    // A wrong root aborts before any file is modified.
-    let bad_dir = temp
-        .path()
-        .join("bad")
-        .join("data")
-        .join("config")
-        .join("gui");
-    write_file(&bad_dir.join("texts_english.xml"), "<Nope/>");
-    write_file(&bad_dir.join("texts_german.xml"), author);
-    assert!(matches!(
-        save_text_to_language_files(&bad_dir, "1400000700", "Text"),
-        Err(TranslationError::UnexpectedRoot { .. })
-    ));
-    assert_eq!(read_file(&bad_dir.join("texts_german.xml")), author);
 }
 
 #[test]

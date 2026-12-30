@@ -29,7 +29,7 @@ use crate::extract::{self, Step};
 use crate::form::COL_RED;
 use crate::form::{Lang, translate};
 use crate::native::{editor_origin, set_editor_origin};
-use crate::paths::copy_tree;
+use modtool_core::files::copy_tree;
 use crate::popups::{
     InfoMsgOptions, ProgressOptions, ProgressOverlay, YesNoOptions, YesNoResult, run_info_msg,
     yes_no,

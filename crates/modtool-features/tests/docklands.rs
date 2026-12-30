@@ -841,9 +841,6 @@ fn waiting_times_are_minutes_and_seconds() {
     ] {
         assert_eq!(min_to_sec(text), seconds, "{text}");
     }
-    assert_eq!(sec_to_min(0), "");
-    assert_eq!(sec_to_min(59), "0:59");
-    assert_eq!(sec_to_min(3601), "60:01");
     assert_eq!(ms_to_min_text(1_200_999), "20:00");
     assert_eq!(ms_to_min_text(90_000), "1:30");
 }

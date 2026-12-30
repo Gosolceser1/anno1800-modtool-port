@@ -510,43 +510,6 @@ pub fn mod_read_tag(mod_folder: &Path) -> String {
         .unwrap_or_default()
 }
 
-/// Result of `MODNAMEGUID` (66940–66947): `"<GUID> [<Name>].xml"` split into
-/// the GUID and the display name.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct NameGuid {
-    /// Part before ` [`.
-    pub guid: String,
-    /// Display name between ` [` and `]` with `.xml` removed.
-    pub name: String,
-}
-
-/// `MODNAMEGUID($FILENAME)` (66940–66947).
-///
-/// Returns `None` unless the name contains exactly one ` [` separator.
-/// The original trimmed four characters from the GUID field
-/// instead of the name field; the port returns the display name between
-/// ` [` and `]` with a trailing `.xml` (case-insensitive) removed and leaves
-/// names without `.xml`/`]` intact.
-pub fn mod_name_guid(filename: &str) -> Option<NameGuid> {
-    let mut parts = filename.splitn(3, " [");
-    let guid = parts.next()?;
-    let rest = parts.next()?;
-    if parts.next().is_some() {
-        return None;
-    }
-    let mut name = rest;
-    if name.len() >= 4 && name.as_bytes()[name.len() - 4..].eq_ignore_ascii_case(b".xml") {
-        name = &name[..name.len() - 4];
-    }
-    if let Some(stripped) = name.strip_suffix(']') {
-        name = stripped;
-    }
-    Some(NameGuid {
-        guid: guid.to_owned(),
-        name: name.to_owned(),
-    })
-}
-
 /// `ISSEPMOD($MODFOLDER)` (63590–63613): separate-mod prefix classification.
 ///
 /// Strips leading `_` and returns the display type for the known prefixes, or
@@ -1448,13 +1411,6 @@ fn pickup_rules(content_type: &str) -> PickupRules {
         })
 }
 
-/// `PICKUPMODSCOPYFILES`/`PICKUPMODSCOPYICONS` switch table: the `EditorFiles`
-/// subfolder for a `GETMODTYPE` content type (`_uUnknownMODs` for the `Else`
-/// branch). Branches match case-insensitively.
-pub fn pickup_folder(content_type: &str) -> &'static str {
-    pickup_rules(content_type).folder
-}
-
 /// `//Asset[Template="ProductionChain"]/Values/Standard/GUID` — first match.
 fn production_chain_guid(doc: &Document) -> Option<String> {
     for asset in elements_including_root(doc, "Asset") {
@@ -2317,19 +2273,6 @@ mod tests {
         assert!(contains_ci("BuildMenuList", "buildmenu"));
         assert!(guids_equal("00123", "123"));
         assert!(!guids_equal("123", "1234"));
-    }
-
-    #[test]
-    fn mod_name_guid_returns_name_without_extension() {
-        let parsed = mod_name_guid("1010318 [Baumwollweberei].xml").unwrap();
-        assert_eq!(parsed.guid, "1010318");
-        assert_eq!(parsed.name, "Baumwollweberei");
-        assert_eq!(
-            mod_name_guid("7 [NoExtension]").unwrap().name,
-            "NoExtension"
-        );
-        assert!(mod_name_guid("no separator.xml").is_none());
-        assert!(mod_name_guid("1 [A [B]].xml").is_none());
     }
 
     #[test]

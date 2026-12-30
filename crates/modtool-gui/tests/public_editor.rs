@@ -116,6 +116,9 @@ fn loads_changes_and_saves_buildings() {
     let xml = export(&mut app, &file);
     assert!(xml.contains("<ModOp GUID='1010516' Type=\"Replace\" Path=\"/\">"));
     assert!(xml.contains("<InfoDescription>118031</InfoDescription>"));
+    // 60734: triggers for a building of the game; no radio button is checked.
+    assert!(xml.contains("GUID='130248'"), "{xml}");
+    assert!(xml.contains("<ModToolTrigger>0;;;;;;;;</ModToolTrigger>"));
     assert!(
         xml.contains("<ModToolRegions>Moderate</ModToolRegions>"),
         "{xml}"

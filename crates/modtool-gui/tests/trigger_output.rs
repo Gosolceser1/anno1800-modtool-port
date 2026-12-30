@@ -354,7 +354,6 @@ fn output_triggers_modes_fragments_and_validation() {
     assert!(report_true.xml.contains("<!-- Production Chain -->"));
     assert_valid_modops(&report_true.xml);
 
-    // --- Export gate $GUID >= $G_BASEGUIDLOWEST ---
 }
 
 #[test]
@@ -376,7 +375,7 @@ fn output_triggers_reset_and_append_to_existing_modops() {
     assert!(registry.contains(reset_guid));
     assert!(registry.contains(trigger_guid));
     let reset_xml = report.reset_xml.expect("reset xml");
-    assert!(reset_xml.contains("<ModOp Type=\"addnextSibling\" GUID=\"130248\">"));
+    assert!(reset_xml.contains("<ModOp Type=\"addNextSibling\" GUID=\"130248\">"));
     assert!(reset_xml.contains("<Name>Register</Name>"));
     assert!(reset_xml.contains(&format!("<GUID>{reset_guid}</GUID>")));
     assert!(reset_xml.contains("<Template>ConditionAlwaysTrue</Template>"));

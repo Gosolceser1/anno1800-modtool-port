@@ -50,7 +50,8 @@ pub fn decode_text(bytes: &[u8]) -> String {
     }
 }
 
-fn cp1252_char(byte: u8) -> char {
+/// A character of the old Windows character set (1252).
+pub fn cp1252_char(byte: u8) -> char {
     const HIGH: [char; 32] = [
         '\u{20AC}', '\u{0081}', '\u{201A}', '\u{0192}', '\u{201E}', '\u{2026}', '\u{2020}',
         '\u{2021}', '\u{02C6}', '\u{2030}', '\u{0160}', '\u{2039}', '\u{0152}', '\u{008D}',

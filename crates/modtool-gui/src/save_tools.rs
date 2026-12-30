@@ -35,13 +35,13 @@ use crate::object_icon::IconContext;
 use crate::popups::{
     Choice, ProgressOptions, ProgressOverlay, YesNoOptions, YesNoResult, choose, yes_no,
 };
-use crate::product::{TriggerMode, TriggerState, TriggerTarget};
 use crate::quicksave::ModToolBlock;
 use crate::resources::Resources;
 use crate::texts::GameTexts;
 use crate::trigger_output::{
     AssetPoolScope, OutputTriggersOptions, ResetTriggerMode, TriggerCacheStore,
 };
+use crate::trigger_state::{TriggerMode, TriggerState, TriggerTarget};
 use modtool_features::triggers::{TriggerDefinitionFile, TriggerRole};
 
 /// `$G_BASEGUIDLOWEST`
@@ -90,7 +90,7 @@ fn take_over_shared_mods(game_mods: &Path, new_mods: &Path, modtool_first: bool)
         let source = game_mods.join(&folder);
         let target = new_mods.join(&folder);
         if source.is_dir()
-            && let Err(error) = crate::paths::copy_tree(&source, &target)
+            && let Err(error) = modtool_core::files::copy_tree(&source, &target)
         {
             eprintln!("warning: {}: {error}", target.display());
         }
@@ -158,7 +158,7 @@ pub(crate) fn refresh_build_menus(resources: &Resources, app_root: &Path) {
 /// show the new values.
 pub(crate) fn fill_empty_triggers(state: &mut TriggerState, texts: &GameTexts) -> bool {
     let (targets, guid) = match state.mode {
-        TriggerMode::Always => return false,
+        TriggerMode::Always | TriggerMode::Unset => return false,
         TriggerMode::Population => (
             [&mut state.unhide_population, &mut state.unlock_population],
             "15000000",
@@ -296,10 +296,10 @@ pub(crate) fn find_triggers(
         .find_triggers(&pools, target, force, &current_state, &mut ask)
         .map_err(|error| eprintln!("warning: FINDTRIGGERS: {error}"))
         .ok()?;
-    let mut state = outcome
-        .state()
-        .map(|state| trigger_state_from_output(state, texts))
-        .unwrap_or_default();
+    let mut state = outcome.state().map_or_else(
+        || current.clone(),
+        |state| trigger_state_from_output(state, texts),
+    );
     state.bind = current.bind;
     Some(state)
 }
@@ -385,6 +385,8 @@ pub(crate) struct ExportTriggers<'a> {
     /// Call [`append_reset_trigger`] directly after the triggers. Editors
     /// that write other ModOps in between call it themselves.
     pub reset: bool,
+    /// `SAVEPUBLIC` (60734) writes triggers for objects of the game, too.
+    pub for_game_objects: bool,
 }
 
 /// `OUTPUTTRIGGERS` (54791): add the triggers of a mod object to the ModOps
@@ -408,7 +410,7 @@ pub(crate) fn append_export_triggers(
         .map(Guid::new);
     // 53492, 54073
     let own = |guid: Option<&str>| guid.is_some_and(modtool_core::autoit::reaches_own_guids);
-    if !own(Some(triggers.guid)) && !own(triggers.chain_guid) {
+    if !triggers.for_game_objects && !own(Some(triggers.guid)) && !own(triggers.chain_guid) {
         return Ok(unchanged());
     }
     let state = trigger_output_state_from_ui(triggers.state);
@@ -531,7 +533,7 @@ pub(crate) fn after_save(
     result: &CreateModResult,
     saved: &SavedMod<'_>,
 ) {
-    crate::app::remember_auto_install_models(result.auto_install_models);
+    crate::session::remember_auto_install_models(result.auto_install_models);
     for guid in [saved.guid, saved.description_guid]
         .into_iter()
         .chain(result.allocated_guids.iter().map(String::as_str))

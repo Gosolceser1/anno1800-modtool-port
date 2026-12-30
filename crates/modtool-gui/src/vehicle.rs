@@ -22,12 +22,11 @@ use modtool_features::editors_objects::{
 
 use crate::editor_tools::{asset_copy, model_guid_for_file};
 use crate::form::{Lang, translate};
+use crate::guid_allocator::free_guid;
 use crate::loader::LoadedCatalog;
-use crate::product::{
-    TriggerState, expedition_label, find_text_element, free_guid, load_trigger_state,
-    parse_list_file_name,
-};
+use crate::product::{expedition_label, find_text_element, parse_list_file_name};
 use crate::texts::GameTexts;
+use crate::trigger_state::{TriggerState, load_trigger_state};
 
 /// Default ship opened by the Vehicle editor (`100438`, Schooner (Trade)).
 pub const DEFAULT_VEHICLE_GUID: &str = "100438";
