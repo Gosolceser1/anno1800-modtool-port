@@ -457,7 +457,7 @@ use crate::choice::{QuickChoice, QuickChoiceParams};
 use crate::dialogs::{YesNo, YesNoOptions, YesNoResult};
 use crate::form::{Kind, Lang, translate};
 use crate::form_data_extra;
-use crate::loader::{AssetIndex, LoadedCatalog, SearchIndex};
+use crate::loader::LoadedCatalog;
 use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, message_box};
 use crate::picker_support::{self, PickerEntry};
 use crate::product::{GuidAllocator, free_guid_with_extra};
@@ -790,23 +790,8 @@ impl Drop for DynamicTips {
 fn empty_loaded_catalog() -> Arc<LoadedCatalog> {
     let document = Document::parse("<AssetList><Assets/></AssetList>")
         .expect("built-in empty AssetList must parse");
-    let catalog = modtool_anno::catalog::build_catalog_from_document(&document);
-    let index = AssetIndex::build(&document, &catalog);
-    let search = SearchIndex::build(&catalog);
-    Arc::new(LoadedCatalog {
-        path: PathBuf::from("<empty-buildmenu-catalog>"),
-        file_bytes: 0,
-        document,
-        catalog,
-        index,
-        search,
-        template_options: Vec::new(),
-        diagnostic_count: 0,
-        diagnostics: Vec::new(),
-        load_duration: std::time::Duration::ZERO,
-        node_count: 0,
-        root_name: "AssetList".to_owned(),
-    })
+    let path = PathBuf::from("<empty-buildmenu-catalog>");
+    Arc::new(LoadedCatalog::from_document(path, document))
 }
 
 /// Explicit replacement for the AutoIt build-menu globals (`@ScriptDir`,

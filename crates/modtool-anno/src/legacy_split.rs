@@ -2527,7 +2527,7 @@ fn has_child_markup(document: &Document, node: NodeId) -> bool {
 /// DOM stripped it; elements, significant text, CDATA and comments are
 /// preserved with all attributes. Processing instructions and tolerant
 /// recovery nodes are skipped (documented deviation).
-fn import_node(
+pub fn import_node(
     target: &mut Document,
     source: &Document,
     node: NodeId,
