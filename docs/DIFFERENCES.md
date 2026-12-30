@@ -68,6 +68,7 @@ original that would lose work or show something wrong. Numbers are lines of
 - An import that fails keeps the work that is open.
 - World Map: the right flag and set are loaded.
 - World Map: saving without a route does nothing (the original says "Success.", 77405); "Show other" keeps the chosen session (77064).
+- World Map: a route that is thinned keeps its first and last point; the original can lose them, so the route ends before its goal (77155).
 - Docklands: Cancel in "Add new trader" keeps the chosen trader (69179); "Restore trigger" without a selection does nothing, the original copies an unrelated file into the mod (69903); a good without its trigger selects none, the original selects a wrong one that Delete then removes (69312); Good and Amount are grey while "AlwaysTrue" is chosen.
 - GUID Manager: a double click on a GUID works (dead in the original, 67916).
 - MOD Composer: the archive button works (dead in the original); Save appears when there is something to save.
