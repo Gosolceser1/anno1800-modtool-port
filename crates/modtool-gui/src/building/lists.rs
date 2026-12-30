@@ -284,41 +284,6 @@ pub fn work_area_combo_items(lang: Lang) -> Vec<String> {
         .collect()
 }
 
-/// `CONVERTGUID` (57732): the workforce of a building in `region`, and the
-/// participant this region belongs to. Goods that are no workforce stay; with
-/// several regions the workforce is removed.
-pub fn workforce_for_region(
-    guid: &str,
-    region: &str,
-    workforce: &[String],
-) -> (String, Option<usize>) {
-    const REGIONS: [(&str, usize, &[&str]); 4] = [
-        (
-            "Moderate",
-            0,
-            &[
-                "1010052", "1010115", "1010116", "1010117", "1010128", "124478",
-            ],
-        ),
-        ("Colony01", 5, &["1010366", "1010367"]),
-        ("Arctic", 7, &["112653", "112654"]),
-        ("Africa", 9, &["114340", "114341"]),
-    ];
-    if !workforce.iter().any(|known| known == guid) {
-        return (guid.to_owned(), None);
-    }
-    if region.contains(';') {
-        return (String::new(), None);
-    }
-    match REGIONS.iter().find(|(name, ..)| *name == region) {
-        Some((_, participant, own)) => {
-            let new = if own.contains(&guid) { guid } else { own[0] };
-            (new.to_owned(), Some(*participant))
-        }
-        None => (guid.to_owned(), None),
-    }
-}
-
 /// `GETEFFECTLISTS` 47450-47471: scan `_lEffects/*.xml` for the object GUID and
 /// return `TEXTFORID(id)|id` rows. The recovered cache directory is empty, so
 /// this is empty unless the user populates it.
@@ -396,16 +361,5 @@ mod tests {
         assert_eq!(TERRAIN_OPTIONS[3].1, "Water_Including_Coast");
         assert_eq!(INCIDENT_FIELDS.len(), 19);
         assert_eq!(INCIDENT_FIELDS[17].var, "$IILLNESSHAPPINESSMIN");
-    }
-
-    #[test]
-    fn workforce_follows_the_region() {
-        let list = ["1010052", "1010117", "114340"].map(str::to_owned);
-        let convert = |guid, region| workforce_for_region(guid, region, &list);
-        assert_eq!(convert("1010117", "Africa"), ("114340".into(), Some(9)));
-        assert_eq!(convert("1010117", "Moderate"), ("1010117".into(), Some(0)));
-        assert_eq!(convert("1010117", "Moderate;Africa"), (String::new(), None));
-        assert_eq!(convert("1010017", "Africa"), ("1010017".into(), None));
-        assert_eq!(convert("1010117", ""), ("1010117".into(), None));
     }
 }

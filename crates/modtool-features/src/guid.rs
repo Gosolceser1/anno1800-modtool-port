@@ -24,9 +24,6 @@ pub const GUID_MAX: u32 = GUID_RANGE_HIGH;
 pub const VALID_GUID_MAX_EXCLUSIVE: u32 = 2_147_483_647;
 /// Name of the AutoIt/CreateCache used-GUID cache (`$APPTEMP & "guids.cache"`).
 pub const CACHE_FILE_NAME: &str = "guids.cache";
-/// `SORTER()` returns `"_"` when `$G_MODTOOL_FIRST = 1` (default, source 38564 /
-/// 67472-67476), otherwise an empty string.
-pub const MOD_FOLDER_PREFIX: &str = "_";
 /// Archive-relative asset definition path used by every AutoIt scan.
 pub const ASSETS_XML_RELATIVE: &str = "data/config/export/main/asset/assets.xml";
 /// Localized text folder inside a mod.
@@ -83,15 +80,10 @@ pub fn valid_guid_with_base(raw: &str, base: u32) -> String {
     }
 }
 
-/// `ISFREEGUID` (57394-57400): the GUID is at or above the base and not used.
-pub fn is_free_guid(guid: u32, registry: &GuidRegistry) -> bool {
-    registry.is_free(Guid::new(guid))
-}
-
 /// `ADDUSEDGUID` (57411-57415): record GUIDs at or above `$G_BASEGUIDLOWEST`.
 ///
 /// Returns `true` when the GUID was new to the registry. Both this function
-/// and [`is_free_guid`] use the registry's configured base, fixing the 5.5
+/// uses the registry's configured base, fixing the 5.5
 /// mismatch where a customised `$G_BASEGUID` changed `ISFREEGUID` but
 /// `ADDUSEDGUID` kept comparing against the fixed `$G_BASEGUIDLOWEST`.
 pub fn add_used_guid(guid: u32, registry: &mut GuidRegistry) -> bool {
@@ -297,163 +289,27 @@ pub const PARTICIPANTS: [Participant; 12] = [
     },
 ];
 
-/// All workforce GUIDs from the participant table (`$ARRPARTICIPANTSWORKFORCE`).
-pub fn default_workforce_catalog() -> Vec<u32> {
-    PARTICIPANTS
-        .iter()
-        .map(|participant| participant.workforce)
-        .collect()
-}
-
-/// All resident GUIDs from the participant table (`$ARRPARTICIPANTSRESIDENTS`).
-pub fn default_resident_catalog() -> Vec<u32> {
-    PARTICIPANTS
-        .iter()
-        .map(|participant| participant.resident)
-        .collect()
-}
-
-/// Result of `CONVERTGUID` (57732-57764).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ConvertedGuid {
-    /// The GUID to store in the maintenance field (`""` clears the field).
-    pub guid: String,
-    /// `true` when the input was a workforce GUID outside the asset's region
-    /// and was replaced by the region's default participant workforce.
-    pub converted: bool,
-    /// Participant index the original selects with
-    /// `_GUICtrlComboBox_SetCurSel` when it converts (`Some` only then).
-    pub selected_participant: Option<usize>,
-}
-
-/// `CONVERTGUID($GUID, $REGION, $ARRWORKFORCE)` (57732-57764).
-///
-/// * Only workforce GUIDs (`workforce_catalog`, the `_lWorkforce` list) are
-///   inspected.
-/// * A multi-region asset (`$REGION` contains `;`) clears the field (`""`).
-/// * For `Moderate`, `Colony01`, `Arctic`, `Africa`, a workforce GUID that is
-///   not in that region's `$ARRWF_*` list is replaced by the region's default
-///   participant's workforce and the participant index is returned.
-/// * Everything else is returned unchanged.
-pub fn convert_guid(guid: &str, region: &str, workforce_catalog: &[u32]) -> ConvertedGuid {
-    let trimmed = guid.trim();
-    let Ok(value) = trimmed.parse::<u32>() else {
-        return unchanged(guid);
-    };
-    if !workforce_catalog.contains(&value) {
-        return unchanged(guid);
+/// `CONVERTGUID` (57732): the workforce of a building in `region`, and the
+/// participant this region belongs to. Goods that are no workforce stay; with
+/// several regions the workforce is removed.
+pub fn workforce_for_region(
+    guid: &str,
+    region: &str,
+    workforce: &[String],
+) -> (String, Option<usize>) {
+    if !workforce.iter().any(|known| known == guid) {
+        return (guid.to_owned(), None);
     }
     if region.contains(';') {
-        return ConvertedGuid {
-            guid: String::new(),
-            converted: false,
-            selected_participant: None,
-        };
+        return (String::new(), None);
     }
     let Some(region) = Region::parse(region) else {
-        return unchanged(guid);
+        return (guid.to_owned(), None);
     };
-    if region.workforce().contains(&value) {
-        return unchanged(guid);
-    }
-    let selected = region.default_participant();
-    ConvertedGuid {
-        guid: region.workforce()[0].to_string(),
-        converted: true,
-        selected_participant: Some(selected),
-    }
-}
-
-fn unchanged(guid: &str) -> ConvertedGuid {
-    ConvertedGuid {
-        guid: guid.to_owned(),
-        converted: false,
-        selected_participant: None,
-    }
-}
-
-/// Read the GUIDs of an `EditorFiles\<list>` folder the way `FOLDERTOARRAY`
-/// (source 658? -> 47472 `_ASSETLISTTOARRAY`) does: read `xml.list` when
-/// present, otherwise list `*.xml`, and take the leading integer of each
-/// entry (`String(Int($ARR[$T]))`).
-///
-/// Used for the real `EditorFiles\_lWorkforce\xml.list`, whose lines look like
-/// `1010052 [Bauern-Arbeitskaft].xml`.
-pub fn read_xml_list_guids(folder: &Path) -> Result<Vec<u32>, GuidManagerError> {
-    let mut entries: Vec<String> = Vec::new();
-    let list_path = find_ci(folder, "xml.list");
-    if let Some(list_path) = list_path {
-        let bytes = fs::read(&list_path).map_err(|source| GuidManagerError::Io {
-            path: list_path.clone(),
-            source,
-        })?;
-        let text = String::from_utf8_lossy(&bytes);
-        for line in text.lines() {
-            let line = line.trim();
-            if !line.is_empty() {
-                entries.push(line.to_owned());
-            }
-        }
-    } else {
-        let mut files: Vec<PathBuf> = fs::read_dir(folder)
-            .map_err(|source| GuidManagerError::Io {
-                path: folder.to_path_buf(),
-                source,
-            })?
-            .filter_map(Result::ok)
-            .map(|entry| entry.path())
-            .filter(|path| path.is_file())
-            .collect();
-        files.sort();
-        for path in files {
-            let name = path
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned());
-            if let Some(name) = name
-                && name.to_ascii_lowercase().ends_with(".xml")
-            {
-                entries.push(name);
-            }
-        }
-    }
-    let mut guids = Vec::new();
-    for entry in entries {
-        if let Some(value) = leading_decimal(&entry)
-            && !guids.contains(&value)
-        {
-            guids.push(value);
-        }
-    }
-    Ok(guids)
-}
-
-fn leading_decimal(raw: &str) -> Option<u32> {
-    let digits: String = raw
-        .trim_start()
-        .chars()
-        .take_while(|ch| ch.is_ascii_digit())
-        .collect();
-    if digits.is_empty() {
-        None
-    } else {
-        digits.parse::<u32>().ok()
-    }
-}
-
-fn find_ci(folder: &Path, name: &str) -> Option<PathBuf> {
-    let wanted = name.to_ascii_lowercase();
-    let direct = folder.join(name);
-    if direct.is_file() {
-        return Some(direct);
-    }
-    let entries = fs::read_dir(folder).ok()?;
-    for entry in entries.filter_map(Result::ok) {
-        let path = entry.path();
-        if path.is_file() && entry.file_name().to_string_lossy().to_ascii_lowercase() == wanted {
-            return Some(path);
-        }
-    }
-    None
+    let own = region.workforce();
+    let known = own.iter().any(|own| own.to_string() == guid);
+    let new = if known { guid.to_owned() } else { own[0].to_string() };
+    (new, Some(region.default_participant()))
 }
 
 // ---------------------------------------------------------------------------
@@ -1512,6 +1368,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn workforce_follows_the_region() {
+        let list = ["1010052", "1010117", "114340"].map(str::to_owned);
+        let convert = |guid, region| workforce_for_region(guid, region, &list);
+        assert_eq!(convert("1010117", "Africa"), ("114340".into(), Some(9)));
+        assert_eq!(convert("1010117", "Moderate"), ("1010117".into(), Some(0)));
+        assert_eq!(convert("1010117", "Moderate;Africa"), (String::new(), None));
+        assert_eq!(convert("1010017", "Africa"), ("1010017".into(), None));
+        assert_eq!(convert("1010117", ""), ("1010117".into(), None));
+    }
+
+    #[test]
     fn valid_guid_canonicalises_and_clamps() {
         assert_eq!(valid_guid("1400000001"), "1400000001");
         assert_eq!(valid_guid(" 001400000001 "), "1400000001");
@@ -1532,7 +1399,6 @@ mod tests {
         assert_eq!(PARTICIPANTS[9].workforce, 114_340);
         assert_eq!(PARTICIPANTS[9].resident, 114_329);
         assert_eq!(PARTICIPANTS[11].workforce, 124_478);
-        assert_eq!(default_workforce_catalog().len(), 12);
         assert_eq!(Region::Moderate.participant_indices(), &[0, 1, 2, 3, 4, 11]);
         assert_eq!(Region::Colony01.default_participant(), 5);
         assert_eq!(Region::Arctic.workforce(), &[112_653, 112_654]);

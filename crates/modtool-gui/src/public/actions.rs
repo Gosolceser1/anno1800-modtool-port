@@ -2,13 +2,6 @@
 
 use super::*;
 
-/// `$ARRWF_*` (38948-38951).
-const WORKFORCE_MODERATE: [&str; 6] = [
-    "1010052", "1010115", "1010116", "1010117", "1010128", "124478",
-];
-const WORKFORCE_COLONY01: [&str; 2] = ["1010366", "1010367"];
-const WORKFORCE_ARCTIC: [&str; 2] = ["112653", "112654"];
-const WORKFORCE_AFRICA: [&str; 2] = ["114340", "114341"];
 /// `CHECKINGREDIENTS` (66802)
 const INFLUENCE_TYPES: [&str; 13] = [
     "None",
@@ -25,59 +18,6 @@ const INFLUENCE_TYPES: [&str; 13] = [
     "WorkforceTransfer",
     "BotanicModule",
 ];
-/// `_lWorkforce/xml.list` GUIDs (`FOLDERTOARRAY` 57722-57731).
-fn workforce_guids(editor_files: Option<&Path>) -> Vec<String> {
-    let mut guids = Vec::new();
-    if let Some(editor_files) = editor_files
-        && let Ok(contents) = modtool_core::autoit::read_text(editor_files.join("_lWorkforce").join("xml.list"))
-    {
-        for line in contents.lines() {
-            let line = line.trim();
-            if line.is_empty() {
-                continue;
-            }
-            if let Some((guid, _)) = parse_list_file_name(line) {
-                guids.push(guid);
-            }
-        }
-    }
-    if guids.is_empty() {
-        for list in [
-            &WORKFORCE_MODERATE[..],
-            &WORKFORCE_COLONY01[..],
-            &WORKFORCE_ARCTIC[..],
-            &WORKFORCE_AFRICA[..],
-        ] {
-            guids.extend(list.iter().map(|guid| (*guid).to_owned()));
-        }
-    }
-    guids
-}
-
-/// `CONVERTGUID` 57732-57764: convert a workforce maintenance product to
-/// the first product of the selected region, or `None` (clear) for
-/// multi-region selections.
-fn convert_guid_for_region(guid: &str, region: &str, workforce: &[String]) -> Option<String> {
-    if !workforce.iter().any(|entry| entry == guid) {
-        return Some(guid.to_owned());
-    }
-    if region.contains(';') {
-        return None;
-    }
-    let list: &[&str] = match region {
-        "Moderate" => &WORKFORCE_MODERATE,
-        "Colony01" => &WORKFORCE_COLONY01,
-        "Arctic" => &WORKFORCE_ARCTIC,
-        "Africa" => &WORKFORCE_AFRICA,
-        _ => return Some(guid.to_owned()),
-    };
-    if list.contains(&guid) {
-        Some(guid.to_owned())
-    } else {
-        Some(list[0].to_owned())
-    }
-}
-
 impl PublicApp {
     pub(super) fn source_guid(&self) -> Option<String> {
         self.building
@@ -87,18 +27,18 @@ impl PublicApp {
 
     /// `CONVERTREGION` (57765)
     pub(super) fn convert_region(&mut self) {
-        let workforce = workforce_guids(self.resources.editor_files.as_deref());
+        let workforce = crate::picker_support::workforce(&self.resources);
         let regions = self.regions();
         let region = regions.to_region_string();
         for number in 1..=2 {
             let hidden = format!("$IMAINTENANCEGUID{number}");
-            match convert_guid_for_region(self.form.text(&hidden).trim(), &region, &workforce) {
-                Some(guid) if !guid.is_empty() => self.form.set_text(&hidden, &guid),
-                _ => {
-                    self.form.set_text(&hidden, "");
-                    self.form
-                        .set_text(&format!("$IMAINTENANCEAMOUNT{number}"), "");
-                }
+            let old = self.form.text(&hidden);
+            let (guid, _) =
+                modtool_features::guid::workforce_for_region(old.trim(), &region, &workforce);
+            self.form.set_text(&hidden, &guid);
+            if guid.is_empty() {
+                self.form
+                    .set_text(&format!("$IMAINTENANCEAMOUNT{number}"), "");
             }
         }
         for number in 1..=6 {
