@@ -76,7 +76,12 @@ impl Messages {
             parent: Some(owner),
             ..InfoMsgOptions::default()
         };
-        if self.silent || !self.overlay.show(&options, &self.resources).unwrap_or(false) {
+        if self.silent
+            || !self
+                .overlay
+                .show(&options, &self.resources)
+                .unwrap_or(false)
+        {
             return;
         }
         // Paint it now: the work that follows does not handle messages.
@@ -139,7 +144,13 @@ impl Messages {
     }
 
     /// `None` when cancelled or left empty. `clean` runs `CLEANSTRING`.
-    pub fn prompt(&mut self, owner: HWND, info: &str, default: &str, clean: bool) -> Option<String> {
+    pub fn prompt(
+        &mut self,
+        owner: HWND,
+        info: &str,
+        default: &str,
+        clean: bool,
+    ) -> Option<String> {
         self.record(info);
         let value = if let Some(answer) = self.answers.pop_front() {
             answer

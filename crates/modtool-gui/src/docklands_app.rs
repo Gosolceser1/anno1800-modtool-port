@@ -17,9 +17,7 @@ use modtool_features::editors::autoit_int;
 use modtool_mods::Guid;
 
 use crate::app::{EditorKind, LaunchOptions};
-use crate::feature_window::{
-    self, BACK_COMMON, Feature, FeatureEditor, FeatureWindow, index_of,
-};
+use crate::feature_window::{self, BACK_COMMON, Feature, FeatureEditor, FeatureWindow, index_of};
 use crate::form::{COL_GREEN, translate};
 use crate::messages::Messages;
 use crate::native::{NativeForm, UiEvent};
@@ -123,8 +121,16 @@ impl DocklandsApp {
         // The original shows the names of these texts unless there is a
         // translation.
         for (var, key, tip) in [
-            ("$BTTRIGGERSAVEAS", "dock_new_trigger", "Create a new trigger"),
-            ("$BTTRIGGERSAVE", "dock_save_trigger", "Save the selected trigger"),
+            (
+                "$BTTRIGGERSAVEAS",
+                "dock_new_trigger",
+                "Create a new trigger",
+            ),
+            (
+                "$BTTRIGGERSAVE",
+                "dock_save_trigger",
+                "Save the selected trigger",
+            ),
             (
                 "$BTTRIGGERREMOVE",
                 "dock_delete_trigger",
@@ -277,7 +283,9 @@ impl DocklandsApp {
         let trader = state.trader_display.as_ref();
         form.set_text(
             "$LBTRADER",
-            trader.map(|trader| trader.name.as_str()).unwrap_or_default(),
+            trader
+                .map(|trader| trader.name.as_str())
+                .unwrap_or_default(),
         );
         match trader.and_then(|trader| trader.icon_path.as_ref()) {
             Some(icon) => icons.set_icon_file(
@@ -286,7 +294,11 @@ impl DocklandsApp {
                 &icon.to_string_lossy(),
                 "backbig_factory.bmp",
             ),
-            None => form.set_image("$PICTRADER", &self.window.resources, "bt_res_deselected.bmp"),
+            None => form.set_image(
+                "$PICTRADER",
+                &self.window.resources,
+                "bt_res_deselected.bmp",
+            ),
         }
         for slot in 0..GOODS_SLOTS {
             let button = format!("{SLOT}[{slot}]");
@@ -462,7 +474,9 @@ impl DocklandsApp {
             DestroyMenu(menu);
             command
         };
-        actions.into_iter().nth(usize::try_from(command).ok()?.checked_sub(1)?)
+        actions
+            .into_iter()
+            .nth(usize::try_from(command).ok()?.checked_sub(1)?)
     }
 
     /// Carry out a menu command (`WM_COMMAND` 45111-45267).
@@ -511,12 +525,9 @@ impl DocklandsApp {
         let assigned = self.check(result);
         self.show_trader();
         if assigned == Some(true) {
-            self.window.messages.info(
-                self.window.form.hwnd,
-                "Trigger assigned.",
-                1000,
-                COL_GREEN,
-            );
+            self.window
+                .messages
+                .info(self.window.form.hwnd, "Trigger assigned.", 1000, COL_GREEN);
         }
     }
 

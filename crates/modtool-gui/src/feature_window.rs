@@ -426,8 +426,7 @@ impl FeatureWindow {
             .set_text(&format!("$COST_INGREDIENTSGUID[{slot}]"), guid);
         self.icons()
             .set_pure_png(&self.form, &button, guid, BACK_COMMON);
-        self.form
-            .update_tip(&button, &self.texts.text_for_id(guid));
+        self.form.update_tip(&button, &self.texts.text_for_id(guid));
     }
 
     /// The costs the window shows.

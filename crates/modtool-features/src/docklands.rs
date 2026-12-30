@@ -3062,10 +3062,11 @@ pub fn unpack_mod_into(
     let combined = read_xml_file(&combined_path)?;
     modops_root(&combined, &combined_path)?;
     let files = split_packed_assets(combined.source())?;
-    if let Some(missing) = required
-        .iter()
-        .find(|name| !files.iter().any(|file| file.name.eq_ignore_ascii_case(name)))
-    {
+    if let Some(missing) = required.iter().find(|name| {
+        !files
+            .iter()
+            .any(|file| file.name.eq_ignore_ascii_case(name))
+    }) {
         return Err(DocklandsError::MissingFile(mod_dir.join(missing)));
     }
     let stage = unique_sibling(workspace, "stage");
