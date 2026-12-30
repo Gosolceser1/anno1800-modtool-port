@@ -11,13 +11,14 @@ use std::fmt;
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use modtool_anno::catalog::{AssetCatalog, AssetRecord, build_catalog_from_document};
+use modtool_features::modmanager::import_node;
 use modtool_core::asset_xml::{Document, NodeId, ParseLimits, ParseOptions, XmlError};
 
 /// Size of the read buffer used while streaming `assets.xml` off disk.
@@ -351,13 +352,27 @@ pub fn find_asset_node(document: &Document, guid: &str) -> Option<NodeId> {
 /// (`FILENAMEFROMID`, 48385) holds the asset merged with its template values,
 /// which the raw game `assets.xml` leaves out.
 pub fn merged_asset(editor_files: Option<&Path>, guid: &str) -> Option<(Document, NodeId)> {
-    let path = crate::clonefarmfield_ui::find_field_wrapper(editor_files?, guid, false)?;
+    let path = crate::clonefarmfield_ui::find_field_wrapper(
+        editor_files?,
+        guid,
+        crate::quickload::quickload_memory().prefer_mods,
+    )?;
     let document = Document::parse_bytes(&fs::read(path).ok()?).ok()?;
     let root = document.root_element()?;
     let node = document
         .descendants_named(root, "Asset")
         .find(|&node| asset_guid(&document, node) == guid)?;
     Some((document, node))
+}
+
+/// `EditorFiles/_tAll` of the running program: mods found there are added to
+/// every loaded catalog. Not set in tests.
+static MOD_ASSETS_DIR: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+pub(crate) fn set_mod_assets_dir(dir: PathBuf) {
+    if let Ok(mut slot) = MOD_ASSETS_DIR.lock() {
+        *slot = Some(dir);
+    }
 }
 
 /// Everything the GUI needs after a successful load.
@@ -389,6 +404,8 @@ pub struct LoadedCatalog {
     pub node_count: usize,
     /// Root element name, when present.
     pub root_name: String,
+    /// Number of assets from `assets.xml` itself; mods follow after them.
+    pub game_assets: usize,
 }
 
 impl fmt::Debug for LoadedCatalog {
@@ -404,6 +421,110 @@ impl fmt::Debug for LoadedCatalog {
 }
 
 impl LoadedCatalog {
+    /// Add the object of an `EditorFiles/_tAll/<guid> [<name>_MOD].xml` file,
+    /// so it can be found and opened like the game's own objects. A mod of a
+    /// game object keeps the game's entry (`$G_PREFER_MODS` decides what the
+    /// editors read, 48385).
+    pub(crate) fn add_mod_file(&mut self, path: &Path) -> Result<(), String> {
+        let fail = |error: String| format!("{}: {error}", path.display());
+        let guid = path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .and_then(|name| name.split(' ').next().map(str::to_owned))
+            .unwrap_or_default();
+        let bytes = fs::read(path).map_err(|error| fail(error.to_string()))?;
+        let source = Document::parse_bytes(&bytes).map_err(|error| fail(error.to_string()))?;
+        let node = source
+            .root_element()
+            .and_then(|root| {
+                source
+                    .descendants_named(root, "Asset")
+                    .find(|&node| asset_guid(&source, node) == guid)
+            })
+            .ok_or_else(|| fail(format!("no asset {guid}")))?;
+        let position = self
+            .catalog
+            .assets
+            .iter()
+            .position(|asset| asset.guid == guid);
+        if position.is_some_and(|index| index < self.game_assets) {
+            return Ok(());
+        }
+        let parent = self
+            .index
+            .node_ids
+            .first()
+            .and_then(|&first| self.document.parent(first))
+            .or_else(|| self.document.root_element())
+            .ok_or_else(|| fail("empty catalog".to_owned()))?;
+        let copy = import_node(&mut self.document, &source, node)
+            .map_err(|error| fail(error.to_string()))?
+            .ok_or_else(|| fail("empty asset".to_owned()))?;
+        self.document
+            .append_child(parent, copy)
+            .map_err(|error| fail(error.to_string()))?;
+        let text = |path: &[&str]| {
+            source
+                .path_text(node, path)
+                .map(|text| text.trim().to_owned())
+                .unwrap_or_default()
+        };
+        let template = text(&["Template"]);
+        let base = text(&["BaseAssetGUID"]);
+        let effective_template = if template.is_empty() {
+            self.catalog
+                .assets
+                .iter()
+                .find(|asset| asset.guid == base)
+                .map(|asset| asset.effective_template.clone())
+                .unwrap_or_default()
+        } else {
+            template.clone()
+        };
+        let record = AssetRecord {
+            guid: guid.clone(),
+            template,
+            effective_template,
+            name: text(&["Values", "Standard", "Name"]),
+            base_asset_guid: Some(base).filter(|base| !base.is_empty()),
+        };
+        let haystack = search_haystack(&record).into_boxed_str();
+        self.index.by_guid.insert(guid, copy);
+        match position {
+            Some(index) => {
+                if let Some(slot) = self.index.node_ids.get_mut(index) {
+                    *slot = copy;
+                }
+                self.search.haystacks[index] = haystack;
+                self.catalog.assets[index] = record;
+            }
+            None => {
+                self.index.node_ids.push(copy);
+                self.search.haystacks.push(haystack);
+                self.catalog.assets.push(record);
+                self.catalog.asset_count += 1;
+            }
+        }
+        Ok(())
+    }
+
+    /// Add every `*_MOD].xml` of `EditorFiles/_tAll`.
+    pub(crate) fn add_mod_folder(&mut self, dir: &Path) {
+        let mut files: Vec<PathBuf> = fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| path.to_string_lossy().ends_with("_MOD].xml"))
+            .collect();
+        files.sort();
+        for file in files {
+            if let Err(error) = self.add_mod_file(&file) {
+                eprintln!("warning: {error}");
+            }
+        }
+    }
+
     /// Headline counters for the summary strip.
     pub fn summary(&self) -> CatalogSummary {
         let non_empty = |map: &std::collections::BTreeMap<String, usize>| {
@@ -530,7 +651,8 @@ pub fn load_assets_file(
     let node_count = document.node_count();
     let load_duration = started.elapsed();
 
-    Ok(LoadedCatalog {
+    let game_assets = catalog.assets.len();
+    let mut loaded = LoadedCatalog {
         path: path.to_path_buf(),
         file_bytes,
         document,
@@ -543,7 +665,13 @@ pub fn load_assets_file(
         load_duration,
         node_count,
         root_name,
-    })
+        game_assets,
+    };
+    let mods = MOD_ASSETS_DIR.lock().ok().and_then(|dir| dir.clone());
+    if let Some(dir) = mods {
+        loaded.add_mod_folder(&dir);
+    }
+    Ok(loaded)
 }
 
 /// Effective-template choices sorted alphabetically, with the unresolved

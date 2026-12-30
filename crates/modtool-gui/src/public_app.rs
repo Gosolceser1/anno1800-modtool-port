@@ -192,22 +192,22 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     GWL_EXSTYLE, GWL_STYLE, GetClientRect, GetWindowLongPtrW, GetWindowRect, SendMessageW,
 };
 
-use crate::editor_tools::*;
 use crate::app::{
     APP_TITLE, EditorKind, LaunchOptions, PickerSeam, Prompt, apply_export_modtool_block,
     apply_trigger_target_pick, base_modtool_data, build_prompt, modtool_author, pick_filter,
     pick_id_cache, pick_model, pick_trigger_target, trigger_target_kind_for_var,
     trigger_target_var_names,
 };
+use crate::editor_tools::*;
 use crate::finder_ui::{FinderCatalog, FinderOptions};
 use crate::form::{Kind, Lang, MenuItemSpec, MenuSpec, translate};
 use crate::form_data_public::{PUBLIC_CONTROLS, PUBLIC_MENUS, PUBLIC_WINDOW};
+use crate::history_side::HistoryHost;
 use crate::html_ui::{HtmlCommand, HtmlPanel, HtmlPanelOptions};
 use crate::loader::{CatalogLoader, LoadedCatalog, LoaderEvent};
 use crate::model_viewer::{
     ModelViewer, ModelViewerOptions, model_viewer_button_image, open_model_viewer,
 };
-use crate::history_side::HistoryHost;
 use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages};
 use crate::product::{
     GuidAllocator, TriggerMode, TriggerState, TriggerTarget, find_text_element,
@@ -674,47 +674,19 @@ fn description_text(loaded: &LoadedCatalog, texts: &GameTexts, guid: &str) -> St
     texts.text_for_id("11143")
 }
 
-/// `GETFREEGUID` 57401-57410: lowest unused mod-range GUID.  `used` plays
-/// the role of `$G_USEDGUIDS` (each allocation is added to it).
-///
-/// With `--creator`/`--guid-registry` the registered creator range
-/// (`GuidAllocator`) is preferred via `free_guid_with_extra`, reserving every
-/// GUID already allocated in this session; the legacy `1400000000` scan is
-/// the fallback when the range is exhausted or no allocator is configured.
+/// `GETFREEGUID` (57401), remembering the result in `used`.
 fn next_free_guid(
     loaded: Option<&LoadedCatalog>,
     allocator: Option<&GuidAllocator>,
     used: &mut Vec<String>,
 ) -> Option<String> {
-    let loaded = loaded?;
-    if let Some(allocator) = allocator {
-        let extra_used: Vec<u32> = used
-            .iter()
-            .filter_map(|guid| guid.trim().parse::<u32>().ok())
-            .collect();
-        let candidate = free_guid_with_extra(loaded, Some(allocator), &extra_used);
-        if !used.iter().any(|guid| guid == &candidate)
-            && !loaded
-                .catalog
-                .assets
-                .iter()
-                .any(|asset| asset.guid == candidate)
-        {
-            used.push(candidate.clone());
-            return Some(candidate);
-        }
-    }
-    let mut candidate = MOD_GUID_BASE;
-    loop {
-        let text = candidate.to_string();
-        if !used.iter().any(|guid| guid == &text)
-            && !loaded.catalog.assets.iter().any(|asset| asset.guid == text)
-        {
-            used.push(text.clone());
-            return Some(text);
-        }
-        candidate += 1;
-    }
+    let extra_used: Vec<u32> = used
+        .iter()
+        .filter_map(|guid| guid.trim().parse::<u32>().ok())
+        .collect();
+    let guid = free_guid_with_extra(loaded?, allocator, &extra_used);
+    used.push(guid.clone());
+    Some(guid)
 }
 
 /// `LBUILDMENULIST` row cells (columns: menu name, mode label, object name,
@@ -934,7 +906,11 @@ impl crate::history_side::HistoryHost for PublicApp {
             resources: &self.resources,
             loaded: self.loaded.as_ref(),
             texts: &self.texts,
-            guid: self.state.as_ref().map(|m| m.editor.model.guid.clone()).unwrap_or_default(),
+            guid: self
+                .state
+                .as_ref()
+                .map(|m| m.editor.model.guid.clone())
+                .unwrap_or_default(),
         }
     }
 
@@ -4922,13 +4898,18 @@ impl PublicApp {
         // like the other editors (the source called it unconditionally).
         let mut trigger_lint: Vec<String> = Vec::new();
         let mut trigger_collector = String::new();
-        match append_export_triggers(
+        match crate::save_tools::append_export_triggers(
             &output,
-            &state.editor.model.guid,
-            &[state.description_guid.as_str()],
-            &state.trigger,
+            &crate::save_tools::ExportTriggers {
+                guid: &state.editor.model.guid,
+                extra_guids: &[state.description_guid.as_str()],
+                state: &state.trigger,
+                chain_guid: None,
+                reset: true,
+            },
             &self.texts,
             self.loaded.as_ref(),
+            &self.resources,
         ) {
             Ok((xml, lint, collector)) => {
                 output = xml;
@@ -5870,53 +5851,3 @@ fn shell_open(target: &str) {
     };
 }
 
-/// `OUTPUTTRIGGERS($OUTFILE, $GUID, $CHAINGUID)` (53493, 54074, 56041, 56381,
-/// 59429, 60734): append the generated trigger ModOps to an editor-built
-/// `<ModOps>` document for mod-range GUIDs (`$GUID >= $G_BASEGUIDLOWEST`).
-/// The `GuidRegistry` is seeded with the loaded catalog and the exported
-/// companion GUIDs so allocated trigger GUIDs never collide. Returns the final
-/// XML, the lint findings and the `$GGUIDCOLLECTOR` segment; non-mod GUIDs
-/// return the input unchanged.
-fn append_export_triggers(
-    output: &str,
-    object_guid: &str,
-    extra_guids: &[&str],
-    ui_state: &crate::product::TriggerState,
-    texts: &GameTexts,
-    loaded: Option<&crate::loader::LoadedCatalog>,
-) -> Result<(String, Vec<String>, String), String> {
-    let Ok(number) = object_guid.trim().parse::<u32>() else {
-        return Ok((output.to_owned(), Vec::new(), String::new()));
-    };
-    let asset = modtool_mods::Guid::new(number);
-    if !crate::trigger_output::should_output_triggers(
-        asset,
-        modtool_features::export::BASE_GUID_LOWEST,
-    ) {
-        return Ok((output.to_owned(), Vec::new(), String::new()));
-    }
-    let state = trigger_output_state_from_ui(ui_state);
-    let options = crate::trigger_output::OutputTriggersOptions::new();
-    let names = crate::trigger_output::trigger_names_for(asset, &state, &options.output, texts);
-    let mut registry = modtool_mods::GuidRegistry::new();
-    if let Some(loaded) = loaded {
-        registry.collect_catalog(&loaded.catalog);
-    }
-    registry.insert(asset, "exported asset");
-    for extra in extra_guids {
-        if let Ok(value) = extra.trim().parse::<u32>() {
-            if value > 0 {
-                registry.insert(modtool_mods::Guid::new(value), "exported companion");
-            }
-        }
-    }
-    let report = crate::trigger_output::append_output_triggers(
-        output,
-        &mut registry,
-        asset,
-        &state,
-        &options,
-        &names,
-    )?;
-    Ok((report.xml, report.lint_findings, report.collector))
-}

@@ -145,7 +145,9 @@ impl Resources {
         if editor_files && let Some(dir) = crate::paths::home_editor_files(self) {
             self.editor_files = Some(dir);
         }
-        let extracted = crate::paths::home(self).join("source_xml").join("assets.xml");
+        let extracted = crate::paths::home(self)
+            .join("source_xml")
+            .join("assets.xml");
         if assets && extracted.is_file() {
             self.assets = Some(extracted);
         }
@@ -269,7 +271,14 @@ impl Resources {
             .texts_path(lang)
             .or_else(|| self.texts_path(Lang::English))?;
         match GameTexts::load(&path) {
-            Ok(texts) => Some(texts),
+            Ok(mut texts) => {
+                if crate::paths::uses_home() {
+                    let file = lang.text_file_name();
+                    texts.overlay_mods(&crate::paths::game_mods_dir(self), file);
+                    texts.overlay_mods(&crate::paths::new_mods_dir(self), file);
+                }
+                Some(texts)
+            }
             Err(error) => {
                 eprintln!("warning: {error}");
                 None

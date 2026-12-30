@@ -115,7 +115,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::ffi::c_void;
 use std::path::Path;
-use std::sync::Once;
+use std::sync::{LazyLock, Once};
 
 use windows_sys::Win32::Foundation::{
     COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM,
@@ -137,10 +137,10 @@ use windows_sys::Win32::UI::Controls::{
     LVM_ENSUREVISIBLE, LVM_GETITEMCOUNT, LVM_GETITEMW, LVM_GETNEXTITEM, LVM_INSERTCOLUMNW,
     LVM_INSERTITEMW, LVM_SETBKCOLOR, LVM_SETCOLUMNWIDTH, LVM_SETEXTENDEDLISTVIEWSTYLE,
     LVM_SETIMAGELIST, LVM_SETITEMSTATE, LVM_SETITEMTEXTW, LVM_SETITEMW, LVM_SETTEXTBKCOLOR,
-    LVNI_SELECTED, LVSIL_SMALL, NM_CUSTOMDRAW, NMCUSTOMDRAW, NMHDR, NMLVCUSTOMDRAW, TCIF_TEXT,
-    TCITEMW, TCM_GETCURSEL, TCM_GETITEMRECT, TCM_INSERTITEMW, TTF_IDISHWND, TTF_SUBCLASS,
-    TTM_ADDTOOLW, TTM_GETTOOLINFOW, TTM_SETMAXTIPWIDTH, TTM_UPDATETIPTEXTW, TTS_ALWAYSTIP,
-    TTS_NOPREFIX, TTTOOLINFOW, UDM_SETBUDDY, UDM_SETRANGE32,
+    LVN_COLUMNCLICK, LVNI_SELECTED, LVSIL_SMALL, NM_CUSTOMDRAW, NMCUSTOMDRAW, NMHDR, NMLISTVIEW,
+    NMLVCUSTOMDRAW, TCIF_TEXT, TCITEMW, TCM_GETCURSEL, TCM_GETITEMRECT, TCM_INSERTITEMW,
+    TTF_IDISHWND, TTF_SUBCLASS, TTM_ADDTOOLW, TTM_GETTOOLINFOW, TTM_SETMAXTIPWIDTH,
+    TTM_UPDATETIPTEXTW, TTS_ALWAYSTIP, TTS_NOPREFIX, TTTOOLINFOW, UDM_SETBUDDY, UDM_SETRANGE32,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     EnableWindow, GetFocus, GetKeyState, IsWindowEnabled, ReleaseCapture, SetFocus, VK_CONTROL,
@@ -167,6 +167,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use crate::form::{
     ControlSpec, Kind, Lang, MenuSpec, WindowSpec, listview_exstyle, native_exstyle, native_style,
 };
+use crate::list_order;
 use crate::resources::Resources;
 
 /// `WM_CTLCOLOR*` background state. The foreground colour lives in
@@ -674,7 +675,7 @@ unsafe fn handle_listview_custom_draw(lparam: LPARAM) -> LRESULT {
     match draw.nmcd.dwDrawStage {
         CDDS_PREPAINT => CDRF_NOTIFYITEMDRAW as LRESULT,
         CDDS_ITEMPREPAINT => {
-            let row = draw.nmcd.dwItemSpec;
+            let row = list_order::row_at(draw.nmcd.hdr.hwndFrom, draw.nmcd.dwItemSpec);
             let rgb = LISTVIEW_COLORS.with(|colors| {
                 colors
                     .borrow()
@@ -828,6 +829,10 @@ unsafe extern "system" fn wnd_proc(
                     }
                     return handle_listview_custom_draw(lparam);
                 }
+                if header.code == LVN_COLUMNCLICK {
+                    let column = (*(lparam as *const NMLISTVIEW)).iSubItem;
+                    list_order::header_clicked(header.hwndFrom, column.max(0) as usize);
+                }
                 push_event(UiEvent::Notify {
                     window: hwnd as isize,
                     id: header.idFrom as u32,
@@ -973,6 +978,7 @@ unsafe extern "system" fn listview_proc(
         LISTVIEW_COLORS.with(|colors| {
             colors.borrow_mut().remove(&(hwnd as isize));
         });
+        list_order::unregister(hwnd);
         let icon_state = LISTVIEW_ICONS.with(|icons| icons.borrow_mut().remove(&(hwnd as isize)));
         let result = if let Some(proc_addr) = original.filter(|addr| *addr != 0) {
             let proc: unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT =
@@ -1960,6 +1966,7 @@ impl NativeForm {
             LISTVIEW_PROCS.with(|procs| {
                 procs.borrow_mut().insert(control as isize, old);
             });
+            list_order::register(control, spec.var);
         }
     }
 
@@ -3048,6 +3055,7 @@ impl NativeForm {
         };
         unsafe {
             SendMessageW(hwnd, LVM_DELETEALLITEMS, 0, 0);
+            list_order::reset(hwnd);
             clear_listview_colors(hwnd);
             // Remove existing columns by resetting: delete columns is not
             // required for the forms in this round (columns are set once).
@@ -3072,6 +3080,7 @@ impl NativeForm {
             unsafe {
                 SendMessageW(hwnd, LVM_DELETEALLITEMS, 0, 0);
             }
+            list_order::reset(hwnd);
             // Row indices are gone with the items: drop stored row colours.
             clear_listview_colors(hwnd);
         }
@@ -3100,6 +3109,7 @@ impl NativeForm {
             if row < 0 {
                 return;
             }
+            list_order::appended(hwnd);
             for (column, cell) in cells.iter().enumerate().skip(1) {
                 let mut text = wide(cell);
                 let mut sub: LVITEMW = std::mem::zeroed();
@@ -3140,11 +3150,7 @@ impl NativeForm {
         let hwnd = self.hwnd_by_var(var)?;
         let index =
             unsafe { SendMessageW(hwnd, LVM_GETNEXTITEM, usize::MAX, LVNI_SELECTED as isize) };
-        if index < 0 {
-            None
-        } else {
-            Some(index as usize)
-        }
+        (index >= 0).then(|| list_order::row_at(hwnd, index as usize))
     }
 
     pub fn listview_select(&self, var: &str, index: usize) {
@@ -3173,6 +3179,7 @@ impl NativeForm {
             let mut item: LVITEMW = std::mem::zeroed();
             item.stateMask = 0x0002 /* LVIS_SELECTED */ | 0x0001 /* LVIS_FOCUSED */;
             item.state = 0x0002 | 0x0001;
+            let index = list_order::position(hwnd, index);
             SendMessageW(
                 hwnd,
                 LVM_SETITEMSTATE,
@@ -3200,6 +3207,18 @@ impl NativeForm {
         }
         // Keep stored row colours attached to the rows that remain.
         remove_listview_rows(hwnd, &removed);
+        list_order::removed(hwnd, &removed);
+    }
+
+    /// `_GUICtrlListView_DeleteItem`.
+    pub fn listview_delete_row(&self, var: &str, row: usize) {
+        if let Some(hwnd) = self.hwnd_by_var(var) {
+            unsafe {
+                SendMessageW(hwnd, LVM_DELETEITEM, list_order::position(hwnd, row), 0);
+            }
+            remove_listview_rows(hwnd, &[row]);
+            list_order::removed(hwnd, &[row]);
+        }
     }
 
     /// Read the text of a ListView cell (`_GUICtrlListView_GetItemText`),
@@ -3217,7 +3236,7 @@ impl NativeForm {
             let len = SendMessageW(
                 hwnd,
                 0x1073, /* LVM_GETITEMTEXTW */
-                row,
+                list_order::position(hwnd, row),
                 &mut item as *mut LVITEMW as isize,
             );
             String::from_utf16_lossy(&buffer[..len.max(0) as usize])
@@ -3245,7 +3264,7 @@ impl NativeForm {
             SendMessageW(
                 hwnd,
                 LVM_SETITEMTEXTW,
-                row,
+                list_order::position(hwnd, row),
                 &item as *const LVITEMW as isize,
             );
         }
@@ -3271,6 +3290,7 @@ impl NativeForm {
         let Some(hwnd) = self.hwnd_by_var(var) else {
             return false;
         };
+        let row = list_order::position(hwnd, row);
         let state = unsafe {
             SendMessageW(hwnd, 0x102C /* LVM_GETITEMSTATE */, row, 0xF000)
         };
@@ -3289,13 +3309,12 @@ impl NativeForm {
             SendMessageW(
                 hwnd,
                 LVM_SETITEMSTATE,
-                row,
+                list_order::position(hwnd, row),
                 &item as *const LVITEMW as isize,
             );
         }
     }
 
-    /// All rows with `LVIS_SELECTED` set, in ascending order.
     /// Add or remove `LVS_SINGLESEL`.
     pub fn listview_allow_multi_select(&self, var: &str, allow: bool) {
         const LVS_SINGLESEL: isize = 0x0004;
@@ -3313,6 +3332,7 @@ impl NativeForm {
         }
     }
 
+    /// All rows with `LVIS_SELECTED` set, in ascending order.
     pub fn listview_selected_rows(&self, var: &str) -> Vec<usize> {
         let Some(hwnd) = self.hwnd_by_var(var) else {
             return Vec::new();
@@ -3325,9 +3345,10 @@ impl NativeForm {
             if next < 0 {
                 break;
             }
-            rows.push(next as usize);
+            rows.push(list_order::row_at(hwnd, next as usize));
             start = next as usize;
         }
+        rows.sort_unstable();
         rows
     }
 
@@ -3546,8 +3567,7 @@ impl NativeForm {
 
     /// Assign a raw RGBA icon to one ListView row: adds the image with
     /// [`Self::listview_add_item_icon_rgba`] (auto-enabling 16×16 icons when
-    /// needed) and sets the row's `iImage` to the returned index. `row` is the
-    /// current display index (sorted ListViews map by visible order). Only
+    /// needed) and sets the row's `iImage` to the returned index. Only
     /// `LVIF_IMAGE` is written, so cell text, check state and selection are
     /// preserved. Returns `false` for invalid control/row/image.
     pub fn listview_set_item_icon_rgba(
@@ -3575,7 +3595,7 @@ impl NativeForm {
     /// Assign an existing small-image-list index (as returned by
     /// [`Self::listview_add_item_icon_rgba`] or shared with a file-based icon)
     /// to one ListView row without adding a new image (`iImage` only via
-    /// `LVM_SETITEMW`). `row` is the display index. Returns `false` for an
+    /// `LVM_SETITEMW`). Returns `false` for an
     /// unknown/inactive control, a non-ListView, an invalid row, a negative
     /// index, or an index not present in the attached image list (including
     /// when icons are not enabled).
@@ -3601,7 +3621,7 @@ impl NativeForm {
         if row >= row_count {
             return false;
         }
-        if !set_listview_item_image(hwnd, row, index) {
+        if !set_listview_item_image(hwnd, list_order::position(hwnd, row), index) {
             return false;
         }
         unsafe {
@@ -3612,9 +3632,7 @@ impl NativeForm {
 
     /// Assign a small icon to one ListView row.
     ///
-    /// `row` is the current display index of the item (same convention as
-    /// [`Self::listview_cell`] / [`Self::listview_set_checked`]), so sorted
-    /// ListViews map by their visible order. `file` is a resource file name
+    /// `file` is a resource file name
     /// resolved through [`Resources::res_file`] (BMP/PNG/JPEG decoded with
     /// the `image` crate, like [`Self::set_image`]); the image is scaled to
     /// the control's square icon size (16×16 by default, or the `size` passed
@@ -3702,7 +3720,7 @@ impl NativeForm {
                 index
             }
         };
-        if !set_listview_item_image(hwnd, row, index) {
+        if !set_listview_item_image(hwnd, list_order::position(hwnd, row), index) {
             return false;
         }
         unsafe {
@@ -3722,7 +3740,7 @@ impl NativeForm {
         if row >= count {
             return;
         }
-        let _ = set_listview_item_image(hwnd, row, -1);
+        let _ = set_listview_item_image(hwnd, list_order::position(hwnd, row), -1);
         unsafe {
             InvalidateRect(hwnd, std::ptr::null(), 0);
         }
@@ -3758,7 +3776,7 @@ impl NativeForm {
         }
         let mut item: LVITEMW = unsafe { std::mem::zeroed() };
         item.mask = LVIF_IMAGE;
-        item.iItem = row as i32;
+        item.iItem = list_order::position(hwnd, row) as i32;
         item.iSubItem = 0;
         item.iImage = -1;
         let ok = unsafe { SendMessageW(hwnd, LVM_GETITEMW, 0, &mut item as *mut LVITEMW as isize) };
@@ -4598,7 +4616,7 @@ pub fn pump_messages(timeout_ms: u32) -> bool {
     let mut keep_going = true;
     unsafe {
         let mut message: MSG = std::mem::zeroed();
-        while PeekMessageW(&mut message, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
+        while next_message(&mut message) {
             if message.message == WM_QUIT {
                 keep_going = false;
                 break;
@@ -4679,7 +4697,7 @@ pub fn pump_modal_messages(
     let mut keep_going = true;
     unsafe {
         let mut message: MSG = std::mem::zeroed();
-        while PeekMessageW(&mut message, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
+        while next_message(&mut message) {
             if message.message == WM_QUIT {
                 keep_going = false;
                 break;
@@ -4712,6 +4730,62 @@ pub fn pump_modal_messages(
     let mut events = drain_events();
     events.extend(keys);
     (keep_going, events)
+}
+
+/// One step of a small modal loop: the keys in `intercept` become
+/// [`UiEvent::Key`], everything else goes to the focused control. Returns
+/// whether the program is closing, and the events.
+pub(crate) fn pump_shortcuts(intercept: &[u32], timeout_ms: u32) -> (bool, Vec<UiEvent>) {
+    unsafe {
+        MsgWaitForMultipleObjects(0, std::ptr::null(), 0, timeout_ms, QS_ALLINPUT);
+    }
+    let mut keys = Vec::new();
+    let mut quit = false;
+    let mut message: MSG = unsafe { std::mem::zeroed() };
+    while next_message(&mut message) {
+        if message.message == WM_QUIT {
+            quit = true;
+            break;
+        }
+        let vk = message.wParam as u32;
+        if message.message == WM_KEYDOWN && intercept.contains(&vk) {
+            keys.push(UiEvent::Key {
+                vk,
+                ctrl: unsafe { GetKeyState(VK_CONTROL as i32) } < 0,
+                window: message.hwnd as isize,
+            });
+            continue;
+        }
+        unsafe {
+            TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
+    }
+    let mut events = drain_events();
+    events.extend(keys);
+    (quit, events)
+}
+
+/// Take the next waiting message. Test programs skip the real mouse and
+/// keyboard, so that work at the computer does not disturb a test on screen.
+fn next_message(message: &mut MSG) -> bool {
+    static TEST: LazyLock<bool> = LazyLock::new(crate::paths::is_test_program);
+    while unsafe { PeekMessageW(message, std::ptr::null_mut(), 0, 0, PM_REMOVE) } != 0 {
+        let input = is_keyboard_message(message.message) || is_mouse_message(message.message);
+        if !(input && *TEST && is_real_input()) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Whether the message just taken comes from a device, not from a program.
+fn is_real_input() -> bool {
+    use windows_sys::Win32::UI::Input::{
+        GetCurrentInputMessageSource, IMO_HARDWARE, INPUT_MESSAGE_SOURCE,
+    };
+    let mut source: INPUT_MESSAGE_SOURCE = unsafe { std::mem::zeroed() };
+    unsafe { GetCurrentInputMessageSource(&mut source) != 0 && source.originId == IMO_HARDWARE }
 }
 
 /// Block until at least one message arrives (used for tests/smoke where the

@@ -447,7 +447,10 @@ fn synthetic_workspace_rows_select_confirm_and_cancel() {
     assert!(panel.result().is_none());
     panel.form.listview_select("$LHHISTORYLIST", 2);
     assert_eq!(panel.selected_guid().as_deref(), Some("1400000001"));
-    assert!(!press_key(&mut panel, 0x0D), "the source ignores Enter here");
+    assert!(
+        !press_key(&mut panel, 0x0D),
+        "the source ignores Enter here"
+    );
     assert!(double_click(&mut panel));
     let result = panel.take_result().expect("double-click result");
     assert_eq!(result.load_guid, "1400000001");

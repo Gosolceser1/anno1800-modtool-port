@@ -101,6 +101,47 @@ impl GameTexts {
         Ok(Self { map })
     }
 
+    /// `ADDTEXT` (53357): add or replace one text.
+    pub fn insert(&mut self, id: &str, text: &str) {
+        self.map
+            .insert(id.trim().to_owned(), text.replace('\u{200b}', ""));
+    }
+
+    /// `READMODLANGTEXT` (44531): the texts of a mod replace the game's.
+    /// `[AssetData(guid) Text]` means the text of that object.
+    pub fn overlay(&mut self, path: &Path) -> Result<(), String> {
+        for (id, text) in Self::load(path)?.map {
+            let text = if text.contains("[AssetData(") {
+                self.text_for_id(&text.replace("[AssetData(", "").replace(") Text]", ""))
+            } else {
+                text
+            };
+            self.insert(&id, &text);
+        }
+        Ok(())
+    }
+
+    /// Texts of all active mods below `mods` (`CreateCache`).
+    pub fn overlay_mods(&mut self, mods: &Path, file: &str) {
+        let mut folders: Vec<_> = std::fs::read_dir(mods)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|entry| {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                !name.starts_with('-') && !name.starts_with('.')
+            })
+            .map(|entry| entry.path().join("data/config/gui").join(file))
+            .filter(|path| path.is_file())
+            .collect();
+        folders.sort();
+        for path in folders {
+            if let Err(error) = self.overlay(&path) {
+                eprintln!("warning: {error}");
+            }
+        }
+    }
+
     /// Number of loaded entries (for startup diagnostics/tests).
     pub fn len(&self) -> usize {
         self.map.len()
