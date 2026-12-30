@@ -19,6 +19,20 @@ pub(crate) struct Tools<'a> {
     pub loaded: Option<&'a LoadedCatalog>,
 }
 
+/// Arguments of [`Tools::choose`]; `title` and `subtitle` are translated.
+pub(crate) struct Choice<'a> {
+    pub title: &'a str,
+    pub subtitle: &'a str,
+    pub entries: &'a [String],
+    /// Rows to choose; 1000 and more: any number, 0 and less: only show.
+    pub numsel: i32,
+    pub checkboxes: i32,
+    pub width: i32,
+    pub height: i32,
+    pub sort: bool,
+    pub regions: bool,
+}
+
 impl Tools<'_> {
     /// Writable sandbox root for the tool dialogs (`@ScriptDir` equivalent;
     /// never the read-only shipped `ModTool_5.5/ModTool` tree).
@@ -271,6 +285,176 @@ impl Tools<'_> {
             return FinderCatalog::from_resources(self.resources, self.lang, true);
         }
         FinderCatalog::from_entries(entries, true)
+    }
+
+    /// `SHOWINFOMSG("", $TEXT, $CLOSE, $COLOR)` (55416): closes by itself
+    /// after `close_ms`; 0 waits for OK.
+    pub(crate) fn info(&self, text: &str, close_ms: u32, color: u32) {
+        let options = crate::infomsg_ui::InfoMsgOptions {
+            text: text.to_owned(),
+            close_ms,
+            color,
+            parent: Some(self.hwnd),
+            ..Default::default()
+        };
+        crate::dialogs::run_info_msg(self.hwnd, &options, self.resources);
+    }
+
+    /// `SHOWINFOMSG` with `$FORGET = 1`, e.g. "Saving...": stays until the
+    /// returned value is dropped.
+    pub(crate) fn busy(&self, text: &str) -> Option<crate::infomsg_ui::InfoMsg> {
+        let options = crate::infomsg_ui::InfoMsgOptions {
+            text: text.to_owned(),
+            forget: true,
+            parent: Some(self.hwnd),
+            ..Default::default()
+        };
+        let message = crate::infomsg_ui::show_info_msg(&options, self.resources)
+            .ok()
+            .flatten()?;
+        unsafe {
+            windows_sys::Win32::Graphics::Gdi::UpdateWindow(message.hwnd());
+        }
+        Some(message)
+    }
+
+    /// `YESNO("", $TEXT)` = yes.
+    pub(crate) fn ask(&self, text: &str) -> bool {
+        const YES_NO: u32 = 0x24;
+        const ID_YES: i32 = 6;
+        message_box(self.hwnd, text, APP_TITLE, YES_NO) == ID_YES
+    }
+
+    /// `ASKAUTOINSTALL` (58842) and `AUTOINSTALL` (54390) for a finished mod
+    /// folder. Without a configured game folder there is nothing to install to.
+    pub(crate) fn ask_auto_install(&self, folder: &std::path::Path) {
+        use modtool_mods::store::{CollisionPolicy, InstallRequest, ModStore};
+        let Some(mods) = crate::paths::install_dir(self.resources) else {
+            return;
+        };
+        let settings =
+            modtool_features::settings::Settings::load(&crate::paths::home(self.resources))
+                .map(|load| load.settings)
+                .unwrap_or_default();
+        if !settings.auto_install && !self.ask(&crate::form::translate(self.lang, "Install MOD?")) {
+            return;
+        }
+        let request = InstallRequest::new(folder)
+            .with_name(folder.file_name().unwrap_or_default().to_string_lossy())
+            .with_collision(if settings.backup_mods {
+                CollisionPolicy::Backup
+            } else {
+                CollisionPolicy::Replace
+            });
+        match ModStore::new(&mods).install(&request) {
+            Ok(_) => {
+                let text = crate::form::translate(self.lang, "MOD installed.");
+                crate::native::status(&text, 2000);
+                self.info(&text, 1000, crate::infomsg_ui::COL_BLUE);
+            }
+            Err(error) => {
+                eprintln!("warning: {error}");
+                crate::native::status(
+                    &crate::form::translate(self.lang, "MOD NOT installed."),
+                    2000,
+                );
+                let text = crate::form::translate(self.lang, "Error installing MOD!");
+                self.info(&text, 1600, crate::infomsg_ui::COL_RED);
+            }
+        }
+    }
+
+    /// `QUICKCHOICE` (45681): the chosen GUIDs, `None` when cancelled.
+    pub(crate) fn choose(&self, choice: &Choice<'_>) -> Option<Vec<String>> {
+        let region_of = |guid: &str| {
+            crate::effectlist_ui::object_region(self.lang, self.loaded, guid).replace(", ", ";")
+        };
+        let choice = crate::choice::QuickChoice::open(
+            crate::choice::QuickChoiceParams {
+                parent: self.hwnd,
+                lang: self.lang,
+                title0: choice.title,
+                title1: choice.subtitle,
+                choices: choice.entries,
+                numsel: choice.numsel,
+                checkboxes: choice.checkboxes,
+                width: choice.width,
+                height: choice.height,
+                sort: choice.sort,
+                single: 0,
+                show_regions: choice.regions,
+                region_of: choice.regions.then_some(&region_of),
+                texts: self.texts,
+            },
+            self.resources,
+        );
+        match choice {
+            Ok(choice) => crate::effectlist_ui::run_choice_until_done(choice, self.hwnd)
+                .map(|result| result.split('|').map(str::to_owned).collect()),
+            Err(error) => {
+                eprintln!("warning: QUICKCHOICE: {error}");
+                None
+            }
+        }
+    }
+
+    /// `FINDTRIGGERS($GUID, $FORCE)` (63313) into the trigger panel state.
+    /// Without `force` a saved `_tTriggers` file is used; the search over all
+    /// asset pools and triggers shows "Searching...". `None`: keep the panel.
+    pub(crate) fn find_triggers(
+        &self,
+        guid: &str,
+        force: bool,
+        scope: crate::trigger_output::AssetPoolScope,
+        current: &crate::product::TriggerState,
+    ) -> Option<crate::product::TriggerState> {
+        let target = guid.trim().parse::<modtool_mods::Guid>().ok()?;
+        let root = trigger_editor_files(self.resources)?;
+        let store = crate::trigger_output::TriggerCacheStore::new(&root)
+            .with_base_guid(modtool_features::export::BASE_GUID_LOWEST);
+        let cached = !force && store.cache_path(target).is_file();
+        let mut progress = None;
+        let mut pools = Default::default();
+        if !cached {
+            let mut options = crate::infomsg_ui::ProgressOptions::main(
+                crate::form::translate(self.lang, "Searching..."),
+                "",
+            );
+            options.parent = Some(self.hwnd);
+            progress = crate::infomsg_ui::ProgressOverlay::open(&options, self.resources).ok();
+            if let Some(progress) = progress.as_mut() {
+                progress.set_percent(10);
+            }
+            pools = trigger_asset_pools(self.resources, scope).0;
+            if let Some(progress) = progress.as_mut() {
+                progress.set_percent(50);
+            }
+        }
+        let found = crate::trigger_ui::find_triggers_with_picker(
+            self.hwnd,
+            self.lang,
+            self.resources,
+            &store,
+            &pools,
+            target,
+            force,
+            &trigger_output_state_from_ui(current),
+            self.texts,
+        );
+        if let Some(progress) = progress.as_mut() {
+            progress.close();
+        }
+        match found {
+            Ok(report) => report.state.map(|state| {
+                let mut state = trigger_state_from_output(&state, self.texts);
+                state.bind = current.bind;
+                state
+            }),
+            Err(error) => {
+                message_box(self.hwnd, &error, APP_TITLE, 0x30);
+                None
+            }
+        }
     }
 }
 
