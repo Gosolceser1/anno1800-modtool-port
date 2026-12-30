@@ -955,36 +955,6 @@ impl DocklandsApp {
         self.sync_trigger_panel(&state.trigger_state, bind);
     }
 
-    /// Update localized names after a language switch without discarding
-    /// unsaved state (`refresh()` would reset selections/goods).
-    fn relocalize_state(&mut self) {
-        let mut names = load_names(&self.resources, self.lang);
-        let text_path = self.controller.config().workspace_texts_path();
-        if text_path.is_file() {
-            let _ = names.read_mod_lang_text_file(&text_path);
-        }
-        self.controller.set_names(names);
-        let names = self.controller.names().clone();
-        let state = self.controller.state_mut();
-        for row in &mut state.traders {
-            row.name = names.text_for_id(&row.guid.to_string());
-            row.desc_text = names.text_for_id(&row.desc);
-        }
-        if let Some(display) = state.trader_display.as_mut() {
-            display.name = names.text_for_id(&display.guid.to_string());
-            display.desc_text = names.text_for_id(&display.desc);
-        }
-        let editor = &mut state.trigger_editor;
-        editor.context_text =
-            if modtool_features::docklands::TradeTriggerKind::parse(&editor.type_name)
-                .uses_context()
-            {
-                names.text_for_id(&editor.context)
-            } else {
-                String::new()
-            };
-    }
-
     // -----------------------------------------------------------------
     // Form -> state (editing)
     // -----------------------------------------------------------------
@@ -2559,33 +2529,15 @@ impl DocklandsApp {
     // Language switch
     // -----------------------------------------------------------------
 
+    /// `$BTSWITCHLANG` (72187): ModTool starts again in the chosen language.
     fn switch_language(&mut self) {
-        // The help panel holds translated chrome/content; close it so the
-        // next `INFOBOX` reopens it in the new language (source SETLANG).
-        if let Some(panel) = self.html.take() {
-            panel.close();
+        let chosen =
+            crate::language_ui::choose_language(self.form.hwnd, self.lang, &self.resources);
+        if let Some(lang) = chosen {
+            self.lang = lang;
+            self.next_editor = None;
+            self.quit = true;
         }
-        let new_lang = match self.lang {
-            Lang::English => Lang::German,
-            _ => Lang::English,
-        };
-        let new_texts = self.resources.load_texts(new_lang).unwrap_or_default();
-        let new_form = match create_form(&self.resources, new_lang, &self.opts) {
-            Ok(form) => form,
-            Err(error) => {
-                self.error_box(&format!("Language switch failed: {error}"));
-                return;
-            }
-        };
-        let old_form = std::mem::replace(&mut self.form, new_form);
-        drop(old_form);
-        self.lang = new_lang;
-        self.texts = new_texts;
-        attach_updown_buddies(&self.form);
-        self.form.show();
-        self.relocalize_state();
-        self.initialise_controls();
-        self.sync_form_from_state();
     }
 
     // -----------------------------------------------------------------
@@ -3038,12 +2990,6 @@ impl DocklandsApp {
             code: (-2i32) as u32,
         });
         true
-    }
-
-    /// `F7` language toggle (same path as the keyboard handler).
-    #[doc(hidden)]
-    pub fn test_switch_language(&mut self) {
-        self.switch_language();
     }
 
     #[doc(hidden)]
