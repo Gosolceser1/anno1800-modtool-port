@@ -305,8 +305,8 @@ impl ItemApp {
 
     /// `$BTPEEK` (66897)
     pub(super) fn peek_target_list(&mut self) {
-        let rows = crate::app::traced_list_rows(&self.form, "$LTARGETLIST", 1);
-        if rows.is_empty() || crate::app::capture_peek_rows(&mut self.picker_seam, &rows) {
+        let rows = crate::object_picks::traced_list_rows(&self.form, "$LTARGETLIST", 1);
+        if rows.is_empty() || crate::object_picks::capture_peek_rows(&mut self.picker_seam, &rows) {
             return;
         }
         crate::effectlist_ui::show_contents(self.form.hwnd, &self.icons(), &rows);

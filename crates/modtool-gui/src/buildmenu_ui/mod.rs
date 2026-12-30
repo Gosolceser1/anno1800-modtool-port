@@ -26,6 +26,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 use crate::form::translate;
 use crate::form_data_extra;
+use crate::guid_allocator::{GuidAllocator, free_guid_with_extra};
 use crate::icon_ui::open_image_file_dialog;
 use crate::loader::LoadedCatalog;
 use crate::menu_panel::{add_custom_names, menu_layout};
@@ -37,11 +38,11 @@ use crate::object_icon::{DEFAULT_BACKDROP, IconContext};
 use crate::popups::{
     Choice, InfoMsgOptions, YesNoOptions, YesNoResult, ask_value, choose, run_info_msg, yes_no,
 };
-use crate::product::{GuidAllocator, TriggerState, free_guid_with_extra};
 use crate::quickload::{QuickRequest, quick_load};
 use crate::resources::Resources;
 use crate::save_tools::{ExportTriggers, append_export_triggers};
 use crate::texts::GameTexts;
+use crate::trigger_state::TriggerState;
 
 const LIST: &str = "$LNEWMENUS";
 const NM_CLICK: u32 = (-2i32) as u32;
@@ -706,6 +707,7 @@ impl<'a> CustomWindow<'a> {
             state: &self.options.triggers,
             chain_guid: None,
             reset: false,
+            for_game_objects: false,
         };
         match append_export_triggers("<ModOps></ModOps>", &triggers, &texts, loaded, resources) {
             Ok((modops, ..)) => Some(modops),

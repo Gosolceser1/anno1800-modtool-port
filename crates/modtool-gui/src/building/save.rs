@@ -74,7 +74,7 @@ impl BuildingApp {
             self.export_status = Some("createmod_cancelled: true\nexport_ok: false\n".to_owned());
             return;
         };
-        self.export_status = Some(crate::app::create_mod_export_status(&result));
+        self.export_status = Some(crate::mod_export::create_mod_export_status(&result));
         let app_root = request.export.layout.app_dir().to_path_buf();
         let model = &bundle.model;
         let kind = self.editor_kind();
@@ -182,8 +182,10 @@ impl BuildingApp {
             .loaded
             .as_ref()
             .ok_or_else(|| "assets.xml is not loaded".to_owned())?;
-        let app_root =
-            crate::app::export_app_root(&self.resources, self.export_root_override.as_deref());
+        let app_root = crate::mod_export::export_app_root(
+            &self.resources,
+            self.export_root_override.as_deref(),
+        );
         let first = Settings::load(&app_root).map_or(true, |load| load.settings.modtool_first);
         let mut layout =
             BuildMenuLayout::new(app_root, crate::paths::game_mods_dir(&self.resources))
@@ -221,6 +223,7 @@ impl BuildingApp {
                 state: &model.trigger,
                 chain_guid: outputs.chain_guid.as_deref(),
                 reset: self.is_factory(),
+                for_game_objects: false,
             },
             &self.texts,
             Some(loaded),
@@ -286,9 +289,11 @@ impl BuildingApp {
         &self,
         bundle: &BuildingExportBundle,
     ) -> Result<CreateModRequest, String> {
-        let app_root =
-            crate::app::export_app_root(&self.resources, self.export_root_override.as_deref());
-        crate::app::ensure_export_resources(&self.resources, &app_root)?;
+        let app_root = crate::mod_export::export_app_root(
+            &self.resources,
+            self.export_root_override.as_deref(),
+        );
+        crate::mod_export::ensure_export_resources(&self.resources, &app_root)?;
         let model = &bundle.model;
         let mut languages = LanguagesRequest::new(GameTextDictionary::new());
         if let Some(chain) = &bundle.chain_guid {
@@ -307,7 +312,7 @@ impl BuildingApp {
                 .push((model.module_guid.clone(), name));
         }
         let mut export = ExportRequest::new(
-            crate::app::export_layout(&app_root, &bundle.author),
+            crate::mod_export::export_layout(&app_root, &bundle.author),
             self.legacy_editor(),
             model.display_name().to_owned(),
             model.guid.clone(),
@@ -323,8 +328,12 @@ impl BuildingApp {
             .filter(|path| path.is_file());
         let mut request = CreateModRequest::new(export);
         request.collector.clone_from(&bundle.collector);
-        crate::app::apply_create_mod_install_defaults(&mut request, &self.resources, &app_root);
-        crate::app::attach_export_model(
+        crate::mod_export::apply_create_mod_install_defaults(
+            &mut request,
+            &self.resources,
+            &app_root,
+        );
+        crate::mod_export::attach_export_model(
             &mut request,
             &self.resources,
             &app_root,

@@ -35,31 +35,31 @@ use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetFocus;
 use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, SendMessageW};
 
-use crate::app::{
-    APP_TITLE, EditorKind, LaunchOptions, PickerSeam, apply_export_modtool_block,
-    base_modtool_data, modtool_author, open_external_xml_editor, pick_quick, restore_quick,
-    save_form_quick_compat,
-};
+use crate::app::{APP_TITLE, EditorKind, LaunchOptions, open_external_xml_editor};
 use crate::editor_tools::*;
 use crate::form::{COL_BACKCOLOR, Kind, Lang, translate};
 use crate::form_data_item::{ITEM_CONTROLS, ITEM_MENUS, ITEM_WINDOW};
+use crate::guid_allocator::{GuidAllocator, free_guid_with_extra};
 use crate::history::HistoryHost;
 use crate::item_preview::ItemPreview;
 use crate::load_helpers::{UsageList, show_guid, usage_lists};
 use crate::loader::{CatalogLoader, LoadTarget, LoadedCatalog, LoaderEvent, load_object};
+use crate::mod_export::{apply_export_modtool_block, base_modtool_data, modtool_author};
 use crate::native::{
     CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages, status,
 };
+use crate::object_picks::{PickerSeam, pick_quick};
 use crate::popups::Choice;
 use crate::popups::{YesNoOptions, YesNoResult, yes_no};
-use crate::product::{GuidAllocator, TriggerState, free_guid_with_extra};
-use crate::product_demand::{NEED_POPULATION_GUIDS, needs_for_index};
+use crate::product::demand::{NEED_POPULATION_GUIDS, needs_for_index};
+use crate::quick_files::{restore_quick, save_form_quick_compat};
 use crate::quickload::QuickRequest;
 use crate::resources::Resources;
 use crate::save_tools::{self, ExportTriggers, SavedMod};
 use crate::search::{FilterXmlResult, find_by_xml};
 use crate::texts::GameTexts;
 use crate::trigger_output::AssetPoolScope;
+use crate::trigger_state::TriggerState;
 use crate::vehicle::{is_mod_guid, modops_wrapper_after};
 
 use booster::{KINDS, Offer, Residents};
@@ -197,7 +197,7 @@ impl ItemApp {
                 owner_offset: None,
             },
         )?;
-        let allocator = crate::app::guid_allocator_from_options(&opts)?;
+        let allocator = crate::guid_allocator::guid_allocator_from_options(&opts)?;
         let mut app = Self {
             opts,
             resources,
@@ -358,7 +358,7 @@ impl ItemApp {
         self.quit = true;
         self.preview = None;
         self.write_report();
-        crate::app::remember_editor_session(self.form.hwnd, self.lang);
+        crate::session::remember_editor_session(self.form.hwnd, self.lang);
         self.next_editor
     }
 

@@ -37,6 +37,7 @@
 //!   reports errors as values.
 
 use modtool_core::autoit::autoit_int;
+use modtool_core::files::atomic_write;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -61,40 +62,6 @@ pub const MATERIAL_AFRICA: [&str; 6] = [
 pub const MATERIAL_DEFAULT: [&str; 6] = [
     "1010017", "1010196", "1010205", "1010218", "1010207", "1010202",
 ];
-
-/// Layout metadata of `CREATECOSTGUI` (68798-68825) for the native GUI port.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct CostPanelLayout {
-    /// Group box title (translated with `GUI_TRANSLATE("Costs")`).
-    pub title: &'static str,
-    pub group_offset_x: i32,
-    pub group_offset_y: i32,
-    pub group_width: i32,
-    pub group_height: i32,
-    pub icon_size: i32,
-    pub amount_width: i32,
-    pub amount_height: i32,
-    pub restore_bitmap: &'static str,
-    pub restore_tooltip: &'static str,
-    pub save_bitmap: &'static str,
-    pub save_tooltip: &'static str,
-}
-
-/// `CREATECOSTGUI` constants (68798-68825).
-pub const COST_PANEL_LAYOUT: CostPanelLayout = CostPanelLayout {
-    title: "Costs",
-    group_offset_x: 0,
-    group_offset_y: 0,
-    group_width: 212,
-    group_height: 164,
-    icon_size: 28,
-    amount_width: 64,
-    amount_height: 27,
-    restore_bitmap: "bt_reload.bmp",
-    restore_tooltip: "Restore settings",
-    save_bitmap: "bt_save.bmp",
-    save_tooltip: "Save settings",
-};
 
 /// One ingredient cost slot.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -747,32 +714,6 @@ fn remove_children_named(doc: &mut Document, parent: NodeId, name: &str) {
     for child in doomed {
         let _ = doc.remove(child);
     }
-}
-
-fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let parent = path.parent().unwrap_or_else(|| Path::new("."));
-    let file_name = path
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "costs".to_owned());
-    let unique = format!(
-        ".{file_name}.{}.{}.tmp",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|elapsed| elapsed.as_nanos())
-            .unwrap_or(0)
-    );
-    let temp = parent.join(unique);
-    let result = (|| -> io::Result<()> {
-        fs::write(&temp, bytes)?;
-        fs::rename(&temp, path)?;
-        Ok(())
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&temp);
-    }
-    result
 }
 
 #[cfg(test)]

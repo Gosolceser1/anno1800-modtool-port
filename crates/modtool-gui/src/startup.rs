@@ -29,13 +29,13 @@ use crate::extract::{self, Step};
 use crate::form::COL_RED;
 use crate::form::{Lang, translate};
 use crate::native::{editor_origin, set_editor_origin};
-use crate::paths::copy_tree;
 use crate::popups::{
     InfoMsgOptions, ProgressOptions, ProgressOverlay, YesNoOptions, YesNoResult, run_info_msg,
     yes_no,
 };
 use crate::resources::Resources;
 use crate::splash::{TITLE, TITLE_EXTRACTING, TitleSplash, WaitSplash};
+use modtool_core::files::copy_tree;
 
 /// Keys that were held while the program started.
 #[derive(Debug, Clone, Copy, Default)]

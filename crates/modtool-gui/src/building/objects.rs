@@ -56,8 +56,8 @@ impl BuildingApp {
 
     /// `$BTPEEK` (66897): what the chosen target lists contain.
     pub(super) fn peek_target_list(&mut self) {
-        let rows = crate::app::traced_list_rows(&self.form, "$LTARGETLIST", 1);
-        if rows.is_empty() || crate::app::capture_peek_rows(&mut self.picker_seam, &rows) {
+        let rows = crate::object_picks::traced_list_rows(&self.form, "$LTARGETLIST", 1);
+        if rows.is_empty() || crate::object_picks::capture_peek_rows(&mut self.picker_seam, &rows) {
             return;
         }
         crate::effectlist_ui::show_contents(self.form.hwnd, &self.icons(), &rows);
@@ -119,7 +119,7 @@ impl BuildingApp {
     }
 
     pub(super) fn quick_workspace(&self) -> crate::quicksave::QuickSaveWorkspace {
-        crate::app::quick_workspace(&self.resources, self.quick_root_override.as_deref())
+        crate::quick_files::quick_workspace(&self.resources, self.quick_root_override.as_deref())
     }
 
     /// Not for runs that only write a report or an export.
@@ -146,9 +146,12 @@ impl BuildingApp {
         }
         let workspace = self.quick_workspace();
         let icon = self.current_icon.clone().unwrap_or_default();
-        if let Err(error) =
-            crate::app::save_form_quick_compat(&self.form, &workspace, self.quick_kind(), icon)
-        {
+        if let Err(error) = crate::quick_files::save_form_quick_compat(
+            &self.form,
+            &workspace,
+            self.quick_kind(),
+            icon,
+        ) {
             eprintln!("warning: DEFSAVE failed: {error}");
         }
     }
@@ -159,7 +162,8 @@ impl BuildingApp {
             return;
         }
         let workspace = self.quick_workspace();
-        let Some(report) = crate::app::restore_quick(&self.form, &workspace, self.quick_kind())
+        let Some(report) =
+            crate::quick_files::restore_quick(&self.form, &workspace, self.quick_kind())
         else {
             return;
         };

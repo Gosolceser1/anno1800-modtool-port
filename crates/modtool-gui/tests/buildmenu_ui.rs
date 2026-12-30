@@ -12,9 +12,9 @@ use modtool_gui::buildmenu_ui::{BuildMenuContext, CustomWindow, CustomWindowOpti
 use modtool_gui::form::Lang;
 use modtool_gui::loader::LoadedCatalog;
 use modtool_gui::object_icon::IconContext;
-use modtool_gui::product::TriggerState;
 use modtool_gui::resources::Resources;
 use modtool_gui::texts::GameTexts;
+use modtool_gui::trigger_state::TriggerState;
 
 const LIST: &str = "$LNEWMENUS";
 const HOST: &str = "500945";

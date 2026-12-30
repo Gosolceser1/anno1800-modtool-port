@@ -544,7 +544,7 @@ pub(crate) fn listed_files(folder: &std::path::Path) -> Vec<String> {
 
 /// `GETUSERVALUE` (70586) for one text; `None` when cancelled.
 pub(crate) fn ask_value(
-    seam: &mut crate::app::PickerSeam,
+    seam: &mut crate::object_picks::PickerSeam,
     parent: HWND,
     lang: Lang,
     resources: &Resources,
@@ -567,11 +567,11 @@ pub(crate) struct ExpeditionPick {
 }
 
 pub(crate) fn pick_expedition(
-    seam: &mut crate::app::PickerSeam,
+    seam: &mut crate::object_picks::PickerSeam,
     tools: &Tools<'_>,
 ) -> Option<ExpeditionPick> {
     let request = crate::quickload::QuickRequest::new("#_lExpedition", 0);
-    let guid = crate::app::pick_quick(
+    let guid = crate::object_picks::pick_quick(
         seam,
         tools.hwnd,
         tools.lang,
@@ -823,7 +823,7 @@ pub(crate) fn trigger_asset_pools(
 pub(crate) fn trigger_state_from_output(
     state: &crate::trigger_output::TriggerState,
     texts: &GameTexts,
-) -> crate::product::TriggerState {
+) -> crate::trigger_state::TriggerState {
     use crate::product::{
         TriggerMode as UiMode, TriggerState as UiState, TriggerTarget as UiTarget,
     };
@@ -833,6 +833,7 @@ pub(crate) fn trigger_state_from_output(
         OutMode::Population => UiMode::Population,
         OutMode::Objects => UiMode::Objects,
         OutMode::Unlock => UiMode::Unlock,
+        OutMode::Unset => UiMode::Unset,
     };
     let target = |target: &crate::trigger_output::TriggerTarget| -> UiTarget {
         let guid = target.guid.map(|guid| guid.to_string()).unwrap_or_default();
@@ -864,19 +865,20 @@ pub(crate) fn trigger_state_from_output(
 /// `HANDLETRIGGERRADIO`) into the `trigger_output` state used by
 /// `FINDTRIGGERS`/`IMPORTTRIGGERS`.
 pub(crate) fn trigger_output_state_from_ui(
-    state: &crate::product::TriggerState,
+    state: &crate::trigger_state::TriggerState,
 ) -> crate::trigger_output::TriggerState {
-    use crate::product::TriggerMode as UiMode;
     use crate::trigger_output::{
         TriggerMode as OutMode, TriggerState as OutState, TriggerTarget as OutTarget,
     };
+    use crate::trigger_state::TriggerMode as UiMode;
     let mode = match state.mode {
         UiMode::Always => OutMode::AlwaysTrue,
         UiMode::Population => OutMode::Population,
         UiMode::Objects => OutMode::Objects,
         UiMode::Unlock => OutMode::Unlock,
+        UiMode::Unset => OutMode::Unset,
     };
-    let target = |target: &crate::product::TriggerTarget| -> OutTarget {
+    let target = |target: &crate::trigger_state::TriggerTarget| -> OutTarget {
         let guid = target.guid.trim();
         OutTarget {
             guid: if guid.is_empty() {
