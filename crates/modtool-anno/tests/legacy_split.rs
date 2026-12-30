@@ -781,7 +781,7 @@ fn modtool_mode_requires_explicit_targets() {
     }
     let targets = ModToolTargets {
         sibling_root: fixture._temp.path().join("EditorFiles"),
-        collection_path: fixture._temp.path().join("bin/collection.xml"),
+        collection_path: Some(fixture._temp.path().join("bin/collection.xml")),
     };
     let options = LegacySplitOptions::from_legacy_args(&args, Some(targets.clone())).unwrap();
     assert_eq!(options.modtool, Some(targets));
@@ -1293,7 +1293,6 @@ fn dependency_fixing_skips_pamsy_and_resolves_sorted_base_chains() {
     assert_eq!(summary.assets_matched, 4);
     assert_eq!(summary.extracted_top_level, 1); // 1001 base
     assert_eq!(summary.extracted_base_asset, 3);
-    assert_eq!(summary.dependency_bases_extracted, 0);
     assert_eq!(summary.merged_template_assets, 1); // 1001
     assert_eq!(summary.fixed_dependencies, 2); // 9002 is fixed; 9001 is skipped for PaMSy
     assert_eq!(summary.formatted_files, 3); // 1001, 9002, 9003
@@ -1403,170 +1402,26 @@ fn asset_fields_are_read_from_direct_children_not_nested_descendants() {
 }
 
 #[test]
-fn normal_mode_fix_extracts_unselected_base_assets() {
-    // Fixed C# defect: with -f in normal mode, C# only fixed derived assets
-    // whose base was selected by the template list (it recursed only for -g).
-    // Here BaseOnly is not selected by "Guildhouse", so the base chain is now
-    // extracted on demand and the derived asset is completed.
+fn derived_assets_are_only_completed_when_their_base_was_exported() {
+    // Like AssetSplit: BaseOnly is not in the template list, so its derived
+    // asset stays in BaseAssetGUID.
     let fixture = Fixture::new();
     let assets_xml = r#"<AssetList><Groups><Group><Assets>
-      <Asset><Template>BaseOnly</Template><Values><Standard><GUID>1001</GUID><Name>hidden_base</Name></Standard><Keep>base</Keep></Values></Asset>
-      <Asset><BaseAssetGUID>1001</BaseAssetGUID><Values><Standard><GUID>6000</GUID><Name>child</Name></Standard><Added>from-child</Added></Values></Asset>
+      <Asset><Template>BaseOnly</Template><Values><Standard><GUID>1001</GUID><Name>hidden_base</Name></Standard></Values></Asset>
+      <Asset><BaseAssetGUID>1001</BaseAssetGUID><Values><Standard><GUID>6000</GUID><Name>child</Name></Standard></Values></Asset>
     </Assets></Group></Groups></AssetList>"#;
     fs::write(&fixture.assets, assets_xml).unwrap();
     let mut options = fixture.options(&["Guildhouse"]);
     options.fix = true;
     let summary = run_legacy_split(&options).unwrap();
-    assert_eq!(summary.assets_scanned, 2);
-    assert_eq!(summary.assets_matched, 1); // only the derived asset is selected
-    assert_eq!(summary.extracted_top_level, 1); // on-demand base
-    assert_eq!(summary.extracted_base_asset, 1);
-    assert_eq!(summary.dependency_bases_extracted, 1);
-    assert_eq!(summary.merged_template_assets, 0); // BaseOnly is not in the fixlist
-    assert_eq!(summary.fixed_dependencies, 1);
-    assert_eq!(summary.formatted_files, 2);
-    assert!(summary.warnings.is_empty(), "{:?}", summary.warnings);
-
-    let out = fixture.out();
-    assert_eq!(
-        xml_files_in(&out),
-        sorted(vec![
-            "1001 [hidden_base].xml".to_owned(),
-            "6000 [child].xml".to_owned(),
-        ])
-    );
-    assert_eq!(
-        xml_files_in(&out.join("BaseAssetGUID")),
-        vec!["6000 [child].xml".to_owned()]
-    );
-    let fixed = parse_path(&out.join("6000 [child].xml"));
-    assert_eq!(modop_guid(&fixed), "6000");
-    let root = fixed.root_element().unwrap();
-    let modop = fixed.child(root, "ModOp").unwrap();
-    let asset = fixed.child(modop, "Asset").unwrap();
-    let (_, values) = asset_values(&fixed);
-    assert_eq!(
-        text_at(&fixed, asset, &["Template"]).as_deref(),
-        Some("BaseOnly")
-    );
-    assert_eq!(
-        text_at(&fixed, values, &["Standard", "GUID"]).as_deref(),
-        Some("6000")
-    );
-    assert_eq!(
-        text_at(&fixed, values, &["Standard", "Name"]).as_deref(),
-        Some("child")
-    );
-    assert_eq!(text_at(&fixed, values, &["Keep"]).as_deref(), Some("base"));
-    assert_eq!(
-        text_at(&fixed, values, &["Added"]).as_deref(),
-        Some("from-child")
-    );
-    assert!(!has_descendant_named(&fixed, "BaseAssetGUID"));
-}
-
-#[test]
-fn normal_mode_fix_merges_unselected_fixlist_base_before_dependency_fix() {
-    // The on-demand base (Product, a fixlist template not selected by
-    // "Guildhouse") is extracted before the merge stage, so its template
-    // defaults reach the fixed derived asset. In C# the base was never
-    // extracted and the derived asset was silently left unfixed.
-    let fixture = Fixture::new();
-    let assets_xml = r#"<AssetList><Groups><Group><Assets>
-      <Asset><Template>Product</Template><Values><Standard><GUID>1001</GUID><Name>hidden_product</Name></Standard><Cost><Costs><Item><Amount>70</Amount><VectorElement>v</VectorElement></Item></Costs></Cost></Values></Asset>
-      <Asset><BaseAssetGUID>1001</BaseAssetGUID><Values><Standard><GUID>6000</GUID><Name>child</Name></Standard><Added>from-child</Added></Values></Asset>
-    </Assets></Group></Groups></AssetList>"#;
-    fs::write(&fixture.assets, assets_xml).unwrap();
-    let mut options = fixture.options(&["Guildhouse"]);
-    options.fix = true;
-    let summary = run_legacy_split(&options).unwrap();
-    assert_eq!(summary.assets_scanned, 2);
     assert_eq!(summary.assets_matched, 1);
-    assert_eq!(summary.extracted_top_level, 1);
-    assert_eq!(summary.extracted_base_asset, 1);
-    assert_eq!(summary.dependency_bases_extracted, 1);
-    assert_eq!(summary.merged_template_assets, 1);
-    assert_eq!(summary.fixed_dependencies, 1);
-    assert_eq!(summary.formatted_files, 2);
-    assert_eq!(summary.ingredients_added, 2); // one cost item in each top-level file
-    assert!(summary.warnings.is_empty(), "{:?}", summary.warnings);
-
+    assert_eq!(summary.fixed_dependencies, 0);
     let out = fixture.out();
-    assert_eq!(
-        xml_files_in(&out),
-        sorted(vec![
-            "1001 [hidden_product].xml".to_owned(),
-            "6000 [child].xml".to_owned(),
-        ])
-    );
+    assert!(xml_files_in(&out).is_empty());
     assert_eq!(
         xml_files_in(&out.join("BaseAssetGUID")),
         vec!["6000 [child].xml".to_owned()]
     );
-
-    // On-demand base: rebuilt from the Product template, not left raw.
-    let base = parse_path(&out.join("1001 [hidden_product].xml"));
-    assert_eq!(modop_guid(&base), "1001");
-    let root = base.root_element().unwrap();
-    let modop = base.child(root, "ModOp").unwrap();
-    let asset = base.child(modop, "Asset").unwrap();
-    let (_, base_values) = asset_values(&base);
-    assert_eq!(
-        text_at(&base, asset, &["Template"]).as_deref(),
-        Some("Product")
-    );
-    assert_eq!(
-        text_at(&base, base_values, &["Standard", "Version"]).as_deref(),
-        Some("main")
-    );
-    assert_eq!(
-        text_at(&base, base_values, &["Cost", "Costs", "Item", "Amount"]).as_deref(),
-        Some("70")
-    );
-    assert_eq!(
-        text_at(&base, base_values, &["Cost", "Costs", "Item", "Ingredient"]).as_deref(),
-        Some("1010017")
-    );
-    assert!(!has_descendant_named(&base, "VectorElement"));
-
-    // Derived asset merged onto the rebuilt base.
-    let fixed = parse_path(&out.join("6000 [child].xml"));
-    assert_eq!(modop_guid(&fixed), "6000");
-    let root = fixed.root_element().unwrap();
-    let modop = fixed.child(root, "ModOp").unwrap();
-    let asset = fixed.child(modop, "Asset").unwrap();
-    let (_, values) = asset_values(&fixed);
-    assert_eq!(
-        text_at(&fixed, asset, &["Template"]).as_deref(),
-        Some("Product")
-    );
-    assert_eq!(
-        text_at(&fixed, values, &["Standard", "GUID"]).as_deref(),
-        Some("6000")
-    );
-    assert_eq!(
-        text_at(&fixed, values, &["Standard", "Name"]).as_deref(),
-        Some("child")
-    );
-    assert_eq!(
-        text_at(&fixed, values, &["Standard", "Version"]).as_deref(),
-        Some("main")
-    );
-    assert_eq!(
-        text_at(&fixed, values, &["Added"]).as_deref(),
-        Some("from-child")
-    );
-    // Base-only cost survives; formatXML adds the Ingredient.
-    assert_eq!(
-        text_at(&fixed, values, &["Cost", "Costs", "Item", "Amount"]).as_deref(),
-        Some("70")
-    );
-    assert_eq!(
-        text_at(&fixed, values, &["Cost", "Costs", "Item", "Ingredient"]).as_deref(),
-        Some("1010017")
-    );
-    assert!(!has_descendant_named(&fixed, "BaseAssetGUID"));
-    assert!(!has_descendant_named(&fixed, "VectorElement"));
 }
 
 #[test]
@@ -1588,7 +1443,6 @@ fn fix_chains_resolve_regardless_of_sorted_filename_order() {
     assert_eq!(summary.assets_matched, 3);
     assert_eq!(summary.extracted_top_level, 1); // 1001
     assert_eq!(summary.extracted_base_asset, 2); // 7000, 8000
-    assert_eq!(summary.dependency_bases_extracted, 0); // all bases were selected
     assert_eq!(summary.merged_template_assets, 1);
     assert_eq!(summary.fixed_dependencies, 2); // 7000 only resolves on round 2
     assert_eq!(summary.formatted_files, 3);
@@ -1646,17 +1500,8 @@ fn missing_base_guid_is_reported_instead_of_silently_skipped() {
     assert_eq!(summary.assets_matched, 1);
     assert_eq!(summary.extracted_top_level, 0);
     assert_eq!(summary.extracted_base_asset, 1);
-    assert_eq!(summary.dependency_bases_extracted, 0);
     assert_eq!(summary.fixed_dependencies, 0);
     assert_eq!(summary.formatted_files, 0);
-    assert!(
-        summary
-            .warnings
-            .iter()
-            .any(|warning| warning.contains("9999") && warning.contains("not found in assets.xml")),
-        "{:?}",
-        summary.warnings
-    );
     assert!(
         summary
             .warnings
@@ -2587,7 +2432,7 @@ fn modtool_fixture() -> (Fixture, ModToolTargets) {
     let fixture = Fixture::new();
     let targets = ModToolTargets {
         sibling_root: fixture._temp.path().join("EditorFiles"),
-        collection_path: fixture._temp.path().join("bin/collection.xml"),
+        collection_path: Some(fixture._temp.path().join("bin/collection.xml")),
     };
     (fixture, targets)
 }
@@ -2690,7 +2535,7 @@ fn modtool_mode_copies_special_templates_and_accumulates_collection() {
 
     // collection.xml: one ModOp per formatted top-level file, imported after
     // formatting, in sorted filename order.
-    let collection_path = targets.collection_path.clone();
+    let collection_path = targets.collection_path.clone().unwrap();
     assert!(collection_path.is_file());
     let collection_text = fs::read_to_string(&collection_path).unwrap();
     assert!(
@@ -2758,7 +2603,7 @@ fn guid_mode_collection_skips_sibling_copies_but_collects_the_formatted_modop() 
     assert_eq!(summary.sibling_folder_writes, 0);
     assert!(!targets.sibling_root.join("RewardPool").exists());
     assert!(fixture.out().join("5001 [reward_pool].xml").is_file());
-    let collection = parse_path(&targets.collection_path);
+    let collection = parse_path(targets.collection_path.as_ref().unwrap());
     let root = collection.root_element().unwrap();
     assert_eq!(collection.children_named(root, "ModOp").count(), 1);
 }
@@ -2823,7 +2668,7 @@ fn modtool_mode_with_template_folders_still_accumulates_collection() {
 
     // Collection still holds the four formatted ModOps, including moved files,
     // and does not include the BaseAssetGUID-only asset.
-    let collection = parse_path(&targets.collection_path);
+    let collection = parse_path(targets.collection_path.as_ref().unwrap());
     let root = collection.root_element().unwrap();
     let guids: Vec<String> = collection
         .children_named(root, "ModOp")
@@ -2868,7 +2713,7 @@ fn modtool_mode_honors_custom_u_template_list() {
     assert_eq!(summary.sibling_folder_writes, 2); // 5001 RewardPool, 5002 ProductionChain
     assert!(summary.warnings.is_empty(), "{:?}", summary.warnings);
 
-    let collection = parse_path(&targets.collection_path);
+    let collection = parse_path(targets.collection_path.as_ref().unwrap());
     let root = collection.root_element().unwrap();
     let guids: Vec<String> = collection
         .children_named(root, "ModOp")
@@ -2903,7 +2748,7 @@ fn modtool_target_validation_rejects_roots_and_non_files() {
     let mut options = fixture.options(&["Product"]);
     options.modtool = Some(ModToolTargets {
         sibling_root: PathBuf::from("/"),
-        collection_path: fixture._temp.path().join("collection.xml"),
+        collection_path: Some(fixture._temp.path().join("collection.xml")),
     });
     let error = run_legacy_split(&options).unwrap_err();
     assert!(
@@ -2914,7 +2759,7 @@ fn modtool_target_validation_rejects_roots_and_non_files() {
     let mut options = fixture.options(&["Product"]);
     options.modtool = Some(ModToolTargets {
         sibling_root: fixture._temp.path().join("EditorFiles"),
-        collection_path: fixture._temp.path().join("some-dir"),
+        collection_path: Some(fixture._temp.path().join("some-dir")),
     });
     fs::create_dir_all(fixture._temp.path().join("some-dir")).unwrap();
     let error = run_legacy_split(&options).unwrap_err();
@@ -3095,7 +2940,6 @@ fn real_retail_selection_and_guid_base_fix_pipeline() {
     assert_eq!(summary.assets_matched, 2); // derived + recursive base
     assert_eq!(summary.extracted_top_level, 1);
     assert_eq!(summary.extracted_base_asset, 1);
-    assert_eq!(summary.dependency_bases_extracted, 0); // -g already recursed
     assert_eq!(summary.merged_template_assets, 1);
     assert_eq!(summary.fixed_dependencies, 1);
     assert_eq!(summary.formatted_files, 2);

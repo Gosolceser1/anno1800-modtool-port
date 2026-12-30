@@ -31,10 +31,7 @@ use crate::form::{COL_BACKCOLOR, COL_GREEN, COL_YELLOW, ControlSpec, Lang, trans
 use crate::form_data_extra;
 use crate::html_ui::{HtmlPanel, close_info_box, dispatch_info_box, show_info_box};
 use crate::messages::Messages;
-use crate::native::{
-    CreateOptions, NativeForm, SESSION_MENU_BITMAP_FILES, UiEvent, drain_events,
-    global_menu_bitmap_pairs, pump_messages,
-};
+use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, pump_messages};
 use crate::packaging::{zip_pack, zip_unpack};
 use crate::pickers::{FileDlgOptions, SessionNameOptions, file_dlg, get_session_name};
 use crate::resources::Resources;
@@ -46,6 +43,13 @@ const MAX_SESSIONS: usize = 128;
 /// "Hold CTRL and click to create selected route", drawn on the map.
 const HINT_LABEL: &str = "F60-I0046";
 const WHITE: u32 = 0xFF_FFFF;
+/// Region flags in front of the "Add session" menu items (76775).
+const SESSION_FLAGS: [(&str, &str); 4] = [
+    ("$M_BM_ADDMODERATE", "flag_moderate.bmp"),
+    ("$M_BM_ADDCOLONY", "flag_colony01.bmp"),
+    ("$M_BM_ADDARCTIC", "flag_arctic.bmp"),
+    ("$M_BM_ADDAFRICA", "flag_africa.bmp"),
+];
 const VK_ESCAPE: u32 = 0x1B;
 const NM_CLICK: i32 = -2;
 
@@ -259,7 +263,7 @@ impl WorldMapApp {
         let resources = Self::resources(&opts);
         let lang = opts.lang;
         let spec = form_data_extra::form(FORM_ID).ok_or("form F60 is missing")?;
-        let form = NativeForm::create(
+        let mut form = NativeForm::create(
             &spec.window,
             &window_controls().specs,
             spec.menus,
@@ -271,6 +275,7 @@ impl WorldMapApp {
                 ..CreateOptions::default()
             },
         )?;
+        form.set_menu_pictures(&resources, &SESSION_FLAGS);
         let silent = opts.auto_close_ms.is_some() || opts.exit_after_bind;
         let map = resources
             .res_file(MAP_PICTURE_FILE)
@@ -308,7 +313,8 @@ impl WorldMapApp {
             self.quit = true;
             return;
         }
-        self.messages.busy(self.form.hwnd, "Loading...", COL_BACKCOLOR);
+        self.messages
+            .busy(self.form.hwnd, "Loading...", COL_BACKCOLOR);
         let result = std::fs::create_dir_all(self.layout.mods_dir())
             .map_err(|error| error.to_string())
             .and_then(|()| {
@@ -339,7 +345,10 @@ impl WorldMapApp {
             translate(self.lang, "other sessions were found in your mod folder."),
             translate(self.lang, "Disable mods and import their layouts?")
         );
-        if !self.messages.ask(self.form.hwnd, "Mandatory step", &question) {
+        if !self
+            .messages
+            .ask(self.form.hwnd, "Mandatory step", &question)
+        {
             return false;
         }
         if let Err(error) = disable_alien_sessions(&self.layout, &others) {
@@ -363,7 +372,10 @@ impl WorldMapApp {
         for (column, width) in [150, 0, 150, 0].into_iter().enumerate() {
             form.listview_set_column_width("$CONNECTS", column, width);
         }
-        let shrink = self.editor.as_ref().is_some_and(|editor| editor.replace_trelawney);
+        let shrink = self
+            .editor
+            .as_ref()
+            .is_some_and(|editor| editor.replace_trelawney);
         for (check, checked) in [
             ("$WMAUTOBACK", true),
             ("$AUTOSAVE", true),
@@ -394,7 +406,11 @@ impl WorldMapApp {
     fn selected_session(&self) -> Option<SessionRow> {
         let editor = self.editor.as_ref()?;
         let guid = editor.selected_session.as_deref()?;
-        editor.sessions().iter().find(|row| row.guid == guid).cloned()
+        editor
+            .sessions()
+            .iter()
+            .find(|row| row.guid == guid)
+            .cloned()
     }
 
     /// Both session lists and the flags on the map.
@@ -420,7 +436,11 @@ impl WorldMapApp {
         for marker in &window_controls().markers {
             let row = known.next();
             let position = row.and_then(marker_position);
-            place(marker.flag, position.map(|(x, y)| (x - 18, y - 40)), (36, 40));
+            place(
+                marker.flag,
+                position.map(|(x, y)| (x - 18, y - 40)),
+                (36, 40),
+            );
             place(marker.label, position.map(|(x, y)| (x - 70, y)), (140, 20));
             if let (Some(row), Some(editor)) = (row, &self.editor) {
                 form.set_image(marker.flag, &self.resources, editor.flag_icon(&row.guid));
@@ -429,7 +449,11 @@ impl WorldMapApp {
             form.set_visible_var(marker.flag, position.is_some());
             form.set_visible_var(marker.label, position.is_some());
             let position = others.next().and_then(marker_position);
-            place(marker.other, position.map(|(x, y)| (x - 8, y - 8)), (16, 16));
+            place(
+                marker.other,
+                position.map(|(x, y)| (x - 8, y - 8)),
+                (16, 16),
+            );
         }
         self.show_other_markers();
         self.show_selection();
@@ -452,7 +476,10 @@ impl WorldMapApp {
         let selected = self.selected_session();
         let guid = selected.as_ref().map(|row| row.guid.as_str());
         for (list, known) in [("$WMFLAGS1", true), ("$WMFLAGS2", false)] {
-            match self.sessions(known).position(|row| Some(row.guid.as_str()) == guid) {
+            match self
+                .sessions(known)
+                .position(|row| Some(row.guid.as_str()) == guid)
+            {
                 Some(index) if self.form.listview_selected(list) == Some(index) => {}
                 Some(index) => self.form.listview_select(list, index),
                 // An index behind the last row only removes the selection.
@@ -460,7 +487,11 @@ impl WorldMapApp {
             }
         }
         for (row, marker) in self.sessions(true).zip(&window_controls().markers) {
-            let color = if Some(row.guid.as_str()) == guid { COL_YELLOW } else { WHITE };
+            let color = if Some(row.guid.as_str()) == guid {
+                COL_YELLOW
+            } else {
+                WHITE
+            };
             self.form.set_fg_color_var(marker.label, Some(color));
         }
         let (delete, rename) = if selected.is_some_and(|row| row.custom) {
@@ -468,7 +499,8 @@ impl WorldMapApp {
         } else {
             ("bt_delete_d.bmp", "bt_rename_d.bmp")
         };
-        self.form.set_image("$BTDELSESSION", &self.resources, delete);
+        self.form
+            .set_image("$BTDELSESSION", &self.resources, delete);
         self.form.set_image("$BTRENAME", &self.resources, rename);
     }
 
@@ -545,7 +577,8 @@ impl WorldMapApp {
         let Some(editor) = self.editor.as_mut() else {
             return;
         };
-        self.messages.busy(self.form.hwnd, "Saving...", COL_BACKCOLOR);
+        self.messages
+            .busy(self.form.hwnd, "Saving...", COL_BACKCOLOR);
         let result = guids::with_registry(&self.resources, |used| {
             // A loaded set of sessions is not in the list yet.
             let _ = used.collect_mod_file(&editor.layout.asset_path());
@@ -583,7 +616,8 @@ impl WorldMapApp {
         if !self.messages.ask(self.form.hwnd, "", "Are you sure?") {
             return;
         }
-        self.messages.busy(self.form.hwnd, "deleting", COL_BACKCOLOR);
+        self.messages
+            .busy(self.form.hwnd, "deleting", COL_BACKCOLOR);
         let Some(editor) = self.editor.as_mut() else {
             return;
         };
@@ -950,7 +984,9 @@ impl WorldMapApp {
         if let Some(menu) = self.form.menu_for_var("$MSESSIONCONTEXT") {
             for var in ["$M_BM_DELETE", "$M_BM_RENAME"] {
                 if let Some(id) = self.form.menu_items.get(var) {
-                    unsafe { EnableMenuItem(menu, *id, if custom { MF_ENABLED } else { MF_GRAYED }) };
+                    unsafe {
+                        EnableMenuItem(menu, *id, if custom { MF_ENABLED } else { MF_GRAYED })
+                    };
                 }
             }
         }
@@ -964,16 +1000,7 @@ impl WorldMapApp {
         if !self.prepare_menu(x, y) {
             return;
         }
-        let flags = global_menu_bitmap_pairs(
-            &self.resources,
-            &self.form,
-            &SESSION_MENU_BITMAP_FILES,
-            32,
-            32,
-        );
-        let command = self
-            .form
-            .show_menu_var_with_bitmaps("$MSESSIONCONTEXT", true, &flags);
+        let command = self.form.show_menu_var("$MSESSIONCONTEXT", true);
         if let Some(var) = command.and_then(|id| self.form.menu_var_by_id(id)) {
             self.click(var);
         }

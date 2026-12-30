@@ -31,7 +31,7 @@ const HELP_BODY: &str = r#"USAGE:
 
 EDITORS:
   --editor <name>, -e <name>
-        Editor to open (default: product). Accepted names (case-insensitive):
+        Editor to open (default: the last one). Accepted names (case-insensitive):
           product | prod          Product editor (catalog; default GUID 1010253 cotton)
           farm                    Farm editor (catalog; default GUID 1010262 grain farm)
           factory | fact          Factory editor (catalog; default GUID 1010280 concrete factory)
@@ -118,7 +118,10 @@ fn parse_editor(value: &str) -> Result<EditorKind, String> {
 }
 
 fn parse_args() -> Result<LaunchOptions, String> {
-    let mut options = LaunchOptions::default();
+    let mut options = LaunchOptions {
+        last_editor: true,
+        ..LaunchOptions::default()
+    };
     let mut args = std::env::args().skip(1).peekable();
     while let Some(arg) = args.next() {
         let mut take_value = |name: &str| -> Result<String, String> {
@@ -126,7 +129,10 @@ fn parse_args() -> Result<LaunchOptions, String> {
                 .ok_or_else(|| format!("missing value for {name}"))
         };
         match arg.as_str() {
-            "--editor" | "-e" => options.editor = parse_editor(&take_value("--editor")?)?,
+            "--editor" | "-e" => {
+                options.editor = parse_editor(&take_value("--editor")?)?;
+                options.last_editor = false;
+            }
             "--assets" | "-a" => options.assets = Some(PathBuf::from(take_value("--assets")?)),
             "--res" => options.res = Some(PathBuf::from(take_value("--res")?)),
             "--editor-files" => {

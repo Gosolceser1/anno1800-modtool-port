@@ -33,7 +33,7 @@ impl Rect {
 }
 
 /// Native control class for an AutoIt `GUICtrlCreate*` kind.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Kind {
     Label,
     Button,

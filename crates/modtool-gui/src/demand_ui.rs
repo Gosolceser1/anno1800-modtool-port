@@ -198,18 +198,13 @@
 //!     product has no icon (source lines 74973–74975 / 74981–74983).
 
 use std::collections::HashMap;
-use std::ffi::c_void;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use image::{Rgba, RgbaImage};
 use windows_sys::Win32::Foundation::{HWND, RECT};
-use windows_sys::Win32::Graphics::Gdi::{
-    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateDIBSection, DIB_RGB_COLORS, DeleteObject, GetDC,
-    HBITMAP, ReleaseDC,
-};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    BM_SETIMAGE, GetWindowRect, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SendMessageW,
+    GetWindowRect, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SendMessageW,
     SetWindowPos, WM_SETTEXT,
 };
 
@@ -1194,53 +1189,6 @@ pub fn compose_button_image(background: &RgbaImage, front: &RgbaImage) -> RgbaIm
     composed
 }
 
-fn create_hbitmap(image: &RgbaImage) -> Option<HBITMAP> {
-    let (width, height) = image.dimensions();
-    if width == 0 || height == 0 || width > 8192 || height > 8192 {
-        return None;
-    }
-    unsafe {
-        let screen = GetDC(std::ptr::null_mut());
-        let mut info: BITMAPINFO = std::mem::zeroed();
-        info.bmiHeader = BITMAPINFOHEADER {
-            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-            biWidth: width as i32,
-            biHeight: -(height as i32),
-            biPlanes: 1,
-            biBitCount: 32,
-            biCompression: BI_RGB,
-            biSizeImage: 0,
-            biXPelsPerMeter: 0,
-            biYPelsPerMeter: 0,
-            biClrUsed: 0,
-            biClrImportant: 0,
-        };
-        let mut bits: *mut c_void = std::ptr::null_mut();
-        let bitmap = CreateDIBSection(
-            screen,
-            &info,
-            DIB_RGB_COLORS,
-            &mut bits,
-            std::ptr::null_mut(),
-            0,
-        );
-        if bitmap.is_null() || bits.is_null() {
-            ReleaseDC(std::ptr::null_mut(), screen);
-            return None;
-        }
-        let dst = std::slice::from_raw_parts_mut(bits as *mut u8, (width * height * 4) as usize);
-        for (index, pixel) in image.pixels().enumerate() {
-            let [r, g, b, a] = pixel.0;
-            dst[index * 4] = b;
-            dst[index * 4 + 1] = g;
-            dst[index * 4 + 2] = r;
-            dst[index * 4 + 3] = a;
-        }
-        ReleaseDC(std::ptr::null_mut(), screen);
-        Some(bitmap)
-    }
-}
-
 // ---------------------------------------------------------------------------
 // F57 control table
 // ---------------------------------------------------------------------------
@@ -1318,8 +1266,6 @@ pub struct DemandPreviewPanel {
     population_guid: Option<String>,
     basics: Vec<ButtonVisual>,
     luxuries: Vec<ButtonVisual>,
-    basic_bitmaps: [isize; PREVIEW_GRID_SLOTS],
-    luxury_bitmaps: [isize; PREVIEW_GRID_SLOTS],
     empty_rgba: Option<RgbaImage>,
     backgrounds: HashMap<&'static str, Option<RgbaImage>>,
     icon_cache: HashMap<PathBuf, Option<RgbaImage>>,
@@ -1398,8 +1344,6 @@ impl DemandPreviewPanel {
             population_guid: None,
             basics: vec![ButtonVisual::empty(); PREVIEW_GRID_SLOTS],
             luxuries: vec![ButtonVisual::empty(); PREVIEW_GRID_SLOTS],
-            basic_bitmaps: [0; PREVIEW_GRID_SLOTS],
-            luxury_bitmaps: [0; PREVIEW_GRID_SLOTS],
             empty_rgba: None,
             backgrounds: HashMap::new(),
             icon_cache: HashMap::new(),
@@ -1584,14 +1528,6 @@ impl DemandPreviewPanel {
         path.is_file().then(|| path.to_path_buf())
     }
 
-    fn slot_bitmap_mut(&mut self, basic: bool, slot: usize) -> &mut isize {
-        if basic {
-            &mut self.basic_bitmaps[slot]
-        } else {
-            &mut self.luxury_bitmaps[slot]
-        }
-    }
-
     fn set_slot_visual(&mut self, basic: bool, slot: usize, visual: ButtonVisual) {
         let desired = match (&visual.product, &visual.icon) {
             (Some(_), Some(path)) => match self.product_button_image(path, visual.highlight) {
@@ -1605,26 +1541,11 @@ impl DemandPreviewPanel {
         } else {
             ICON_BUTTON_VARS_LUXURY[slot]
         };
-        if let Some(hwnd) = self.form.hwnd_by_var(var) {
-            if let Some(image) = desired
-                && let Some(bitmap) = create_hbitmap(&image)
-            {
-                let old = unsafe { SendMessageW(hwnd, BM_SETIMAGE, 0, bitmap as isize) };
-                let previous = *self.slot_bitmap_mut(basic, slot);
-                *self.slot_bitmap_mut(basic, slot) = bitmap as isize;
-                // Only free a bitmap this panel created; the native form's
-                // initial cached `pop_empty_btn.bmp` handle is shared by all
-                // 48 buttons and must not be deleted here (deviation 15).
-                if previous != 0 && previous != bitmap as isize {
-                    unsafe {
-                        DeleteObject(previous as *mut c_void);
-                    }
-                }
-                let _ = old;
-            }
-            self.form.update_tip(var, &visual.tooltip);
-            self.form.set_text(var, "");
+        if let Some(image) = desired {
+            self.form.set_image_rgba(var, &image);
         }
+        self.form.update_tip(var, &visual.tooltip);
+        self.form.set_text(var, "");
         if basic {
             self.basics[slot] = visual;
         } else {
@@ -1829,23 +1750,6 @@ impl DemandPreviewPanel {
             }
         } else {
             self.reset_buttons();
-        }
-    }
-}
-
-impl Drop for DemandPreviewPanel {
-    fn drop(&mut self) {
-        for handle in self
-            .basic_bitmaps
-            .iter_mut()
-            .chain(self.luxury_bitmaps.iter_mut())
-        {
-            if *handle != 0 {
-                unsafe {
-                    DeleteObject(*handle as *mut c_void);
-                }
-                *handle = 0;
-            }
         }
     }
 }

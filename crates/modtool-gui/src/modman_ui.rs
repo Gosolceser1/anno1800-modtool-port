@@ -9,11 +9,11 @@ use windows_sys::Win32::Foundation::HWND;
 use crate::app::APP_TITLE;
 use crate::form::{COL_BACKCOLOR, COL_BLUE, COL_GREEN, Lang, translate};
 use crate::html_ui::{HtmlPanel, close_info_box, dispatch_info_box, show_info_box};
-use crate::infomsg_ui::strings_size;
 use crate::messages::Messages;
 use crate::native::{NativeForm, UiEvent, message_box};
 use crate::paths::replace_mod;
 use crate::resources::Resources;
+use crate::text_size::string_size;
 use crate::tool_dialog::{
     EN_CHANGE, LVN_BEGINDRAG, LVN_ITEMCHANGED, ListRow, NM_DBLCLK, RowDrag, ToolDialog,
     create_form, fill_list, run, select_name, selected_names,
@@ -205,9 +205,9 @@ impl ModManDialog {
             return;
         };
         let text = self.form.text(list.edit());
-        if let Err(error) =
-            self.manager
-                .save_description(root, &name.to_string_lossy(), &text)
+        if let Err(error) = self
+            .manager
+            .save_description(root, &name.to_string_lossy(), &text)
         {
             eprintln!("warning: {error}");
         }
@@ -452,7 +452,7 @@ impl ToolDialog for ModManDialog {
 fn fit_label(form: &NativeForm, var: &str, path: &Path) {
     let mut text = path.display().to_string();
     form.update_tip(var, &text);
-    while strings_size(&text, 10.0, 400, "Bookman Old Style", 0).0 > 320 {
+    while string_size(&text, 10.0, 400, "Bookman Old Style", 0).0 > 320 {
         text = format!("...{}", text.chars().skip(4).collect::<String>());
     }
     form.set_text(var, &text);
