@@ -16,6 +16,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{GetCursorPos, IsWindow, SetFor
 use crate::data::loader::LoadedCatalog;
 use crate::data::texts::GameTexts;
 use crate::editors::object_icon::{DEFAULT_BACKDROP, IconContext};
+use crate::editors::product::expedition_label;
 use crate::program::resources::Resources;
 use crate::tables;
 use crate::ui::form::{ControlSpec, FontSpec, Kind, Lang, Rect, translate};
@@ -38,33 +39,6 @@ const RARITIES: [(&str, u32); 5] = [
     ("Rare", 7_637_429),
     ("Epic", 6_765_434),
     ("Legendary", 11_574_828),
-];
-/// `$ODICTEXPREVERSE`: text ids of the expedition skills.
-const SKILLS: [(&str, &str); 24] = [
-    ("PerkJackOfAllTraits", "12260"),
-    ("PerkAirship", "12263"),
-    ("PerkEntertainer", "12261"),
-    ("PerkArcheologist", "12262"),
-    ("PerkPolyglot", "12266"),
-    ("Diplomacy", "3920"),
-    ("Melee", "3921"),
-    ("Might", "3922"),
-    ("Navigation", "3923"),
-    ("Medicine", "3924"),
-    ("Faith", "3925"),
-    ("Crafting", "3926"),
-    ("Hunting", "3927"),
-    ("PerkAnthropologist", "3928"),
-    ("PerkHypnotist", "3929"),
-    ("PerkFormerPirate", "3930"),
-    ("PerkDiver", "3931"),
-    ("PerkMilitaryShip", "3932"),
-    ("PerkTradeShip", "3933"),
-    ("PerkZoologist", "9998"),
-    ("PerkFemale", "15798"),
-    ("PerkMale", "15797"),
-    ("PerkSailingShip", "15796"),
-    ("PerkSteamShip", "15795"),
 ];
 
 /// One line of `item_dict.txt`: `kind->xpath#description`.
@@ -283,10 +257,7 @@ impl Builder<'_> {
                     }
                     let skills = second.unwrap_or_default();
                     for (skill, amount) in skills.iter().zip(third.unwrap_or_default()) {
-                        let name = match SKILLS.iter().find(|(key, _)| key == skill) {
-                            Some((_, id)) => self.texts.text_for_id(id),
-                            None => format!("<<{skill}>>"),
-                        };
+                        let name = expedition_label(skill, self.texts);
                         self.line(name, Some(amount))?;
                     }
                 }

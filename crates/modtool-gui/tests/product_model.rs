@@ -103,16 +103,10 @@ fn fixture(trigger_cache: bool) -> Fixture {
     fs::write(dir.path().join("texts_english.xml"), TEXTS).unwrap();
     let editor_files = dir.path().join("EditorFiles");
     fs::create_dir_all(editor_files.join("_tTriggers")).unwrap();
-    fs::create_dir_all(editor_files.join("_lExpeditionAll")).unwrap();
     fs::create_dir_all(editor_files.join("_lProductLists")).unwrap();
     fs::write(
         editor_files.join("_lProductLists/xml.list"),
         "501954 [All].xml\n501955 [EmptyList].xml\n",
-    )
-    .unwrap();
-    fs::write(
-        editor_files.join("_lExpeditionAll/xml.list"),
-        "12260 [PerkJackOfAllTraits].xml\n3924 [Medicine].xml\n",
     )
     .unwrap();
     if trigger_cache {
@@ -180,7 +174,7 @@ fn load_product_maps_autoit_fields_and_game_texts() {
     assert_eq!(model.expedition[0].label, "Medicine");
     assert_eq!(model.expedition[0].amount, "10");
     assert_eq!(model.expedition[1].attribute, "PerkDiver");
-    assert_eq!(model.expedition[1].label, "<<PerkDiver>>");
+    assert_eq!(model.expedition[1].label, "3931"); // without a text here
     assert_eq!(model.expedition[1].amount, "1");
     assert!(model.expedition[2].attribute.is_empty());
     // Warehouse usage list: ProductList 501954 contains 1010253, 501955 does not.
@@ -197,21 +191,11 @@ fn load_product_maps_autoit_fields_and_game_texts() {
 
     // Expedition attribute GUID lookup for QuickLoad (SETEXPEDITION 49320+).
     assert_eq!(
-        modtool_gui::editors::product::expedition_attribute_for_guid(
-            Some(&fixture.editor_files),
-            "12260"
-        )
-        .as_deref(),
-        Some("PerkJackOfAllTraits")
+        modtool_gui::editors::product::expedition_attribute_for_guid("12263").as_deref(),
+        Some("PerkAirship")
     );
-    assert_eq!(
-        expedition_label(Some(&fixture.editor_files), "Medicine", &texts),
-        "Medicine"
-    );
-    assert_eq!(
-        expedition_label(Some(&fixture.editor_files), "Unknown", &texts),
-        "<<Unknown>>"
-    );
+    assert_eq!(expedition_label("Medicine", &texts), "Medicine");
+    assert_eq!(expedition_label("Unknown", &texts), "<<Unknown>>");
 }
 
 #[test]
