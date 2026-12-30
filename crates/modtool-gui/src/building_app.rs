@@ -1878,16 +1878,10 @@ impl BuildingApp {
     /// Tools menu `$M_DEFEMERGENCY`: native `CREATEEMERGENCYGUI` (F41,
     /// 64325–64453). Reads `res/` (`zzzTrigger` template), `EditorFiles/` and
     /// `html/` read-only from the resources; the generated
-    /// `<sorter>zzzTrigger` mod is written to the writable sandbox
-    /// `<settings-app-root>/mod-tools/anno/mods` (deviation: the original
-    /// wrote into `$GGANNOPATH\\mods`; the shipped tree and the user's game
-    /// folder stay untouched).
+    /// `<sorter>zzzTrigger` mod is written to the game `mods` folder
+    /// ([`crate::paths::game_mods_dir`]), as in the original.
     fn open_emergency_dialog(&mut self) {
-        let mods_dir = self
-            .tool_sandbox_root()
-            .join("mod-tools")
-            .join("anno")
-            .join("mods");
+        let mods_dir = crate::paths::game_mods_dir(&self.resources);
         let mut options = crate::emergency_ui::EmergencyOptions::new().with_mods_dir(&mods_dir);
         if let Some(res_dir) = &self.resources.res_dir {
             options = options.with_res_dir(res_dir);
@@ -2703,7 +2697,7 @@ impl BuildingApp {
         }
         Some(
             modtool_features::export::ExportLayout::new(&root)
-                .with_new_mods_dir(self.tool_sandbox_root().join("mod-tools").join("new_mods")),
+                .with_new_mods_dir(crate::paths::new_mods_dir(&self.resources)),
         )
     }
 
@@ -3737,8 +3731,12 @@ impl BuildingApp {
         };
         if self.kind == BuildingKind::Factory {
             // `$G_CURCHAIN`, or `$IGUID` when no chain was written (48802).
-            modtool_data.production_chain =
-                Some(outputs.chain_guid.clone().unwrap_or_else(|| model.guid.clone()));
+            modtool_data.production_chain = Some(
+                outputs
+                    .chain_guid
+                    .clone()
+                    .unwrap_or_else(|| model.guid.clone()),
+            );
         }
         apply_export_modtool_block(&mut output, editor_tag, &modtool_data, &author, &mut notes);
         // Self-check the generated ModOps XML before writing it.
@@ -4207,12 +4205,16 @@ fn mod_tools_manager(
     lang: Lang,
 ) -> modtool_features::modmanager::ModManager {
     let root = crate::settings_ui::settings_app_root(resources).join("mod-tools");
-    let anno = root.join("anno");
+    let anno = crate::paths::game_dir(resources);
     let language = match lang {
         Lang::English => "english",
         Lang::German => "german",
     };
-    modtool_features::modmanager::ModManager::new(&root, &anno).with_language(language)
+    let mut manager =
+        modtool_features::modmanager::ModManager::new(&root, &anno).with_language(language);
+    // The folder every editor exports to, so new mods show up in the manager.
+    manager.new_mods_dir = crate::paths::new_mods_dir(resources);
+    manager
 }
 
 /// Seed the shipped bundled `res/BonusMods` into the writable `mod-tools`
@@ -4285,8 +4287,8 @@ fn fertility_options(
     let root = crate::settings_ui::settings_app_root(resources).join("mod-tools");
     let mut options = crate::fertility_ui::FertilityOptions::sandbox(parent, lang, resources);
     options.layout.work_dir = root.join("Temp").join("Fertility");
-    options.layout.new_mods_dir = root.join("new_mods");
-    options.layout.game_mods_dir = Some(root.join("anno").join("mods"));
+    options.layout.new_mods_dir = crate::paths::new_mods_dir(resources);
+    options.layout.game_mods_dir = Some(crate::paths::game_mods_dir(resources));
     // `$G_AUTOINSTALL` (38377, default 1) from the settings INI.
     options.auto_install = modtool_features::settings::Settings::load(
         &crate::settings_ui::settings_app_root(resources),
@@ -5020,7 +5022,8 @@ mod tests {
     fn factory_clone_export_writes_chain_pools_menu_and_model() {
         let fixture = building_fixture();
         let app_root = fixture._dir.path().join("app");
-        let model_dir = app_root.join("modgraphics/data/graphics/buildings/production/agriculture_01");
+        let model_dir =
+            app_root.join("modgraphics/data/graphics/buildings/production/agriculture_01");
         fs::create_dir_all(&model_dir).unwrap();
         fs::write(model_dir.join("agriculture_01.cfg"), "<Config></Config>").unwrap();
         fs::write(model_dir.join("agriculture_01.ifo"), "<Info>\n</Info>").unwrap();
@@ -5036,15 +5039,11 @@ mod tests {
             model.regions = [true, false, false, false];
             model.description = "Grinds test grain.".to_owned();
             model.effect_rows = vec![["Mills".to_owned(), "190001".to_owned()]];
-            model.build_menu_rows = vec![
-                ["Menu", "after", "Farm", "25000", "1010262", "1", "4"].map(str::to_owned),
-            ];
-            model.model_filename = crate::app::model_path_for_guid(
-                app.loaded.as_ref(),
-                None,
-                "1010262",
-            )
-            .expect("model file of the picked farm");
+            model.build_menu_rows =
+                vec![["Menu", "after", "Farm", "25000", "1010262", "1", "4"].map(str::to_owned)];
+            model.model_filename =
+                crate::app::model_path_for_guid(app.loaded.as_ref(), None, "1010262")
+                    .expect("model file of the picked farm");
         }
         let request = app.build_create_mod_request().expect("request");
         let model = app.test_model().unwrap().clone();
@@ -5056,7 +5055,11 @@ mod tests {
         ];
         guids.sort();
         guids.dedup();
-        assert_eq!(guids.len(), 3, "object, chain and text GUIDs differ: {guids:?}");
+        assert_eq!(
+            guids.len(),
+            3,
+            "object, chain and text GUIDs differ: {guids:?}"
+        );
 
         let built = modtool_features::export::build_mod(&request.export).expect("build");
         let xml = fs::read_to_string(
@@ -5066,23 +5069,43 @@ mod tests {
         )
         .unwrap();
         let chain = &model.chain_guid;
-        assert!(xml.contains("<Template>ProductionChain</Template>"), "{xml}");
+        assert!(
+            xml.contains("<Template>ProductionChain</Template>"),
+            "{xml}"
+        );
         assert!(xml.contains("<Building>1010262</Building>"), "{xml}");
-        assert!(xml.contains("/Values/ItemEffectTargetPool/EffectTargetGUIDs"), "{xml}");
+        assert!(
+            xml.contains("/Values/ItemEffectTargetPool/EffectTargetGUIDs"),
+            "{xml}"
+        );
         // Original game menus receive the chain, not the building (54573).
-        assert!(xml.contains("addNextSibling\" GUID=\"25000\"") || xml.contains("GUID='25000'"), "{xml}");
-        assert!(xml.contains(&format!("<Building>{chain}</Building>")), "{xml}");
-        assert!(xml.contains(&format!("<ModToolMenu>next;25000;1010262;0</ModToolMenu>")), "{xml}");
+        assert!(
+            xml.contains("addNextSibling\" GUID=\"25000\"") || xml.contains("GUID='25000'"),
+            "{xml}"
+        );
+        assert!(
+            xml.contains(&format!("<Building>{chain}</Building>")),
+            "{xml}"
+        );
+        assert!(
+            xml.contains(&format!("<ModToolMenu>next;25000;1010262;0</ModToolMenu>")),
+            "{xml}"
+        );
         assert!(
             xml.contains("<ModToolTiers>1010262;0;0;0;0;0;0;0;0;0;0;0;0;0</ModToolTiers>"),
             "{xml}"
         );
         assert!(
-            xml.contains(&format!("<ModToolProductionChain>{chain}</ModToolProductionChain>")),
+            xml.contains(&format!(
+                "<ModToolProductionChain>{chain}</ModToolProductionChain>"
+            )),
             "{xml}"
         );
         assert!(
-            xml.contains(&format!("<InfoDescription>{}</InfoDescription>", model.description_guid)),
+            xml.contains(&format!(
+                "<InfoDescription>{}</InfoDescription>",
+                model.description_guid
+            )),
             "{xml}"
         );
         assert_eq!(xml.matches("<ModTool>").count(), 1);

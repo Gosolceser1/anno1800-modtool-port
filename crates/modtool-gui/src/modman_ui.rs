@@ -3402,11 +3402,7 @@ impl ComposerDialog {
             if !source.is_dir() {
                 continue;
             }
-            let destination = self.source_root.join(name);
-            if destination.exists() {
-                let _ = fs::remove_dir_all(&destination);
-            }
-            match copy_tree(&source, &destination) {
+            match crate::paths::replace_mod(&source, &self.source_root, name) {
                 Ok(_) => unpacked.push(name.clone()),
                 Err(error) => self.notice(error),
             }

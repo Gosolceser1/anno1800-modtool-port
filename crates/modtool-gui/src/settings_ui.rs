@@ -739,9 +739,12 @@ impl RegistryLookup for Win32Registry {
 }
 
 /// Writable application root for the settings dialogs (`@ScriptDir`
-/// equivalent): `MODTOOL_APP_ROOT` → `<workspace>/target/tmp/settings-app` →
-/// `%TEMP%/modtool-settings-app`. The bundled read-only
-/// `ModTool_5.5/ModTool` tree is never returned.
+/// equivalent): `MODTOOL_APP_ROOT`, else `%LOCALAPPDATA%\\ModTool 5.5`.
+///
+/// Tests use `<workspace>/target/tmp/settings-app` (or `%TEMP%`). A normal run
+/// must not: `cargo clean` or a temp cleanup would delete the user's settings
+/// and mods. Settings already saved in the old workspace folder stay in use.
+/// The bundled read-only `ModTool_5.5/ModTool` tree is never returned.
 pub fn settings_app_root(resources: &Resources) -> PathBuf {
     if let Ok(root) = std::env::var(APP_ROOT_ENV) {
         let trimmed = root.trim();
@@ -749,10 +752,22 @@ pub fn settings_app_root(resources: &Resources) -> PathBuf {
             return PathBuf::from(trimmed);
         }
     }
-    if let Some(workspace) = &resources.workspace_root {
-        return workspace.join("target").join("tmp").join("settings-app");
+    let workspace = resources
+        .workspace_root
+        .as_ref()
+        .map(|root| root.join("target").join("tmp").join("settings-app"));
+    if !crate::paths::is_test_run() {
+        if let Some(old) = workspace
+            .as_ref()
+            .filter(|dir| dir.join("AssetEditor.ini").is_file())
+        {
+            return old.clone();
+        }
+        if let Some(dir) = crate::paths::user_data_dir() {
+            return dir;
+        }
     }
-    std::env::temp_dir().join("modtool-settings-app")
+    workspace.unwrap_or_else(|| std::env::temp_dir().join("modtool-settings-app"))
 }
 
 /// `INILOAD` prologue result (55109–55257) without the first-run dialog.

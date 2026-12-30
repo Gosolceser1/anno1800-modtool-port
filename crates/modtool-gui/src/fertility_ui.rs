@@ -1279,11 +1279,14 @@ impl FertilityDialog {
             .map_err(|error| format!("cannot write {}: {error}", farm_fix_target.display()))?;
 
         // PACKMOD (SORTER() & $NAME, $APPTEMP & "Fertility").
-        if target.exists() {
-            fs::remove_dir_all(&target)
-                .map_err(|error| format!("cannot remove {}: {error}", target.display()))?;
+        // Built in the working folder, then swapped in, so a failed save keeps
+        // the previous mod.
+        let stage = self.opts.layout.work_dir.join("package");
+        if stage.exists() {
+            fs::remove_dir_all(&stage)
+                .map_err(|error| format!("cannot remove {}: {error}", stage.display()))?;
         }
-        let asset_dir = target
+        let asset_dir = stage
             .join("data")
             .join("config")
             .join("export")
@@ -1293,7 +1296,7 @@ impl FertilityDialog {
             .map_err(|error| format!("cannot create {}: {error}", asset_dir.display()))?;
         let work_data = self.opts.layout.work_dir.join("data");
         if work_data.is_dir() {
-            copy_dir_recursive(&work_data, &target.join("data"))?;
+            copy_dir_recursive(&work_data, &stage.join("data"))?;
         }
         let assets_target = asset_dir.join("assets.xml");
         fs::write(&assets_target, assets_xml.as_bytes())
@@ -1307,9 +1310,12 @@ impl FertilityDialog {
             tag_text.push_str(&guid);
             tag_text.push_str("\r\n");
         }
-        let tag_target = target.join("modtool.tag");
+        let tag_target = stage.join("modtool.tag");
         fs::write(&tag_target, tag_text.as_bytes())
             .map_err(|error| format!("cannot write {}: {error}", tag_target.display()))?;
+        let target =
+            crate::paths::replace_mod(&stage, &self.opts.layout.new_mods_dir, &package_name)?;
+        let _ = fs::remove_dir_all(&stage);
 
         let patched_regions = paths.iter().filter(|path| path.is_some()).count();
         let report = FertilitySaveReport {
@@ -1338,14 +1344,8 @@ impl FertilityDialog {
         let Some(game_mods) = self.opts.layout.game_mods_dir.clone() else {
             return Err("Auto-install target is not configured.".to_owned());
         };
-        fs::create_dir_all(&game_mods)
-            .map_err(|error| format!("cannot create {}: {error}", game_mods.display()))?;
-        let target = game_mods.join(&report.package_name);
-        if target.exists() {
-            fs::remove_dir_all(&target)
-                .map_err(|error| format!("cannot remove {}: {error}", target.display()))?;
-        }
-        copy_dir_recursive(&report.package_dir, &target)?;
+        let target =
+            crate::paths::replace_mod(&report.package_dir, &game_mods, &report.package_name)?;
         if let Some(saved) = self.last_save.as_mut() {
             saved.installed_dir = Some(target.clone());
         }

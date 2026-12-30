@@ -74,6 +74,7 @@ pub mod model_viewer;
 pub mod modman_ui;
 pub mod native;
 pub mod overlay_ui;
+pub mod paths;
 pub mod packaging;
 pub mod picker_support;
 pub mod pickers;

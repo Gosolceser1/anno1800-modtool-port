@@ -593,7 +593,12 @@ impl ProductModel {
         icon_filename: Option<&str>,
     ) -> Result<(), String> {
         if let Some(icon) = icon_filename {
-            set_path_text(document, self.node, &["Values", "Standard", "IconFilename"], icon)?;
+            set_path_text(
+                document,
+                self.node,
+                &["Values", "Standard", "IconFilename"],
+                icon,
+            )?;
         }
         if !self.description_guid.trim().is_empty() {
             set_path_text(

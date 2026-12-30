@@ -2437,16 +2437,10 @@ impl ItemApp {
     /// Tools menu `$M_DEFEMERGENCY`: native `CREATEEMERGENCYGUI` (F41,
     /// 64325–64453). Reads `res/` (`zzzTrigger` template), `EditorFiles/` and
     /// `html/` read-only from the resources; the generated
-    /// `<sorter>zzzTrigger` mod is written to the writable sandbox
-    /// `<settings-app-root>/mod-tools/anno/mods` (deviation: the original
-    /// wrote into `$GGANNOPATH\\mods`; the shipped tree and the user's game
-    /// folder stay untouched).
+    /// `<sorter>zzzTrigger` mod is written to the game `mods` folder
+    /// ([`crate::paths::game_mods_dir`]), as in the original.
     fn open_emergency_dialog(&mut self) {
-        let mods_dir = self
-            .tool_sandbox_root()
-            .join("mod-tools")
-            .join("anno")
-            .join("mods");
+        let mods_dir = crate::paths::game_mods_dir(&self.resources);
         let mut options = crate::emergency_ui::EmergencyOptions::new().with_mods_dir(&mods_dir);
         if let Some(res_dir) = &self.resources.res_dir {
             options = options.with_res_dir(res_dir);
@@ -2807,7 +2801,7 @@ impl ItemApp {
     /// the writable `<settings-app-root>/mod-tools/new_mods` sandbox and
     /// returns its GUID, which is appended to `$LTARGETLIST` (`$TABREFRESH = 1`).
     fn open_new_effect_list_dialog(&mut self) {
-        let mods_root = self.tool_sandbox_root().join("mod-tools").join("new_mods");
+        let mods_root = crate::paths::new_mods_dir(&self.resources);
         let new_guid = {
             let mut options = crate::effectlist_ui::EffectListOptions::new(&self.texts);
             options.loaded = self.loaded.as_ref();
@@ -5430,12 +5424,16 @@ fn mod_tools_manager(
     lang: Lang,
 ) -> modtool_features::modmanager::ModManager {
     let root = crate::settings_ui::settings_app_root(resources).join("mod-tools");
-    let anno = root.join("anno");
+    let anno = crate::paths::game_dir(resources);
     let language = match lang {
         Lang::English => "english",
         Lang::German => "german",
     };
-    modtool_features::modmanager::ModManager::new(&root, &anno).with_language(language)
+    let mut manager =
+        modtool_features::modmanager::ModManager::new(&root, &anno).with_language(language);
+    // The folder every editor exports to, so new mods show up in the manager.
+    manager.new_mods_dir = crate::paths::new_mods_dir(resources);
+    manager
 }
 
 /// Seed the shipped bundled `res/BonusMods` into the writable `mod-tools`
@@ -5508,8 +5506,8 @@ fn fertility_options(
     let root = crate::settings_ui::settings_app_root(resources).join("mod-tools");
     let mut options = crate::fertility_ui::FertilityOptions::sandbox(parent, lang, resources);
     options.layout.work_dir = root.join("Temp").join("Fertility");
-    options.layout.new_mods_dir = root.join("new_mods");
-    options.layout.game_mods_dir = Some(root.join("anno").join("mods"));
+    options.layout.new_mods_dir = crate::paths::new_mods_dir(resources);
+    options.layout.game_mods_dir = Some(crate::paths::game_mods_dir(resources));
     // `$G_AUTOINSTALL` (38377, default 1) from the settings INI.
     options.auto_install = modtool_features::settings::Settings::load(
         &crate::settings_ui::settings_app_root(resources),

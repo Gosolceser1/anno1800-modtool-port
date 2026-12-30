@@ -35,7 +35,11 @@ pub struct BuildingOutputs {
 
 /// Whether `SAVEFACTORY7` writes a production chain: any input product is set.
 pub fn needs_production_chain(kind: BuildingKind, model: &BuildingModel) -> bool {
-    kind == BuildingKind::Factory && model.inputs.iter().any(|input| !input.guid.trim().is_empty())
+    kind == BuildingKind::Factory
+        && model
+            .inputs
+            .iter()
+            .any(|input| !input.guid.trim().is_empty())
 }
 
 /// Region and participant selection used by `GETOUTPUT`.

@@ -1121,7 +1121,7 @@ pub(crate) fn apply_create_mod_install_defaults(
         .unwrap_or_default();
     request.install.auto_install = settings.auto_install;
     request.install.backup_existing = settings.backup_mods;
-    request.install.mods_dir = Some(settings.game_path.join("mods"));
+    request.install.mods_dir = crate::paths::install_dir(resources);
 }
 
 /// Model file of asset `guid` (`OUTPUTMODEL` / `XGETMODELSTRING`,
@@ -1146,7 +1146,10 @@ pub(crate) fn model_path_for_guid(
             let node = loaded.index.node_for_record(record_index, asset)?;
             loaded
                 .document
-                .path_text(node, &["Values", "Object", "Variations", "Item", "Filename"])
+                .path_text(
+                    node,
+                    &["Values", "Object", "Variations", "Item", "Filename"],
+                )
                 .map(|text| text.trim().to_owned())
                 .filter(|text| !text.is_empty())
         })
@@ -1163,7 +1166,14 @@ fn exported_model_path(save: &modtool_features::export::SaveXml) -> Option<Strin
     document
         .path_text(
             operation,
-            &["Asset", "Values", "Object", "Variations", "Item", "Filename"],
+            &[
+                "Asset",
+                "Values",
+                "Object",
+                "Variations",
+                "Item",
+                "Filename",
+            ],
         )
         .map(|text| text.trim().to_owned())
         .filter(|text| !text.is_empty())
@@ -3121,16 +3131,10 @@ impl App {
     /// Tools menu `$M_DEFEMERGENCY`: native `CREATEEMERGENCYGUI` (F41,
     /// 64325–64453). Reads `res/` (`zzzTrigger` template), `EditorFiles/` and
     /// `html/` read-only from the resources; the generated
-    /// `<sorter>zzzTrigger` mod is written to the writable sandbox
-    /// `<settings-app-root>/mod-tools/anno/mods` (deviation: the original
-    /// wrote into `$GGANNOPATH\\mods`; the shipped tree and the user's game
-    /// folder stay untouched).
+    /// `<sorter>zzzTrigger` mod is written to the game `mods` folder
+    /// ([`crate::paths::game_mods_dir`]), as in the original.
     fn open_emergency_dialog(&mut self) {
-        let mods_dir = self
-            .tool_sandbox_root()
-            .join("mod-tools")
-            .join("anno")
-            .join("mods");
+        let mods_dir = crate::paths::game_mods_dir(&self.resources);
         let mut options = crate::emergency_ui::EmergencyOptions::new().with_mods_dir(&mods_dir);
         if let Some(res_dir) = &self.resources.res_dir {
             options = options.with_res_dir(res_dir);
@@ -4622,7 +4626,8 @@ impl App {
         }
         // The description text itself goes to `texts_*.xml`; the asset only
         // stores its GUID (56063).
-        if let Err(error) = model.write_export_references(&mut loaded.document, exported_icon.as_deref())
+        if let Err(error) =
+            model.write_export_references(&mut loaded.document, exported_icon.as_deref())
         {
             notes.push(format!("icon/description reference not written: {error}"));
         }
@@ -5473,12 +5478,16 @@ fn mod_tools_manager(
     lang: Lang,
 ) -> modtool_features::modmanager::ModManager {
     let root = crate::settings_ui::settings_app_root(resources).join("mod-tools");
-    let anno = root.join("anno");
+    let anno = crate::paths::game_dir(resources);
     let language = match lang {
         Lang::English => "english",
         Lang::German => "german",
     };
-    modtool_features::modmanager::ModManager::new(&root, &anno).with_language(language)
+    let mut manager =
+        modtool_features::modmanager::ModManager::new(&root, &anno).with_language(language);
+    // The folder every editor exports to, so new mods show up in the manager.
+    manager.new_mods_dir = crate::paths::new_mods_dir(resources);
+    manager
 }
 
 /// Seed the shipped bundled `res/BonusMods` into the writable `mod-tools`
@@ -5551,8 +5560,8 @@ fn fertility_options(
     let root = crate::settings_ui::settings_app_root(resources).join("mod-tools");
     let mut options = crate::fertility_ui::FertilityOptions::sandbox(parent, lang, resources);
     options.layout.work_dir = root.join("Temp").join("Fertility");
-    options.layout.new_mods_dir = root.join("new_mods");
-    options.layout.game_mods_dir = Some(root.join("anno").join("mods"));
+    options.layout.new_mods_dir = crate::paths::new_mods_dir(resources);
+    options.layout.game_mods_dir = Some(crate::paths::game_mods_dir(resources));
     // `$G_AUTOINSTALL` (38377, default 1) from the settings INI.
     options.auto_install = modtool_features::settings::Settings::load(
         &crate::settings_ui::settings_app_root(resources),
@@ -5635,7 +5644,12 @@ pub(crate) fn free_text_guid(
         return guid;
     };
     // The legacy base allocation ignores `used`.
-    while used.contains(&value) || loaded.catalog.assets.iter().any(|a| a.guid == value.to_string())
+    while used.contains(&value)
+        || loaded
+            .catalog
+            .assets
+            .iter()
+            .any(|a| a.guid == value.to_string())
     {
         value += 1;
     }
@@ -6462,7 +6476,10 @@ mod tests {
         assert!(description.parse::<u32>().unwrap() > 1_400_000_000);
         assert!(exported.contains(&format!("<InfoDescription>{description}</InfoDescription>")));
         let texts = read("data/config/gui/texts_english.xml");
-        assert!(texts.contains(&format!("<GUID>{description}</GUID>")), "{texts}");
+        assert!(
+            texts.contains(&format!("<GUID>{description}</GUID>")),
+            "{texts}"
+        );
         assert!(texts.contains("My new description"), "{texts}");
 
         // Exporting again keeps the GUID.
