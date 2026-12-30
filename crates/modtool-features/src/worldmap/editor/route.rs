@@ -26,7 +26,7 @@ pub struct LoadedRoute {
     pub points: Vec<RoutePoint>,
     /// Number of points before the optional `>64` reduction.
     pub original_count: usize,
-    /// `true` when [`reduce_route_to_max`] was applied.
+    /// `true` when [`thin_route`] was applied.
     pub reduced: bool,
 }
 
@@ -88,16 +88,15 @@ impl WorldMapEditor {
         let xpath = format!("//SplineData/v[Name='{spline_name}']/ApproximationPoints/i");
         let read = read_splines(&self.xml_path, &xpath)?;
         let original_count = read.points.len();
-        let points: Vec<RoutePoint> = read
+        let mut points: Vec<RoutePoint> = read
             .points
             .into_iter()
             .map(|(x, z)| RoutePoint::new(x, z))
             .collect();
-        let (points, reduced) = if self.reduce_splines && points.len() > 64 {
-            (reduce_route_to_max(&points, 64), true)
-        } else {
-            (points, false)
-        };
+        let reduced = self.reduce_splines && points.len() > 64;
+        while self.reduce_splines && points.len() > 64 {
+            thin_route(&mut points);
+        }
         self.selected_connection = Some(ConnectionRef {
             from_guid: from_guid.to_owned(),
             to_guid: to_guid.to_owned(),
@@ -141,9 +140,9 @@ impl WorldMapEditor {
         self.route.clear();
     }
 
-    /// `$BTREDUCE`: halve the route, see [`halve_route`].
+    /// `$BTREDUCE`, see [`thin_route`].
     pub fn reduce_route(&mut self) {
-        self.route = halve_route(&self.route);
+        thin_route(&mut self.route);
     }
 
     /// `$BTSAVE` / `$BTSAVEQUIET` (source 77405–77423): write the current route

@@ -153,6 +153,7 @@ impl WorldMapApp {
         if let Some(editor) = self.editor.as_mut() {
             editor.selected_session = Some(guid.to_owned());
         }
+        self.form.set_enabled_var("$BTCLEAR", false);
         self.refresh_routes();
         self.show_selection();
         self.draw();

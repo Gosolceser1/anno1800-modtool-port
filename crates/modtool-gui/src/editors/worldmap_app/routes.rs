@@ -8,7 +8,6 @@ impl WorldMapApp {
         let form = &self.form;
         form.listview_clear("$CONNECTS");
         form.listview_clear("$WMLIST");
-        form.set_enabled_var("$BTCLEAR", false);
         let Some(editor) = self.editor.as_mut() else {
             return;
         };

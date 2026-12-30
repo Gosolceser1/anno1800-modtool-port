@@ -158,8 +158,7 @@ pub fn fc_to_xml_bytes(fc: &[u8]) -> Result<Vec<u8>, WorldMapError> {
 ///
 /// The `<Content>` wrapper is removed, every `CDATA[<hex>]` block becomes
 /// `CDATA[<int32 LE byte length><bytes>]`, and the result is returned as raw
-/// FC bytes. The conversion works on the text so XML formatting (CRLF, two
-/// spaces) is preserved.
+/// FC bytes.
 pub fn xml_to_fc_bytes(xml: &[u8]) -> Result<Vec<u8>, WorldMapError> {
     let text = std::str::from_utf8(xml)
         .map_err(|error| WorldMapError::MalformedFc(format!("XML is not UTF-8: {error}")))?;
@@ -186,6 +185,13 @@ pub fn xml_to_fc_bytes(xml: &[u8]) -> Result<Vec<u8>, WorldMapError> {
     } else {
         body
     };
+    // `FileDBReader` writes the lines without indentation.
+    let lines: Vec<&str> = inner
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect();
+    let inner = lines.join("\r\n").replace(" />", "/>");
     let bytes = inner.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut index = 0usize;

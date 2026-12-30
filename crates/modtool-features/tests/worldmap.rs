@@ -19,9 +19,9 @@ use modtool_features::worldmap::{
     WorldMapEditor, WorldMapError, WorldMapLayout, build_world_map_model, calc_x, calc_z,
     create_session, disable_alien_sessions, draw_worldmap_routes, fc_to_xml_bytes,
     find_alien_sessions, flag_icon_for_region, flag_icon_for_session, get_direction, get_distance,
-    get_duration, get_session_region, halve_route, layout_preview, new_session_fill,
-    random_session_name, recalc_x, recalc_z, reduce_route_to_max, refresh_connects,
-    route_point_from_pixel, worldmap_route_points, xml_to_fc_bytes,
+    get_duration, get_session_region, layout_preview, new_session_fill, random_session_name,
+    recalc_x, recalc_z, refresh_connects, route_point_from_pixel, thin_route,
+    worldmap_route_points, xml_to_fc_bytes,
 };
 use modtool_mods::GuidRegistry;
 use modtool_tools::common::read_document;
@@ -270,17 +270,20 @@ fn waypoint_reduction_keeps_both_ends() {
     let points: Vec<RoutePoint> = (0..169)
         .map(|index| RoutePoint::new(format!("{}.000000", index), "0.000000"))
         .collect();
-    let halved = halve_route(&points[..5]);
-    assert_eq!(halved.len(), 3);
-    assert_eq!(halved.first().unwrap().x, "0.000000");
-    assert_eq!(halved.last().unwrap().x, "4.000000");
-    assert_eq!(halved[1].x, "2.000000");
-    assert_eq!(halve_route(&points[..2]), points[..2].to_vec());
-    let reduced = reduce_route_to_max(&points, 64);
-    assert!(reduced.len() <= 64, "got {}", reduced.len());
-    assert_eq!(reduced.first().unwrap().x, "0.000000");
-    assert_eq!(reduced.last().unwrap().x, "168.000000");
-    assert!(reduced.len() < points.len());
+    let mut five = points[..5].to_vec();
+    thin_route(&mut five);
+    let kept: Vec<&str> = five.iter().map(|point| point.x.as_str()).collect();
+    assert_eq!(kept, ["0.000000", "1.000000", "3.000000", "4.000000"]);
+    let mut two = points[..2].to_vec();
+    thin_route(&mut two);
+    assert_eq!(two, points[..2]);
+    let mut route = points[..121].to_vec();
+    while route.len() > 64 {
+        thin_route(&mut route);
+    }
+    assert_eq!(route.len(), 55);
+    assert_eq!(route[0], points[0]);
+    assert_eq!(route[54], points[120]);
 }
 
 // ---------------------------------------------------------------------------

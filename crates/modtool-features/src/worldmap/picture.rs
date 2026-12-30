@@ -240,45 +240,13 @@ fn source_over(dst: &mut [u8], argb: u32, coverage: f64) {
     dst[3] = (out_a * 255.0).round().clamp(0.0, 255.0) as u8;
 }
 
-/// Reduce a waypoint list once (the fixed "Reduce waypoints" operation).
-///
-/// The original loop deleted indexes while iterating with a shifting list. The
-/// port keeps the first and last waypoint and every second interior point, so
-/// endpoints are never lost and the list is roughly halved. Lists of two or
-/// fewer points are returned unchanged.
-pub fn halve_route(points: &[RoutePoint]) -> Vec<RoutePoint> {
-    if points.len() <= 2 {
-        return points.to_vec();
-    }
-    let mut out = Vec::with_capacity(points.len() / 2 + 2);
-    out.push(points[0].clone());
-    let mut index = 2usize;
-    while index + 1 < points.len() {
-        out.push(points[index].clone());
-        index += 2;
-    }
-    if out.last() != points.last()
-        && let Some(last) = points.last()
-    {
-        out.push(last.clone());
-    }
-    out
-}
-
-/// Apply [`halve_route`] repeatedly until the route has at most `max_points`.
-///
-/// The legacy load path reduced a route while it had more than 64 points
-/// (`$G_REDUCE_SPLINES`, source 77152–77162). `max_points` below 2 is clamped
-/// to 2.
-pub fn reduce_route_to_max(points: &[RoutePoint], max_points: usize) -> Vec<RoutePoint> {
-    let limit = max_points.max(2);
-    let mut current = points.to_vec();
-    while current.len() > limit {
-        let next = halve_route(&current);
-        if next.len() >= current.len() {
-            break;
+/// Remove about every third waypoint (77155). The rows move up while the
+/// original deletes row 2, 4, 6 and so on. First and last point stay; the original
+/// could lose the end, and its button "Reduce waypoints" (77319) the start.
+pub fn thin_route(points: &mut Vec<RoutePoint>) {
+    for row in (2..points.len().saturating_sub(1)).step_by(2) {
+        if row + 1 < points.len() {
+            points.remove(row);
         }
-        current = next;
     }
-    current
 }
