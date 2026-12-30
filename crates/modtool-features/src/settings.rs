@@ -1845,10 +1845,7 @@ impl Settings {
     }
 
     /// `$BTBASEGUIDINC`/`$BTBASEGUIDDEC` (65653–65660): move by `steps`
-    /// thousand-GUID steps, clamping to `1400000000..=2100000000`.
-    ///
-    /// The original increment capped at `HIGHEST - 1000` and could move
-    /// *down* from values above it; the port clamps to `HIGHEST`.
+    /// thousand-GUID steps; the last thousand is left free for new objects.
     pub fn adjust_base_guid(&mut self, steps: i32) -> u32 {
         let current = if (BASE_GUID_LOWEST..=BASE_GUID_HIGHEST).contains(&self.base_guid) {
             i64::from(self.base_guid)
@@ -1856,7 +1853,10 @@ impl Settings {
             i64::from(DEFAULT_BASE_GUID)
         };
         let target = (current + i64::from(steps) * 1000)
-            .clamp(i64::from(BASE_GUID_LOWEST), i64::from(BASE_GUID_HIGHEST));
+            .clamp(
+                i64::from(BASE_GUID_LOWEST),
+                i64::from(BASE_GUID_HIGHEST) - 1000,
+            );
         self.base_guid = target as u32;
         self.normalize_users();
         self.base_guid

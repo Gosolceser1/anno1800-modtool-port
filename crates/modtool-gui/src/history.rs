@@ -40,6 +40,14 @@ struct State {
     window: Option<Window>,
 }
 
+/// The program closes the window itself ([`CloseOnExit`]). When the thread ends
+/// first, Windows does it: `NativeForm` needs thread data that is gone by then.
+impl Drop for State {
+    fn drop(&mut self) {
+        std::mem::forget(self.window.take());
+    }
+}
+
 thread_local! {
     static STATE: RefCell<State> = RefCell::default();
 }
@@ -52,18 +60,23 @@ pub(crate) struct HistoryContext<'a> {
     pub guid: String,
 }
 
+/// `HISTADDTHIS` (52068)
+pub(crate) fn add(guid: &str, objects: &IconContext) {
+    STATE.with_borrow_mut(|state| {
+        state.history.add(guid);
+        state.refresh(objects);
+    });
+}
+
 /// An editor whose buttons and menu control the history.
 pub(crate) trait HistoryHost {
     fn history_context(&self) -> HistoryContext<'_>;
     /// `LOADOBJECT($GUID)` (72105)
     fn load_from_history(&mut self, guid: &str);
 
-    /// `HISTADDTHIS` (52068), after an object was loaded or saved.
+    /// After an object was loaded.
     fn add_to_history(&self, guid: &str) {
-        STATE.with_borrow_mut(|state| {
-            state.history.add(guid);
-            state.refresh(&self.history_context().objects);
-        });
+        add(guid, &self.history_context().objects);
     }
 
     /// `$BTFINDERCUR` (58590): show or hide the window.
