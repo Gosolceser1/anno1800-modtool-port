@@ -1,9 +1,9 @@
 //! Clone a farm field (`CLONEFARMFIELD`, 57950, form F25): the window asks
 //! which field and for a name; the Farm editor makes the mod.
 
-use std::fs;
 use std::path::Path;
 
+use modtool_core::autoit::read_text;
 use modtool_features::editors::parse_list_ids;
 use windows_sys::Win32::Foundation::HWND;
 
@@ -37,8 +37,8 @@ impl FarmFieldDialog {
     ) -> Result<Self, String> {
         let form = create_form("F25", parent, lang, resources)?;
         form.listview_set_column_width(LIST, 0, 284);
-        let fields = fs::read(editor_files.join("_tFarmfieldsAll/xml.List")).unwrap_or_default();
-        for id in parse_list_ids(&String::from_utf8_lossy(&fields)) {
+        let fields = read_text(editor_files.join("_tFarmfieldsAll/xml.List")).unwrap_or_default();
+        for id in parse_list_ids(&fields) {
             form.listview_add_row(LIST, &[texts.text_for_id(&id), id]);
         }
         Ok(Self {
