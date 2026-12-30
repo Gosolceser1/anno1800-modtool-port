@@ -609,7 +609,7 @@ fn delete_custom_asset_removes_modops_and_gui_text() {
     assert_eq!(
         std::fs::read_to_string(&english).unwrap(),
         "<?xml version=\"1.0\"?><ModOps>\r\n\
-         <ModOp Type=\"add\" Path=\"/TextExport/Texts\">\r\n\r\n\
+         <ModOp Type=\"add\" Path=\"/TextExport/Texts\">\r\n\
          <Text>\r\n<GUID>1400000001</GUID>\r\n<Text>Custom Menu</Text>\r\n</Text>\r\n\
          </ModOp>\r\n</ModOps>"
     );
