@@ -409,8 +409,10 @@ pub const fn forced_style(kind: Kind) -> u32 {
         Kind::Edit => 0x4 | WS_TABSTOP, // ES_MULTILINE | WS_TABSTOP
         Kind::Combo => WS_TABSTOP,
         Kind::ListView => LVS_REPORT | WS_TABSTOP, // read from the running original
-        Kind::Pic => 0xE,    // SS_BITMAP; the image is stretched to the control
-        Kind::Updown => 0x2, // UDS_SETBUDDYINT
+        Kind::Pic => 0xE, // SS_BITMAP; the image is stretched to the control
+        // UDS_SETBUDDYINT | UDS_NOTHOUSANDS. Without the second one the arrow
+        // makes "1,000" of 999, and the original saves that text (59529, 69563).
+        Kind::Updown => 0x2 | 0x80,
         // GUICtrlCreateTab docs: forced $TCS_TOOLTIPS, $WS_TABSTOP, $WS_CLIPSIBLINGS.
         Kind::Tab => TCS_TOOLTIPS | WS_TABSTOP | WS_CLIPSIBLINGS,
         Kind::TabItem => 0,

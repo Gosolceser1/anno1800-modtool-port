@@ -111,7 +111,7 @@ impl IconEditor {
                 form.set_image_rgba(button, &picture);
             }
         }
-        for (instance, low, high) in [("F06-I0017", 1, 128), ("F06-I0020", 0, 255)] {
+        for (instance, low, high) in [("F06-I0017", 1, 512), ("F06-I0020", 0, 255)] {
             if let Some(updown) = form.hwnd_by_instance(instance) {
                 unsafe {
                     SendMessageW(updown, UDM_SETRANGE32, low, high);

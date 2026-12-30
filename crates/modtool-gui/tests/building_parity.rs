@@ -313,7 +313,7 @@ fn check_control(form: &str, spec: &ControlSpec, control: &Value, is_extras: boo
                     assert_eq!(native & 0x100, 0x100, "{id} SS_NOTIFY default");
                 }
             }
-            Kind::Updown => assert!(native & 0x2 != 0 && native & 0xC != 0, "{id} UDS_*"),
+            Kind::Updown => assert!(native & 0x82 == 0x82 && native & 0xC != 0, "{id} UDS_*"),
             Kind::Tab => {
                 // GUICtrlCreateTab: default none, forced $TCS_TOOLTIPS,
                 // $WS_TABSTOP, $WS_CLIPSIBLINGS.

@@ -18,6 +18,8 @@ original that would lose work or show something wrong. Numbers are lines of
 - Cancelling the object picker of a trigger changes nothing.
 - Cancelling "Load" in the history window keeps the list. The original empties it (58530).
 - Tab, Enter and Esc work in the windows. In the original the browser control of the help takes these keys away from every window.
+- The arrows of a number field write 1000. The original writes "1,000" (or "1.000", as Windows is set) into the field, and this text goes into the mod: morale (56069, 56638, 59529), harbour modules (69563).
+- Icon editor: the arrows of "Pen size" stay between 1 and 512. In the original they go below 0, where the pen does nothing (43537).
 - Save is disabled for names that cannot be a folder name.
 - The own mod is not reported as a second user of its own GUID.
 
