@@ -102,6 +102,7 @@ pub mod texts;
 pub mod translations_data;
 pub mod translator_ui;
 pub mod trigger_output;
+pub(crate) mod trigger_panel;
 pub mod trigger_ui;
 pub mod vehicle;
 pub mod vehicle_app;

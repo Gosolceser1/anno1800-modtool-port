@@ -73,13 +73,17 @@ pub(crate) fn row_at(list: HWND, position: usize) -> usize {
     })
 }
 
-/// A row was added at the end of the list.
-pub(crate) fn appended(list: HWND) {
+/// A row was added; a list that sorts itself shows it at `position`. Returns
+/// `false` for a list without own numbering: there the later rows move down.
+pub(crate) fn added(list: HWND, position: usize) -> bool {
     SHOWN.with(|shown| {
-        if let Some(rows) = shown.borrow_mut().get_mut(&(list as isize)) {
-            rows.push(rows.len());
-        }
-    });
+        let mut shown = shown.borrow_mut();
+        let Some(rows) = shown.get_mut(&(list as isize)) else {
+            return false;
+        };
+        rows.insert(position.min(rows.len()), rows.len());
+        true
+    })
 }
 
 /// The rows with these numbers were deleted; the ones after them move up.
@@ -254,8 +258,9 @@ mod tests {
             [row_at(list, 0), row_at(list, 1), row_at(list, 2)],
             [1, 2, 0]
         );
-        appended(list);
-        assert_eq!(position(list, 3), 3);
+        added(list, 1);
+        assert_eq!(position(list, 3), 1);
+        assert_eq!(row_at(list, 2), 2);
         reset(list);
         assert_eq!(position(list, 2), 2);
     }
