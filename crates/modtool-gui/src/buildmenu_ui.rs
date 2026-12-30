@@ -851,15 +851,12 @@ impl BuildMenuContext {
                     .and_then(|path| path.parent().map(Path::to_path_buf))
             })
             .unwrap_or_else(|| PathBuf::from("."));
-        let work_root = match &resources.workspace_root {
-            Some(root) => root.join("target").join("tmp").join("buildmenu-ui"),
-            None => std::env::temp_dir().join("modtool-buildmenu-ui"),
-        };
+        let work_root = crate::paths::home(resources);
         let orig_ef = resources
             .editor_files
             .clone()
             .unwrap_or_else(|| orig_app.join("EditorFiles"));
-        let layout = BuildMenuLayout::new(&work_root, work_root.join("mods"));
+        let layout = BuildMenuLayout::new(&work_root, crate::paths::game_mods_dir(resources));
         let work_ef = layout.editor_files();
         let assets = AssetFiles::new([
             work_ef.join("_tAll"),

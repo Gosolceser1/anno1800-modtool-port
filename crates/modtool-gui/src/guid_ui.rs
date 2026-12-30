@@ -271,14 +271,7 @@ impl GuidManagerOptions {
     /// Writable sandbox used by the Rust GUI: `<workspace>/target/modtool-work`
     /// stands in for the read-only `ModTool_5.5/ModTool` tree.
     pub fn sandbox(parent: HWND, lang: Lang, resources: &Resources) -> Self {
-        let workspace = resources
-            .workspace_root
-            .clone()
-            .unwrap_or_else(|| PathBuf::from("."));
-        let app_dir = workspace
-            .join("target")
-            .join("modtool-work")
-            .join("ModTool");
+        let app_dir = crate::paths::home(resources);
         Self {
             parent,
             lang,

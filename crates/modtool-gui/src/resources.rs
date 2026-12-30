@@ -130,7 +130,25 @@ impl Resources {
             }
         }
         paths.texts_override = texts_override.map(Path::to_path_buf);
+        if !crate::paths::is_test_run() || std::env::var_os("MODTOOL_APP_ROOT").is_some() {
+            paths.use_home(
+                editor_files_override.is_none(),
+                assets_override.is_none() && std::env::var_os("MODTOOL_ASSETS_XML").is_none(),
+            );
+        }
         paths
+    }
+
+    /// Prefer the working copies in the home folder, so every editor sees what
+    /// start-up and the other editors wrote there.
+    fn use_home(&mut self, editor_files: bool, assets: bool) {
+        if editor_files && let Some(dir) = crate::paths::home_editor_files(self) {
+            self.editor_files = Some(dir);
+        }
+        let extracted = crate::paths::home(self).join("source_xml").join("assets.xml");
+        if assets && extracted.is_file() {
+            self.assets = Some(extracted);
+        }
     }
 
     /// Case-insensitive lookup of an original resource file (e.g. `p_oldworld.bmp`).
@@ -216,6 +234,11 @@ impl Resources {
             }
         }
         if let Some(assets) = &self.assets {
+            // `source_xml`: assets.xml and the texts share one folder.
+            let candidate = assets.with_file_name(file);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
             // .../data/config/export/main/asset/assets.xml -> .../data/config/gui
             if let Some(config) = assets.parent().and_then(|p| p.ancestors().nth(3)) {
                 let candidate = config.join("gui").join(file);

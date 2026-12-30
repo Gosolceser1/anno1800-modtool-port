@@ -240,6 +240,7 @@ use modtool_features::triggers::{
 };
 use modtool_mods::{Guid, GuidRegistry};
 
+use crate::editor_tools::*;
 use crate::app::{APP_TITLE, EditorKind, LaunchOptions, Prompt, build_prompt};
 use crate::choice::{QuickChoice, QuickChoiceParams};
 use crate::finder_ui::{FinderCatalog, FinderEntry, FinderOptions};
@@ -890,6 +891,17 @@ fn trigger_pick_from_name(name: &str) -> Option<TriggerTargetKind> {
 }
 
 impl ResearchApp {
+    /// Tool windows shared by all editors.
+    fn tools(&self) -> crate::editor_tools::Tools<'_> {
+        crate::editor_tools::Tools {
+            hwnd: self.form.hwnd,
+            lang: self.lang,
+            resources: &self.resources,
+            texts: &self.texts,
+            loaded: None,
+        }
+    }
+
     pub fn new(opts: LaunchOptions) -> Result<Self, String> {
         let spec =
             extra_form(FORM_ID).ok_or_else(|| format!("native form spec {FORM_ID} is missing"))?;
@@ -904,13 +916,7 @@ impl ResearchApp {
         let texts = resources.load_texts(lang).unwrap_or_default();
         let work_root = match &opts.modtool_dir {
             Some(dir) => dir.clone(),
-            None => resources
-                .workspace_root
-                .clone()
-                .unwrap_or_else(|| std::env::temp_dir().join("modtool-research"))
-                .join("target")
-                .join("tmp")
-                .join("research-app"),
+            None => crate::paths::home(&resources),
         };
         let layout = ResearchLayout::from_app_root(&work_root);
         let form = Self::create_form(spec, &resources, lang, &opts)?;
@@ -1733,29 +1739,6 @@ impl ResearchApp {
         }
     }
 
-    /// Tools menu `$M_DEFGLOBAL`: native `CREATEGLOBALGUI` (F43, 65044–65471).
-    fn open_global_settings_dialog(&mut self) {
-        let app_dir = crate::settings_ui::settings_app_root(&self.resources);
-        let game_dir = modtool_features::settings::Settings::load(&app_dir)
-            .map(|load| load.settings.game_path)
-            .unwrap_or_default();
-        let options = crate::settings_ui::GlobalSettingsOptions::new(
-            self.form.hwnd,
-            self.lang,
-            &self.resources,
-            &app_dir,
-            &game_dir,
-        );
-        if let Err(error) = crate::settings_ui::open_global_settings(options) {
-            message_box(
-                self.form.hwnd,
-                &format!("Could not open the start options: {error}"),
-                APP_TITLE,
-                0x30,
-            );
-        }
-    }
-
     /// Tools menu `$M_DEFSETTINGS`: native `CREATEABOUTGUI` (F44, 65472–65743).
     fn open_about_dialog(&mut self) {
         let app_dir = crate::settings_ui::settings_app_root(&self.resources);
@@ -1772,106 +1755,6 @@ impl ResearchApp {
                 APP_TITLE,
                 0x30,
             );
-        }
-    }
-
-    /// Writable sandbox root for the tool dialogs (`@ScriptDir` equivalent;
-    /// never the read-only shipped `ModTool_5.5/ModTool` tree).
-    fn tool_sandbox_root(&self) -> std::path::PathBuf {
-        crate::settings_ui::settings_app_root(&self.resources)
-    }
-
-    /// Tools menu `$M_DEFSPLITTER`: native `CREATESPLITASSETSGUI` (F50,
-    /// 68571–68690). The dialog gets a writable sandbox `app_dir`
-    /// (`<settings-app-root>/split-app`) seeded with the shipped
-    /// `bin/assetsplit.txt`, `bin/assetsplit.Backup` and
-    /// `bin/used_templates.txt`, so "Edit…" and "Standard" work without
-    /// touching the read-only original `bin/`. `source_xml/` inputs are read
-    /// from the sandbox when prepared, else read-only from the shipped
-    /// `source_xml/` or the live retail extraction (see
-    /// `splitter_readonly_source`).
-    fn open_splitter_dialog(&mut self) {
-        let sandbox = self.tool_sandbox_root().join("split-app");
-        let bin = sandbox.join("bin");
-        if let Some(shipped) = &self.resources.modtool_dir {
-            let source_bin = shipped.join("bin");
-            for name in ["assetsplit.txt", "assetsplit.Backup", "used_templates.txt"] {
-                let target = bin.join(name);
-                let source = source_bin.join(name);
-                if !target.exists() && source.is_file() {
-                    if std::fs::create_dir_all(&bin).is_ok() {
-                        let _ = std::fs::copy(&source, &target);
-                    }
-                }
-            }
-        }
-        let mut options = crate::split_ui::SplitOptions::new().with_app_dir(&sandbox);
-        if !sandbox.join("source_xml").join("assets.xml").is_file() {
-            if let Some(source) = splitter_readonly_source(&self.resources, self.lang) {
-                options = options.with_source(source);
-            }
-        }
-        let _ =
-            crate::split_ui::open_split_assets(self.form.hwnd, self.lang, &self.resources, options);
-    }
-
-    /// Tools menu `$M_DEFEMERGENCY`: native `CREATEEMERGENCYGUI` (F41,
-    /// 64325–64453). Reads `res/` (`zzzTrigger` template), `EditorFiles/` and
-    /// `html/` read-only from the resources; the generated
-    /// `<sorter>zzzTrigger` mod is written to the game `mods` folder
-    /// ([`crate::paths::game_mods_dir`]), as in the original.
-    fn open_emergency_dialog(&mut self) {
-        let mods_dir = crate::paths::game_mods_dir(&self.resources);
-        let mut options = crate::emergency_ui::EmergencyOptions::new().with_mods_dir(&mods_dir);
-        if let Some(res_dir) = &self.resources.res_dir {
-            options = options.with_res_dir(res_dir);
-        }
-        if let Some(editor_files) = &self.resources.editor_files {
-            options = options.with_editor_files_dir(editor_files);
-        }
-        let _ = crate::emergency_ui::open_emergency(
-            self.form.hwnd,
-            self.lang,
-            &self.resources,
-            options,
-        );
-    }
-
-    /// Tools menu `$M_DEFMODMAN` / `$M_DEFCOMPOSE`: native `CREATEMODMANGUI`
-    /// (F42, 64454–64892) and `CREATEJOINGUI` (F40, 63742–64170). The dialogs
-    /// jump to each other (`$BTJUMPCOMPOSER` / `$BTJUMPMODMAN`), so they are
-    /// looped here until one closes. `ModManager` paths live in the writable
-    /// sandbox `<settings-app-root>/mod-tools` (game dir `anno/`), never in
-    /// the shipped `ModTool_5.5/ModTool/new_mods` or the game `mods` folder
-    /// (deviation: read-only original tree).
-    fn open_mod_tools_dialog(&mut self, start_manager: bool) {
-        seed_sandbox_bonus_mods(&self.resources);
-        let manager = mod_tools_manager(&self.resources, self.lang);
-        let mut manager_page = start_manager;
-        loop {
-            if manager_page {
-                let options = crate::modman_ui::ModManOptions::new(manager.clone());
-                match crate::modman_ui::mod_manager(
-                    self.form.hwnd,
-                    self.lang,
-                    &self.resources,
-                    options,
-                ) {
-                    Some(crate::modman_ui::ModManExit::Composer) => manager_page = false,
-                    _ => break,
-                }
-            } else {
-                let options = crate::modman_ui::ComposerOptions::new(manager.clone());
-                match crate::modman_ui::mod_composer(
-                    self.form.hwnd,
-                    self.lang,
-                    &self.resources,
-                    options,
-                ) {
-                    Some(crate::modman_ui::ComposerExit::ModManager) => manager_page = true,
-                    _ => break,
-                }
-            }
         }
     }
 
@@ -1902,26 +1785,6 @@ impl ResearchApp {
         }
     }
 
-    /// Tools menu `$M_DEFGUIDMGR`: native `CREATEGUIDMGR` (F47, 67854–67975).
-    fn open_guid_manager_dialog(&mut self) {
-        let options = guid_manager_options(self.form.hwnd, self.lang, &self.resources);
-        crate::guid_ui::create_guid_manager(options, &self.resources);
-    }
-
-    /// Tools menu `$M_DEFFERTILITY`: native `CREATEFERTILITYGUI` (F29,
-    /// 58707–58795).
-    fn open_fertility_dialog(&mut self) {
-        let options = fertility_options(self.form.hwnd, self.lang, &self.resources);
-        if let Err(error) = crate::fertility_ui::create_fertility_gui(options, &self.resources) {
-            message_box(
-                self.form.hwnd,
-                &format!("Could not open the Fertility Editor: {error}"),
-                APP_TITLE,
-                0x30,
-            );
-        }
-    }
-
     /// Tools menu `$M_IGNOREMODS`: native `CREATEIGNOREGUI` (F27, 58370–58471).
     fn open_ignore_mods_dialog(&mut self) {
         let options = crate::ignore_ui::IgnoreModsOptions::sandbox(
@@ -1936,7 +1799,7 @@ impl ResearchApp {
     /// Preset files are writable copies under `<settings-app-root>/filterxml/`
     /// seeded from the shipped `res/filter_all.txt` / `filter_all.Backup`.
     fn open_xml_search_dialog(&mut self) {
-        let dir = self.tool_sandbox_root().join("filterxml");
+        let dir = self.tools().tool_sandbox_root().join("filterxml");
         let presets = dir.join("filter_all.txt");
         let backup = dir.join("filter_all.Backup");
         let result = {
@@ -2009,36 +1872,6 @@ impl ResearchApp {
         self.show_notice(&format!(
             "Asset {trimmed}: the Research editor cannot load catalog assets by GUID."
         ));
-    }
-
-    /// Tools menu/button `$BTTRANS`: native `GUITRANSLATOR` (F56, 74582–74710).
-    /// `local/trans_<suffix>.xml` is created under the writable
-    /// `<settings-app-root>/translator` sandbox; the shipped `res/trans_ger.xml`
-    /// seed is only read. On changes the game-text dictionary reloads
-    /// (`SETLANG($G_LANG)` equivalent).
-    fn open_translator_dialog(&mut self) {
-        let app_dir = self.tool_sandbox_root().join("translator");
-        let options = crate::translator_ui::TranslatorOptions::new(&app_dir);
-        match crate::translator_ui::gui_translator(
-            self.form.hwnd,
-            self.lang,
-            &self.resources,
-            &options,
-        ) {
-            Ok(outcome) => {
-                if outcome.changed {
-                    self.texts = self.resources.load_texts(self.lang).unwrap_or_default();
-                }
-            }
-            Err(error) => {
-                message_box(
-                    self.form.hwnd,
-                    &format!("Could not open the translation editor: {error}"),
-                    APP_TITLE,
-                    0x30,
-                );
-            }
-        }
     }
 
     fn trigger_current(&self) -> crate::trigger_output::TriggerState {
@@ -2155,15 +1988,15 @@ impl ResearchApp {
             // `CHECKHISTORY` (58473) returns immediately for `$RESEARCHGUI`: no
             // history panel in the Research editor.
             "$M_HIST_DEL" | "$M_HIST_SHOW" => {}
-            "$M_DEFCOMPOSE" => self.open_mod_tools_dialog(false),
-            "$M_DEFMODMAN" => self.open_mod_tools_dialog(true),
-            "$M_DEFFERTILITY" => self.open_fertility_dialog(),
-            "$M_DEFGLOBAL" => self.open_global_settings_dialog(),
+            "$M_DEFCOMPOSE" => self.tools().open_mod_tools_dialog(false),
+            "$M_DEFMODMAN" => self.tools().open_mod_tools_dialog(true),
+            "$M_DEFFERTILITY" => self.tools().open_fertility_dialog(),
+            "$M_DEFGLOBAL" => self.tools().open_global_settings_dialog(),
             "$M_DEFWORLDMAPPER" => self.request_editor(EditorKind::WorldMap),
-            "$M_DEFGUIDMGR" => self.open_guid_manager_dialog(),
-            "$M_DEFEMERGENCY" => self.open_emergency_dialog(),
+            "$M_DEFGUIDMGR" => self.tools().open_guid_manager_dialog(),
+            "$M_DEFEMERGENCY" => self.tools().open_emergency_dialog(),
             "$M_IGNOREMODS" => self.open_ignore_mods_dialog(),
-            "$M_DEFSPLITTER" => self.open_splitter_dialog(),
+            "$M_DEFSPLITTER" => self.tools().open_splitter_dialog(),
             "$M_DEFICONLIB" => self.open_icon_library_dialog(),
             "$M_DEFSETTINGS" => self.open_about_dialog(),
             _ => {}
@@ -2448,7 +2281,11 @@ impl ResearchApp {
             "$BTSWITCHLANG" => self.switch_language(),
             "$BTMINIMIZE" => self.form.minimize(),
             "$DEFCANCEL" => self.close_research(),
-            "$BTTRANS" => self.open_translator_dialog(),
+            "$BTTRANS" => {
+                if self.tools().open_translator_dialog() {
+                    self.reopen();
+                }
+            }
             "$BTFINDER" => self.open_global_finder(),
             // `CHECKHISTORY` returns immediately for `$RESEARCHGUI` (no history
             // panel in the Research editor).
@@ -2475,6 +2312,12 @@ impl ResearchApp {
             return;
         }
         message_box(self.form.hwnd, message, APP_TITLE, 0x40);
+    }
+
+    /// Close this window and open the same editor again.
+    fn reopen(&mut self) {
+        self.next_editor = Some(EditorKind::Research);
+        self.quit = true;
     }
 
     fn request_editor(&mut self, editor: EditorKind) {
@@ -4246,218 +4089,4 @@ impl ResearchApp {
         }
         let _ = std::fs::write(&path, out);
     }
-}
-
-/// Read-only `SOURCE_XML` inputs for the Asset Splitter when the sandbox has no
-/// prepared `source_xml/`: prefer the shipped `source_xml/`, else the live
-/// retail extraction (`target/retail-current`, `extract-latest` layout).
-/// Mirrors `split_ui::derive_split_source` (including the `texts_german.xml`
-/// fallback) and never writes to these locations.
-fn splitter_readonly_source(
-    resources: &Resources,
-    lang: Lang,
-) -> Option<modtool_anno::legacy_split::LocalSource> {
-    let language = match lang {
-        Lang::English => "english",
-        Lang::German => "german",
-    };
-    if let Some(dir) = &resources.modtool_dir {
-        let root = dir.join("source_xml");
-        if root.join("assets.xml").is_file() {
-            let mut texts = root.join(format!("texts_{language}.xml"));
-            if !texts.is_file() {
-                let german = root.join("texts_german.xml");
-                if german.is_file() {
-                    texts = german;
-                }
-            }
-            let texts = if texts.is_file() { Some(texts) } else { None };
-            return Some(modtool_anno::legacy_split::LocalSource {
-                assets: root.join("assets.xml"),
-                templates: root.join("templates.xml"),
-                properties: root.join("properties.xml"),
-                texts,
-            });
-        }
-    }
-    if let Some(workspace) = &resources.workspace_root {
-        let retail = workspace.join("target").join("retail-current");
-        let assets = retail.join("data33/data/config/export/main/asset/assets.xml");
-        if assets.is_file() {
-            let mut texts = retail.join(format!("data33/data/config/gui/texts_{language}.xml"));
-            if !texts.is_file() {
-                let german = retail.join("data33/data/config/gui/texts_german.xml");
-                if german.is_file() {
-                    texts = german;
-                }
-            }
-            let texts = if texts.is_file() { Some(texts) } else { None };
-            return Some(modtool_anno::legacy_split::LocalSource {
-                assets,
-                templates: retail.join("data27/data/config/export/main/asset/templates.xml"),
-                properties: retail.join("data31/data/config/export/main/asset/properties.xml"),
-                texts,
-            });
-        }
-    }
-    None
-}
-
-/// `ModManager` rooted in the writable tool sandbox
-/// (`<settings-app-root>/mod-tools`, game dir `anno/`), never the shipped
-/// `ModTool_5.5/ModTool/new_mods` or the user's game `mods` folder (deviation:
-/// keeps the read-only original tree hash-identical).
-fn mod_tools_manager(
-    resources: &Resources,
-    lang: Lang,
-) -> modtool_features::modmanager::ModManager {
-    let root = crate::settings_ui::settings_app_root(resources).join("mod-tools");
-    let anno = crate::paths::game_dir(resources);
-    let language = match lang {
-        Lang::English => "english",
-        Lang::German => "german",
-    };
-    let mut manager =
-        modtool_features::modmanager::ModManager::new(&root, &anno).with_language(language);
-    // The folder every editor exports to, so new mods show up in the manager.
-    manager.new_mods_dir = crate::paths::new_mods_dir(resources);
-    manager
-}
-
-/// Seed the shipped bundled `res/BonusMods` into the writable `mod-tools`
-/// sandbox once, so source mode 3 of the MOD manager lists the bundled bonus
-/// mods without reading or writing the read-only shipped tree.
-fn seed_sandbox_bonus_mods(resources: &Resources) {
-    let sandbox = crate::settings_ui::settings_app_root(resources)
-        .join("mod-tools")
-        .join("res")
-        .join("BonusMods");
-    if sandbox.exists() {
-        return;
-    }
-    let Some(shipped) = &resources.modtool_dir else {
-        return;
-    };
-    let source = shipped.join("res").join("BonusMods");
-    if source.is_dir() {
-        let _ = copy_sandbox_tree(&source, &sandbox);
-    }
-}
-
-/// Recursive copy used to seed the writable tool sandbox from read-only
-/// shipped resources. Never overwrites existing sandbox files.
-fn copy_sandbox_tree(source: &std::path::Path, target: &std::path::Path) -> std::io::Result<()> {
-    std::fs::create_dir_all(target)?;
-    for entry in std::fs::read_dir(source)? {
-        let entry = entry?;
-        let from = entry.path();
-        let to = target.join(entry.file_name());
-        if entry.file_type()?.is_dir() {
-            copy_sandbox_tree(&from, &to)?;
-        } else if entry.file_type()?.is_file() && !to.exists() {
-            std::fs::copy(&from, &to)?;
-        }
-    }
-    Ok(())
-}
-
-/// Opening options for `CREATEGUIDMGR` (F47) in the writable MOD-tools
-/// sandbox: `new_mods` is shared with the MOD composer (`$M_DEFMODMAN` /
-/// `$M_DEFCOMPOSE`) and the fertility editor, and `guids.cache` lives in the
-/// sandbox `Temp/` — never the shipped `ModTool_5.5/ModTool` tree.
-fn guid_manager_options(
-    parent: HWND,
-    lang: Lang,
-    resources: &Resources,
-) -> crate::guid_ui::GuidManagerOptions {
-    let root = crate::settings_ui::settings_app_root(resources).join("mod-tools");
-    crate::guid_ui::GuidManagerOptions {
-        parent,
-        lang,
-        new_mods_dir: root.join("new_mods"),
-        cache_path: root.join("Temp").join("guids.cache"),
-        suppress_dialogs: false,
-    }
-}
-
-/// Opening options for `CREATEFERTILITYGUI` (F29): the module's sandbox
-/// layout keeps the pristine `EditorFiles/Fertility` template read-only from
-/// the resources, while the working copy, `new_mods` and the auto-install game
-/// `mods` folder live in the writable `<settings-app-root>/mod-tools` sandbox
-/// (deviation: the original installed into `$GGANNOPATH\mods`; the shipped
-/// tree and the user's game folder stay untouched).
-fn fertility_options(
-    parent: HWND,
-    lang: Lang,
-    resources: &Resources,
-) -> crate::fertility_ui::FertilityOptions {
-    let root = crate::settings_ui::settings_app_root(resources).join("mod-tools");
-    let mut options = crate::fertility_ui::FertilityOptions::sandbox(parent, lang, resources);
-    options.layout.work_dir = root.join("Temp").join("Fertility");
-    options.layout.new_mods_dir = crate::paths::new_mods_dir(resources);
-    options.layout.game_mods_dir = Some(crate::paths::game_mods_dir(resources));
-    // `$G_AUTOINSTALL` (38377, default 1) from the settings INI.
-    options.auto_install = modtool_features::settings::Settings::load(
-        &crate::settings_ui::settings_app_root(resources),
-    )
-    .map(|load| load.settings.auto_install)
-    .unwrap_or(true);
-    options
-}
-
-/// Writable working `EditorFiles` root for `FINDTRIGGERS` / `IMPORTTRIGGERS`:
-/// `<settings_app_root>/trigger-work/EditorFiles` seeded with the small
-/// read-only caches from the shipped `EditorFiles` (`Trigger/`, `_tTriggers/`,
-/// `_lAssets/`, `_lAssets_Items/`). Cache writes (`SAVETRIGGERS`) therefore land
-/// in the sandbox, never in `ModTool_5.5/`.
-fn trigger_editor_files(resources: &Resources) -> Option<std::path::PathBuf> {
-    let shipped = resources.editor_files.as_ref()?;
-    let root = crate::settings_ui::settings_app_root(resources)
-        .join("trigger-work")
-        .join("EditorFiles");
-    for relative in ["Trigger", "_tTriggers", "_lAssets", "_lAssets_Items"] {
-        let source = shipped.join(relative);
-        if source.is_dir() {
-            let _ = copy_sandbox_tree(&source, &root.join(relative));
-        }
-    }
-    let _ = std::fs::create_dir_all(root.join("Trigger"));
-    Some(root)
-}
-
-/// Asset-pool index for `FINDTRIGGERS` (`FINDINASSETPOOL`): empty when the
-/// shipped `EditorFiles/_tAll` pool-file cache is absent.
-fn trigger_asset_pools(
-    resources: &Resources,
-    scope: crate::trigger_output::AssetPoolScope,
-) -> (crate::trigger_output::AssetPoolIndex, Vec<String>) {
-    let Some(shipped) = resources.editor_files.as_ref() else {
-        return (Default::default(), Vec::new());
-    };
-    if !shipped.join("_tAll").is_dir() {
-        return (Default::default(), Vec::new());
-    }
-    match crate::trigger_output::load_asset_pools(shipped, scope) {
-        Ok(pools) => {
-            let warnings = pools.warnings().to_vec();
-            (pools, warnings)
-        }
-        Err(error) => (Default::default(), vec![error]),
-    }
-}
-
-fn show_trigger_warnings(parent: HWND, warnings: &[String]) {
-    if warnings.is_empty() {
-        return;
-    }
-    let mut lines: Vec<String> = warnings.iter().take(6).cloned().collect();
-    if warnings.len() > 6 {
-        lines.push(format!("... and {} more warning(s)", warnings.len() - 6));
-    }
-    message_box(
-        parent,
-        &format!("Trigger warnings:\n{}", lines.join("\n")),
-        APP_TITLE,
-        0x30,
-    );
 }

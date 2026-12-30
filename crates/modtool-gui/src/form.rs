@@ -12,6 +12,9 @@
 //! the real Win32 creation parameters. The same runtime is used for every form
 //! (the Product form is the first complete port; QuickLoad has its own table).
 
+use std::collections::HashMap;
+use std::sync::RwLock;
+
 use crate::translations_data::TR_DE;
 
 /// Design-space rectangle in AutoIt pixels.
@@ -276,6 +279,9 @@ impl ControlSpec {
 
     /// English or German visible text.
     pub fn text(self, lang: Lang) -> &'static str {
+        if let Some(text) = user_translation(lang, self.text_en) {
+            return text;
+        }
         match lang {
             Lang::English => self.text_en,
             Lang::German => self.text_de,
@@ -284,6 +290,9 @@ impl ControlSpec {
 
     /// English or German tooltip text.
     pub fn tooltip(self, lang: Lang) -> &'static str {
+        if let Some(text) = user_translation(lang, self.tooltip_en) {
+            return text;
+        }
         match lang {
             Lang::English => self.tooltip_en,
             Lang::German => self.tooltip_de,
@@ -528,6 +537,9 @@ pub fn is_drag_handle(spec: &ControlSpec) -> bool {
 ///   starting with `<<` is unwrapped (`StringTrimLeft(StringTrimRight($TEXT,
 ///   2), 2)`, 51883–51885), e.g. `"<<perk_x>>"` → `"perk_x"`.
 pub fn translate(lang: Lang, key: &str) -> String {
+    if let Some(text) = user_translation(lang, key) {
+        return text.to_owned();
+    }
     match lang {
         Lang::English => key.to_owned(),
         Lang::German => match lookup_de(key) {
@@ -535,6 +547,52 @@ pub fn translate(lang: Lang, key: &str) -> String {
             None => strip_angle_wrapper(key),
         },
     }
+}
+
+/// Interface texts the user changed in the translator (`local\trans_*.xml`),
+/// per language. Only entries that differ from the built-in texts are kept.
+type UserTranslations = [HashMap<String, &'static str>; 2];
+static USER_TRANSLATIONS: RwLock<Option<UserTranslations>> = RwLock::new(None);
+
+fn user_translation(lang: Lang, key: &str) -> Option<&'static str> {
+    if key.is_empty() {
+        return None;
+    }
+    let guard = USER_TRANSLATIONS
+        .read()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    guard.as_ref()?[lang as usize].get(key).copied()
+}
+
+/// `CREATEGUITRANS` (44195): load the texts changed by the user from
+/// `<app_dir>\local`. Call it at start-up and after the translator closes.
+pub fn load_user_translations(app_dir: &std::path::Path) {
+    let load = |lang: Lang| {
+        let path = app_dir
+            .join("local")
+            .join(format!("trans_{}.xml", lang.suffix()));
+        let rows = modtool_features::translation::GuiTranslations::load(&path)
+            .map(|file| file.translation_rows())
+            .unwrap_or_default();
+        let mut changed = HashMap::new();
+        for (key, text) in rows {
+            let built_in = match lang {
+                Lang::English => Some(key.as_str()),
+                Lang::German => lookup_de(&key),
+            };
+            if built_in != Some(text.as_str()) {
+                // Labels keep `&'static str`; the file is only read again after
+                // the user edits it, so this stays small.
+                let text: &'static str = Box::leak(text.replace("\\n", "\r\n").into_boxed_str());
+                changed.insert(key, text);
+            }
+        }
+        changed
+    };
+    let loaded = [load(Lang::English), load(Lang::German)];
+    *USER_TRANSLATIONS
+        .write()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(loaded);
 }
 
 /// `<<...>>` fallback of `GUI_TRANSLATE` (51883–51885): AutoIt checks

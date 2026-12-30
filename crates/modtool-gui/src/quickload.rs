@@ -677,7 +677,7 @@ pub struct QuickLoad {
 /// `MODTOOL_APP_ROOT` / the system temp dir), never in the read-only shipped
 /// `ModTool_5.5` tree.
 pub fn quickload_work_root(resources: &Resources) -> PathBuf {
-    crate::settings_ui::settings_app_root(resources).join("quickload")
+    crate::paths::home(resources)
 }
 
 /// Writable sandbox path of the `_gFilterObjects/xml.list` result cache
@@ -3267,7 +3267,7 @@ impl QuickLoad {
         let work_root = quickload_work_root(env.resources);
         let editor_root = work_root.join("EditorFiles");
         let new_mods_root = work_root.join("new_mods");
-        let anno_mods_root = work_root.join("mods");
+        let anno_mods_root = crate::paths::game_mods_dir(env.resources);
         let mut deleted_any = false;
         let mut warnings: Vec<String> = Vec::new();
         if guid.is_empty() || !guid.bytes().all(|byte| byte.is_ascii_digit()) {

@@ -3294,13 +3294,7 @@ fn load_names(resources: &Resources, lang: Lang) -> GameTextDictionary {
 fn default_config(resources: &Resources, opts: &LaunchOptions) -> DocklandsConfig {
     let workspace_dir = std::env::var_os("MODTOOL_DOCKLANDS_WORKSPACE")
         .map(PathBuf::from)
-        .or_else(|| {
-            resources
-                .workspace_root
-                .as_ref()
-                .map(|root| root.join("target").join("tmp").join("docklands_workspace"))
-        })
-        .unwrap_or_else(|| std::env::temp_dir().join("modtool_docklands_workspace"));
+        .unwrap_or_else(|| crate::paths::home(resources).join("Temp").join("Docklands"));
     if let Some(modtool) = &resources.modtool_dir {
         let editor_files = resources
             .editor_files
@@ -3308,7 +3302,7 @@ fn default_config(resources: &Resources, opts: &LaunchOptions) -> DocklandsConfi
             .unwrap_or_else(|| modtool.join("EditorFiles"));
         DocklandsConfig::new(modtool)
             .with_source_dir(editor_files.join("TradeContractFeature"))
-            .with_editor_files_dir(workspace_dir.join("EditorFiles"))
+            .with_editor_files_dir(crate::paths::home(resources).join("EditorFiles"))
             .with_workspace_dir(workspace_dir.clone())
             // Deviation: the legacy default `@ScriptDir\new_mods` would write
             // into the read-only shipped distribution; exports default to the
@@ -3316,9 +3310,9 @@ fn default_config(resources: &Resources, opts: &LaunchOptions) -> DocklandsConfi
             .with_mods_root(
                 opts.auto_save
                     .clone()
-                    .unwrap_or_else(|| workspace_dir.join("new_mods")),
+                    .unwrap_or_else(|| crate::paths::new_mods_dir(resources)),
             )
-            .with_graphics_dir(workspace_dir.join("modgraphics"))
+            .with_graphics_dir(crate::paths::home(resources).join("modgraphics"))
     } else {
         DocklandsConfig::new(&workspace_dir)
             .with_source_dir(
@@ -3326,14 +3320,14 @@ fn default_config(resources: &Resources, opts: &LaunchOptions) -> DocklandsConfi
                     .join("EditorFiles")
                     .join("TradeContractFeature"),
             )
-            .with_editor_files_dir(workspace_dir.join("EditorFiles"))
+            .with_editor_files_dir(crate::paths::home(resources).join("EditorFiles"))
             .with_workspace_dir(workspace_dir.clone())
             .with_mods_root(
                 opts.auto_save
                     .clone()
-                    .unwrap_or_else(|| workspace_dir.join("new_mods")),
+                    .unwrap_or_else(|| crate::paths::new_mods_dir(resources)),
             )
-            .with_graphics_dir(workspace_dir.join("modgraphics"))
+            .with_graphics_dir(crate::paths::home(resources).join("modgraphics"))
     }
 }
 

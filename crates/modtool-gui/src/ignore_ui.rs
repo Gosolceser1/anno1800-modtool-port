@@ -192,17 +192,10 @@ impl IgnoreModsOptions {
     /// and `MODTOOL_GAME_DIR` (or `<workspace>/target/worldmap-game`) stands
     /// in for `$GGANNOPATH`.
     pub fn sandbox(parent: HWND, lang: Lang, resources: &Resources) -> Self {
-        let workspace = resources
-            .workspace_root
-            .clone()
-            .unwrap_or_else(|| PathBuf::from("."));
-        let app_dir = workspace
-            .join("target")
-            .join("modtool-work")
-            .join("ModTool");
+        let app_dir = crate::paths::home(resources);
         let game_dir = std::env::var_os("MODTOOL_GAME_DIR")
             .map(PathBuf::from)
-            .unwrap_or_else(|| workspace.join("target").join("worldmap-game"));
+            .unwrap_or_else(|| crate::paths::game_dir(resources));
         let mods_dir = game_dir.join("mods");
         let cache_path = app_dir.join("Temp").join("ignore.cache");
         let build_menu = prepare_sandbox_build_menu(resources, &app_dir, &mods_dir);

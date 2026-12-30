@@ -47,6 +47,7 @@ pub mod cropsession_ui;
 pub mod demand_ui;
 pub mod dialogs;
 pub mod docklands_app;
+pub(crate) mod editor_tools;
 pub mod effectlist_ui;
 pub mod emergency_ui;
 pub mod fertility_ui;

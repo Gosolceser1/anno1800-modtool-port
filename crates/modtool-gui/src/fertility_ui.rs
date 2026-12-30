@@ -236,14 +236,7 @@ impl FertilityLayout {
     /// holds `Temp/Fertility` and `new_mods`; the template is the shipped
     /// read-only `EditorFiles/Fertility` (or `EditorFiles` override).
     pub fn sandbox(resources: &Resources) -> Self {
-        let workspace = resources
-            .workspace_root
-            .clone()
-            .unwrap_or_else(|| PathBuf::from("."));
-        let app_dir = workspace
-            .join("target")
-            .join("modtool-work")
-            .join("ModTool");
+        let app_dir = crate::paths::home(resources);
         let editor_files = resources
             .editor_files
             .clone()
@@ -256,7 +249,7 @@ impl FertilityLayout {
             .unwrap_or_else(|| app_dir.join("EditorFiles"));
         let game_dir = std::env::var_os("MODTOOL_GAME_DIR")
             .map(PathBuf::from)
-            .unwrap_or_else(|| workspace.join("target").join("worldmap-game"));
+            .unwrap_or_else(|| crate::paths::game_dir(resources));
         Self {
             work_dir: app_dir.join("Temp").join("Fertility"),
             template_dir: editor_files.join("Fertility"),

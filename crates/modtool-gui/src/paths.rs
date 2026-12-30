@@ -68,6 +68,84 @@ pub fn new_mods_dir(resources: &Resources) -> PathBuf {
     settings_app_root(resources).join("new_mods")
 }
 
+/// The writable ModTool folder (`@ScriptDir`): settings, `Temp`, `EditorFiles`,
+/// `new_mods`, `modgraphics` and `source_xml`. The shipped folder stays
+/// read-only and provides `res`, `bin` and `html`.
+pub fn home(resources: &Resources) -> PathBuf {
+    settings_app_root(resources)
+}
+
+/// Marker for a complete copy of the shipped working files.
+const HOME_READY: &str = "EditorFiles/.seeded";
+
+/// `EditorFiles` of the home folder, once [`prepare_home`] has filled it.
+pub(crate) fn home_editor_files(resources: &Resources) -> Option<PathBuf> {
+    let home = home(resources);
+    home.join(HOME_READY)
+        .is_file()
+        .then(|| home.join("EditorFiles"))
+}
+
+/// First start: copy the shipped files that ModTool changes while it runs into
+/// the home folder. The marker is written last, so an interrupted copy is
+/// repeated. Existing files are never replaced.
+pub fn prepare_home(resources: &Resources) -> Result<(), String> {
+    let home = home(resources);
+    let marker = home.join(HOME_READY);
+    let Some(shipped) = resources
+        .modtool_dir
+        .as_ref()
+        .filter(|_| !marker.is_file())
+    else {
+        return Ok(());
+    };
+    let copy = |relative: &str| {
+        let source = shipped.join(relative);
+        let target = home.join(relative);
+        let result = if source.is_dir() {
+            copy_missing(&source, &target)
+        } else if source.is_file() && !target.exists() {
+            target
+                .parent()
+                .map_or(Ok(()), std::fs::create_dir_all)
+                .and_then(|()| std::fs::copy(&source, &target).map(drop))
+        } else {
+            Ok(())
+        };
+        result.map_err(|error| format!("cannot copy {relative} to {}: {error}", home.display()))
+    };
+    for relative in [
+        "EditorFiles",
+        "local",
+        "res/BonusMods",
+        "bin/assetsplit.txt",
+        "bin/assetsplit.Backup",
+        "bin/used_templates.txt",
+    ] {
+        copy(relative)?;
+    }
+    for folder in ["Temp", "new_mods", "new_mods_packages", "modgraphics"] {
+        std::fs::create_dir_all(home.join(folder))
+            .map_err(|error| format!("cannot create {folder}: {error}"))?;
+    }
+    std::fs::write(&marker, "").map_err(|error| format!("{}: {error}", marker.display()))
+}
+
+/// Recursive copy that keeps files which already exist in `target`.
+pub(crate) fn copy_missing(source: &Path, target: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(target)?;
+    for entry in std::fs::read_dir(source)? {
+        let entry = entry?;
+        let to = target.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_missing(&entry.path(), &to)?;
+        } else if !to.exists() {
+            std::fs::copy(entry.path(), &to)?;
+        }
+    }
+    Ok(())
+}
+
 /// Copy the mod folder `source` to `target_dir/name`, replacing an existing
 /// one only after the copy is complete, so a failure keeps the old mod.
 pub fn replace_mod(source: &Path, target_dir: &Path, name: &str) -> Result<PathBuf, String> {
