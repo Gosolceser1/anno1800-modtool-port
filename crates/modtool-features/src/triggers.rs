@@ -3047,6 +3047,16 @@ impl AssetPoolIndex {
         editor_files_root: &Path,
         scope: AssetPoolScope,
     ) -> Result<Self, TriggerError> {
+        Self::from_legacy_cache_with(editor_files_root, scope, &mut |_, _| {})
+    }
+
+    /// Like [`Self::from_legacy_cache`]; `progress` gets the percentage and the
+    /// name of every file (`_PROGRESSSET` in 63131).
+    pub fn from_legacy_cache_with(
+        editor_files_root: &Path,
+        scope: AssetPoolScope,
+        progress: &mut dyn FnMut(usize, &str),
+    ) -> Result<Self, TriggerError> {
         let directory = editor_files_root.join(scope.directory());
         let list_path = find_cache_list(&directory)?;
         let list_bytes = fs::read(&list_path).map_err(|source| TriggerError::Read {
@@ -3056,11 +3066,13 @@ impl AssetPoolIndex {
         let list_text = decode_legacy_text(&list_bytes);
         let all_dir = editor_files_root.join("_tAll");
         let mut index = Self::default();
-        for line in list_text.lines() {
+        let count = list_text.lines().count().max(1);
+        for (line_index, line) in list_text.lines().enumerate() {
             let name = line.trim();
             if name.is_empty() {
                 continue;
             }
+            progress(100 * (line_index + 1) / count, name);
             if name.contains('/') || name.contains('\\') || name == "." || name == ".." {
                 index
                     .warnings

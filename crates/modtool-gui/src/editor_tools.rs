@@ -834,6 +834,7 @@ pub(crate) fn trigger_editor_files(resources: &Resources) -> Option<std::path::P
 pub(crate) fn trigger_asset_pools(
     resources: &Resources,
     scope: crate::trigger_output::AssetPoolScope,
+    progress: &mut dyn FnMut(usize, &str),
 ) -> (crate::trigger_output::AssetPoolIndex, Vec<String>) {
     let Some(shipped) = resources.editor_files.as_ref() else {
         return (Default::default(), Vec::new());
@@ -841,7 +842,7 @@ pub(crate) fn trigger_asset_pools(
     if !shipped.join("_tAll").is_dir() {
         return (Default::default(), Vec::new());
     }
-    match crate::trigger_output::load_asset_pools(shipped, scope) {
+    match crate::trigger_output::load_asset_pools(shipped, scope, progress) {
         Ok(pools) => {
             let warnings = pools.warnings().to_vec();
             (pools, warnings)

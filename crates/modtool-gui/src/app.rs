@@ -3531,15 +3531,8 @@ impl App {
     /// `$BTRELOAD` (72197): forget the quick files and open the editor again.
     fn reload_current(&mut self) {
         clear_quick_sandbox(&self.resources);
-        let Some(guid) = self.model.as_ref().map(|model| model.guid.clone()) else {
-            return;
-        };
-        let Some(loaded) = self.loaded.as_ref() else {
-            return;
-        };
-        if let Some(index) = loaded.find_object(&guid) {
-            self.load_product_record(index, &guid, false);
-        }
+        self.next_editor = Some(EditorKind::Product);
+        self.quit = true;
     }
 
     /// `$BTSWITCHLANG` (72187): ModTool starts again in the chosen language.

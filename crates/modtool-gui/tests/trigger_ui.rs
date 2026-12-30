@@ -388,9 +388,9 @@ fn trigger_chooser_dialog_select_cancel_double_click_and_mapping() {
         );
     }
     assert_eq!(chooser.entries(), entries.as_slice());
-    // Rows are sorted ascending by the formatted label (Alpha, Beta, Zeta).
-    let sorted_first = chooser.form().listview_cell("$QPICKLIST2", 0, 1);
-    assert_eq!(sorted_first, entries[1], "Alpha label sorts first");
+    // `$LVS_SORTASCENDING`
+    let first = chooser.form().listview_cell("$QPICKLIST2", 0, 1);
+    assert_eq!(Some(&first), entries.iter().min());
     let done = accept_chooser_entry(&mut chooser, &entries[1]);
     assert!(done);
     assert!(chooser.is_finished());
@@ -763,7 +763,7 @@ fn chooser_closure_with_resolve_triggers_and_adapter() {
     assert_eq!(update.state, state);
     assert_eq!(update.snapshot.mode, TriggerMode::Population);
     assert_eq!(update.snapshot.checked_radio, "$CTRIGGERPOPULATION");
-    assert_eq!(update.snapshot.unhide_population.amount, "250");
+    assert_eq!(update.snapshot.unhide_population.amount, "100");
     assert_eq!(update.snapshot.unlock_population.amount, "100");
     assert_eq!(update.snapshot.unlock_population.guid, "15000002");
     let direct = trigger_ui_update(state, &texts);

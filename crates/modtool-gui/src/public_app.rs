@@ -2122,15 +2122,11 @@ impl PublicApp {
         }
     }
 
-    /// `$BTRELOAD` (72197): forget the quick files and load the object again.
+    /// `$BTRELOAD` (72197): forget the quick files and open the editor again.
     fn reload_current(&mut self) {
         clear_quick_sandbox(&self.resources);
-        let record = self
-            .source_guid()
-            .and_then(|guid| self.loaded.as_ref()?.find_object(&guid));
-        if let Some(record) = record {
-            self.load_record(record);
-        }
+        self.next_editor = Some(EditorKind::Public);
+        self.quit = true;
     }
 
     /// `$BTSWITCHLANG` (72187): ModTool starts again in the chosen language.

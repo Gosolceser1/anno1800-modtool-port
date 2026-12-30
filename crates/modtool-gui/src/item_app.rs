@@ -3357,7 +3357,7 @@ impl ItemApp {
         let store = crate::trigger_output::TriggerCacheStore::new(&root)
             .with_base_guid(modtool_features::export::BASE_GUID_LOWEST);
         let scope = self.trigger_pool_scope();
-        let (pools, mut warnings) = trigger_asset_pools(&self.resources, scope);
+        let (pools, mut warnings) = trigger_asset_pools(&self.resources, scope, &mut |_, _| {});
         let report = match crate::trigger_ui::resolve_triggers_with_picker(
             self.form.hwnd,
             self.lang,
