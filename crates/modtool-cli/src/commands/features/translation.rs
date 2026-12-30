@@ -7,6 +7,7 @@ pub(super) fn translation_create(
     app_dir: &Option<PathBuf>,
     seed: &Option<PathBuf>,
     overwrite: bool,
+    json: bool,
 ) -> Result<()> {
     let seed_path = match (seed, app_dir) {
         (Some(seed), _) => seed.clone(),
@@ -40,7 +41,7 @@ pub(super) fn translation_create(
         "already_present": report.already_present,
         "seed_gui_entries": report.seed_gui_entries,
     });
-    if *json {
+    if json {
         println!("{}", serde_json::to_string_pretty(&value)?);
     } else {
         println!(
@@ -60,7 +61,7 @@ pub(super) fn translation_create(
     Ok(())
 }
 
-pub(super) fn translation_rows(file: &Path) -> Result<()> {
+pub(super) fn translation_rows(file: &Path, json: bool) -> Result<()> {
     if !file.is_file() {
         bail!("translation file not found: {}", file.display());
     }
@@ -75,7 +76,7 @@ pub(super) fn translation_rows(file: &Path) -> Result<()> {
             .map(|(gui, trans)| json!({"gui": gui, "trans": trans}))
             .collect::<Vec<_>>(),
     });
-    if *json {
+    if json {
         println!("{}", serde_json::to_string_pretty(&value)?);
     } else {
         println!(
@@ -96,6 +97,7 @@ pub(super) fn translation_reset(
     app_dir: &Option<PathBuf>,
     lang: &Option<String>,
     overwrite: bool,
+    json: bool,
 ) -> Result<()> {
     let seed_path = match (seed, app_dir) {
         (Some(seed), _) => seed.clone(),
@@ -148,7 +150,7 @@ pub(super) fn translation_reset(
         "copied_legacy_seed": report.copied_legacy_seed,
         "added": report.added,
     });
-    if *json {
+    if json {
         println!("{}", serde_json::to_string_pretty(&value)?);
     } else if report.copied_legacy_seed {
         println!(

@@ -2,7 +2,7 @@
 
 use super::*;
 
-pub(super) fn guid_scan(root: &Path) -> Result<()> {
+pub(super) fn guid_scan(root: &Path, json: bool) -> Result<()> {
     if !root.is_dir() {
         bail!("mods folder is not a directory: {}", root.display());
     }
@@ -26,7 +26,7 @@ pub(super) fn guid_scan(root: &Path) -> Result<()> {
         "skipped_sep_mods": scan.skipped_sep_mods,
         "warnings": scan.warnings,
     });
-    if *json {
+    if json {
         println!("{}", serde_json::to_string_pretty(&value)?);
     } else {
         println!(
@@ -64,13 +64,14 @@ pub(super) fn guid_scan(root: &Path) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn guid_check(
+pub(super) fn check(
     paths: &[PathBuf],
     mods_dirs: &[PathBuf],
     guids: &[String],
     cache: &Option<PathBuf>,
     docklands_texts: &Option<PathBuf>,
     base_guid: u32,
+    json: bool,
 ) -> Result<()> {
     if base_guid == 0 || base_guid >= VALID_GUID_MAX_EXCLUSIVE {
         bail!("--base-guid must be in 1..{VALID_GUID_MAX_EXCLUSIVE}, got {base_guid}");
@@ -249,7 +250,7 @@ pub(super) fn guid_check(
         "mods": mods_json,
         "files": files_json,
     });
-    if *json {
+    if json {
         println!("{}", serde_json::to_string_pretty(&value)?);
     } else {
         print_guid_check_text(&value);
@@ -265,6 +266,7 @@ pub(super) fn guid_release_preview(
     target_prefix: &Option<String>,
     docklands_texts: &Option<PathBuf>,
     base_guid: u32,
+    json: bool,
 ) -> Result<()> {
     if base_guid == 0 || base_guid >= VALID_GUID_MAX_EXCLUSIVE {
         bail!("--base-guid must be in 1..{VALID_GUID_MAX_EXCLUSIVE}, got {base_guid}");
@@ -342,7 +344,7 @@ pub(super) fn guid_release_preview(
         "rebuilt_total": report.registry.len(),
         "warnings": report.warnings,
     });
-    if *json {
+    if json {
         println!("{}", serde_json::to_string_pretty(&value)?);
     } else {
         print_guid_release_preview_text(&value);

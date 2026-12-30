@@ -103,7 +103,7 @@ use shared::*;
 
 pub(crate) fn run(args: &FeaturesArgs) -> Result<()> {
     match &args.command {
-        FeaturesCommand::SplitAssets(args) => assets::split_assets(args),
+        FeaturesCommand::SplitAssets(args) => assets::split(args),
         FeaturesCommand::ExportTemplates {
             templates,
             out,
@@ -111,7 +111,7 @@ pub(crate) fn run(args: &FeaturesArgs) -> Result<()> {
             overwrite,
             dry_run,
             json,
-        } => assets::export_templates(templates, out, texts, *overwrite, *dry_run),
+        } => assets::templates(templates, out, texts, *overwrite, *dry_run, *json),
         FeaturesCommand::IconsScan {
             app_dir,
             editor_files,
@@ -129,6 +129,7 @@ pub(crate) fn run(args: &FeaturesArgs) -> Result<()> {
             unsupported,
             out,
             *overwrite,
+            *json,
         ),
         FeaturesCommand::IconsLibrary {
             app_dir,
@@ -153,6 +154,7 @@ pub(crate) fn run(args: &FeaturesArgs) -> Result<()> {
             out,
             *overwrite,
             *dry_run,
+            *json,
         ),
         FeaturesCommand::ModsList {
             anno_dir,
@@ -161,37 +163,39 @@ pub(crate) fn run(args: &FeaturesArgs) -> Result<()> {
             modtool_first,
             find_guid,
             json,
-        } => mods::mods_list(anno_dir, root, *mode, *modtool_first, find_guid),
-        FeaturesCommand::SettingsShow { app_dir, json } => editor::settings_show(app_dir),
+        } => mods::mods_list(anno_dir, root, *mode, *modtool_first, find_guid, *json),
+        FeaturesCommand::SettingsShow { app_dir, json } => editor::settings_show(app_dir, *json),
         FeaturesCommand::HistoryParse {
             file,
             capacity,
             json,
-        } => editor::history_parse(file, capacity),
+        } => editor::history_parse(file, capacity, *json),
         FeaturesCommand::AssetsOrigin {
             guid,
             mod_file,
             json,
-        } => assets::assets_origin(guid, *mod_file),
+        } => assets::assets_origin(guid, *mod_file, *json),
         FeaturesCommand::BuildmenuUsing {
             guid,
             app_dir,
             json,
-        } => editor::buildmenu_using(guid, app_dir),
+        } => editor::buildmenu_using(guid, app_dir, *json),
         FeaturesCommand::BuildmenuProdchain {
             guid,
             app_dir,
             json,
-        } => editor::buildmenu_prodchain(guid, app_dir),
+        } => editor::buildmenu_prodchain(guid, app_dir, *json),
         FeaturesCommand::TranslationCreate {
             out,
             app_dir,
             seed,
             overwrite,
             json,
-        } => translation::translation_create(out, app_dir, seed, *overwrite),
-        FeaturesCommand::TranslationRows { file, json } => translation::translation_rows(file),
-        FeaturesCommand::GuidScan { root, json } => guids::guid_scan(root),
+        } => translation::translation_create(out, app_dir, seed, *overwrite, *json),
+        FeaturesCommand::TranslationRows { file, json } => {
+            translation::translation_rows(file, *json)
+        }
+        FeaturesCommand::GuidScan { root, json } => guids::guid_scan(root, *json),
         FeaturesCommand::TriggersRender(args) => editor::triggers_render(args),
         FeaturesCommand::GuidCheck {
             paths,
@@ -201,14 +205,22 @@ pub(crate) fn run(args: &FeaturesArgs) -> Result<()> {
             docklands_texts,
             base_guid,
             json,
-        } => guids::guid_check(paths, mods_dirs, guids, cache, docklands_texts, *base_guid),
+        } => guids::check(
+            paths,
+            mods_dirs,
+            guids,
+            cache,
+            docklands_texts,
+            *base_guid,
+            *json,
+        ),
         FeaturesCommand::Costs {
             file,
             resolve,
             templates_dir,
             preview,
             json,
-        } => assets::costs(file, resolve, templates_dir, *preview),
+        } => assets::costs(file, resolve, templates_dir, *preview, *json),
         FeaturesCommand::GuidReleasePreview {
             cache,
             modtool_xml_dir,
@@ -226,6 +238,7 @@ pub(crate) fn run(args: &FeaturesArgs) -> Result<()> {
             target_prefix,
             docklands_texts,
             *base_guid,
+            *json,
         ),
         FeaturesCommand::TranslationReset {
             out,
@@ -234,7 +247,7 @@ pub(crate) fn run(args: &FeaturesArgs) -> Result<()> {
             lang,
             overwrite,
             json,
-        } => translation::translation_reset(out, seed, app_dir, lang, *overwrite),
+        } => translation::translation_reset(out, seed, app_dir, lang, *overwrite, *json),
         FeaturesCommand::TranslationRefresh(args) => translation::translation_refresh(args),
         FeaturesCommand::RegionsShow(args) => assets::regions_show(args),
         FeaturesCommand::PopMaxRes(args) => editor::pop_max_res(args),

@@ -2,7 +2,7 @@
 
 use super::*;
 
-pub(super) fn split_assets(args: &SplitAssetsArgs) -> Result<()> {
+pub(super) fn split(args: &SplitAssetsArgs) -> Result<()> {
     let SplitAssetsArgs {
         assets,
         templates,
@@ -178,12 +178,13 @@ pub(super) fn split_assets(args: &SplitAssetsArgs) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn export_templates(
+pub(super) fn templates(
     templates: &Path,
     out: &Path,
     texts: &Option<PathBuf>,
     overwrite: bool,
     dry_run: bool,
+    json: bool,
 ) -> Result<()> {
     if !templates.is_file() {
         bail!("templates file not found: {}", templates.display());
@@ -209,7 +210,7 @@ pub(super) fn export_templates(
             "templates_dir": write_root.display().to_string(),
             "texts": texts.as_ref().map(|path| path.display().to_string()),
         });
-        if *json {
+        if json {
             println!("{}", serde_json::to_string_pretty(&planned)?);
         } else {
             println!("export-templates dry run: nothing written");
@@ -229,13 +230,13 @@ pub(super) fn export_templates(
         None => None,
     };
     let options = ExportTemplatesOptions {
-        templates_xml: templates.clone(),
-        target_dir: out.clone(),
+        templates_xml: templates.to_path_buf(),
+        target_dir: out.to_path_buf(),
         dictionary: dictionary.as_ref(),
     };
     let report = export_templates(&options)
         .with_context(|| format!("cannot export templates from {}", templates.display()))?;
-    if *json {
+    if json {
         let mut value = serde_json::to_value(&report)?;
         if let Some(object) = value.as_object_mut() {
             object.insert("dry_run".to_owned(), json!(false));
@@ -258,7 +259,7 @@ pub(super) fn export_templates(
     Ok(())
 }
 
-pub(super) fn assets_origin(guid: &str, mod_file: bool) -> Result<()> {
+pub(super) fn assets_origin(guid: &str, mod_file: bool, json: bool) -> Result<()> {
     let trimmed = guid.trim();
     if trimmed.is_empty() {
         bail!("--guid must not be empty");
@@ -276,7 +277,7 @@ pub(super) fn assets_origin(guid: &str, mod_file: bool) -> Result<()> {
         "legend_label": origin.legend_label(),
         "guid_range_low": modtool_features::history::GUID_RANGE_LOW,
     });
-    if *json {
+    if json {
         println!("{}", serde_json::to_string_pretty(&value)?);
     } else {
         println!(
@@ -295,6 +296,7 @@ pub(super) fn costs(
     resolve: &Option<String>,
     templates_dir: &Option<PathBuf>,
     preview: bool,
+    json: bool,
 ) -> Result<()> {
     if file.is_none() && resolve.is_none() {
         bail!("a cost FILE or --resolve <GUID|path> is required");
@@ -442,7 +444,7 @@ pub(super) fn costs(
         "resolved_template": resolved_json,
         "preview": preview_json,
     });
-    if *json {
+    if json {
         println!("{}", serde_json::to_string_pretty(&value)?);
     } else {
         print_costs_text(&value);

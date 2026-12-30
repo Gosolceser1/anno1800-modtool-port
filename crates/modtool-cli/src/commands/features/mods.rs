@@ -8,6 +8,7 @@ pub(super) fn mods_list(
     mode: u8,
     modtool_first: bool,
     find_guid: &Option<String>,
+    json: bool,
 ) -> Result<()> {
     if let Some(guid) = find_guid {
         let search_root = match (root, anno_dir) {
@@ -25,7 +26,7 @@ pub(super) fn mods_list(
             "count": matches.len(),
             "matches": matches,
         });
-        if *json {
+        if json {
             println!("{}", serde_json::to_string_pretty(&value)?);
         } else {
             println!(
@@ -66,7 +67,7 @@ pub(super) fn mods_list(
         "root": root.as_ref().map(|path| path.display().to_string()),
         "lists": mod_lists_json(&lists, &mods_base, root.as_deref()),
     });
-    if *json {
+    if json {
         println!("{}", serde_json::to_string_pretty(&value)?);
     } else {
         for (label, entries) in [

@@ -2,7 +2,7 @@
 
 use super::*;
 
-pub(super) fn settings_show(app_dir: &Path) -> Result<()> {
+pub(super) fn settings_show(app_dir: &Path, json: bool) -> Result<()> {
     let load = Settings::load(app_dir)
         .with_context(|| format!("cannot load settings from {}", app_dir.display()))?;
     let settings = &load.settings;
@@ -40,7 +40,7 @@ pub(super) fn settings_show(app_dir: &Path) -> Result<()> {
         },
         "settings": settings_json(settings),
     });
-    if *json {
+    if json {
         println!("{}", serde_json::to_string_pretty(&value)?);
     } else {
         println!(
@@ -96,7 +96,7 @@ pub(super) fn settings_show(app_dir: &Path) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn history_parse(file: &Path, capacity: &Option<usize>) -> Result<()> {
+pub(super) fn history_parse(file: &Path, capacity: &Option<usize>, json: bool) -> Result<()> {
     let capacity = capacity.unwrap_or(HISTORY_MAX);
     if capacity == 0 {
         bail!("--capacity must be at least 1");
@@ -118,7 +118,7 @@ pub(super) fn history_parse(file: &Path, capacity: &Option<usize>) -> Result<()>
         "skipped_duplicate": report.skipped_duplicate,
         "truncated": report.truncated,
     });
-    if *json {
+    if json {
         println!("{}", serde_json::to_string_pretty(&value)?);
     } else {
         println!(
@@ -148,7 +148,7 @@ pub(super) fn history_parse(file: &Path, capacity: &Option<usize>) -> Result<()>
     Ok(())
 }
 
-pub(super) fn buildmenu_using(guid: &str, app_dir: &Path) -> Result<()> {
+pub(super) fn buildmenu_using(guid: &str, app_dir: &Path, json: bool) -> Result<()> {
     let layout = build_menu_layout(app_dir)?;
     let assets = layout.default_assets();
     let target = guid.trim();
@@ -173,7 +173,7 @@ pub(super) fn buildmenu_using(guid: &str, app_dir: &Path) -> Result<()> {
         "menus": menus,
         "chains": chains,
     });
-    if *json {
+    if json {
         println!("{}", serde_json::to_string_pretty(&value)?);
     } else {
         println!(
@@ -197,7 +197,7 @@ pub(super) fn buildmenu_using(guid: &str, app_dir: &Path) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn buildmenu_prodchain(guid: &str, app_dir: &Path) -> Result<()> {
+pub(super) fn buildmenu_prodchain(guid: &str, app_dir: &Path, json: bool) -> Result<()> {
     let layout = build_menu_layout(app_dir)?;
     let assets = layout.default_assets();
     let target = guid.trim();
@@ -220,7 +220,7 @@ pub(super) fn buildmenu_prodchain(guid: &str, app_dir: &Path) -> Result<()> {
         "tier2": slots.tier2_active(),
         "tier3": slots.tier3_active(),
     });
-    if *json {
+    if json {
         println!("{}", serde_json::to_string_pretty(&value)?);
     } else if outcome.loaded_guid.is_none() {
         println!(

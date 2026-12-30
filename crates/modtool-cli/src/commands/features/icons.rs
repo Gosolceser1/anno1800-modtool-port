@@ -10,6 +10,7 @@ pub(super) fn icons_scan(
     unsupported: &Option<PathBuf>,
     out: &Option<PathBuf>,
     overwrite: bool,
+    json: bool,
 ) -> Result<()> {
     let layout = resolve_icon_layout(
         app_dir.as_deref(),
@@ -51,7 +52,7 @@ pub(super) fn icons_scan(
         write_output(out, &bytes, overwrite)
             .with_context(|| format!("cannot write {}", out.display()))?;
     }
-    if *json {
+    if json {
         println!("{}", serde_json::to_string_pretty(&value)?);
     } else {
         for folder in &folder_reports {
@@ -100,6 +101,7 @@ pub(super) fn icons_library(
     out: &Path,
     overwrite: bool,
     dry_run: bool,
+    json: bool,
 ) -> Result<()> {
     if !scan_folders.is_empty() && app_dir.is_none() {
         bail!("--scan-folder requires --app-dir");
@@ -229,7 +231,7 @@ pub(super) fn icons_library(
             "skipped_unclassified": skipped_unclassified,
             "skipped_missing_source": skipped_missing_source,
         });
-        if *json {
+        if json {
             println!("{}", serde_json::to_string_pretty(&value)?);
         } else {
             println!(
@@ -292,7 +294,7 @@ pub(super) fn icons_library(
             .map(|(guid, message)| json!({"guid": guid, "message": message}))
             .collect::<Vec<_>>(),
     });
-    if *json {
+    if json {
         println!("{}", serde_json::to_string_pretty(&value)?);
     } else {
         println!(
