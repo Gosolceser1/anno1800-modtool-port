@@ -973,7 +973,7 @@ fn vehicle_clone_uses_registered_creator_guid_range() {
     app.test_export_to(&clone_path).expect("clone export");
     let xml = std::fs::read_to_string(&clone_path).expect("clone file");
     assert!(
-        xml.contains("<ModOp GUID='114341' Type=\"addNextSibling\">"),
+        xml.contains("<ModOp GUID=\"114341\" Type=\"addNextSibling\">"),
         "{}",
         &xml[..xml.len().min(400)]
     );
@@ -1491,7 +1491,7 @@ fn vehicle_clone_language_reset_buttons_and_clicks() {
     app.test_export_to(&clone_path).expect("clone export");
     let xml = std::fs::read_to_string(&clone_path).expect("clone file");
     assert!(
-        xml.contains("<ModOp GUID='114341' Type=\"addNextSibling\">"),
+        xml.contains("<ModOp GUID=\"114341\" Type=\"addNextSibling\">"),
         "{}",
         &xml[..xml.len().min(400)]
     );
@@ -1683,7 +1683,7 @@ fn vehicle_clone_language_reset_buttons_and_clicks() {
     assert!(status.contains("export_is_new: true"), "{status}");
     // Reload after the clone: the editor opens again with the ship of the game.
     app.test_click("$BTRELOAD");
-    let mut app = load_vehicle("100438", None, None);
+    let mut app = load_vehicle("100438", None, Some(&auto_path));
     assert_eq!(app.test_form().text("$IGUID"), "100438");
     assert_eq!(app.test_form().text("$INAME"), "Schooner");
     assert!(!app.test_state().unwrap().cloned);

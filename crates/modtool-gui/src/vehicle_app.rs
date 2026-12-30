@@ -3182,7 +3182,7 @@ mod tests {
         let guid = app.form.text("$IGUID");
         let (xml, texts) = exported(&mut app);
         for part in [
-            "<ModOp GUID='114341' Type=\"addNextSibling\">".to_owned(),
+            "<ModOp GUID=\"114341\" Type=\"addNextSibling\">".to_owned(),
             format!("<GUID>{guid}</GUID>"),
             "<Kept>yes</Kept>".to_owned(),
             "<ForwardSpeed>7</ForwardSpeed>".to_owned(),

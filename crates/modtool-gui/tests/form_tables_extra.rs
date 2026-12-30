@@ -504,8 +504,8 @@ const WINDOWS: [(&str, i32, i32, u32, u32, u32, u32, &str, u32); 50] = [
     ),
     (
         "F49",
-        0,
-        0,
+        640,
+        590,
         0x8000_0000,
         0x0008_0000,
         COLOR_KEY,
@@ -660,7 +660,7 @@ const WINDOWS: [(&str, i32, i32, u32, u32, u32, u32, &str, u32); 50] = [
 
 /// Forms with unresolved geometry, pinned as
 /// (form id, controls with at least one unresolved axis, unresolved axes).
-const UNRESOLVED_GEOMETRY: [(&str, usize, usize); 10] = [
+const UNRESOLVED_GEOMETRY: [(&str, usize, usize); 9] = [
     ("F07", 19, 33),
     ("F09", 13, 21),
     ("F10", 28, 47),
@@ -669,13 +669,12 @@ const UNRESOLVED_GEOMETRY: [(&str, usize, usize); 10] = [
     ("F18", 15, 16),
     ("F21", 8, 8),
     ("F26", 8, 11),
-    ("F49", 14, 17),
     ("F60", 6, 12),
 ];
 
 /// Exact synthetic ids (in creation order) of the controls whose geometry has
 /// at least one unresolved axis; compared against the raw expansion.
-const UNRESOLVED_GEOMETRY_IDS: [(&str, &str); 10] = [
+const UNRESOLVED_GEOMETRY_IDS: [(&str, &str); 9] = [
     (
         "F07",
         "F07-I0001 F07-I0002 F07-I0003 F07-I0004 F07-I0005 F07-I0006 F07-I0007 F07-I0008 F07-I0009 F07-I0010 F07-I0011 F07-I0012 F07-I0013 F07-I0014 F07-I0015 F07-I0016 F07-I0017 F07-I0018 F07-I0019",
@@ -707,10 +706,6 @@ const UNRESOLVED_GEOMETRY_IDS: [(&str, &str); 10] = [
     (
         "F26",
         "F26-I0001 F26-I0002 F26-I0003 F26-I0004 F26-I0005 F26-I0006 F26-I0008 F26-I0009",
-    ),
-    (
-        "F49",
-        "F49-I0001 F49-I0002 F49-I0003 F49-I0004 F49-I0005 F49-I0006 F49-I0008 F49-I0009 F49-I0019 F49-I0020 F49-I0021 F49-I0022 F49-I0023 F49-I0024",
     ),
     (
         "F60",
