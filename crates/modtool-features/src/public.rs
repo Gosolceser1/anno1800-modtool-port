@@ -2,14 +2,15 @@
 //! the texts of the form, `SAVEPUBLIC` (60688) writes all of them back.
 
 use modtool_core::asset_xml::{Document, NodeId};
+use modtool_core::autoit::autoit_int;
 
+use crate::costs::shown_cost;
 use crate::editors::{
-    EditorError, RegionSet, TerrainType, autoit_int, ensure_path, mod_icon_filename, path_node,
-    path_text, remove_children_named, set_child_text,
+    EditorError, RegionSet, TerrainType, ensure_path, mod_icon_filename, path_node, path_text,
+    remove_children_named, set_child_text,
 };
 use crate::editors_objects::{
-    MATERIAL_AFRICA, MATERIAL_MODERATE, ModOpRequest, SERVICE_TAGS, WORKFORCE_AFRICA,
-    WORKFORCE_ARCTIC, WORKFORCE_COLONY01,
+    ModOpRequest, SERVICE_TAGS, WORKFORCE_AFRICA, WORKFORCE_ARCTIC, WORKFORCE_COLONY01,
 };
 
 /// Oil: buildings that use it are supplied by railway (60765).
@@ -690,32 +691,22 @@ const SERVICE_PRODUCT: [&str; 4] = ["PublicService", "PublicServiceOutputs", "It
 const OVERLAP: [&str; 2] = ["ItemContainer", "SocketScopeRadiusOverlapCategory"];
 const POWER: [&str; 2] = ["Industrializable", "MandatoryIndustrialization"];
 
-/// `XMLGETCOSTSFARMSFACTORIES` (51196): the region's materials stand in for
-/// ingredients that the asset leaves to its template.
+/// `XMLGETCOSTSFARMSFACTORIES` (51196)
 fn load_costs(doc: &Document, asset: NodeId, africa: bool) -> [Amount; 6] {
-    let defaults = if africa {
-        MATERIAL_AFRICA
-    } else {
-        MATERIAL_MODERATE
-    };
     let mut costs: [Amount; 6] = Default::default();
     let rows = items(doc, asset, &["Values", "Cost", "Costs"]);
-    for ((cost, item), default) in costs.iter_mut().zip(rows).zip(defaults) {
-        let text = |name| {
-            doc.child_text(item, name)
-                .unwrap_or_default()
-                .trim()
-                .to_owned()
-        };
-        *cost = Amount {
-            guid: text("Ingredient"),
-            amount: text("Amount"),
-        };
-        if cost.guid.is_empty() && !cost.amount.is_empty() {
-            cost.guid = default.to_owned();
-        }
-        if autoit_int(&cost.amount) == 0 {
-            cost.amount.clear();
+    for (index, (cost, item)) in costs.iter_mut().zip(rows).enumerate() {
+        let text = |name| doc.child_text(item, name).unwrap_or_default();
+        if let Some(slot) = shown_cost(
+            text("Ingredient").trim(),
+            text("Amount").trim(),
+            africa,
+            index,
+        ) {
+            *cost = Amount {
+                guid: slot.ingredient,
+                amount: slot.amount,
+            };
         }
     }
     costs

@@ -789,7 +789,7 @@ fn template_from_tall(editor_files: Option<&Path>, guid: &str) -> Option<String>
         .collect();
     paths.sort();
     for path in paths {
-        let Ok(contents) = fs::read_to_string(&path) else {
+        let Ok(contents) = modtool_core::autoit::read_text(&path) else {
             continue;
         };
         if let Ok(document) = modtool_core::asset_xml::Document::parse(&contents)
@@ -1094,7 +1094,7 @@ pub(crate) fn attach_export_model(
 /// Whether a game object uses this model (`Temp/modelsCFG.cache`, 44346);
 /// `None` without that file.
 fn is_game_model(app_root: &Path, model: &str) -> Option<bool> {
-    let cache = fs::read_to_string(app_root.join("Temp").join("modelsCFG.cache")).ok()?;
+    let cache = modtool_core::autoit::read_text(app_root.join("Temp").join("modelsCFG.cache")).ok()?;
     let mut entries = cache.lines().filter_map(|line| line.split_once("->"));
     Some(entries.any(|(guid, path)| {
         let game = guid
@@ -1640,7 +1640,7 @@ fn run_editor(options: LaunchOptions) -> Result<Left, String> {
         let next = run_loop(&mut editor);
         (Box::new(editor), next)
     }
-    use crate::building_app::BuildingApp;
+    use crate::building::BuildingApp;
     let kind = options.editor;
     Ok(match kind {
         EditorKind::Product => run(App::new(options)?, App::run_loop),
@@ -1660,7 +1660,7 @@ fn run_editor(options: LaunchOptions) -> Result<Left, String> {
             run(Editor::new(options)?, Editor::run_loop)
         }
         EditorKind::Public => {
-            use crate::public_app::PublicApp as Editor;
+            use crate::public::PublicApp as Editor;
             run(Editor::new(options)?, Editor::run_loop)
         }
         EditorKind::Docklands => {
@@ -2127,6 +2127,7 @@ impl App {
                 None => {
                     self.icons()
                         .set_res_png(&self.form, &var, "bt_empty_default.bmp");
+                    self.form.set_text(&var, "");
                     self.form.update_tip(&var, "");
                 }
             }

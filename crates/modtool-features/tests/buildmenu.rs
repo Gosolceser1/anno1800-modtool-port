@@ -1850,11 +1850,11 @@ fn output_build_menu_writes_modops_and_menu_string() {
             .collect::<Vec<_>>(),
         ["Alpha", "Beta", "Gamma"]
     );
-    let output = output_build_menu(&list, "1400000005", Some("1400000009"), 7, &layout).unwrap();
+    let output = output_build_menu(&list, "1400000005", Some("1400000009"), &layout).unwrap();
     assert_eq!(output.rows_written, 3);
     assert_eq!(
         output.menu_string,
-        "prev;112790;777;7;replace;1400000001;1400000002;7;next;112791;778;7"
+        "prev;112790;777;2;replace;1400000001;1400000002;3;next;112791;778;1"
     );
     let wrapped_output = format!("<ModOps>{}</ModOps>", output.xml);
     let checked = modtool_mods::ModOpsDocument::parse(&wrapped_output).unwrap();
@@ -1875,7 +1875,7 @@ fn output_build_menu_writes_modops_and_menu_string() {
     assert_eq!(
         xml_doc.attr(ops[0], "Path").as_deref(),
         Some(
-            r#"/Values/ConstructionCategory/BuildingList/Item[Building=777 or (position()=2 and (not(../Item[Building='777'])))]"#
+            r#"/Values/ConstructionCategory/BuildingList/Item[Building='777' or (position()=2 and (not(../Item[Building='777'])))]"#
         )
     );
     assert_eq!(
@@ -1914,7 +1914,7 @@ fn output_build_menu_writes_modops_and_menu_string() {
     assert_eq!(
         xml_doc.attr(ops[4], "Path").as_deref(),
         Some(
-            r#"/Values/ConstructionCategory/BuildingList/Item[Building=778 or (position()=1 and (not(../Item[Building='778'])))]"#
+            r#"/Values/ConstructionCategory/BuildingList/Item[Building='778' or (position()=1 and (not(../Item[Building='778'])))]"#
         )
     );
     assert_eq!(
@@ -1939,7 +1939,7 @@ fn output_build_menu_writes_modops_and_menu_string() {
         mode: InsertMode::Replace,
         emergency_position: 1,
     });
-    let output = output_build_menu(&skipped, "1400000005", None, 0, &layout).unwrap();
+    let output = output_build_menu(&skipped, "1400000005", None, &layout).unwrap();
     assert_eq!(output.rows_written, 0);
     assert!(output.xml.is_empty());
     assert!(output.menu_string.is_empty());

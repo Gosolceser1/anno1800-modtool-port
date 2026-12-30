@@ -210,11 +210,11 @@ fn farm_model_maps_autoit_fields() {
     assert_eq!(model.ingredients[0].amount, "500");
     assert_eq!(model.ingredients[1].guid, "1010196");
     assert_eq!(model.ingredients[1].amount, "4");
-    assert_eq!(model.ingredients[2].guid, "1010205");
     assert_eq!(
-        model.ingredients[2].amount, "",
-        "zero amount hidden like source"
+        model.ingredients[2].guid, "",
+        "a cost without an amount is not read"
     );
+
     assert_eq!(model.ingredients[3].guid, "");
     assert_eq!(model.maintenance[0].guid, "1010017");
     assert_eq!(model.maintenance[0].amount, "20");
@@ -235,7 +235,7 @@ fn farm_model_maps_autoit_fields() {
         model.model_filename,
         "data/graphics/buildings/production/agriculture_01/agriculture_01.cfg"
     );
-    assert_eq!(model.model_guid, "", "no _tAll cache -> GUID unresolved");
+    assert_eq!(model.model_guid, "1010262", "the farm owns the model");
     assert!(model.has_modules);
     assert_eq!(model.num_modules, "144");
     assert_eq!(model.build_radius, "0");
@@ -292,10 +292,9 @@ fn farm_save_writes_mapped_fields_and_free_area_branch() {
     model.irrigation = true;
     model.irrigation_profit = false;
 
-    let notes = model
-        .write_all(&mut loaded.document)
+    model
+        .write_all(&mut loaded.document, model.node)
         .expect("farm save writes");
-    assert!(notes.iter().any(|note| note.contains("build-menu ModOps")));
     assert_eq!(
         text_at(&loaded, &model, &["Values", "Standard", "Name"]),
         "My Farm"
@@ -560,16 +559,16 @@ fn farm_save_writes_mapped_fields_and_free_area_branch() {
                     "Riot"
                 ]
             )
-            .is_none()
+            .is_some()
     );
 
     // Wrapper: existing GUID -> replace; Factory gets its comment.
     let asset_xml =
         modtool_anno::splitter::serialize_asset_xml(&loaded.document, model.node).unwrap();
-    let wrapped = modops_wrapper(BuildingKind::Farm, "1010262", &asset_xml);
+    let wrapped = modops_wrapper(BuildingKind::Farm, "1010262", "Someone", &asset_xml);
     assert!(wrapped.contains("<ModOp GUID='1010262' Type=\"replace\" Path=\"/\">"));
     assert!(!wrapped.contains("ModTool Factory"));
-    assert!(wrapped.contains("<!-- Author: Pogobuckel -->"));
+    assert!(wrapped.contains("<!-- Author: Someone -->"));
 
     // Free-area branch (CHASRANGE): ModuleOwner removed, FreeAreaProductivity added.
     model.has_modules = false;
@@ -580,7 +579,7 @@ fn farm_save_writes_mapped_fields_and_free_area_branch() {
     model.worker_unit = "1010052".to_owned();
     model.free_area_type = "1".to_owned();
     model.cut_tree = true;
-    model.write_all(&mut loaded.document).unwrap();
+    model.write_all(&mut loaded.document, model.node).unwrap();
     assert!(
         loaded
             .document
@@ -641,7 +640,8 @@ fn farm_save_writes_mapped_fields_and_free_area_branch() {
             &model,
             &["Values", "FreeAreaProductivity", "CutTree"]
         ),
-        "1"
+        "",
+        "cutting trees is the default"
     );
     assert_eq!(
         text_at(
@@ -699,10 +699,9 @@ fn factory_model_maps_and_saves_with_slot_and_rail() {
     model.incident[18] = "0.25".to_owned(); // Illness.HappinessMax
     model.guid = "1400000000".to_owned();
     model.chain_guid = "1400000000".to_owned();
-    let notes = model
-        .write_all(&mut loaded.document)
+    model
+        .write_all(&mut loaded.document, model.node)
         .expect("factory save writes");
-    assert!(notes.iter().any(|note| note.contains("SoundEmitter")));
     assert_eq!(
         text_at(&loaded, &model, &["Values", "Standard", "GUID"]),
         "1400000000"
@@ -881,14 +880,14 @@ fn factory_model_maps_and_saves_with_slot_and_rail() {
                     "Riot"
                 ]
             )
-            .is_none(),
-        "absent factor group is not recreated"
+            .is_some(),
+        "all four groups are written"
     );
 
     let asset_xml =
         modtool_anno::splitter::serialize_asset_xml(&loaded.document, model.node).unwrap();
     assert!(asset_xml.contains("<GUID>1400000000</GUID>"));
-    let wrapped = modops_wrapper(BuildingKind::Factory, &model.guid, &asset_xml);
+    let wrapped = modops_wrapper(BuildingKind::Factory, &model.guid, "Someone", &asset_xml);
     assert!(wrapped.contains("<!-- ModTool Factory -->"));
     assert!(wrapped.contains("<ModOp GUID='100451' Type=\"addNextSibling\">"));
     assert!(wrapped.ends_with("</ModOp>\n</ModOps>\n"));

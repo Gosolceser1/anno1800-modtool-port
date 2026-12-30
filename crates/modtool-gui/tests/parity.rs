@@ -625,6 +625,10 @@ fn every_product_control_spec_matches_the_autoit_inventory() {
                 checked = false;
             }
         }
+        if id == "I0173" {
+            // The loop that disables the labels starts with the second (63090).
+            enabled = true;
+        }
         assert_eq!(spec.visible, visible, "{id} visible");
         assert_eq!(spec.enabled, enabled, "{id} enabled");
         assert_eq!(spec.checked, checked, "{id} checked");

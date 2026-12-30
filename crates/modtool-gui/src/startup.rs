@@ -557,7 +557,7 @@ const SPLIT_DONE: &str = "_done";
 fn cache_intact(home: &Path) -> bool {
     let cache = |name: &str| home.join(format!("Temp/{name}.cache"));
     let moved = || {
-        fs::read_to_string(cache("icons")).is_ok_and(|icons| {
+        modtool_core::autoit::read_text(cache("icons")).is_ok_and(|icons| {
             icons
                 .lines()
                 .filter_map(|line| line.split_once("->"))

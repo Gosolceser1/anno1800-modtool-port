@@ -158,7 +158,7 @@ pub fn model_filename_for_guid(editor_files: Option<&Path>, model_guid: &str) ->
         if !name.starts_with(&prefix) || !name.ends_with(".xml") {
             continue;
         }
-        let Ok(contents) = fs::read_to_string(entry.path()) else {
+        let Ok(contents) = modtool_core::autoit::read_text(entry.path()) else {
             continue;
         };
         let mut inside_object = false;

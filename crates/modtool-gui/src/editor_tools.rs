@@ -481,7 +481,7 @@ pub(crate) fn read_current_asset(resources: &Resources) -> Option<String> {
 }
 
 fn asset_in_file(path: &Path) -> Option<String> {
-    let document = Document::parse(&fs::read_to_string(path).ok()?).ok()?;
+    let document = Document::parse(&modtool_core::autoit::read_text(path).ok()?).ok()?;
     let root = document.root_element()?;
     let asset = document.descendants_named(root, "Asset").next()?;
     serialize_asset_xml(&document, asset).ok()
@@ -583,7 +583,7 @@ fn is_mod_guid(guid: &str) -> bool {
 /// The object files of an `EditorFiles` folder: its `xml.List`, else what is
 /// in the folder.
 fn listed_files(folder: &std::path::Path) -> Vec<String> {
-    if let Ok(list) = std::fs::read_to_string(folder.join("xml.List")) {
+    if let Ok(list) = modtool_core::autoit::read_text(folder.join("xml.List")) {
         return list
             .lines()
             .map(|line| line.trim().to_owned())

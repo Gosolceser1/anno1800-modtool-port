@@ -1587,7 +1587,7 @@ fn valid_asset_guids_from_editor_files(editor_files: &Path) -> Vec<String> {
         .unwrap_or_default();
     dirs.sort();
     for dir in dirs {
-        let Ok(contents) = fs::read_to_string(dir.join("xml.list")) else {
+        let Ok(contents) = modtool_core::autoit::read_text(dir.join("xml.list")) else {
             continue;
         };
         for line in contents.lines() {
@@ -2294,7 +2294,7 @@ impl QuickLoad {
                 // folder starting with the name.
                 if let Some(editor_files) = &self.editor_files {
                     let list = editor_files.join(prefix).join("xml.list");
-                    if let Ok(text) = fs::read_to_string(list) {
+                    if let Ok(text) = modtool_core::autoit::read_text(list) {
                         folders.extend(
                             text.lines()
                                 .map(str::trim)
@@ -2396,7 +2396,7 @@ impl QuickLoad {
             .as_ref()
             .and_then(|index| index.get(guid))
             .and_then(|path| {
-                fs::read_to_string(path)
+                modtool_core::autoit::read_text(path)
                     .ok()
                     .and_then(|xml| xml_tag_text(&xml, "Template"))
             });
@@ -2544,7 +2544,7 @@ impl QuickLoad {
                 let dir = editor_files.join(folder);
                 let list_file = dir.join("xml.list");
                 let mut lines: Vec<String> = Vec::new();
-                if let Ok(contents) = fs::read_to_string(&list_file) {
+                if let Ok(contents) = modtool_core::autoit::read_text(&list_file) {
                     lines.extend(contents.lines().map(str::to_owned));
                 } else if let Ok(entries) = fs::read_dir(&dir) {
                     for entry in entries.flatten() {
@@ -2645,7 +2645,7 @@ impl QuickLoad {
                     // QREFRESHLIST("#_gFilter", ..., $SEARCHFILTER = $STEXT):
                     // reads the written `_gFilterObjects/xml.list` and keeps
                     // rows whose translated name or GUID contains the search.
-                    match fs::read_to_string(&path) {
+                    match modtool_core::autoit::read_text(&path) {
                         Ok(contents) => {
                             for line in contents.lines() {
                                 let line = line.trim();

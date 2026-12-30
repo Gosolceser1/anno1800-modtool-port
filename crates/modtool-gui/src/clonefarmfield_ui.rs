@@ -92,7 +92,7 @@ pub fn collect_used_guids(new_mods_dir: &Path) -> BTreeSet<u32> {
         let assets = entry
             .path()
             .join(ASSETS_XML_RELATIVE_PATH.replace('/', std::path::MAIN_SEPARATOR_STR));
-        let Ok(text) = fs::read_to_string(&assets) else {
+        let Ok(text) = modtool_core::autoit::read_text(&assets) else {
             continue;
         };
         let Ok(document) = ModOpsDocument::parse(&text) else {

@@ -871,7 +871,7 @@ pub fn needs_for_index(
     };
     let legacy = layout.editor_files().join("PopulationLevel7").join(file);
     if legacy.is_file() {
-        let content = fs::read_to_string(&legacy)
+        let content = modtool_core::autoit::read_text(&legacy)
             .map_err(|error| format!("cannot read {}: {error}", legacy.display()))?;
         return Ok(parse_need_file(&content));
     }

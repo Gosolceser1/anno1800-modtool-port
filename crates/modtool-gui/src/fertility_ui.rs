@@ -337,7 +337,7 @@ pub fn control_specs(_lang: Lang, texts: &GameTexts) -> Vec<ControlSpec> {
 }
 
 fn read_document(path: &Path) -> Result<Document, String> {
-    let text = fs::read_to_string(path)
+    let text = modtool_core::autoit::read_text(path)
         .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
     Document::parse(&text).map_err(|error| format!("cannot parse {}: {error}", path.display()))
 }
@@ -498,7 +498,7 @@ pub fn unpack_fertility_mod(
         .join("main")
         .join("asset")
         .join("assets.xml");
-    let text = fs::read_to_string(&assets_path)
+    let text = modtool_core::autoit::read_text(&assets_path)
         .map_err(|error| format!("error: unpackmod: {}: {error}", assets_path.display()))?;
     let lines: Vec<&str> = text.lines().collect();
     let mut report = UnpackReport {
@@ -1060,7 +1060,7 @@ impl FertilityDialog {
                 if !name.to_lowercase().ends_with(".xml") || files.contains_key(&name) {
                     continue;
                 }
-                if let Ok(text) = fs::read_to_string(&path) {
+                if let Ok(text) = modtool_core::autoit::read_text(&path) {
                     files.insert(name, text);
                 }
             }

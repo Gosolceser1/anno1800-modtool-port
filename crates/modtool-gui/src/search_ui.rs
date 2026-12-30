@@ -437,7 +437,7 @@ impl FilterPresets {
 
     /// Read a preset file.
     pub fn load(path: &Path) -> Result<Self, String> {
-        let text = fs::read_to_string(path)
+        let text = modtool_core::autoit::read_text(path)
             .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
         Ok(Self::from_text(&text))
     }

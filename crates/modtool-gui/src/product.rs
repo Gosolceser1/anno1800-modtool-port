@@ -765,7 +765,7 @@ fn expedition_attribute_guids(editor_files: Option<&Path>) -> Vec<(String, Strin
     let mut entries = Vec::new();
     if let Some(editor_files) = editor_files {
         if let Ok(contents) =
-            fs::read_to_string(editor_files.join("_lExpeditionAll").join("xml.list"))
+            modtool_core::autoit::read_text(editor_files.join("_lExpeditionAll").join("xml.list"))
         {
             for line in contents.lines() {
                 let line = line.trim();
@@ -1561,7 +1561,7 @@ pub fn load_trigger_state(
         return TriggerState::default();
     };
     let path = editor_files.join("_tTriggers").join(format!("{guid}.xml"));
-    let Ok(contents) = fs::read_to_string(&path) else {
+    let Ok(contents) = modtool_core::autoit::read_text(&path) else {
         return TriggerState::default();
     };
     let lines: Vec<&str> = contents.lines().collect();

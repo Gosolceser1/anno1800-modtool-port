@@ -1449,7 +1449,7 @@ impl CreateModDialog {
             };
             let folder = target_root.join(&safe_name);
             let assets = folder.join(ASSETS_XML_RELATIVE_PATH);
-            if let Ok(text) = fs::read_to_string(&assets)
+            if let Ok(text) = modtool_core::autoit::read_text(&assets)
                 && let Ok(document) = ModOpsDocument::parse(&text)
             {
                 for guid in document.standard_guids() {

@@ -8,7 +8,7 @@ use modtool_features::editors::TerrainType;
 use modtool_features::public::Resolver;
 use modtool_gui::app::{EditorKind, LaunchOptions};
 use modtool_gui::form::Lang;
-use modtool_gui::public_app::PublicApp;
+use modtool_gui::public::PublicApp;
 
 fn options() -> LaunchOptions {
     LaunchOptions {

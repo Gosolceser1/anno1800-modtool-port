@@ -21,10 +21,9 @@ use crate::choice::{QuickChoice, QuickChoiceParams};
 use crate::form::{Lang, translate};
 use crate::native::{NativeForm, UiEvent, drain_events, message_box, pump_messages};
 use crate::picker_support::{
-    PickerEntry, apply_texts, filter_folders, list_cache_entries, pick_entries, resolve_folder,
+    PickerEntry, apply_texts, filter_folders, list_cache_entries, pick_entries,
 };
 use crate::pickers::{FileDlgDialog, FileDlgOptions};
-use crate::product::parse_list_file_name;
 use crate::resources::Resources;
 use crate::texts::GameTexts;
 use crate::trigger_output::{
@@ -1360,51 +1359,10 @@ pub fn trigger_target_filter(kind: TriggerTargetKind) -> &'static str {
     }
 }
 
-/// Read one cache list with a lossy UTF-8 decode when `picker_support`'s
-/// strict reader rejects the file. The shipped `_lPopulation/xml.list`
-/// contains a Latin-1 `Ä` byte (`114330 [Älteste].xml`), which makes the
-/// strict `read_to_string` path return no rows; this fallback keeps the
-/// shipped population targets visible and is read-only.
-fn lossy_cache_entries(editor_files: &Path, folder: &str) -> Vec<PickerEntry> {
-    let Some(dir) = resolve_folder(editor_files, folder) else {
-        return Vec::new();
-    };
-    let Ok(bytes) = fs::read(dir.join("xml.list")) else {
-        return Vec::new();
-    };
-    let text = String::from_utf8_lossy(&bytes);
-    let mut out: Vec<PickerEntry> = Vec::new();
-    for line in text.lines() {
-        let line = line.trim().trim_start_matches('\u{feff}').trim();
-        if line.is_empty() {
-            continue;
-        }
-        let Some((guid, fallback)) = parse_list_file_name(line) else {
-            continue;
-        };
-        if out.iter().any(|entry| entry.guid == guid) {
-            continue;
-        }
-        out.push(PickerEntry {
-            name: fallback.clone(),
-            fallback,
-            guid,
-        });
-    }
-    out
-}
-
 fn target_filter_entries(resources: &Resources, filter: &str) -> Vec<PickerEntry> {
-    let Some(editor_files) = resources.editor_files.as_deref() else {
-        return Vec::new();
-    };
     let mut out: Vec<PickerEntry> = Vec::new();
     for folder in filter_folders(resources, filter) {
-        let mut folder_entries = list_cache_entries(resources, &folder);
-        if folder_entries.is_empty() {
-            folder_entries = lossy_cache_entries(editor_files, &folder);
-        }
-        for entry in folder_entries {
+        for entry in list_cache_entries(resources, &folder) {
             if !out.iter().any(|existing| existing.guid == entry.guid) {
                 out.push(entry);
             }

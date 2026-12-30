@@ -496,7 +496,7 @@ fn parse_list_entry(line: &str) -> Option<(String, String)> {
 
 /// `xml.list` of an `EditorFiles` cache folder as `(guid, file name)`.
 fn read_xml_list(editor_files: &Path, folder: &str) -> Vec<(String, String)> {
-    let Ok(contents) = fs::read_to_string(editor_files.join(folder).join("xml.list")) else {
+    let Ok(contents) = modtool_core::autoit::read_text(editor_files.join(folder).join("xml.list")) else {
         return Vec::new();
     };
     contents.lines().filter_map(parse_list_entry).collect()
