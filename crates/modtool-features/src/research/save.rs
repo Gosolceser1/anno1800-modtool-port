@@ -75,7 +75,7 @@ fn update_absolute_limit(
         }
     }
     if write_value || had_limit {
-        save_pretty(&document, &path)?;
+        write_modops(&path, &document.to_string())?;
         report.updated_balance_files.push(path);
     }
     Ok(())
@@ -161,7 +161,7 @@ fn update_godlike_asset(
                     document.append_child(*parent, node)?;
                 }
             }
-            save_pretty(&document, &path)?;
+            write_modops(&path, &document.to_string())?;
             report.updated_godlike_files.push(path);
         }
     } else {
@@ -224,7 +224,7 @@ pub fn save_research_data(
                 document.append_child(maintenances, item)?;
                 document.append_child(parent, maintenances)?;
             }
-            save_pretty(&document, &center_file)?;
+            write_modops(&center_file, &document.to_string())?;
             report.center_file = Some(center_file);
         }
     } else {
@@ -249,7 +249,7 @@ pub fn save_research_data(
             report.fields_written += written;
         }
     }
-    save_pretty(&feature, &feature_file)?;
+    write_modops(&feature_file, &feature.to_string())?;
 
     // 3. Quality limits (ResearchCostConfig -> ProgressBalancing/AbsoluteLimit).
     for quality in Quality::ALL {

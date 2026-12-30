@@ -706,7 +706,7 @@ impl GlobalSwitchState {
     /// `0GlobalStart\data\config\export\main\asset\assets.xml`.
     ///
     /// Byte layout matches `MSXML` creation followed by `BeautifyXML.exe`
-    /// (`.NET XmlDocument.Load`/`Save`): `<?xml version="1.0"?>` declaration,
+    /// (`.NET XmlDocument.Load`/`Save`): no declaration,
     /// CRLF, two-space indentation, no BOM, no trailing newline, `<X />` for
     /// empty elements. ModOps and attributes appear in the original creation
     /// order. Duplicate cargo GUIDs are merged (first-seen order, summed
@@ -1298,7 +1298,7 @@ fn write_xml_node(out: &mut String, depth: usize, node: &XmlNode) {
 }
 
 fn render_modops_document(children: &[XmlNode]) -> String {
-    let mut out = String::from("<?xml version=\"1.0\"?>\r\n<ModOps>\r\n");
+    let mut out = String::from("<ModOps>\r\n");
     for child in children {
         write_xml_node(&mut out, 1, child);
     }

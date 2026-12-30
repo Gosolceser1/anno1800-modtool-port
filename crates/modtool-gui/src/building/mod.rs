@@ -16,7 +16,6 @@ use modtool_features::triggers::participant_for_key;
 use modtool_mods::compiler::LegacyEditor;
 use windows_sys::Win32::Foundation::HWND;
 
-use crate::quick_files;
 use crate::app::{APP_TITLE, EditorKind, LaunchOptions};
 use crate::createmod_ui::CreateModRequest;
 use crate::desaturate::ModalDesaturation;
@@ -34,6 +33,7 @@ use crate::native::{
 use crate::object_icon::DEFAULT_BACKDROP;
 use crate::object_picks::{PickerSeam, pick_quick};
 use crate::popups::{Choice, Rows};
+use crate::quick_files;
 use crate::quickload::QuickRequest;
 use crate::related::Relation;
 use crate::resources::Resources;

@@ -235,7 +235,9 @@ impl VehicleApp {
 
     /// `DEFSAVE` (72056)
     pub(super) fn save_quick_state(&self) {
-        if quick_files::enabled(&self.opts, self.quick_root_override.as_deref()) && self.ship.is_some() {
+        if quick_files::enabled(&self.opts, self.quick_root_override.as_deref())
+            && self.ship.is_some()
+        {
             let icon = self.current_icon.as_deref();
             quick_files::save(&self.form, &self.quick_folder(), EditorKind::Vehicle, icon);
         }
@@ -246,7 +248,9 @@ impl VehicleApp {
         if !quick_files::enabled(&self.opts, self.quick_root_override.as_deref()) {
             return;
         }
-        let Some(icon) = quick_files::restore(&self.form, &self.quick_folder(), EditorKind::Vehicle) else {
+        let Some(icon) =
+            quick_files::restore(&self.form, &self.quick_folder(), EditorKind::Vehicle)
+        else {
             return;
         };
         if !icon.is_empty() {

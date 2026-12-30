@@ -30,12 +30,12 @@ use crate::form::{Lang, translate};
 use crate::guids;
 use crate::loader::LoadedCatalog;
 use crate::messages::Messages;
+use crate::modtool_data::ModToolBlock;
 use crate::native::{NativeForm, pump_messages, status};
 use crate::object_icon::IconContext;
 use crate::popups::{
     Choice, ProgressOptions, ProgressOverlay, YesNoOptions, YesNoResult, choose, yes_no,
 };
-use crate::modtool_data::ModToolBlock;
 use crate::resources::Resources;
 use crate::texts::GameTexts;
 use crate::trigger_output::{AssetPoolScope, TriggerCacheStore};

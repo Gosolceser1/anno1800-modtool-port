@@ -4,6 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use modtool_core::asset_xml::{Document, NodeId, NodeKind};
+use modtool_tools::beautify::beautify_modops;
 
 use super::*;
 
@@ -31,6 +32,13 @@ pub(super) fn write_document(path: &Path, doc: &Document) -> Result<(), BuildMen
         fs::create_dir_all(parent).map_err(|source| io_error(parent, source))?;
     }
     fs::write(path, doc.to_bytes()).map_err(|source| io_error(path, source))
+}
+
+/// `BEAUTIFYXML` (76505, 76542)
+pub(super) fn write_beautified(path: &Path, doc: &Document) -> Result<(), BuildMenuError> {
+    let xml = beautify_modops(&doc.to_string())
+        .map_err(|error| BuildMenuError::Invalid(format!("{}: {error}", path.display())))?;
+    write_text_file(path, &xml)
 }
 
 pub(super) fn element_children(doc: &Document, parent: NodeId) -> Vec<NodeId> {

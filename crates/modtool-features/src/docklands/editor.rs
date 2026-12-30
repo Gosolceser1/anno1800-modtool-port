@@ -1804,6 +1804,7 @@ impl DocklandsController {
 
         write_xml_atomic(&main_path, &main_document)?;
         write_xml_atomic(&trade_path, &trade_document)?;
+        let trigger_xml = beautified(&trigger_xml, &trigger_path)?;
         write_bytes_atomic(&trigger_path, trigger_xml.as_bytes())?;
 
         let cache_store = TriggerCacheStore::new(&self.config.editor_files_dir)

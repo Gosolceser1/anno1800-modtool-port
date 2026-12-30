@@ -1,5 +1,7 @@
 //! Times, files and XML steps used by all of Docklands.
 
+use modtool_tools::beautify::beautify_modops;
+
 use super::*;
 
 /// `MINTOSEC` (69376): minutes and seconds may be separated by any of
@@ -115,8 +117,16 @@ pub(super) fn write_bytes_atomic(path: &Path, bytes: &[u8]) -> Result<(), Dockla
     Ok(())
 }
 
+/// `BEAUTIFYXML` (44109)
+pub(super) fn beautified(xml: &str, path: &Path) -> Result<String, DocklandsError> {
+    beautify_modops(xml).map_err(|error| DocklandsError::InvalidData {
+        context: path.display().to_string(),
+        message: error.to_string(),
+    })
+}
+
 pub(super) fn write_xml_atomic(path: &Path, document: &Document) -> Result<(), DocklandsError> {
-    write_bytes_atomic(path, &document.to_bytes())
+    write_bytes_atomic(path, beautified(&document.to_string(), path)?.as_bytes())
 }
 
 /// Recursively copy `source` into `destination`, creating directories.

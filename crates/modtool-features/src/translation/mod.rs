@@ -93,6 +93,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use modtool_core::asset_xml::{Document, NodeId, NodeKind, XmlError};
 use modtool_core::path::{SafePathError, SafeRelativePath};
+use modtool_tools::pretty::serialize_pretty;
 use thiserror::Error;
 
 use crate::editors::autoit_int;
