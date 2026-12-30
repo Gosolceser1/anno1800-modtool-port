@@ -30,8 +30,8 @@ use modtool_gui::settings_ui::{
     AboutClose, AboutDialog, AboutOptions, AboutRequest, EDIT_CARGO_AMOUNT_NOTICE, GlobalClose,
     GlobalDialogParams, GlobalRequest, GlobalSettingsDialog, GlobalSettingsOptions, IconTable,
     IniLoadDialog, IniLoadOptions, IniLoadOutcome, IniLoadRequest, PICK_CARGO_NOTICE,
-    PICK_SHIP_NOTICE, Win32Registry, about_request_notice, create_temp_menu,
-    create_temp_menu_for_settings, dialog_help_target, global_request_notice, ini_save, open_about,
+    PICK_SHIP_NOTICE, Win32Registry, about_request_notice,
+    dialog_help_target, global_request_notice, ini_save, open_about,
     open_global_settings, open_ini_load, settings_app_root, startup_config, take_restart_request,
     welcome_if_due,
 };
@@ -2807,90 +2807,3 @@ const UI_TEMP_MENU_MOD: &str = r#"<ModOps>
 </ModOps>
 "#;
 
-#[test]
-fn temp_menu_helper_builds_working_databases_and_preview() {
-    let dir = tempfile::tempdir().unwrap();
-    let app_dir = dir.path().join("app");
-    let game_dir = make_game_dir(dir.path(), "game");
-    write_file(
-        &app_dir.join("EditorFiles/_lGlobalBuildMenu/org/000000 BuildMenus.xml"),
-        UI_TEMP_MENU_BASE,
-    );
-    write_file(
-        &app_dir.join("EditorFiles/Population/000000 [Demands].xml"),
-        r#"<ModOps>
-  <ModOp GUID="1010343" Type="Replace" Path="/">
-    <Asset>
-      <Template>PopulationLevel7</Template>
-      <Values>
-        <Standard>
-          <GUID>1010343</GUID>
-          <Name>Pop Original</Name>
-          <PopulationInputs><Item><Product>1</Product></Item></PopulationInputs>
-        </Standard>
-      </Values>
-    </Asset>
-  </ModOp>
-</ModOps>
-"#,
-    );
-    write_file(
-        &game_dir.join("mods/_MyMod/data/config/export/main/asset/assets.xml"),
-        UI_TEMP_MENU_MOD,
-    );
-    let icons = IconTable::from_pairs([
-        ("1", "icon1.png"),
-        ("2", "icon2.png"),
-        ("112790", "menu.png"),
-        ("1400000001", "icon_mod.png"),
-    ]);
-    let settings = Settings {
-        game_path: game_dir.clone(),
-        modtool_first: true,
-        use_global_menu: true,
-        ..Settings::default()
-    };
-
-    // CREATETEMPMENU: UPDATEBUILDMENUS + UPDATEMENUPREVIEW (112790).
-    let outcome = create_temp_menu_for_settings(&app_dir, &settings, Some("112790"), &icons)
-        .expect("temp menu");
-    assert_eq!(outcome.update.mods_scanned, 1);
-    assert_eq!(outcome.update.menu_patches_applied, 1);
-    assert_eq!(outcome.update.menu_ops_applied, 2);
-    let menu_file = app_dir.join("EditorFiles/_lGlobalBuildMenu/000000 BuildMenus.xml");
-    assert_eq!(outcome.update.menu_file, menu_file);
-    let menu_text = fs::read_to_string(&menu_file).unwrap();
-    assert!(menu_text.contains("<Building>1400000001</Building>"));
-    assert!(outcome.update.demands_file.is_file());
-    assert_eq!(outcome.menu_id.as_deref(), Some("112790"));
-    assert_eq!(
-        outcome.loaded_menu,
-        vec!["1".to_owned(), "1400000001".to_owned(), "2".to_owned()]
-    );
-    let preview = outcome.preview.as_ref().expect("preview composed");
-    assert_eq!(preview.menu_id, "112790");
-    assert_eq!(preview.slots.len(), 15);
-    assert_eq!(preview.slots[0].guid, "1");
-    assert_eq!(preview.slots[1].guid, "1400000001");
-    assert_eq!(preview.slots[2].guid, "2");
-    assert_eq!(preview.loaded_len, 3);
-
-    // Refresh only (no menu id): databases rebuilt, no preview.
-    let refresh = create_temp_menu(&app_dir, &game_dir, true, true, None, &IconTable::new())
-        .expect("refresh only");
-    assert!(refresh.preview.is_none());
-    assert!(refresh.loaded_menu.is_empty());
-    assert_eq!(refresh.update.menu_patches_applied, 1);
-
-    // Shipped distribution tree is refused without writes.
-    let shipped_root = dir.path().join("shipped_root");
-    let shipped = shipped_root.join("ModTool_5.5");
-    write_file(&shipped.join("ModTool/res/marker.txt"), b"keep");
-    let error =
-        create_temp_menu_for_settings(&shipped, &settings, None, &IconTable::new()).unwrap_err();
-    assert!(matches!(error, SettingsError::ShippedTree(_)), "{error}");
-    assert_eq!(
-        fs::read(shipped.join("ModTool/res/marker.txt")).unwrap(),
-        b"keep"
-    );
-}

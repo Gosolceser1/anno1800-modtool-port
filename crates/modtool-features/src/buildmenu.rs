@@ -302,7 +302,7 @@
 //!   [`CustomMenuPlan`] for the modal dialog.
 
 use std::collections::{HashMap, HashSet};
-use std::ffi::{OsStr, OsString};
+
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
@@ -318,16 +318,8 @@ use thiserror::Error;
 pub const BASE_GUID_LOWEST: u32 = 1_400_000_000;
 /// `$G_BASEGUID`: default base for `GETFREEGUID` (same as the lowest value).
 pub const BASE_GUID: u32 = 1_400_000_000;
-/// Number of preview buttons in the build-menu editor (`$MENUARR[1..15]`).
-pub const BUILD_MENU_BUTTONS: usize = 15;
-/// Number of buttons in the stand-alone "Construction Menu" pager (`$BMBUTTONS[0] = 18`).
-pub const BM_BUTTONS: usize = 18;
 /// Number of tiles in the new-menu/new-chain editors (`$NUMENTRIES = 36`).
 pub const MENU_EDITOR_ENTRIES: usize = 36;
-/// Default menu shown by `CREATEBUILDMENUGUI` (`$BMMENU = BMLOAD("500945")`).
-pub const DEFAULT_BUILD_MENU_ID: &str = "500945";
-/// Construction menu asset read by `CREATEBUILDMENUGUI` (`FILENAMEFROMID("25000035")`).
-pub const CONSTRUCTION_MENU_ID: &str = "25000035";
 /// Anchor GUID used by `NEWMENU*`/`NEWPRODCHAIN*` for new assets (`Type="addnextsibling"`).
 pub const NEW_ASSET_ANCHOR_GUID: &str = "112790";
 /// Asset wrapper path inside a mod (`$G_ASSETXML`).
@@ -352,16 +344,10 @@ pub const TEXT_FILES: [&str; 11] = [
     "texts_spanish.xml",
     "texts_taiwanese.xml",
 ];
-/// Column widths configured by `BUILDMENUCOLUMNCORRECT` (62947–62955) for
-/// the `LBUILDMENULIST` list view (`Menu|Pos.|Obj.| | | `).
-pub const BUILD_MENU_COLUMN_WIDTHS: [u32; 7] = [120, 62, 132, 84, 70, 0, 80];
 /// Folder name suffix of a custom-menu mod (`SORTER() & "0Menus"`).
 pub const MENU_MOD_FOLDER: &str = "0Menus";
 /// Folder name suffix of a custom-chain mod (`SORTER() & "0Chains"`).
 pub const CHAIN_MOD_FOLDER: &str = "0Chains";
-
-/// `N_UPDATE_BUILDMENU` (AutoIt message id signalled by `DELCUSTOMMENU`).
-pub const N_UPDATE_BUILDMENU: i64 = -6554;
 
 // ---------------------------------------------------------------------------
 // Errors
@@ -432,14 +418,6 @@ impl CustomAssetKind {
         match self {
             Self::Menu => MENU_MOD_FOLDER,
             Self::Chain => CHAIN_MOD_FOLDER,
-        }
-    }
-
-    /// Folder below `EditorFiles` holding per-asset wrappers (`_lMenuMODs` / `_lProdChainMODs`).
-    pub const fn per_asset_folder(self) -> &'static str {
-        match self {
-            Self::Menu => "_lMenuMODs",
-            Self::Chain => "_lProdChainMODs",
         }
     }
 
@@ -517,16 +495,6 @@ impl BuildMenuLayout {
         self
     }
 
-    /// Override the language text files written by [`add_gui_text`].
-    pub fn with_text_files<I, S>(mut self, files: I) -> Self
-    where
-        I: IntoIterator<Item = S>,
-        S: Into<String>,
-    {
-        self.text_files = files.into_iter().map(Into::into).collect();
-        self
-    }
-
     /// `$APPSOURCE`: `EditorFiles/`.
     pub fn editor_files(&self) -> PathBuf {
         self.app_dir.join("EditorFiles")
@@ -573,11 +541,6 @@ impl BuildMenuLayout {
         self.editor_files().join("_lGlobalBuildMenu")
     }
 
-    /// `EditorFiles/_lGlobalBuildMenu/org/` (untouched cache-builder snapshot).
-    pub fn build_menu_org_dir(&self) -> PathBuf {
-        self.global_build_menu_dir().join("org")
-    }
-
     /// Working merged build-menu database.
     pub fn build_menu_path(&self) -> PathBuf {
         self.editor_files().join(BUILD_MENU_RELATIVE_PATH)
@@ -598,11 +561,6 @@ impl BuildMenuLayout {
     /// the shipped file is lower-case and Windows resolves either).
     pub fn menu_summary_list_path(&self) -> PathBuf {
         self.editor_files().join("_lMenuAll").join("xml.list")
-    }
-
-    /// `_lProdChainAll/xml.list` — the list of production-chain wrappers.
-    pub fn prodchain_summary_list_path(&self) -> PathBuf {
-        self.editor_files().join("_lProdChainAll").join("xml.list")
     }
 
     /// `EditorFiles/ProductionChain/`.
@@ -741,12 +699,6 @@ impl NameTable {
         } else {
             guid.to_owned()
         }
-    }
-
-    /// True when both the name and icon dictionary entry exist (used by
-    /// [`arr_to_lv`] to reproduce the `TEXTFORID($ID) <> $ID` test).
-    pub fn is_named(&self, guid: &str) -> bool {
-        self.names.contains_key(guid) && !guid.is_empty() && guid != "0"
     }
 
     /// Number of entries.
@@ -928,11 +880,6 @@ impl AssetFiles {
     /// Resolver over a single directory.
     pub fn single(dir: impl Into<PathBuf>) -> Self {
         Self::new([dir])
-    }
-
-    /// Add another search directory (appended after existing ones).
-    pub fn push_dir(&mut self, dir: impl Into<PathBuf>) {
-        self.dirs.push(dir.into());
     }
 
     /// Toggle `$G_PREFER_MODS`-like preference for `_MOD].xml` wrappers.
@@ -1280,98 +1227,6 @@ fn append_el_attr(
 // Menu database loading (LOADMENU / ME_LOADMENU / BMLOAD)
 // ---------------------------------------------------------------------------
 
-/// `LOADMENU` (66902–66915), `ME_LOADMENU` (66916–66929) and `BMLOAD`
-/// (78205–78220).
-///
-/// Reads `//Asset[Values/Standard/GUID='<menu_id>']/Values/ConstructionCategory/BuildingList/Item/Building`
-/// from the merged menu database and drops every entry for which
-/// `ICONFORID(id) = id` (no icon dictionary entry).  A missing file or a
-/// missing menu yields an empty list, like the original `$RET[1] = [0]`.
-pub fn load_menu_from_db(
-    menu_file: &Path,
-    menu_id: &str,
-    icons: &IconTable,
-) -> Result<Vec<String>, BuildMenuError> {
-    let menu_id = menu_id.trim();
-    if menu_id.is_empty() || !menu_file.exists() {
-        return Ok(Vec::new());
-    }
-    let doc = parse_document(menu_file)?;
-    let mut items = Vec::new();
-    for asset in find_assets(&doc, menu_id) {
-        items.extend(menu_buildings_of_asset(&doc, asset));
-    }
-    items.retain(|id| icons.contains(id));
-    Ok(items)
-}
-
-/// `BMLOAD` (78205–78220): same filtering as [`load_menu_from_db`]; the
-/// `BMMENUGUID`/`BMMENULABEL` label writes are GUI-only.
-pub fn bm_load(
-    menu_file: &Path,
-    menu_id: &str,
-    icons: &IconTable,
-) -> Result<Vec<String>, BuildMenuError> {
-    load_menu_from_db(menu_file, menu_id, icons)
-}
-
-/// Region lists loaded by `CREATEBUILDMENUGUI` from the construction menu
-/// asset `25000035` (78332–78340, 78446–78505).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-pub struct RegionMenuCategories {
-    /// `//RegionMenu/<region>/CategoryMode/Tier/Categories/Item/Category`.
-    pub tiers: Vec<String>,
-    /// `//RegionMenu/<region>/CategoryMode/BuildingCategory/Categories/Item/Category`.
-    pub building_categories: Vec<String>,
-}
-
-/// Read the tier and building-category lists of one region from the
-/// construction menu asset (`CONSTRUCTION_MENU_ID`, resolved with
-/// [`AssetFiles`]).  `region` is one of `Moderate`, `Colony01`, `Arctic`,
-/// `Africa` (the four buttons created in `CREATEBUILDMENUGUI`).
-pub fn load_region_menu_categories(
-    assets: &AssetFiles,
-    region: &str,
-) -> Result<RegionMenuCategories, BuildMenuError> {
-    let region = region.trim();
-    if region.is_empty() {
-        return Err(BuildMenuError::Invalid(
-            "region must not be empty".to_owned(),
-        ));
-    }
-    let Some(doc) = assets.document(CONSTRUCTION_MENU_ID)? else {
-        return Ok(RegionMenuCategories::default());
-    };
-    let region_node = doc
-        .descendants_named(doc.root(), "RegionMenu")
-        .find_map(|node| child_element(&doc, node, region));
-    let Some(region_node) = region_node else {
-        return Ok(RegionMenuCategories::default());
-    };
-    let mut categories = RegionMenuCategories::default();
-    let category_mode = child_element(&doc, region_node, "CategoryMode");
-    let Some(category_mode) = category_mode else {
-        return Ok(categories);
-    };
-    for (section, target) in [
-        ("Tier", &mut categories.tiers),
-        ("BuildingCategory", &mut categories.building_categories),
-    ] {
-        let Some(section) = child_element(&doc, category_mode, section) else {
-            continue;
-        };
-        let Some(categories_node) = child_element(&doc, section, "Categories") else {
-            continue;
-        };
-        for item in child_elements_named(&doc, categories_node, "Item") {
-            if let Some(category) = child_text(&doc, item, "Category") {
-                target.push(category);
-            }
-        }
-    }
-    Ok(categories)
-}
-
 // ---------------------------------------------------------------------------
 // GETPRODCHAIN / MENUSUSING
 // ---------------------------------------------------------------------------
@@ -1509,30 +1364,6 @@ pub struct ListRow {
     pub text: String,
     /// The GUID column.
     pub id: String,
-}
-
-/// Data part of `ARRTOLV` (52107–52122) and `BMUPDATELV` (78221–78228).
-///
-/// `ARRTOLV` creates a list-view row `TEXTFORID($ID) | $ID` only when
-/// `TEXTFORID($ID) <> $ID` (i.e. the GUID has a display name).  The
-/// `$BASE` parameter only controlled 1-based array indexing and is not needed
-/// for a slice.  `BMUPDATELV` resets the list view, calls `ARRTOLV(..., 1)`
-/// and configures columns; the list-view mechanics are GUI-only.
-pub fn arr_to_lv(items: &[String], names: &NameTable) -> Vec<ListRow> {
-    items
-        .iter()
-        .filter_map(|id| {
-            let text = names.text_for_id(id);
-            if text.is_empty() || text == *id {
-                None
-            } else {
-                Some(ListRow {
-                    text,
-                    id: id.clone(),
-                })
-            }
-        })
-        .collect()
 }
 
 // ---------------------------------------------------------------------------
@@ -2128,39 +1959,6 @@ impl InsertMode {
     }
 }
 
-/// English insert-mode labels used in list rows and the pager caption
-/// (`GUI_TRANSLATE("before"|"after"|"replace")`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ModeLabels {
-    /// Label for [`InsertMode::Before`].
-    pub before: String,
-    /// Label for [`InsertMode::After`].
-    pub after: String,
-    /// Label for [`InsertMode::Replace`].
-    pub replace: String,
-}
-
-impl Default for ModeLabels {
-    fn default() -> Self {
-        Self {
-            before: "before".to_owned(),
-            after: "after".to_owned(),
-            replace: "replace".to_owned(),
-        }
-    }
-}
-
-impl ModeLabels {
-    /// Label for a mode.
-    pub fn label(&self, mode: InsertMode) -> &str {
-        match mode {
-            InsertMode::Before => &self.before,
-            InsertMode::After => &self.after,
-            InsertMode::Replace => &self.replace,
-        }
-    }
-}
-
 /// One row of `LBUILDMENULIST` (`Menu|Pos.|Obj.| | | `).
 ///
 /// The AutoIt code appends these seven `|`-separated fields:
@@ -2224,62 +2022,11 @@ impl BuildMenuList {
         });
     }
 
-    /// Remove the row for `menu_id` (the `_GUICTRLLISTVIEW_DELETEITEM` step of
-    /// `BTADDBUILDMENU`).  Returns true when a row was removed.
-    pub fn remove_menu(&mut self, menu_id: &str) -> bool {
-        let before = self.rows.len();
-        self.rows.retain(|row| row.menu_id != menu_id);
-        self.rows.len() != before
-    }
-
-    /// `BTREMOVEBUILDMENU` (67648–67651): remove one row by index.
-    pub fn remove_at(&mut self, index: usize) -> bool {
-        if index < self.rows.len() {
-            self.rows.remove(index);
-            true
-        } else {
-            false
-        }
-    }
-
     /// `BTREMOVEALLBUILDMENU` (67645–67647).
     pub fn clear(&mut self) {
         self.rows.clear();
     }
 
-    /// `__LOADPUBLICXML` / `CHECKBUILDMENU` seed rows (60321–60331): one
-    /// `replace` row per menu returned by [`menus_using`], with the selected
-    /// object already contained in the menu.
-    pub fn from_menus_using(
-        menus: &[String],
-        object_guid: &str,
-        names: &NameTable,
-        labels: &ModeLabels,
-    ) -> Self {
-        let mut list = Self::new();
-        let object_guid = object_guid.trim();
-        if object_guid.is_empty() {
-            return list;
-        }
-        let object_name = names.text_for_id(object_guid);
-        for menu in menus {
-            let menu = menu.trim();
-            if menu.is_empty() {
-                continue;
-            }
-            list.rows.push(BuildMenuRow {
-                menu_name: names.text_for_id(menu),
-                position_label: labels.label(InsertMode::Replace).to_owned(),
-                object_name: object_name.clone(),
-                menu_id: menu.to_owned(),
-                position_id: object_guid.to_owned(),
-                mode: InsertMode::Replace,
-                emergency_position: 1,
-            });
-        }
-        list.sort();
-        list
-    }
 }
 
 /// Result of [`output_build_menu`].
@@ -2460,489 +2207,9 @@ pub fn output_pool_lists(rows: &[PoolListRow], object_guid: &str) -> Option<Stri
 // Menu editor model (MENUSHOWSELECTED / UPDATEMENUPREVIEW / CHECKBUILDMENU data)
 // ---------------------------------------------------------------------------
 
-/// `MENUSHOWSELECTED` (67176–67198) viewport computation.
-///
-/// Returns the 0-based index of the first item shown in the 15-button page.
-/// The original already centres a selection beyond the first page (the
-/// selected item lands on button 8); it then clamped the page start against
-/// the item *count* rather than the last valid page start.  The port clamps to
-/// `0..=len - 15` so the page is always full when the menu is large enough.
-pub fn menu_show_selected(selected_index: Option<usize>, loaded_len: usize) -> usize {
-    let Some(selected) = selected_index else {
-        return 0;
-    };
-    if loaded_len == 0 || selected <= BUILD_MENU_BUTTONS {
-        return 0;
-    }
-    let max_start = loaded_len.saturating_sub(BUILD_MENU_BUTTONS);
-    selected
-        .saturating_sub(BUILD_MENU_BUTTONS / 2 + 1)
-        .min(max_start)
-}
-
-/// Kind of entry shown in a preview slot.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-pub enum PreviewSlotKind {
-    /// Unfilled slot.
-    Empty,
-    /// A menu item loaded from the menu database.
-    MenuItem,
-    /// The current object inserted before/after the selected item.
-    Inserted,
-    /// The current object replacing the selected item.
-    Replacement,
-}
-
-/// One of the 15 preview buttons.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct PreviewSlot {
-    /// 1-based button index (`$MENUARR[1..15]`).
-    pub slot: usize,
-    /// GUID shown in the slot (empty for unfilled slots).
-    pub guid: String,
-    /// What the slot represents.
-    pub kind: PreviewSlotKind,
-}
-
-/// Pure data result of `UPDATEMENUPREVIEW` (67215–67414).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct MenuPreview {
-    /// Current menu GUID.
-    pub menu_id: String,
-    /// 0-based index of the first menu item displayed (clamped).
-    pub page_start: usize,
-    /// Fifteen slots in display order.
-    pub slots: Vec<PreviewSlot>,
-    /// Button index (1..=15) of the inserted/replacement object, if visible.
-    pub marker_position: Option<usize>,
-    /// Button index of the selected menu item after the insertion/replacement.
-    pub selected_slot: Option<usize>,
-    /// True when the previous-page button is enabled (`G_MENUBUTTONSTART > 0`).
-    pub can_page_prev: bool,
-    /// True when the next-page button is enabled.
-    pub can_page_next: bool,
-    /// True when `current_object` is already contained in the loaded menu
-    /// (`$ISCONTAINED` in `UPDATEMENUPREVIEW`, 67336–67343).
-    pub contains_object: bool,
-    /// Number of loaded menu items.
-    pub loaded_len: usize,
-}
-
-/// Compose the 15-button preview page (`UPDATEMENUPREVIEW` data part).
-///
-/// `selected_index` is the 1-based absolute index of the selected item in
-/// `loaded_menu`; `page_start` is the 0-based first visible item.  When
-/// `insert_enabled` is true (`G_MENUMODE < 3`) and an object is selected, the
-/// object is inserted before/after or replaces the selected item for display.
-/// This is the intended behaviour of lines 67215–67414 with the inconsistent
-/// absolute/page-relative bookkeeping fixed; the object is drawn on the page
-/// only when its slot lies within 1..=15.
-pub fn compose_menu_preview(
-    menu_id: &str,
-    loaded_menu: &[String],
-    page_start: usize,
-    selected_index: Option<usize>,
-    mode: InsertMode,
-    insert_enabled: bool,
-    current_object: &str,
-) -> MenuPreview {
-    let loaded_len = loaded_menu.len();
-    let max_start = loaded_len.saturating_sub(BUILD_MENU_BUTTONS);
-    let start = page_start.min(max_start);
-    let selected = selected_index.filter(|index| *index >= 1 && *index <= loaded_len);
-    let mut sequence: Vec<(String, PreviewSlotKind)> = loaded_menu
-        .iter()
-        .map(|guid| (guid.clone(), PreviewSlotKind::MenuItem))
-        .collect();
-    let mut marker_position = None;
-    let mut selected_slot = selected.map(|index| index - start);
-    if insert_enabled && selected.is_some() && !current_object.trim().is_empty() {
-        let selected = selected.unwrap_or(0);
-        let relative = selected - start;
-        if (1..=BUILD_MENU_BUTTONS).contains(&relative) {
-            match mode {
-                InsertMode::Before => {
-                    sequence.insert(
-                        selected - 1,
-                        (current_object.to_owned(), PreviewSlotKind::Inserted),
-                    );
-                    marker_position = Some(relative);
-                    selected_slot = Some(relative + 1);
-                }
-                InsertMode::After => {
-                    if relative < BUILD_MENU_BUTTONS {
-                        let position = selected.min(sequence.len());
-                        sequence.insert(
-                            position,
-                            (current_object.to_owned(), PreviewSlotKind::Inserted),
-                        );
-                        marker_position = Some(relative + 1);
-                    }
-                }
-                InsertMode::Replace => {
-                    if let Some(entry) = sequence.get_mut(selected - 1) {
-                        *entry = (current_object.to_owned(), PreviewSlotKind::Replacement);
-                        marker_position = Some(relative);
-                    }
-                }
-            }
-        }
-    }
-    let slots = (0..BUILD_MENU_BUTTONS)
-        .map(|offset| {
-            let index = start + offset;
-            let (guid, kind) = sequence
-                .get(index)
-                .cloned()
-                .unwrap_or_else(|| (String::new(), PreviewSlotKind::Empty));
-            PreviewSlot {
-                slot: offset + 1,
-                guid,
-                kind,
-            }
-        })
-        .collect();
-    let selected_slot = selected_slot.filter(|slot| *slot >= 1 && *slot <= BUILD_MENU_BUTTONS);
-    MenuPreview {
-        menu_id: menu_id.to_owned(),
-        page_start: start,
-        slots,
-        marker_position,
-        selected_slot,
-        can_page_prev: start > 0,
-        can_page_next: start + BUILD_MENU_BUTTONS < loaded_len,
-        contains_object: !current_object.trim().is_empty()
-            && loaded_menu.iter().any(|guid| guid == current_object.trim()),
-        loaded_len,
-    }
-}
-
-/// Backend state of the build-menu preview (`CHECKBUILDMENU` /
-/// `UPDATEMENUPREVIEW`).
-///
-/// The editor keeps an absolute 1-based `selected_index` and a 0-based
-/// `page_start`.  All methods are pure data operations; the native GUI renders
-/// `preview().slots` into the 15 bitmap buttons, displays
-/// `preview().marker_position` with `menumarker.bmp`, enables the paging
-/// arrows from `can_page_prev`/`can_page_next`, and paints insert-mode icons.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BuildMenuEditor {
-    /// GUID of the menu loaded into the preview.
-    pub menu_id: String,
-    /// Ordered GUIDs loaded from the menu database (already icon-filtered).
-    pub loaded_menu: Vec<String>,
-    /// 0-based index of the first visible item.
-    pub page_start: usize,
-    /// 1-based absolute index of the selected item, if any.
-    pub selected_index: Option<usize>,
-    /// Insert mode (`_ISCHECKED($CMENUPOSITION)`).
-    pub mode: InsertMode,
-    /// Whether insertion/replacement is active (`CBUILDMENUMODE` checked,
-    /// `$G_MENUMODE < 3`).
-    pub insert_enabled: bool,
-    /// Object that would be inserted (`$IGUID`, `$G_CURCHAIN` or a clicked
-    /// menu button; set by the caller).
-    pub current_object: String,
-}
-
-impl Default for BuildMenuEditor {
-    fn default() -> Self {
-        Self {
-            menu_id: String::new(),
-            loaded_menu: Vec::new(),
-            page_start: 0,
-            selected_index: None,
-            mode: InsertMode::After,
-            insert_enabled: true,
-            current_object: String::new(),
-        }
-    }
-}
-
-impl BuildMenuEditor {
-    /// Create an empty editor with the default insert mode (`after`, enabled).
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// `UPDATEMENUPREVIEW(..., $START = 1)`: reset the viewport and centre the
-    /// selection beyond the first page.
-    pub fn show_selected(&mut self) -> MenuPreview {
-        self.page_start = menu_show_selected(self.selected_index, self.loaded_menu.len());
-        self.preview()
-    }
-
-    /// Load a menu from the merged database (`LOADMENU` + reset selection/page),
-    /// as `CHECKBUILDMENU` does when a list row is selected (67529–67539).
-    pub fn load_menu(
-        &mut self,
-        menu_file: &Path,
-        menu_id: &str,
-        icons: &IconTable,
-    ) -> Result<MenuPreview, BuildMenuError> {
-        self.menu_id = menu_id.trim().to_owned();
-        self.loaded_menu = load_menu_from_db(menu_file, menu_id, icons)?;
-        self.selected_index = None;
-        self.page_start = 0;
-        Ok(self.preview())
-    }
-
-    /// Replace the loaded menu items without touching the filesystem (useful
-    /// for GUI callers that already loaded the database).
-    pub fn set_loaded_menu(&mut self, menu_id: &str, items: Vec<String>) {
-        self.menu_id = menu_id.trim().to_owned();
-        self.loaded_menu = items;
-        self.selected_index = None;
-        self.page_start = 0;
-    }
-
-    /// Select an item by 1-based absolute index (or clear the selection).
-    pub fn select(&mut self, index: Option<usize>) {
-        self.selected_index = index.filter(|value| *value >= 1 && *value <= self.loaded_menu.len());
-    }
-
-    /// Select the first item with `guid`; returns true when found.
-    pub fn select_by_guid(&mut self, guid: &str) -> bool {
-        if let Some(position) = self.loaded_menu.iter().position(|item| item == guid.trim()) {
-            self.selected_index = Some(position + 1);
-            true
-        } else {
-            false
-        }
-    }
-
-    /// Select the item shown in a 1-based preview slot of the current page.
-    pub fn select_slot(&mut self, slot: usize) -> Option<String> {
-        if !(1..=BUILD_MENU_BUTTONS).contains(&slot) {
-            return None;
-        }
-        let index = self.page_start + slot;
-        let guid = self.loaded_menu.get(index - 1).cloned()?;
-        self.selected_index = Some(index);
-        Some(guid)
-    }
-
-    /// Item currently shown in a 1-based preview slot (before injection).
-    pub fn item_at_slot(&self, slot: usize) -> Option<&str> {
-        if !(1..=BUILD_MENU_BUTTONS).contains(&slot) {
-            return None;
-        }
-        self.loaded_menu
-            .get(self.page_start + slot - 1)
-            .map(String::as_str)
-    }
-
-    /// `BTPREVMENU`/`BTNEXTMENU` paging: move the page window by `delta`
-    /// items, clamped to the valid page range.  The absolute selection is
-    /// preserved, so its button moves consistently with the page.
-    pub fn page_by(&mut self, delta: i32) -> MenuPreview {
-        let max_start = self.loaded_menu.len().saturating_sub(BUILD_MENU_BUTTONS);
-        let next = (self.page_start as i64 + i64::from(delta)).clamp(0, max_start as i64);
-        self.page_start = next as usize;
-        self.preview()
-    }
-
-    /// Cycle the insert mode (`PICMENUMODE`/`CMENUPOSITION`, 67652–67677).
-    pub fn cycle_mode(&mut self) -> InsertMode {
-        self.mode = self.mode.next();
-        self.mode
-    }
-
-    /// `CBUILDMENUMODE` toggle (67594–67603): enabled = insert mode 0/1/2,
-    /// disabled = `$G_MENUMODE = 3` (preview only, marker hidden).
-    pub fn set_insert_enabled(&mut self, enabled: bool) {
-        self.insert_enabled = enabled;
-    }
-
-    /// Current preview page (pure `UPDATEMENUPREVIEW` result).
-    pub fn preview(&self) -> MenuPreview {
-        compose_menu_preview(
-            &self.menu_id,
-            &self.loaded_menu,
-            self.page_start,
-            self.selected_index,
-            self.mode,
-            self.insert_enabled,
-            &self.current_object,
-        )
-    }
-
-    /// `BTADDBUILDMENU` (67609–67638) data part: turn the current selection
-    /// into a [`BuildMenuRow`] and add it to `list`.
-    ///
-    /// The row is only added when a menu is loaded, an item is selected, the
-    /// item is at or before the selected page position and has a display name
-    /// (`TEXTFORID($BMPOS) <> $BMPOS`).  The existing row for the same menu
-    /// GUID is replaced.
-    pub fn add_to_list(
-        &self,
-        list: &mut BuildMenuList,
-        names: &NameTable,
-        labels: &ModeLabels,
-    ) -> bool {
-        let Some(selected) = self.selected_index else {
-            return false;
-        };
-        let Some(position_id) = self.loaded_menu.get(selected - 1) else {
-            return false;
-        };
-        let position_id = position_id.trim();
-        let menu_id = self.menu_id.trim();
-        if menu_id.is_empty() || position_id.is_empty() {
-            return false;
-        }
-        let text = names.text_for_id(position_id);
-        if text.is_empty() || text == position_id {
-            return false;
-        }
-        list.add_row(BuildMenuRow {
-            menu_name: names.text_for_id(menu_id),
-            position_label: labels.label(self.mode).to_owned(),
-            object_name: text,
-            menu_id: menu_id.to_owned(),
-            position_id: position_id.to_owned(),
-            mode: self.mode,
-            emergency_position: selected as i64,
-        });
-        true
-    }
-}
-
-/// `UPDATEDECALOPTION` (67449–67456) predicate: the decal checkbox is enabled
-/// only when the terrain combo box selection is greater than zero.
-pub const fn decal_option_enabled(terrain_selection: i64) -> bool {
-    terrain_selection > 0
-}
-
 // ---------------------------------------------------------------------------
 // Stand-alone construction-menu pager (BMLOAD / BMUPDATE / BMSCROLL)
 // ---------------------------------------------------------------------------
-
-/// One button of the 18-button pager in `CREATEBUILDMENUGUI` (`BMUPDATE`,
-/// 78156–78204).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct BmSlot {
-    /// 1-based button index (`$BMBUTTONS[1..18]`).
-    pub slot: usize,
-    /// 1-based index in the resolved entry list.
-    pub entry_index: usize,
-    /// GUID shown in the button.
-    pub guid: String,
-    /// Display name (`TEXTFORID`).
-    pub name: String,
-    /// Template of the asset (`MODGETTEMPLATE`), used for the top marker:
-    /// `ProductionChain` → `bt_prodchain.bmp`, `ConstructionCategory` →
-    /// `bt_buildmenu.bmp`.
-    pub template: Option<String>,
-}
-
-/// Result of `BMUPDATE` (78156–78204).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-pub struct BmPage {
-    /// Requested 0-based start offset (clamped to the valid range).
-    pub start: usize,
-    /// Up to 18 visible buttons; unfilled buttons are omitted (the GUI paints
-    /// `bt_empty_default.bmp` for the remainder).
-    pub slots: Vec<BmSlot>,
-    /// Number of entries skipped because they had no display name.
-    pub skipped_unnamed: usize,
-}
-
-/// Clamp a start offset for [`bm_update`].
-pub fn bm_clamp_start(start: i64, total_entries: usize) -> usize {
-    let max_start = total_entries.saturating_sub(BM_BUTTONS - 1);
-    start.clamp(0, max_start as i64) as usize
-}
-
-/// `BMUPDATE($GUI, $START, $QUICK = 0)` (78156–78204) data part.
-///
-/// Shows up to [`BM_BUTTONS`] (18) entries starting at 0-based `start`
-/// (`$S`).  Entries without a display name (`TEXTFORID(id) == id`) are
-/// skipped and the window advances, exactly like the original loop; the
-/// `$QUICK` flag only suppressed tooltip/template sprite updates while
-/// scrolling, so template lookup is always populated here.
-pub fn bm_update(
-    entries: &[String],
-    start: usize,
-    names: &NameTable,
-    assets: &AssetFiles,
-) -> Result<BmPage, BuildMenuError> {
-    let start = start.min(entries.len());
-    let mut page = BmPage {
-        start,
-        slots: Vec::new(),
-        skipped_unnamed: 0,
-    };
-    let mut cursor = start;
-    while page.slots.len() < BM_BUTTONS && cursor < entries.len() {
-        let guid = &entries[cursor];
-        cursor += 1;
-        let name = names.text_for_id(guid);
-        if name.is_empty() || name == *guid {
-            page.skipped_unnamed += 1;
-            continue;
-        }
-        let template = assets.template(guid)?;
-        page.slots.push(BmSlot {
-            slot: page.slots.len() + 1,
-            entry_index: cursor,
-            guid: guid.clone(),
-            name,
-            template,
-        });
-    }
-    Ok(page)
-}
-
-/// Result of [`bm_scroll`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-pub struct ScrollOutcome {
-    /// New 0-based start offset.
-    pub start: usize,
-    /// True when the offset changed.
-    pub changed: bool,
-}
-
-/// `BMSCROLL(&$BMSTART, $GUI, $DELTA = 0)` (78229–78240).
-///
-/// Adds `delta` to the 0-based start offset, clamped to
-/// `0..=max(0, total_entries - (BM_BUTTONS - 1))`, and reports the new offset.
-/// The original did not repaint when the value was clamped and could produce
-/// a negative offset; callers here repaint whenever `changed` is true (or
-/// unconditionally).
-pub fn bm_scroll(start: usize, delta: i32, total_entries: usize) -> ScrollOutcome {
-    let clamped = bm_clamp_start(start as i64 + i64::from(delta), total_entries);
-    ScrollOutcome {
-        start: clamped,
-        changed: clamped != start,
-    }
-}
-
-/// `BMREFRESHLABEL` (78547–78561) text part: caption under the selected
-/// pager button.
-///
-/// `mode = 0` → `Insert {object} before {button} in menu {menu}`;
-/// `mode = 1` → `Insert {object} after {button} in menu {menu}`;
-/// `mode = 2` → `Replace {button} in menu {menu} with {object}`.
-/// `insert_mode` values outside 0..=2 follow the AutoIt `Else` branch
-/// (treated as replace).  `button_guid` is empty when no button was clicked
-/// yet (`$BMLASTBUTTON = 0`), in which case `TEXTFORID("")` is empty.
-pub fn bm_refresh_label_text(
-    insert_mode: u8,
-    object_guid: &str,
-    button_guid: &str,
-    menu_guid: &str,
-    names: &NameTable,
-) -> String {
-    let object = names.text_for_id(object_guid);
-    let button = names.text_for_id(button_guid);
-    let menu = names.text_for_id(menu_guid);
-    match insert_mode {
-        0 => format!("Insert {object} before {button} in menu {menu}"),
-        1 => format!("Insert {object} after {button} in menu {menu}"),
-        _ => format!("Replace {button} in menu {menu} with {object}"),
-    }
-}
 
 // ---------------------------------------------------------------------------
 // 36-tile slot model for the new-menu / new-chain dialogs
@@ -3226,12 +2493,6 @@ impl TierSlots {
         }
     }
 
-    /// `PRODCHAINSWITCHMODE` (76043–76110) data part: switch layout and clear
-    /// every slot (the original cleared all eight buttons of each tier).
-    pub fn switch_mode(&mut self, mode: ChainMode) {
-        *self = Self::new(mode);
-    }
-
     /// Clear all slot values without changing the mode.
     pub fn clear(&mut self) {
         let mode = self.mode;
@@ -3253,39 +2514,6 @@ impl TierSlots {
         &self.tier3[..self.mode.tier3_len()]
     }
 
-    /// Set the building for tier 1 slot `x` (1-based) if it exists.
-    pub fn set_tier1(&mut self, x: usize, guid: &str) -> bool {
-        if x >= 1 && x <= self.mode.tier1_len() {
-            self.tier1[x - 1] = guid.to_owned();
-            true
-        } else {
-            false
-        }
-    }
-
-    /// Set the building for tier 2 slot `(x, y)` (1-based) if it exists.
-    pub fn set_tier2(&mut self, x: usize, y: usize, guid: &str) -> bool {
-        if (1..=self.mode.tier1_len()).contains(&x) && (1..=2).contains(&y) {
-            self.tier2[(y - 1) + (x - 1) * 2] = guid.to_owned();
-            true
-        } else {
-            false
-        }
-    }
-
-    /// Set the building for tier 3 slot `(x, y, z)` (1-based) if it exists.
-    pub fn set_tier3(&mut self, x: usize, y: usize, z: usize, guid: &str) -> bool {
-        if self.mode == ChainMode::Binary
-            && (1..=2).contains(&x)
-            && (1..=2).contains(&y)
-            && (1..=2).contains(&z)
-        {
-            self.tier3[(z - 1) + (x - 1) * 4 + (y - 1) * 2] = guid.to_owned();
-            true
-        } else {
-            false
-        }
-    }
 }
 
 /// Result of [`new_prodchain_load`].
@@ -4390,13 +3618,6 @@ fn parse_guid_list(raw: &str) -> Vec<String> {
     result
 }
 
-fn modop_asset_guids(doc: &Document, modop: NodeId) -> Vec<String> {
-    child_elements_named(doc, modop, "Asset")
-        .into_iter()
-        .filter_map(|asset| asset_standard_guid(doc, asset))
-        .collect()
-}
-
 fn apply_asset_modop(
     base: &mut Document,
     patch: &Document,
@@ -5011,91 +4232,6 @@ fn read_text_lossy(path: &Path) -> Result<String, BuildMenuError> {
 // Global build-menu refresh (_STARTUP 43076)
 // ---------------------------------------------------------------------------
 
-/// Refresh the top-level `EditorFiles/_lGlobalBuildMenu` copies from the
-/// `org/` snapshot (`_STARTUP`, 43076:
-/// `FileCopy($APPSOURCE & "_lGlobalBuildMenu\org\*.*",
-/// $APPSOURCE & "_lGlobalBuildMenu\*.*", 1)`).
-///
-/// Copies every regular file directly inside
-/// `EditorFiles/_lGlobalBuildMenu/org/` into `EditorFiles/_lGlobalBuildMenu/`
-/// (overwriting existing files, preserving bytes), in sorted file-name order.
-/// Subdirectories are not recursed, matching the `*.*` file wildcard of
-/// `FileCopy`. `CreateCache.exe` (`modtool-anno::cache`) writes only
-/// `org/000000 BuildMenus.xml`, so this refresh seeds the working top-level
-/// `000000 BuildMenus.xml` read by [`load_menu_from_db`], [`bm_load`] and
-/// [`output_build_menu`] before the first full [`update_build_menus`] rebuild.
-///
-/// Only paths below [`BuildMenuLayout::editor_files`] are written; the shipped
-/// distribution is never touched unless the caller passes it as `app_dir`.
-/// Returns the top-level working database path when
-/// `org/000000 BuildMenus.xml` was copied, or `Ok(None)` when the `org`
-/// directory or that file is missing (other `org` files are still copied when
-/// present, and a missing snapshot creates no destination directory).
-pub fn refresh_global_build_menu_copy(
-    layout: &BuildMenuLayout,
-) -> Result<Option<PathBuf>, BuildMenuError> {
-    let source_dir = layout.build_menu_org_dir();
-    if !source_dir.is_dir() {
-        return Ok(None);
-    }
-    let entries = fs::read_dir(&source_dir).map_err(|source| io_error(&source_dir, source))?;
-    let mut names: Vec<OsString> = entries
-        .filter_map(Result::ok)
-        .filter(|entry| entry.path().is_file())
-        .map(|entry| entry.file_name())
-        .collect();
-    names.sort();
-    let destination_dir = layout.global_build_menu_dir();
-    let mut created_destination = false;
-    let mut refreshed_working = false;
-    for name in names {
-        if !created_destination {
-            fs::create_dir_all(&destination_dir)
-                .map_err(|source| io_error(&destination_dir, source))?;
-            created_destination = true;
-        }
-        let source = source_dir.join(&name);
-        let destination = destination_dir.join(&name);
-        let bytes = fs::read(&source).map_err(|error| io_error(&source, error))?;
-        fs::write(&destination, bytes).map_err(|error| io_error(&destination, error))?;
-        if name.as_os_str() == OsStr::new("000000 BuildMenus.xml") {
-            refreshed_working = true;
-        }
-    }
-    Ok(refreshed_working.then(|| layout.build_menu_path()))
-}
-
-/// `UPDATEBUILDMENUS($FOLDER = "", $ROOTFOLDER = "", $ONLYPOP = 0)`
-/// (74393–74476).
-///
-/// Rebuilds the merged build-menu database and the working population
-/// database from the original snapshots plus the menu ModOps of every mod:
-///
-/// 1. With no single folder, copies
-///    `EditorFiles/_lGlobalBuildMenu/org/000000 BuildMenus.xml` to
-///    `EditorFiles/_lGlobalBuildMenu/000000 BuildMenus.xml` and
-///    `EditorFiles/Population/000000 [Demands].xml` to
-///    `Temp/Population/000000 [Demands].xml`.
-/// 2. Scans `ROOTFOLDER` (default: `<mods_root>` when `use_global_menu`, else
-///    the `new_mods` target folder), skipping names starting with `-` or `.`
-///    and ignored names.  For each `<mod>/data/config/export/main/asset/assets.xml`:
-///    * when it contains `Path` attributes with `ConstructionCategory` and
-///      `only_pop` is false, applies its menu-relevant ModOps to the working
-///      menu database through [`apply_menu_modops`];
-///    * when it contains `PopulationInputs` paths or `PopulationLevel7` assets,
-///      applies its ModOps to the working population database.
-/// 3. Trims any text after the closing `</ModOps>` of the menu file (the
-///    original only trimmed when at least two lines followed).
-///
-/// Unreadable mods are recorded as warnings. `SPLITMOD` is not needed because
-/// the in-process patcher handles each ModOp independently.
-pub fn update_build_menus(
-    layout: &BuildMenuLayout,
-    options: &UpdateBuildMenusOptions<'_>,
-) -> Result<UpdateBuildMenusReport, BuildMenuError> {
-    update_build_menus_with_progress(layout, options, &mut |_, _, _| true)
-}
-
 /// [`update_build_menus`] that calls `progress(index, count, mod)` before every
 /// mod; `false` stops and keeps what is done so far.
 pub fn update_build_menus_with_progress(
@@ -5297,99 +4433,6 @@ pub fn update_build_menus_with_progress(
 // ---------------------------------------------------------------------------
 // FIXBUILDMENUS
 // ---------------------------------------------------------------------------
-
-/// Report of [`fix_build_menus`].
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-pub struct FixBuildMenusReport {
-    /// Number of menu GUIDs read from `_lMenuAll/xml.list`.
-    pub menu_ids: usize,
-    /// Target mod folders examined.
-    pub mods_scanned: usize,
-    /// Target mod folders skipped (missing/unreadable `assets.xml`).
-    pub mods_skipped: usize,
-    /// Number of `ModOp` elements collected into `bm_fix.xml`.
-    pub modops_collected: usize,
-    /// Output path written.
-    pub output_path: PathBuf,
-}
-
-/// `FIXBUILDMENUS` (54502–54532): collect the ModOps of exported target mods
-/// (`$GGTARGET`, i.e. `new_mods`) that belong to the known menu GUIDs into
-/// `Temp/bm_fix.xml`.
-///
-/// The original built `GUID="<id>"` strings and copied every line from the
-/// matching line through `</ModOp>`; the port parses the mod's `assets.xml`
-/// and selects `ModOp` elements whose `GUID` attribute or embedded asset GUID
-/// is one of the menu GUIDs.  Unreadable or missing mod `assets.xml` files are
-/// skipped and counted instead of aborting the whole fix (fixed defect).
-pub fn fix_build_menus(
-    layout: &BuildMenuLayout,
-    out_path: Option<&Path>,
-) -> Result<FixBuildMenusReport, BuildMenuError> {
-    let output_path = out_path
-        .map(Path::to_path_buf)
-        .unwrap_or_else(|| layout.temp_dir().join("bm_fix.xml"));
-    let mut report = FixBuildMenusReport {
-        output_path: output_path.clone(),
-        ..FixBuildMenusReport::default()
-    };
-    let list_path = layout.menu_summary_list_path();
-    if !list_path.exists() {
-        return Ok(report);
-    }
-    let text = read_text_lossy(&list_path)?;
-    let menu_ids: HashSet<String> = text
-        .lines()
-        .filter_map(|line| line.split_whitespace().next())
-        .map(normalize_guid)
-        .filter(|id| !id.is_empty())
-        .collect();
-    report.menu_ids = menu_ids.len();
-
-    let target_root = layout.target_dir();
-    let mut out_doc = document_from_modops()?;
-    let out_root = root_modops(&out_doc)?;
-    let mut folders: Vec<PathBuf> = Vec::new();
-    if target_root.is_dir()
-        && let Ok(entries) = fs::read_dir(&target_root)
-    {
-        folders = entries
-            .filter_map(Result::ok)
-            .map(|entry| entry.path())
-            .filter(|path| path.is_dir())
-            .collect();
-        folders.sort();
-    }
-    for folder in folders {
-        report.mods_scanned += 1;
-        let asset_path = folder.join(ASSET_RELATIVE_PATH);
-        if !asset_path.exists() {
-            report.mods_skipped += 1;
-            continue;
-        }
-        let Ok(doc) = parse_document(&asset_path) else {
-            report.mods_skipped += 1;
-            continue;
-        };
-        for modop in doc.descendants_named(doc.root(), "ModOp") {
-            let guid_match = doc
-                .attr(modop, "GUID")
-                .map(|value| menu_ids.contains(&normalize_guid(&value)))
-                .unwrap_or(false);
-            let asset_match = modop_asset_guids(&doc, modop)
-                .iter()
-                .any(|guid| menu_ids.contains(&normalize_guid(guid)));
-            if !guid_match && !asset_match {
-                continue;
-            }
-            let imported = import_subtree(&doc, modop, &mut out_doc)?;
-            out_doc.append_child(out_root, imported)?;
-            report.modops_collected += 1;
-        }
-    }
-    write_document(&output_path, &out_doc)?;
-    Ok(report)
-}
 
 // ---------------------------------------------------------------------------
 // OUTPUTPRODUCTIONCHAIN

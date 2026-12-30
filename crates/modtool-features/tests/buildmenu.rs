@@ -9,20 +9,18 @@ use std::path::{Path, PathBuf};
 
 use modtool_core::asset_xml::{Document, NodeId, NodeKind};
 use modtool_features::buildmenu::{
-    AssetFiles, BuildMenuEditor, BuildMenuLayout, BuildMenuList, BuildMenuRow, ChainMode,
-    CustomAssetEntry, CustomAssetKind, FactoryTierData, IconTable, InsertMode, ModeLabels,
-    NameTable, NewMenuPart, NewMenuWrite, NewProdChainPart, NewProdChainWrite, PoolListRow,
+    AssetFiles, BuildMenuError, BuildMenuLayout, BuildMenuList, BuildMenuRow, ChainMode,
+    CustomAssetEntry, CustomAssetKind, FactoryTierData, IconTable, InsertMode, NameTable,
+    NewMenuPart, NewMenuWrite, NewProdChainPart, NewProdChainWrite, PoolListRow,
     ProductionChainExport, Tier1Branch, Tier2Branch, TierSlots, UpdateBuildMenusOptions,
-    append_new_menu_xml_part, append_new_prodchain_xml_part, apply_menu_modops, arr_to_lv, bm_load,
-    bm_refresh_label_text, bm_scroll, bm_update, clean_string, compose_menu_preview, custom_assets,
-    decal_option_enabled, delete_custom_asset, delete_custom_menu, fix_build_menus,
-    get_prodchain_mode, host_menus, is_custom_menu, load_menu_from_db, load_region_menu_categories,
-    menu_show_selected, menus_using, merge_modops_fragment, new_menu_btn_delete,
-    new_menu_btn_insert, new_menu_btn_load, new_menu_btn_move, new_menu_write_file,
-    new_prodchain_load, new_prodchain_write_file, output_build_menu, output_pool_lists,
-    output_production_chain, production_chains_for_building, refresh_global_build_menu_copy,
+    UpdateBuildMenusReport, append_new_menu_xml_part, append_new_prodchain_xml_part,
+    apply_menu_modops, clean_string, custom_assets, delete_custom_asset, delete_custom_menu,
+    get_prodchain_mode, host_menus, is_custom_menu, menus_using, merge_modops_fragment,
+    new_menu_btn_delete, new_menu_btn_insert, new_menu_btn_load, new_menu_btn_move,
+    new_menu_write_file, new_prodchain_load, new_prodchain_write_file, output_build_menu,
+    output_pool_lists, output_production_chain, production_chains_for_building,
     remove_all_custom_assets, remove_empty_modops, render_tier_data, unhook_menu,
-    update_build_menus,
+    update_build_menus_with_progress,
 };
 
 // ---------------------------------------------------------------------------
@@ -58,6 +56,13 @@ fn write_file(path: &Path, text: &str) {
         fs::create_dir_all(parent).expect("create parent directory");
     }
     fs::write(path, text).expect("write fixture file");
+}
+
+fn update_menus(
+    layout: &BuildMenuLayout,
+    options: &UpdateBuildMenusOptions<'_>,
+) -> Result<UpdateBuildMenusReport, BuildMenuError> {
+    update_build_menus_with_progress(layout, options, &mut |_, _, _| true)
 }
 
 fn read_file(path: &Path) -> String {
@@ -250,8 +255,6 @@ fn name_table_textforid_and_clean_string() {
     assert_eq!(names.text_for_id("999"), "999");
     assert_eq!(names.text_for_id("0"), "");
     assert_eq!(names.text_for_id(""), "");
-    assert!(names.is_named("100"));
-    assert!(!names.is_named("999"));
 
     assert_eq!(clean_string("My Menu 1.0"), "my_menu_1_0");
     assert_eq!(clean_string("ÄÖÜ / x"), "aeoeue___x");
@@ -261,157 +264,9 @@ fn name_table_textforid_and_clean_string() {
     assert_eq!(clean_string(""), "");
 }
 
-#[test]
-fn menu_database_load_filters_icons_and_keeps_order() {
-    let temp = tempfile::TempDir::new().unwrap();
-    let menu_file = temp.path().join("BuildMenus.xml");
-    write_file(
-        &menu_file,
-        r#"<ModOps>
-  <ModOp GUID="900" Type="Replace" Path="/">
-    <Asset>
-      <Template>ConstructionCategory</Template>
-      <Values>
-        <Standard><GUID>900</GUID><Name>Test Menu</Name></Standard>
-        <ConstructionCategory><BuildingList>
-          <Item><Building>1001</Building></Item>
-          <Item><Building>1002</Building></Item>
-          <Item><Building>1003</Building></Item>
-          <Item><Building>1004</Building></Item>
-        </BuildingList></ConstructionCategory>
-      </Values>
-    </Asset>
-  </ModOp>
-</ModOps>"#,
-    );
-    let icons = IconTable::from_pairs([
-        ("1001", "icon1.png"),
-        ("1003", "icon3.png"),
-        ("1004", "icon4.png"),
-    ]);
-    let items = load_menu_from_db(&menu_file, "900", &icons).unwrap();
-    assert_eq!(items, vec!["1001", "1003", "1004"]);
-    assert_eq!(bm_load(&menu_file, "900", &icons).unwrap(), items);
-    assert!(
-        load_menu_from_db(&menu_file, "901", &icons)
-            .unwrap()
-            .is_empty()
-    );
-    assert!(
-        load_menu_from_db(&temp.path().join("missing.xml"), "900", &icons)
-            .unwrap()
-            .is_empty()
-    );
-
-    let names = NameTable::from_pairs([("1001", "One")]);
-    let rows = arr_to_lv(
-        &["1001".to_owned(), "9999".to_owned(), "0".to_owned()],
-        &names,
-    );
-    assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].text, "One");
-    assert_eq!(rows[0].id, "1001");
-}
-
-#[test]
-fn region_menu_categories_parse() {
-    let temp = tempfile::TempDir::new().unwrap();
-    let dir = temp.path().join("_tAll");
-    write_file(
-        &dir.join("25000035 [Construction].xml"),
-        r#"<ModOps>
-  <ModOp GUID="25000035" Type="Replace" Path="/">
-    <Asset>
-      <Template>RegionMenu</Template>
-      <Values>
-        <RegionMenu>
-          <Moderate>
-            <CategoryMode>
-              <Tier><Categories>
-                <Item><Category>Tier 1</Category></Item>
-                <Item><Category>Tier 2</Category></Item>
-              </Categories></Tier>
-              <BuildingCategory><Categories>
-                <Item><Category>Harbours</Category></Item>
-              </Categories></BuildingCategory>
-            </CategoryMode>
-          </Moderate>
-          <Colony01>
-            <CategoryMode>
-              <Tier><Categories><Item><Category>NW Tier</Category></Item></Categories></Tier>
-              <BuildingCategory><Categories><Item><Category>NW Harbour</Category></Item></Categories></BuildingCategory>
-            </CategoryMode>
-          </Colony01>
-        </RegionMenu>
-      </Values>
-    </Asset>
-  </ModOp>
-</ModOps>"#,
-    );
-    let assets = AssetFiles::single(&dir);
-    let moderate = load_region_menu_categories(&assets, "Moderate").unwrap();
-    assert_eq!(moderate.tiers, vec!["Tier 1", "Tier 2"]);
-    assert_eq!(moderate.building_categories, vec!["Harbours"]);
-    let colony = load_region_menu_categories(&assets, "Colony01").unwrap();
-    assert_eq!(colony.tiers, vec!["NW Tier"]);
-    let arctic = load_region_menu_categories(&assets, "Arctic").unwrap();
-    assert!(arctic.tiers.is_empty());
-    assert!(arctic.building_categories.is_empty());
-    // Missing construction-menu asset yields empty lists.
-    let empty = AssetFiles::single(temp.path().join("does-not-exist"));
-    assert!(
-        load_region_menu_categories(&empty, "Moderate")
-            .unwrap()
-            .tiers
-            .is_empty()
-    );
-}
-
 // ---------------------------------------------------------------------------
 // Real shipped data (skipped when the original distribution is absent)
 // ---------------------------------------------------------------------------
-
-#[test]
-fn real_menu_database_load_and_icon_filter() {
-    let Some(app) = real_app_dir() else {
-        return;
-    };
-    let temp = tempfile::TempDir::new().unwrap();
-    let layout = BuildMenuLayout::new(&app, temp.path().join("mods"));
-    let expected = [
-        "601873",
-        "112113",
-        "114889",
-        "112091",
-        "112656",
-        "1400000226",
-        "112856",
-        "112709",
-        "112710",
-        "112669",
-        "112712",
-        "112713",
-        "117077",
-        "134880",
-    ];
-    let icons = IconTable::from_pairs(expected.iter().map(|id| (*id, "icon.png")));
-    let items = load_menu_from_db(&layout.build_menu_path(), "112790", &icons).unwrap();
-    assert_eq!(items, expected);
-    // Dropping one icon entry removes exactly that menu entry.
-    let mut reduced = icons.clone();
-    let mut map = IconTable::new();
-    for id in expected.iter().filter(|id| **id != "112113") {
-        map.insert(*id, "icon.png");
-    }
-    let _ = &mut reduced;
-    let filtered = load_menu_from_db(&layout.build_menu_path(), "112790", &map).unwrap();
-    assert_eq!(filtered.len(), expected.len() - 1);
-    assert!(!filtered.iter().any(|id| id == "112113"));
-    // The untouched org snapshot has 13 items (one insertion fewer).
-    let org_items =
-        load_menu_from_db(&layout.build_menu_original_path(), "112790", &icons).unwrap();
-    assert_eq!(org_items.len(), 13);
-}
 
 #[test]
 fn real_production_chain_queries() {
@@ -988,241 +843,6 @@ fn merge_modops_fragment_wrapped_and_bare() {
 // Menu preview composition, editor state and the standalone pager
 // ---------------------------------------------------------------------------
 
-fn numbered(count: usize) -> Vec<String> {
-    (1..=count).map(|index| index.to_string()).collect()
-}
-
-#[test]
-fn menu_show_selected_centres_and_clamps() {
-    assert_eq!(menu_show_selected(None, 40), 0);
-    assert_eq!(menu_show_selected(Some(10), 40), 0);
-    assert_eq!(menu_show_selected(Some(15), 40), 0);
-    assert_eq!(menu_show_selected(Some(30), 40), 22);
-    assert_eq!(menu_show_selected(Some(30), 25), 10);
-    assert_eq!(menu_show_selected(Some(20), 20), 5);
-    assert_eq!(menu_show_selected(Some(3), 0), 0);
-}
-
-#[test]
-fn preview_composition_modes_and_page_boundaries() {
-    let loaded: Vec<String> = ["a", "b", "c"].into_iter().map(String::from).collect();
-    let before = compose_menu_preview("900", &loaded, 0, Some(2), InsertMode::Before, true, "x");
-    assert_eq!(before.page_start, 0);
-    assert_eq!(before.marker_position, Some(2));
-    assert_eq!(before.selected_slot, Some(3));
-    assert!(!before.contains_object);
-    assert_eq!(before.slots[0].guid, "a");
-    assert_eq!(before.slots[1].guid, "x");
-    assert_eq!(
-        before.slots[1].kind,
-        modtool_features::buildmenu::PreviewSlotKind::Inserted
-    );
-    assert_eq!(before.slots[2].guid, "b");
-    assert_eq!(before.slots[3].guid, "c");
-    assert_eq!(
-        before.slots[4].kind,
-        modtool_features::buildmenu::PreviewSlotKind::Empty
-    );
-
-    let after = compose_menu_preview("900", &loaded, 0, Some(2), InsertMode::After, true, "x");
-    assert_eq!(after.marker_position, Some(3));
-    assert_eq!(after.selected_slot, Some(2));
-    assert_eq!(after.slots[1].guid, "b");
-    assert_eq!(after.slots[2].guid, "x");
-    assert_eq!(after.slots[3].guid, "c");
-
-    let replace = compose_menu_preview("900", &loaded, 0, Some(2), InsertMode::Replace, true, "x");
-    assert_eq!(replace.marker_position, Some(2));
-    assert_eq!(replace.selected_slot, Some(2));
-    assert_eq!(replace.slots[1].guid, "x");
-    assert_eq!(
-        replace.slots[1].kind,
-        modtool_features::buildmenu::PreviewSlotKind::Replacement
-    );
-    assert_eq!(replace.slots[2].guid, "c");
-
-    let disabled = compose_menu_preview("900", &loaded, 0, Some(2), InsertMode::Before, false, "x");
-    assert_eq!(disabled.marker_position, None);
-    assert_eq!(disabled.slots[0].guid, "a");
-    assert_eq!(disabled.slots[1].guid, "b");
-    assert_eq!(disabled.slots[2].guid, "c");
-    assert_eq!(disabled.selected_slot, Some(2));
-
-    // Page offset: selected item "2" at absolute 2 with page_start 1.
-    let paged = numbered(20);
-    let offset = compose_menu_preview("900", &paged, 1, Some(2), InsertMode::Before, true, "x");
-    assert_eq!(offset.page_start, 1);
-    assert_eq!(offset.marker_position, Some(1));
-    assert_eq!(offset.selected_slot, Some(2));
-    assert_eq!(offset.slots[0].guid, "x");
-    assert_eq!(offset.slots[1].guid, "2");
-    assert_eq!(offset.slots[2].guid, "3");
-
-    // `contains_object` detects an existing object.
-    let contained = compose_menu_preview("900", &loaded, 0, None, InsertMode::Before, true, "b");
-    assert!(contained.contains_object);
-    assert_eq!(contained.marker_position, None);
-
-    // Last visible slot with "after": insertion would be off-page, so it is
-    // not shown and the marker is absent instead of pointing past the page.
-    let page = numbered(20);
-    let edge = compose_menu_preview("900", &page, 0, Some(15), InsertMode::After, true, "x");
-    assert_eq!(edge.marker_position, None);
-    assert_eq!(edge.slots[14].guid, "15");
-    assert!(edge.can_page_next);
-}
-
-#[test]
-fn build_menu_editor_selection_paging_and_list_actions() {
-    let mut editor = BuildMenuEditor::new();
-    editor.set_loaded_menu("900", numbered(40));
-    editor.select(Some(30));
-    let preview = editor.show_selected();
-    assert_eq!(preview.page_start, 22);
-    assert_eq!(preview.selected_slot, Some(8));
-    assert_eq!(preview.slots[7].guid, "30");
-    assert!(preview.can_page_prev);
-    assert!(preview.can_page_next);
-
-    editor.current_object = "x".to_owned();
-    let preview = editor.preview();
-    // Default mode is "after": x appears right after the selected item.
-    assert_eq!(preview.marker_position, Some(9));
-    assert_eq!(preview.selected_slot, Some(8));
-    assert_eq!(preview.slots[7].guid, "30");
-    assert_eq!(preview.slots[8].guid, "x");
-
-    editor.mode = InsertMode::Before;
-    let preview = editor.preview();
-    assert_eq!(preview.marker_position, Some(8));
-    assert_eq!(preview.selected_slot, Some(9));
-    assert_eq!(preview.slots[7].guid, "x");
-    assert_eq!(preview.slots[8].guid, "30");
-
-    assert_eq!(editor.cycle_mode(), InsertMode::After);
-    assert_eq!(editor.cycle_mode(), InsertMode::Replace);
-    assert_eq!(editor.cycle_mode(), InsertMode::Before);
-    editor.set_insert_enabled(false);
-    let preview = editor.preview();
-    assert_eq!(preview.marker_position, None);
-    assert_eq!(preview.slots[7].guid, "30");
-    editor.set_insert_enabled(true);
-
-    // Paging keeps the absolute selection; selecting a visible slot maps back
-    // to the absolute index.
-    let preview = editor.page_by(100);
-    assert_eq!(preview.page_start, 25);
-    // Mode is "before" again: selected "30" is shown after the inserted object.
-    assert_eq!(preview.selected_slot, Some(6));
-    assert_eq!(preview.slots[0].guid, "26");
-    let preview = editor.page_by(-100);
-    assert_eq!(preview.page_start, 0);
-    assert_eq!(preview.selected_slot, None);
-    let guid = editor.select_slot(2).unwrap();
-    assert_eq!(guid, "2");
-    assert_eq!(editor.selected_index, Some(2));
-    assert_eq!(editor.item_at_slot(2), Some("2"));
-    assert_eq!(editor.item_at_slot(16), None);
-    assert!(editor.select_by_guid("3"));
-    assert_eq!(editor.selected_index, Some(3));
-    assert!(!editor.select_by_guid("nope"));
-
-    // BTADDBUILDMENU data action.
-    let names = NameTable::from_pairs([
-        ("900", "My Menu"),
-        ("2", "Second Item"),
-        ("3", "Third Item"),
-    ]);
-    let labels = ModeLabels::default();
-    let mut list = BuildMenuList::new();
-    editor.select(Some(2));
-    editor.mode = InsertMode::After;
-    assert!(editor.add_to_list(&mut list, &names, &labels));
-    assert_eq!(list.rows.len(), 1);
-    let row = &list.rows[0];
-    assert_eq!(row.menu_name, "My Menu");
-    assert_eq!(row.position_label, "after");
-    assert_eq!(row.object_name, "Second Item");
-    assert_eq!(row.menu_id, "900");
-    assert_eq!(row.position_id, "2");
-    assert_eq!(row.mode, InsertMode::After);
-    assert_eq!(row.emergency_position, 2);
-    // Same menu GUID replaces the previous row.
-    editor.mode = InsertMode::Before;
-    editor.select(Some(3));
-    assert!(editor.add_to_list(&mut list, &names, &labels));
-    assert_eq!(list.rows.len(), 1);
-    assert_eq!(list.rows[0].position_id, "3");
-    assert_eq!(list.rows[0].mode, InsertMode::Before);
-    assert!(list.remove_menu("900"));
-    assert!(list.rows.is_empty());
-    assert!(!list.remove_menu("900"));
-    // An unknown name (TEXTFORID == GUID) is not added.
-    editor.select(Some(4));
-    assert!(!editor.add_to_list(&mut list, &names, &labels));
-}
-
-#[test]
-fn bm_pager_update_scroll_and_caption() {
-    let entries: Vec<String> = (1..=20).map(|index| index.to_string()).collect();
-    let mut names = NameTable::new();
-    for index in 1..=18 {
-        names.insert(index.to_string(), format!("Name {index}"));
-    }
-    names.insert("20".to_owned(), "Name 20".to_owned());
-    // "19" has no display name and must be skipped by BMUPDATE.
-    let assets = AssetFiles::default();
-
-    let page = bm_update(&entries, 0, &names, &assets).unwrap();
-    assert_eq!(page.start, 0);
-    assert_eq!(page.slots.len(), 18);
-    assert_eq!(page.skipped_unnamed, 0);
-    assert_eq!(page.slots[0].guid, "1");
-    assert_eq!(page.slots[0].name, "Name 1");
-    assert_eq!(page.slots[17].guid, "18");
-    assert_eq!(page.slots[17].slot, 18);
-    assert_eq!(page.slots[17].entry_index, 18);
-
-    let page = bm_update(&entries, 17, &names, &assets).unwrap();
-    assert_eq!(page.slots.len(), 2);
-    assert_eq!(page.skipped_unnamed, 1);
-    assert_eq!(page.slots[0].guid, "18");
-    assert_eq!(page.slots[1].guid, "20");
-    assert_eq!(page.slots[1].entry_index, 20);
-
-    // BMSCROLL clamps to 0..=(total - 17) and reports changes.
-    let scroll = bm_scroll(0, 5, 20);
-    assert_eq!(scroll.start, 3);
-    assert!(scroll.changed);
-    let scroll = bm_scroll(3, 100, 20);
-    assert_eq!(scroll.start, 3);
-    assert!(!scroll.changed);
-    let scroll = bm_scroll(3, -100, 20);
-    assert_eq!(scroll.start, 0);
-    assert!(scroll.changed);
-    assert_eq!(bm_scroll(0, 10, 5).start, 0);
-
-    // Template marker data is read from the asset wrapper.
-    let temp = tempfile::TempDir::new().unwrap();
-    let t_all = temp.path().join("_tAll");
-    write_file(
-        &t_all.join("3 [Chain].xml"),
-        r#"<ModOps><ModOp Type="addnextsibling" GUID="112790"><Asset><Template>ProductionChain</Template><Values><Standard><GUID>3</GUID></Standard></Values></Asset></ModOp></ModOps>"#,
-    );
-    let template_assets = AssetFiles::single(&t_all);
-    let page = bm_update(&entries, 0, &names, &template_assets).unwrap();
-    assert_eq!(page.slots[2].guid, "3");
-    assert_eq!(page.slots[2].template.as_deref(), Some("ProductionChain"));
-    assert_eq!(page.slots[0].template, None);
-
-    let caption = bm_refresh_label_text(0, "1", "2", "900", &names);
-    assert_eq!(caption, "Insert Name 1 before Name 2 in menu 900");
-    let caption = bm_refresh_label_text(1, "1", "2", "900", &names);
-    assert_eq!(caption, "Insert Name 1 after Name 2 in menu 900");
-    let caption = bm_refresh_label_text(2, "1", "2", "900", &names);
-    assert_eq!(caption, "Replace Name 2 in menu 900 with Name 1");
-}
-
 // ---------------------------------------------------------------------------
 // ModOp builders for new menus and chains
 // ---------------------------------------------------------------------------
@@ -1355,18 +975,15 @@ fn append_new_prodchain_xml_part_maps_binary_and_ternary_slots() {
     let layout = temp_layout(&temp);
     let mut slots = TierSlots::new(ChainMode::Binary);
     slots.tier0 = "500".to_owned();
-    assert!(slots.set_tier1(1, "10"));
-    assert!(slots.set_tier1(2, "11"));
-    assert!(slots.set_tier2(1, 1, "20"));
-    assert!(slots.set_tier2(1, 2, "21"));
-    assert!(slots.set_tier2(2, 1, "22"));
-    assert!(slots.set_tier3(1, 1, 1, "30"));
-    assert!(slots.set_tier3(1, 1, 2, "31"));
-    assert!(slots.set_tier3(1, 2, 1, "32"));
-    assert!(slots.set_tier3(2, 1, 1, "34"));
-    assert!(!slots.set_tier3(3, 1, 1, "nope"));
-    assert!(!slots.set_tier2(3, 1, "nope"));
-    assert!(!slots.set_tier1(0, "nope"));
+    slots.tier1[0] = "10".to_owned();
+    slots.tier1[1] = "11".to_owned();
+    slots.tier2[0] = "20".to_owned();
+    slots.tier2[1] = "21".to_owned();
+    slots.tier2[2] = "22".to_owned();
+    slots.tier3[0] = "30".to_owned();
+    slots.tier3[1] = "31".to_owned();
+    slots.tier3[2] = "32".to_owned();
+    slots.tier3[4] = "34".to_owned();
     let mut doc = parse_text("<ModOps></ModOps>");
     let icon = layout
         .modgraphics_dir()
@@ -1493,11 +1110,10 @@ fn append_new_prodchain_xml_part_maps_binary_and_ternary_slots() {
     // Ternary chain: three Tier1 items, no Tier3, no insertion ModOp.
     let mut ternary = TierSlots::new(ChainMode::Ternary);
     ternary.tier0 = "600".to_owned();
-    assert!(ternary.set_tier1(1, "1"));
-    assert!(ternary.set_tier1(2, "2"));
-    assert!(ternary.set_tier1(3, "3"));
-    assert!(ternary.set_tier2(2, 2, "202"));
-    assert!(!ternary.set_tier3(1, 1, 1, "nope"));
+    ternary.tier1[0] = "1".to_owned();
+    ternary.tier1[1] = "2".to_owned();
+    ternary.tier1[2] = "3".to_owned();
+    ternary.tier2[3] = "202".to_owned();
     let mut doc = parse_text("<ModOps></ModOps>");
     let part = NewProdChainPart {
         id: "1400000011",
@@ -1522,7 +1138,7 @@ fn append_new_prodchain_xml_part_maps_binary_and_ternary_slots() {
         text_of(&doc, t1_items[2], &["Building"]).as_deref(),
         Some("3")
     );
-    // set_tier2(2, 2, "202") maps to the second Tier1 item's second Tier2 slot.
+    // "202" is in to the second Tier1 item's second Tier2 slot.
     let second = child_elements(&doc, t1_items[1], "Tier2");
     assert_eq!(second.len(), 1);
     assert_eq!(
@@ -1676,9 +1292,9 @@ fn new_prodchain_write_file_merges_triggers_and_replaces_old_entries() {
     icons.insert("1400000010", icon_path.to_string_lossy().into_owned());
     let mut slots = TierSlots::new(ChainMode::Binary);
     slots.tier0 = "500".to_owned();
-    assert!(slots.set_tier1(1, "10"));
-    assert!(slots.set_tier2(1, 1, "20"));
-    assert!(slots.set_tier3(1, 1, 1, "30"));
+    slots.tier1[0] = "10".to_owned();
+    slots.tier2[0] = "20".to_owned();
+    slots.tier3[0] = "30".to_owned();
 
     let aggregate = layout.custom_assets_path(CustomAssetKind::Chain);
     write_file(
@@ -1950,34 +1566,6 @@ fn output_build_menu_writes_modops_and_menu_string() {
         ("112791", "Temperate Menu"),
         ("1400000005", "My Object"),
     ]);
-    let seeded = BuildMenuList::from_menus_using(
-        &["112791".to_owned(), "112790".to_owned()],
-        "1400000005",
-        &names,
-        &ModeLabels::default(),
-    );
-    assert_eq!(
-        seeded
-            .rows
-            .iter()
-            .map(|row| row.menu_name.as_str())
-            .collect::<Vec<_>>(),
-        ["Arctic Menu", "Temperate Menu"]
-    );
-    assert!(
-        seeded
-            .rows
-            .iter()
-            .all(|row| row.mode == InsertMode::Replace)
-    );
-    assert!(
-        seeded
-            .rows
-            .iter()
-            .all(|row| row.position_label == "replace")
-    );
-    assert!(seeded.rows.iter().all(|row| row.object_name == "My Object"));
-    assert!(seeded.rows.iter().all(|row| row.emergency_position == 1));
 }
 
 #[test]
@@ -2305,7 +1893,7 @@ fn update_build_menus_rebuilds_menu_and_population() {
         ignore_mods: &ignore,
         ..UpdateBuildMenusOptions::default()
     };
-    let report = update_build_menus(&layout, &options).unwrap();
+    let report = update_menus(&layout, &options).unwrap();
     assert_eq!(report.mods_scanned, 3);
     assert_eq!(report.menu_patches_applied, 1);
     assert_eq!(report.population_patches_applied, 1);
@@ -2377,7 +1965,7 @@ fn update_build_menus_only_pop_single_folder_and_ignore() {
         ignore_mods: &ignore,
         ..UpdateBuildMenusOptions::default()
     };
-    update_build_menus(&layout, &options).unwrap();
+    update_menus(&layout, &options).unwrap();
     assert!(
         !menu_items(&parse_file(&layout.build_menu_path()), "112790")
             .contains(&"1400000003".to_owned())
@@ -2389,7 +1977,7 @@ fn update_build_menus_only_pop_single_folder_and_ignore() {
         ignore_mods: &ignore,
         ..UpdateBuildMenusOptions::default()
     };
-    let report = update_build_menus(&layout, &only_pop).unwrap();
+    let report = update_menus(&layout, &only_pop).unwrap();
     assert_eq!(report.menu_patches_applied, 0);
     assert_eq!(report.menu_ops_applied, 0);
     assert_eq!(report.population_ops_applied, 1);
@@ -2415,7 +2003,7 @@ fn update_build_menus_only_pop_single_folder_and_ignore() {
         ignore_mods: &[],
         ..UpdateBuildMenusOptions::default()
     };
-    let report = update_build_menus(&layout, &single).unwrap();
+    let report = update_menus(&layout, &single).unwrap();
     assert_eq!(report.mods_scanned, 1);
     assert_eq!(report.menu_patches_applied, 1);
     assert_eq!(report.menu_ops_applied, 2);
@@ -2431,7 +2019,7 @@ fn update_build_menus_only_pop_single_folder_and_ignore() {
         ignore_mods: &["_MyMod".to_owned()],
         ..UpdateBuildMenusOptions::default()
     };
-    let report = update_build_menus(&layout, &single_ignored).unwrap();
+    let report = update_menus(&layout, &single_ignored).unwrap();
     assert_eq!(report.mods_scanned, 1);
     assert_eq!(report.menu_patches_applied, 0);
     assert_eq!(
@@ -2442,162 +2030,7 @@ fn update_build_menus_only_pop_single_folder_and_ignore() {
     // A full rebuild without an original snapshot fails with a structured error.
     let empty_temp = tempfile::TempDir::new().unwrap();
     let empty_layout = temp_layout(&empty_temp);
-    assert!(update_build_menus(&empty_layout, &UpdateBuildMenusOptions::default()).is_err());
-}
-
-#[test]
-fn refresh_global_build_menu_copy_copies_org_snapshot() {
-    let temp = tempfile::TempDir::new().unwrap();
-    let layout = temp_layout(&temp);
-    let org_dir = layout.build_menu_org_dir();
-    assert_eq!(
-        org_dir.as_path(),
-        layout.build_menu_original_path().parent().unwrap()
-    );
-    let org = base_menu_xml();
-    write_file(&layout.build_menu_original_path(), org);
-    write_file(
-        &org_dir.join("000000 BuildMenus.xml.old"),
-        "older snapshot bytes",
-    );
-    write_file(&org_dir.join("nested").join("ignored.xml"), "<ignored/>");
-    // A stale working database is replaced byte for byte, not appended to.
-    write_file(&layout.build_menu_path(), "stale working copy");
-
-    let refreshed = refresh_global_build_menu_copy(&layout).unwrap();
-    assert_eq!(
-        refreshed.as_deref(),
-        Some(layout.build_menu_path().as_path())
-    );
-    assert_eq!(fs::read(layout.build_menu_path()).unwrap(), org.as_bytes());
-    assert_eq!(
-        read_file(
-            &layout
-                .global_build_menu_dir()
-                .join("000000 BuildMenus.xml.old")
-        ),
-        "older snapshot bytes"
-    );
-    assert!(!layout.global_build_menu_dir().join("nested").exists());
-    assert_modops_valid(&layout.build_menu_path());
-
-    // Running it again is idempotent and reports the same working file.
-    let again = refresh_global_build_menu_copy(&layout).unwrap();
-    assert_eq!(again.as_deref(), Some(layout.build_menu_path().as_path()));
-    assert_eq!(fs::read(layout.build_menu_path()).unwrap(), org.as_bytes());
-}
-
-#[test]
-fn refresh_global_build_menu_copy_missing_snapshot_returns_none() {
-    let temp = tempfile::TempDir::new().unwrap();
-    let layout = temp_layout(&temp);
-
-    // No snapshot directory at all: nothing is created or written.
-    assert_eq!(refresh_global_build_menu_copy(&layout).unwrap(), None);
-    assert!(!layout.global_build_menu_dir().exists());
-    assert!(!layout.build_menu_path().exists());
-
-    // Snapshot directory without the working database: other org files are
-    // copied (AutoIt FileCopy org\*.*), but the working file is reported missing.
-    let org_dir = layout.build_menu_org_dir();
-    write_file(
-        &org_dir.join("000000 BuildMenus.xml.old"),
-        "only old snapshot",
-    );
-    assert_eq!(refresh_global_build_menu_copy(&layout).unwrap(), None);
-    assert!(!layout.build_menu_path().exists());
-    assert_eq!(
-        read_file(
-            &layout
-                .global_build_menu_dir()
-                .join("000000 BuildMenus.xml.old")
-        ),
-        "only old snapshot"
-    );
-}
-
-#[test]
-fn refresh_global_build_menu_copy_real_org_snapshot_leaves_shipped_tree_untouched() {
-    let Some(app) = real_app_dir() else {
-        return;
-    };
-    let shipped_root = app.join("EditorFiles").join("_lGlobalBuildMenu");
-    let shipped_org_dir = shipped_root.join("org");
-    let shipped_org = shipped_org_dir.join("000000 BuildMenus.xml");
-    if !shipped_org.is_file() {
-        return;
-    }
-    let shipped_working = shipped_root.join("000000 BuildMenus.xml");
-    let before_org = fs::read(&shipped_org).unwrap();
-    let before_working = fs::read(&shipped_working).ok();
-    let mut before_names: Vec<String> = fs::read_dir(&shipped_org_dir)
-        .unwrap()
-        .filter_map(Result::ok)
-        .map(|entry| entry.file_name().to_string_lossy().into_owned())
-        .collect();
-    before_names.sort();
-
-    let temp = tempfile::TempDir::new().unwrap();
-    let layout = temp_layout(&temp);
-    let org_destination = layout.build_menu_original_path();
-    fs::create_dir_all(org_destination.parent().unwrap()).unwrap();
-    fs::write(&org_destination, &before_org).unwrap();
-    let refreshed = refresh_global_build_menu_copy(&layout).unwrap();
-    assert_eq!(
-        refreshed.as_deref(),
-        Some(layout.build_menu_path().as_path())
-    );
-    assert_eq!(fs::read(layout.build_menu_path()).unwrap(), before_org);
-    assert_modops_valid(&layout.build_menu_path());
-
-    // The shipped read-only tree is untouched: identical bytes and file set.
-    assert_eq!(fs::read(&shipped_org).unwrap(), before_org);
-    assert_eq!(fs::read(&shipped_working).ok(), before_working);
-    let mut after_names: Vec<String> = fs::read_dir(&shipped_org_dir)
-        .unwrap()
-        .filter_map(Result::ok)
-        .map(|entry| entry.file_name().to_string_lossy().into_owned())
-        .collect();
-    after_names.sort();
-    assert_eq!(after_names, before_names);
-}
-
-#[test]
-fn fix_build_menus_collects_menu_modops_from_target() {
-    let temp = tempfile::TempDir::new().unwrap();
-    let layout = temp_layout(&temp);
-    write_file(&layout.menu_summary_list_path(), "112790 [Base Menu]\n");
-    write_file(
-        &layout
-            .target_dir()
-            .join("ModA")
-            .join("data/config/export/main/asset/assets.xml"),
-        r#"<ModOps>
-  <ModOp Type="addnextsibling" GUID="112790"><Asset><Template>ConstructionCategory</Template><Values><Standard><GUID>1400000001</GUID><Name>New Menu</Name></Standard></Values></Asset></ModOp>
-  <ModOp Type="replace" GUID="1400000002" Path="/"><Asset><Template>Product</Template><Values><Standard><GUID>1400000002</GUID><Name>Unrelated</Name></Standard></Values></Asset></ModOp>
-  <ModOp Type="addPrevSibling" GUID="112790" Path="/Values/ConstructionCategory/BuildingList/Item[Building=2 or (position()=2 and (not(../Item[Building='2'])))]"><Item><Building>1400000001</Building></Item></ModOp>
-</ModOps>"#,
-    );
-    write_file(
-        &layout
-            .target_dir()
-            .join("ModC")
-            .join("data/config/export/main/asset/assets.xml"),
-        r#"<ModOps>
-  <ModOp Type="replace" GUID="1400000005" Path="/"><Asset><Template>ConstructionCategory</Template><Values><Standard><GUID>112790</GUID><Name>Replaced Base</Name></Standard></Values></Asset></ModOp>
-</ModOps>"#,
-    );
-    fs::create_dir_all(layout.target_dir().join("Empty")).unwrap();
-    let output_path = temp.path().join("bm_fix.xml");
-    let report = fix_build_menus(&layout, Some(&output_path)).unwrap();
-    assert_eq!(report.menu_ids, 1);
-    assert_eq!(report.mods_scanned, 3);
-    assert_eq!(report.mods_skipped, 1);
-    assert_eq!(report.modops_collected, 3);
-    assert_eq!(report.output_path, output_path);
-    let doc = parse_file(&output_path);
-    assert_eq!(modops(&doc).len(), 3);
-    assert!(output_path.exists());
+    assert!(update_menus(&empty_layout, &UpdateBuildMenusOptions::default()).is_err());
 }
 
 // ---------------------------------------------------------------------------
@@ -2615,7 +2048,7 @@ fn synthetic_chain_asset(guid: &str, body: &str) -> String {
 }
 
 #[test]
-fn synthetic_prodchain_load_and_switch_mode() {
+fn synthetic_prodchain_load() {
     let temp = tempfile::TempDir::new().unwrap();
     let layout = temp_layout(&temp);
     let dir = layout.t_all_dir();
@@ -2675,19 +2108,6 @@ fn synthetic_prodchain_load_and_switch_mode() {
     // Only two Tier2 items per Tier1 are read; the third is ignored.
     assert_eq!(ternary.slots.tier2, ["20", "21", "22", "23", "24", "25"]);
     assert!(ternary.slots.tier3.iter().all(String::is_empty));
-
-    // PRODCHAINSWITCHMODE clears every slot and switches the layout.
-    let mut slots = binary.slots.clone();
-    slots.switch_mode(ChainMode::Ternary);
-    assert_eq!(slots.mode, ChainMode::Ternary);
-    assert!(slots.tier0.is_empty());
-    assert!(slots.tier1.iter().all(String::is_empty));
-    assert!(slots.tier2.iter().all(String::is_empty));
-    assert!(slots.tier3.iter().all(String::is_empty));
-    slots.set_tier1(3, "x");
-    slots.clear();
-    assert_eq!(slots.mode, ChainMode::Ternary);
-    assert!(slots.tier1.iter().all(String::is_empty));
 }
 
 #[test]
@@ -2724,10 +2144,7 @@ fn remove_all_custom_assets_deletes_only_the_custom_folder() {
 }
 
 #[test]
-fn decal_option_and_chain_based_menu_usage() {
-    assert!(!decal_option_enabled(0));
-    assert!(decal_option_enabled(1));
-
+fn chain_based_menu_usage() {
     let temp = tempfile::TempDir::new().unwrap();
     let layout = temp_layout(&temp);
     let t_all = layout.t_all_dir();
@@ -2911,7 +2328,7 @@ fn real_org_snapshot_update_roundtrip_in_temp_layout() {
     if real_demands.exists() {
         write_file(&layout.demands_original_path(), &read_file(&real_demands));
     }
-    let report = update_build_menus(&layout, &UpdateBuildMenusOptions::default()).unwrap();
+    let report = update_menus(&layout, &UpdateBuildMenusOptions::default()).unwrap();
     assert_eq!(report.mods_scanned, 0);
     assert_eq!(report.menu_ops_applied, 0);
     assert!(layout.build_menu_path().exists());
@@ -2926,9 +2343,7 @@ fn real_org_snapshot_update_roundtrip_in_temp_layout() {
         "601873", "112113", "114889", "112091", "112656", "112856", "112709", "112710", "112669",
         "112712", "112713", "117077", "134880",
     ];
-    let icons = IconTable::from_pairs(expected.iter().map(|id| (*id, "icon.png")));
-    let loaded = load_menu_from_db(&layout.build_menu_path(), "112790", &icons).unwrap();
-    assert_eq!(loaded, expected);
+    assert_eq!(items, expected);
 }
 
 #[test]
@@ -2998,7 +2413,7 @@ fn malformed_mod_and_menu_inputs_are_reported() {
         .join("_Bad")
         .join("data/config/export/main/asset/assets.xml");
     write_file(&bad_mod, r#"<!DOCTYPE ModOps [<!ENTITY x "y">]><ModOps/>"#);
-    let report = update_build_menus(&layout, &UpdateBuildMenusOptions::default()).unwrap();
+    let report = update_menus(&layout, &UpdateBuildMenusOptions::default()).unwrap();
     assert_eq!(report.mods_scanned, 1);
     assert_eq!(report.menu_patches_applied, 0);
     assert!(!report.warnings.is_empty());
@@ -3012,12 +2427,4 @@ fn malformed_mod_and_menu_inputs_are_reported() {
             .iter()
             .any(|warning| warning.contains("_Bad"))
     );
-    // A DTD-bearing menu database is rejected with a structured error.
-    let bad_menu = temp.path().join("bad_menu.xml");
-    write_file(&bad_menu, r#"<!DOCTYPE ModOps [<!ENTITY x "y">]><ModOps/>"#);
-    let error = load_menu_from_db(&bad_menu, "900", &IconTable::new()).unwrap_err();
-    assert!(matches!(
-        error,
-        modtool_features::buildmenu::BuildMenuError::Xml { .. }
-    ));
 }
