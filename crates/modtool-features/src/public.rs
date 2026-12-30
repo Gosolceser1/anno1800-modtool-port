@@ -6,9 +6,14 @@ use modtool_core::autoit::autoit_int;
 
 use crate::costs::shown_cost;
 use crate::editors::{RegionSet, TerrainType, mod_icon_filename, path_node, path_text};
-use crate::editors_objects::{
-    ModOpRequest, SERVICE_TAGS, WORKFORCE_AFRICA, WORKFORCE_ARCTIC, WORKFORCE_COLONY01,
-};
+use crate::modops::ModOpRequest;
+
+/// `$SERVICETAGS` (60320)
+const SERVICE_TAGS: [&str; 5] = ["Illness", "Fire", "Riot", "Explosion", "ArcticIllness"];
+/// Workforce of the regions (60997)
+const WORKFORCE_COLONY01: [&str; 2] = ["1010366", "1010367"];
+const WORKFORCE_ARCTIC: [&str; 2] = ["112653", "112654"];
+const WORKFORCE_AFRICA: [&str; 2] = ["114340", "114341"];
 
 /// Oil: buildings that use it are supplied by railway (60765).
 const OIL: &str = "1010566";

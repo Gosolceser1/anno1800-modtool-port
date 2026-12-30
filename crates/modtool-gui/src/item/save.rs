@@ -1,5 +1,7 @@
 //! Saving an item as a mod (`SAVEITEM`, 56331).
 
+use modtool_features::export::standard_guids_in_document;
+
 use super::*;
 
 pub(super) struct ExportBundle {
@@ -114,50 +116,24 @@ impl ItemApp {
         let guid = model.guid.clone();
         let name = self.form.text("$INAME");
         let description_guid = self.form.text("$IGUID_D").trim().to_owned();
-        // 56656
-        model.expedition.item_difficulties = Some("Hard".to_owned());
-        model.expedition.fluff_text = Some(description_guid.clone());
+        model.follow_changes(&item.loaded);
+        model.standard.name = Some(name.clone());
         for origin in &mut model.origins {
             origin.weight = self.origin_weight(&origin.list_type, origin.weight.as_deref());
         }
         if self.icon_file().is_some() {
             model.standard.icon_filename = Some(product_icon_filename(&name));
         }
-        let pool = self.free_guid(&[&guid, &description_guid]);
-        let options = ItemSaveOptions {
-            new_pool_guid: Some(pool.clone()),
-            // A new object is in no list yet.
-            known: match guid == item.source_guid {
-                true => item.known.clone(),
-                false => KnownOrigins::default(),
-            },
-        };
         // 56371: with the changes that were made in the text editor
         let source = read_current_asset(&self.resources);
         let source = source.as_deref().unwrap_or(&item.asset_xml);
-        let mut document = Document::parse(source).map_err(|error| error.to_string())?;
-        let asset = document.root_element().ok_or("empty asset")?;
-        let mut editor = item.editor.clone();
-        editor.model = model;
-        let report = editor
-            .save_node(&mut document, asset, &options)
-            .map_err(|error| error.to_string())?;
-        let model = editor.model;
-        let asset_xml = serialize_asset_xml(&document, asset).map_err(|error| error.to_string())?;
-
         let author = modtool_author(&self.resources);
-        let mut notes = report.warnings;
-        let (mut output, lint, triggers) = save_tools::append_export_triggers(
-            &modops_wrapper_after(
-                ITEM_ANCHOR_GUID,
-                &author,
-                &guid,
-                &asset_xml,
-                &report.companion_modops,
-            ),
+        let xml = modops_wrapper_after(ITEM_ANCHOR_GUID, &author, &guid, source);
+        let (xml, mut notes, triggers) = save_tools::append_export_triggers(
+            &xml,
             &ExportTriggers {
                 guid: &guid,
-                extra_guids: &[description_guid.as_str(), pool.as_str()],
+                extra_guids: &[&description_guid],
                 state: &self.trigger,
                 chain_guid: None,
                 reset: false,
@@ -167,16 +143,26 @@ impl ItemApp {
             self.loaded.as_ref(),
             &self.resources,
         )?;
-        notes.extend(lint);
         let mut collector = format!("{guid} (object name);{description_guid} (description text);");
-        let passive = model.passive_trade.as_ref();
-        if passive.is_some_and(|passive| passive.gen_pool.as_ref() == Some(&pool)) {
+        collector.push_str(&triggers);
+        let mut document = Document::parse(&xml).map_err(|error| error.to_string())?;
+        let mut pool = String::new();
+        if model.has_trade_pool() {
+            // 57069: after the triggers
+            let mut used = standard_guids_in_document(&document);
+            used.extend([guid.clone(), description_guid.clone()]);
+            let used: Vec<&str> = used.iter().map(String::as_str).collect();
+            pool = self.free_guid(&used);
             collector.push_str(&format!("{pool} (tradelist);"));
         }
-        collector.push_str(&triggers);
+        model
+            .write(&mut document, &pool)
+            .and_then(|()| model.write_lists(&mut document, &pool, &|list| self.template_of(list)))
+            .map_err(|error| error.to_string())?;
+        let mut output = document.to_string();
 
         // SAVEMODTOOLDATA (57226)
-        let goods = passive.iter().flat_map(|passive| &passive.pool_items);
+        let goods = model.passive_trade.pool_items.iter();
         let modtool = ModToolData {
             item_harbour_activity: goods.filter_map(|good| good.item_link.clone()).collect(),
             item_origins: model

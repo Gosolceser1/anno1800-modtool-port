@@ -129,7 +129,7 @@ impl PublicApp {
         let author = modtool_author(&self.resources);
         let mut notes = Vec::new();
         let (mut output, lint, collector) = save_tools::append_export_triggers(
-            &modops_wrapper(&author, &model.guid, &asset_xml, &[]),
+            &modops_wrapper(&author, &model.guid, &asset_xml),
             &ExportTriggers {
                 guid: &model.guid,
                 extra_guids: &[model.description_guid.as_str()],

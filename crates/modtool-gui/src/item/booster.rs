@@ -1,8 +1,8 @@
 //! "Choose boosters" of the Item editor (73059-73235): which residents the
 //! item is for and which goods it may offer them.
 
+use modtool_core::autoit::autoit_int;
 use modtool_features::editors::RESIDENT_POPULATION_FILES;
-use modtool_features::editors_objects::autoit_int;
 
 /// Kinds of residents with a label and a checkbox (tourists have none).
 pub(crate) const KINDS: usize = 12;

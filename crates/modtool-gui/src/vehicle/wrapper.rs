@@ -1,6 +1,5 @@
 //! The mod file around one saved object.
 
-use modtool_features::editors_objects::ModOpRequest;
 use modtool_features::ship::VEHICLE_ANCHOR_GUID;
 
 /// `$G_BASEGUIDLOWEST` (38958)
@@ -15,13 +14,8 @@ pub fn is_mod_guid(guid: &str) -> bool {
 
 /// `SAVEVEHICLE` (59411): an object of the game is replaced, an own one is
 /// added behind the ships.
-pub(crate) fn modops_wrapper(
-    author: &str,
-    guid: &str,
-    asset_xml: &str,
-    companion: &[ModOpRequest],
-) -> String {
-    modops_wrapper_after(VEHICLE_ANCHOR_GUID, author, guid, asset_xml, companion)
+pub(crate) fn modops_wrapper(author: &str, guid: &str, asset_xml: &str) -> String {
+    modops_wrapper_after(VEHICLE_ANCHOR_GUID, author, guid, asset_xml)
 }
 
 /// [`modops_wrapper`] that puts own objects behind `anchor`.
@@ -30,7 +24,6 @@ pub(crate) fn modops_wrapper_after(
     author: &str,
     guid: &str,
     asset_xml: &str,
-    companion: &[ModOpRequest],
 ) -> String {
     // "--" is not allowed in an XML comment.
     let author = author.replace("--", "-");
@@ -39,15 +32,9 @@ pub(crate) fn modops_wrapper_after(
     } else {
         format!("<ModOp GUID='{guid}' Type=\"Replace\" Path=\"/\">")
     };
-    let mut output = format!(
-        "<?xml version=\"1.0\"?>\n<!-- Author: {author} -->\n<ModOps>\n{operation}\n{asset_xml}\n</ModOp>\n"
-    );
-    for request in companion {
-        output.push_str(&request.to_xml());
-        output.push('\n');
-    }
-    output.push_str("</ModOps>\n");
-    output
+    format!(
+        "<?xml version=\"1.0\"?>\n<!-- Author: {author} -->\n<ModOps>\n{operation}\n{asset_xml}\n</ModOp>\n</ModOps>\n"
+    )
 }
 
 #[cfg(test)]
@@ -57,10 +44,10 @@ mod tests {
     #[test]
     fn a_ship_of_the_game_is_replaced_and_an_own_one_added() {
         assert!(!is_mod_guid("100438") && is_mod_guid("1400000000"));
-        let game = modops_wrapper("Pogobuckel", "100438", "<Asset/>", &[]);
+        let game = modops_wrapper("Pogobuckel", "100438", "<Asset/>");
         assert!(game.contains("<ModOp GUID='100438' Type=\"Replace\" Path=\"/\">"));
         assert!(game.ends_with("</ModOps>\n"));
-        let own = modops_wrapper("Pogobuckel", "1400000000", "<Asset/>", &[]);
+        let own = modops_wrapper("Pogobuckel", "1400000000", "<Asset/>");
         assert!(own.contains("<ModOp GUID='114341' Type=\"addNextSibling\">"));
         assert!(!own.contains("Path="));
     }

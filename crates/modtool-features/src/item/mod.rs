@@ -1,9 +1,65 @@
-//! The fields of an item.
+//! Data of the item editor: what it reads from an item
+//! (`LOADITEMXML_INTERNAL`, 49437) and what `SAVEITEM` (56331) writes.
 
-use super::*;
+mod load;
+mod save;
+
+pub use load::read_reward_pool_items;
+pub use save::TemplateOf;
+
+use modtool_core::asset_xml::{Document, XmlError};
+use modtool_core::autoit::{autoit_int, autoit_round};
+
+use crate::translation::{CleanStringMode, clean_string};
+
+/// New items are added behind this one (56367).
+pub const ITEM_ANCHOR_GUID: &str = "191388";
+/// `UseProjectile` of the checkbox for flamethrowers
+const FLAMETHROWER: &str = "111134";
+/// `$G_ALLOCATIONS` (39103) without the trailing empty slot.
+pub const ALLOCATIONS: [&str; 13] = [
+    "GuildHouse",
+    "TownHall",
+    "Lodge",
+    "HarborOffice",
+    "Zoo",
+    "Museum",
+    "BotanicGarden",
+    "Airship",
+    "SailShip",
+    "Ship",
+    "SteamShip",
+    "Warship",
+    "DivingVessel",
+];
+/// `$INFLUENCERNAMES` (39556)
+const INFLUENCER_NAMES: [&str; 4] = [
+    "RiotInfluenceUpgrade",
+    "FireInfluenceUpgrade",
+    "IllnessInfluenceUpgrade",
+    "SpecialUnitHappinessThresholdUpgrade",
+];
+/// `$INCREASERNAMES` (39557)
+const INCREASER_NAMES: [&str; 5] = [
+    "IncidentRiotIncreaseUpgrade",
+    "IncidentFireIncreaseUpgrade",
+    "IncidentIllnessIncreaseUpgrade",
+    "IncidentArcticIllnessIncreaseUpgrade",
+    "IncidentExplosionIncreaseUpgrade",
+];
+
+/// `Values/Standard`
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct StandardFields {
+    /// `$ONAME`; saved as `CLEANSTRING` makes it.
+    pub name: Option<String>,
+    pub icon_filename: Option<String>,
+    /// Text GUID of the description (`$GUID_D`).
+    pub info_description: Option<String>,
+}
 
 /// `Values/Item` fields.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ItemFields {
     /// `MaxStackSize`.
     pub max_stack_size: Option<String>,
@@ -17,20 +73,8 @@ pub struct ItemFields {
     pub trade_price: Option<String>,
 }
 
-/// Effective default allocation chosen by `LOADITEMXML_INTERNAL` (49477–49490)
-/// before `Item/Allocation` overrides it.
-pub fn default_allocation_for_template(template: &str) -> Option<&'static str> {
-    match template {
-        "ItemSpecialAction" | "ShipSpecialist" | "VehicleItem" => Some("Ship"),
-        "GuildhouseItem" => Some("Guildhouse"),
-        "HarborOfficeItem" => Some("HarborOffice"),
-        "TownhallItem" => Some("Townhall"),
-        _ => None,
-    }
-}
-
 /// `Values/ItemAction` fields (only saved for `ItemSpecialAction`).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ItemActionFields {
     /// `ActiveBuff` GUID.
     pub active_buff: Option<String>,
@@ -56,36 +100,8 @@ pub struct ItemActionFields {
     pub action_distance: Option<String>,
 }
 
-impl ItemActionFields {
-    pub(super) fn from_values(doc: &Document, values: NodeId) -> Self {
-        let Some(section) = doc.child(values, "ItemAction") else {
-            return Self::default();
-        };
-        let bool_of = |name: &str| {
-            leaf_value(doc, section, name)
-                .map(|value| autoit_int(&value) != 0)
-                .unwrap_or(false)
-        };
-        Self {
-            active_buff: leaf_value(doc, section, "ActiveBuff"),
-            item_action: leaf_value(doc, section, "ItemAction"),
-            action_target: leaf_value(doc, section, "ActionTarget"),
-            action_scope: leaf_value(doc, section, "ActionScope"),
-            is_destroyed_after_cooldown: bool_of("IsDestroyedAfterCooldown"),
-            can_end_item_action: bool_of("CanEndItemAction"),
-            stop_movement_on_interaction: bool_of("StopMovementOnInteraction"),
-            charges: leaf_value(doc, section, "Charges"),
-            action_duration: leaf_value(doc, section, "ActionDuration")
-                .and_then(|ms| ms_to_minutes_seconds(&ms)),
-            action_cooldown: leaf_value(doc, section, "ActionCooldown")
-                .and_then(|ms| ms_to_minutes_seconds(&ms)),
-            action_distance: leaf_value(doc, section, "ActionDistance"),
-        }
-    }
-}
-
 /// `Values/FactoryUpgrade/AdditionalOutput/Item`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AdditionalOutput {
     /// `Product` (empty for the boost entry that uses
     /// `ForceProductSameAsFactoryOutput`).
@@ -107,7 +123,7 @@ impl AdditionalOutput {
 }
 
 /// `Values/FactoryUpgrade/ReplaceInputs/Item`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ReplaceInput {
     /// `OldInput`.
     pub old_input: Option<String>,
@@ -116,7 +132,7 @@ pub struct ReplaceInput {
 }
 
 /// `Values/FactoryUpgrade/InputAmountUpgrade/Item`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct InputAmount {
     /// `Product`.
     pub product: Option<String>,
@@ -125,7 +141,7 @@ pub struct InputAmount {
 }
 
 /// `Values/FactoryUpgrade` section.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FactoryUpgrade {
     /// `ProductivityUpgrade/Value` (percent).
     pub productivity: Option<String>,
@@ -165,10 +181,17 @@ impl FactoryUpgrade {
             );
         }
     }
+
+    /// Regular (product-bearing) additional outputs.
+    pub fn regular_outputs(&self) -> impl Iterator<Item = &AdditionalOutput> {
+        self.additional_outputs
+            .iter()
+            .filter(|entry| !entry.is_boost())
+    }
 }
 
 /// `Values/DivingBellUpgrade`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DivingBellUpgrade {
     /// `RarityWeightUpgrade/{Uncommon,Rare,Epic,Legendary}/AdditionalWeight`.
     pub rarity_uncommon: Option<String>,
@@ -202,51 +225,8 @@ pub struct DivingBellUpgrade {
     pub scrap_amount_level: Option<String>,
 }
 
-impl DivingBellUpgrade {
-    pub(super) fn from_values(doc: &Document, values: NodeId) -> Self {
-        let mut out = Self::default();
-        let Some(section) = doc.child(values, "DivingBellUpgrade") else {
-            return out;
-        };
-        let read = |path: &[&str], field: &str| -> Option<String> {
-            let node = walk_path(doc, section, path)?;
-            leaf_value(doc, node, field)
-        };
-        out.rarity_uncommon = read(&["RarityWeightUpgrade", "Uncommon"], "AdditionalWeight");
-        out.rarity_rare = read(&["RarityWeightUpgrade", "Rare"], "AdditionalWeight");
-        out.rarity_epic = read(&["RarityWeightUpgrade", "Epic"], "AdditionalWeight");
-        out.rarity_legendary = read(&["RarityWeightUpgrade", "Legendary"], "AdditionalWeight");
-        out.allocation_guild_house = read(
-            &["AllocationWeightUpgrade", "GuildHouse"],
-            "AdditionalWeight",
-        );
-        out.allocation_town_hall =
-            read(&["AllocationWeightUpgrade", "TownHall"], "AdditionalWeight");
-        out.allocation_harbor_office = read(
-            &["AllocationWeightUpgrade", "HarborOffice"],
-            "AdditionalWeight",
-        );
-        out.allocation_ship = read(&["AllocationWeightUpgrade", "Ship"], "AdditionalWeight");
-        out.allocation_sail_ship =
-            read(&["AllocationWeightUpgrade", "SailShip"], "AdditionalWeight");
-        out.allocation_steam_ship = read(
-            &["AllocationWeightUpgrade", "SteamShip"],
-            "AdditionalWeight",
-        );
-        out.allocation_warship = read(&["AllocationWeightUpgrade", "Warship"], "AdditionalWeight");
-        out.allocation_tradeship = read(
-            &["AllocationWeightUpgrade", "Tradeship"],
-            "AdditionalWeight",
-        );
-        out.allocation_museum = read(&["AllocationWeightUpgrade", "Museum"], "AdditionalWeight");
-        out.allocation_zoo = read(&["AllocationWeightUpgrade", "Zoo"], "AdditionalWeight");
-        out.scrap_amount_level = read(&["ScrapAmountLevelUpgrade"], "Value");
-        out
-    }
-}
-
 /// `Values/ResidenceUpgrade/NeedProvideNeedUpgrade/Item`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct NeedProvideNeed {
     /// `ProvidedNeed` GUID.
     pub provided_need: Option<String>,
@@ -255,7 +235,7 @@ pub struct NeedProvideNeed {
 }
 
 /// `Values/ResidenceUpgrade/GoodConsumptionUpgrade/Item`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GoodConsumption {
     /// `ProvidedNeed` GUID.
     pub provided_need: Option<String>,
@@ -264,7 +244,7 @@ pub struct GoodConsumption {
 }
 
 /// `Values/ResidenceUpgrade`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ResidenceUpgrade {
     /// `AdditionalHappiness`.
     pub additional_happiness: Option<String>,
@@ -280,7 +260,7 @@ pub struct ResidenceUpgrade {
 }
 
 /// `Values/PopulationUpgrade/InputBenefitModifier/Item`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct InputBenefit {
     /// `Product`.
     pub product: Option<String>,
@@ -295,7 +275,7 @@ pub struct InputBenefit {
 }
 
 /// `Values/PopulationUpgrade`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PopulationUpgrade {
     /// `ResidentsUpgrade/Value` (real shape is one level, `Percental=1`).
     pub residents_upgrade: Option<String>,
@@ -306,7 +286,7 @@ pub struct PopulationUpgrade {
 }
 
 /// `Values/CraftableItem/CraftingCosts/Item`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CraftableCost {
     /// `Product`.
     pub product: Option<String>,
@@ -315,7 +295,7 @@ pub struct CraftableCost {
 }
 
 /// `Values/TradeShipUpgrade`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TradeShipUpgrade {
     /// `ActiveTradePriceInPercent` as displayed by the GUI: XML value minus
     /// 100 (`-15` for an XML value of `85`).  The legacy saver wrote this
@@ -326,7 +306,7 @@ pub struct TradeShipUpgrade {
 }
 
 /// `Values/VehicleUpgrade` item-side fields.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct VehicleUpgradeFields {
     /// `MaintainanceUpgrade/Value` (source spelling `Maintainance`).
     pub maintainance: Option<String>,
@@ -339,7 +319,7 @@ pub struct VehicleUpgradeFields {
 }
 
 /// `Values/AttackerUpgrade` item-side fields.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AttackerUpgradeFields {
     /// `UseProjectile == "111134"` (the flame-thrower checkbox).  Other
     /// projectile values are preserved untouched.
@@ -361,7 +341,7 @@ pub struct AttackerUpgradeFields {
 }
 
 /// `Values/AttackableUpgrade` item-side fields.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AttackableUpgradeFields {
     /// `SelfHealPausedTimeIfAttackedUpgrade` present (the "Active Healing"
     /// checkbox; save writes `Value=-100`, `Percental=1`).
@@ -381,7 +361,7 @@ pub struct AttackableUpgradeFields {
 }
 
 /// `Values/BuildingUpgrade` item-side fields.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BuildingUpgradeFields {
     /// `MaintenanceUpgrade/Value`.
     pub maintenance: Option<String>,
@@ -401,7 +381,7 @@ pub struct BuildingUpgradeFields {
 }
 
 /// `Values/RepairCraneUpgrade`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RepairCraneUpgrade {
     /// `HealRadiusUpgrade/Value`.
     pub heal_radius: Option<String>,
@@ -414,7 +394,7 @@ pub struct RepairCraneUpgrade {
 }
 
 /// `Values/IncidentInfluencerUpgrade` (item editor's `$INFLUENCER` array).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct IncidentInfluencerUpgrade {
     /// `RiotInfluenceUpgrade/Value` (display value; legacy load scales ×10
     /// when `Percental != 1`).
@@ -428,7 +408,7 @@ pub struct IncidentInfluencerUpgrade {
 }
 
 /// `Values/IncidentInfectableUpgrade` (item editor's `$INCREASER` array).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct IncidentInfectableUpgrade {
     /// `IncidentRiotIncreaseUpgrade/Value` (display value; scaled ×10 on load
     /// when `Percental != 1`).
@@ -444,7 +424,7 @@ pub struct IncidentInfectableUpgrade {
 }
 
 /// `Values/KontorUpgrade` booleans.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct KontorUpgrade {
     /// `HappinessIgnoresMorale`.
     pub happiness_ignores_morale: bool,
@@ -455,7 +435,7 @@ pub struct KontorUpgrade {
 }
 
 /// One entry of `RewardPool/ItemsPool` (the passive-trade pool asset).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RewardPoolItem {
     /// `ItemLink` GUID.
     pub item_link: Option<String>,
@@ -467,28 +447,56 @@ pub struct RewardPoolItem {
     pub weight: Option<String>,
 }
 
-/// `Values/PassiveTradeGoodGenUpgrade` plus the referenced `RewardPool`
-/// contents when loaded with [`ItemEditor::load_with_pools`].
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+/// `Values/PassiveTradeGoodGenUpgrade` and the goods of its `RewardPool`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PassiveTradeGen {
     /// `GenProbability`.
     pub probability: Option<String>,
     /// `GenPool` GUID.
     pub gen_pool: Option<String>,
-    /// `RewardPool/ItemsPool/Item` entries (empty unless loaded with a pool
-    /// lookup or filled by the GUI).
+    /// `RewardPool/ItemsPool/Item`; in another asset, see
+    /// [`read_reward_pool_items`].
     pub pool_items: Vec<RewardPoolItem>,
 }
 
 /// `Item`/`Vehicle` editor `ItemEffect` section.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ItemEffectFields {
     /// `EffectTargets/Item/GUID` values in document order.
     pub targets: Vec<String>,
 }
 
+/// One `ExpeditionAttributes/Item` entry (61446–61470).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ExpeditionAttribute {
+    /// `Attribute` text (e.g. `Might`, `PerkMale`); `None` for an incomplete
+    /// trailing `<Item/>`.
+    pub attribute: Option<String>,
+    /// `Amount` text; `None` when the source item had no `<Amount>` (e.g.
+    /// TradeShip 100438 `Might`).  Kept missing instead of being shifted.
+    pub amount: Option<String>,
+}
+
+/// `Values/ExpeditionAttribute`
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ExpeditionFields {
+    pub base_morale: Option<String>,
+    pub attributes: Vec<ExpeditionAttribute>,
+}
+
+/// Origin-list row: `[display name, list GUID, optional weight]`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OriginRow {
+    /// Display name (`TEXTFORID` fallback) of the list.
+    pub name: Option<String>,
+    /// GUID of the list/pool asset.
+    pub list_type: String,
+    /// Reward weight for `RewardItemPool` rows.
+    pub weight: Option<String>,
+}
+
 /// Full typed item editor model.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ItemModel {
     /// Assembly GUID (`Values/Standard/GUID`).
     pub guid: String,
@@ -553,7 +561,7 @@ pub struct ItemModel {
     /// order (the GUI exposes the first four, 49785–49804/57115–57127).
     pub shipyard_assembly_options: Vec<String>,
     /// `Values/PassiveTradeGoodGenUpgrade`.
-    pub passive_trade: Option<PassiveTradeGen>,
+    pub passive_trade: PassiveTradeGen,
     /// `Values/IncidentInfluencerUpgrade`.
     pub incident_influencer: IncidentInfluencerUpgrade,
     /// `Values/IncidentInfectableUpgrade`.
@@ -567,34 +575,51 @@ pub struct ItemModel {
     /// `$CNATEARCTIC` — add this craftable item to the Arctic crafter
     /// (list 117422) on save.
     pub nate_arctic: bool,
-    /// `$FLAGCRAFTABLE` override; when `None` it is derived from
-    /// `crafting_costs.is_empty()` as the original does (57054–57055).
-    pub craftable_flag: Option<bool>,
 }
 
-impl ItemModel {
-    /// Empty model with AutoIt `ZEROITEM($ALL)` defaults for a brand new item
-    /// (`all = true`): `Allocation=Guildhouse`, `ItemType=Specialist`,
-    /// `MaxStackSize=1`, `Rarity=Common` (52718–52880).
-    pub fn new_item(template: &str, guid: &str, all: bool) -> Self {
-        let mut model = Self {
-            guid: guid.to_string(),
-            template: template.to_string(),
-            ..Self::default()
-        };
-        if all {
-            model.item.allocation = Some("Guildhouse".to_string());
-            model.item.item_type = Some("Specialist".to_string());
-            model.item.max_stack_size = Some("1".to_string());
-            model.item.rarity = Some("Common".to_string());
-        }
-        model
+/// Effective default allocation chosen by `LOADITEMXML_INTERNAL` (49477–49490)
+/// before `Item/Allocation` overrides it.
+pub fn default_allocation_for_template(template: &str) -> Option<&'static str> {
+    match template {
+        "ItemSpecialAction" | "ShipSpecialist" | "VehicleItem" => Some("Ship"),
+        "GuildhouseItem" => Some("Guildhouse"),
+        "HarborOfficeItem" => Some("HarborOffice"),
+        "TownhallItem" => Some("Townhall"),
+        _ => None,
     }
+}
 
-    /// Whether the model's crafting list makes the item craftable
-    /// (`$FLAGCRAFTABLE`, 57053–57055).
-    pub fn is_craftable(&self) -> bool {
-        self.craftable_flag
-            .unwrap_or(!self.crafting_costs.is_empty())
+/// `ITEMHANDLECALC` (66764): the additional residents in percent for the
+/// chosen kinds of residents (`stages`), the supply, the residents of a full
+/// house (`base`) and the number of goods.
+pub fn item_handle_calc(stages: usize, supply: &str, base: &str, goods: usize) -> String {
+    let (supply, base) = (autoit_int(supply), autoit_int(base));
+    if supply <= 0 || base <= 0 {
+        return "0".to_owned();
     }
+    let goods = if stages == 1 { goods } else { 1 };
+    autoit_round(100.0 * goods as f64 * supply as f64 / base as f64).to_string()
+}
+
+/// The asset of an effect list (`EFFECTLISTTOARRAY`, 68074).
+pub fn effect_list_asset(guid: &str, name: &str, targets: &[String]) -> Result<Document, XmlError> {
+    let mut asset = Document::parse(
+        "<Asset><Template>ItemEffectTargetPool</Template><Values><Standard/>\
+         <Text><LocaText><English><Text>Effect List</Text><Status>Exported</Status>\
+         <ExportCount>1</ExportCount></English></LocaText><LineID>15231</LineID></Text>\
+         <ItemEffectTargetPool><EffectTargetGUIDs/></ItemEffectTargetPool></Values></Asset>",
+    )?;
+    let name = clean_string(name, CleanStringMode::Lower);
+    let icon = "data/ui/2kimages/main/icons/icon_arrowpoint_right.png";
+    for (tag, value) in [("GUID", guid), ("Name", &name), ("IconFilename", icon)] {
+        asset.create_child_node("Asset/Values/Standard", tag, value)?;
+    }
+    let list = "Asset/Values/ItemEffectTargetPool/EffectTargetGUIDs";
+    for target in targets.iter().map(|target| target.trim()) {
+        if !target.is_empty() {
+            asset.create_child_node(list, "Item", "")?;
+            asset.create_child_node(&format!("{list}/Item[last()]"), "GUID", target)?;
+        }
+    }
+    Ok(asset)
 }

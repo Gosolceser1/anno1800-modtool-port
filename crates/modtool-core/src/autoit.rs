@@ -35,6 +35,18 @@ pub fn autoit_round(value: f64) -> i64 {
     value.round() as i64
 }
 
+/// A number as text: whole numbers without a point.
+pub fn number_text(value: f64) -> String {
+    if value.fract() == 0.0 && value.abs() < 9e15 {
+        return format!("{}", value as i64);
+    }
+    let text = format!("{value}");
+    match text.contains(['e', 'E']) {
+        true => format!("{value:.6}"),
+        false => text,
+    }
+}
+
 /// [`decode_text`] of a file.
 pub fn read_text(path: impl AsRef<std::path::Path>) -> std::io::Result<String> {
     std::fs::read(path).map(|bytes| decode_text(&bytes))

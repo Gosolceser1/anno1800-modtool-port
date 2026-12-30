@@ -58,7 +58,7 @@ pub(crate) fn run(args: &DoctorArgs) -> Result<()> {
             "mod_compiler": true,
             "features": {
                 "editors": true,
-                "editors_objects": true,
+                "item": true,
                 "docklands": true,
                 "research": true,
                 "worldmap": true,

@@ -130,7 +130,7 @@ impl VehicleApp {
         // 59418: with the changes that were made in the text editor
         let source = read_current_asset(&self.resources);
         let source = source.as_deref().unwrap_or(&loaded.asset_xml);
-        let mut document = Document::parse(&modops_wrapper(&author, &ship.guid, source, &[]))
+        let mut document = Document::parse(&modops_wrapper(&author, &ship.guid, source))
             .map_err(|error| error.to_string())?;
         ship.write(&mut document)
             .map_err(|error| format!("could not update the ship: {error}"))?;

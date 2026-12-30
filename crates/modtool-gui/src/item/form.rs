@@ -4,9 +4,9 @@
 
 use std::path::Path;
 
-use modtool_features::editors_objects::{
+use modtool_core::autoit::autoit_int;
+use modtool_features::item::{
     ALLOCATIONS, ExpeditionAttribute, InputAmount, InputBenefit, ItemModel, NeedProvideNeed,
-    PassiveTradeGen, autoit_int,
 };
 
 use super::lists;
@@ -392,7 +392,6 @@ fn single_entries(model: &ItemModel) -> Vec<(&'static str, Option<&str>)> {
     let boost = model.factory.boost_output();
     let need = model.residence.need_provides.last();
     let benefit = model.population.input_benefits.last();
-    let passive = model.passive_trade.as_ref();
     let mut fields = vec![
         ("$LREMOVEGUID", input.and_then(|e| e.product.as_deref())),
         ("$IREMOVEAMOUNT", input.and_then(|e| e.amount.as_deref())),
@@ -425,10 +424,7 @@ fn single_entries(model: &ItemModel) -> Vec<(&'static str, Option<&str>)> {
             "$IRESEARCH",
             benefit.and_then(|e| e.additional_research.as_deref()),
         ),
-        (
-            "$IPASSIVETRADE",
-            passive.and_then(|e| e.probability.as_deref()),
-        ),
+        ("$IPASSIVETRADE", model.passive_trade.probability.as_deref()),
     ];
     let ships = &model.shipyard_assembly_options;
     for (slot, var) in ALLOW_GUIDS.into_iter().enumerate() {
@@ -640,10 +636,7 @@ pub(crate) fn read(form: &NativeForm, loaded: &ItemModel) -> ItemModel {
         }
     }
     if changed(&["$IPASSIVETRADE"]) {
-        model
-            .passive_trade
-            .get_or_insert_with(PassiveTradeGen::default)
-            .probability = value("$IPASSIVETRADE");
+        model.passive_trade.probability = value("$IPASSIVETRADE");
     }
     model
 }

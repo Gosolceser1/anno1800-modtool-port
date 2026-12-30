@@ -3,10 +3,10 @@
 //! settings of the game.
 
 use modtool_core::asset_xml::{Document, XmlError};
-use modtool_core::autoit::autoit_int;
+use modtool_core::autoit::{autoit_int, number_text};
 
 use crate::costs::{CostSlot, shown_cost};
-use crate::editors_objects::{ModOpRequest, format_autoit_number};
+use crate::modops::ModOpRequest;
 
 /// New ships are added after this one (59415).
 pub const VEHICLE_ANCHOR_GUID: &str = "114341";
@@ -330,7 +330,7 @@ impl Ship {
 fn scaled(value: &str, factor: f64) -> String {
     let number: f64 = value.trim().parse().unwrap_or(0.0);
     // Seconds are a division in the original, which is exact.
-    format_autoit_number(if factor < 1.0 {
+    number_text(if factor < 1.0 {
         number / (1.0 / factor).round()
     } else {
         number * factor

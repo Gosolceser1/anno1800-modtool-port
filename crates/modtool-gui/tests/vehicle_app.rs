@@ -485,10 +485,11 @@ fn buttons_and_fields_change_the_ship() {
     assert!(ship(&app).skins.is_empty());
 
     // Trigger targets
-    app.test_edit_text("$ITRIGGERUNHIDEPOPULATIONGUID", "123");
+    app.test_set_picker_result("15000002");
+    app.test_click("$BTTRIGGERUNHIDEPOPULATION");
     app.test_edit_text("$ITRIGGERUNHIDEPOPULATION", "5");
     assert_eq!(app.test_trigger().unhide_population.amount, "5");
-    assert_eq!(app.test_trigger().unhide_population.guid, "123");
+    assert_eq!(app.test_trigger().unhide_population.guid, "15000002");
     for (radio, mode, population, object) in [
         ("$CTRIGGERPOPULATION", TriggerMode::Population, true, false),
         ("$CTRIGGEROBJECT", TriggerMode::Objects, false, true),

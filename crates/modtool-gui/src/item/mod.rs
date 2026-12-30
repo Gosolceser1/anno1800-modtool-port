@@ -22,13 +22,13 @@ use std::time::{Duration, Instant};
 
 use modtool_anno::splitter::serialize_asset_xml;
 use modtool_core::asset_xml::Document;
+use modtool_core::autoit::autoit_int;
 use modtool_features::editors::{get_max_res_for_population, refresh_tab_residents};
-use modtool_features::editors_objects::{
-    ITEM_ANCHOR_GUID, ItemEditor, ItemModel, ItemSaveOptions, KnownOrigins, OriginRow, autoit_int,
-    item_handle_calc, read_reward_pool_items,
-};
 use modtool_features::export::{
     ExportRequest, ModToolData, add_file_documents, product_icon_filename,
+};
+use modtool_features::item::{
+    ITEM_ANCHOR_GUID, ItemModel, OriginRow, item_handle_calc, read_reward_pool_items,
 };
 use modtool_mods::compiler::LegacyEditor;
 use windows_sys::Win32::Foundation::HWND;
@@ -113,9 +113,7 @@ struct Item {
     /// `$G_LF_ITEM`
     source_guid: String,
     /// The item as loaded.
-    editor: ItemEditor,
-    /// Lists of the game that already contain the item.
-    known: KnownOrigins,
+    loaded: ItemModel,
     loaded_name: String,
     /// Description as loaded; a changed one gets its own text GUID.
     loaded_description: String,

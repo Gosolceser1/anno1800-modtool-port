@@ -2,7 +2,7 @@
 //! while that is still being loaded, from its file below `EditorFiles`.
 
 use modtool_core::asset_xml::{Document, NodeId};
-use modtool_features::editors_objects::default_allocation_for_template;
+use modtool_features::item::default_allocation_for_template;
 
 use crate::form::translate;
 use crate::object_icon::IconContext;
