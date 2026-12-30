@@ -3,7 +3,8 @@
 use super::*;
 
 /// The four session regions supported by the editor (radio buttons 0–3).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum SessionRegion {
     /// Old World / `Moderate`.
     Moderate,
@@ -24,7 +25,12 @@ impl SessionRegion {
     /// `GETSESSIONNAME` return string (`"Moderate"`, `"Colony01"`, `"Arctic"`,
     /// `"Africa"`).
     pub const fn dir_name(self) -> &'static str {
-        region_name!(self)
+        match self {
+            Self::Moderate => "Moderate",
+            Self::Colony01 => "Colony01",
+            Self::Arctic => "Arctic",
+            Self::Africa => "Africa",
+        }
     }
 
     /// Lower-case key used by `GETSESSIONREGION` callers.

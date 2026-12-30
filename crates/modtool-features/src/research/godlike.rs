@@ -58,7 +58,7 @@ pub fn refresh_godlikes(names: &NameTable, bonus_mods: bool) -> Vec<GodlikeListR
     for quality in Quality::ALL {
         rows.push(GodlikeListRow {
             kind: GodlikeListKind::QualityHeader(quality),
-            name: quality.label().to_owned(),
+            name: quality.as_str().to_owned(),
             guid: quality.index().to_string(),
             background: GODLIKE_COLORS[0],
             group: 0,
@@ -127,7 +127,7 @@ pub fn update_one_research(
         .ok_or_else(|| ResearchError::UnknownTarget(target.key()))?;
     let (label, backdrop, quality) = match target {
         GodlikeTarget::Quality(quality) => (
-            quality.label().to_owned(),
+            quality.as_str().to_owned(),
             quality.backdrop_file(),
             Some(*quality),
         ),

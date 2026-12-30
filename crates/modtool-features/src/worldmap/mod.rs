@@ -50,7 +50,7 @@ use crate::buildmenu::{NameTable, clean_string};
 use crate::research::{
     ResearchError, autoit_int, xml_comment_text, xml_delete_nodes, xml_select_value,
 };
-use modtool_core::xml::escape_xml_text as xml_escape_text;
+use modtool_core::xml::escape_xml_text;
 
 mod editor;
 mod geometry;
