@@ -110,6 +110,11 @@ impl ProductApp {
         let allocator = guid_allocator_from_options(&opts)?;
         let texts = resources.load_texts(lang).unwrap_or_default();
         let form = form::create_product_form(&resources, lang, opts.manual_guid, opts.x, opts.y)?;
+        // 63092: until a population is chosen
+        form.set_text(
+            "$PRODPOPLABELS[0]",
+            &demand::DemandCategory::SelectPopulation.label(lang),
+        );
         let mut app = Self {
             allocator,
             started: Instant::now(),

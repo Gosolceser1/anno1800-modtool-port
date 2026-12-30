@@ -266,6 +266,7 @@ fn product_buttons_change_what_is_exported() {
     .expect("ProductApp::new");
     app.run_loop();
     let model = |app: &ProductApp| app.model.clone().expect("model");
+    assert_eq!(app.form.text("$PRODPOPLABELS[0]"), "Select a population");
 
     // SETEXPEDITION (49320): traits start with 1, everything else with 15.
     app.picker_seam.picked = Some("12262".to_owned());
