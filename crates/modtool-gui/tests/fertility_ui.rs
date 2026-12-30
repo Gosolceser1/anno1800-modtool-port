@@ -73,7 +73,7 @@ fn saves_imports_and_restores() {
     let drawn = inspect::drawn(row).unwrap();
     let red = |x| drawn.get_pixel(x, 10).0[0];
     let (sand, black) = (
-        (20..100).any(|x| red(x) == 0xDB),
+        (20..100).any(|x| red(x) == 0xDA), // 14340007 (58723)
         (20..100).any(|x| red(x) < 0x60),
     );
     assert!(sand && black, "text on the window colour");
@@ -92,6 +92,13 @@ fn saves_imports_and_restores() {
             assert_eq!(shown, page == region);
         }
     }
+
+    // Cancel at the name keeps the irrigation (the original empties the file first, 58044).
+    let farm_fix = home.path().join("Temp/Fertility/000000 [FarmFix].xml");
+    let before = std::fs::read(&farm_fix).unwrap();
+    dialog.messages.answer(None);
+    click(&mut dialog, "$BTSAVEFRT");
+    assert!(before.len() > 1000 && std::fs::read(&farm_fix).unwrap() == before);
 
     // Grain in Africa with irrigation, no potatoes in the Old World.
     dialog.form.set_check_state(&check_var(AFRICA, GRAIN), 2);
