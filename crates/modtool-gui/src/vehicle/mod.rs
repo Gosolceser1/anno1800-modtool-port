@@ -27,8 +27,9 @@ use modtool_core::autoit::autoit_int;
 use modtool_features::docklands::{
     TradeRouteSettings, load_traderoute, save_traderoute_mod, trade_route_path,
 };
-use modtool_features::editors_objects::{clean_string, modops_document};
+use modtool_features::editors::clean_string;
 use modtool_features::export::{ExportRequest, ModToolData, product_icon_filename};
+use modtool_features::modops::modops_document;
 use modtool_features::settings::Settings;
 use modtool_features::ship::{Ship, Shipyard, VEHICLE_TEMPLATES, list_shipyard_mods};
 use modtool_mods::compiler::LegacyEditor;

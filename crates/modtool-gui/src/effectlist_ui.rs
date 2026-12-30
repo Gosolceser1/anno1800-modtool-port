@@ -9,7 +9,7 @@ use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 
 use modtool_core::asset_xml::Document;
-use modtool_features::editors_objects::effect_list_asset;
+use modtool_features::item::effect_list_asset;
 use modtool_features::settings::Settings;
 use modtool_features::translation::{CleanStringMode, clean_string};
 use modtool_tools::beautify::beautify_modops;

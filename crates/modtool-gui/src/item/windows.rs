@@ -63,14 +63,7 @@ impl ItemApp {
     /// `$CURRENTICON`: the chosen picture or the one of the loaded object.
     pub(super) fn current_icon_path(&self) -> Option<String> {
         self.current_icon.clone().or_else(|| {
-            let icon = self
-                .item
-                .as_ref()?
-                .editor
-                .model
-                .standard
-                .icon_filename
-                .as_ref()?;
+            let icon = self.item.as_ref()?.loaded.standard.icon_filename.as_ref()?;
             self.icon_path(icon.trim())
                 .or_else(|| Some(icon.trim().replace('/', "\\")))
                 .filter(|icon| !icon.is_empty())

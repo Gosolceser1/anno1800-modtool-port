@@ -1,9 +1,9 @@
 //! The eight lists of the Item editor. While an item is open the lists hold
 //! the data, like in the original; [`read`] takes the rows over.
 
-use modtool_features::editors_objects::{
+use modtool_features::item::{
     AdditionalOutput, CraftableCost, GoodConsumption, InputBenefit, ItemModel, OriginRow,
-    PassiveTradeGen, ReplaceInput, RewardPoolItem,
+    ReplaceInput, RewardPoolItem,
 };
 
 use crate::native::NativeForm;
@@ -115,7 +115,7 @@ pub(crate) fn show(form: &NativeForm, model: &ItemModel, name_of: &dyn Fn(&str) 
         "$LCRAFTITEMS",
         costs.map(|entry| named(craft_row(entry))).collect(),
     );
-    let goods = model.passive_trade.iter().flat_map(|pool| &pool.pool_items);
+    let goods = model.passive_trade.pool_items.iter();
     fill(
         "$LPASSIVELIST",
         goods
@@ -239,15 +239,12 @@ pub(crate) fn set_passive_goods(model: &mut ItemModel, goods: &[String]) {
         goods.sort();
         goods
     };
-    let old = model.passive_trade.iter().flat_map(|pool| &pool.pool_items);
+    let old = model.passive_trade.pool_items.iter();
     let old = sorted(old.map(|item| text(&item.item_link)).collect());
     if old == sorted(goods.to_vec()) {
         return;
     }
-    let pool = model
-        .passive_trade
-        .get_or_insert_with(PassiveTradeGen::default);
-    pool.pool_items = goods
+    model.passive_trade.pool_items = goods
         .iter()
         .map(|guid| RewardPoolItem {
             item_link: value(guid),
@@ -285,23 +282,12 @@ mod tests {
             weight: value("7"),
             ..Default::default()
         };
-        let mut model = ItemModel {
-            passive_trade: Some(PassiveTradeGen {
-                pool_items: vec![item("2"), item("1")],
-                ..Default::default()
-            }),
-            ..Default::default()
-        };
+        let mut model = ItemModel::default();
+        model.passive_trade.pool_items = vec![item("2"), item("1")];
         set_passive_goods(&mut model, &["1".into(), "2".into()]);
-        assert_eq!(
-            model.passive_trade.as_ref().unwrap().pool_items,
-            [item("2"), item("1")]
-        );
+        assert_eq!(model.passive_trade.pool_items, [item("2"), item("1")]);
         set_passive_goods(&mut model, &["1".into()]);
-        let items = &model.passive_trade.as_ref().unwrap().pool_items;
+        let items = &model.passive_trade.pool_items;
         assert_eq!((items.len(), &items[0].weight), (1, &None));
-        let mut empty = ItemModel::default();
-        set_passive_goods(&mut empty, &[]);
-        assert!(empty.passive_trade.is_none());
     }
 }

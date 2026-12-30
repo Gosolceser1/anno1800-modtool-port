@@ -13,7 +13,7 @@ impl ItemApp {
 
     /// The item as it was loaded.
     pub fn test_loaded_model(&self) -> Option<ItemModel> {
-        let mut model = self.item.as_ref()?.editor.model.clone();
+        let mut model = self.item.as_ref()?.loaded.clone();
         model.standard.info_description = Some(self.form.text("$IGUID_D"));
         Some(model)
     }

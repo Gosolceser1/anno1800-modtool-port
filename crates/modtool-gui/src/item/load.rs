@@ -32,23 +32,23 @@ impl ItemApp {
         };
         loaded.restore_record(record);
         let guid = loaded.catalog.assets[record].guid.clone();
-        let read = || -> Result<(String, ItemEditor), String> {
+        let read = || -> Result<(String, ItemModel), String> {
             let (document, node) = asset_copy(loaded, &guid)?;
             let xml = serialize_asset_xml(&document, node).map_err(|error| error.to_string())?;
-            let mut editor =
-                ItemEditor::load_node(&document, node).map_err(|error| error.to_string())?;
+            let mut model =
+                ItemModel::read(&document).ok_or_else(|| format!("{guid}: no GUID or template"))?;
             // 49732: the goods are in a pool of their own.
-            let pool = editor.model.passive_trade.as_ref();
-            if let Some(pool) = pool.and_then(|passive| passive.gen_pool.clone())
-                && let Ok((document, node)) = asset_copy(loaded, &pool)
+            let passive = &mut model.passive_trade;
+            if let Some(pool) = &passive.gen_pool
+                && let Ok((pool, _)) = asset_copy(loaded, pool)
             {
-                editor.attach_passive_pool_items(read_reward_pool_items(&document, node));
+                passive.pool_items = read_reward_pool_items(&pool);
             }
-            Ok((xml, editor))
+            Ok((xml, model))
         };
         match read() {
-            Ok((asset_xml, editor)) => {
-                self.show_item(asset_xml, editor);
+            Ok((asset_xml, model)) => {
+                self.show_item(asset_xml, model);
                 true
             }
             Err(error) => {
@@ -91,24 +91,14 @@ impl ItemApp {
     }
 
     /// `LOADITEMXML_INTERNAL` (49437) and the steps after it.
-    pub(super) fn show_item(&mut self, asset_xml: String, mut editor: ItemEditor) {
-        let guid = editor.model.guid.clone();
+    pub(super) fn show_item(&mut self, asset_xml: String, mut model: ItemModel) {
+        let guid = model.guid.clone();
         let editor_files = self.resources.editor_files.clone();
         write_current_asset(&self.resources, &guid, &asset_xml);
         let (origins, trelawney, arctic) = self.usage(&guid);
-        editor.model.origins = origins;
-        editor.model.nate_trelawney = trelawney;
-        editor.model.nate_arctic = arctic;
-        editor.model.craftable_flag = None;
-        editor.baseline = editor.model.clone();
-        let known = match is_mod_guid(&guid) {
-            true => KnownOrigins::default(),
-            false => KnownOrigins {
-                rows: editor.model.origins.clone(),
-                trelawney,
-                arctic,
-            },
-        };
+        model.origins = origins;
+        model.nate_trelawney = trelawney;
+        model.nate_arctic = arctic;
 
         self.trigger = TriggerState {
             bind: crate::trigger_panel::bound(),
@@ -139,7 +129,7 @@ impl ItemApp {
             goods.sort();
             goods.dedup();
             if !goods.is_empty() {
-                lists::set_passive_goods(&mut editor.model, &goods);
+                lists::set_passive_goods(&mut model, &goods);
             }
             if !block.data.item_origins.is_empty() {
                 let mut origins: Vec<OriginRow> = Vec::new();
@@ -152,20 +142,20 @@ impl ItemApp {
                         });
                     }
                 }
-                editor.model.origins = origins;
+                model.origins = origins;
             }
             if let Some((trelawney, arctic)) = block.data.item_craftable {
-                editor.model.nate_trelawney = trelawney;
-                editor.model.nate_arctic = arctic;
+                model.nate_trelawney = trelawney;
+                model.nate_arctic = arctic;
             }
         }
 
         let name = match self.text_for(&guid) {
-            name if name == guid => editor.model.standard.name.clone().unwrap_or(name),
+            name if name == guid => model.standard.name.clone().unwrap_or(name),
             name => name,
         };
         let mut own_texts = Vec::new();
-        let description_guid = match editor.model.standard.info_description.clone() {
+        let description_guid = match model.standard.info_description.clone() {
             Some(description) if !description.trim().is_empty() => description,
             _ => {
                 let new = self.free_guid(&[&guid]);
@@ -179,7 +169,7 @@ impl ItemApp {
         self.residents = Residents::default();
         form::show(
             &self.form,
-            &editor.model,
+            &model,
             &self.texts,
             &self.resources,
             editor_files.as_deref(),
@@ -192,8 +182,7 @@ impl ItemApp {
         self.item = Some(Item {
             asset_xml,
             source_guid: guid.clone(),
-            editor,
-            known,
+            loaded: model,
             loaded_name: self.form.text("$INAME"),
             loaded_description: self.form.text("$IDESC"),
             own_texts,
@@ -219,7 +208,7 @@ impl ItemApp {
     /// The item as the controls show it.
     pub(super) fn read_form(&self) -> Option<ItemModel> {
         let item = self.item.as_ref()?;
-        let mut model = form::read(&self.form, &item.editor.model);
+        let mut model = form::read(&self.form, &item.loaded);
         model.guid = self.guid();
         let name = self.form.text("$INAME");
         if name != item.loaded_name {
