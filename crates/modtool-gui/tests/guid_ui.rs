@@ -5,8 +5,8 @@ use std::path::Path;
 
 use modtool_gui::program::resources::Resources;
 use modtool_gui::ui::form::Lang;
-use modtool_gui::ui::native::{NativeForm, UiEvent, drain_events};
-use modtool_gui::ui::tool_dialog::ToolDialog;
+use modtool_gui::ui::native::{NativeForm, UiEvent};
+use modtool_gui::ui::tool_dialog::{NM_CLICK, ToolDialog};
 use modtool_gui::windows::guid_ui::GuidManagerDialog;
 
 const ASSETS: &str = "data/config/export/main/asset/assets.xml";
@@ -40,12 +40,6 @@ fn names(form: &NativeForm, list: &str, column: usize) -> Vec<String> {
         .collect()
 }
 
-fn pump(dialog: &mut GuidManagerDialog) {
-    for event in drain_events() {
-        dialog.handle_event(event);
-    }
-}
-
 #[test]
 fn lists_changes_and_repairs_guids() {
     let temp = tempfile::tempdir().unwrap();
@@ -73,7 +67,11 @@ fn lists_changes_and_repairs_guids() {
 
     // The selected GUID of the selected mod gets another number.
     dialog.form.listview_select("$LVMODS", 1);
-    pump(&mut dialog);
+    dialog.handle_event(UiEvent::Notify {
+        window: dialog.form.hwnd as isize,
+        id: dialog.form.control_id_for_var("$LVMODS").unwrap(),
+        code: NM_CLICK,
+    });
     assert_eq!(names(&dialog.form, "$LVGUIDS", 0), ["1400000001"]);
     dialog.form.listview_select("$LVGUIDS", 0);
     dialog.change_guid(1400000050);
