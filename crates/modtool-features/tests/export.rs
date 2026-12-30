@@ -3445,10 +3445,7 @@ fn build_mod_normalizes_legacy_encoding_to_utf8() {
     let output = fs::read(result.assets_xml_path()).unwrap();
     let text = String::from_utf8(output).expect("generated assets.xml must be UTF-8");
     // BEAUTIFYXML drops the declaration, so the file is read as UTF-8.
-    assert!(
-        text.starts_with("<ModOps>\r\n  <!-- Author: Test Author -->\r\n  <ModOp "),
-        "{text}"
-    );
+    assert!(text.starts_with("<ModOps>\r\n  <ModOp "), "{text}");
     assert!(text.contains("<Name>B\u{e4}ckerei</Name>"), "{text}");
     let document = parse_file(&result.assets_xml_path());
     let ops = modops_of(&document);

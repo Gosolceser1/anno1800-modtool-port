@@ -18,7 +18,6 @@ use modtool_features::settings::Settings;
 use modtool_features::translation::{CleanStringMode, clean_string};
 use modtool_tools::beautify::beautify_modops;
 
-use crate::app::PickerSeam;
 use crate::choice::{QuickChoice, QuickChoiceParams};
 use crate::desaturate::ModalDesaturation;
 use crate::dialogs::{LEGACY_GUID_BASE, YesNoOptions, set_used_guids, used_guids, yes_no};
@@ -27,6 +26,7 @@ use crate::form::{Lang, translate};
 use crate::form_data_extra;
 use crate::loader::LoadedCatalog;
 use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events};
+use crate::object_picks::PickerSeam;
 use crate::packaging::{MODTOOL_TAG_FILE, validate_export_modops};
 use crate::quickload::{QuickLoad, QuickLoadEnv};
 use crate::quicksave::sorted_mod_folder_name;
@@ -809,8 +809,11 @@ impl<'a> EffectListDialog<'a> {
         let folder = mods_root.join(folder);
         write_object_mod(&folder, "Effect list", modops.as_bytes(), &guid, name, &[])?;
         // 68115: no empty line at the end, unlike CREATEMODROOT.
-        fs::write(folder.join(MODTOOL_TAG_FILE), "[ModTool]\r\nEffect list\r\n")
-            .map_err(|error| format!("{MODTOOL_TAG_FILE}: {error}"))?;
+        fs::write(
+            folder.join(MODTOOL_TAG_FILE),
+            "[ModTool]\r\nEffect list\r\n",
+        )
+        .map_err(|error| format!("{MODTOOL_TAG_FILE}: {error}"))?;
         if let Some(files) = self.options.editor_files {
             let file = format!("{guid} [{clean}_MOD].xml");
             for folder in ["_tAll", "_lEffectsMODs", "_lEffects"] {

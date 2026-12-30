@@ -24,6 +24,7 @@ use crate::choice::{QuickChoice, QuickChoiceParams};
 use crate::dialogs::{GetUserValueOptions, YesNoOptions, YesNoResult, get_user_value, yes_no};
 use crate::form::translate;
 use crate::form_data_extra;
+use crate::guid_allocator::{GuidAllocator, free_guid_with_extra};
 use crate::icon_ui::open_image_file_dialog;
 use crate::infomsg_ui::InfoMsgOptions;
 use crate::iteminfo_ui::resolve_icon_path;
@@ -33,11 +34,11 @@ use crate::native::{
     CreateOptions, ModalParentGuard, NativeForm, UiEvent, pump_modal_messages, test_popup_ms,
 };
 use crate::object_icon::{DEFAULT_BACKDROP, IconContext};
-use crate::product::{GuidAllocator, TriggerState, free_guid_with_extra};
 use crate::quickload::{QuickRequest, quick_load};
 use crate::resources::Resources;
 use crate::save_tools::{ExportTriggers, append_export_triggers};
 use crate::texts::GameTexts;
+use crate::trigger_state::TriggerState;
 
 const LIST: &str = "$LNEWMENUS";
 const NM_CLICK: u32 = (-2i32) as u32;

@@ -5,7 +5,8 @@ use std::path::Path;
 
 use super::model::BuildingKind;
 use crate::form::{Lang, translate};
-use crate::product::{MOD_GUID_BASE, parse_list_file_name};
+use crate::guid_allocator::MOD_GUID_BASE;
+use crate::product::parse_list_file_name;
 use crate::texts::GameTexts;
 
 pub const REGION_NAMES: [&str; 4] = ["Moderate", "Colony01", "Arctic", "Africa"];
@@ -233,7 +234,8 @@ pub fn fertility_entries(editor_files: Option<&Path>, texts: &GameTexts) -> Vec<
     let Some(editor_files) = editor_files else {
         return entries;
     };
-    let Ok(contents) = modtool_core::autoit::read_text(editor_files.join("_lFertilityAll").join("xml.list"))
+    let Ok(contents) =
+        modtool_core::autoit::read_text(editor_files.join("_lFertilityAll").join("xml.list"))
     else {
         return entries;
     };
@@ -322,12 +324,7 @@ pub fn effect_rows_for(
 
 /// The ModOps document of `SAVEFARM` (54053) / `SAVEFACTORY7` (53456) around
 /// the asset: an original building is replaced, an own one is added.
-pub fn modops_wrapper(
-    kind: BuildingKind,
-    guid: &str,
-    author: &str,
-    asset_xml: &str,
-) -> String {
+pub fn modops_wrapper(kind: BuildingKind, guid: &str, author: &str, asset_xml: &str) -> String {
     let note = match kind {
         BuildingKind::Farm => "",
         BuildingKind::Factory => "<!-- ModTool Factory -->\n",

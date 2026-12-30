@@ -26,6 +26,7 @@ use modtool_anno::legacy_split::import_node;
 use modtool_core::asset_xml::{Document, NodeId, ParseLimits, ParseOptions, XmlError};
 
 use crate::app::{self, EditorKind};
+use crate::quick_files;
 use crate::quicksave::QuickSaveWorkspace;
 use crate::resources::Resources;
 
@@ -541,8 +542,8 @@ pub(crate) fn load_object(
     let Some(kind) = template.and_then(|template| app::template_editor_kind(&template)) else {
         return LoadTarget::Nowhere;
     };
-    if let Some(quick) = app::quick_kind_for_editor(kind) {
-        let _ = app::clear_quick_kind(workspace, quick);
+    if let Some(quick) = quick_files::quick_kind_for_editor(kind) {
+        let _ = quick_files::clear_quick_kind(workspace, quick);
     }
     if kind != current {
         app::request_load_guid(guid);

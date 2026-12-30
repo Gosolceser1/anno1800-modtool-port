@@ -80,7 +80,8 @@ fn run_translation_prompt(
     old: &str,
 ) -> Option<String> {
     let message = translate(lang, ENTER_TRANSLATION);
-    let mut prompt = crate::app::build_prompt(resources, lang, owner, &message, old).ok()?;
+    let mut prompt =
+        crate::value_prompt::build_prompt(resources, lang, owner, &message, old).ok()?;
     let owner_alive = !owner.is_null() && unsafe { IsWindow(owner) != 0 };
     if owner_alive {
         unsafe {

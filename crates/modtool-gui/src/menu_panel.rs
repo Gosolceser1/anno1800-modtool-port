@@ -15,17 +15,18 @@ use modtool_features::buildmenu::{self, BuildMenuLayout, CustomAssetKind, Insert
 use modtool_features::settings::Settings;
 use windows_sys::Win32::Foundation::HWND;
 
-use crate::app::{PickerSeam, pick_quick};
 use crate::buildmenu_ui::{CustomWindowOptions, open_custom_window};
 use crate::editor_tools::ask_value;
 use crate::form::{Lang, translate};
+use crate::guid_allocator::{GuidAllocator, MOD_GUID_BASE};
 use crate::loader::LoadedCatalog;
 use crate::native::{NativeForm, UiEvent};
 use crate::object_icon::{DEFAULT_BACKDROP, IconContext, MOD_BACKDROP};
-use crate::product::{GuidAllocator, MOD_GUID_BASE, TriggerState};
+use crate::object_picks::{PickerSeam, pick_quick};
 use crate::quickload::QuickRequest;
 use crate::resources::Resources;
 use crate::texts::GameTexts;
+use crate::trigger_state::TriggerState;
 
 /// Buttons on one preview page (`$MENUARR[1..15]`).
 const BUTTONS: usize = 15;
@@ -82,7 +83,8 @@ fn catalog_menus(loaded: &LoadedCatalog) -> impl Iterator<Item = (&str, Vec<Stri
 /// The menu's buildings in the merged database (`000000 BuildMenus.xml`).
 fn database_entries(editor_files: Option<&Path>, guid: &str) -> Vec<String> {
     let Some(contents) = editor_files.and_then(|dir| {
-        modtool_core::autoit::read_text(dir.join("_lGlobalBuildMenu").join("000000 BuildMenus.xml")).ok()
+        modtool_core::autoit::read_text(dir.join("_lGlobalBuildMenu").join("000000 BuildMenus.xml"))
+            .ok()
     }) else {
         return Vec::new();
     };
@@ -241,7 +243,9 @@ pub fn menu_use(
 /// Menu GUIDs in `_lMenuAll\xml.List`.
 fn construction_menus(editor_files: Option<&Path>) -> Vec<String> {
     editor_files
-        .and_then(|dir| modtool_core::autoit::read_text(dir.join("_lMenuAll").join("xml.List")).ok())
+        .and_then(|dir| {
+            modtool_core::autoit::read_text(dir.join("_lMenuAll").join("xml.List")).ok()
+        })
         .unwrap_or_default()
         .lines()
         .filter_map(|line| line.split_whitespace().next())

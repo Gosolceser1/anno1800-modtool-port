@@ -9,12 +9,12 @@ use std::path::{Path, PathBuf};
 
 use windows_sys::Win32::Foundation::HWND;
 
-use crate::app::{PickerSeam, pick_quick};
 use crate::catalog_query::{
     find_related_items, related_item_filename, show_consumers, show_producer,
 };
 use crate::form::Lang;
 use crate::loader::LoadedCatalog;
+use crate::object_picks::{PickerSeam, pick_quick};
 use crate::quickload::QuickRequest;
 use crate::resources::Resources;
 use crate::texts::GameTexts;

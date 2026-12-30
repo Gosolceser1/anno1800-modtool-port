@@ -32,13 +32,13 @@ use crate::infomsg_ui::{ProgressOptions, ProgressOverlay};
 use crate::loader::LoadedCatalog;
 use crate::messages::Messages;
 use crate::native::{NativeForm, pump_messages, status};
-use crate::product::{TriggerMode, TriggerState, TriggerTarget};
 use crate::quicksave::ModToolBlock;
 use crate::resources::Resources;
 use crate::texts::GameTexts;
 use crate::trigger_output::{
     AssetPoolScope, OutputTriggersOptions, ResetTriggerMode, TriggerCacheStore,
 };
+use crate::trigger_state::{TriggerMode, TriggerState, TriggerTarget};
 
 /// `$G_BASEGUIDLOWEST`
 const LOWEST: u32 = modtool_features::export::BASE_GUID_LOWEST;
@@ -454,9 +454,11 @@ pub(crate) fn keep_working_copy(resources: &Resources, guid: &str) {
         return;
     }
     let prefer_mods = crate::quickload::quickload_memory().prefer_mods;
-    let Some(file) = resources.editor_files.as_deref().and_then(|dir| {
-        crate::load_helpers::object_file(dir, guid.trim(), prefer_mods)
-    }) else {
+    let Some(file) = resources
+        .editor_files
+        .as_deref()
+        .and_then(|dir| crate::load_helpers::object_file(dir, guid.trim(), prefer_mods))
+    else {
         return;
     };
     let folder = crate::paths::home(resources).join("Temp/export/current");
@@ -516,7 +518,7 @@ pub(crate) fn after_save(
     result: &CreateModResult,
     saved: &SavedMod<'_>,
 ) {
-    crate::app::remember_auto_install_models(result.auto_install_models);
+    crate::session::remember_auto_install_models(result.auto_install_models);
     for guid in [saved.guid, saved.description_guid]
         .into_iter()
         .chain(result.allocated_guids.iter().map(String::as_str))

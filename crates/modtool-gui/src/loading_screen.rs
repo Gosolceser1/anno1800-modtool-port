@@ -2,8 +2,8 @@
 //! loaded its object (`SHOWEMPTYGUI` 65987, `HIDEEMPTYGUI` 66000).
 
 use std::cell::RefCell;
-use std::mem::ManuallyDrop;
 use std::collections::HashMap;
+use std::mem::ManuallyDrop;
 
 use windows_sys::Win32::Foundation::HWND;
 
@@ -68,7 +68,7 @@ pub fn show(editor: EditorKind, old_editor: HWND, lang: Lang, resources: &Resour
 pub fn reveal(editor: &NativeForm, welcome: bool, lang: Lang, resources: &Resources) {
     editor.show();
     hide();
-    if welcome && let Some(chapter) = crate::app::welcome_anchor_if_due(resources, lang) {
+    if welcome && let Some(chapter) = crate::session::welcome_anchor_if_due(resources, lang) {
         crate::help::show(&chapter, lang, resources);
     }
 }

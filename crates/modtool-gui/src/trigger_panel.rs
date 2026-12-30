@@ -4,16 +4,20 @@
 
 use std::cell::Cell;
 
-use crate::app::{PickerSeam, apply_trigger_target_pick, pick_quick, trigger_target_kind_for_var};
+use windows_sys::Win32::Foundation::HWND;
+
 use crate::form::Lang;
 use crate::loader::LoadedCatalog;
 use crate::native::NativeForm;
-use crate::product::{TriggerMode, TriggerState, TriggerTarget};
+use crate::object_picks::{PickerSeam, pick_quick};
 use crate::quickload::QuickRequest;
 use crate::resources::Resources;
 use crate::texts::GameTexts;
-use crate::trigger_output::{AssetPoolScope, TriggerTargetKind, trigger_target_vars};
-use crate::trigger_ui::{TRIGGER_OBJECT_FILTER, TRIGGER_POPULATION_FILTER};
+use crate::trigger_output::{
+    AssetPoolScope, TriggerTargetKind, TriggerTargetVars, trigger_target_vars,
+};
+use crate::trigger_state::{TriggerMode, TriggerState, TriggerTarget};
+use crate::trigger_ui::{self, TRIGGER_OBJECT_FILTER, TRIGGER_POPULATION_FILTER};
 
 thread_local! {
     /// `$G_BIND_TRIGGERS`: stays as chosen until the program ends.
@@ -268,4 +272,92 @@ impl TriggerPanel<'_> {
         )
         .unwrap_or(state)
     }
+}
+
+/// `trigger_ui::pick_trigger_target` with the one-shot test seam.
+pub(crate) fn pick_trigger_target(
+    seam: &mut PickerSeam,
+    parent: HWND,
+    lang: Lang,
+    resources: &Resources,
+    texts: &GameTexts,
+    kind: TriggerTargetKind,
+    initial: &str,
+) -> Option<String> {
+    if let Some(guid) = seam.picked.take() {
+        return Some(guid);
+    }
+    trigger_ui::pick_trigger_target(parent, lang, resources, texts, kind, initial)
+}
+
+/// Trigger target row of one of the four AutoIt button variables
+/// (`$BTTRIGGERUNHIDEPOPULATION` … `$BTTRIGGERUNLOCKOBJECT`).
+pub(crate) fn trigger_target_kind_for_var(var: &str) -> Option<TriggerTargetKind> {
+    match var {
+        "$BTTRIGGERUNHIDEPOPULATION" => Some(TriggerTargetKind::UnhidePopulation),
+        "$BTTRIGGERUNLOCKPOPULATION" => Some(TriggerTargetKind::UnlockPopulation),
+        "$BTTRIGGERUNHIDEOBJECT" => Some(TriggerTargetKind::UnhideObject),
+        "$BTTRIGGERUNLOCKOBJECT" => Some(TriggerTargetKind::UnlockObject),
+        _ => None,
+    }
+}
+
+/// Variable names of one trigger target row (`button`, `amount`, `guid`).
+pub(crate) const fn trigger_target_var_names(kind: TriggerTargetKind) -> TriggerTargetVars {
+    trigger_target_vars(kind)
+}
+
+/// Apply a picked trigger target GUID to the editors' string-based trigger
+/// panel state (`CHECKTRIGGERRADIO` 52262–52321): the chosen row gets the
+/// GUID with amount `"1"`; object rows copy to the paired row when its GUID
+/// was empty, and `$G_BIND_TRIGGERS` copies to the paired row for both
+/// object and population pairs. Labels come from `TEXTFORID`.
+pub(crate) fn apply_trigger_target_pick(
+    state: &TriggerState,
+    kind: TriggerTargetKind,
+    guid: &str,
+    texts: &GameTexts,
+) -> TriggerState {
+    let guid = guid.trim();
+    if guid.is_empty() {
+        return state.clone();
+    }
+    let label = trigger_ui::trigger_target_label(texts, guid);
+    let target = |label: String| TriggerTarget {
+        label,
+        amount: "1".to_owned(),
+        guid: guid.to_owned(),
+    };
+    let bind = state.bind;
+    let mut next = state.clone();
+    match kind {
+        TriggerTargetKind::UnhidePopulation => {
+            next.unhide_population = target(label.clone());
+            if bind {
+                next.unlock_population = target(label);
+            }
+        }
+        TriggerTargetKind::UnlockPopulation => {
+            next.unlock_population = target(label.clone());
+            if bind {
+                next.unhide_population = target(label);
+            }
+        }
+        TriggerTargetKind::UnhideObject => {
+            let other_empty = state.unlock_object.guid.trim().is_empty();
+            next.unhide_object = target(label.clone());
+            if other_empty || bind {
+                next.unlock_object = target(label);
+            }
+        }
+        TriggerTargetKind::UnlockObject => {
+            let other_empty = state.unhide_object.guid.trim().is_empty();
+            next.unlock_object = target(label.clone());
+            if other_empty || bind {
+                next.unhide_object = target(label);
+            }
+        }
+    }
+    next.bind = bind;
+    next
 }

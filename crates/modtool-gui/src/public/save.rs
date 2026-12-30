@@ -59,7 +59,7 @@ impl PublicApp {
             self.export_status = Some("createmod_cancelled: true\nexport_ok: false\n".to_owned());
             return;
         };
-        self.export_status = Some(crate::app::create_mod_export_status(&result));
+        self.export_status = Some(crate::mod_export::create_mod_export_status(&result));
         let app_root = request.export.layout.app_dir().to_path_buf();
         let model = &bundle.model;
         // 61074
@@ -116,7 +116,7 @@ impl PublicApp {
             read_current_asset(&self.resources).unwrap_or_else(|| building.asset_xml.clone());
         let mut document = Document::parse(&source).map_err(|error| error.to_string())?;
         let asset = document.root_element().ok_or("empty asset")?;
-        let model_file = crate::app::model_path_for_guid(
+        let model_file = crate::mod_export::model_path_for_guid(
             self.loaded.as_ref(),
             self.resources.editor_files.as_deref(),
             &self.form.text("$IMODELGUID"),
@@ -150,8 +150,10 @@ impl PublicApp {
             })
             .collect();
         let mut more = output_pool_lists(&pools, &model.guid).unwrap_or_default();
-        let app_root =
-            crate::app::export_app_root(&self.resources, self.export_root_override.as_deref());
+        let app_root = crate::mod_export::export_app_root(
+            &self.resources,
+            self.export_root_override.as_deref(),
+        );
         let menu = output_build_menu(
             &crate::building::build_menu_list(&menu_panel::rows(&self.form)),
             &model.guid,
@@ -207,9 +209,11 @@ impl PublicApp {
         &self,
         bundle: &ExportBundle,
     ) -> Result<crate::createmod_ui::CreateModRequest, String> {
-        let app_root =
-            crate::app::export_app_root(&self.resources, self.export_root_override.as_deref());
-        crate::app::ensure_export_resources(&self.resources, &app_root)?;
+        let app_root = crate::mod_export::export_app_root(
+            &self.resources,
+            self.export_root_override.as_deref(),
+        );
+        crate::mod_export::ensure_export_resources(&self.resources, &app_root)?;
         let model = &bundle.model;
         let name = if model.name.trim().is_empty() {
             &model.guid
@@ -217,7 +221,7 @@ impl PublicApp {
             &model.name
         };
         let mut export = ExportRequest::new(
-            crate::app::export_layout(&app_root, &bundle.author),
+            crate::mod_export::export_layout(&app_root, &bundle.author),
             LegacyEditor::Public,
             name.clone(),
             model.guid.clone(),
@@ -229,8 +233,12 @@ impl PublicApp {
         export.icon_source = self.icon_file();
         let mut request = crate::createmod_ui::CreateModRequest::new(export);
         request.collector = bundle.collector.clone();
-        crate::app::apply_create_mod_install_defaults(&mut request, &self.resources, &app_root);
-        crate::app::attach_export_model(
+        crate::mod_export::apply_create_mod_install_defaults(
+            &mut request,
+            &self.resources,
+            &app_root,
+        );
+        crate::mod_export::attach_export_model(
             &mut request,
             &self.resources,
             &app_root,
