@@ -497,8 +497,8 @@ fn import_image_editor_shift_adds_colors_and_input_events() {
     );
     assert_eq!(
         dialog.image.get_pixel(100, 10).0,
-        [0, 0, 255, 255],
-        "current blue range is only previewed, not baked"
+        [0, 0, 0, 0],
+        "shift baked the blue range too"
     );
     dialog.preview.put_pixel(5, 5, Rgba([0, 255, 0, 255]));
     dialog.pick_color(5, 5, false);
@@ -584,6 +584,26 @@ fn import_image_editor_shift_adds_colors_and_input_events() {
     assert_eq!(dialog.image.get_pixel(64, 64).0, [10, 20, 30, 255]);
     assert_eq!(dialog.image.get_pixel(61, 64).0, [10, 20, 30, 255]);
     assert_eq!(dialog.image.get_pixel(64, 61).0, [10, 20, 30, 255]);
+}
+
+/// Deleted pixels stay transparent when another colour is chosen.
+#[test]
+fn a_finished_stroke_stays_transparent() {
+    let temp = tempfile::tempdir().unwrap();
+    let source = temp.path().join("source.png");
+    write_png(&source, &red_blue_source(128, 128));
+    let icon = temp.path().join("icon.png");
+    let mut dialog = open(Lang::English, &source, &icon).unwrap();
+    dialog.pick_color(10, 10, false);
+    dialog.paint(100, 100);
+    dialog.end_stroke();
+    dialog.preview.put_pixel(5, 5, Rgba([0, 255, 0, 255]));
+    dialog.pick_color(5, 5, false);
+    assert!(click(&mut dialog, "$BTISAVE"));
+    let saved = read_png(&icon);
+    assert_eq!(saved.get_pixel(100, 100).0, [0, 0, 0, 0]);
+    assert_eq!(saved.get_pixel(60, 100).0, [0, 0, 0, 0]);
+    assert_eq!(saved.get_pixel(80, 60).0, [0, 0, 255, 255]);
 }
 
 #[test]

@@ -5,7 +5,6 @@
 //!   colour bytes (43582).
 //! * Painting follows the preview wherever the window is; the original assumed
 //!   the top left corner of the screen.
-//! * Black pixels stay when a stroke starts before a colour was chosen.
 //!
 //! Enter and Escape do nothing, Cancel writes the unchanged picture.
 
@@ -185,9 +184,7 @@ impl IconEditor {
 
     /// The chosen range becomes transparent in the picture (43577).
     fn bake_range(&mut self) {
-        if self.key_active {
-            clear_range(&mut self.image, self.min_color, self.max_color);
-        }
+        clear_range(&mut self.image, self.min_color, self.max_color);
     }
 
     fn refresh_preview(&mut self) {
@@ -214,8 +211,8 @@ impl IconEditor {
         }
     }
 
-    /// Choose the colour of a pixel; with Shift the last one stays
-    /// transparent (43576).
+    /// Choose the colour of a pixel; with Shift the last one and the new one
+    /// stay transparent (43576).
     pub fn pick_color(&mut self, x: u32, y: u32, shift: bool) {
         if shift {
             self.bake_range();
@@ -224,6 +221,9 @@ impl IconEditor {
         self.color = [r, g, b];
         self.show_sample(self.color);
         self.update_range();
+        if shift {
+            self.bake_range();
+        }
     }
 
     fn set_restore_mode(&mut self, restore: bool) {
@@ -244,12 +244,16 @@ impl IconEditor {
         };
         let pen_size = read("$BTCHOOSEPENSIZE", self.pen_size, 1, 128);
         let tolerance = read("$BTCHOOSETRANPARENT", self.tolerance, 0, 255);
-        if shift_pressed() {
+        let shift = shift_pressed();
+        if shift {
             self.bake_range();
         }
         self.pen_size = pen_size;
         self.tolerance = tolerance;
         self.update_range();
+        if shift {
+            self.bake_range();
+        }
     }
 
     /// The pen is a cross of two rectangles (43533): it writes the chosen
@@ -293,26 +297,36 @@ impl IconEditor {
     /// The colour under the mouse, and painting with the right button (43504).
     fn poll_pointer(&mut self) {
         self.cursor_pixel = self.pixel_under_cursor();
+        let pressed = unsafe { GetAsyncKeyState(VK_RBUTTON as i32) < 0 };
+        if self.painting && !pressed {
+            self.end_stroke();
+        }
         let Some((x, y)) = self.cursor_pixel else {
-            self.painting = false;
             return;
         };
         let [r, g, b, _] = self.preview.get_pixel(x, y).0;
         self.show_sample([r, g, b]);
-        let pressed = unsafe { GetAsyncKeyState(VK_RBUTTON as i32) < 0 };
         if pressed {
             if !self.painting {
                 self.bake_range();
+                self.painting = true;
             }
             self.paint(x as i32, y as i32);
         }
-        self.painting = pressed;
+    }
+
+    /// The right button is up again: what was deleted stays transparent when
+    /// another colour is chosen (43570).
+    pub fn end_stroke(&mut self) {
+        self.painting = false;
+        self.bake_range();
+        self.refresh_preview();
     }
 
     /// Save (43621) writes the changed picture, Cancel (43616) the old one.
     fn write(&mut self, save: bool) -> bool {
         if save {
-            clear_range(&mut self.image, self.min_color, self.max_color);
+            self.bake_range();
         }
         let picture = if save { &self.image } else { &self.original };
         self.error = write_png(picture, &self.destination).err();
