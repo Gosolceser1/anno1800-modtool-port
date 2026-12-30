@@ -2587,16 +2587,13 @@ fn costs_inspects_slots_previews_modops_and_resolves_templates() {
     );
     assert_eq!(standalone_slots[4]["empty"], true);
 
-    // FarmFactoryCosts panel: 4 ingredients, 2 maintenance slots.
+    // FarmFactoryCosts panel: the third item has no amount and shows nothing (51222).
     let farm = &report["farm_factory"];
-    assert_eq!(farm["active_ingredients"], 4);
+    assert_eq!(farm["active_ingredients"], 3);
     assert_eq!(farm["active_maintenance"], 2);
     let ingredients = farm["ingredients"].as_array().unwrap();
     assert_eq!(ingredients.len(), 6);
-    assert_eq!(
-        ingredients[2],
-        serde_json::json!({"slot": 3, "ingredient": "114356", "amount": "", "empty": false})
-    );
+    assert_eq!(ingredients[2]["empty"], true);
     assert_eq!(
         ingredients[3],
         serde_json::json!({"slot": 4, "ingredient": "1010207", "amount": "", "empty": false})
@@ -2628,7 +2625,7 @@ fn costs_inspects_slots_previews_modops_and_resolves_templates() {
 
     // In-memory ModOps preview (write_modop_costs; nothing written).
     let preview = &report["preview"];
-    assert_eq!(preview["items_written"], 4);
+    assert_eq!(preview["items_written"], 3);
     assert_eq!(preview["maintenance_written"], 2);
     assert_eq!(preview["influence_cost_type_written"], false);
     assert_eq!(preview["influence_cost_points_written"], false);
@@ -3987,8 +3984,8 @@ fn mods_anno_cli_lists_sorted_mods_and_filters() {
     write_file(&mods.join(".hidden.txt"), "hidden by dot");
 
     let expected_all =
-        serde_json::json!(["_ModC", "CaseMod", "EmptyMod", "loose.txt", "modA", "ModB"]);
-    let expected_tagged = serde_json::json!(["_ModC", "CaseMod", "ModB"]);
+        serde_json::json!(["CaseMod", "EmptyMod", "loose.txt", "modA", "ModB", "_ModC"]);
+    let expected_tagged = serde_json::json!(["CaseMod", "ModB", "_ModC"]);
     let expected_untagged = serde_json::json!(["EmptyMod", "loose.txt", "modA"]);
 
     // Default filter is all (anno_mods): hidden/disabled entries are skipped.

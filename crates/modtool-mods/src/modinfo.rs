@@ -73,11 +73,6 @@ pub const ANNO_1800: u32 = 7;
 /// registered range before publishing.
 pub const PERSONAL_GUID_RANGE: std::ops::RangeInclusive<u32> = 2_001_000_000..=2_001_009_999;
 
-/// Legacy ModTool 5.5 allocator base (`$G_BASEGUID`, source line 38957).
-/// Kept for legacy parity; it is not a registered creator range under the
-/// Anno Mod Loader GUID registry.
-pub const LEGACY_MODTOOL_GUID_BASE: u32 = 1_400_000_000;
-
 /// `LoadAfterIds` entry that moves a mod into the late loading phase.
 pub const LATE_PHASE_LOAD_AFTER: &str = "*";
 
@@ -1219,19 +1214,6 @@ fn validate_id_list(field: &'static str, ids: &[String]) -> Result<(), ModInfoEr
 /// fail `annomod` publication checks.
 pub fn is_personal_guid(guid: u32) -> bool {
     PERSONAL_GUID_RANGE.contains(&guid)
-}
-
-/// Legacy ModTool 5.5 allocator GUIDs are not a reservation by themselves:
-/// starting at `1400000000` overlaps registered creator ranges (for example
-/// `Pawel Malecki` owns `1400000000–1400099999`). Use
-/// [`crate::guidranges::check_new_asset_guids`] with the GUID range registry
-/// and the mod's `CreatorName` for publication checks.
-pub fn legacy_guid_base_in_registered_range(
-    registry: &crate::guidranges::GuidRangeRegistry,
-) -> Option<String> {
-    registry
-        .lookup(LEGACY_MODTOOL_GUID_BASE)
-        .map(|range| range.owner.clone())
 }
 
 /// Errors from `modinfo.json` validation or (de)serialization.

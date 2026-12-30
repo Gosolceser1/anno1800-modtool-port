@@ -1555,25 +1555,6 @@ pub fn group_templates(command: &str) -> Option<Vec<&'static str>> {
     Some(values)
 }
 
-/// C# `getNodeList`'s generated XPath, for diagnostics. The C# arrays passed
-/// quoted literals (`'Product'`); the Rust port stores plain names and emits the
-/// equivalent XPath with quoted literals.
-pub fn node_list_xpath(element: &str, values: &[&str]) -> String {
-    let mut xpath = String::from("//Asset[");
-    for (index, value) in values.iter().enumerate() {
-        xpath.push_str(element);
-        xpath.push('=');
-        xpath.push('\'');
-        xpath.push_str(&value.replace('\'', "''"));
-        xpath.push('\'');
-        if index + 1 < values.len() {
-            xpath.push_str(" or ");
-        }
-    }
-    xpath.push(']');
-    xpath
-}
-
 /// Build `collection.xml` from `_tAll/*.xml` without touching in-memory state.
 fn create_collection_at(layout: &WatchDogLayout) -> Result<CreateCollectionReport, ToolsError> {
     let directory = layout.editor_files_dir.join("_tAll");
@@ -2011,28 +1992,3 @@ fn parse_comparison(text: &str) -> Result<Comparison, ToolsError> {
     }
 }
 
-/// Public re-export of the `Process` command list for documentation/tests.
-pub const WATCHDOG_COMMANDS: &[&str] = &[
-    "SortList",
-    "ReplaceSplines",
-    "ReadSplines",
-    "AddModToPck",
-    "field_factor",
-    "create_icon_lib",
-    "compose",
-    "show_all",
-    "add_asset",
-    "create_collection",
-    "*",
-    ";Product",
-    ";Farm",
-    ";Factory",
-    ";Item",
-    ";Vehicle",
-    ";Public",
-    ";Skin",
-    "find_items_by_target",
-];
-
-/// Type alias kept for symmetry with the other helper tools.
-pub type WatchDogError = ToolsError;

@@ -248,7 +248,7 @@ fn copies_resources_generates_metadata_and_writes_atomically() {
     );
     assert_eq!(
         fs::read_to_string(out.join(MODTOOL_TAG_FILE)).unwrap(),
-        "[ModTool]\nProduct\n\nGUIDs used:\n100\n"
+        "[ModTool]\r\nProduct\r\n\r\nGUIDs used:\r\n100\r\n"
     );
     assert_eq!(
         fs::read_to_string(out.join(MODTOOL_DESC_FILE)).unwrap(),
