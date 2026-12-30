@@ -216,8 +216,6 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::Duration;
 
 use modtool_core::asset_xml::{Document, NodeId, NodeKind, XmlError};
 use modtool_core::path::SafeRelativePath;
@@ -1142,44 +1140,10 @@ struct Selected {
     folders: Vec<&'static str>,
 }
 
-/// Run `work` for every item on all processor cores and report how many are
-/// done. The results keep the order of the items.
+/// [`progress::parallel`] that reports `message` for the progress window.
 fn parallel<T: Sync, R: Send>(items: &[T], message: &str, work: impl Fn(&T) -> R + Sync) -> Vec<R> {
-    let next = AtomicUsize::new(0);
-    let done = AtomicUsize::new(0);
-    let cores = std::thread::available_parallelism().map_or(4, usize::from);
-    progress::report("", message, 0, items.len());
-    let mut results: Vec<(usize, R)> = std::thread::scope(|scope| {
-        let workers: Vec<_> = (0..cores.min(items.len()))
-            .map(|_| {
-                scope.spawn(|| {
-                    let mut results = Vec::new();
-                    loop {
-                        let index = next.fetch_add(1, Ordering::Relaxed);
-                        let Some(item) = items.get(index) else {
-                            return results;
-                        };
-                        results.push((index, work(item)));
-                        done.fetch_add(1, Ordering::Relaxed);
-                    }
-                })
-            })
-            .collect();
-        while workers.iter().any(|worker| !worker.is_finished()) {
-            std::thread::sleep(Duration::from_millis(5));
-            progress::report("", message, done.load(Ordering::Relaxed), items.len());
-        }
-        workers
-            .into_iter()
-            .flat_map(|worker| {
-                worker
-                    .join()
-                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
-            })
-            .collect()
-    });
-    results.sort_unstable_by_key(|(index, _)| *index);
-    results.into_iter().map(|(_, result)| result).collect()
+    let status = |done| progress::report("", message, done, items.len());
+    progress::parallel(items, status, work)
 }
 
 impl Pipeline<'_> {
