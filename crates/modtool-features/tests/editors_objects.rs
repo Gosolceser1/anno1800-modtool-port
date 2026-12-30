@@ -48,6 +48,7 @@ fn descendants_with_text(doc: &Document, node: NodeId, name: &str, value: &str) 
 fn retail_assets_path() -> Option<PathBuf> {
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let candidates = [
+        std::env::var_os("MODTOOL_ASSETS_XML").map(PathBuf::from).unwrap_or_default(),
         manifest.join("../../target/retail-live/data/config/export/main/asset/assets.xml"),
         PathBuf::from("target/retail-live/data/config/export/main/asset/assets.xml"),
         manifest.join("../../target/retail-sample2/data/config/export/main/asset/assets.xml"),
@@ -718,7 +719,8 @@ fn item_origin_effect_list_and_reward_pool_plans() {
         amount: Some("5".into()),
     }];
     model.nate_trelawney = true;
-    let ops = item_origin_modops(&model);
+    let own = KnownOrigins::default();
+    let ops = item_origin_modops(&model, &own);
     assert_eq!(ops.len(), 3, "{ops:?}");
     assert_eq!(ops[0].op_type, "add");
     assert_eq!(ops[0].guid, "190802");
@@ -736,9 +738,27 @@ fn item_origin_effect_list_and_reward_pool_plans() {
         "/Values/ItemCrafter/CraftableItemsInRegion/Moderate/CraftableItems"
     );
     assert_eq!(ops[2].payload, "<Item><Item>1400000001</Item></Item>");
+    // What the game already contains is not added a second time; a changed
+    // weight is replaced.
+    let mut known = KnownOrigins {
+        rows: vec![model.origins[0].clone()],
+        trelawney: true,
+        arctic: false,
+    };
+    let ops = item_origin_modops(&model, &known);
+    assert_eq!(ops.len(), 1, "{ops:?}");
+    assert_eq!(ops[0].guid, "123536,120303");
+    known.rows[0].weight = Some("15".into());
+    let ops = item_origin_modops(&model, &known);
+    assert_eq!(ops[0].op_type, "replace");
+    assert_eq!(
+        ops[0].path,
+        "/Values/RewardPool/ItemsPool/Item[ItemLink='1400000001']/Weight"
+    );
+    assert_eq!(ops[0].payload, "<Weight>50</Weight>");
     // Without crafting costs the NATE ModOps are not emitted (57192–57207).
     model.crafting_costs.clear();
-    let ops = item_origin_modops(&model);
+    let ops = item_origin_modops(&model, &own);
     assert!(ops.iter().all(|op| op.guid != "77"));
 
     // EFFECTLISTTOARRAY (68054–68122).
@@ -1269,11 +1289,9 @@ fn synthetic_item_roundtrip_and_field_edits() {
     let rep = ed.save(&mut doc, &ItemSaveOptions::default()).unwrap();
     assert!(rep.changed);
     let after = doc.to_string();
-    // Name + derived icon.
+    // A new name does not change the icon by itself.
     assert!(after.contains("<Name>renamed_item</Name>"), "{after}");
-    assert!(
-        after.contains("<IconFilename>data/modgraphics/icons/icon_renamed_item.png</IconFilename>")
-    );
+    assert!(after.contains("<IconFilename>data/ui/icon_test.png</IconFilename>"));
     assert!(after.contains("<TradePrice>2000</TradePrice>"));
     assert!(after.contains("<Rarity>Legendary</Rarity>"));
     // Factory upgrade.
@@ -1309,8 +1327,8 @@ fn synthetic_item_roundtrip_and_field_edits() {
         after.contains("<StressUpgrade><Value>-50</Value><Percental>1</Percental></StressUpgrade>")
     );
     // Active trade price 0 -> raw 100 scalar leaf, never nested (defect 5).
-    assert!(after.contains("<ActiveTradePriceInPercent>100</ActiveTradePriceInPercent>"));
-    assert!(!after.contains("<ActiveTradePriceInPercent><ActiveTradePriceInPercent>"));
+    // 0 is left out (56831).
+    assert!(!after.contains("<ActiveTradePriceInPercent>"));
     // SteamShip target (defect 2).
     assert!(after.contains("<SteamShip><Factor>2</Factor></SteamShip>"));
     assert!(!after.contains("DamageSteamShip"));
@@ -1545,20 +1563,17 @@ fn synthetic_item_action_roundtrip_and_fixes() {
 fn synthetic_passive_trade_plans() {
     let mut doc = parse(ITEM_FIXTURE);
     let mut ed = ItemEditor::load(&doc, "1900000001").unwrap();
-    ed.attach_passive_pool_items(vec![
-        RewardPoolItem {
-            item_link: Some("1010192".into()),
-            min_amount: Some("5".into()),
-            max_amount: Some("5".into()),
-            weight: Some("25".into()),
-        },
-        RewardPoolItem {
-            item_link: Some("1010194".into()),
-            min_amount: Some("5".into()),
-            max_amount: Some("5".into()),
-            weight: Some("75".into()),
-        },
-    ]);
+    let good = |guid: &str, weight: &str| RewardPoolItem {
+        item_link: Some(guid.into()),
+        min_amount: Some("5".into()),
+        max_amount: Some("5".into()),
+        weight: Some(weight.into()),
+    };
+    ed.attach_passive_pool_items(vec![good("1010192", "25"), good("1010194", "75")]);
+    let new_pool = |guid: &str| ItemSaveOptions {
+        new_pool_guid: Some(guid.into()),
+        ..Default::default()
+    };
     // Unchanged attached pool -> no-op.
     let before = doc.to_string();
     let rep = ed.save(&mut doc, &ItemSaveOptions::default()).unwrap();
@@ -1566,66 +1581,50 @@ fn synthetic_passive_trade_plans() {
     assert!(rep.companion_modops.is_empty());
     assert_eq!(before, doc.to_string());
 
-    // Edit pool + probability: existing GenPool 190802 is reused -> replace.
+    // Only another probability: the game's pool 190802 stays in use.
     ed.model.passive_trade.as_mut().unwrap().probability = Some("20".into());
-    ed.model.passive_trade.as_mut().unwrap().pool_items[0].weight = Some("40".into());
-    ed.model
-        .passive_trade
-        .as_mut()
-        .unwrap()
-        .pool_items
-        .push(RewardPoolItem {
-            item_link: Some("1010193".into()),
-            min_amount: None,
-            max_amount: None,
-            weight: None,
-        });
-    let rep = ed.save(&mut doc, &ItemSaveOptions::default()).unwrap();
+    let rep = ed.save(&mut doc, &new_pool("1400000998")).unwrap();
     let s = doc.to_string();
     assert!(s.contains("<GenProbability>20</GenProbability>"));
     assert!(s.contains("<GenPool>190802</GenPool>"));
+    assert!(rep.companion_modops.is_empty());
+
+    // Other goods: a pool of its own (57069), never a change of the game's.
+    let link = |guid: &str| RewardPoolItem {
+        item_link: Some(guid.into()),
+        ..Default::default()
+    };
+    ed.model.passive_trade.as_mut().unwrap().pool_items =
+        vec![link("1010192"), link("1010194"), link("1010193")];
+    let err = ed.save(&mut doc, &ItemSaveOptions::default());
+    assert!(matches!(err, Err(EditorObjectError::MissingGuid(_))));
+    let rep = ed.save(&mut doc, &new_pool("1400000998")).unwrap();
+    assert!(doc.to_string().contains("<GenPool>1400000998</GenPool>"));
     assert_eq!(rep.companion_modops.len(), 1);
     let mo = &rep.companion_modops[0];
-    assert_eq!(mo.op_type, "replace");
-    assert_eq!(mo.guid, "190802");
-    assert_eq!(mo.path, "/");
-    // Existing weights preserved; new entry gets 100 / 3 = 33.
-    assert!(mo.payload.contains("<Weight>40</Weight>"));
-    assert!(mo.payload.contains("<Weight>75</Weight>"));
-    assert!(mo.payload.contains("<Weight>33</Weight>"), "{}", mo.payload);
+    assert_eq!((mo.op_type.as_str(), mo.guid.as_str()), ("addnextSibling", "193483"));
+    assert!(mo.payload.contains("<GUID>1400000998</GUID>"));
+    assert_eq!(mo.payload.matches("<Weight>33</Weight>").count(), 3);
+    // The pool belongs to the mod, so every export writes it again.
+    let rep = ed.save(&mut doc, &new_pool("1400000999")).unwrap();
+    assert!(doc.to_string().contains("<GenPool>1400000999</GenPool>"));
+    assert_eq!(rep.companion_modops.len(), 1);
 
-    // Setting probability to 0 removes the section (57064–57068).
+    // Without goods there is no pool to point to (57132).
+    ed.model.passive_trade.as_mut().unwrap().pool_items.clear();
+    let rep = ed.save(&mut doc, &new_pool("1400000999")).unwrap();
+    assert!(rep.companion_modops.is_empty());
+    assert_eq!(rep.warnings.len(), 1);
+    assert!(!doc.to_string().contains("<PassiveTradeGoodGenUpgrade>"));
+
+    // Probability 0 removes the section (57064–57068).
+    let mut doc = parse(ITEM_FIXTURE);
     let mut ed = ItemEditor::load(&doc, "1900000001").unwrap();
-    ed.attach_passive_pool_items(Vec::new());
+    ed.attach_passive_pool_items(vec![good("1010192", "25")]);
     ed.model.passive_trade.as_mut().unwrap().probability = Some("0".into());
     let rep = ed.save(&mut doc, &ItemSaveOptions::default()).unwrap();
     assert!(rep.companion_modops.is_empty());
     assert!(!doc.to_string().contains("<PassiveTradeGoodGenUpgrade>"));
-
-    // Brand new passive trade without GenPool needs a newly allocated GUID.
-    let mut ed = ItemEditor::load(&doc, "1900000001").unwrap();
-    ed.model.passive_trade = Some(PassiveTradeGen {
-        probability: Some("10".into()),
-        gen_pool: None,
-        pool_items: Vec::new(),
-    });
-    let err = ed
-        .save(&mut doc, &ItemSaveOptions::default())
-        .expect_err("pool GUID required");
-    assert!(matches!(err, EditorObjectError::MissingGuid(_)));
-    let rep = ed
-        .save(
-            &mut doc,
-            &ItemSaveOptions {
-                new_pool_guid: Some("1400000999".into()),
-            },
-        )
-        .unwrap();
-    assert!(doc.to_string().contains("<GenPool>1400000999</GenPool>"));
-    assert!(
-        rep.companion_modops.is_empty(),
-        "no goods -> no pool asset (57130–57157)"
-    );
 }
 
 #[test]
@@ -2436,11 +2435,11 @@ fn real_retail_full_roundtrip_and_edits() {
     assert!(errors.is_empty(), "load/save errors: {errors:?}");
     // The strongest real-data invariant: no node was dirtied anywhere in the
     // 289 MB document by loading and saving all 2,805 handled assets.
-    assert_eq!(
-        before,
-        doc.to_string(),
-        "full document changed on unchanged saves"
-    );
+    let after = doc.to_string();
+    let changed = before.lines().zip(after.lines()).enumerate();
+    let changed: Vec<_> = changed.filter(|(_, (old, new))| old != new).take(5).collect();
+    assert!(changed.is_empty(), "changed by an unchanged save: {changed:?}");
+    assert!(before == after, "the document has another length");
     eprintln!(
         "real retail round-trip: {handled} handled assets ({item_count} item, {vehicle_count} vehicle, {public_count} public), byte-identical"
     );
@@ -3536,7 +3535,6 @@ fn real_retail_full_roundtrip_and_edits() {
         let rep = ed.save(&mut doc, &ItemSaveOptions::default()).unwrap();
         assert!(!rep.changed);
         ed.model.passive_trade.as_mut().unwrap().probability = Some("20".into());
-        ed.model.passive_trade.as_mut().unwrap().pool_items[0].weight = Some("40".into());
         ed.model
             .passive_trade
             .as_mut()
@@ -3544,11 +3542,13 @@ fn real_retail_full_roundtrip_and_edits() {
             .pool_items
             .push(RewardPoolItem {
                 item_link: Some("1010193".into()),
-                min_amount: None,
-                max_amount: None,
-                weight: None,
+                ..Default::default()
             });
-        let rep = ed.save(&mut doc, &ItemSaveOptions::default()).unwrap();
+        let options = ItemSaveOptions {
+            new_pool_guid: Some("1400000999".into()),
+            ..Default::default()
+        };
+        let rep = ed.save(&mut doc, &options).unwrap();
         assert!(rep.changed);
         let node = asset(&doc, "190664");
         assert_eq!(
@@ -3567,13 +3567,13 @@ fn real_retail_full_roundtrip_and_edits() {
                 &["Values", "PassiveTradeGoodGenUpgrade", "GenPool"]
             )
             .as_deref(),
-            Some("190802")
+            Some("1400000999")
         );
         assert_eq!(rep.companion_modops.len(), 1);
         let mo = &rep.companion_modops[0];
-        assert_eq!(mo.op_type, "replace");
-        assert_eq!(mo.guid, "190802");
-        assert!(mo.payload.contains("<Weight>40</Weight>"));
+        assert_eq!(mo.op_type, "addnextSibling");
+        assert_eq!(mo.guid, "193483");
+        assert!(mo.payload.contains("<GUID>1400000999</GUID>"));
         assert!(
             mo.payload.contains("<Weight>16</Weight>"),
             "100/6 for the new entry"

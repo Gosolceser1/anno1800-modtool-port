@@ -335,15 +335,6 @@ fn build_export(
         .editor
         .save_node(&mut document, asset, &options)
         .map_err(|error| format!("could not update the ship: {error}"))?;
-    // A new name alone does not bring a new icon file.
-    if let Some(icon) = &state.editor.model.standard.icon_filename
-        && let Some(node) =
-            document.find_path(asset, &["Values", "Standard", "IconFilename"])
-    {
-        document
-            .set_text_content(node, icon)
-            .map_err(|error| error.to_string())?;
-    }
     let mut unwanted = Vec::new();
     // 59511
     if !state
