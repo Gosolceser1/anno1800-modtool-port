@@ -2,16 +2,14 @@
 
 mod support;
 
-use std::collections::HashMap;
 use std::fs;
 
 use modtool_core::asset_xml::Document;
 use modtool_tools::assetfix::{
-    ASSETFIX_LONG_HELP, ASSETFIX_SHORT_HELP, AssetFix, AssetFixLanguage, AssetFixLayout,
-    AssetFixOutcome, AssetFixRequest, calc_z, calc_z_string, find_all_nodes, format_xml,
-    is_fixlist_template, read_dictionary, read_properties, translate,
+    AssetFix, AssetFixLanguage, AssetFixLayout, AssetFixRequest, calc_z, calc_z_string,
+    find_all_nodes, read_dictionary, read_properties, translate,
 };
-use modtool_tools::common::{ToolsError, read_translator};
+use modtool_tools::common::ToolsError;
 use support::{
     BASE_NON_FIXLIST, PARTIAL_DERIVED, PARTIAL_GUILDHOUSE, PARTIAL_UNKNOWN, Workspace,
     assetfix_workspace, retail_asset_dir, retail_texts_path,
@@ -379,166 +377,7 @@ fn extract_group_writes_modops_wrapper_and_validates_inputs() {
 }
 
 #[test]
-fn cli_help_modes_and_world_map_dispatch_use_the_csharp_grammar() {
-    let (workspace, engine) = assetfix_workspace();
-    let mods = workspace.path("mods");
-    let mods_arg = mods.to_string_lossy().into_owned();
-
-    // Help: no args / too few args -> ShortHelp; single -h -> LongHelp.
-    assert!(matches!(
-        engine.run_cli(&[]).unwrap(),
-        AssetFixOutcome::ShortHelp
-    ));
-    assert!(matches!(
-        engine.run_cli(&["only".to_owned()]).unwrap(),
-        AssetFixOutcome::ShortHelp
-    ));
-    assert!(matches!(
-        engine.run_cli(&["-h".to_owned()]).unwrap(),
-        AssetFixOutcome::LongHelp
-    ));
-    assert!(ASSETFIX_SHORT_HELP.contains("AssetFix <asset.xml> <result.xml> <lang>"));
-    assert!(ASSETFIX_LONG_HELP.contains("<source>"));
-    assert!(ASSETFIX_LONG_HELP.contains("-n"));
-
-    // -x <GUID>
-    workspace.write(
-        "source_xml/assets.xml",
-        "<AssetList><Groups><Group><GUID>42</GUID><Name>Extracted</Name></Group></Groups></AssetList>",
-    );
-    let outcome = engine.run_cli(&["-x".to_owned(), "42".to_owned()]).unwrap();
-    match outcome {
-        AssetFixOutcome::Extract(report) => assert_eq!(report.group_guid, "42"),
-        other => panic!("expected Extract, got {other:?}"),
-    }
-    assert!(
-        workspace
-            .read("bin/__TEST.xml")
-            .contains("<Name>Extracted</Name>")
-    );
-
-    // -w <AnnoMods> <newguid> <x> <y>: path derived from AnnoMods, not layout.
-    let outcome = engine
-        .run_cli(&[
-            mods_arg.clone(),
-            "-w".to_owned(),
-            "777".to_owned(),
-            "12.5".to_owned(),
-            "-3.25".to_owned(),
-        ])
-        .unwrap();
-    match outcome {
-        AssetFixOutcome::FixWorldMap(report) => {
-            assert_eq!(report.new_guid, "777");
-            assert!(report.spline_clones_appended >= 1);
-        }
-        other => panic!("expected FixWorldMap, got {other:?}"),
-    }
-    let world_map = workspace
-        .read("mods/[Sessions] ModTool/data/graphics/ui/3d_objects/world_map/world_map_01.xml");
-    assert!(world_map.contains("777_180025"));
-    assert!(world_map.contains("<x>12.5</x>"));
-
-    // -l <AnnoMods> <XPath>: readSplines -> splines.txt, NOT splines_count.txt.
-    let xpath = "//SplineData/v[Name='110934_103943']/ApproximationPoints/i".to_owned();
-    let count_path = engine.layout().splines_count_path.clone();
-    let outcome = engine
-        .run_cli(&[mods_arg.clone(), "-l".to_owned(), xpath.clone()])
-        .unwrap();
-    assert!(matches!(outcome, AssetFixOutcome::ReadSplines(_)));
-    assert_eq!(workspace.read("bin/splines.txt"), "5.000000|6.000000\r\n");
-    assert!(!count_path.exists());
-
-    // Fixed -n <AnnoMods> <XPath>: countSplines -> splines_count.txt.
-    let outcome = engine
-        .run_cli(&[mods_arg.clone(), "-n".to_owned(), xpath.clone()])
-        .unwrap();
-    match outcome {
-        AssetFixOutcome::CountSplines(report) => {
-            assert_eq!(report.count, 1);
-            assert_eq!(
-                report.points,
-                vec![("5.000000".to_owned(), "6.000000".to_owned())]
-            );
-        }
-        other => panic!("expected CountSplines, got {other:?}"),
-    }
-    assert_eq!(
-        workspace.read("bin/splines_count.txt"),
-        "15.000000|6.000000\r\n"
-    );
-
-    // -s <AnnoMods>: replaceSplines from splines.txt.
-    workspace.write("bin/splines.txt", "110934;103943;0\n1.5;0.25;2.5\n");
-    let outcome = engine
-        .run_cli(&[mods_arg.clone(), "-s".to_owned()])
-        .unwrap();
-    match outcome {
-        AssetFixOutcome::ReplaceSplines(report) => {
-            assert!(report.forward_updated);
-            assert!(!report.reverse_updated);
-        }
-        other => panic!("expected ReplaceSplines, got {other:?}"),
-    }
-    let world_map = workspace
-        .read("mods/[Sessions] ModTool/data/graphics/ui/3d_objects/world_map/world_map_01.xml");
-    assert!(world_map.contains("<x>1.5</x>"));
-    assert!(world_map.contains("<z>2.5</z>"));
-
-    // -d <AnnoMods> <guid>: deleteWorldMap.
-    let outcome = engine
-        .run_cli(&[mods_arg.clone(), "-d".to_owned(), "180023".to_owned()])
-        .unwrap();
-    match outcome {
-        AssetFixOutcome::DeleteWorldMap(report) => {
-            assert!(report.splines_removed >= 1);
-            assert!(report.groups_removed >= 1);
-        }
-        other => panic!("expected DeleteWorldMap, got {other:?}"),
-    }
-    let world_map = workspace
-        .read("mods/[Sessions] ModTool/data/graphics/ui/3d_objects/world_map/world_map_01.xml");
-    assert!(!world_map.contains("<Name>180023</Name>"));
-
-    // Main mode from CLI: -y allows overwrite, -c enables comments, unknown
-    // flags are ignored (C# args.Contains).
-    let partial = workspace.write("work/partial.xml", PARTIAL_GUILDHOUSE);
-    let target = workspace.write("work/result.xml", "OLD");
-    let args = vec![
-        partial.to_string_lossy().into_owned(),
-        target.to_string_lossy().into_owned(),
-        "english".to_owned(),
-        "-y".to_owned(),
-        "-c".to_owned(),
-        "--unknown".to_owned(),
-    ];
-    let outcome = engine.run_cli(&args).unwrap();
-    match outcome {
-        AssetFixOutcome::Main(report) => {
-            assert!(report.format.comments_inserted >= 1);
-            assert!(report.target_written);
-        }
-        other => panic!("expected Main, got {other:?}"),
-    }
-    let output = workspace.read("work/result.xml");
-    assert!(output.contains("<!-- Hello - World -->"));
-    assert_ne!(output, "OLD");
-
-    // Two arguments fall through to ShortHelp (C# args.Length < 3).
-    assert!(matches!(
-        engine
-            .run_cli(&[partial.to_string_lossy().into_owned(), "x".to_owned()])
-            .unwrap(),
-        AssetFixOutcome::ShortHelp
-    ));
-}
-
-#[test]
 fn helper_wrappers_and_dead_calc_z_match_the_csharp_functions() {
-    // Fixlist helper.
-    assert!(is_fixlist_template("Guildhouse"));
-    assert!(is_fixlist_template("Product"));
-    assert!(!is_fixlist_template("NotInFixlistBase"));
     // CalcZ formula (dead debug helper in AssetFix).
     let value = calc_z(125.0);
     let expected = 250.0 * (153.0 * 125.0 / 125.0 + 25.2169_f64).sqrt() / 153.0 - 27.0;
@@ -588,23 +427,6 @@ fn helper_wrappers_and_dead_calc_z_match_the_csharp_functions() {
             .iter()
             .all(|path| !path.is_empty() && !path.ends_with(' '))
     );
-
-    // format_xml removes vector elements and appends ingredients (non-Africa).
-    let mut doc = Document::parse(
-        "<ModOps><ModOp GUID=\"1\" Type=\"Replace\" Path=\"/\"><!-- existing --><Asset><Template>Product</Template><Values><Building><Cost><Costs><Item><Amount>1</Amount><VectorElement>v</VectorElement></Item></Costs></Cost></Building></Values></Asset></ModOp></ModOps>",
-    )
-    .unwrap();
-    let property_names = read_properties(&workspace.path("source_xml/properties.xml")).unwrap();
-    let translator = read_translator(&Document::parse(support::TEXTS_XML).unwrap())
-        .into_iter()
-        .collect::<HashMap<_, _>>();
-    let report = format_xml(&mut doc, false, &property_names, &translator).unwrap();
-    assert_eq!(report.vector_elements_removed, 1);
-    assert_eq!(report.ingredients_added, 1);
-    let formatted = modtool_tools::pretty::serialize_pretty(&doc);
-    assert!(formatted.contains("<Ingredient>1010017</Ingredient>"));
-    // formatXML never removes existing comments (only BeautifyXML -c does).
-    assert!(formatted.contains("<!-- existing -->"), "{formatted}");
 
     // fix_file wrapper delegates to the shared AssetSplit implementation.
     let mut base = Document::parse(

@@ -37,6 +37,35 @@ impl IconContext<'_> {
             .unwrap_or(name)
     }
 
+    /// Whether there is an object file. Without one the functions of the
+    /// original end with a bare `Return`, which gives 0, and lists show "0".
+    fn has_object(&self, guid: &str) -> bool {
+        match self.loaded {
+            Some(loaded) => loaded.find_object(guid).is_some(),
+            None => {
+                crate::item_preview::object_file(&editor_files(self.resources, ""), guid).is_some()
+            }
+        }
+    }
+
+    /// `MODGETTEMPLATE` as a list or label shows it.
+    pub fn shown_template(&self, guid: &str) -> String {
+        if self.has_object(guid) {
+            self.template_of(guid)
+        } else {
+            "0".to_owned()
+        }
+    }
+
+    /// `MODGETREGION($ID, 1)` as a list or label shows it.
+    pub fn shown_regions(&self, guid: &str) -> String {
+        if self.has_object(guid) {
+            self.mod_regions_of(guid).join(";")
+        } else {
+            "0".to_owned()
+        }
+    }
+
     /// `MODGETTEMPLATE` (66930)
     pub fn template_of(&self, guid: &str) -> String {
         self.read(guid, &["Template"]).unwrap_or_default()
@@ -63,6 +92,9 @@ impl IconContext<'_> {
     /// `_GETREGION_XML($ID, 1)` (47339): the regions of an object, for items
     /// where they are equipped.
     pub fn region_of(&self, guid: &str) -> String {
+        if !self.has_object(guid) {
+            return "0".to_owned();
+        }
         let template = self.template_of(guid);
         if editor_of_template(&template) == Some(4) {
             let allocation = self
@@ -79,7 +111,7 @@ impl IconContext<'_> {
 
     /// The rarity of an item; the file of a common one does not name it
     /// (`rarity.cache`, `GETOBJ` 47256).
-    fn rarity(&self, guid: &str) -> Option<String> {
+    fn item_quality(&self, guid: &str) -> Option<String> {
         let common = || {
             let item = editor_of_template(&self.template_of(guid)) == Some(4);
             item.then(|| "Common".to_owned())
@@ -90,12 +122,15 @@ impl IconContext<'_> {
 
     /// The rarity of `GETOBJ` (47250), "" for other objects than items.
     pub fn item_rarity(&self, guid: &str) -> String {
-        translate(self.lang, &self.rarity(guid).unwrap_or_default())
+        translate(self.lang, &self.item_quality(guid).unwrap_or_default())
     }
 
     /// `GETRARITY_INTERNAL` (47274): the rarity, or the template.
     pub fn rarity_of(&self, guid: &str) -> String {
-        let rarity = self.rarity(guid);
-        translate(self.lang, &rarity.unwrap_or_else(|| self.template_of(guid)))
+        let rarity = self.item_quality(guid);
+        translate(
+            self.lang,
+            &rarity.unwrap_or_else(|| self.shown_template(guid)),
+        )
     }
 }

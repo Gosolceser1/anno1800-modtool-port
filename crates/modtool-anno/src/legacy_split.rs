@@ -213,7 +213,7 @@
 //! `collection_path = cwd/collection.xml`, which the caller must now pass
 //! explicitly.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
@@ -783,21 +783,6 @@ pub struct LegacySplitSummary {
     pub warnings: Vec<String>,
 }
 
-/// Result of [`scan_template_selection`]: the normal-mode selection logic
-/// without writing anything. Useful as a CLI preview and for real-data tests.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-pub struct TemplateSelectionReport {
-    pub assets_scanned: usize,
-    pub matched: usize,
-    pub matched_with_base_asset_guid: usize,
-    pub matched_without_guid: usize,
-    /// Matched assets keyed by the direct `<Template>` child text used for
-    /// selection, or the empty string when the asset has no direct Template
-    /// (including BaseAssetGUID-only assets). C# used `//Template`, which could
-    /// pick a nested Template; the port uses the direct child path.
-    pub per_template: BTreeMap<String, usize>,
-}
-
 /// Detailed result of one [`fix_file`] call (C# `FixFile`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct FixFileReport {
@@ -1036,21 +1021,6 @@ pub fn run_legacy_split(
         return Err(LegacySplitError::MissingRoot(options.source.assets.clone()));
     }
     run_pipeline(options, &assets)
-}
-
-/// Same pipeline with an already-parsed `assets.xml` document. This is what a
-/// long-lived CLI/cache can use to avoid re-parsing the 289 MB retail file,
-/// and it lets tests exercise selection and extraction from one parse.
-/// `options.source.assets` is still used for the output-root overlap check and
-/// diagnostics, but is not re-read.
-pub fn run_legacy_split_with_document(
-    options: &LegacySplitOptions,
-    assets: &Document,
-) -> Result<LegacySplitSummary, LegacySplitError> {
-    if assets.root_element().is_none() {
-        return Err(LegacySplitError::MissingRoot(options.source.assets.clone()));
-    }
-    run_pipeline(options, assets)
 }
 
 fn run_pipeline(
@@ -1829,31 +1799,6 @@ pub fn modtool_folders_for_template(template: &str) -> Vec<&'static str> {
     } else {
         Vec::new()
     }
-}
-
-/// Normal-mode selection report without writing files. Uses the exact
-/// [`selects_asset`] condition as extraction.
-pub fn scan_template_selection(assets: &Document, templates: &[String]) -> TemplateSelectionReport {
-    let mut report = TemplateSelectionReport::default();
-    for asset in asset_definitions(assets) {
-        report.assets_scanned += 1;
-        // Direct asset children only; C#'s `//Template`/`//BaseAssetGUID`/
-        // `//Values/Standard/GUID` could pick nested descendants. Fixed.
-        let template = direct_asset_text(assets, asset, &["Template"]);
-        let base_guid = direct_asset_text(assets, asset, &["BaseAssetGUID"]);
-        let guid = direct_asset_text(assets, asset, &["Values", "Standard", "GUID"]);
-        if selects_asset(&template, &base_guid, templates) {
-            report.matched += 1;
-            if !base_guid.is_empty() {
-                report.matched_with_base_asset_guid += 1;
-            }
-            if guid.is_empty() {
-                report.matched_without_guid += 1;
-            }
-            *report.per_template.entry(template).or_insert(0) += 1;
-        }
-    }
-    report
 }
 
 // ---------------------------------------------------------------------------

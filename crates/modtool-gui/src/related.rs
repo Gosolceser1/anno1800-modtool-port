@@ -13,6 +13,7 @@ use windows_sys::Win32::Foundation::HWND;
 use crate::loader::LoadedCatalog;
 use crate::object_icon::IconContext;
 use crate::quickload::{QuickRequest, quick_load};
+use crate::search::query::find_assets_by_xml;
 use crate::texts::GameTexts;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,11 +71,9 @@ fn write_lists(
         }
         Relation::Producers {
             abstract_good: true,
-        } => objects_with(loaded, "PublicServiceOutputs", &[], guid),
-        Relation::Producers { .. } => {
-            objects_with(loaded, "FactoryOutputs", &["*", "Product"], guid)
-        }
-        Relation::Consumers => objects_with(loaded, "FactoryInputs", &["*", "Product"], guid),
+        } => objects_by_xml(loaded, "PublicServiceOutputs", guid)?,
+        Relation::Producers { .. } => objects_by_xml(loaded, "FactoryOutputs/*/Product", guid)?,
+        Relation::Consumers => objects_by_xml(loaded, "FactoryInputs/*/Product", guid)?,
     };
     write_list(editor_files, "_lTemp", &guids, texts)?;
     Ok("_lTemp")
@@ -92,22 +91,16 @@ const ITEMS: [&str; 8] = [
     "ItemSpecialAction",
 ];
 
-/// The texts at `path` below `node`; "*" is any element. An empty path gives
-/// the texts of all elements without children.
+/// The texts at `path` below `node`.
 fn texts_at(document: &Document, node: NodeId, path: &[&str], found: &mut Vec<String>) {
-    let mut children = document.child_elements(node).peekable();
-    if let Some((name, rest)) = path.split_first() {
-        for child in children.filter(|&child| *name == "*" || document.name(child) == Some(*name)) {
-            if rest.is_empty() {
-                found.extend(document.text_content(child).map(|text| text.trim().into()));
-            } else {
-                texts_at(document, child, rest, found);
-            }
-        }
-    } else if children.peek().is_none() {
+    let Some((name, rest)) = path.split_first() else {
         found.extend(document.text_content(node).map(|text| text.trim().into()));
-    } else {
-        children.for_each(|child| texts_at(document, child, path, found));
+        return;
+    };
+    for child in document.child_elements(node) {
+        if document.name(child) == Some(*name) {
+            texts_at(document, child, rest, found);
+        }
     }
 }
 
@@ -129,19 +122,11 @@ fn push_once(guids: &mut Vec<String>, guid: &str) {
     }
 }
 
-/// Objects with `Values//<element>/<path>` equal to `guid`.
-fn objects_with(loaded: &LoadedCatalog, element: &str, path: &[&str], guid: &str) -> Vec<String> {
-    let mut found = Vec::new();
-    for (object, _, node) in objects(loaded) {
-        let mut texts = Vec::new();
-        for element in loaded.document.descendants_named(node, element) {
-            texts_at(&loaded.document, element, path, &mut texts);
-        }
-        if !guid.is_empty() && texts.iter().any(|text| text == guid) {
-            push_once(&mut found, object);
-        }
-    }
-    found
+/// `SHOWOBJECTSBYXML` (43780): looks at the templates that the editors know,
+/// so restaurants and multifactories are not found.
+fn objects_by_xml(loaded: &LoadedCatalog, xpath: &str, guid: &str) -> Result<Vec<String>, String> {
+    let xpath = format!("Values//{xpath}");
+    find_assets_by_xml(&loaded.document, "*", &xpath, guid, "is equal to")
 }
 
 /// `find_items_by_target` of WatchDog: items with `guid` as their target, and
@@ -167,7 +152,10 @@ fn items_for(loaded: &LoadedCatalog, guid: &str) -> (Vec<String>, Vec<String>) {
         let path = ["Values", "ItemEffect", "EffectTargets", "Item", "GUID"];
         let mut targets = Vec::new();
         texts_at(&loaded.document, node, &path, &mut targets);
-        match targets.iter().find(|&target| target == guid || lists.contains(&target.as_str())) {
+        match targets
+            .iter()
+            .find(|&target| target == guid || lists.contains(&target.as_str()))
+        {
             Some(target) if target == guid => push_once(&mut direct, item),
             Some(_) => push_once(&mut indirect, item),
             None => {}
@@ -218,6 +206,8 @@ mod tests {
 <ItemEffect><EffectTargets><Item><GUID>10</GUID></Item></EffectTargets></ItemEffect></Values></Asset>
 <Asset><Template>Market</Template><Values><Standard><GUID>40</GUID></Standard>
 <PublicServiceOutputs><Item><Product>2</Product></Item></PublicServiceOutputs></Values></Asset>
+<Asset><Template>Multifactory</Template><Values><Standard><GUID>41</GUID></Standard>
+<FactoryBase><FactoryOutputs><Item><Product>2</Product></Item></FactoryOutputs></FactoryBase></Values></Asset>
 </Assets></AssetList>"#;
 
     #[test]

@@ -132,6 +132,7 @@ const PRODUCT_PICKER_TEXTS: &str = r#"<TextExport><Texts>
   <Text><GUID>11787</GUID><Text>inline description</Text></Text>
   <Text><GUID>11702</GUID><Text>Resource</Text></Text>
   <Text><GUID>11703</GUID><Text>Luxury</Text></Text>
+  <Text><GUID>502037</GUID><Text>My list</Text></Text>
 </Texts></TextExport>
 "#;
 
@@ -526,44 +527,44 @@ fn product_export_checks_final_aw_folder_overwrite_and_removes_old_guid_wrappers
     let expected = format!(
         r#"<ModOps>
   <ModOp GUID="1010253" Type="Replace" Path="/">
-<Asset>
-  <Values>
-    <Standard>
-      <GUID>1010253</GUID>
-      <Name>Cotton</Name>
-      <IconFilename>data/modgraphics/icons/icon_cotton.png</IconFilename>
-      <InfoDescription>11787</InfoDescription>
-    </Standard>
-    <Product>
-      <BasePrice>5</BasePrice>
-      <ProductCategory>11702</ProductCategory>
-      <CivLevel>2</CivLevel>
-      <AssociatedRegion>Moderate</AssociatedRegion>
-    </Product>
-    <ExpeditionAttribute>
-      <BaseMorale />
-      <ExpeditionAttributes />
-    </ExpeditionAttribute>
-  </Values>
-  <Template>Product</Template>
-  <ModTool>
-    <ModToolVersion>24.10.2022</ModToolVersion>
-    <ModToolTrigger>3;;;;;;;;</ModToolTrigger>
-    <ModToolRegions>Moderate</ModToolRegions>
-    <ModToolAuthor>{author}</ModToolAuthor>
-  </ModTool>
-</Asset>
+    <Asset>
+      <Values>
+        <Standard>
+          <GUID>1010253</GUID>
+          <Name>Cotton</Name>
+          <IconFilename>data/modgraphics/icons/icon_cotton.png</IconFilename>
+          <InfoDescription>11787</InfoDescription>
+        </Standard>
+        <Product>
+          <BasePrice>5</BasePrice>
+          <ProductCategory>11702</ProductCategory>
+          <CivLevel>2</CivLevel>
+          <AssociatedRegion>Moderate</AssociatedRegion>
+        </Product>
+        <ExpeditionAttribute>
+          <BaseMorale />
+          <ExpeditionAttributes />
+        </ExpeditionAttribute>
+      </Values>
+      <Template>Product</Template>
+      <ModTool>
+        <ModToolVersion>24.10.2022</ModToolVersion>
+        <ModToolTrigger>3;;;;;;;;</ModToolTrigger>
+        <ModToolRegions>Moderate</ModToolRegions>
+        <ModToolAuthor>{author}</ModToolAuthor>
+      </ModTool>
+    </Asset>
   </ModOp>
   <ModOp Type="add" GUID="120055" Path="/Values/ProductStorageList/ProductList">
-<Item>
-  <Product>1010253</Product>
-</Item>
+    <Item>
+      <Product>1010253</Product>
+    </Item>
   </ModOp>
   <ModOp Type="remove" GUID="120055" Path="/Values/ProductStorageList/ProductList/Item[Product=1010253]" />
   <ModOp Type="add" GUID="120055" Path="/Values/ProductStorageList/ProductList">
-<Item>
-  <Product>1010253</Product>
-</Item>
+    <Item>
+      <Product>1010253</Product>
+    </Item>
   </ModOp>
 "#
     )

@@ -67,8 +67,6 @@ use crate::common::{
 };
 use crate::pretty::save_pretty;
 
-pub const ASSETFIX_WORLD_MAP_RELATIVE: &str =
-    "[Sessions] ModTool/data/graphics/ui/3d_objects/world_map/world_map_01.xml";
 pub const WATCHDOG_WORLD_MAP_RELATIVE: &str =
     "[Map] 000/data/graphics/ui/3d_objects/world_map/world_map_01.xml";
 
@@ -871,18 +869,6 @@ pub fn replace_splines_file(
     let mut document = read_document(world_map)?;
     let mut report = replace_splines_in_document(&mut document, &splines_text, variant, world_map)?;
     report.source = Some(splines_path.to_path_buf());
-    save_pretty(&document, world_map)?;
-    Ok(report)
-}
-
-/// Parse an `x;y;z` splines file for callers that already hold the text.
-pub fn replace_splines_text(
-    world_map: &Path,
-    splines_text: &str,
-    variant: SplineVariant,
-) -> Result<ReplaceSplinesReport, ToolsError> {
-    let mut document = read_document(world_map)?;
-    let report = replace_splines_in_document(&mut document, splines_text, variant, world_map)?;
     save_pretty(&document, world_map)?;
     Ok(report)
 }

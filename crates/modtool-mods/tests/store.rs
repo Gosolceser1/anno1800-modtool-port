@@ -107,7 +107,7 @@ fn plan_and_dry_run_are_read_only_and_match_the_real_install() {
     assert!(plan.modtool_comment_inserted);
     assert_eq!(
         plan.tag_contents.as_deref(),
-        Some("[ModTool]\nProduct\n\nGUIDs used:\n1400000001\n")
+        Some("[ModTool]\r\nProduct\r\n\r\nGUIDs used:\r\n1400000001\r\n")
     );
     assert_eq!(plan.desc_contents.as_deref(), Some("My description"));
     let rel_paths: Vec<&str> = plan
@@ -996,7 +996,7 @@ fn metadata_is_preserved_or_generated_as_requested() {
     let target2 = root.join("LegacyMod2");
     assert_eq!(
         fs::read_to_string(target2.join("modtool.tag")).unwrap(),
-        "[ModTool]\nProduct\n\nGUIDs used:\n1400000001\n"
+        "[ModTool]\r\nProduct\r\n\r\nGUIDs used:\r\n1400000001\r\n"
     );
     assert_eq!(
         fs::read_to_string(target2.join("modtool.desc")).unwrap(),
@@ -1031,7 +1031,7 @@ fn metadata_is_preserved_or_generated_as_requested() {
     let target = root.join("FreshMod");
     assert_eq!(
         fs::read_to_string(target.join("modtool.tag")).unwrap(),
-        "[ModTool]\nTrigger\n\nGUIDs used:\n1400000002\n"
+        "[ModTool]\r\nTrigger\r\n\r\nGUIDs used:\r\n1400000002\r\n"
     );
     assert!(!target.join("modtool.desc").exists());
     assert!(
@@ -1166,7 +1166,7 @@ fn tag_lists_only_standard_guids_in_document_order() {
     );
     assert_eq!(
         plan.tag_contents.as_deref(),
-        Some("[ModTool]\nProduct\n\nGUIDs used:\n1400000010\n1400000011\n")
+        Some("[ModTool]\r\nProduct\r\n\r\nGUIDs used:\r\n1400000010\r\n1400000011\r\n")
     );
     // Existing ModTool comment suppresses insertion.
     assert!(!plan.modtool_comment_inserted);
@@ -1176,7 +1176,7 @@ fn tag_lists_only_standard_guids_in_document_order() {
     assert!(!outcome.modtool_comment_inserted);
     assert_eq!(
         fs::read_to_string(root.join("GuidsMod/modtool.tag")).unwrap(),
-        "[ModTool]\nProduct\n\nGUIDs used:\n1400000010\n1400000011\n"
+        "[ModTool]\r\nProduct\r\n\r\nGUIDs used:\r\n1400000010\r\n1400000011\r\n"
     );
 }
 

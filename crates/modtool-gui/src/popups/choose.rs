@@ -222,8 +222,9 @@ fn fill(form: &NativeForm, context: &IconContext<'_>, choice: &Choice<'_>) {
                 vec![name, entry.clone()]
             }
             Rows::Templates => {
-                let region = context.mod_regions_of(entry).join(";");
-                vec![name, entry.clone(), context.template_of(entry), region]
+                let (template, region) =
+                    (context.shown_template(entry), context.shown_regions(entry));
+                vec![name, entry.clone(), template, region]
             }
         };
         form.listview_add_row(LIST, &cells);

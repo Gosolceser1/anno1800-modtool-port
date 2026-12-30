@@ -4,12 +4,12 @@
 
 use std::path::Path;
 
+pub use modtool_features::triggers::{
+    AssetPoolIndex, AssetPoolScope, TriggerCacheStore, TriggerMode, TriggerState, TriggerTarget,
+};
 use modtool_features::triggers::{
     TriggerError, TriggerNames, TriggerOutputOptions, TriggerResetOutcome,
     append_trigger_reset_xml, generate_triggers,
-};
-pub use modtool_features::triggers::{
-    AssetPoolIndex, AssetPoolScope, TriggerCacheStore, TriggerMode, TriggerState, TriggerTarget,
 };
 use modtool_mods::{Guid, GuidRegistry};
 
@@ -77,7 +77,12 @@ pub(crate) fn append_output_triggers(
     if !xml.ends_with('\n') {
         xml.push('\n');
     }
-    xml.extend(generated.triggers.iter().map(|trigger| trigger.xml.as_str()));
+    xml.extend(
+        generated
+            .triggers
+            .iter()
+            .map(|trigger| trigger.xml.as_str()),
+    );
     xml.push_str(end);
     let notes = validate_export_modops(&xml)?;
     Ok(TriggerOutput {
@@ -186,9 +191,8 @@ mod tests {
         let mut registry = GuidRegistry::new();
         let asset = Guid::new(1_500_000_000);
         let base = "<ModOps>\n<!-- kept --></ModOps>";
-        let mut append = |xml: &str| {
-            append_output_triggers(xml, &mut registry, asset, &state, None, &texts)
-        };
+        let mut append =
+            |xml: &str| append_output_triggers(xml, &mut registry, asset, &state, None, &texts);
         assert!(append("<ModOps/>").is_err());
         let output = append(base).expect("triggers");
         assert!(output.xml.starts_with("<ModOps>\n<!-- kept -->\n"));
@@ -201,6 +205,9 @@ mod tests {
         let count = |xml: &str| xml.matches("<Template>Trigger</Template>").count();
         let reset = append_reset(output.xml.clone(), &mut registry).expect("reset");
         assert!(count(&reset) > count(&output.xml), "{reset}");
-        assert_eq!(append_reset(base.to_owned(), &mut registry).as_deref(), Ok(base));
+        assert_eq!(
+            append_reset(base.to_owned(), &mut registry).as_deref(),
+            Ok(base)
+        );
     }
 }
