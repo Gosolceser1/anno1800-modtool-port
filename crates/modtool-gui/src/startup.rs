@@ -146,8 +146,14 @@ pub fn run_startup<'a>(
     mark_app_running(home).map_err(|error| error.to_string())?;
 
     stage.show_wait();
+    let text_table = settings.effective_game_language(home).cache_file_name();
     if !split && cache_intact(home) {
-        stage.refresh_collection(home, &settings)?;
+        if temp.join(text_table).is_file() {
+            stage.refresh_collection(home, &settings)?;
+        } else {
+            // The language was changed: the original shows numbers then.
+            stage.create_cache(home, &settings)?;
+        }
     } else {
         stage.create_cache(home, &settings)?;
         // 43025-43030

@@ -508,79 +508,8 @@ pub type EditorResult<T> = std::result::Result<T, EditorObjectError>;
 // Small pure helpers
 // ---------------------------------------------------------------------------
 
-/// `CLEANSTRING($NAME, $LOW)` (44131–44182).
-///
-/// `low = 1` (the editor default) performs the fixed replacement table,
-/// lower-cases, maps umlauts, and finally turns every ASCII character outside
-/// `[0-9a-z]` into `_` (note that `/` becomes `-` and then `_`, and the
-/// `.xml` removal in this branch is dead because `.` was already replaced by
-/// `_` — the same quirk as the source).  `low = 2` performs the generic
-/// replacements plus `.xml` removal and umlaut mapping without lower-casing
-/// or sanitising.  `low = 0` performs only the generic replacements.
-pub fn clean_string(name: &str, low: u8) -> String {
-    if low == 2 {
-        let mut out = name
-            .replace(['|', '?', '\\'], "")
-            .replace('/', "-")
-            .replace(['„', '“', '"', '*', '\'', '<', '=', '>', ':'], "")
-            .replace(['@', '.'], "_")
-            .replace(',', "");
-        out = out.replace(".xml", "");
-        for (from, to) in [
-            ("Ä", "Ae"),
-            ("Ü", "Ue"),
-            ("Ö", "Oe"),
-            ("ä", "ae"),
-            ("ü", "ue"),
-            ("ö", "oe"),
-            ("ß", "ss"),
-            ("é", "e"),
-        ] {
-            out = out.replace(from, to);
-        }
-        return out;
-    }
-    let mut out = name
-        .replace(['|', '?', '\\'], "")
-        .replace('/', "-")
-        .replace(['„', '“', '"', '*', '\'', '<', '=', '>', ':'], "")
-        .replace(['@', '.'], "_")
-        .replace(',', "");
-    if low == 1 {
-        out = out.replace(' ', "_");
-        // The original replaces ".xml" after "." was mapped to "_"; kept for
-        // completeness (it cannot match any more).
-        out = out.replace(".xml", "");
-        for (from, to) in [
-            ("Ä", "Ae"),
-            ("Ü", "Ue"),
-            ("Ö", "Oe"),
-            ("ä", "ae"),
-            ("ü", "ue"),
-            ("ö", "oe"),
-            ("ß", "ss"),
-            ("é", "e"),
-        ] {
-            out = out.replace(from, to);
-        }
-        out = out.to_lowercase();
-        out = out
-            .chars()
-            .map(|ch| {
-                let code = ch as u32;
-                if (48..=57).contains(&code)
-                    || (65..=90).contains(&code)
-                    || (97..=122).contains(&code)
-                {
-                    ch
-                } else {
-                    '_'
-                }
-            })
-            .collect();
-    }
-    out
-}
+/// `CLEANSTRING($NAME, $LOW)` (44131).
+pub use crate::editors::clean_string;
 
 /// `TEXTFORID($ID)` fallback (44854–44868) without the editor's translation
 /// dictionary: a known display name is returned, otherwise the ID itself

@@ -15,7 +15,7 @@
 //! | language tables (`$G_LANG_NAMES`, `$G_LANG_SUFFIX`, `$G_LANGUAGE_TEXTFILES`, `$G_BASEGUIDLOWEST`) | 38952–38958 | [`Language`], [`GameLanguage`], [`BASE_GUID_LOWEST`] |
 //! | `CREATEGUITRANS` | 44195–44214 | [`GuiTranslations::load_or_create`], [`GuiTranslations::load`] |
 //! | `TXTCORRECTSTRANGEHEX` | 44215–44219 | [`txt_correct_strange_hex`], [`clean_game_text`] |
-//! | `CREATELANGUAGE` | 44220–44264 | [`GameTextDictionary::from_caches`] |
+//! | `CREATELANGUAGE` | 44220–44264 | [`read_text_table`] |
 //! | `READMODLANGTEXT` | 44531–44558 | [`GameTextDictionary::read_mod_lang_text`], [`GameTextDictionary::read_mod_lang_text_file`] |
 //! | `REFRESHTEXTS` / `DOREFRESH` text pass | 44653–44668 / 44559–44572 | [`refresh_texts`], [`RefreshTextsReport`] |
 //! | `TEXTFORID` | 44854–44868 | [`GameTextDictionary::text_for_id`], [`GameTextDictionary::text_for_id_clean`] |
@@ -82,16 +82,6 @@
 //!   cache when the selected language cache is missing or empty rather than
 //!   showing raw GUIDs. A missing/empty original cache is a structured error
 //!   instead of `Exit`.
-//! * **Cache file casing.** `CreateCache.exe` (and `modtool-anno::cache`)
-//!   writes `Temp\texts_<G_LANG_NAMES>.cache` (`texts_German.cache`), while
-//!   `CREATELANGUAGE` read `Temp\texts_<lower-case>.cache` and relied on NTFS
-//!   case-insensitivity. [`resolve_cache_file`] resolves the language cache
-//!   inside the cache directory ASCII-case-insensitively, preferring the exact
-//!   canonical spelling ([`GameLanguage::canonical_cache_file_name`]), then the
-//!   legacy lower-case name, then any other casing in sorted order, so reading
-//!   works on case-sensitive filesystems too. `texts_original.cache` is
-//!   resolved the same way; a missing language cache still falls back to the
-//!   original texts.
 //! * **Entities and markup.** XML entities are decoded exactly once by the
 //!   tolerant DOM; the legacy extra `&amp;` → `&` replacement is removed
 //!   because it corrupts text that legitimately contains `&amp;`. Game text
@@ -199,6 +189,8 @@ use modtool_core::asset_xml::{Document, NodeId, NodeKind, XmlError};
 use modtool_core::path::{SafePathError, SafeRelativePath};
 use thiserror::Error;
 
+use crate::editors::autoit_int;
+
 /// Lowest GUID treated as ModTool-created by `ADDGUITEXT`, `SAVELANGUAGE`,
 /// `ADDUSEDGUID` and `OBJTOLANGDICT` (`$G_BASEGUIDLOWEST`, 38958).
 pub const BASE_GUID_LOWEST: i64 = 1_400_000_000;
@@ -253,12 +245,6 @@ pub enum TranslationError {
     /// A required file or seed does not exist.
     #[error("required file is missing: {0}")]
     MissingFile(PathBuf),
-    /// `texts_original.cache` is missing (`CREATELANGUAGE` used to `Exit`).
-    #[error("text cache is missing: {0}")]
-    MissingTextCache(PathBuf),
-    /// `texts_original.cache` is empty (`CREATELANGUAGE` used to `Exit`).
-    #[error("text cache is empty: {0}")]
-    EmptyTextCache(PathBuf),
     /// The document root is not the element required by the operation.
     #[error("expected XML root <{expected}> in {path}, found {found:?}")]
     UnexpectedRoot {
@@ -565,14 +551,7 @@ impl GameLanguage {
         format!("texts_{}.xml", self.0)
     }
 
-    /// Legacy lower-case `texts_<name>.cache` name (`CREATELANGUAGE`, 44247).
-    ///
-    /// AutoIt built this name from the lower-case `$G_GAME_LANGUAGE` and relied
-    /// on NTFS case-insensitivity because `CreateCache.exe` writes the
-    /// `$G_LANG_NAMES` casing (`texts_German.cache`). Prefer
-    /// [`canonical_cache_file_name`](Self::canonical_cache_file_name) for the
-    /// actual output name and [`resolve_cache_file`] for reading caches on
-    /// case-sensitive filesystems.
+    /// The game texts the program shows (44247): `texts_<name>.cache` in `Temp`.
     pub fn cache_file_name(&self) -> String {
         format!("texts_{}.cache", self.0)
     }
@@ -581,18 +560,6 @@ impl GameLanguage {
     /// for additional retail languages such as `brazilian`.
     pub fn canonical_name(&self) -> Option<&'static str> {
         Language::from_game_language(&self.0).map(Language::gui_name)
-    }
-
-    /// Cache file name written by `CreateCache.exe` and
-    /// `modtool-anno::cache::editor_cache_file_names`:
-    /// `texts_<Canonical>.cache` for the eleven known game languages
-    /// (`texts_German.cache`) and `texts_<lower-case>.cache` for additional
-    /// retail languages (`texts_brazilian.cache`).
-    pub fn canonical_cache_file_name(&self) -> String {
-        match self.canonical_name() {
-            Some(name) => format!("texts_{name}.cache"),
-            None => self.cache_file_name(),
-        }
     }
 
     /// Mod-relative game text path: `data/config/gui/texts_<name>.xml`
@@ -625,51 +592,6 @@ pub fn game_language_for_choice(index: usize) -> Result<GameLanguage, Translatio
     Language::from_index(index)
         .map(Language::game_language)
         .ok_or_else(|| TranslationError::InvalidLanguageSelection(index.to_string()))
-}
-
-/// Find a cache file in `cache_dir`, preferring the exact spellings in
-/// `preferred` (in order) and falling back to the first ASCII-case-insensitive
-/// match in sorted file-name order. Only regular files are considered; the
-/// returned path carries the actual on-disk spelling.
-fn resolve_cache_file_ascii_case(cache_dir: &Path, preferred: &[&str]) -> Option<PathBuf> {
-    let entries = fs::read_dir(cache_dir).ok()?;
-    let mut names: Vec<String> = entries
-        .filter_map(Result::ok)
-        .filter(|entry| entry.path().is_file())
-        .filter_map(|entry| entry.file_name().into_string().ok())
-        .collect();
-    for wanted in preferred {
-        if let Some(name) = names.iter().find(|name| name.as_str() == *wanted) {
-            return Some(cache_dir.join(name));
-        }
-    }
-    let wanted = preferred.first()?;
-    names.retain(|name| name.eq_ignore_ascii_case(wanted));
-    names.sort();
-    names.first().map(|name| cache_dir.join(name))
-}
-
-/// Resolve the language text cache `texts_<language>.cache` in `cache_dir`
-/// ignoring ASCII case.
-///
-/// `modtool-anno::cache` (like `CreateCache.exe`) writes the `$G_LANG_NAMES`
-/// spelling (`Temp/texts_German.cache`), whereas AutoIt's `CREATELANGUAGE`
-/// (44247) read the lower-case `texts_<game language>.cache` and relied on
-/// NTFS case-insensitivity. This lookup works on case-sensitive filesystems
-/// too:
-///
-/// 1. the exact canonical spelling (`texts_German.cache`) wins;
-/// 2. the legacy lower-case spelling (`texts_german.cache`) is accepted;
-/// 3. otherwise the first ASCII-case-insensitive match in sorted file-name
-///    order is returned.
-///
-/// Only regular files are considered; the returned path carries the actual
-/// on-disk spelling. `None` means the directory is missing/unreadable or has no
-/// matching cache file (the caller then falls back to the original texts).
-pub fn resolve_cache_file(cache_dir: &Path, game_language: &GameLanguage) -> Option<PathBuf> {
-    let canonical = game_language.canonical_cache_file_name();
-    let legacy = game_language.cache_file_name();
-    resolve_cache_file_ascii_case(cache_dir, &[&canonical, &legacy])
 }
 
 /// Resolve the game language to use for a game-texts directory.
@@ -1755,73 +1677,6 @@ impl GameTextDictionary {
         dictionary
     }
 
-    /// Port of `CREATELANGUAGE` (44220–44264).
-    ///
-    /// Reads `Temp\texts_original.cache` (required) and
-    /// `Temp\texts_<game language>.cache` (optional) as `GUID->text` lines.
-    /// Both names are resolved ASCII-case-insensitively inside `temp_dir`, so
-    /// the canonical `texts_<Canonical>.cache` written by `CreateCache.exe`
-    /// and the legacy lower-case spelling are both found (see
-    /// [`resolve_cache_file`]). Each value is cleaned with [`clean_game_text`].
-    /// Unlike AutoIt:
-    ///
-    /// * the last valid line for a GUID wins (so mod overrides in the cache
-    ///   are not discarded);
-    /// * text may contain `->` (split at the first delimiter);
-    /// * keys must be positive decimal GUIDs;
-    /// * if the selected language cache is missing or yields no entries, the
-    ///   current dictionary falls back to the original texts instead of
-    ///   returning raw GUIDs;
-    /// * a missing or empty original cache returns a structured error rather
-    ///   than exiting the process.
-    pub fn from_caches(
-        temp_dir: &Path,
-        game_language: &GameLanguage,
-    ) -> Result<Self, TranslationError> {
-        let missing_original_path = temp_dir.join("texts_original.cache");
-        let Some(original_path) =
-            resolve_cache_file_ascii_case(temp_dir, &["texts_original.cache"])
-        else {
-            return Err(TranslationError::MissingTextCache(missing_original_path));
-        };
-        let original_bytes = match fs::read(&original_path) {
-            Ok(bytes) => bytes,
-            Err(source) if source.kind() == std::io::ErrorKind::NotFound => {
-                return Err(TranslationError::MissingTextCache(missing_original_path));
-            }
-            Err(source) => return Err(io_error(&original_path, source)),
-        };
-        let original_text = decode_cache_bytes(&original_bytes);
-        if original_text.is_empty() {
-            return Err(TranslationError::EmptyTextCache(original_path));
-        }
-        let mut original_texts = OrderedTextMap::new();
-        for (guid, text) in parse_cache_entries(&original_text) {
-            original_texts.replace(&guid, &text);
-        }
-
-        let mut texts = OrderedTextMap::new();
-        if let Some(current_path) = resolve_cache_file(temp_dir, game_language) {
-            match fs::read(&current_path) {
-                Ok(bytes) => {
-                    let text = decode_cache_bytes(&bytes);
-                    for (guid, value) in parse_cache_entries(&text) {
-                        texts.replace(&guid, &value);
-                    }
-                }
-                Err(source) if source.kind() == std::io::ErrorKind::NotFound => {}
-                Err(source) => return Err(io_error(&current_path, source)),
-            }
-        }
-        if texts.is_empty() {
-            texts = original_texts.clone();
-        }
-        Ok(Self {
-            texts,
-            original_texts,
-        })
-    }
-
     /// Read a game `texts_<language>.xml` directly into a fresh dictionary.
     ///
     /// Ports the C# `integrateAnnoLang` reader (`CreateCache.decompiled.cs:215–237`):
@@ -2114,10 +1969,7 @@ impl GameTextDictionary {
     /// Port of `SAVELANGUAGE` (53908–53958): write one `<ModOps>` language
     /// file with the chain, name, description and extra entries.
     ///
-    /// The output is deterministic UTF-8/LF, built with XML escaping and no
-    /// external BeautifyXML. The original's hard-coded tab layout is kept for
-    /// the `<ModOp>`/`<Text>` body; the external formatter's indentation and
-    /// declaration are not reproduced. Returns the number of `<Text>` entries.
+    /// Returns the number of `<Text>` entries.
     pub fn save_language_file(
         &self,
         target: &Path,
@@ -2125,7 +1977,14 @@ impl GameTextDictionary {
     ) -> Result<usize, TranslationError> {
         let entries = self.language_entries(input);
         let count = entries.len();
-        write_text(target, &render_language_file(&entries))?;
+        write_text(
+            target,
+            &language_file_xml(
+                entries
+                    .iter()
+                    .map(|(guid, text)| (guid.as_str(), text.as_str())),
+            ),
+        )?;
         Ok(count)
     }
 
@@ -2142,7 +2001,11 @@ impl GameTextDictionary {
     ) -> Result<SaveLanguagesReport, TranslationError> {
         let entries = self.language_entries(input);
         let entries_per_file = entries.len();
-        let content = render_language_file(&entries);
+        let content = language_file_xml(
+            entries
+                .iter()
+                .map(|(guid, text)| (guid.as_str(), text.as_str())),
+        );
         let mut files = Vec::new();
         for language in Language::ALL {
             let target = gui_dir.join(language.text_file_name());
@@ -2558,16 +2421,21 @@ fn remove_any_text_entries(
     Ok(matches.len())
 }
 
-/// `SAVELANGUAGE`'s raw `<ModOps>` layout, with text node escaping.
-fn render_language_file(entries: &[(String, String)]) -> String {
-    let mut output = String::from("<ModOps>\n  <ModOp Type=\"add\" Path=\"/TextExport/Texts\">\n");
+/// A language file of a mod as `BeautifyXML.exe` leaves it (53957): CRLF, two
+/// spaces per level, no line break at the end.
+pub fn language_file_xml<'a>(entries: impl IntoIterator<Item = (&'a str, &'a str)>) -> String {
+    let mut output =
+        String::from("<ModOps>\r\n  <ModOp Type=\"add\" Path=\"/TextExport/Texts\">\r\n");
     for (guid, text) in entries {
-        output.push_str("\t\t<Text>\n");
-        output.push_str(&format!("\t\t\t<GUID>{}</GUID>\n", escape_xml_text(guid)));
-        output.push_str(&format!("\t\t\t<Text>{}</Text>\n", escape_xml_text(text)));
-        output.push_str("\t\t</Text>\n");
+        // The original's XML parser turns every line break into one LF.
+        let text = text.replace("\r\n", "\n").replace('\r', "\n");
+        output.push_str(&format!(
+            "    <Text>\r\n      <GUID>{}</GUID>\r\n      <Text>{}</Text>\r\n    </Text>\r\n",
+            escape_xml_text(guid),
+            escape_xml_text(&text)
+        ));
     }
-    output.push_str("\t</ModOp>\n</ModOps>\n");
+    output.push_str("  </ModOp>\r\n</ModOps>");
     output
 }
 
@@ -2763,105 +2631,25 @@ fn resolve_asset_data_placeholders(text: &str, dictionary: &GameTextDictionary) 
 // Cache text helpers
 // ---------------------------------------------------------------------------
 
-/// Decode a cache file: UTF-8 (BOM optional), UTF-16 BOMs, or a Windows-1252
-/// fallback for undeclared legacy bytes. AutoIt's default text read could
-/// mis-decode BOM-less UTF-8 as ANSI, corrupting umlauts; the Rust port always
-/// reads UTF-8 first.
-fn decode_cache_bytes(bytes: &[u8]) -> String {
-    if let Some(rest) = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]) {
-        return String::from_utf8_lossy(rest).into_owned();
-    }
-    if let Some(rest) = bytes.strip_prefix(&[0xFF, 0xFE]) {
-        if rest.len() % 2 == 0 {
-            let units: Vec<u16> = rest
-                .chunks(2)
-                .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
-                .collect();
-            return String::from_utf16_lossy(&units);
-        }
-        return String::from_utf8_lossy(rest).into_owned();
-    }
-    if let Some(rest) = bytes.strip_prefix(&[0xFE, 0xFF]) {
-        if rest.len() % 2 == 0 {
-            let units: Vec<u16> = rest
-                .chunks(2)
-                .map(|pair| u16::from_be_bytes([pair[0], pair[1]]))
-                .collect();
-            return String::from_utf16_lossy(&units);
-        }
-        return String::from_utf8_lossy(rest).into_owned();
-    }
-    match std::str::from_utf8(bytes) {
-        Ok(text) => text.to_owned(),
-        Err(_) => decode_windows_1252(bytes),
-    }
-}
-
-fn decode_windows_1252(bytes: &[u8]) -> String {
-    // Windows-1252 C1 range (0x80..=0x9F); undefined positions map 1:1 to
-    // their code point, like a lenient single-byte decoder.
-    const C1: [char; 32] = [
-        '\u{20AC}', '\u{0081}', '\u{201A}', '\u{0192}', '\u{201E}', '\u{2026}', '\u{2020}',
-        '\u{2021}', '\u{02C6}', '\u{2030}', '\u{0160}', '\u{2039}', '\u{0152}', '\u{008D}',
-        '\u{017D}', '\u{008F}', '\u{0090}', '\u{2018}', '\u{2019}', '\u{201C}', '\u{201D}',
-        '\u{2022}', '\u{2013}', '\u{2014}', '\u{02DC}', '\u{2122}', '\u{0161}', '\u{203A}',
-        '\u{0153}', '\u{009D}', '\u{017E}', '\u{0178}',
-    ];
-    bytes
-        .iter()
-        .map(|&byte| {
-            if (0x80..=0x9F).contains(&byte) {
-                C1[(byte - 0x80) as usize]
-            } else {
-                char::from(byte)
-            }
-        })
-        .collect()
-}
-
-/// Split text into lines like the AutoIt/C# cache readers: CRLF, LF and CR
-/// terminate a line; a trailing terminator does not add an empty line.
-fn split_text_lines(text: &str) -> Vec<String> {
-    let mut lines = Vec::new();
-    let mut current = String::new();
-    let mut chars = text.chars().peekable();
-    while let Some(character) = chars.next() {
-        match character {
-            '\r' => {
-                if chars.peek() == Some(&'\n') {
-                    chars.next();
-                }
-                lines.push(std::mem::take(&mut current));
-            }
-            '\n' => lines.push(std::mem::take(&mut current)),
-            other => current.push(other),
+/// The `GUID->text` lines of a text table (`CREATELANGUAGE`, 44247): only lines
+/// that start with a number, and the first text of a GUID counts.
+pub fn read_text_table(path: &Path) -> std::io::Result<HashMap<String, String>> {
+    let bytes = fs::read(path)?;
+    let mut texts = HashMap::new();
+    for line in String::from_utf8_lossy(&bytes)
+        .trim_start_matches('\u{feff}')
+        .lines()
+    {
+        let start: String = line.chars().take(2).collect();
+        if autoit_int(&start) > 0
+            && let Some((guid, text)) = line.split_once("->")
+        {
+            texts
+                .entry(guid.to_owned())
+                .or_insert_with(|| txt_correct_strange_hex(text));
         }
     }
-    if !current.is_empty() {
-        lines.push(current);
-    }
-    lines
-}
-
-/// Parse `GUID->text` cache lines. Keys must be positive decimal GUIDs; the
-/// first `->` separates key and value, so values may contain `->`. Values are
-/// cleaned with [`clean_game_text`].
-fn parse_cache_entries(text: &str) -> Vec<(String, String)> {
-    let mut entries = Vec::new();
-    for line in split_text_lines(text) {
-        let Some((key, value)) = line.split_once("->") else {
-            continue;
-        };
-        let key = key.trim();
-        if key.is_empty() || !key.bytes().all(|byte| byte.is_ascii_digit()) {
-            continue;
-        }
-        if key.parse::<u128>().map(|value| value == 0).unwrap_or(true) {
-            continue;
-        }
-        entries.push((key.to_owned(), clean_game_text(value)));
-    }
-    entries
+    Ok(texts)
 }
 
 // ---------------------------------------------------------------------------

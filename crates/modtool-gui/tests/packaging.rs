@@ -30,14 +30,14 @@ fn texts_modops_follow_save_language_and_mod_range_rule() {
         TextEntry::new("", "empty guid is skipped"),
     ];
     let xml = texts_modops_xml(&entries).expect("mod-range entries exist");
-    assert!(xml.starts_with("<ModOps>\n"));
+    assert!(xml.starts_with("<ModOps>\r\n"));
     assert!(xml.contains("<ModOp Type=\"add\" Path=\"/TextExport/Texts\">"));
     assert!(xml.contains("<GUID>1400000001</GUID>"));
     assert!(xml.contains("<Text>My &lt;Mod&gt; &amp; Co</Text>"));
     assert!(xml.contains("<GUID>2000100002</GUID>"));
     assert!(!xml.contains("1010253"));
     assert!(!xml.contains("1400000003"));
-    assert!(xml.ends_with("</ModOps>\n"));
+    assert!(xml.ends_with("</ModOps>"));
     // Vanilla-only entries produce no file.
     assert_eq!(
         texts_modops_xml(&[TextEntry::new("1010253", "vanilla")]),

@@ -57,20 +57,6 @@ impl TextEntry {
     }
 }
 
-fn escape_xml(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for ch in text.chars() {
-        match ch {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            _ => out.push(ch),
-        }
-    }
-    out
-}
-
 /// Entries actually written by `SAVELANGUAGE`: GUIDs in the mod range
 /// (`>= 1400000000`) and non-empty text.
 pub fn mod_text_entries(entries: &[TextEntry]) -> Vec<&TextEntry> {
@@ -96,21 +82,11 @@ pub fn texts_modops_xml(entries: &[TextEntry]) -> Option<String> {
     if selected.is_empty() {
         return None;
     }
-    let mut xml = String::new();
-    xml.push_str("<ModOps>\n");
-    xml.push_str("  <ModOp Type=\"add\" Path=\"/TextExport/Texts\">\n");
-    for entry in selected {
-        xml.push_str("\t\t<Text>\n");
-        xml.push_str(&format!(
-            "\t\t\t<GUID>{}</GUID>\n",
-            escape_xml(entry.guid.trim())
-        ));
-        xml.push_str(&format!("\t\t\t<Text>{}</Text>\n", escape_xml(&entry.text)));
-        xml.push_str("\t\t</Text>\n");
-    }
-    xml.push_str("\t</ModOp>\n");
-    xml.push_str("</ModOps>\n");
-    Some(xml)
+    Some(modtool_features::translation::language_file_xml(
+        selected
+            .into_iter()
+            .map(|entry| (entry.guid.trim(), entry.text.as_str())),
+    ))
 }
 
 /// Validate a mod folder name (`$MODNAME` used as a single directory under the
