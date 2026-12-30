@@ -114,7 +114,7 @@ use crate::form_data_buildings::{
 };
 use crate::history_side::HistoryHost;
 use crate::html_ui::{HtmlCommand, HtmlPanel, HtmlPanelOptions};
-use crate::loader::{CatalogLoader, LoadedCatalog, LoaderEvent};
+use crate::loader::{CatalogLoader, LoadTarget, LoadedCatalog, LoaderEvent, load_object};
 use crate::menu_panel::{CurrentObject, HOST_MENU_FILTER, MenuPanel, menu_use, set_rows_mode};
 use crate::model_viewer::{
     ModelViewer, ModelViewerOptions, model_viewer_button_image, open_model_viewer,
@@ -534,11 +534,7 @@ impl BuildingApp {
             return;
         };
         let requested = self.requested_guid();
-        let mut record_index = loaded
-            .catalog
-            .assets
-            .iter()
-            .position(|asset| asset.guid == requested);
+        let mut record_index = loaded.find_object(&requested);
         if record_index.is_none() {
             record_index = loaded
                 .catalog
@@ -577,6 +573,9 @@ impl BuildingApp {
     }
 
     fn load_record(&mut self, record_index: usize) {
+        if let Some(loaded) = self.loaded.as_mut() {
+            loaded.restore_record(record_index);
+        }
         let Some(loaded) = self.loaded.as_ref() else {
             return;
         };
@@ -1910,6 +1909,10 @@ impl BuildingApp {
         let Some(hwnd) = self.form.var_by_hwnd(target as HWND) else {
             return;
         };
+        if hwnd == "$BTFINDER" {
+            crate::settings_ui::choose_text_editor(self.form.hwnd, self.lang, &self.resources);
+            return;
+        }
         let command = if hwnd == "$BTFINDERCUR" {
             self.form.show_menu_at("$BTFINDERCUR", true)
         } else if hwnd == "$DEFTOOLS" {
@@ -2287,53 +2290,23 @@ impl BuildingApp {
         }
     }
 
-    /// `LOADOBJECT($RES)` for a chosen GUID (72105–72174): hand off to the
-    /// owning main editor when the template belongs elsewhere, otherwise clear
-    /// this editor's quick files and load the record.
+    /// `LOADOBJECT` (72105) for a chosen GUID.
     fn load_search_result_guid(&mut self, guid: &str) {
-        let guid = guid.trim();
-        if guid.is_empty() {
-            return;
-        }
         let current = match self.kind {
             BuildingKind::Farm => EditorKind::Farm,
             BuildingKind::Factory => EditorKind::Factory,
         };
-        if let Some(kind) = crate::app::cross_editor_kind_for_guid(
-            self.loaded.as_ref(),
-            self.resources.editor_files.as_deref(),
+        let workspace = self.quick_workspace();
+        match load_object(
+            self.loaded.as_mut(),
+            &self.resources,
+            &workspace,
             guid,
             current,
         ) {
-            let workspace = self.quick_workspace();
-            if let Some(quick_kind) = crate::app::quick_kind_for_editor(kind) {
-                let _ = crate::app::clear_quick_kind(&workspace, quick_kind);
-            }
-            crate::app::request_load_guid(guid);
-            self.request_editor(kind);
-            return;
-        }
-        let workspace = self.quick_workspace();
-        if let Some(quick_kind) = crate::app::quick_kind_for_editor(current) {
-            let _ = crate::app::clear_quick_kind(&workspace, quick_kind);
-        }
-        let index = self.loaded.as_ref().and_then(|loaded| {
-            loaded
-                .catalog
-                .assets
-                .iter()
-                .position(|asset| asset.guid == guid)
-        });
-        match index {
-            Some(index) => self.load_record(index),
-            None => {
-                message_box(
-                    self.form.hwnd,
-                    &format!("Asset {guid} is not in the loaded catalog."),
-                    APP_TITLE,
-                    0x40,
-                );
-            }
+            LoadTarget::Here(index) => self.load_record(index),
+            LoadTarget::Editor(kind) => self.request_editor(kind),
+            LoadTarget::Nowhere => {}
         }
     }
 
@@ -3503,113 +3476,14 @@ impl BuildingApp {
     // Language switch
     // -----------------------------------------------------------------
 
+    /// `$BTSWITCHLANG` (72187): ModTool starts again in the chosen language.
     fn switch_language(&mut self) {
-        // The help panel holds translated chrome/content; close it so the
-        // next `INFOBOX` reopens it in the new language (source SETLANG).
-        if let Some(panel) = self.help_panel.take() {
-            panel.close();
-        }
-        // GUISWITCHLANG: the original saves the quick state, rebuilds the GUI in
-        // the other language and reloads. Edits are preserved in the model.
-        let new_lang = match self.lang {
-            Lang::English => Lang::German,
-            _ => Lang::English,
-        };
-        let new_texts = self.resources.load_texts(new_lang).unwrap_or_default();
-        let (main_window, main_controls, menus, extras_window, extras_controls) = tables(self.kind);
-        let mut window = *main_window;
-        window.title = APP_TITLE;
-        let extras_visible = self.extras.is_visible();
-        let new_form = match NativeForm::create(
-            &window,
-            main_controls,
-            menus,
-            &self.resources,
-            new_lang,
-            CreateOptions {
-                position: match (self.opts.x, self.opts.y) {
-                    (Some(x), Some(y)) => Some((x, y)),
-                    _ => None,
-                },
-                owner: None,
-                manual_guid: self.opts.manual_guid,
-                hidden: true,
-                initial_text: &[],
-                owner_offset: None,
-            },
-        ) {
-            Ok(form) => form,
-            Err(error) => {
-                self.notice_status(&format!("Language switch failed: {error}"));
-                return;
-            }
-        };
-        let new_extras = match NativeForm::create(
-            extras_window,
-            extras_controls,
-            &[],
-            &self.resources,
-            new_lang,
-            CreateOptions {
-                position: None,
-                owner: Some(new_form.hwnd),
-                manual_guid: false,
-                hidden: true,
-                initial_text: &[],
-                owner_offset: Some(((1600 - 362) / 2, (692 - 372) / 2)),
-            },
-        ) {
-            Ok(form) => form,
-            Err(error) => {
-                drop(new_form);
-                self.notice_status(&format!("Language switch failed: {error}"));
-                return;
-            }
-        };
-        let old_extras = std::mem::replace(&mut self.extras, new_extras);
-        drop(old_extras);
-        let old_form = std::mem::replace(&mut self.form, new_form);
-        drop(old_form);
-        self.lang = new_lang;
-        self.texts = new_texts;
-        if let Some(viewer) = self.model_viewer.as_mut() {
-            if let Err(error) = viewer.set_language(&self.resources, new_lang) {
-                if let Some(mut viewer) = self.model_viewer.take() {
-                    viewer.close();
-                }
-                self.form.set_image(
-                    "$BTMODELVIEW",
-                    &self.resources,
-                    model_viewer_button_image(false),
-                );
-                message_box(
-                    self.form.hwnd,
-                    &format!("Could not update the model viewer language: {error}"),
-                    APP_TITLE,
-                    0x30,
-                );
-            }
-        }
-        self.form.show();
-        self.initialise_controls();
-        if self.model_viewer.is_some() {
-            self.form.set_image(
-                "$BTMODELVIEW",
-                &self.resources,
-                model_viewer_button_image(true),
-            );
-        }
-        if let Some(model) = self.model.as_mut() {
-            // Refresh the localized derived labels shown on buttons.
-            model.output_name = if model.output.guid.is_empty() {
-                String::new()
-            } else {
-                self.texts.text_for_id(&model.output.guid)
-            };
-        }
-        self.sync_form_from_model();
-        if extras_visible {
-            self.extras.show();
+        let chosen =
+            crate::language_ui::choose_language(self.form.hwnd, self.lang, &self.resources);
+        if let Some(lang) = chosen {
+            self.lang = lang;
+            self.next_editor = None;
+            self.quit = true;
         }
     }
 

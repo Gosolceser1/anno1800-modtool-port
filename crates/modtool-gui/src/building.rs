@@ -400,11 +400,7 @@ impl BuildingModel {
             .index
             .node_for_record(record_index, record)
             .ok_or_else(|| format!("no <Asset> node found for record #{record_index}"))?;
-        let merged = crate::loader::merged_asset(editor_files, &record.guid);
-        let (document, node) = match &merged {
-            Some((document, node)) => (document, *node),
-            None => (&loaded.document, node),
-        };
+        let document = &loaded.document;
         let text_at = |path: &[&str]| -> String {
             document
                 .path_text(node, path)

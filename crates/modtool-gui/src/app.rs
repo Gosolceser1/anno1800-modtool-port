@@ -114,7 +114,7 @@ use crate::form::{Condition, ControlSpec, FontSpec, Kind, Lang, Rect, WindowSpec
 use crate::form_data::{PRODUCT_CONTROLS, PRODUCT_MENUS, PRODUCT_WINDOW};
 use crate::history_side::HistoryHost;
 use crate::html_ui::{HtmlCommand, HtmlPanel, HtmlPanelOptions};
-use crate::loader::{CatalogLoader, LoaderEvent};
+use crate::loader::{CatalogLoader, LoadTarget, LoaderEvent, load_object};
 use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages};
 use crate::picker_support;
 use crate::product::{
@@ -1397,6 +1397,8 @@ struct StartupExitGuard {
     lang: Lang,
     editor: EditorKind,
     window_origin: Option<(i32, i32)>,
+    /// `RELOADAPP` (65744) starts again without writing the caches.
+    restart: bool,
     armed: bool,
 }
 
@@ -1408,6 +1410,7 @@ impl StartupExitGuard {
             lang,
             editor,
             window_origin: None,
+            restart: false,
             armed: true,
         }
     }
@@ -1424,6 +1427,24 @@ impl StartupExitGuard {
     fn set_editor(&mut self, editor: EditorKind) {
         self.editor = editor;
     }
+
+    /// `CACHEFILES` (61324), called by `EXITAPP` after the editor is gone.
+    fn write_caches(&self) {
+        let options = crate::infomsg_ui::InfoMsgOptions {
+            text: translate(self.lang, "Writing cache..."),
+            color: crate::infomsg_ui::COL_BLUE,
+            forget: true,
+            editor_origin: self.window_origin,
+            ..Default::default()
+        };
+        let _message = crate::infomsg_ui::show_info_msg(&options, &self.resources);
+        let _ = pump_messages(0);
+        crate::history_side::store(&self.app_dir);
+        let report = crate::startup::cache_files_at_exit(&self.app_dir, &self.resources);
+        for warning in &report.warnings {
+            eprintln!("warning: {warning}");
+        }
+    }
 }
 
 impl Drop for StartupExitGuard {
@@ -1432,14 +1453,16 @@ impl Drop for StartupExitGuard {
             return;
         }
         self.armed = false;
-        if let Err(error) = finish_startup_session(
+        match finish_startup_session(
             &self.app_dir,
             &self.resources,
             self.lang,
             self.editor,
             self.window_origin,
         ) {
-            eprintln!("warning: {error}");
+            Ok(plan) if plan.write_caches && !self.restart => self.write_caches(),
+            Ok(_) => {}
+            Err(error) => eprintln!("warning: {error}"),
         }
     }
 }
@@ -1648,6 +1671,7 @@ pub fn run(options: LaunchOptions) -> Result<(), String> {
                         return Ok(());
                     }
                     crate::startup::apply_startup_language(&mut options, &outcome);
+                    crate::history_side::restore(&app_dir);
                     if first_editor && outcome.welcome_due {
                         options.welcome_help = true;
                     }
@@ -1728,15 +1752,28 @@ pub fn run(options: LaunchOptions) -> Result<(), String> {
             if let Some(guard) = exit_guard.as_mut() {
                 guard.observe_session();
             }
+            if app_mode_for_editor(options.editor).is_some() {
+                main_editor = Some(options.editor);
+            }
+            if take_in_process_restart() {
+                // `RELOADAPP` (65744): the start-up runs again and opens the
+                // last main editor (`$APPMODE`).
+                let _ = take_pending_load_guid();
+                options.editor = main_editor.unwrap_or(options.editor);
+                options.guid = None;
+                options.welcome_help = false;
+                if let Some(mut guard) = exit_guard.take() {
+                    guard.restart = true;
+                }
+                crate::history_side::close();
+                continue 'run;
+            }
             let next = next.or_else(|| {
                 let test_launch = options.exit_after_bind || options.auto_close_ms.is_some();
                 (!test_launch)
                     .then(|| editor_after_close(options.editor, main_editor))
                     .flatten()
             });
-            if app_mode_for_editor(options.editor).is_some() {
-                main_editor = Some(options.editor);
-            }
             match next {
                 Some(editor) => {
                     if let Some(guard) = exit_guard.as_mut() {
@@ -1747,16 +1784,6 @@ pub fn run(options: LaunchOptions) -> Result<(), String> {
                 }
                 None => {
                     let _ = take_pending_load_guid();
-                    if take_in_process_restart() {
-                        // `RELOADAPP` (65744–65749) requested from F44: drop the
-                        // old exit guard, re-run startup/cache logic as needed
-                        // and rebuild the same editor fresh in-process (no
-                        // external process/Command).
-                        options.welcome_help = false;
-                        exit_guard = None;
-                        crate::history_side::close();
-                        continue 'run;
-                    }
                     return Ok(());
                 }
             }
@@ -1998,16 +2025,11 @@ impl App {
             .or_else(|| std::env::var("MODTOOL_GUID").ok())
             .or_else(|| crate::save_tools::last_object(&self.resources, EditorKind::Product))
             .unwrap_or_else(|| DEFAULT_PRODUCT_GUID.to_owned());
-        let record_index = loaded
-            .catalog
-            .assets
-            .iter()
-            .position(|asset| asset.guid == requested)
-            .or_else(|| {
-                loaded.catalog.assets.iter().position(|asset| {
-                    asset.template == "Product" || asset.effective_template == "Product"
-                })
-            });
+        let record_index = loaded.find_object(&requested).or_else(|| {
+            loaded.catalog.assets.iter().position(|asset| {
+                asset.template == "Product" || asset.effective_template == "Product"
+            })
+        });
         let Some(record_index) = record_index else {
             return;
         };
@@ -2019,6 +2041,9 @@ impl App {
     }
 
     fn load_product_record(&mut self, record_index: usize, guid: &str, quiet_errors: bool) {
+        if let Some(loaded) = self.loaded.as_mut() {
+            loaded.restore_record(record_index);
+        }
         let Some(loaded) = self.loaded.as_ref() else {
             return;
         };
@@ -2034,29 +2059,25 @@ impl App {
                 self.current_icon = None;
                 self.add_to_history(&model.guid);
                 let home = crate::paths::uses_home();
-                if home && let Some(trigger) = crate::save_tools::find_triggers(
-                    self.form.hwnd,
-                    self.lang,
-                    &self.resources,
-                    &self.texts,
-                    &model.guid,
-                    &model.trigger,
-                    crate::trigger_output::AssetPoolScope::Default,
-                    false,
-                ) {
+                if home
+                    && let Some(trigger) = crate::save_tools::find_triggers(
+                        self.form.hwnd,
+                        self.lang,
+                        &self.resources,
+                        &self.texts,
+                        &model.guid,
+                        &model.trigger,
+                        crate::trigger_output::AssetPoolScope::Default,
+                        false,
+                    )
+                {
                     model.trigger = trigger;
                 }
                 // LOADMODTOOLDATA (48852)
-                let block = crate::save_tools::load_modtool_block(
-                    editor_files.as_deref(),
-                    &model.guid,
-                );
+                let block =
+                    crate::save_tools::load_modtool_block(editor_files.as_deref(), &model.guid);
                 if let Some(block) = &block {
-                    crate::save_tools::show_modtool_block(
-                        &self.form,
-                        self.lang,
-                        block,
-                    );
+                    crate::save_tools::show_modtool_block(&self.form, self.lang, block);
                     if let Some(state) = &block.data.trigger_state {
                         model.trigger = trigger_state_from_output(state, &self.texts);
                     }
@@ -3019,13 +3040,7 @@ impl App {
                 self.handle_menu_command(id);
             }
             UiEvent::ContextMenu { window, target } if window == self.form.hwnd as isize => {
-                if let Some(owner) = self.form.hwnd_by_var("$BTFINDERCUR") {
-                    if target == owner as isize {
-                        if let Some(command) = self.form.show_menu_at("$BTFINDERCUR", true) {
-                            self.handle_menu_command(command);
-                        }
-                    }
-                }
+                self.handle_context_menu(target);
             }
             UiEvent::Command { window, id, code } if window == self.form.hwnd as isize => {
                 self.handle_command(id, code);
@@ -3333,47 +3348,19 @@ impl App {
         }
     }
 
-    /// `LOADOBJECT($RES)` for a chosen GUID (72105–72174): hand off to the
-    /// owning main editor when the template belongs elsewhere, otherwise clear
-    /// this editor's quick files and load the Product record.
+    /// `LOADOBJECT` (72105) for a chosen GUID.
     fn load_search_result_guid(&mut self, guid: &str) {
-        let guid = guid.trim();
-        if guid.is_empty() {
-            return;
-        }
-        if let Some(kind) = cross_editor_kind_for_guid(
-            self.loaded.as_ref(),
-            self.resources.editor_files.as_deref(),
+        let workspace = self.quick_workspace();
+        match load_object(
+            self.loaded.as_mut(),
+            &self.resources,
+            &workspace,
             guid,
             EditorKind::Product,
         ) {
-            let workspace = self.quick_workspace();
-            if let Some(quick_kind) = quick_kind_for_editor(kind) {
-                let _ = clear_quick_kind(&workspace, quick_kind);
-            }
-            request_load_guid(guid);
-            self.request_editor(kind);
-            return;
-        }
-        let workspace = self.quick_workspace();
-        let _ = clear_quick_kind(&workspace, crate::quicksave::QuickSaveKind::Product);
-        let index = self.loaded.as_ref().and_then(|loaded| {
-            loaded
-                .catalog
-                .assets
-                .iter()
-                .position(|asset| asset.guid == guid)
-        });
-        match index {
-            Some(index) => self.load_product_record(index, guid, false),
-            None => {
-                message_box(
-                    self.form.hwnd,
-                    &format!("FileNameFromID: {guid}"),
-                    "ERROR",
-                    0x40,
-                );
-            }
+            LoadTarget::Here(index) => self.load_product_record(index, guid.trim(), false),
+            LoadTarget::Editor(kind) => self.request_editor(kind),
+            LoadTarget::Nowhere => {}
         }
     }
 
@@ -4329,91 +4316,29 @@ impl App {
         }
     }
 
-    fn switch_language(&mut self) {
-        // The help panel holds translated chrome/content; close it so the
-        // next `INFOBOX` reopens it in the new language (source SETLANG).
-        if let Some(panel) = self.help_panel.take() {
-            panel.close();
-        }
-        // GUISWITCHLANG: the original recreates the GUI in the other language
-        // after DEFSAVE. Edits are preserved in the in-memory model and
-        // re-applied after the form is rebuilt.
-        let new_lang = match self.lang {
-            Lang::English => Lang::German,
-            _ => Lang::English,
-        };
-        let new_texts = self.resources.load_texts(new_lang).unwrap_or_default();
-        let new_form = match create_product_form(
-            &self.resources,
-            new_lang,
-            self.opts.manual_guid,
-            self.opts.x,
-            self.opts.y,
-        ) {
-            Ok(form) => form,
-            Err(error) => {
-                message_box(
-                    self.form.hwnd,
-                    &format!("Language switch failed: {error}"),
-                    APP_TITLE,
-                    0x30,
-                );
-                return;
+    fn handle_context_menu(&mut self, target: isize) {
+        match self.form.var_by_hwnd(target as HWND) {
+            Some("$BTFINDER") => {
+                crate::settings_ui::choose_text_editor(self.form.hwnd, self.lang, &self.resources);
             }
-        };
-        let old = std::mem::replace(&mut self.form, new_form);
-        self.lang = new_lang;
-        self.texts = new_texts;
-        drop(old);
-        self.form.show();
-        self.initialise_product_controls();
-        let Some(snapshot) = self.model.clone() else {
-            return;
-        };
-        let Some(loaded) = self.loaded.as_ref() else {
-            return;
-        };
-        // Re-resolve localized texts for the new language without discarding
-        // the user's unsaved edits: load a fresh model from the DOM, then
-        // overlay the editable fields of the snapshot.
-        let overlay = snapshot.clone();
-        let guid = snapshot.guid.clone();
-        let Some(index) = loaded
-            .catalog
-            .assets
-            .iter()
-            .position(|asset| asset.guid == guid)
-        else {
-            return;
-        };
-        if let Some(model) = self.model.as_mut() {
-            // Keep the old model until load_product_record replaces it.
-            let _ = model;
+            Some("$BTFINDERCUR") => {
+                if let Some(command) = self.form.show_menu_at("$BTFINDERCUR", true) {
+                    self.handle_menu_command(command);
+                }
+            }
+            _ => {}
         }
-        self.load_product_record(index, &guid, true);
-        if let Some(model) = self.model.as_mut() {
-            model.name = overlay.name;
-            model.description = overlay.description;
-            model.price = overlay.price;
-            model.category_guid = overlay.category_guid;
-            model.civ_level = overlay.civ_level;
-            model.storage_level = overlay.storage_level;
-            model.regions = overlay.regions;
-            model.production_regions = overlay.production_regions;
-            model.rail = overlay.rail;
-            model.street = overlay.street;
-            model.strategic = overlay.strategic;
-            model.abstract_good = overlay.abstract_good;
-            model.morale = overlay.morale;
-            model.expedition = overlay.expedition;
-            model.object_id = overlay.object_id;
-            model.trigger = overlay.trigger;
-            model.cloned = overlay.cloned;
-            model.guid = overlay.guid;
-            model.warehouse_rows = overlay.warehouse_rows;
+    }
+
+    /// `$BTSWITCHLANG` (72187): ModTool starts again in the chosen language.
+    fn switch_language(&mut self) {
+        let chosen =
+            crate::language_ui::choose_language(self.form.hwnd, self.lang, &self.resources);
+        if let Some(lang) = chosen {
+            self.lang = lang;
+            self.next_editor = None;
+            self.quit = true;
         }
-        self.sync_form_from_model();
-        self.refresh_demand_panel();
     }
 
     /// `SAVEPRODUCT` (55985–56218) with the `CREATEMOD` window.
@@ -4537,14 +4462,13 @@ impl App {
         let mut notes: Vec<String> = Vec::new();
         // The original edits `Temp\\export\\current\\assets.xml`, a copy of the
         // loaded object with its template values (50405).
-        let (mut document, node) =
-            match model.export_copy(loaded, self.resources.editor_files.as_deref()) {
-                Ok(copy) => copy,
-                Err(error) => {
-                    message_box(self.form.hwnd, &error, "ERROR", 0x30);
-                    return None;
-                }
-            };
+        let (mut document, node) = match model.export_copy(loaded) {
+            Ok(copy) => copy,
+            Err(error) => {
+                message_box(self.form.hwnd, &error, "ERROR", 0x30);
+                return None;
+            }
+        };
         let copy = ProductModel {
             node,
             ..model.clone()
@@ -4571,24 +4495,21 @@ impl App {
         }
         // The description text itself goes to `texts_*.xml`; the asset only
         // stores its GUID (56063).
-        if let Err(error) =
-            copy.write_export_references(&mut document, exported_icon.as_deref())
-        {
+        if let Err(error) = copy.write_export_references(&mut document, exported_icon.as_deref()) {
             notes.push(format!("icon/description reference not written: {error}"));
         }
-        let asset_xml =
-            match modtool_anno::splitter::serialize_asset_xml(&document, node) {
-                Ok(xml) => xml,
-                Err(error) => {
-                    message_box(
-                        self.form.hwnd,
-                        &format!("Export failed while serializing the asset: {error}"),
-                        APP_TITLE,
-                        0x30,
-                    );
-                    return None;
-                }
-            };
+        let asset_xml = match modtool_anno::splitter::serialize_asset_xml(&document, node) {
+            Ok(xml) => xml,
+            Err(error) => {
+                message_box(
+                    self.form.hwnd,
+                    &format!("Export failed while serializing the asset: {error}"),
+                    APP_TITLE,
+                    0x30,
+                );
+                return None;
+            }
+        };
         let mod_guid = model.guid.parse::<u64>().unwrap_or(0);
         let is_new = mod_guid >= MOD_GUID_BASE;
         let mut output = String::new();

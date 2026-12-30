@@ -204,7 +204,7 @@ use crate::form::{Kind, Lang, MenuItemSpec, MenuSpec, translate};
 use crate::form_data_public::{PUBLIC_CONTROLS, PUBLIC_MENUS, PUBLIC_WINDOW};
 use crate::history_side::HistoryHost;
 use crate::html_ui::{HtmlCommand, HtmlPanel, HtmlPanelOptions};
-use crate::loader::{CatalogLoader, LoadedCatalog, LoaderEvent};
+use crate::loader::{CatalogLoader, LoadTarget, LoadedCatalog, LoaderEvent, load_object};
 use crate::model_viewer::{
     ModelViewer, ModelViewerOptions, model_viewer_button_image, open_model_viewer,
 };
@@ -1157,11 +1157,7 @@ impl PublicApp {
             return;
         };
         let requested = self.requested_guid();
-        let mut record_index = loaded
-            .catalog
-            .assets
-            .iter()
-            .position(|asset| asset.guid == requested);
+        let mut record_index = loaded.find_object(&requested);
         if record_index.is_none() {
             record_index = loaded
                 .catalog
@@ -1199,6 +1195,9 @@ impl PublicApp {
     /// Bind catalog record `record_index`: `LOADPUBLICXML` 60261-60571 with
     /// the `MENUSUSING` / `GETMODELID` / `GETEFFECTLISTS` cache lookups.
     fn load_record(&mut self, record_index: usize) -> bool {
+        if let Some(loaded) = self.loaded.as_mut() {
+            loaded.restore_record(record_index);
+        }
         let Some(loaded) = self.loaded.as_ref() else {
             return false;
         };
@@ -2438,6 +2437,10 @@ impl PublicApp {
             .as_ref()
             .map(|state| state.editor.model.template.clone())
             .unwrap_or_default();
+        if hwnd == "$BTFINDER" {
+            crate::settings_ui::choose_text_editor(self.form.hwnd, self.lang, &self.resources);
+            return;
+        }
         let command = if hwnd == "$BTFINDERCUR" {
             self.form.show_menu_at("$BTFINDERCUR", true)
         } else if hwnd == "$DEFTOOLS" {
@@ -3160,49 +3163,21 @@ impl PublicApp {
         }
     }
 
-    /// `LOADOBJECT($RES)` for a chosen GUID (72105–72174): hand off to the
-    /// owning main editor when the template belongs elsewhere, otherwise clear
-    /// this editor's quick files and load the Public record.
+    /// `LOADOBJECT` (72105) for a chosen GUID.
     fn load_search_result_guid(&mut self, guid: &str) {
-        let guid = guid.trim();
-        if guid.is_empty() {
-            return;
-        }
-        if let Some(kind) = crate::app::cross_editor_kind_for_guid(
-            self.loaded.as_ref(),
-            self.resources.editor_files.as_deref(),
+        let workspace = self.quick_workspace();
+        match load_object(
+            self.loaded.as_mut(),
+            &self.resources,
+            &workspace,
             guid,
             EditorKind::Public,
         ) {
-            let workspace = self.quick_workspace();
-            if let Some(quick_kind) = crate::app::quick_kind_for_editor(kind) {
-                let _ = crate::app::clear_quick_kind(&workspace, quick_kind);
-            }
-            crate::app::request_load_guid(guid);
-            self.request_editor(kind);
-            return;
-        }
-        let workspace = self.quick_workspace();
-        let _ = crate::app::clear_quick_kind(&workspace, crate::quicksave::QuickSaveKind::Public);
-        let index = self.loaded.as_ref().and_then(|loaded| {
-            loaded
-                .catalog
-                .assets
-                .iter()
-                .position(|asset| asset.guid == guid)
-        });
-        match index {
-            Some(index) => {
+            LoadTarget::Here(index) => {
                 let _ = self.load_record(index);
             }
-            None => {
-                message_box(
-                    self.form.hwnd,
-                    &format!("Asset {guid} is not in the loaded catalog."),
-                    APP_TITLE,
-                    0x40,
-                );
-            }
+            LoadTarget::Editor(kind) => self.request_editor(kind),
+            LoadTarget::Nowhere => {}
         }
     }
 
@@ -4686,95 +4661,14 @@ impl PublicApp {
     // Language switch
     // -----------------------------------------------------------------
 
+    /// `$BTSWITCHLANG` (72187): ModTool starts again in the chosen language.
     fn switch_language(&mut self) {
-        // The help panel holds translated chrome/content; close it so the
-        // next `INFOBOX` reopens it in the new language (source SETLANG).
-        if let Some(panel) = self.help_panel.take() {
-            panel.close();
-        }
-        // GUISWITCHLANG: the original saves the quick state, rebuilds the GUI
-        // in the other language and reloads.  Edits are preserved in state.
-        let new_lang = match self.lang {
-            Lang::English => Lang::German,
-            _ => Lang::English,
-        };
-        let new_texts = self.resources.load_texts(new_lang).unwrap_or_default();
-        let mut window = PUBLIC_WINDOW;
-        window.title = APP_TITLE;
-        let new_form = match NativeForm::create(
-            &window,
-            PUBLIC_CONTROLS,
-            app_menus(),
-            &self.resources,
-            new_lang,
-            CreateOptions {
-                position: match (self.opts.x, self.opts.y) {
-                    (Some(x), Some(y)) => Some((x, y)),
-                    _ => None,
-                },
-                owner: None,
-                manual_guid: self.opts.manual_guid,
-                hidden: true,
-                initial_text: &[],
-                owner_offset: None,
-            },
-        ) {
-            Ok(form) => form,
-            Err(error) => {
-                self.notice_status(&format!("Language switch failed: {error}"));
-                return;
-            }
-        };
-        let old_form = std::mem::replace(&mut self.form, new_form);
-        drop(old_form);
-        self.lang = new_lang;
-        self.texts = new_texts;
-        if let Some(viewer) = self.model_viewer.as_mut() {
-            if let Err(error) = viewer.set_language(&self.resources, new_lang) {
-                if let Some(mut viewer) = self.model_viewer.take() {
-                    viewer.close();
-                }
-                self.form.set_image(
-                    "$BTMODELVIEW",
-                    &self.resources,
-                    model_viewer_button_image(false),
-                );
-                message_box(
-                    self.form.hwnd,
-                    &format!("Could not update the model viewer language: {error}"),
-                    APP_TITLE,
-                    0x30,
-                );
-            }
-        }
-        self.form.show();
-        // Refresh localized trigger labels from their GUIDs.
-        if let Some(state) = self.state.as_mut() {
-            for target in [
-                &mut state.trigger.unhide_population,
-                &mut state.trigger.unlock_population,
-                &mut state.trigger.unhide_object,
-                &mut state.trigger.unlock_object,
-            ] {
-                if !target.guid.is_empty() {
-                    target.label = self.texts.text_for_id(&target.guid);
-                }
-            }
-        }
-        let preview_enabled = self.preview_enabled;
-        self.initialise_controls();
-        if self.model_viewer.is_some() {
-            self.form.set_image(
-                "$BTMODELVIEW",
-                &self.resources,
-                model_viewer_button_image(true),
-            );
-        }
-        // `$G_MENUMODE` is global in the original and survives the rebuild.
-        self.preview_enabled = preview_enabled;
-        self.form.set_checked("$CBUILDMENUMODE", preview_enabled);
-        if self.state.is_some() {
-            self.sync_form_from_model();
+        let chosen =
+            crate::language_ui::choose_language(self.form.hwnd, self.lang, &self.resources);
+        if let Some(lang) = chosen {
+            self.lang = lang;
+            self.next_editor = None;
+            self.quit = true;
         }
     }
 
@@ -5850,4 +5744,3 @@ fn shell_open(target: &str) {
         )
     };
 }
-

@@ -145,10 +145,16 @@ impl Resources {
         if editor_files && let Some(dir) = crate::paths::home_editor_files(self) {
             self.editor_files = Some(dir);
         }
-        let extracted = crate::paths::home(self)
-            .join("source_xml")
-            .join("assets.xml");
-        if assets && extracted.is_file() {
+        if !assets {
+            return;
+        }
+        let home = crate::paths::home(self);
+        let collection = home.join("bin").join(crate::loader::COLLECTION_FILE);
+        let extracted = home.join("source_xml").join("assets.xml");
+        // `_done` ends the asset split (42944, 43860).
+        if collection.is_file() && home.join("EditorFiles/_tAll/_done").is_file() {
+            self.assets = Some(collection);
+        } else if extracted.is_file() {
             self.assets = Some(extracted);
         }
     }
@@ -240,6 +246,13 @@ impl Resources {
             let candidate = assets.with_file_name(file);
             if candidate.is_file() {
                 return Some(candidate);
+            }
+            // <home>/bin/collection.xml -> <home>/source_xml
+            if let Some(home) = assets.parent().and_then(Path::parent) {
+                let candidate = home.join("source_xml").join(file);
+                if candidate.is_file() {
+                    return Some(candidate);
+                }
             }
             // .../data/config/export/main/asset/assets.xml -> .../data/config/gui
             if let Some(config) = assets.parent().and_then(|p| p.ancestors().nth(3)) {

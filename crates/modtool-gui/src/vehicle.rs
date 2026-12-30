@@ -378,7 +378,11 @@ impl VehicleState {
             .assets
             .get(record_index)
             .ok_or_else(|| format!("asset #{record_index} is outside the catalog"))?;
-        let editor = VehicleEditor::load_with_model_lookup(&loaded.document, &record.guid, |f| {
+        let node = loaded
+            .index
+            .node_for_record(record_index, record)
+            .ok_or_else(|| format!("no <Asset> node found for record #{record_index}"))?;
+        let editor = VehicleEditor::load_node_with_model_lookup(&loaded.document, node, |f| {
             resolve_model_guid(editor_files, f)
         })
         .map_err(|error| error.to_string())?;

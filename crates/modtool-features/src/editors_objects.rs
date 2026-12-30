@@ -6153,7 +6153,21 @@ impl VehicleEditor {
     where
         F: Fn(&str) -> Option<String>,
     {
-        let mut editor = Self::load(doc, guid)?;
+        let asset = find_asset_node(doc, guid)
+            .ok_or_else(|| EditorObjectError::AssetNotFound(guid.to_string()))?;
+        Self::load_node_with_model_lookup(doc, asset, lookup)
+    }
+
+    /// [`Self::load_with_model_lookup`] for an already located asset.
+    pub fn load_node_with_model_lookup<F>(
+        doc: &Document,
+        asset: NodeId,
+        lookup: F,
+    ) -> EditorResult<Self>
+    where
+        F: Fn(&str) -> Option<String>,
+    {
+        let mut editor = Self::load_node(doc, asset)?;
         if let Some(filename) = editor.model.model_filename.clone() {
             editor.model.model_guid = lookup(&filename);
         }

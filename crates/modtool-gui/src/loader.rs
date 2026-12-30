@@ -1,37 +1,38 @@
-//! Background loading of an `assets.xml` document, its catalog and indexes.
+//! Loads the objects the editors work with.
 //!
-//! [`load_assets_file`] is the synchronous core (used by tests and by the
-//! worker thread); [`CatalogLoader`] wraps it in a named background thread and
-//! delivers progress and completion over a channel so the GUI never blocks
-//! while a 90 MB retail file is parsed.
+//! The original never reads the raw `assets.xml` while it runs: every object
+//! comes from `EditorFiles\_tAll` (`FILENAMEFROMID`, 48385), where inherited and
+//! template values are filled in. `bin\collection.xml` holds all these files in
+//! one document. Own and installed mods (`* _MOD].xml`) are read from the folder
+//! itself, because they change while the program runs. A raw `assets.xml` can
+//! still be opened (`--assets`, tests).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::error::Error;
 use std::fmt;
-use std::fs::{self, File};
-use std::io::{self, Read};
+use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
-use modtool_anno::catalog::{AssetCatalog, AssetRecord, build_catalog_from_document};
-use modtool_features::modmanager::import_node;
+use modtool_anno::catalog::{
+    AssetCatalog, AssetRecord, asset_definition_nodes, asset_record, build_catalog_from_document,
+};
+use modtool_anno::legacy_split::import_node;
 use modtool_core::asset_xml::{Document, NodeId, ParseLimits, ParseOptions, XmlError};
 
-/// Size of the read buffer used while streaming `assets.xml` off disk.
-const READ_CHUNK: usize = 4 * 1024 * 1024;
-/// Upper bound for the eagerly reserved byte buffer. Larger files still load,
-/// they just grow the buffer as they are read.
-const MAX_PREALLOC: usize = 512 * 1024 * 1024;
-/// Maximum number of parse diagnostics kept as formatted preview lines.
-pub const MAX_DIAGNOSTIC_PREVIEW: usize = 12;
-/// Node budget for the GUI loader. The live retail extraction (289 MB,
-/// `target/retail-current/data33`) has more than the DOM default of 8M nodes;
-/// 24M covers it while still bounding memory for malformed inputs.
-pub const MAX_DOM_NODES: usize = 24_000_000;
+use crate::app::{self, EditorKind};
+use crate::quicksave::QuickSaveWorkspace;
+use crate::resources::Resources;
+
+/// File name of the joined `_tAll` folder (`CreateCache -c`).
+pub const COLLECTION_FILE: &str = "collection.xml";
+/// The raw retail file (289 MB) has more nodes than the parser's default limit.
+const MAX_DOM_NODES: usize = 24_000_000;
 
 // ---------------------------------------------------------------------------
 // Progress
@@ -43,7 +44,6 @@ pub enum LoadStage {
     Reading,
     Parsing,
     Cataloging,
-    Indexing,
 }
 
 impl LoadStage {
@@ -53,19 +53,14 @@ impl LoadStage {
             Self::Reading => "Reading file",
             Self::Parsing => "Parsing XML",
             Self::Cataloging => "Building catalog",
-            Self::Indexing => "Indexing assets",
         }
     }
 }
 
 /// One progress report from the loader.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LoadProgress {
     pub stage: LoadStage,
-    /// Known completion fraction for stages with incremental work, or `None`
-    /// while the tolerant parser runs (it exposes no progress hooks).
-    pub fraction: Option<f32>,
-    pub detail: String,
 }
 
 // ---------------------------------------------------------------------------
@@ -137,416 +132,276 @@ impl Error for LoadError {
 }
 
 // ---------------------------------------------------------------------------
-// Loaded data and indexes
+// Loaded data
 // ---------------------------------------------------------------------------
 
-/// An effective-template filter choice with the number of assets using it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TemplateOption {
-    pub template: String,
-    pub count: usize,
-}
-
-/// Headline counters derived from the catalog for the summary strip.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct CatalogSummary {
-    pub assets: usize,
-    /// Distinct non-empty effective templates.
-    pub effective_templates: usize,
-    /// Distinct non-empty declared templates.
-    pub declared_templates: usize,
-    pub inherited: usize,
-    pub unresolved: usize,
-    pub duplicate_guids: usize,
-}
-
-/// Lower-cased text used by the search box, precomputed once per asset so
-/// typing in the search field stays responsive across ~49k rows.
-#[derive(Default)]
-pub struct SearchIndex {
-    haystacks: Vec<Box<str>>,
-}
-
-impl fmt::Debug for SearchIndex {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("SearchIndex")
-            .field("len", &self.haystacks.len())
-            .finish()
-    }
-}
-
-impl SearchIndex {
-    pub fn build(catalog: &AssetCatalog) -> Self {
-        let haystacks = catalog
-            .assets
-            .iter()
-            .map(|asset| search_haystack(asset).into_boxed_str())
-            .collect();
-        Self { haystacks }
-    }
-
-    /// Case-insensitive substring test against the precomputed haystack.
-    /// `needle_lower` must already be lower-cased; an empty needle matches.
-    pub fn contains_lower(&self, record_index: usize, needle_lower: &str) -> bool {
-        if needle_lower.is_empty() {
-            return self.haystacks.get(record_index).is_some();
-        }
-        self.haystacks
-            .get(record_index)
-            .is_some_and(|haystack| haystack.contains(needle_lower))
-    }
-
-    pub fn len(&self) -> usize {
-        self.haystacks.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.haystacks.is_empty()
-    }
-}
-
-/// The asset fields searched by the catalog search box. Kept in one place so
-/// the fast precomputed index and the reference matcher cannot drift apart.
-pub fn searchable_fields(asset: &AssetRecord) -> [&str; 5] {
-    [
-        asset.guid.as_str(),
-        asset.name.as_str(),
-        asset.template.as_str(),
-        asset.effective_template.as_str(),
-        asset.base_asset_guid.as_deref().unwrap_or(""),
-    ]
-}
-
-fn search_haystack(asset: &AssetRecord) -> String {
-    let fields = searchable_fields(asset);
-    let capacity = fields.iter().map(|field| field.len()).sum::<usize>() + fields.len();
-    let mut haystack = String::with_capacity(capacity);
-    for (position, field) in fields.iter().enumerate() {
-        if position > 0 {
-            // Unit separator: cannot appear in ordinary user queries and is not
-            // produced by lower-casing asset text.
-            haystack.push('\u{1f}');
-        }
-        haystack.push_str(&field.to_lowercase());
-    }
-    haystack
-}
-
-/// Node ids for every asset definition, aligned with `AssetCatalog::assets`.
-///
-/// The catalog and the index both walk `Document::descendants_named(root,
-/// "Asset")` filtered to definitions directly under `<Assets>`, so their order
-/// is identical. The GUID map is a fallback (and the public "locate by GUID"
-/// path) built with the same traversal.
+/// Definition node of every catalog record, plus the record of each GUID.
 #[derive(Debug, Default, Clone)]
 pub struct AssetIndex {
-    node_ids: Vec<NodeId>,
-    by_guid: HashMap<String, NodeId>,
+    nodes: Vec<NodeId>,
+    by_guid: HashMap<String, usize>,
 }
 
 impl AssetIndex {
-    /// Index asset definition nodes for `catalog` in `document`.
-    pub fn build(document: &Document, catalog: &AssetCatalog) -> Self {
-        let node_ids = asset_definition_nodes(document);
-        let aligned = node_ids.len() == catalog.assets.len();
-        let mut by_guid: HashMap<String, NodeId> = HashMap::new();
-        if aligned {
-            for (asset, &node) in catalog.assets.iter().zip(&node_ids) {
-                if !asset.guid.is_empty() {
-                    by_guid.entry(asset.guid.clone()).or_insert(node);
-                }
-            }
-        } else {
-            // Defensive fallback: the catalog was not built from this exact
-            // document (or its node count changed). Match by GUID instead.
-            for &node in &node_ids {
-                let guid = asset_guid(document, node);
-                if !guid.is_empty() {
-                    by_guid.entry(guid).or_insert(node);
-                }
-            }
+    fn build(document: &Document, catalog: &AssetCatalog) -> Self {
+        let mut index = Self::default();
+        for (asset, node) in catalog.assets.iter().zip(asset_definition_nodes(document)) {
+            index.push(&asset.guid, node);
         }
-        Self {
-            node_ids: if aligned { node_ids } else { Vec::new() },
-            by_guid,
-        }
+        index
     }
 
-    /// Number of node ids aligned with catalog records (0 when alignment could
-    /// not be established).
-    pub fn aligned_len(&self) -> usize {
-        self.node_ids.len()
+    /// The first definition of a GUID wins, so a mod of a game object does not
+    /// hide the original (`FILENAMEFROMID` without `$G_PREFER_MODS`).
+    fn push(&mut self, guid: &str, node: NodeId) {
+        self.nodes.push(node);
+        if !guid.is_empty() {
+            self.by_guid
+                .entry(guid.to_owned())
+                .or_insert(self.nodes.len() - 1);
+        }
     }
 
     /// First asset definition node carrying `guid`.
     pub fn first_node_for_guid(&self, guid: &str) -> Option<NodeId> {
-        self.by_guid.get(guid).copied()
+        self.nodes.get(*self.by_guid.get(guid)?).copied()
     }
 
     /// Node for catalog record `record_index`.
-    ///
-    /// Prefers the position-aligned node so that duplicate GUIDs resolve to the
-    /// exact occurrence the row represents; falls back to a GUID lookup.
     pub fn node_for_record(&self, record_index: usize, record: &AssetRecord) -> Option<NodeId> {
-        if let Some(&node) = self.node_ids.get(record_index) {
-            return Some(node);
-        }
-        if record.guid.is_empty() {
-            None
-        } else {
-            self.by_guid.get(&record.guid).copied()
-        }
-    }
-
-    /// Definition node of `guid`.
-    pub fn node_by_guid(&self, guid: &str) -> Option<NodeId> {
-        self.by_guid.get(guid).copied()
+        self.nodes
+            .get(record_index)
+            .copied()
+            .or_else(|| self.first_node_for_guid(&record.guid))
     }
 }
 
-/// All `<Asset>` definition nodes: descendants named `Asset` whose parent is
-/// `<Assets>`. This excludes scalar GUID references such as `<Asset>1010517
-/// </Asset>` elsewhere in the tree.
-fn asset_definition_nodes(document: &Document) -> Vec<NodeId> {
-    let Some(root) = document.root_element() else {
-        return Vec::new();
-    };
-    document
-        .descendants_named(root, "Asset")
-        .filter(|&node| is_asset_definition(document, node))
-        .collect()
+/// Size and time of a file, to notice changes.
+type FileStamp = (u64, Option<SystemTime>);
+
+/// One `_MOD].xml` file of `_tAll`.
+#[derive(Debug, Clone)]
+struct ModFile {
+    stamp: FileStamp,
+    /// Catalog record, unless the file holds no object.
+    record: Option<usize>,
 }
 
-fn is_asset_definition(document: &Document, node: NodeId) -> bool {
-    document
-        .parent(node)
-        .and_then(|parent| document.name(parent))
-        == Some("Assets")
-}
-
-fn asset_guid(document: &Document, node: NodeId) -> String {
-    document
-        .path_text(node, &["Values", "Standard", "GUID"])
-        .map(|text| text.trim().to_owned())
-        .unwrap_or_default()
-}
-
-/// Locate the first `<Asset>` definition with `guid` under an `<Assets>`
-/// container, using `Document::descendants_named(root, "Asset")`.
-///
-/// Duplicate GUIDs resolve to the first occurrence, matching the catalog's
-/// inheritance rule. Returns `None` for an empty GUID, a missing root, or when
-/// no such definition exists.
-pub fn find_asset_node(document: &Document, guid: &str) -> Option<NodeId> {
-    if guid.is_empty() {
-        return None;
-    }
-    let root = document.root_element()?;
-    document
-        .descendants_named(root, "Asset")
-        .filter(|&node| is_asset_definition(document, node))
-        .find(|&node| asset_guid(document, node) == guid)
-}
-
-/// The asset as the original's loaders read it: `EditorFiles/_tAll/<guid> *.xml`
-/// (`FILENAMEFROMID`, 48385) holds the asset merged with its template values,
-/// which the raw game `assets.xml` leaves out.
-pub fn merged_asset(editor_files: Option<&Path>, guid: &str) -> Option<(Document, NodeId)> {
-    let path = crate::clonefarmfield_ui::find_field_wrapper(
-        editor_files?,
-        guid,
-        crate::quickload::quickload_memory().prefer_mods,
-    )?;
-    let document = Document::parse_bytes(&fs::read(path).ok()?).ok()?;
-    let root = document.root_element()?;
-    let node = document
-        .descendants_named(root, "Asset")
-        .find(|&node| asset_guid(&document, node) == guid)?;
-    Some((document, node))
-}
-
-/// `EditorFiles/_tAll` of the running program: mods found there are added to
-/// every loaded catalog. Not set in tests.
-static MOD_ASSETS_DIR: Mutex<Option<PathBuf>> = Mutex::new(None);
-
-pub(crate) fn set_mod_assets_dir(dir: PathBuf) {
-    if let Ok(mut slot) = MOD_ASSETS_DIR.lock() {
-        *slot = Some(dir);
-    }
-}
-
-/// Everything the GUI needs after a successful load.
-///
-/// The DOM and catalog are kept for the lifetime of the session so the detail
-/// pane can render raw `<Asset>` XML without touching the disk again.
+/// Everything the editors need after a load.
+#[derive(Clone)]
 pub struct LoadedCatalog {
-    /// Path exactly as it was supplied by the user.
     pub path: PathBuf,
-    /// Size of the source file in bytes (bytes actually read).
-    pub file_bytes: u64,
-    /// Tolerant DOM of the whole `assets.xml`.
     pub document: Document,
     /// Catalog built from `document`.
     pub catalog: AssetCatalog,
-    /// Asset definition node lookup.
     pub index: AssetIndex,
-    /// Precomputed search haystacks.
-    pub search: SearchIndex,
-    /// Effective-template filter choices, alphabetical with unresolved last.
-    pub template_options: Vec<TemplateOption>,
-    /// Total parse diagnostics recorded by the tolerant parser.
-    pub diagnostic_count: usize,
-    /// Up to [`MAX_DIAGNOSTIC_PREVIEW`] formatted diagnostics.
-    pub diagnostics: Vec<String>,
-    /// Wall-clock duration of the load.
     pub load_duration: Duration,
-    /// DOM node count (for status reporting).
     pub node_count: usize,
-    /// Root element name, when present.
-    pub root_name: String,
-    /// Number of assets from `assets.xml` itself; mods follow after them.
-    pub game_assets: usize,
+    /// `EditorFiles\_tAll`, when `path` is the collection.
+    mod_folder: Option<PathBuf>,
+    mods: HashMap<String, ModFile>,
+    /// Unchanged copies of the records an editor has loaded.
+    untouched: HashMap<usize, NodeId>,
 }
 
 impl fmt::Debug for LoadedCatalog {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("LoadedCatalog")
             .field("path", &self.path)
-            .field("file_bytes", &self.file_bytes)
-            .field("asset_count", &self.catalog.asset_count)
-            .field("diagnostic_count", &self.diagnostic_count)
+            .field("assets", &self.catalog.assets.len())
             .field("load_duration", &self.load_duration)
             .finish()
     }
 }
 
 impl LoadedCatalog {
-    /// Add the object of an `EditorFiles/_tAll/<guid> [<name>_MOD].xml` file,
-    /// so it can be found and opened like the game's own objects. A mod of a
-    /// game object keeps the game's entry (`$G_PREFER_MODS` decides what the
-    /// editors read, 48385).
-    pub(crate) fn add_mod_file(&mut self, path: &Path) -> Result<(), String> {
-        let fail = |error: String| format!("{}: {error}", path.display());
-        let guid = path
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .and_then(|name| name.split(' ').next().map(str::to_owned))
-            .unwrap_or_default();
-        let bytes = fs::read(path).map_err(|error| fail(error.to_string()))?;
-        let source = Document::parse_bytes(&bytes).map_err(|error| fail(error.to_string()))?;
-        let node = source
-            .root_element()
-            .and_then(|root| {
-                source
-                    .descendants_named(root, "Asset")
-                    .find(|&node| asset_guid(&source, node) == guid)
+    pub fn from_document(path: PathBuf, document: Document) -> Self {
+        let catalog = build_catalog_from_document(&document);
+        Self {
+            path,
+            index: AssetIndex::build(&document, &catalog),
+            node_count: document.node_count(),
+            document,
+            catalog,
+            load_duration: Duration::ZERO,
+            mod_folder: None,
+            mods: HashMap::new(),
+            untouched: HashMap::new(),
+        }
+    }
+
+    /// Record of an object; `prefer_mod` picks the mod's version of a game
+    /// object (`$G_PREFER_MODS` in `FILENAMEFROMID`, 48385).
+    pub fn record_of(&self, guid: &str, prefer_mod: bool) -> Option<usize> {
+        let modded = || {
+            self.mods
+                .values()
+                .filter_map(|file| file.record)
+                .filter(|&record| self.catalog.assets[record].guid == guid)
+                .min()
+        };
+        prefer_mod
+            .then(modded)
+            .flatten()
+            .or_else(|| self.index.by_guid.get(guid).copied())
+    }
+
+    /// [`Self::record_of`] with the current `$G_PREFER_MODS`.
+    pub fn find_object(&self, guid: &str) -> Option<usize> {
+        self.record_of(guid, crate::quickload::quickload_memory().prefer_mods)
+    }
+
+    /// Whether `record` comes from a `_MOD].xml` file.
+    pub fn is_mod_record(&self, record: usize) -> bool {
+        self.mods.values().any(|file| file.record == Some(record))
+    }
+
+    /// Read the `_MOD].xml` files that appeared, changed or vanished since the
+    /// last call. The original reads an object's file whenever it is opened.
+    pub fn refresh_mods(&mut self) {
+        let Some(folder) = self.mod_folder.clone() else {
+            return;
+        };
+        let Ok(entries) = fs::read_dir(&folder) else {
+            return;
+        };
+        let mut found: Vec<(String, FileStamp)> = entries
+            .flatten()
+            .filter_map(|entry| {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                guid_of_mod_file(&name)?;
+                Some((name, stamp(&entry.metadata().ok()?)))
             })
-            .ok_or_else(|| fail(format!("no asset {guid}")))?;
-        let position = self
-            .catalog
-            .assets
-            .iter()
-            .position(|asset| asset.guid == guid);
-        if position.is_some_and(|index| index < self.game_assets) {
-            return Ok(());
-        }
-        let parent = self
-            .index
-            .node_ids
-            .first()
-            .and_then(|&first| self.document.parent(first))
-            .or_else(|| self.document.root_element())
-            .ok_or_else(|| fail("empty catalog".to_owned()))?;
-        let copy = import_node(&mut self.document, &source, node)
-            .map_err(|error| fail(error.to_string()))?
-            .ok_or_else(|| fail("empty asset".to_owned()))?;
-        self.document
-            .append_child(parent, copy)
-            .map_err(|error| fail(error.to_string()))?;
-        let text = |path: &[&str]| {
-            source
-                .path_text(node, path)
-                .map(|text| text.trim().to_owned())
-                .unwrap_or_default()
-        };
-        let template = text(&["Template"]);
-        let base = text(&["BaseAssetGUID"]);
-        let effective_template = if template.is_empty() {
-            self.catalog
-                .assets
-                .iter()
-                .find(|asset| asset.guid == base)
-                .map(|asset| asset.effective_template.clone())
-                .unwrap_or_default()
-        } else {
-            template.clone()
-        };
-        let record = AssetRecord {
-            guid: guid.clone(),
-            template,
-            effective_template,
-            name: text(&["Values", "Standard", "Name"]),
-            base_asset_guid: Some(base).filter(|base| !base.is_empty()),
-        };
-        let haystack = search_haystack(&record).into_boxed_str();
-        self.index.by_guid.insert(guid, copy);
-        match position {
-            Some(index) => {
-                if let Some(slot) = self.index.node_ids.get_mut(index) {
-                    *slot = copy;
-                }
-                self.search.haystacks[index] = haystack;
-                self.catalog.assets[index] = record;
-            }
-            None => {
-                self.index.node_ids.push(copy);
-                self.search.haystacks.push(haystack);
-                self.catalog.assets.push(record);
-                self.catalog.asset_count += 1;
-            }
-        }
-        Ok(())
-    }
-
-    /// Add every `*_MOD].xml` of `EditorFiles/_tAll`.
-    pub(crate) fn add_mod_folder(&mut self, dir: &Path) {
-        let mut files: Vec<PathBuf> = fs::read_dir(dir)
-            .into_iter()
-            .flatten()
-            .flatten()
-            .map(|entry| entry.path())
-            .filter(|path| path.to_string_lossy().ends_with("_MOD].xml"))
             .collect();
-        files.sort();
-        for file in files {
-            if let Err(error) = self.add_mod_file(&file) {
-                eprintln!("warning: {error}");
+        found.sort();
+        let gone: Vec<String> = self
+            .mods
+            .keys()
+            .filter(|name| !found.iter().any(|(other, _)| other == *name))
+            .cloned()
+            .collect();
+        for name in gone {
+            self.forget_mod(&name);
+        }
+        for (name, stamp) in found {
+            if self.mods.get(&name).is_some_and(|file| file.stamp == stamp) {
+                continue;
             }
+            self.forget_mod(&name);
+            let record = read_mod_asset(&folder.join(&name), guid_of_mod_file(&name))
+                .and_then(|(document, asset)| self.add_asset(&document, asset).ok());
+            self.mods.insert(name, ModFile { stamp, record });
         }
     }
 
-    /// Headline counters for the summary strip.
-    pub fn summary(&self) -> CatalogSummary {
-        let non_empty = |map: &std::collections::BTreeMap<String, usize>| {
-            map.keys().filter(|key| !key.is_empty()).count()
+    fn add_asset(&mut self, source: &Document, asset: NodeId) -> Result<usize, XmlError> {
+        let root = self.document.root_element().ok_or(XmlError::InvalidNode)?;
+        let node = import_node(&mut self.document, source, asset)?.ok_or(XmlError::InvalidNode)?;
+        let modop = self.document.new_element("ModOp")?;
+        self.document.append_child(modop, node)?;
+        self.document.append_child(root, modop)?;
+        let record = asset_record(&self.document, node);
+        self.index.push(&record.guid, node);
+        self.catalog.assets.push(record);
+        self.catalog.asset_count = self.catalog.assets.len();
+        Ok(self.catalog.assets.len() - 1)
+    }
+
+    /// The record stays as an empty entry, so other record numbers keep their
+    /// meaning.
+    fn forget_mod(&mut self, name: &str) {
+        let Some(record) = self.mods.remove(name).and_then(|file| file.record) else {
+            return;
         };
-        CatalogSummary {
-            assets: self.catalog.assets.len(),
-            effective_templates: non_empty(&self.catalog.effective_template_counts),
-            declared_templates: non_empty(&self.catalog.template_counts),
-            inherited: self.catalog.inherited_template_count,
-            unresolved: self.catalog.unresolved_template_count,
-            duplicate_guids: self.catalog.duplicate_guids.len(),
+        let _ = self.document.remove(self.index.nodes[record]);
+        let guid = std::mem::take(&mut self.catalog.assets[record]).guid;
+        self.untouched.remove(&record);
+        if self.index.by_guid.get(&guid) == Some(&record) {
+            self.index.by_guid.remove(&guid);
         }
     }
 
-    /// A short, GUI-ready label for the loaded file (its final component, or
-    /// the full path when there is no file name).
-    pub fn display_name(&self) -> String {
-        self.path
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_else(|| self.path.display().to_string())
+    /// Call before an editor loads a record: undoes what an earlier save wrote
+    /// into the document. The original copies the object's file again on every
+    /// load, and a save only writes the mod's own file.
+    pub fn restore_record(&mut self, record: usize) {
+        let Some(&node) = self.index.nodes.get(record) else {
+            return;
+        };
+        let Some(&untouched) = self.untouched.get(&record) else {
+            if let Ok(copy) = self.document.clone_subtree(node) {
+                self.untouched.insert(record, copy);
+            }
+            return;
+        };
+        let Some(parent) = self.document.parent(node) else {
+            return;
+        };
+        if let Ok(copy) = self.document.clone_subtree(untouched)
+            && self.document.insert_before(parent, node, copy).is_ok()
+        {
+            let _ = self.document.remove(node);
+            self.index.nodes[record] = copy;
+        }
+    }
+}
+
+fn stamp(data: &fs::Metadata) -> FileStamp {
+    (data.len(), data.modified().ok())
+}
+
+/// GUID in `<guid> [<name>_MOD].xml`.
+fn guid_of_mod_file(name: &str) -> Option<&str> {
+    let (guid, rest) = name.split_once(' ')?;
+    rest.to_ascii_uppercase()
+        .ends_with("_MOD].XML")
+        .then_some(guid)
+}
+
+/// The object of a `_MOD].xml` file: the asset the file is named after.
+fn read_mod_asset(path: &Path, guid: Option<&str>) -> Option<(Document, NodeId)> {
+    let document = Document::parse_bytes(&fs::read(path).ok()?).ok()?;
+    let assets = asset_definition_nodes(&document);
+    let named = assets
+        .iter()
+        .find(|&&node| Some(asset_record(&document, node).guid.as_str()) == guid);
+    let asset = *named.or(assets.first())?;
+    Some((document, asset))
+}
+
+/// `EditorFiles\_tAll` of the home folder that holds `bin\collection.xml`.
+fn t_all_of(collection: &Path) -> Option<PathBuf> {
+    if !collection
+        .file_name()?
+        .eq_ignore_ascii_case(COLLECTION_FILE)
+    {
+        return None;
+    }
+    let home = collection.parent()?.parent()?;
+    Some(home.join("EditorFiles").join("_tAll"))
+}
+
+/// Drop the mods from the collection; it only knows them as of the last start.
+fn remove_mod_entries(document: &mut Document) {
+    let Some(root) = document.root_element() else {
+        return;
+    };
+    let mut guids: HashSet<String> = HashSet::new();
+    let mut mods = Vec::new();
+    for modop in document.children_named(root, "ModOp") {
+        let guid = document
+            .path_text(modop, &["Asset", "Values", "Standard", "GUID"])
+            .unwrap_or_default();
+        // The splitter writes `Type="Replace"` and one file per GUID.
+        if document.attr(modop, "Type").as_deref() != Some("Replace")
+            || document.find_path(modop, &["Asset", "ModTool"]).is_some()
+            || !guids.insert(guid.into_owned())
+        {
+            mods.push(modop);
+        }
+    }
+    for modop in mods {
+        let _ = document.remove(modop);
     }
 }
 
@@ -554,243 +409,142 @@ impl LoadedCatalog {
 // Synchronous loader
 // ---------------------------------------------------------------------------
 
-/// Read, parse, catalog and index an `assets.xml` file.
-///
-/// Progress is reported through `progress`; parsing itself is a single
-/// non-interruptible stage, so its report carries `fraction: None`.
+/// The collection as read last. It is large and does not change after
+/// start-up, so the next editor gets a copy instead of parsing it again.
+static COLLECTION: Mutex<Option<(FileStamp, LoadedCatalog)>> = Mutex::new(None);
+
+/// Read, parse and index `collection.xml` or a raw `assets.xml`.
 pub fn load_assets_file(
     path: &Path,
     progress: &mut dyn FnMut(LoadProgress),
 ) -> Result<LoadedCatalog, LoadError> {
     let started = Instant::now();
-    let bytes = read_file(path, progress)?;
-    let file_bytes = bytes.len() as u64;
-
-    progress(LoadProgress {
-        stage: LoadStage::Parsing,
-        fraction: None,
-        detail: format!(
-            "Parsing {} of XML in tolerant mode (this can take a few seconds)…",
-            human_bytes(file_bytes)
-        ),
-    });
-    // The DOM owns its decoded source text, so the raw bytes can be released
-    // before the catalog and indexes are built.
-    let parse_options = ParseOptions::tolerant().with_limits(ParseLimits {
-        max_nodes: MAX_DOM_NODES,
-        ..ParseLimits::default()
-    });
-    let document =
-        Document::parse_bytes_with(&bytes, &parse_options).map_err(|source| LoadError::Parse {
-            path: path.to_path_buf(),
-            source,
-        })?;
-    drop(bytes);
-
-    let Some(root) = document.root_element() else {
-        let reason = match document.diagnostics().first() {
-            Some(diagnostic) => format!(
-                "it contains no root element ({})",
-                diagnostic.message().trim_end_matches('.')
-            ),
-            None => "it contains no root element".to_owned(),
-        };
-        return Err(LoadError::InvalidDocument {
-            path: path.to_path_buf(),
-            reason,
-        });
+    let mut loaded = match t_all_of(path) {
+        Some(folder) => load_collection(path, folder, progress)?,
+        None => {
+            let document = read_document(path, progress)?;
+            LoadedCatalog::from_document(path.to_path_buf(), document)
+        }
     };
-    let root_name = document.name(root).unwrap_or("").to_owned();
-
-    progress(LoadProgress {
-        stage: LoadStage::Cataloging,
-        fraction: Some(0.72),
-        detail: format!(
-            "Building the catalog from {} XML nodes…",
-            document.node_count()
-        ),
-    });
-    let catalog = build_catalog_from_document(&document);
-    if catalog.asset_count == 0 && root_name != "AssetList" {
-        let shown = if root_name.is_empty() {
-            "<unnamed>".to_owned()
-        } else {
-            format!("<{root_name}>")
-        };
-        return Err(LoadError::InvalidDocument {
-            path: path.to_path_buf(),
-            reason: format!(
-                "root element is {shown}, expected <AssetList>, and no <Asset> definitions under <Assets> were found"
-            ),
-        });
+    if loaded.catalog.assets.is_empty() {
+        let root = loaded.document.root_element();
+        let name = root.and_then(|root| loaded.document.name(root));
+        if name != Some("AssetList") {
+            return Err(LoadError::InvalidDocument {
+                path: path.to_path_buf(),
+                reason: format!("root element is <{}>, no assets found", name.unwrap_or("")),
+            });
+        }
     }
-
-    progress(LoadProgress {
-        stage: LoadStage::Indexing,
-        fraction: Some(0.9),
-        detail: format!(
-            "Indexing {} assets for search and raw XML lookup…",
-            catalog.asset_count
-        ),
-    });
-    let index = AssetIndex::build(&document, &catalog);
-    let search = SearchIndex::build(&catalog);
-    let template_options = template_options(&catalog);
-
-    let source = document.source();
-    let diagnostic_count = document.diagnostics().len();
-    let diagnostics = document
-        .diagnostics()
-        .iter()
-        .take(MAX_DIAGNOSTIC_PREVIEW)
-        .map(|diagnostic| {
-            let (line, column) = diagnostic.line_column(source);
-            format!("line {line}, column {column}: {}", diagnostic.message())
-        })
-        .collect();
-    let node_count = document.node_count();
-    let load_duration = started.elapsed();
-
-    let game_assets = catalog.assets.len();
-    let mut loaded = LoadedCatalog {
-        path: path.to_path_buf(),
-        file_bytes,
-        document,
-        catalog,
-        index,
-        search,
-        template_options,
-        diagnostic_count,
-        diagnostics,
-        load_duration,
-        node_count,
-        root_name,
-        game_assets,
-    };
-    let mods = MOD_ASSETS_DIR.lock().ok().and_then(|dir| dir.clone());
-    if let Some(dir) = mods {
-        loaded.add_mod_folder(&dir);
-    }
+    loaded.load_duration = started.elapsed();
     Ok(loaded)
 }
 
-/// Effective-template choices sorted alphabetically, with the unresolved
-/// (`""`) bucket last.
-fn template_options(catalog: &AssetCatalog) -> Vec<TemplateOption> {
-    let mut options: Vec<TemplateOption> = catalog
-        .effective_template_counts
-        .iter()
-        .map(|(template, &count)| TemplateOption {
-            template: template.clone(),
-            count,
-        })
-        .collect();
-    options.sort_by(|a, b| {
-        a.template
-            .is_empty()
-            .cmp(&b.template.is_empty())
-            .then_with(|| a.template.cmp(&b.template))
-    });
-    options
-}
-
-fn read_file(path: &Path, progress: &mut dyn FnMut(LoadProgress)) -> Result<Vec<u8>, LoadError> {
-    let metadata = match fs::metadata(path) {
-        Ok(metadata) => metadata,
-        Err(source) if source.kind() == io::ErrorKind::NotFound => {
-            return Err(LoadError::NotFound {
-                path: path.to_path_buf(),
-            });
-        }
-        Err(source) => {
-            return Err(LoadError::Read {
-                path: path.to_path_buf(),
-                source,
-            });
+fn load_collection(
+    path: &Path,
+    folder: PathBuf,
+    progress: &mut dyn FnMut(LoadProgress),
+) -> Result<LoadedCatalog, LoadError> {
+    let current = fs::metadata(path)
+        .map(|data| stamp(&data))
+        .map_err(|source| read_error(path, source))?;
+    // Held while parsing: a second loader waits instead of parsing as well.
+    let mut cache = COLLECTION.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut loaded = match &*cache {
+        Some((stamp, loaded)) if *stamp == current && loaded.path == path => loaded.clone(),
+        _ => {
+            *cache = None;
+            let mut document = read_document(path, progress)?;
+            remove_mod_entries(&mut document);
+            let mut loaded = LoadedCatalog::from_document(path.to_path_buf(), document);
+            loaded.mod_folder = Some(folder);
+            *cache = Some((current, loaded.clone()));
+            loaded
         }
     };
-    if metadata.is_dir() {
+    drop(cache);
+    loaded.refresh_mods();
+    Ok(loaded)
+}
+
+fn read_document(
+    path: &Path,
+    progress: &mut dyn FnMut(LoadProgress),
+) -> Result<Document, LoadError> {
+    let mut report = |stage| progress(LoadProgress { stage });
+    report(LoadStage::Reading);
+    if path.is_dir() {
         return Err(LoadError::NotAFile {
             path: path.to_path_buf(),
         });
     }
-    let total = metadata.len();
-    let mut file = match File::open(path) {
-        Ok(file) => file,
-        Err(source) if source.kind() == io::ErrorKind::NotFound => {
-            return Err(LoadError::NotFound {
-                path: path.to_path_buf(),
-            });
-        }
-        Err(source) => {
-            return Err(LoadError::Read {
-                path: path.to_path_buf(),
-                source,
-            });
-        }
-    };
-    let prealloc = usize::try_from(total)
-        .unwrap_or(usize::MAX)
-        .min(MAX_PREALLOC);
-    let mut bytes = Vec::with_capacity(prealloc);
-    let mut buffer = vec![0u8; READ_CHUNK];
-    let mut read_total: u64 = 0;
-    emit_reading(progress, 0, total);
-    loop {
-        let read = match file.read(&mut buffer) {
-            Ok(0) => break,
-            Ok(read) => read,
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-            Err(source) => {
-                return Err(LoadError::Read {
-                    path: path.to_path_buf(),
-                    source,
-                });
-            }
-        };
-        bytes.extend_from_slice(&buffer[..read]);
-        read_total = read_total.saturating_add(read as u64);
-        emit_reading(progress, read_total, total);
-    }
-    // A file can shrink/grow while it is read; always finish with a complete
-    // reading (or 0% -> 100% for an empty file).
-    if read_total != total || total == 0 {
-        emit_reading(progress, read_total.max(total), read_total.max(total));
-    }
-    Ok(bytes)
-}
-
-fn emit_reading(progress: &mut dyn FnMut(LoadProgress), read: u64, total: u64) {
-    let ratio = if total == 0 {
-        1.0
-    } else {
-        (read as f64 / total as f64).clamp(0.0, 1.0) as f32
-    };
-    progress(LoadProgress {
-        stage: LoadStage::Reading,
-        fraction: Some(0.02 + 0.18 * ratio),
-        detail: format!(
-            "Reading {} of {}",
-            human_bytes(read),
-            human_bytes(total.max(read))
-        ),
+    let bytes = fs::read(path).map_err(|source| read_error(path, source))?;
+    report(LoadStage::Parsing);
+    let options = ParseOptions::tolerant().with_limits(ParseLimits {
+        max_nodes: MAX_DOM_NODES,
+        ..ParseLimits::default()
     });
+    let document =
+        Document::parse_bytes_with(&bytes, &options).map_err(|source| LoadError::Parse {
+            path: path.to_path_buf(),
+            source,
+        })?;
+    report(LoadStage::Cataloging);
+    Ok(document)
 }
 
-/// Format a byte count using binary units ("86.7 MiB").
-pub fn human_bytes(bytes: u64) -> String {
-    const UNITS: [&str; 5] = ["B", "KiB", "MiB", "GiB", "TiB"];
-    let mut value = bytes as f64;
-    let mut unit = 0usize;
-    while value >= 1024.0 && unit + 1 < UNITS.len() {
-        value /= 1024.0;
-        unit += 1;
-    }
-    if unit == 0 {
-        format!("{bytes} B")
+fn read_error(path: &Path, source: io::Error) -> LoadError {
+    let path = path.to_path_buf();
+    if source.kind() == io::ErrorKind::NotFound {
+        LoadError::NotFound { path }
     } else {
-        format!("{value:.1} {}", UNITS[unit])
+        LoadError::Read { path, source }
     }
+}
+
+// ---------------------------------------------------------------------------
+// LOADOBJECT
+// ---------------------------------------------------------------------------
+
+/// Where [`load_object`] opens an object.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LoadTarget {
+    /// Record for the running editor to load.
+    Here(usize),
+    /// Another editor, which finds the GUID when it opens.
+    Editor(EditorKind),
+    /// Unknown object, or no editor for its template: nothing happens.
+    Nowhere,
+}
+
+/// `LOADOBJECT` (72105): find the editor for an object and drop the input saved
+/// for that editor.
+pub(crate) fn load_object(
+    mut loaded: Option<&mut LoadedCatalog>,
+    resources: &Resources,
+    workspace: &QuickSaveWorkspace,
+    guid: &str,
+    current: EditorKind,
+) -> LoadTarget {
+    let guid = guid.trim();
+    if let Some(loaded) = loaded.as_deref_mut() {
+        loaded.refresh_mods();
+    }
+    let loaded = loaded.as_deref();
+    let template = app::template_for_guid(loaded, resources.editor_files.as_deref(), guid);
+    let Some(kind) = template.and_then(|template| app::template_editor_kind(&template)) else {
+        return LoadTarget::Nowhere;
+    };
+    if let Some(quick) = app::quick_kind_for_editor(kind) {
+        let _ = app::clear_quick_kind(workspace, quick);
+    }
+    if kind != current {
+        app::request_load_guid(guid);
+        return LoadTarget::Editor(kind);
+    }
+    loaded
+        .and_then(|loaded| loaded.find_object(guid))
+        .map_or(LoadTarget::Nowhere, LoadTarget::Here)
 }
 
 // ---------------------------------------------------------------------------
@@ -820,8 +574,6 @@ struct PendingLoad {
 }
 
 /// Owns at most one background load at a time.
-///
-/// The loader is independent of egui so it can be driven and tested headlessly.
 #[derive(Default)]
 pub struct CatalogLoader {
     pending: Option<PendingLoad>,
@@ -966,12 +718,92 @@ pub fn wait_for_loader(
 mod tests {
     use super::*;
 
+    fn asset(guid: &str, name: &str, extra: &str) -> String {
+        format!(
+            "<Asset><Template>Product</Template><Values><Standard><GUID>{guid}</GUID>\
+             <Name>{name}</Name></Standard></Values>{extra}</Asset>"
+        )
+    }
+
+    fn name_of(loaded: &LoadedCatalog, record: usize) -> String {
+        let node = loaded.index.nodes[record];
+        loaded
+            .document
+            .path_text(node, &["Values", "Standard", "Name"])
+            .unwrap()
+            .into_owned()
+    }
+
     #[test]
-    fn human_bytes_uses_binary_units() {
-        assert_eq!(human_bytes(0), "0 B");
-        assert_eq!(human_bytes(1023), "1023 B");
-        assert_eq!(human_bytes(1024), "1.0 KiB");
-        assert_eq!(human_bytes(1024 * 1024), "1.0 MiB");
-        assert_eq!(human_bytes(90_951_631), "86.7 MiB");
+    fn collection_gives_game_objects_and_the_current_mod_files() {
+        let home = tempfile::tempdir().unwrap();
+        let t_all = home.path().join("EditorFiles/_tAll");
+        fs::create_dir_all(&t_all).unwrap();
+        fs::create_dir(home.path().join("bin")).unwrap();
+        let collection = home.path().join("bin").join(COLLECTION_FILE);
+        let replace = |guid: &str, body: &str| {
+            format!("<ModOp GUID=\"{guid}\" Type=\"Replace\" Path=\"/\">{body}</ModOp>")
+        };
+        let mod_file = |guid: &str, name: &str| {
+            let body = asset(guid, name, "<ModTool/>");
+            format!("<ModOps><ModOp GUID=\"9\" Type=\"addNextSibling\">{body}</ModOp></ModOps>")
+        };
+        fs::write(
+            &collection,
+            format!(
+                "<ModOps>{}{}{}</ModOps>",
+                replace("10", &asset("10", "Cotton", "")),
+                replace("10", &asset("10", "Old mod", "<ModTool/>")),
+                replace("1400000009", &asset("1400000009", "Deleted", "<ModTool/>")),
+            ),
+        )
+        .unwrap();
+        fs::write(t_all.join("10 [Cotton_MOD].xml"), mod_file("10", "Mine")).unwrap();
+        let mut loaded = load_assets_file(&collection, &mut |_| {}).unwrap();
+
+        let game = loaded.record_of("10", false).unwrap();
+        let modded = loaded.record_of("10", true).unwrap();
+        assert_eq!(name_of(&loaded, game), "Cotton");
+        assert_eq!(name_of(&loaded, modded), "Mine");
+        assert!(loaded.is_mod_record(modded) && !loaded.is_mod_record(game));
+        assert_eq!(loaded.record_of("1400000009", true), None);
+
+        // A saved mod can be opened at once, a changed one shows its new values.
+        let own = t_all.join("1400000000 [Own_MOD].xml");
+        fs::write(&own, mod_file("1400000000", "Own")).unwrap();
+        loaded.refresh_mods();
+        let record = loaded.record_of("1400000000", false).unwrap();
+        assert_eq!(name_of(&loaded, record), "Own");
+        fs::write(&own, mod_file("1400000000", "Own again")).unwrap();
+        loaded.refresh_mods();
+        let record = loaded.record_of("1400000000", false).unwrap();
+        assert_eq!(name_of(&loaded, record), "Own again");
+
+        // The next editor works on the cached copy plus the current files.
+        fs::remove_file(&own).unwrap();
+        let next = load_assets_file(&collection, &mut |_| panic!("parsed again")).unwrap();
+        assert_eq!(next.record_of("1400000000", false), None);
+        loaded.refresh_mods();
+        assert_eq!(loaded.record_of("1400000000", false), None);
+    }
+
+    #[test]
+    fn loading_an_object_again_drops_what_a_save_changed() {
+        let xml = format!(
+            "<AssetList><Assets>{}</Assets></AssetList>",
+            asset("10", "Cotton", "")
+        );
+        let document = Document::parse(&xml).unwrap();
+        let mut loaded = LoadedCatalog::from_document(PathBuf::new(), document);
+        for _ in 0..2 {
+            loaded.restore_record(0);
+            assert_eq!(name_of(&loaded, 0), "Cotton");
+            let node = loaded
+                .document
+                .find_path(loaded.index.nodes[0], &["Values", "Standard", "Name"])
+                .unwrap();
+            loaded.document.set_text_content(node, "Edited").unwrap();
+            assert_eq!(name_of(&loaded, 0), "Edited");
+        }
     }
 }

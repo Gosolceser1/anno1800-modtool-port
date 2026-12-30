@@ -191,7 +191,7 @@ use crate::form::{Kind, Lang, translate};
 use crate::form_data_item::{ITEM_CONTROLS, ITEM_MENUS, ITEM_WINDOW};
 use crate::history_side::HistoryHost;
 use crate::html_ui::{HtmlCommand, HtmlPanel, HtmlPanelOptions};
-use crate::loader::{CatalogLoader, LoadedCatalog, LoaderEvent};
+use crate::loader::{CatalogLoader, LoadTarget, LoadedCatalog, LoaderEvent, load_object};
 use crate::native::{
     CONTROL_ID_BASE, CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages,
 };
@@ -916,6 +916,10 @@ impl ItemApp {
                 }
                 LoaderEvent::Finished(result) => match *result {
                     Ok(loaded) => {
+                        let pools = loaded.catalog.assets.iter();
+                        let pools = pools.filter(|asset| asset.template == "RewardItemPool");
+                        let pools = pools.map(|asset| asset.guid.clone()).collect();
+                        self.form.listview_strong_rows("$LORIGINSLIST", 1, pools);
                         self.loaded = Some(loaded);
                         self.texts = self.resources.load_texts(self.lang).unwrap_or_default();
                         self.bind_default();
@@ -951,11 +955,7 @@ impl ItemApp {
             return;
         };
         let requested = self.requested_guid();
-        let mut record_index = loaded
-            .catalog
-            .assets
-            .iter()
-            .position(|asset| asset.guid == requested);
+        let mut record_index = loaded.find_object(&requested);
         if record_index.is_none() {
             record_index = loaded
                 .catalog
@@ -1086,6 +1086,9 @@ impl ItemApp {
     }
 
     fn load_record(&mut self, record_index: usize) {
+        if let Some(loaded) = self.loaded.as_mut() {
+            loaded.restore_record(record_index);
+        }
         let Some(loaded) = self.loaded.as_ref() else {
             return;
         };
@@ -1093,11 +1096,10 @@ impl ItemApp {
             return;
         };
         let guid = record.guid.clone();
-        let node = loaded
-            .index
-            .node_for_record(record_index, record)
-            .or_else(|| loaded.index.first_node_for_guid(&guid));
-        let mut editor = match ItemEditor::load(&loaded.document, &guid) {
+        let Some(node) = loaded.index.node_for_record(record_index, record) else {
+            return;
+        };
+        let mut editor = match ItemEditor::load_node(&loaded.document, node) {
             Ok(editor) => editor,
             Err(error) => {
                 message_box(
@@ -1171,7 +1173,7 @@ impl ItemApp {
         self.add_to_history(&guid);
         self.editor = Some(editor);
         self.record_index = Some(record_index);
-        self.node = node;
+        self.node = Some(node);
         self.display_name = display_name;
         self.description = description.clone();
         self.description_source_text = description;
@@ -2361,6 +2363,10 @@ impl ItemApp {
         let Some(hwnd) = self.form.var_by_hwnd(target as HWND) else {
             return;
         };
+        if hwnd == "$BTFINDER" {
+            crate::settings_ui::choose_text_editor(self.form.hwnd, self.lang, &self.resources);
+            return;
+        }
         let command = if hwnd == "$BTFINDERCUR" {
             self.form.show_menu_at("$BTFINDERCUR", true)
         } else if hwnd == "$DEFTOOLS" {
@@ -2456,47 +2462,19 @@ impl ItemApp {
         }
     }
 
-    /// `LOADOBJECT($RES)` for a chosen GUID (72105–72174): hand off to the
-    /// owning main editor when the template belongs elsewhere, otherwise clear
-    /// this editor's quick files and load the Item record.
+    /// `LOADOBJECT` (72105) for a chosen GUID.
     fn load_search_result_guid(&mut self, guid: &str) {
-        let guid = guid.trim();
-        if guid.is_empty() {
-            return;
-        }
-        if let Some(kind) = crate::app::cross_editor_kind_for_guid(
-            self.loaded.as_ref(),
-            self.resources.editor_files.as_deref(),
+        let workspace = self.quick_workspace();
+        match load_object(
+            self.loaded.as_mut(),
+            &self.resources,
+            &workspace,
             guid,
             EditorKind::Item,
         ) {
-            let workspace = self.quick_workspace();
-            if let Some(quick_kind) = crate::app::quick_kind_for_editor(kind) {
-                let _ = crate::app::clear_quick_kind(&workspace, quick_kind);
-            }
-            crate::app::request_load_guid(guid);
-            self.request_editor(kind);
-            return;
-        }
-        let workspace = self.quick_workspace();
-        let _ = crate::app::clear_quick_kind(&workspace, crate::quicksave::QuickSaveKind::Item);
-        let index = self.loaded.as_ref().and_then(|loaded| {
-            loaded
-                .catalog
-                .assets
-                .iter()
-                .position(|asset| asset.guid == guid)
-        });
-        match index {
-            Some(index) => self.load_record(index),
-            None => {
-                message_box(
-                    self.form.hwnd,
-                    &format!("Asset {guid} is not in the loaded catalog."),
-                    APP_TITLE,
-                    0x40,
-                );
-            }
+            LoadTarget::Here(index) => self.load_record(index),
+            LoadTarget::Editor(kind) => self.request_editor(kind),
+            LoadTarget::Nowhere => {}
         }
     }
 
@@ -4173,83 +4151,14 @@ impl ItemApp {
         self.notice_status("Object reloaded from assets.xml (unsaved edits discarded).");
     }
 
-    /// `CHECKDEFBUTTONS` `$BTSWITCHLANG`: rebuild the native form in the other
-    /// language and re-sync the model (edits are preserved).
+    /// `$BTSWITCHLANG` (72187): ModTool starts again in the chosen language.
     fn switch_language(&mut self) {
-        self.close_item_preview();
-        // The help panel holds translated chrome/content; close it so the
-        // next `INFOBOX` reopens it in the new language (source SETLANG).
-        if let Some(panel) = self.help_panel.take() {
-            panel.close();
-        }
-        let new_lang = match self.lang {
-            Lang::English => Lang::German,
-            _ => Lang::English,
-        };
-        let new_texts = self.resources.load_texts(new_lang).unwrap_or_default();
-        let mut window = ITEM_WINDOW;
-        window.title = APP_TITLE;
-        let new_form = match NativeForm::create(
-            &window,
-            ITEM_CONTROLS,
-            ITEM_MENUS,
-            &self.resources,
-            new_lang,
-            CreateOptions {
-                position: match (self.opts.x, self.opts.y) {
-                    (Some(x), Some(y)) => Some((x, y)),
-                    _ => None,
-                },
-                owner: None,
-                manual_guid: self.opts.manual_guid,
-                hidden: true,
-                initial_text: &[],
-                owner_offset: None,
-            },
-        ) {
-            Ok(form) => form,
-            Err(error) => {
-                self.notice_status(&format!("Language switch failed: {error}"));
-                return;
-            }
-        };
-        let old_form = std::mem::replace(&mut self.form, new_form);
-        drop(old_form);
-        self.lang = new_lang;
-        self.texts = new_texts;
-        self.form.show();
-        self.initialise_controls();
-        if self.editor.is_some() {
-            // Refresh localized trigger labels from their GUIDs.
-            let guids = [
-                self.trigger.unhide_population.guid.clone(),
-                self.trigger.unlock_population.guid.clone(),
-                self.trigger.unhide_object.guid.clone(),
-                self.trigger.unlock_object.guid.clone(),
-            ];
-            let labels: Vec<String> = guids
-                .iter()
-                .map(|guid| {
-                    if guid.is_empty() {
-                        String::new()
-                    } else {
-                        self.text_for(guid)
-                    }
-                })
-                .collect();
-            if !guids[0].is_empty() {
-                self.trigger.unhide_population.label = labels[0].clone();
-            }
-            if !guids[1].is_empty() {
-                self.trigger.unlock_population.label = labels[1].clone();
-            }
-            if !guids[2].is_empty() {
-                self.trigger.unhide_object.label = labels[2].clone();
-            }
-            if !guids[3].is_empty() {
-                self.trigger.unlock_object.label = labels[3].clone();
-            }
-            self.sync_form_from_model();
+        let chosen =
+            crate::language_ui::choose_language(self.form.hwnd, self.lang, &self.resources);
+        if let Some(lang) = chosen {
+            self.lang = lang;
+            self.next_editor = None;
+            self.quit = true;
         }
     }
 
@@ -4941,12 +4850,6 @@ impl ItemApp {
     #[doc(hidden)]
     pub fn test_sync(&mut self) {
         self.sync_form_from_model();
-    }
-
-    /// Rebuild the form in the other language (same path as F7 / `$BTSWITCHLANG`).
-    #[doc(hidden)]
-    pub fn test_switch_language(&mut self) {
-        self.switch_language();
     }
 
     /// The GUI-only helper state `(craft_amount, base_residents, need_amount)`.
