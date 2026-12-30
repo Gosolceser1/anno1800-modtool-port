@@ -1510,10 +1510,7 @@ impl CreateModDialog {
                 .filter(|folder| folder.is_dir())
             {
                 if let Err(error) = fs::remove_dir_all(&folder) {
-                    self.push_notice(
-                        NoticeLevel::Error,
-                        format!("{}: {error}", folder.display()),
-                    );
+                    self.push_notice(NoticeLevel::Error, format!("{}: {error}", folder.display()));
                 }
             }
             self.duplicate_mods.retain(|existing| existing != name);

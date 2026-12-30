@@ -114,7 +114,7 @@ use crate::form::{Condition, ControlSpec, FontSpec, Kind, Lang, Rect, WindowSpec
 use crate::form_data::{PRODUCT_CONTROLS, PRODUCT_MENUS, PRODUCT_WINDOW};
 use crate::history_side::HistoryHost;
 use crate::html_ui::{HtmlCommand, HtmlPanel, HtmlPanelOptions};
-use crate::loader::{CatalogLoader, LoaderEvent};
+use crate::loader::{CatalogLoader, LoadTarget, LoaderEvent, load_object};
 use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages};
 use crate::picker_support;
 use crate::product::{
@@ -1998,16 +1998,11 @@ impl App {
             .or_else(|| std::env::var("MODTOOL_GUID").ok())
             .or_else(|| crate::save_tools::last_object(&self.resources, EditorKind::Product))
             .unwrap_or_else(|| DEFAULT_PRODUCT_GUID.to_owned());
-        let record_index = loaded
-            .catalog
-            .assets
-            .iter()
-            .position(|asset| asset.guid == requested)
-            .or_else(|| {
-                loaded.catalog.assets.iter().position(|asset| {
-                    asset.template == "Product" || asset.effective_template == "Product"
-                })
-            });
+        let record_index = loaded.find_object(&requested).or_else(|| {
+            loaded.catalog.assets.iter().position(|asset| {
+                asset.template == "Product" || asset.effective_template == "Product"
+            })
+        });
         let Some(record_index) = record_index else {
             return;
         };
@@ -2019,6 +2014,9 @@ impl App {
     }
 
     fn load_product_record(&mut self, record_index: usize, guid: &str, quiet_errors: bool) {
+        if let Some(loaded) = self.loaded.as_mut() {
+            loaded.restore_record(record_index);
+        }
         let Some(loaded) = self.loaded.as_ref() else {
             return;
         };
@@ -2034,29 +2032,25 @@ impl App {
                 self.current_icon = None;
                 self.add_to_history(&model.guid);
                 let home = crate::paths::uses_home();
-                if home && let Some(trigger) = crate::save_tools::find_triggers(
-                    self.form.hwnd,
-                    self.lang,
-                    &self.resources,
-                    &self.texts,
-                    &model.guid,
-                    &model.trigger,
-                    crate::trigger_output::AssetPoolScope::Default,
-                    false,
-                ) {
+                if home
+                    && let Some(trigger) = crate::save_tools::find_triggers(
+                        self.form.hwnd,
+                        self.lang,
+                        &self.resources,
+                        &self.texts,
+                        &model.guid,
+                        &model.trigger,
+                        crate::trigger_output::AssetPoolScope::Default,
+                        false,
+                    )
+                {
                     model.trigger = trigger;
                 }
                 // LOADMODTOOLDATA (48852)
-                let block = crate::save_tools::load_modtool_block(
-                    editor_files.as_deref(),
-                    &model.guid,
-                );
+                let block =
+                    crate::save_tools::load_modtool_block(editor_files.as_deref(), &model.guid);
                 if let Some(block) = &block {
-                    crate::save_tools::show_modtool_block(
-                        &self.form,
-                        self.lang,
-                        block,
-                    );
+                    crate::save_tools::show_modtool_block(&self.form, self.lang, block);
                     if let Some(state) = &block.data.trigger_state {
                         model.trigger = trigger_state_from_output(state, &self.texts);
                     }
@@ -3333,47 +3327,19 @@ impl App {
         }
     }
 
-    /// `LOADOBJECT($RES)` for a chosen GUID (72105–72174): hand off to the
-    /// owning main editor when the template belongs elsewhere, otherwise clear
-    /// this editor's quick files and load the Product record.
+    /// `LOADOBJECT` (72105) for a chosen GUID.
     fn load_search_result_guid(&mut self, guid: &str) {
-        let guid = guid.trim();
-        if guid.is_empty() {
-            return;
-        }
-        if let Some(kind) = cross_editor_kind_for_guid(
-            self.loaded.as_ref(),
-            self.resources.editor_files.as_deref(),
+        let workspace = self.quick_workspace();
+        match load_object(
+            self.loaded.as_mut(),
+            &self.resources,
+            &workspace,
             guid,
             EditorKind::Product,
         ) {
-            let workspace = self.quick_workspace();
-            if let Some(quick_kind) = quick_kind_for_editor(kind) {
-                let _ = clear_quick_kind(&workspace, quick_kind);
-            }
-            request_load_guid(guid);
-            self.request_editor(kind);
-            return;
-        }
-        let workspace = self.quick_workspace();
-        let _ = clear_quick_kind(&workspace, crate::quicksave::QuickSaveKind::Product);
-        let index = self.loaded.as_ref().and_then(|loaded| {
-            loaded
-                .catalog
-                .assets
-                .iter()
-                .position(|asset| asset.guid == guid)
-        });
-        match index {
-            Some(index) => self.load_product_record(index, guid, false),
-            None => {
-                message_box(
-                    self.form.hwnd,
-                    &format!("FileNameFromID: {guid}"),
-                    "ERROR",
-                    0x40,
-                );
-            }
+            LoadTarget::Here(index) => self.load_product_record(index, guid.trim(), false),
+            LoadTarget::Editor(kind) => self.request_editor(kind),
+            LoadTarget::Nowhere => {}
         }
     }
 
@@ -4537,14 +4503,13 @@ impl App {
         let mut notes: Vec<String> = Vec::new();
         // The original edits `Temp\\export\\current\\assets.xml`, a copy of the
         // loaded object with its template values (50405).
-        let (mut document, node) =
-            match model.export_copy(loaded, self.resources.editor_files.as_deref()) {
-                Ok(copy) => copy,
-                Err(error) => {
-                    message_box(self.form.hwnd, &error, "ERROR", 0x30);
-                    return None;
-                }
-            };
+        let (mut document, node) = match model.export_copy(loaded) {
+            Ok(copy) => copy,
+            Err(error) => {
+                message_box(self.form.hwnd, &error, "ERROR", 0x30);
+                return None;
+            }
+        };
         let copy = ProductModel {
             node,
             ..model.clone()
@@ -4571,24 +4536,21 @@ impl App {
         }
         // The description text itself goes to `texts_*.xml`; the asset only
         // stores its GUID (56063).
-        if let Err(error) =
-            copy.write_export_references(&mut document, exported_icon.as_deref())
-        {
+        if let Err(error) = copy.write_export_references(&mut document, exported_icon.as_deref()) {
             notes.push(format!("icon/description reference not written: {error}"));
         }
-        let asset_xml =
-            match modtool_anno::splitter::serialize_asset_xml(&document, node) {
-                Ok(xml) => xml,
-                Err(error) => {
-                    message_box(
-                        self.form.hwnd,
-                        &format!("Export failed while serializing the asset: {error}"),
-                        APP_TITLE,
-                        0x30,
-                    );
-                    return None;
-                }
-            };
+        let asset_xml = match modtool_anno::splitter::serialize_asset_xml(&document, node) {
+            Ok(xml) => xml,
+            Err(error) => {
+                message_box(
+                    self.form.hwnd,
+                    &format!("Export failed while serializing the asset: {error}"),
+                    APP_TITLE,
+                    0x30,
+                );
+                return None;
+            }
+        };
         let mod_guid = model.guid.parse::<u64>().unwrap_or(0);
         let is_new = mod_guid >= MOD_GUID_BASE;
         let mut output = String::new();

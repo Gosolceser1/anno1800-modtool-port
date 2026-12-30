@@ -48,7 +48,6 @@ fn settings(app_root: &Path) -> Settings {
 pub(crate) fn start_session(resources: &Resources) {
     let home = crate::paths::home(resources);
     let settings = settings(&home);
-    crate::loader::set_mod_assets_dir(home.join("EditorFiles").join("_tAll"));
     if let Err(error) = underscore_mods(
         &crate::paths::game_dir(resources),
         &crate::paths::new_mods_dir(resources),
@@ -339,10 +338,7 @@ pub(crate) fn append_export_triggers(
 
 /// `LOADMODTOOLDATA` (48852): what ModTool stored in a saved mod. `None` for
 /// the game's own objects.
-pub(crate) fn load_modtool_block(
-    editor_files: Option<&Path>,
-    guid: &str,
-) -> Option<ModToolBlock> {
+pub(crate) fn load_modtool_block(editor_files: Option<&Path>, guid: &str) -> Option<ModToolBlock> {
     let prefer_mods = crate::quickload::quickload_memory().prefer_mods;
     let file = crate::clonefarmfield_ui::find_field_wrapper(editor_files?, guid, prefer_mods)?;
     if !file.to_string_lossy().contains("_MOD].xml") {
@@ -356,11 +352,7 @@ pub(crate) fn load_modtool_block(
 
 /// The author in the title bar (48865) and the hint about an old version
 /// (48887).
-pub(crate) fn show_modtool_block(
-    form: &NativeForm,
-    lang: Lang,
-    block: &ModToolBlock,
-) {
+pub(crate) fn show_modtool_block(form: &NativeForm, lang: Lang, block: &ModToolBlock) {
     if let Some(author) = &block.data.author {
         form.set_text(
             "$G_LBAUTHOR",
@@ -438,15 +430,7 @@ pub(crate) fn after_save(
             // SCANOBJECTIO/ADDTOIMAGELIST: icons, regions and templates come
             // from the catalog.
             if let Some(loaded) = loaded {
-                for file in report.picked.iter().flat_map(|picked| &picked.editor_files) {
-                    let in_all = file
-                        .parent()
-                        .and_then(Path::file_name)
-                        .is_some_and(|name| name == "_tAll");
-                    if in_all && let Err(error) = loaded.add_mod_file(file) {
-                        eprintln!("warning: {error}");
-                    }
-                }
+                loaded.refresh_mods();
             }
         }
         Err(error) => eprintln!("warning: PICKUPMODS: {error}"),

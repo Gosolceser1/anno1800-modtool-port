@@ -33,7 +33,7 @@ pub struct IconContext<'a> {
 pub(crate) fn value(loaded: &LoadedCatalog, guid: &str, path: &[&str]) -> Option<String> {
     let mut guid = guid.trim().to_owned();
     for _ in 0..8 {
-        let node: NodeId = loaded.index.node_by_guid(&guid)?;
+        let node: NodeId = loaded.index.first_node_for_guid(&guid)?;
         let document = &loaded.document;
         if let Some(text) = document
             .find_path(node, path)

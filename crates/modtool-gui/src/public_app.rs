@@ -204,7 +204,7 @@ use crate::form::{Kind, Lang, MenuItemSpec, MenuSpec, translate};
 use crate::form_data_public::{PUBLIC_CONTROLS, PUBLIC_MENUS, PUBLIC_WINDOW};
 use crate::history_side::HistoryHost;
 use crate::html_ui::{HtmlCommand, HtmlPanel, HtmlPanelOptions};
-use crate::loader::{CatalogLoader, LoadedCatalog, LoaderEvent};
+use crate::loader::{CatalogLoader, LoadTarget, LoadedCatalog, LoaderEvent, load_object};
 use crate::model_viewer::{
     ModelViewer, ModelViewerOptions, model_viewer_button_image, open_model_viewer,
 };
@@ -1157,11 +1157,7 @@ impl PublicApp {
             return;
         };
         let requested = self.requested_guid();
-        let mut record_index = loaded
-            .catalog
-            .assets
-            .iter()
-            .position(|asset| asset.guid == requested);
+        let mut record_index = loaded.find_object(&requested);
         if record_index.is_none() {
             record_index = loaded
                 .catalog
@@ -1199,6 +1195,9 @@ impl PublicApp {
     /// Bind catalog record `record_index`: `LOADPUBLICXML` 60261-60571 with
     /// the `MENUSUSING` / `GETMODELID` / `GETEFFECTLISTS` cache lookups.
     fn load_record(&mut self, record_index: usize) -> bool {
+        if let Some(loaded) = self.loaded.as_mut() {
+            loaded.restore_record(record_index);
+        }
         let Some(loaded) = self.loaded.as_ref() else {
             return false;
         };
@@ -3160,49 +3159,21 @@ impl PublicApp {
         }
     }
 
-    /// `LOADOBJECT($RES)` for a chosen GUID (72105–72174): hand off to the
-    /// owning main editor when the template belongs elsewhere, otherwise clear
-    /// this editor's quick files and load the Public record.
+    /// `LOADOBJECT` (72105) for a chosen GUID.
     fn load_search_result_guid(&mut self, guid: &str) {
-        let guid = guid.trim();
-        if guid.is_empty() {
-            return;
-        }
-        if let Some(kind) = crate::app::cross_editor_kind_for_guid(
-            self.loaded.as_ref(),
-            self.resources.editor_files.as_deref(),
+        let workspace = self.quick_workspace();
+        match load_object(
+            self.loaded.as_mut(),
+            &self.resources,
+            &workspace,
             guid,
             EditorKind::Public,
         ) {
-            let workspace = self.quick_workspace();
-            if let Some(quick_kind) = crate::app::quick_kind_for_editor(kind) {
-                let _ = crate::app::clear_quick_kind(&workspace, quick_kind);
-            }
-            crate::app::request_load_guid(guid);
-            self.request_editor(kind);
-            return;
-        }
-        let workspace = self.quick_workspace();
-        let _ = crate::app::clear_quick_kind(&workspace, crate::quicksave::QuickSaveKind::Public);
-        let index = self.loaded.as_ref().and_then(|loaded| {
-            loaded
-                .catalog
-                .assets
-                .iter()
-                .position(|asset| asset.guid == guid)
-        });
-        match index {
-            Some(index) => {
+            LoadTarget::Here(index) => {
                 let _ = self.load_record(index);
             }
-            None => {
-                message_box(
-                    self.form.hwnd,
-                    &format!("Asset {guid} is not in the loaded catalog."),
-                    APP_TITLE,
-                    0x40,
-                );
-            }
+            LoadTarget::Editor(kind) => self.request_editor(kind),
+            LoadTarget::Nowhere => {}
         }
     }
 
@@ -5850,4 +5821,3 @@ fn shell_open(target: &str) {
         )
     };
 }
-

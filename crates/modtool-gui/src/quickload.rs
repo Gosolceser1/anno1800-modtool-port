@@ -563,6 +563,11 @@ pub fn reset_quickload_memory() {
     QUICKLOAD_MEMORY.with(|memory| *memory.borrow_mut() = QuickLoadMemory::default());
 }
 
+/// `$G_PREFER_MODS = 1` (58477): a double click in the history opens the mod.
+pub(crate) fn prefer_mods() {
+    update_quickload_memory(|memory| memory.prefer_mods = true);
+}
+
 /// `$G_HIDE_UNSUPPORTED`: the INI value, or what the count button was set to
 /// since the start.
 fn hide_unsupported_setting(resources: &Resources) -> bool {

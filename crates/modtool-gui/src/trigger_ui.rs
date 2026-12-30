@@ -759,7 +759,15 @@ pub fn resolve_triggers_with_picker(
     texts: &GameTexts,
 ) -> Result<TriggerFindReport, String> {
     find_triggers_with_picker(
-        parent, lang, resources, store, pools, target, true, initial_state, texts,
+        parent,
+        lang,
+        resources,
+        store,
+        pools,
+        target,
+        true,
+        initial_state,
+        texts,
     )
 }
 
