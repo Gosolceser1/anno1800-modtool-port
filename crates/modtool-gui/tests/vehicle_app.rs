@@ -469,6 +469,9 @@ fn buttons_and_fields_change_the_ship() {
         app.test_click("$ATTACKABLEPROPERTIES[5]");
         assert_fields(&app, &[("$ATTACKABLEPROPERTIES[5]", expected)]);
     }
+    app.test_form().set_text("$ATTACKABLEPROPERTIES[5]", "");
+    app.test_click("$ATTACKABLEPROPERTIES[5]");
+    assert_fields(&app, &[("$ATTACKABLEPROPERTIES[5]", "1")]);
 
     app.test_form().comboex_select("$CPROJECTILE", 1);
     assert_ne!(ship(&app).projectile, "");
