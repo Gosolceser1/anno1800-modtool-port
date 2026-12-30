@@ -94,7 +94,7 @@ fn region_file(folder: &Path, region: &str) -> Option<PathBuf> {
 
 fn read(path: &Path) -> Result<Document, String> {
     let failed = |error: &dyn std::fmt::Display| format!("{}: {error}", path.display());
-    let text = fs::read_to_string(path).map_err(|error| failed(&error))?;
+    let text = modtool_core::autoit::read_text(path).map_err(|error| failed(&error))?;
     Document::parse(&text).map_err(|error| failed(&error))
 }
 

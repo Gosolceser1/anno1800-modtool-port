@@ -1651,7 +1651,7 @@ fn run_editor(options: LaunchOptions) -> Result<Left, String> {
             run(BuildingApp::new(options, kind)?, BuildingApp::run_loop)
         }
         EditorKind::Item => {
-            use crate::item_app::ItemApp as Editor;
+            use crate::item::ItemApp as Editor;
             run(Editor::new(options)?, Editor::run_loop)
         }
         EditorKind::Vehicle => {
@@ -2945,23 +2945,8 @@ impl App {
         }
     }
 
-    /// Writable `DemandLayout` for the `$PRODPOP*` editor: the sandbox
-    /// `<settings-app-root>/product-demand` gets a copy of the shipped
-    /// `EditorFiles/Population` inputs once (`Temp/Population` is the working
-    /// copy created by `REFRESHDEMAND`).
-    fn demand_layout(&self) -> crate::demand_ui::DemandLayout {
-        let root = crate::paths::home(&self.resources);
-        if let Some(shipped) = self.resources.editor_files.as_ref() {
-            let _ = copy_sandbox_tree(
-                &shipped.join("Population"),
-                &root.join("EditorFiles").join("Population"),
-            );
-        }
-        crate::demand_ui::DemandLayout::new(root)
-    }
-
-    /// `LOADPRODUCTXML` → `REFRESHDEMAND(0)` (50421): the consumers of the
-    /// loaded product.
+    /// `LOADPRODUCTXML` → `REFRESHDEMAND(0)` (50421) + `REFRESHDEMANDVALUES`
+    /// (50199–50270): rebuild the demand editor for the current model.
     fn refresh_demand_panel(&mut self) {
         let Some(model) = self.model.as_ref() else {
             self.demand = None;
@@ -2969,7 +2954,7 @@ impl App {
         };
         let guid = model.guid.clone();
         let is_abstract = model.abstract_good;
-        let layout = self.demand_layout();
+        let layout = demand_layout(&self.resources);
         let mut demand = crate::product_demand::PopulationDemandEditor::new(layout);
         demand.reload_texts(&self.resources, self.lang);
         demand.set_product_guid(&guid);
