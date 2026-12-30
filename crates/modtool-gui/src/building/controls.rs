@@ -24,6 +24,7 @@ impl BuildingApp {
             },
         );
         form.set_text("$BTTEMPLATE", &model.template);
+        form.update_tip("$BTTEMPLATE", &format!("Template: {}", model.template));
         let sound = if model.sound_guid == model.guid {
             model.name.clone()
         } else {
