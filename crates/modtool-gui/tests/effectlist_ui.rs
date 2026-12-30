@@ -6,9 +6,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use modtool_gui::desaturate::{is_desaturated, set_test_setting};
-use modtool_gui::dialogs::{
-    set_used_guids, used_guids,
-};
+use modtool_gui::dialogs::{set_used_guids, used_guids};
 use modtool_gui::effectlist_ui::{
     ADD_OBJECTS_FILTER, EFFECT_LISTS_FILTER, EffectListDialog, EffectListOptions,
     effect_list_dialog, peek_guids_choice, peek_list_rows, read_effect_targets, trace_guid_rows,

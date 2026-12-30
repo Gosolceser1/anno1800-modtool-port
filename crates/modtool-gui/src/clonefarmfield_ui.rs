@@ -158,9 +158,7 @@ use crate::form::{ControlSpec, FontSpec, Kind, Lang, WindowSpec, translate};
 use crate::form_data_extra::form as extra_form;
 use crate::infomsg_ui::{COL_GREEN, InfoMsg, InfoMsgOptions};
 use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages};
-use crate::packaging::{
-    ASSETS_XML_RELATIVE_PATH, sanitize_mod_folder_name,
-};
+use crate::packaging::{ASSETS_XML_RELATIVE_PATH, sanitize_mod_folder_name};
 use crate::resources::Resources;
 use crate::texts::GameTexts;
 
@@ -312,13 +310,14 @@ pub fn find_field_wrapper(editor_files: &Path, id: &str, prefer_mods: bool) -> O
         .ok()?
         .flatten()
         .map(|entry| entry.path())
-        .filter(|path| path.is_file())
         .filter(|path| {
             path.file_name().is_some_and(|name| {
                 let name = name.to_string_lossy();
                 name.starts_with(&prefix) && name.to_ascii_lowercase().ends_with(".xml")
             })
         })
+        // Last: this opens the file, and there are more than 11,000.
+        .filter(|path| path.is_file())
         .collect();
     candidates.sort();
     let is_mod = |path: &Path| {

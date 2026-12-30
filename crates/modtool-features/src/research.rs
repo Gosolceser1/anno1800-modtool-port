@@ -154,6 +154,7 @@
 //! * `TEXTFORID` label localisation: list labels are the English quality names;
 //!   the GUI translates them as `GUI_TRANSLATE` did.
 
+pub use modtool_core::autoit::autoit_int;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -332,34 +333,6 @@ fn io_error(path: &Path, source: io::Error) -> ResearchError {
 // ---------------------------------------------------------------------------
 // Pure time helpers (MINTOSEC 69376 / SECTOMIN 69385)
 // ---------------------------------------------------------------------------
-
-/// AutoIt `Int()`-style leading-integer conversion: skip whitespace, accept an
-/// optional sign and read the decimal digits; anything else is `0`.
-pub fn autoit_int(text: &str) -> i64 {
-    let trimmed = text.trim_start();
-    let bytes = trimmed.as_bytes();
-    let mut index = 0;
-    let mut sign = 1i64;
-    if index < bytes.len() && (bytes[index] == b'+' || bytes[index] == b'-') {
-        if bytes[index] == b'-' {
-            sign = -1;
-        }
-        index += 1;
-    }
-    let start = index;
-    let mut value: i64 = 0;
-    while index < bytes.len() && bytes[index].is_ascii_digit() {
-        value = value
-            .saturating_mul(10)
-            .saturating_add(i64::from(bytes[index] - b'0'));
-        index += 1;
-    }
-    if index == start {
-        0
-    } else {
-        value.saturating_mul(sign)
-    }
-}
 
 /// `MINTOSEC($INPUT)` (source 69376–69383): parse a minutes/seconds text into
 /// seconds. Returns `0` for non-positive input.

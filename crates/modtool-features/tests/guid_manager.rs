@@ -6,10 +6,10 @@ use std::path::Path;
 use modtool_features::guid::{
     ASSETS_XML_RELATIVE, CACHE_FILE_NAME, FixScope, GUID_MIN, GuidCache, GuidField,
     GuidManagerError, LANGUAGE_TEXT_FILES, PARTICIPANTS, Region, ReleaseRoots, UsedGuidsSource,
-    add_guids_from_texts_file, add_used_guid, change_mod_guid, convert_guid, default_workforce_catalog,
-    fix_double_guids, guid_check, is_free_guid, is_sep_mod, load_used_guids, read_xml_list_guids,
-    mod_guids, release_unused_guids, resolve_mod_folder, scan_double_guids,
-    valid_guid,
+    add_guids_from_texts_file, add_used_guid, change_mod_guid, convert_guid,
+    default_workforce_catalog, fix_double_guids, guid_check, is_free_guid, is_sep_mod,
+    load_used_guids, mod_guids, read_xml_list_guids, release_unused_guids, resolve_mod_folder,
+    scan_double_guids, valid_guid,
 };
 use modtool_mods::guid::{DEFAULT_BASE_GUID, Guid, GuidRegistry, LEGACY_RESERVED_GUIDS};
 

@@ -4,12 +4,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use modtool_features::modmanager::{
-    AnnoModsFilter, CompatibilityList, ModListIcon, ModManager,
-    ModManagerError, ModOrigin, NameGuid, PickupLayout, anno_mods, assets_xml_in, composer_type,
-    get_anno_mods, get_mod_type, is_sep_mod, list_icon, 
-    mod_delete, mod_find, mod_get_guid, mod_name_guid, mod_read_tag, pickup_folder, pickup_mods,
-    pickup_mods_internal, read_mod_tag, refresh_modman_lists, sorter, underscore_mods,
-    underscore_mods_dir, underscore_rename_target, validate_mod_folder_name,
+    AnnoModsFilter, CompatibilityList, ModListIcon, ModManager, ModManagerError, ModOrigin,
+    NameGuid, PickupLayout, anno_mods, assets_xml_in, composer_type, get_anno_mods, get_mod_type,
+    is_sep_mod, list_icon, mod_delete, mod_find, mod_get_guid, mod_name_guid, mod_read_tag,
+    pickup_folder, pickup_mods, pickup_mods_internal, read_mod_tag, refresh_modman_lists, sorter,
+    underscore_mods, underscore_mods_dir, underscore_rename_target, validate_mod_folder_name,
 };
 use modtool_features::translation::GameTextDictionary;
 
@@ -1158,11 +1157,17 @@ fn modmanager_active_passive_source_operations() {
     assert_eq!(mgr.target_name(&pkg_plain, false), "-__pkg_plain");
     assert_eq!(mgr.target_name(&pkg_plain, true), "__pkg_plain");
     assert_eq!(mgr.target_name(&pkg_mod, true), "_pkg_mod");
-    assert_eq!(mgr.target_name(&packages.join("__pkg_mod"), true), "_pkg_mod");
+    assert_eq!(
+        mgr.target_name(&packages.join("__pkg_mod"), true),
+        "_pkg_mod"
+    );
     let unsorted = mgr.clone().with_modtool_first(false);
     assert_eq!(unsorted.target_name(&pkg_plain, false), "-pkg_plain");
     assert_eq!(unsorted.target_name(&packages.join("_x"), true), "x");
-    let package = [("modtool.tag", "[ModTool]\nMOD package\n"), ("package_dir.txt", "pkg_plain\n")];
+    let package = [
+        ("modtool.tag", "[ModTool]\nMOD package\n"),
+        ("package_dir.txt", "pkg_plain\n"),
+    ];
     for name in ["-__pkg_plain", "__pkg_plain"] {
         for (file, text) in package {
             write_file(&mgr.mods_dir().join(name).join(file), text.as_bytes());

@@ -137,7 +137,11 @@ impl ComposerDialog {
                 ..ListRow::default()
             };
             std::iter::once(up)
-                .chain(self.staged_mods().into_iter().map(|name| mod_row(&stage, name)))
+                .chain(
+                    self.staged_mods()
+                        .into_iter()
+                        .map(|name| mod_row(&stage, name)),
+                )
                 .collect()
         } else {
             list_child_dirs(&self.manager.packages_dir)
@@ -193,8 +197,7 @@ impl ComposerDialog {
                 *shown = folder;
             }
         };
-        let (mut shown_mod, mut shown_package) =
-            (self.shown_mod.take(), self.shown_package.take());
+        let (mut shown_mod, mut shown_package) = (self.shown_mod.take(), self.shown_package.take());
         show(MODS_TEXT, &mods, mod_name, &mut shown_mod);
         show(PACKAGES_TEXT, &packages, package, &mut shown_package);
         self.shown_mod = shown_mod;
@@ -269,7 +272,8 @@ impl ComposerDialog {
             ("Delete package", "Extract package")
         };
         self.form.set_visible_var("$BTSAVEPCK", open);
-        self.form.update_tip("$BTREMPCK", &translate(self.lang, delete));
+        self.form
+            .update_tip("$BTREMPCK", &translate(self.lang, delete));
         self.form
             .update_tip("$BTUNPACKPCK", &translate(self.lang, extract));
     }
@@ -305,9 +309,9 @@ impl ComposerDialog {
     pub fn new_package(&mut self) -> bool {
         let hwnd = self.form.hwnd;
         let default = last_user_input();
-        let Some(name) =
-            self.messages
-                .prompt(hwnd, "Enter MOD package name", &default, true)
+        let Some(name) = self
+            .messages
+            .prompt(hwnd, "Enter MOD package name", &default, true)
         else {
             return false;
         };
@@ -385,7 +389,8 @@ impl ComposerDialog {
     /// replace it when everything worked.
     fn write_package(&self, name: &str, keep_description: bool) -> Result<(), String> {
         let stage = self.stage();
-        let temp = tempfile::tempdir_in(self.manager.temp_dir()).map_err(|error| error.to_string())?;
+        let temp =
+            tempfile::tempdir_in(self.manager.temp_dir()).map_err(|error| error.to_string())?;
         let folder = temp.path().join("package");
         let mods = self.staged_mods();
         let lines: Vec<String> = mods

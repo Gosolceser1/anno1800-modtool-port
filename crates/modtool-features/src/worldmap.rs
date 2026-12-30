@@ -4352,7 +4352,7 @@ impl WorldMapEditor {
             self.selected_session = None;
             self.selected_connection = None;
             self.route.clear();
-                if fc_restored {
+            if fc_restored {
                 // Rebuild the working XML from the restored .fc so the model
                 // reflects the discarded state before the XML is removed.
                 let fc_bytes = fs::read(self.layout.fc_path())

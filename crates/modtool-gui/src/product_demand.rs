@@ -207,6 +207,7 @@
 //!     (71573–71595) are not part of the pure state changes (`adjust_amount`
 //!     returns the new value immediately).
 
+pub use modtool_core::autoit::{autoit_int, autoit_round};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -384,26 +385,6 @@ fn parse_autoit_number(text: &str) -> Option<f64> {
         }
     }
     trimmed[..index].parse::<f64>().ok()
-}
-
-fn autoit_int(text: &str) -> i64 {
-    match parse_autoit_number(text) {
-        Some(value) if value.is_finite() => value.trunc() as i64,
-        _ => 0,
-    }
-}
-
-/// AutoIt `Round()` for a finite `f64` (nearest integer, ties away from
-/// zero).
-pub fn autoit_round(value: f64) -> i64 {
-    if !value.is_finite() {
-        return 0;
-    }
-    if value >= 0.0 {
-        (value + 0.5).floor() as i64
-    } else {
-        (value - 0.5).ceil() as i64
-    }
 }
 
 fn format_autoit_number(value: f64) -> String {

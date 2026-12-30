@@ -437,10 +437,7 @@ impl Tools<'_> {
 
 /// A separate copy of an asset to edit (`Temp\export\current\assets.xml`): the
 /// merged `EditorFiles\_tAll` file or, without it, the catalog entry.
-pub(crate) fn asset_copy(
-    loaded: &LoadedCatalog,
-    guid: &str,
-) -> Result<(Document, NodeId), String> {
+pub(crate) fn asset_copy(loaded: &LoadedCatalog, guid: &str) -> Result<(Document, NodeId), String> {
     let node = loaded
         .find_object(guid)
         .and_then(|record| {
@@ -467,11 +464,28 @@ pub(crate) fn write_current_asset(resources: &Resources, guid: &str, asset_xml: 
     let xml = format!(
         "<ModOps>\r\n<ModOp GUID='{guid}' Type=\"Replace\" Path=\"/\">\r\n{asset_xml}\r\n</ModOp>\r\n</ModOps>\r\n"
     );
-    if let Err(error) = fs::create_dir_all(&folder)
-        .and_then(|()| fs::write(folder.join("assets.xml"), xml))
+    if let Err(error) =
+        fs::create_dir_all(&folder).and_then(|()| fs::write(folder.join("assets.xml"), xml))
     {
         eprintln!("warning: {}: {error}", folder.display());
     }
+}
+
+/// The `<Asset>` in `Temp\export\current\assets.xml`. Saving starts from it
+/// (56030, 56371, 59418), so changes made in the text editor are kept.
+pub(crate) fn read_current_asset(resources: &Resources) -> Option<String> {
+    if !crate::paths::uses_home() {
+        return None;
+    }
+    let path = crate::paths::home(resources).join("Temp/export/current/assets.xml");
+    asset_in_file(&path)
+}
+
+fn asset_in_file(path: &Path) -> Option<String> {
+    let document = Document::parse(&fs::read_to_string(path).ok()?).ok()?;
+    let root = document.root_element()?;
+    let asset = document.descendants_named(root, "Asset").next()?;
+    serialize_asset_xml(&document, asset).ok()
 }
 
 /// `GETMODELID` (47529): the first asset, in the order of the `_tAll` file
@@ -743,9 +757,7 @@ pub(crate) fn splitter_readonly_source(
 }
 
 /// The mod folders of ModTool and the game with the user's load order.
-pub(crate) fn mod_tools_manager(
-    resources: &Resources,
-) -> modtool_features::modmanager::ModManager {
+pub(crate) fn mod_tools_manager(resources: &Resources) -> modtool_features::modmanager::ModManager {
     let home = crate::paths::home(resources);
     let settings = modtool_features::settings::Settings::load(&home)
         .map(|load| load.settings)
@@ -938,4 +950,20 @@ pub(crate) fn trigger_output_state_from_ui(
 pub(crate) fn clear_quick_sandbox(resources: &Resources) {
     let workspace = crate::quicksave::QuickSaveWorkspace::new(crate::paths::home(resources));
     let _ = crate::quicksave::clear_quick_files(&workspace);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_working_copy_keeps_changes_made_in_a_text_editor() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("assets.xml");
+        assert_eq!(asset_in_file(&file), None);
+        let xml = "<ModOps>\r\n<ModOp GUID='1' Type=\"Replace\" Path=\"/\">\r\n<Asset><Values><Mine>7</Mine></Values></Asset>\r\n</ModOp>\r\n</ModOps>";
+        fs::write(&file, xml).unwrap();
+        let asset = asset_in_file(&file).unwrap();
+        assert!(asset.starts_with("<Asset>") && asset.contains("<Mine>7</Mine>"));
+    }
 }

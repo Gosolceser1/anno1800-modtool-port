@@ -1551,7 +1551,12 @@ pub fn run(options: LaunchOptions) -> Result<(), String> {
         if crate::paths::uses_home() {
             crate::save_tools::start_session(&resources);
         }
-        crate::loading_screen::show(options.editor, old_window(&old_editor), options.lang, &resources);
+        crate::loading_screen::show(
+            options.editor,
+            old_window(&old_editor),
+            options.lang,
+            &resources,
+        );
         drop(old_editor.take());
         // Closes the title splash.
         drop(started);
@@ -2553,18 +2558,19 @@ impl App {
     }
 
     fn handle_notify(&mut self, id: u32, code: u32) {
+        const NM_CLICK: i32 = -2;
         const NM_DBLCLK: i32 = -3;
         match self.form.var_by_control_id(id) {
             // 71639: a click or a new selection
             Some("$LPRODUCTLISTS") if matches!(code as i32, -2 | -101) => {
                 self.select_warehouse_row();
             }
-            Some("$PRODPOP_LRESIDENTSLIST") => {
-                self.select_demand_row_from_list();
-                if code as i32 == NM_DBLCLK {
-                    self.ask_residents_max();
-                }
-            }
+            // 45096: only a click shows the values
+            Some("$PRODPOP_LRESIDENTSLIST") => match code as i32 {
+                NM_CLICK => self.select_demand_row_from_list(),
+                NM_DBLCLK => self.ask_residents_max(),
+                _ => {}
+            },
             _ => {}
         }
     }
@@ -2965,8 +2971,8 @@ impl App {
         crate::demand_ui::DemandLayout::new(root)
     }
 
-    /// `LOADPRODUCTXML` → `REFRESHDEMAND(0)` (50421) + `REFRESHDEMANDVALUES`
-    /// (50199–50270): rebuild the demand editor for the current model.
+    /// `LOADPRODUCTXML` → `REFRESHDEMAND(0)` (50421): the consumers of the
+    /// loaded product.
     fn refresh_demand_panel(&mut self) {
         let Some(model) = self.model.as_ref() else {
             self.demand = None;
@@ -3009,8 +3015,9 @@ impl App {
         }
     }
 
-    /// `REFRESHDEMAND(0)` (50327–50369): rebuild `$PRODPOP_LRESIDENTSLIST`,
-    /// select the first row and run `REFRESHDEMANDVALUES`.
+    /// `REFRESHDEMAND(0)` (50327–50369): rebuild `$PRODPOP_LRESIDENTSLIST` and
+    /// select the first row. Its values are shown when it is clicked; until
+    /// then the amount is the one of the last population.
     fn reload_demand_rows(&mut self) {
         let result = {
             let Some(demand) = self.demand.as_mut() else {
@@ -3038,12 +3045,14 @@ impl App {
                 if let Some(index) = selected {
                     self.form.listview_select("$PRODPOP_LRESIDENTSLIST", index);
                 }
+                if let Some(amount) = &report.amount_override {
+                    self.form.set_text("$PRODPOPVALUES[1]", amount);
+                }
             }
             Err(_) => {
                 self.render_demand_rows(&[]);
             }
         }
-        self.render_demand_values();
     }
 
     /// `REFRESHDEMANDVALUES()` (50199–50270): caption, inputs, enable state
@@ -3237,6 +3246,7 @@ impl App {
             crate::save_tools::refresh_build_menus(&self.resources, &home);
         }
         self.reload_demand_rows();
+        self.render_demand_values();
         self.update_demand_preview();
     }
 
@@ -3677,7 +3687,9 @@ impl App {
         let mut notes: Vec<String> = Vec::new();
         // The original edits `Temp\\export\\current\\assets.xml`, a copy of the
         // loaded object with its template values (50405).
-        let (mut document, node) = match model.export_copy(loaded) {
+        let working_copy = crate::editor_tools::read_current_asset(&self.resources)
+            .and_then(|xml| modtool_core::asset_xml::Document::parse(&xml).ok());
+        let (mut document, node) = match model.export_copy(loaded, working_copy) {
             Ok(copy) => copy,
             Err(error) => {
                 message_box(self.form.hwnd, &error, "ERROR", 0x30);

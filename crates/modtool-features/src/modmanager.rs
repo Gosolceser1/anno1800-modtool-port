@@ -9,6 +9,7 @@
 //! * Folder names and GUIDs from lists are checked before anything is deleted,
 //!   and links are never followed.
 
+use modtool_core::autoit::autoit_int;
 use std::collections::BTreeSet;
 use std::fs;
 use std::io;
@@ -103,30 +104,6 @@ fn is_not_found(error: &io::Error) -> bool {
 /// otherwise the empty string.
 pub fn sorter(modtool_first: bool) -> &'static str {
     if modtool_first { "_" } else { "" }
-}
-
-/// AutoIt `Int()`-style integer conversion (leading whitespace, optional
-/// sign, leading ASCII digits; no digits → `0`).
-fn autoit_int(value: &str) -> i64 {
-    let trimmed = value.trim_start();
-    let mut chars = trimmed.chars().peekable();
-    let mut sign = 1i64;
-    if let Some(&first) = chars.peek() {
-        if first == '-' {
-            sign = -1;
-            chars.next();
-        } else if first == '+' {
-            chars.next();
-        }
-    }
-    let digits: String = chars.take_while(char::is_ascii_digit).collect();
-    if digits.is_empty() {
-        return 0;
-    }
-    digits
-        .parse::<i64>()
-        .map(|value| value.saturating_mul(sign))
-        .unwrap_or(if sign < 0 { i64::MIN } else { i64::MAX })
 }
 
 /// Case-insensitive substring test (AutoIt `StringInStr` default).

@@ -97,7 +97,14 @@ fn open(editor: EditorKind, lang: Lang, resources: &Resources) -> Result<NativeF
         ..CreateOptions::default()
     };
     let controls = controls(table.controls, picture);
-    let form = NativeForm::create(&table.window, controls, table.menus, resources, lang, options)?;
+    let form = NativeForm::create(
+        &table.window,
+        controls,
+        table.menus,
+        resources,
+        lang,
+        options,
+    )?;
     if let Some(image) = resources
         .res_file(picture)
         .and_then(|file| crate::icon_ui::decode_image(&file).ok())

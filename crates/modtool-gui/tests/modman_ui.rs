@@ -15,7 +15,8 @@ use tempfile::TempDir;
 use windows_sys::Win32::Foundation::{HWND, LPARAM};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GW_OWNER, GetClassNameW, GetDlgItem, GetWindow, IsWindowVisible, PostMessageW, WM_COMMAND,
+    EnumWindows, GW_OWNER, GetClassNameW, GetDlgItem, GetWindow, IsWindowVisible, PostMessageW,
+    WM_COMMAND,
 };
 
 const ASSETS: &str = "data/config/export/main/asset/assets.xml";
@@ -76,7 +77,12 @@ fn send(dialog: &mut impl ToolDialog, var: &str, code: u32) -> bool {
         dialog.handle_event(event);
     }
     dialog.handle_event(UiEvent::Notify { window, id, code })
-        | (code == 0 && dialog.handle_event(UiEvent::Command { window, id, code: 0 }))
+        | (code == 0
+            && dialog.handle_event(UiEvent::Command {
+                window,
+                id,
+                code: 0,
+            }))
 }
 
 fn click(dialog: &mut impl ToolDialog, var: &str) -> bool {
@@ -122,7 +128,10 @@ fn manager_lists_mods_and_switches_the_source() {
     make_mod(&manager.bonus_mods_dir, "Bonus", "1400000003");
     make_mod(&manager.mods_dir(), "_Active", "1400000004");
     make_mod(&manager.mods_dir(), "-_Inactive", "1400000005");
-    write(&manager.mods_dir().join("_Active/modtool.desc"), "two\nlines");
+    write(
+        &manager.mods_dir().join("_Active/modtool.desc"),
+        "two\nlines",
+    );
     let mut dialog = ModManDialog::open(
         std::ptr::null_mut(),
         Lang::English,
@@ -138,7 +147,12 @@ fn manager_lists_mods_and_switches_the_source() {
     assert_eq!(dialog.form.listview_cell("$LACTIVE", 0, 1), "ModTool");
     assert_eq!(dialog.form.listview_cell("$LACTIVE", 0, 2), "Product");
     assert_eq!(dialog.form.text("$LBLMODTOOL"), "ModTool-Packages (1/3)");
-    assert!(dialog.form.text("$LBLSOURCE").ends_with("new_mods_packages"));
+    assert!(
+        dialog
+            .form
+            .text("$LBLSOURCE")
+            .ends_with("new_mods_packages")
+    );
 
     select(&mut dialog, "$LACTIVE", "_Active");
     assert_eq!(dialog.form.text("$EACTIVEMOD"), "two\r\nlines\r\n");
@@ -187,7 +201,10 @@ fn manager_installs_switches_renames_and_deletes_mods() {
     assert_eq!(dialog.messages.last(), Some("Overwrite existing mods?"));
     assert!(mods.join("-_Beer/old.txt").is_file());
     click(&mut dialog, "$BTADDMOD");
-    assert!(!mods.join("-_Beer/old.txt").exists(), "the folder is replaced");
+    assert!(
+        !mods.join("-_Beer/old.txt").exists(),
+        "the folder is replaced"
+    );
 
     // The description goes to the mod it was loaded from.
     type_text(&mut dialog, "$EPASSIVEMOD", "my beer");
@@ -210,7 +227,10 @@ fn manager_installs_switches_renames_and_deletes_mods() {
 
     dialog.messages.answer(Some("_Ale"));
     dialog.rename(List::Inactive);
-    assert!(mods.join("-_Ale").is_dir(), "the user does not see the dash");
+    assert!(
+        mods.join("-_Ale").is_dir(),
+        "the user does not see the dash"
+    );
     dialog.messages.answer(Some("a:b"));
     dialog.rename(List::Inactive);
     assert_eq!(dialog.messages.last(), Some("Illegal name: -a:b"));
@@ -277,7 +297,10 @@ fn composer_packs_adds_removes_and_unpacks_mods() {
     let package = manager.packages_dir.join("Drinks");
     let read = |file: &str| fs::read_to_string(package.join(file)).unwrap();
     assert_eq!(read("package_dir.txt"), "_Beer\r\n_Rum\r\n");
-    assert_eq!(read("modtool.desc"), "_Beer (Product)\r\n_Rum (Product)\r\n");
+    assert_eq!(
+        read("modtool.desc"),
+        "_Beer (Product)\r\n_Rum (Product)\r\n"
+    );
     assert_eq!(read("modtool.tag"), "[ModTool]\r\nMOD package");
     let assets = read(ASSETS);
     assert!(assets.contains("1400000002") && assets.contains("1400000003"));
@@ -287,7 +310,10 @@ fn composer_packs_adds_removes_and_unpacks_mods() {
     // Leaving through ".." and opening again shows the same mods.
     select(&mut dialog, "$LPACKAGES", "..");
     send(&mut dialog, "$LPACKAGES", NM_DBLCLK);
-    assert_eq!(names(&dialog.form, "$LPACKAGES"), ["Drinks", "Empty", "Old"]);
+    assert_eq!(
+        names(&dialog.form, "$LPACKAGES"),
+        ["Drinks", "Empty", "Old"]
+    );
     assert!(!manager.temp_dir().join("pack7z").exists());
     assert_eq!(
         dialog.form.text("$EPACKAGEDESC"),
@@ -304,7 +330,12 @@ fn composer_packs_adds_removes_and_unpacks_mods() {
     click(&mut dialog, "$BTREMPCK");
     assert_eq!(names(&dialog.form, "$LPACKAGES"), ["..", "_Rum"]);
     dialog.double_click();
-    assert!(dialog.messages.history().contains(&"Save changes?".to_owned()));
+    assert!(
+        dialog
+            .messages
+            .history()
+            .contains(&"Save changes?".to_owned())
+    );
     assert_eq!(
         fs::read_to_string(package.join("package_dir.txt")).unwrap(),
         "_Rum\r\n"

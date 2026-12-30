@@ -90,9 +90,9 @@ use windows_sys::Win32::Foundation::{
 use windows_sys::Win32::Graphics::Gdi::{
     BITMAP, BitBlt, CreateCompatibleDC, CreateFontW, CreateSolidBrush, DC_BRUSH, DEFAULT_CHARSET,
     DeleteDC, DeleteObject, FillRect, GetDC, GetDeviceCaps, GetObjectW, GetStockObject,
-    GetSysColorBrush, WHITE_BRUSH, HBITMAP, HBRUSH, HDC, HFONT, HGDIOBJ, InvalidateRect, LOGPIXELSY, NULL_BRUSH,
+    GetSysColorBrush, HBITMAP, HBRUSH, HDC, HFONT, HGDIOBJ, InvalidateRect, LOGPIXELSY, NULL_BRUSH,
     PROOF_QUALITY, ReleaseDC, SRCCOPY, SelectObject, SetBkColor, SetBkMode, SetDCBrushColor,
-    SetTextColor, UpdateWindow,
+    SetTextColor, UpdateWindow, WHITE_BRUSH,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Controls::{
@@ -114,21 +114,21 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, BM_GETIMAGE, CallWindowProcW, CreatePopupMenu, CreateWindowExW, DefWindowProcW,
-    DestroyMenu, DestroyWindow, DispatchMessageW, GA_ROOT, GetAncestor, GWL_EXSTYLE, GWL_STYLE, GWLP_USERDATA,
-    GWLP_WNDPROC, GetClassNameW, GetClientRect, GetCursorPos, GetMenuItemInfoW, GetParent, GetSystemMetrics,
-    GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW, HMENU,
-    HTCAPTION, HWND_NOTOPMOST, HWND_TOPMOST, IDC_ARROW, IDC_WAIT, IDI_APPLICATION, IsDialogMessageW,
-    IsIconic, IsWindow, IsWindowVisible, KillTimer, LWA_ALPHA, LWA_COLORKEY, LoadCursorW, LoadIconW,
-    MENUITEMINFOW, MF_GRAYED, MF_SEPARATOR, MF_STRING, MIIM_BITMAP, MSG, MessageBoxW,
-    MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW, QS_ALLINPUT, RegisterClassExW,
-    STM_GETIMAGE, SW_HIDE, SW_SHOW, SW_SHOWMINIMIZED, SW_SHOWNOACTIVATE, SWP_NOACTIVATE,
-    SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetCursor, SetForegroundWindow,
-    SetLayeredWindowAttributes, SetMenuItemInfoW, SetTimer, SetWindowLongPtrW, SetWindowPos,
-    SetWindowTextW, ShowWindow, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage,
-    WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_CTLCOLORBTN, WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX,
-    WM_CTLCOLORSTATIC, WM_DESTROY, WM_ERASEBKGND, WM_KEYDOWN, WM_MOUSEWHEEL, WM_MOVE, WM_NCDESTROY,
-    WM_NCLBUTTONDOWN, WM_NOTIFY, WM_QUIT, WM_SETCURSOR, WM_SETFONT, WM_SETTEXT, WNDCLASSEXW, WS_EX_TOPMOST,
-    WS_POPUP, WS_VISIBLE,
+    DestroyMenu, DestroyWindow, DispatchMessageW, GA_ROOT, GWL_EXSTYLE, GWL_STYLE, GWLP_USERDATA,
+    GWLP_WNDPROC, GetAncestor, GetClassNameW, GetClientRect, GetCursorPos, GetMenuItemInfoW,
+    GetParent, GetSystemMetrics, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW,
+    GetWindowTextW, HMENU, HTCAPTION, HWND_NOTOPMOST, HWND_TOPMOST, IDC_ARROW, IDC_WAIT,
+    IDI_APPLICATION, IsDialogMessageW, IsIconic, IsWindow, IsWindowVisible, KillTimer, LWA_ALPHA,
+    LWA_COLORKEY, LoadCursorW, LoadIconW, MENUITEMINFOW, MF_GRAYED, MF_SEPARATOR, MF_STRING,
+    MIIM_BITMAP, MSG, MessageBoxW, MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW, QS_ALLINPUT,
+    RegisterClassExW, STM_GETIMAGE, SW_HIDE, SW_SHOW, SW_SHOWMINIMIZED, SW_SHOWNOACTIVATE,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SendMessageW,
+    SetCursor, SetForegroundWindow, SetLayeredWindowAttributes, SetMenuItemInfoW, SetTimer,
+    SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, TPM_RETURNCMD, TPM_RIGHTBUTTON,
+    TrackPopupMenu, TranslateMessage, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_CTLCOLORBTN,
+    WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_DESTROY, WM_ERASEBKGND, WM_KEYDOWN,
+    WM_MOUSEWHEEL, WM_MOVE, WM_NCDESTROY, WM_NCLBUTTONDOWN, WM_NOTIFY, WM_QUIT, WM_SETCURSOR,
+    WM_SETFONT, WM_SETTEXT, WNDCLASSEXW, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
 };
 
 use crate::form::{
@@ -2059,7 +2059,11 @@ impl NativeForm {
         else {
             return;
         };
-        let state = if enabled { MF_STRING } else { MF_STRING | MF_GRAYED };
+        let state = if enabled {
+            MF_STRING
+        } else {
+            MF_STRING | MF_GRAYED
+        };
         with_wide(text, |text| unsafe {
             ModifyMenuW(menu, id, MF_BYCOMMAND | state, id as usize, text);
         });
@@ -2087,9 +2091,13 @@ impl NativeForm {
         let mut info: MENUITEMINFOW = unsafe { std::mem::zeroed() };
         info.cbSize = size_of::<MENUITEMINFOW>() as u32;
         info.fMask = MIIM_BITMAP;
-        info.hbmpItem = picture.as_ref().map_or(std::ptr::null_mut(), Picture::handle);
+        info.hbmpItem = picture
+            .as_ref()
+            .map_or(std::ptr::null_mut(), Picture::handle);
         for &menu in &self.menu_handles {
-            unsafe { SetMenuItemInfoW(menu as HMENU, id, 0 /* by command */, &info) };
+            unsafe {
+                SetMenuItemInfoW(menu as HMENU, id, 0 /* by command */, &info)
+            };
         }
         let mut pictures = self.menu_pictures.borrow_mut();
         match picture {
@@ -4288,7 +4296,10 @@ pub fn with_wide<T>(text: &str, f: impl FnOnce(*const u16) -> T) -> T {
 pub fn editor_origin() -> (i32, i32) {
     EDITOR_ORIGIN.get().unwrap_or_else(|| {
         let screen = |metric| unsafe { GetSystemMetrics(metric) };
-        ((screen(0) - EDITOR_SIZE.0) / 2, (screen(1) - EDITOR_SIZE.1) / 2)
+        (
+            (screen(0) - EDITOR_SIZE.0) / 2,
+            (screen(1) - EDITOR_SIZE.1) / 2,
+        )
     })
 }
 

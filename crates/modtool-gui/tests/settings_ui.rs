@@ -32,8 +32,8 @@ use modtool_gui::settings_ui::{
     IniLoadDialog, IniLoadOptions, IniLoadOutcome, IniLoadRequest, PICK_CARGO_NOTICE,
     PICK_SHIP_NOTICE, Win32Registry, about_request_notice, create_temp_menu,
     create_temp_menu_for_settings, dialog_help_target, global_request_notice, ini_save, open_about,
-    open_global_settings, open_ini_load,
-    settings_app_root, startup_config, take_restart_request, welcome_if_due,
+    open_global_settings, open_ini_load, settings_app_root, startup_config, take_restart_request,
+    welcome_if_due,
 };
 use modtool_gui::texts::GameTexts;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT};

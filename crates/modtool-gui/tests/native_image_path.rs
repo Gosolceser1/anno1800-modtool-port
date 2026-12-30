@@ -148,7 +148,10 @@ fn files_are_shown_the_right_way_up() {
     for (x, y, colour) in [(0, 0, RED), (47, 0, GREEN), (0, 47, BLUE), (47, 47, CREAM)] {
         // Windows rounds the colours when it stretches a picture.
         let shown = form.image_pixel("$PIC", x, y).unwrap();
-        let near = shown.iter().zip(colour).all(|(shown, right)| shown.abs_diff(right) <= 3);
+        let near = shown
+            .iter()
+            .zip(colour)
+            .all(|(shown, right)| shown.abs_diff(right) <= 3);
         assert!(near, "{x},{y}: {shown:?}");
     }
     assert_eq!(form.image_pixel("$PIC", 48, 0), None);

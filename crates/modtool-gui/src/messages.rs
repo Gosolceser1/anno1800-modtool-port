@@ -8,9 +8,7 @@ use windows_sys::Win32::Graphics::Gdi::{
     RDW_ALLCHILDREN, RDW_ERASE, RDW_INVALIDATE, RDW_UPDATENOW, RedrawWindow,
 };
 
-use crate::dialogs::{
-    GetUserValueOptions, YesNoOptions, get_user_value, run_info_msg, yes_no,
-};
+use crate::dialogs::{GetUserValueOptions, YesNoOptions, get_user_value, run_info_msg, yes_no};
 use crate::form::{COL_RED, Lang, translate};
 use crate::infomsg_ui::{InfoMsgOptions, InfoOverlay};
 use crate::native::test_popup_ms;
@@ -73,7 +71,12 @@ impl Messages {
             parent: Some(owner),
             ..InfoMsgOptions::default()
         };
-        if self.silent || !self.overlay.show(&options, &self.resources).unwrap_or(false) {
+        if self.silent
+            || !self
+                .overlay
+                .show(&options, &self.resources)
+                .unwrap_or(false)
+        {
             return;
         }
         // Paint it now: the work that follows does not handle messages.
@@ -136,7 +139,13 @@ impl Messages {
     }
 
     /// `None` when cancelled or left empty. `clean` runs `CLEANSTRING`.
-    pub fn prompt(&mut self, owner: HWND, info: &str, default: &str, clean: bool) -> Option<String> {
+    pub fn prompt(
+        &mut self,
+        owner: HWND,
+        info: &str,
+        default: &str,
+        clean: bool,
+    ) -> Option<String> {
         self.record(info);
         let value = if let Some(answer) = self.answers.pop_front() {
             answer

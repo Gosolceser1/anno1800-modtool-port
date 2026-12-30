@@ -101,7 +101,10 @@ impl IgnoreModsDialog {
         fill_list(&self.form, &self.resources, LIST, &rows);
         for row in 0..self.form.listview_count(LIST) {
             let name = self.form.listview_cell(LIST, row, 0);
-            if ignored.iter().any(|known| known.eq_ignore_ascii_case(&name)) {
+            if ignored
+                .iter()
+                .any(|known| known.eq_ignore_ascii_case(&name))
+            {
                 self.form.listview_set_checked(LIST, row, true);
             }
         }

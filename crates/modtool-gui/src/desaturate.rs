@@ -6,9 +6,7 @@ use std::ptr::null_mut;
 
 use image::RgbaImage;
 use windows_sys::Win32::Foundation::{HWND, RECT};
-use windows_sys::Win32::Graphics::Gdi::{
-    CreateCompatibleDC, DeleteDC, SelectObject, UpdateWindow,
-};
+use windows_sys::Win32::Graphics::Gdi::{CreateCompatibleDC, DeleteDC, SelectObject, UpdateWindow};
 use windows_sys::Win32::System::SystemServices::SS_BITMAP;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -117,7 +115,10 @@ impl ModalDesaturation {
         }
         ACTIVE.set(true);
         let flags = SWP_NOACTIVATE | SWP_SHOWWINDOW;
-        for amount in (0..).map(|index| index * step).take_while(|&s| s >= saturation) {
+        for amount in (0..)
+            .map(|index| index * step)
+            .take_while(|&s| s >= saturation)
+        {
             desaturate(&mut image, amount);
             self.picture = Picture::new(&image).map(|picture| picture.show(self.cover, Kind::Pic));
             unsafe {
@@ -217,7 +218,10 @@ mod tests {
             }
             let faded = image.get_pixel(0, 0).0;
             for (faded, expected) in faded.iter().zip(expected) {
-                assert!(faded.abs_diff(expected) <= 2, "{colour:?} {amounts:?}: {faded}");
+                assert!(
+                    faded.abs_diff(expected) <= 2,
+                    "{colour:?} {amounts:?}: {faded}"
+                );
             }
         }
     }

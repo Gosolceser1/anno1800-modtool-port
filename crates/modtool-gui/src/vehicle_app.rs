@@ -14,6 +14,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 use modtool_anno::splitter::serialize_asset_xml;
 use modtool_core::asset_xml::Document;
+use modtool_features::costs::MATERIAL_DEFAULT;
 use modtool_features::docklands::TradeRouteSettings;
 use modtool_features::editors_objects::{
     CostItem, GlobalTradeSettings, MaintenanceItem, ShipyardState, VEHICLE_TEMPLATES, VehicleModel,
@@ -252,6 +253,24 @@ fn attackable_field(model: &VehicleModel, index: usize) -> Option<&Option<String
         5 => Some(&attackable.can_be_attacked_by_player),
         _ => None,
     }
+}
+
+/// Ingredient and amount shown in a cost slot (51218-51245): empty without an
+/// amount, a default material without an ingredient, no amount for 0.
+fn cost_slot(costs: &[CostItem], index: usize) -> (&str, &str) {
+    let Some(item) = costs.get(index) else {
+        return ("", "");
+    };
+    let Some(amount) = item.amount.as_deref().filter(|amount| !amount.is_empty()) else {
+        return ("", "");
+    };
+    let ingredient = item
+        .ingredient
+        .as_deref()
+        .filter(|ingredient| !ingredient.is_empty())
+        .unwrap_or(MATERIAL_DEFAULT[index]);
+    let zero = autoit_int(amount) == 0;
+    (ingredient, if zero { "" } else { amount })
 }
 
 /// Write `model.costs[index]` field, extending with empty `CostItem`s only
@@ -775,7 +794,11 @@ impl VehicleApp {
 
     /// `SAVESHIPYARDS` (59448).
     fn save_yard(&self) {
-        let Some(requests) = self.yard.as_ref().and_then(|yard| yard.replace_modops().ok()) else {
+        let Some(requests) = self
+            .yard
+            .as_ref()
+            .and_then(|yard| yard.replace_modops().ok())
+        else {
             return;
         };
         let path = self.last_yard_path();
@@ -829,7 +852,7 @@ impl VehicleApp {
             });
             match selected {
                 Some(index) => form.comboex_select("$CPROJECTILE", index + 1),
-                None => form.comboex_clear_selection("$CPROJECTILE"),
+                None => form.comboex_select("$CPROJECTILE", 0),
             }
 
             // Skins list (`Object/Skins/SkinList/Item/SkinAssetGuid`).
@@ -903,35 +926,18 @@ impl VehicleApp {
                 }
             }
 
-            // Costs: 4 visible amount inputs, 6 hidden ingredient GUIDs.
-            for index in 0..4 {
-                let amount = model
-                    .costs
-                    .get(index)
-                    .and_then(|item| item.amount.as_deref())
-                    .unwrap_or("");
-                form.set_text(&format!("$IAMOUNT{}", index + 1), amount);
-            }
+            // XMLGETCOSTSFARMSFACTORIES (51196): 4 visible slots, 6 hidden GUIDs.
             for index in 0..6 {
-                let ingredient = model
-                    .costs
-                    .get(index)
-                    .and_then(|item| item.ingredient.as_deref())
-                    .unwrap_or("");
-                form.set_text(&format!("$IINGREDIENTGUID{}", index + 1), ingredient);
-            }
-            for index in 0..4 {
-                let ingredient = model
-                    .costs
-                    .get(index)
-                    .and_then(|item| item.ingredient.as_deref())
-                    .unwrap_or("");
-                self.icons().set_png(
-                    form,
-                    &format!("$BTINGREDIENT{}", index + 1),
-                    ingredient,
-                    "back_factory.bmp",
-                );
+                let (ingredient, amount) = cost_slot(&model.costs, index);
+                let slot = index + 1;
+                form.set_text(&format!("$IINGREDIENTGUID{slot}"), ingredient);
+                if index < 4 {
+                    form.set_text(&format!("$IAMOUNT{slot}"), amount);
+                    let picture = if amount.is_empty() { "" } else { ingredient };
+                    let button = format!("$BTINGREDIENT{slot}");
+                    self.icons()
+                        .set_png(form, &button, picture, "back_factory.bmp");
+                }
             }
             // Hidden maintenance GUID inputs.
             for index in 0..2 {
@@ -1196,8 +1202,7 @@ impl VehicleApp {
                     .var_by_hwnd(target as HWND)
                     .map(|var| self.form.text(var))
                     .unwrap_or_default();
-                if let Some(guid) =
-                    crate::mouse::object_behind_button(self.loaded.as_ref(), &text)
+                if let Some(guid) = crate::mouse::object_behind_button(self.loaded.as_ref(), &text)
                 {
                     self.load_search_result_guid(&guid);
                 }
@@ -2191,8 +2196,8 @@ impl VehicleApp {
                 .map(|guid| format!("{guid} [{}].xml\r\n", self.text_for(guid)))
                 .collect();
             let folder = editor_files.join("_lTemp");
-            if let Err(error) = fs::create_dir_all(&folder)
-                .and_then(|()| fs::write(folder.join("xml.list"), list))
+            if let Err(error) =
+                fs::create_dir_all(&folder).and_then(|()| fs::write(folder.join("xml.list"), list))
             {
                 eprintln!("warning: {}: {error}", folder.display());
             }
@@ -2792,7 +2797,11 @@ impl VehicleApp {
         bundle: &VehicleExportBundle,
     ) -> Result<(), String> {
         let written = fs::write(path, &bundle.output).map_err(|error| error.to_string());
-        let mut report = format!("export_path: {}\nexport_ok: {}\n", path.display(), written.is_ok());
+        let mut report = format!(
+            "export_path: {}\nexport_ok: {}\n",
+            path.display(),
+            written.is_ok()
+        );
         match &written {
             Ok(()) => report.push_str(&format!(
                 "export_is_new: {}\nexport_changed: {}\nexport_description_guid: {}\nexport_notes: {:?}\n",
@@ -2814,6 +2823,10 @@ impl VehicleApp {
         let (Some(loaded), Some(state)) = (self.loaded.as_ref(), self.state.as_mut()) else {
             return Err("no ship loaded".to_owned());
         };
+        let source = read_current_asset(&self.resources);
+        if let Some(source) = source {
+            state.source_xml = source;
+        }
         let outcome = build_export(
             state,
             loaded,
@@ -2824,6 +2837,8 @@ impl VehicleApp {
         self.form.set_text("$IGUID_D", &state.description_guid);
         let mut notes = outcome.notes;
         let guid = state.guid().to_owned();
+        // The next save starts from what is saved now.
+        write_current_asset(&self.resources, &guid, &state.source_xml);
         let (mut output, lint, collector) = save_tools::append_export_triggers(
             &modops_wrapper(&author, &guid, &outcome.asset_xml, &[]),
             &ExportTriggers {
@@ -3644,7 +3659,10 @@ mod tests {
         assert!(!xml.contains("addnextsibling"));
         app.edit_yard(true);
         let (xml, _) = exported(&mut app);
-        assert!(xml.contains("AssemblyOptions/Item[Vehicle='100438']"), "{xml}");
+        assert!(
+            xml.contains("AssemblyOptions/Item[Vehicle='100438']"),
+            "{xml}"
+        );
 
         // The catalog still has the untouched ship.
         app.handle_click("$BTRELOAD");

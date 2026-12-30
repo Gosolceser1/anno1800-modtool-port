@@ -26,8 +26,7 @@ const INPUT: &str = "$IASSETMANUAL";
 const TEMPLATE: &str = "zzzTrigger";
 const ASSETS: &str = "data/config/export/main/asset/assets.xml";
 
-const OBJECTS: &str =
-    "_pProductsAll;_tFarmsAll;_tFactoriesAll;_iItemsAll;_sShipsAll;_tPublicAll";
+const OBJECTS: &str = "_pProductsAll;_tFarmsAll;_tFactoriesAll;_iItemsAll;_sShipsAll;_tPublicAll";
 const MOD_OBJECTS: &str =
     "_pProductsMODS;_tFarmsMODS;_tFactoriesMODS;_iItemsMODS;_sShipsMODS;_tPublicMODS";
 const GROUPS: &str = "_lMenuAll;_lMenuConsumable;_lMenuGoods;_lMenuResidents;_lMenuTown;_lProdChainAll;_lProdChainMODs";
@@ -144,7 +143,14 @@ impl<'a> EmergencyDialog<'a> {
             ..QuickRequest::new(filter, tag)
         };
         let owner = self.form.hwnd;
-        quick_load(owner, self.lang, &self.resources, self.loaded, self.texts, &request)
+        quick_load(
+            owner,
+            self.lang,
+            &self.resources,
+            self.loaded,
+            self.texts,
+            &request,
+        )
     }
 
     fn create_trigger(&mut self) {

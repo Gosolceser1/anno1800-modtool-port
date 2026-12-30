@@ -239,7 +239,11 @@ impl<'a> Stage<'a> {
 
     /// `TITLESPLASH` (43308).
     fn show_title(&mut self, picture: &'static str) {
-        if self.title.as_ref().is_some_and(|title| title.picture == picture) {
+        if self
+            .title
+            .as_ref()
+            .is_some_and(|title| title.picture == picture)
+        {
             return;
         }
         if let Some(title) = warn(TitleSplash::open(picture, self.resources)) {

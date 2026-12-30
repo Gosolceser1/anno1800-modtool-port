@@ -441,7 +441,10 @@ pub fn zip_unpack(
                 .is_some_and(|link| !link.trim().is_empty())
     });
     if let Some(line) = unsafe_entry {
-        return Err(format!("{} is not a safe package: {line}", package.display()));
+        return Err(format!(
+            "{} is not a safe package: {line}",
+            package.display()
+        ));
     }
     let mut output = std::ffi::OsString::from("-o");
     output.push(target);
