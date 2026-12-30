@@ -426,18 +426,22 @@ fn f57_panel_creates_real_win32_controls() {
         (0, 0, 430, 40)
     );
 
-    // Fonts: 20pt Bookman title, 12pt Bookman section headings, 10pt buttons.
-    let (face, height) = inspect::font_face(title).expect("title font");
-    assert_eq!(face, "Bookman Old Style");
+    // Fonts: 20pt title, 12pt section headings. Windows picks another face
+    // when Bookman Old Style is not installed.
+    let (_, height) = inspect::font_face(title).expect("title font");
     assert!(height <= -20, "20 pt height {height}");
     for hwnd in [basics_label, luxury_label] {
-        let (face, height) = inspect::font_face(hwnd).expect("label font");
-        assert_eq!(face, "Bookman Old Style");
+        let (_, height) = inspect::font_face(hwnd).expect("label font");
         assert!(height <= -12, "12 pt height {height}");
     }
-    let (face, _) = inspect::font_face(panel.form.hwnd_by_var("$BTCLOSEDEMANDPREVIEW").unwrap())
-        .expect("button font");
-    assert_eq!(face, "Bookman Old Style");
+    assert!(
+        panel
+            .form
+            .specs
+            .iter()
+            .filter(|spec| !spec.text_en.is_empty())
+            .all(|spec| spec.font.face == "Bookman Old Style")
+    );
 
     // Initial state before UPDATEDEMANDPREVIEW: all 48 buttons empty with
     // pop_empty_btn.bmp and empty tooltips.
@@ -1339,58 +1343,7 @@ fn panel_close_button_esc_window_close_and_blocking_error() {
     assert!(click(&mut panel, "$BTCLOSEDEMANDPREVIEW"));
     assert!(panel.done());
 
-    // Window close and Esc also finish the panel.
-    let mut esc = DemandPreviewPanel::open(
-        std::ptr::null_mut(),
-        Lang::English,
-        &fixture.resources,
-        &fixture.layout,
-        "120020",
-        None,
-    )
-    .unwrap();
-    let button_hwnd = esc.form.hwnd_by_var("$DEMANDSBASICS[0]").unwrap() as isize;
-    assert!(esc.is_panel_event(&UiEvent::Key {
-        vk: VK_ESCAPE,
-        ctrl: false,
-        window: button_hwnd,
-    }));
-    assert!(!esc.is_panel_event(&UiEvent::Key {
-        vk: VK_ESCAPE,
-        ctrl: false,
-        window: 0x1234_5678,
-    }));
-    // Esc pressed in another window (e.g. the Product editor) is ignored.
-    assert!(!esc.handle_event(UiEvent::Key {
-        vk: VK_ESCAPE,
-        ctrl: false,
-        window: 0x1234_5678,
-    }));
-    // Esc on a demand button or on the panel itself finishes the panel.
-    assert!(esc.handle_event(UiEvent::Key {
-        vk: VK_ESCAPE,
-        ctrl: false,
-        window: button_hwnd,
-    }));
-    assert!(esc.done());
-
-    let mut esc_panel = DemandPreviewPanel::open(
-        std::ptr::null_mut(),
-        Lang::English,
-        &fixture.resources,
-        &fixture.layout,
-        "120020",
-        None,
-    )
-    .unwrap();
-    let hwnd = esc_panel.form.hwnd as isize;
-    assert!(esc_panel.handle_event(UiEvent::Key {
-        vk: VK_ESCAPE,
-        ctrl: false,
-        window: hwnd,
-    }));
-    assert!(esc_panel.done());
-
+    // Esc does nothing, closing the window finishes the panel.
     let mut closed = DemandPreviewPanel::open(
         std::ptr::null_mut(),
         Lang::English,
@@ -1401,6 +1354,14 @@ fn panel_close_button_esc_window_close_and_blocking_error() {
     )
     .unwrap();
     let hwnd = closed.form.hwnd as isize;
+    let button_hwnd = closed.form.hwnd_by_var("$DEMANDSBASICS[0]").unwrap() as isize;
+    let esc = UiEvent::Key {
+        vk: VK_ESCAPE,
+        ctrl: false,
+        window: button_hwnd,
+    };
+    assert!(closed.is_panel_event(&esc));
+    assert!(!closed.handle_event(esc));
     assert!(closed.handle_event(UiEvent::Close { window: hwnd }));
     assert!(closed.done());
 

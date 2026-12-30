@@ -570,7 +570,7 @@ pub(crate) fn prefer_mods() {
 
 /// `$G_HIDE_UNSUPPORTED`: the INI value, or what the count button was set to
 /// since the start.
-fn hide_unsupported_setting(resources: &Resources) -> bool {
+pub(crate) fn hide_unsupported_setting(resources: &Resources) -> bool {
     quickload_memory().hide_unsupported.unwrap_or_else(|| {
         if crate::paths::is_test_run() {
             return false;

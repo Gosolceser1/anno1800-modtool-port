@@ -2555,6 +2555,15 @@ impl NativeForm {
         }
     }
 
+    /// Draw a changed control now, before the next message is handled.
+    pub fn repaint(&self, var: &str) {
+        if let Some(hwnd) = self.hwnd_by_var(var) {
+            unsafe {
+                windows_sys::Win32::Graphics::Gdi::UpdateWindow(hwnd);
+            }
+        }
+    }
+
     pub fn text(&self, var: &str) -> String {
         match self.hwnd_by_var(var) {
             Some(hwnd) => unsafe { window_text(hwnd) },
@@ -2618,6 +2627,16 @@ impl NativeForm {
         let Some(hwnd) = self.hwnd_by_var(var) else {
             return;
         };
+        let new = rgb.map_or(PaintBg::Default, PaintBg::Solid);
+        let same = PAINT.with(|paint| {
+            paint
+                .borrow()
+                .get(&(hwnd as isize))
+                .is_some_and(|info| info.bg == new)
+        });
+        if same {
+            return;
+        }
         let (bg, brush) = match rgb {
             Some(color) => {
                 let brush = unsafe { CreateSolidBrush(rgb_to_colorref(color)) as isize };
@@ -3112,7 +3131,9 @@ impl NativeForm {
             if row < 0 {
                 return;
             }
-            list_order::added(hwnd, row as usize);
+            if !list_order::added(hwnd, row as usize) {
+                insert_listview_row(hwnd, row as usize);
+            }
             for (column, cell) in cells.iter().enumerate().skip(1) {
                 let mut text = wide(cell);
                 let mut sub: LVITEMW = std::mem::zeroed();
@@ -4220,6 +4241,19 @@ fn remove_listview_rows(hwnd: HWND, removed: &[usize]) {
         state.rows = shifted;
         if state.rows.is_empty() {
             colors.remove(&key);
+        }
+    });
+}
+
+/// Row colours stay with their rows when a list that sorts itself puts a new
+/// row between them.
+fn insert_listview_row(hwnd: HWND, row: usize) {
+    LISTVIEW_COLORS.with(|colors| {
+        if let Some(state) = colors.borrow_mut().get_mut(&(hwnd as isize)) {
+            state.rows = std::mem::take(&mut state.rows)
+                .into_iter()
+                .map(|(index, rgb)| (index + usize::from(index >= row), rgb))
+                .collect();
         }
     });
 }
