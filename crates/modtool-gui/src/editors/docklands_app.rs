@@ -241,8 +241,9 @@ impl DocklandsApp {
     fn show_trigger_editor(&self) {
         let form = &self.window.form;
         let state = self.controller.state();
-        if let Some(row) = state.selected_trigger {
-            form.listview_select(TRIGGERS, row);
+        match state.selected_trigger {
+            Some(row) => form.listview_select(TRIGGERS, row),
+            None => form.listview_deselect(TRIGGERS),
         }
         let editor = &state.trigger_editor;
         match TRADE_TRIGGER_TYPES

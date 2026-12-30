@@ -152,6 +152,14 @@ fn goods_menu_and_trigger_drop_change_the_trader() {
     let goods = &app.controller().state().goods;
     assert!(!goods.slots_for_trigger(trigger).is_empty());
     assert_eq!(app.messages().last(), Some("Trigger assigned."));
+
+    // The good is still marked when its trigger does not exist any more.
+    click_row(&mut app, "$LTRIGGERLIST", other);
+    click(&mut app, "$BTTRIGGERREMOVE");
+    click_row(&mut app, "$LTRIGGERLIST", 0);
+    click(&mut app, "$BTDOCKLANDTRADERGOODS[0]");
+    assert_eq!(marks(&app), 1);
+    assert_eq!(app.form().listview_selected("$LTRIGGERLIST"), None);
 }
 
 #[test]

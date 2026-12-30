@@ -329,7 +329,8 @@ impl NativeForm {
         (index >= 0).then(|| list_order::row_at(hwnd, index as usize))
     }
 
-    pub fn listview_select(&self, var: &str, index: usize) {
+    /// No row is selected afterwards.
+    pub fn listview_deselect(&self, var: &str) {
         let Some(hwnd) = self.hwnd_by_var(var) else {
             return;
         };
@@ -352,6 +353,15 @@ impl NativeForm {
                     &clear as *const LVITEMW as isize,
                 );
             }
+        }
+    }
+
+    pub fn listview_select(&self, var: &str, index: usize) {
+        let Some(hwnd) = self.hwnd_by_var(var) else {
+            return;
+        };
+        self.listview_deselect(var);
+        unsafe {
             let mut item: LVITEMW = std::mem::zeroed();
             item.stateMask = 0x0002 /* LVIS_SELECTED */ | 0x0001 /* LVIS_FOCUSED */;
             item.state = 0x0002 | 0x0001;
