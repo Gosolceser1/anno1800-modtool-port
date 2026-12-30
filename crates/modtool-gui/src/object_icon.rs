@@ -78,7 +78,7 @@ impl IconContext<'_> {
     /// `MODGETTEMPLATE($ID)` (66930)
     fn template(&self, guid: &str) -> Option<String> {
         let loaded = self.loaded?;
-        let prefer_mods = crate::quickload::quickload_memory().prefer_mods;
+        let prefer_mods = crate::quickload::memory().prefer_mods;
         let record = &loaded.catalog.assets[loaded.record_of(guid.trim(), prefer_mods)?];
         Some(record.effective_template.clone())
     }
@@ -94,7 +94,7 @@ impl IconContext<'_> {
     }
 
     /// `GETREGION_INTERNAL($ID, 0)` (47290).
-    fn region(&self, guid: &str) -> String {
+    pub(crate) fn region(&self, guid: &str) -> String {
         self.loaded
             .and_then(|loaded| {
                 value(loaded, guid, &["Values", "Product", "AssociatedRegion"])
@@ -103,26 +103,36 @@ impl IconContext<'_> {
             .unwrap_or_default()
     }
 
-    /// `_GDIBLENDIMAGES`: blend `icon` over `backdrop` and put it on `var`.
-    fn blend(&self, form: &NativeForm, var: &str, icon: Option<&Path>, backdrop: &str) -> bool {
-        let Some((width, height)) = form.control_size(var) else {
-            return false;
-        };
+    /// `_GDIBLENDIMAGESGETBITMAP`: `icon` over `backdrop` in the given size.
+    pub(crate) fn blended(
+        &self,
+        icon: Option<&Path>,
+        backdrop: &str,
+        (width, height): (u32, u32),
+    ) -> Option<RgbaImage> {
         let back = self
             .resources
             .res_file(backdrop)
             .or_else(|| self.resources.res_file(DEFAULT_BACKDROP))
-            .and_then(|path| decode_image(&path).ok());
-        let front = icon.and_then(|path| decode_image(path).ok());
-        let mut image = match (&back, &front) {
-            (Some(back), _) => resize_bicubic(back, width, height),
-            (None, Some(front)) => return form.set_image_rgba(var, front),
-            (None, None) => return false,
-        };
-        if let Some(front) = front {
-            alpha_blend_over(&mut image, &resize_bicubic(&front, width, height));
+            .and_then(|path| decode_image(&path).ok())
+            .map(|back| resize_bicubic(&back, width, height));
+        let front = icon
+            .and_then(|path| decode_image(path).ok())
+            .map(|front| resize_bicubic(&front, width, height));
+        match (back, front) {
+            (Some(mut back), Some(front)) => {
+                alpha_blend_over(&mut back, &front);
+                Some(back)
+            }
+            (back, front) => back.or(front),
         }
-        form.set_image_rgba(var, &image)
+    }
+
+    /// `_GDIBLENDIMAGES`: blend `icon` over `backdrop` and put it on `var`.
+    fn blend(&self, form: &NativeForm, var: &str, icon: Option<&Path>, backdrop: &str) -> bool {
+        form.control_size(var)
+            .and_then(|size| self.blended(icon, backdrop, size))
+            .is_some_and(|image| form.set_image_rgba(var, &image))
     }
 
     /// `GUICTRLSETPNG($CONTROL, $APPRES & file)`: a `res` picture on the
@@ -176,10 +186,13 @@ impl IconContext<'_> {
         form.update_tip(var, &format!("{tip}\r\nGUID: {guid}"));
     }
 
-    /// `GUICTRLPUREPNG($CONTROL, $ID, $HILIGHT_BK)`: no region colour. The
-    /// caller sets the tooltip.
-    pub fn set_pure_png(&self, form: &NativeForm, var: &str, guid: &str, backdrop: &str) {
-        self.blend(form, var, self.icon_file(guid).as_deref(), backdrop);
+    /// `GUICTRLPUREPNG($CONTROL, $ID, $HILIGHT_BK)`: no region colour, and
+    /// `false` for an object without an icon.
+    pub fn set_pure_png(&self, form: &NativeForm, var: &str, guid: &str, backdrop: &str) -> bool {
+        let icon = self.icon_file(guid);
+        let name = self.texts.text_for_id(guid);
+        form.update_tip(var, &format!("Name: {name}\r\nGUID: {guid}"));
+        self.blend(form, var, icon.as_deref(), backdrop) && icon.is_some()
     }
 
     /// `GUICTRLPUREPNGIMAGE($CONTROL, $PNG_FILE, $HILIGHT_BK)`.

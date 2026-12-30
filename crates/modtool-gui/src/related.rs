@@ -9,14 +9,12 @@ use std::path::{Path, PathBuf};
 
 use windows_sys::Win32::Foundation::HWND;
 
-use crate::app::{PickerSeam, pick_quick};
 use crate::catalog_query::{
     find_related_items, related_item_filename, show_consumers, show_producer,
 };
-use crate::form::Lang;
 use crate::loader::LoadedCatalog;
-use crate::quickload::QuickRequest;
-use crate::resources::Resources;
+use crate::object_icon::IconContext;
+use crate::quickload::{QuickRequest, quick_load};
 use crate::texts::GameTexts;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,30 +29,27 @@ pub(crate) enum Relation {
 }
 
 /// Show the objects related to `guid`; the caller loads the returned one.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn choose(
-    seam: &mut PickerSeam,
     parent: HWND,
-    lang: Lang,
-    resources: &Resources,
-    loaded: &LoadedCatalog,
-    texts: &GameTexts,
+    objects: &IconContext<'_>,
     guid: &str,
     relation: Relation,
 ) -> Option<String> {
-    let editor_files = crate::paths::home(resources).join("EditorFiles");
-    let filter = match write_lists(&editor_files, loaded, texts, guid, relation) {
+    let editor_files = crate::paths::home(objects.resources).join("EditorFiles");
+    let filter = match write_lists(
+        &editor_files,
+        objects.loaded?,
+        objects.texts,
+        guid,
+        relation,
+    ) {
         Ok(filter) => filter,
         Err(error) => {
             crate::native::message_box(parent, &error, "ModTool", 0x10);
             return None;
         }
     };
-    let request = QuickRequest {
-        editor_files: Some(&editor_files),
-        ..QuickRequest::new(filter, 1)
-    };
-    pick_quick(seam, parent, lang, resources, Some(loaded), texts, &request).pop()
+    quick_load(parent, objects, &QuickRequest::new(filter, 1)).pop()
 }
 
 /// Write the lists for `relation` and return the `QUICKLOAD` filter for them.

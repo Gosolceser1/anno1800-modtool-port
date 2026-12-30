@@ -91,7 +91,8 @@ impl BuildingApp {
             }
         }
         // 50814, 51272
-        model_viewer::show_object(&self.resources, &self.texts, &guid, self.viewer_mode());
+        let mode = self.appmode() as usize;
+        crate::model_viewer::show_object(&self.resources, &self.texts, &guid, mode);
         // LOADGENERAL (52075)
         self.form.set_focus_var("$DEFIMPORT");
         self.add_to_history(&guid);

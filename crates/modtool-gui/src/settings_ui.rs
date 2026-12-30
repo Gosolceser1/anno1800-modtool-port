@@ -22,8 +22,7 @@ use modtool_features::settings::{
 };
 pub use modtool_features::settings::{
     GUID_RELEASED_SUFFIX, ReleaseUnusedGuidsOutcome, UnderscoreModsOutcome,
-    execute_release_unused_guids, execute_underscore_mods,
-    path_in_shipped_distribution,
+    execute_release_unused_guids, execute_underscore_mods, path_in_shipped_distribution,
 };
 use modtool_features::translation::Language;
 use windows_sys::Win32::Foundation::{HWND, RECT};
@@ -2290,9 +2289,13 @@ pub fn open_global_settings(options: GlobalSettingsOptions<'_>) -> Result<Global
         loaded,
     })?;
     let quick_load = |parent: HWND, filter: &str, tag: i32| {
-        let mut request = QuickRequest::new(filter, tag);
-        request.show_icon = true;
-        quick_load(parent, lang, resources, loaded, texts, &request).pop()
+        let objects = IconContext {
+            loaded,
+            resources,
+            texts,
+            lang,
+        };
+        quick_load(parent, &objects, &QuickRequest::new(filter, tag)).pop()
     };
     let dialog_hwnd = dialog.form.hwnd;
     let mut show_notice = |notice: &str| {

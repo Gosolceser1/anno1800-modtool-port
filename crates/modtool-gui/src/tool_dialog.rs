@@ -76,9 +76,14 @@ pub fn create_form_with(
 
 /// Show the window and block `parent` until it is finished. Closing `parent`
 /// meanwhile closes the window first.
-pub fn run<D: ToolDialog>(mut dialog: D, parent: HWND, resources: &Resources) -> D {
+pub fn run<D: ToolDialog>(dialog: D, parent: HWND, resources: &Resources) -> D {
+    let blocked = dialog.desaturate(parent, resources);
+    run_blocking(dialog, parent, blocked)
+}
+
+/// [`run`] for a parent that is blocked already.
+pub fn run_blocking<D: ToolDialog>(mut dialog: D, parent: HWND, blocked: ModalDesaturation) -> D {
     let parent_alive = !parent.is_null() && unsafe { IsWindow(parent) } != 0;
-    let desaturation = dialog.desaturate(parent, resources);
     let _ = drain_events();
     dialog.form().show();
     dialog.form().foreground();
@@ -103,7 +108,7 @@ pub fn run<D: ToolDialog>(mut dialog: D, parent: HWND, resources: &Resources) ->
             dialog.idle();
         }
     }
-    drop(desaturation);
+    drop(blocked);
     dialog.form().hide();
     if parent_alive {
         unsafe {

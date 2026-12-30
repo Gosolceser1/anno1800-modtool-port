@@ -83,8 +83,7 @@ impl BuildingApp {
                     return;
                 }
             }
-            let mut request = QuickRequest::new("#_tChoose", 1);
-            request.editor_files = Some(&root);
+            let request = QuickRequest::new("#_tChoose", 1);
             picked = self.quick_load(&request).into_iter().next();
         }
         if let Some(picked) = picked {
@@ -144,7 +143,7 @@ impl BuildingApp {
     /// button does nothing in the original Farm editor, because an empty case
     /// stands before it (71889).
     pub(super) fn convert_region(&mut self) {
-        let workforce = crate::picker_support::workforce(&self.resources);
+        let workforce = crate::load_helpers::workforce(&self.resources);
         let Some(model) = self.model.as_mut() else {
             return;
         };
@@ -155,7 +154,8 @@ impl BuildingApp {
         let old = [0, 1].map(|slot: usize| model.maintenance[slot].guid.clone());
         let mut shown = None;
         for (slot, old) in old.iter().enumerate() {
-            let (guid, participant) = modtool_features::guid::workforce_for_region(old, &region, &workforce);
+            let (guid, participant) =
+                modtool_features::guid::workforce_for_region(old, &region, &workforce);
             if let Some(index) = participant {
                 self.quick_edit(index);
                 shown = Some(index);

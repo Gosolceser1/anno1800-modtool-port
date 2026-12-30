@@ -3,37 +3,38 @@
 use super::*;
 
 impl ItemApp {
-    pub(super) fn close_preview(&mut self) {
-        if let Some(mut preview) = self.preview.take() {
-            preview.close();
-        }
-    }
-
-    /// `PROPSPREVIEW` (72690) for the buff of the item, else the item itself.
+    /// `PROPSPREVIEW` (72690) of the buff in `$IACTIONBUFF`, or of the item
+    /// itself without one.
     pub(super) fn open_preview(&mut self) {
-        self.close_preview();
-        let home = crate::paths::home(&self.resources);
-        let enabled = modtool_features::settings::Settings::load(&home)
-            .map_or(true, |load| load.settings.item_preview);
-        let mut rect = unsafe { std::mem::zeroed() };
-        unsafe {
-            windows_sys::Win32::UI::WindowsAndMessaging::GetWindowRect(self.form.hwnd, &mut rect)
+        self.preview = None;
+        let (Some(loaded), true) = (self.loaded.as_ref(), self.tools().settings().item_preview)
+        else {
+            return;
         };
-        let options = ItemPreviewOptions {
-            id: Some(match self.form.text("$IACTIONBUFF").trim() {
-                "" => "0".to_owned(),
-                buff => buff.to_owned(),
-            }),
-            position: Some((rect.left + 1024, rect.top + 180)),
-            close_param: 1,
-            enabled,
-            app_dir: Some(home),
-            prefer_mods: crate::quickload::quickload_memory().prefer_mods,
-            ..Default::default()
+        let buff = self.form.text("$IACTIONBUFF");
+        let document = match buff.trim() {
+            "" | "0" => read_current_asset(&self.resources)
+                .and_then(|asset| Document::parse(&asset).ok())
+                .or_else(|| {
+                    let record = loaded.find_object(&self.guid())?;
+                    crate::item_preview::document_of(loaded, loaded.node_of(record)?)
+                }),
+            guid => loaded
+                .find_object(guid)
+                .and_then(|record| loaded.node_of(record))
+                .and_then(|node| crate::item_preview::document_of(loaded, node)),
         };
-        match ItemPreview::open(self.form.hwnd, self.lang, &self.resources, &options) {
-            Ok(preview) => self.preview = preview,
-            Err(error) => self.warn(&format!("Could not open the item preview: {error}")),
+        let Some(document) = document else {
+            return;
+        };
+        match ItemPreview::open(self.form.hwnd, &self.icons(), &document, None) {
+            Ok(preview) => {
+                if let Some(preview) = &preview {
+                    crate::native::follow(&preview.form, self.form.hwnd, (1024, 180));
+                }
+                self.preview = preview;
+            }
+            Err(error) => eprintln!("warning: item preview: {error}"),
         }
     }
 
@@ -67,30 +68,12 @@ impl ItemApp {
         }
     }
 
-    /// Tools menu `$DEFXMLSEARCH` / F8: native `FILTERXML` (F54, 70818–71286).
-    /// Preset files are writable copies under `<settings-app-root>/filterxml/`
-    /// seeded from the shipped `res/filter_all.txt` / `filter_all.Backup`.
+    /// `FILTERXML` (70818)
     pub(super) fn open_xml_search_dialog(&mut self) {
-        let dir = self.tools().tool_sandbox_root().join("filterxml");
-        let presets = dir.join("filter_all.txt");
-        let backup = dir.join("filter_all.Backup");
-        let result = {
-            let options = crate::search_ui::FilterXmlOptions::new(
-                &presets,
-                &backup,
-                self.loaded.as_ref(),
-                &self.texts,
-            );
-            crate::search_ui::filter_xml(self.form.hwnd, self.lang, &self.resources, &options)
-        };
-        match result {
-            crate::search_ui::FilterXmlResult::OpenAsset(guid) => {
-                self.load_search_result_guid(&guid);
-            }
-            crate::search_ui::FilterXmlResult::ImportObject => {
-                self.import_object();
-            }
-            crate::search_ui::FilterXmlResult::Cancelled => {}
+        match find_by_xml(self.form.hwnd, &self.icons()) {
+            FilterXmlResult::OpenAsset(guid) => self.load_search_result_guid(&guid),
+            FilterXmlResult::ImportObject => self.import_object(),
+            FilterXmlResult::Cancelled => {}
         }
     }
 

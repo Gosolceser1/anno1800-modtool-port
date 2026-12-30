@@ -1,61 +1,7 @@
-//! English tests for the AutoIt History / workspace backend port.
-
-use std::fs;
-
 use modtool_features::history::{
-    AssetOrigin, HISTORY_COLUMNS, HISTORY_MAX, History, HistoryLookup, HistoryUiState,
-    LIST_INSET_DEFAULT, LIST_INSET_LEGEND, WorkspaceParse, asset_origin,
-    ensure_workspace_extension, list_view_column, parse_workspace, workspace_dir,
+    HISTORY_MAX, History, WorkspaceParse, ensure_workspace_extension, parse_workspace,
 };
-
-struct Lookup {
-    rows: Vec<(&'static str, &'static str, &'static str, &'static str)>,
-    mod_files: Vec<&'static str>,
-}
-
-impl Lookup {
-    fn new() -> Self {
-        Self {
-            rows: vec![
-                ("15000000", "Cotton", "Product", "Moderate"),
-                ("1010052", "Farmer Workforce", "Workforce", "Moderate"),
-                ("1400000001", "My Product", "Product", "Colony01"),
-                ("15000001", "Missing Template", "", ""),
-            ],
-            mod_files: vec![],
-        }
-    }
-}
-
-impl HistoryLookup for Lookup {
-    fn text_for_id(&self, guid: &str) -> String {
-        self.rows
-            .iter()
-            .find(|row| row.0 == guid)
-            .map(|row| row.1.to_owned())
-            .unwrap_or_default()
-    }
-
-    fn template(&self, guid: &str) -> String {
-        self.rows
-            .iter()
-            .find(|row| row.0 == guid)
-            .map(|row| row.2.to_owned())
-            .unwrap_or_default()
-    }
-
-    fn region(&self, guid: &str) -> String {
-        self.rows
-            .iter()
-            .find(|row| row.0 == guid)
-            .map(|row| row.3.to_owned())
-            .unwrap_or_default()
-    }
-
-    fn is_mod_file(&self, guid: &str) -> bool {
-        self.mod_files.contains(&guid)
-    }
-}
+use std::fs;
 
 #[test]
 fn add_enforces_validity_uniqueness_and_capacity() {
@@ -85,53 +31,16 @@ fn add_enforces_validity_uniqueness_and_capacity() {
 }
 
 #[test]
-fn remove_indices_compacts_and_ignores_invalid() {
-    let mut history = History::new();
-    for guid in ["1", "2", "3", "4"] {
-        assert!(history.add(guid));
-    }
-    assert_eq!(history.remove_indices(&[1, 3, 3, 99]), 2);
-    assert_eq!(history.entries(), &["1", "3"]);
-    assert_eq!(history.remove_indices(&[]), 0);
-}
-
-#[test]
 fn clear_to_seeds_current_guid() {
     let mut history = History::new();
     history.add("1");
     history.add("2");
+    history.remove("1");
+    assert_eq!(history.entries(), &["2"]);
     history.clear_to("15000000");
     assert_eq!(history.entries(), &["15000000"]);
     history.clear_to("");
     assert!(history.is_empty());
-}
-
-#[test]
-fn rows_filter_unknown_templates_and_classify_origins() {
-    let lookup = Lookup {
-        mod_files: vec!["15000000"],
-        ..Lookup::new()
-    };
-    assert_eq!(asset_origin("15000000", true), AssetOrigin::Edited);
-    assert_eq!(asset_origin("15000000", false), AssetOrigin::Original);
-    assert_eq!(asset_origin("1400000001", false), AssetOrigin::Created);
-
-    let mut history = History::new();
-    for guid in ["15000000", "1010052", "1400000001", "15000001"] {
-        assert!(history.add(guid));
-    }
-    let rows = history.rows(&lookup);
-    assert_eq!(rows.len(), 3, "the entry with an empty template is skipped");
-    assert_eq!(
-        rows[0].cells(),
-        ["Cotton", "15000000", "Product", "Moderate"]
-    );
-    assert_eq!(rows[0].origin, AssetOrigin::Edited);
-    assert_eq!(rows[1].origin, AssetOrigin::Original);
-    assert_eq!(rows[2].origin, AssetOrigin::Created);
-    assert_eq!(rows[2].name, "My Product");
-    assert_eq!(AssetOrigin::Created.asset_type(), 2);
-    assert_eq!(AssetOrigin::Created.legend_label(), "Created object");
 }
 
 #[test]
@@ -142,29 +51,20 @@ fn workspace_roundtrip_and_tolerant_parsing() {
     let text = history.to_workspace();
     assert_eq!(text, "[history]\r\n15000000\r\n1010052\r\n");
 
-    let (loaded, report) = History::parse_workspace(&text);
-    assert_eq!(loaded.entries(), history.entries());
+    let report = parse_workspace(&text, HISTORY_MAX);
+    assert_eq!(report.entries, history.entries());
     assert!(report.section_found);
-    assert_eq!(report.skipped_invalid, 0);
-    assert_eq!(report.skipped_duplicate, 0);
 
     // BOM, LF endings, junk lines, duplicates, trailing section.
     let messy = "\u{feff}header line\r\n[HISTORY]\r\n15000000\r\nnot-a-guid\r\n\r\n15000000\r\n1010052\r\n[other]\r\n99999999\r\n";
-    let (loaded, report) = History::parse_workspace(messy);
-    assert_eq!(loaded.entries(), &["15000000", "1010052"]);
-    assert!(report.section_found);
-    assert_eq!(report.skipped_invalid, 1);
-    assert_eq!(report.skipped_duplicate, 1);
+    let report = parse_workspace(messy, HISTORY_MAX);
+    assert_eq!(report.entries, ["15000000", "1010052"]);
+    assert_eq!((report.skipped_invalid, report.skipped_duplicate), (1, 1));
 
-    // A substring header is not a section (original bug).
-    let (loaded, report) = History::parse_workspace("[history-backup]\r\n15000000\r\n");
-    assert!(loaded.is_empty());
-    assert!(!report.section_found);
-
-    // No header: nothing is loaded.
-    let report = parse_workspace("15000000\r\n", HISTORY_MAX);
-    assert!(report.entries.is_empty());
-    assert!(!report.section_found);
+    for text in ["[history-backup]\r\n15000000\r\n", "15000000\r\n"] {
+        let report = parse_workspace(text, HISTORY_MAX);
+        assert!(report.entries.is_empty() && !report.section_found);
+    }
 
     // Capacity truncation is reported.
     let report = parse_workspace("[history]\r\n1\r\n2\r\n3\r\n", 2);
@@ -185,7 +85,6 @@ fn workspace_roundtrip_and_tolerant_parsing() {
 #[test]
 fn workspace_files_append_extension_create_parents_and_replace_atomically() {
     let dir = tempfile::tempdir().unwrap();
-    assert_eq!(workspace_dir(dir.path()), dir.path().join("Workspace"));
     let mut history = History::new();
     history.add("15000000");
 
@@ -198,9 +97,7 @@ fn workspace_files_append_extension_create_parents_and_replace_atomically() {
     let written = history.write_workspace(&path).unwrap();
     assert!(written.to_string_lossy().ends_with("plan.wsp"));
     assert!(written.is_file());
-    let (loaded, report) = History::read_workspace(&written).unwrap();
-    assert_eq!(loaded, history);
-    assert!(report.section_found);
+    assert_eq!(History::read_workspace(&written).unwrap(), history);
 
     // Existing .WSP suffix is kept as-is (case-insensitive test, like StringRight).
     let upper = dir.path().join("PLAN.WSP");
@@ -212,7 +109,7 @@ fn workspace_files_append_extension_create_parents_and_replace_atomically() {
     second.add("1010052");
     second.add("1400000001");
     second.write_workspace(&written).unwrap();
-    let (loaded, _) = History::read_workspace(&written).unwrap();
+    let loaded = History::read_workspace(&written).unwrap();
     assert_eq!(loaded.entries(), &["1010052", "1400000001"]);
     let leftovers: Vec<_> = fs::read_dir(written.parent().unwrap())
         .unwrap()
@@ -227,58 +124,11 @@ fn history_cache_matches_cachefiles_format() {
     let mut history = History::new();
     history.add("15000000");
     history.add("1010052");
-    let cache = history.to_cache(1);
+    let cache = history.to_cache();
     let lines: Vec<&str> = cache.lines().collect();
     assert_eq!(lines.len(), HISTORY_MAX + 1, "current line + 640 slots");
-    assert_eq!(lines[0], "1");
-    assert_eq!(lines[1], "15000000");
-    assert_eq!(lines[2], "1010052");
-    assert!(lines[3].is_empty());
-
-    let (loaded, current, skipped) = History::from_cache(&cache);
-    assert_eq!(loaded, history);
-    assert_eq!(current, 1);
-    assert_eq!(skipped, 0);
-
+    assert_eq!(lines[..4], ["0", "15000000", "1010052", ""]);
+    assert_eq!(History::from_cache(&cache), history);
     let messy = "7\r\n15000000\r\nbogus\r\n15000000\r\n";
-    let (loaded, current, skipped) = History::from_cache(messy);
-    assert_eq!(loaded.entries(), &["15000000"]);
-    assert_eq!(current, 7);
-    assert_eq!(skipped, 2);
-}
-
-#[test]
-fn ui_state_toggles_and_layout_arithmetic() {
-    let mut ui = HistoryUiState::default();
-    assert!(!ui.visible && !ui.on_top && !ui.legend);
-    assert_eq!(ui.list_inset(), LIST_INSET_DEFAULT);
-    assert_eq!(ui.list_rect(692), (8, 48, 252, 592));
-    assert!(ui.toggle_visible());
-    assert!(ui.toggle_on_top());
-    assert!(ui.toggle_legend());
-    assert_eq!(ui.list_inset(), LIST_INSET_LEGEND);
-    assert_eq!(ui.list_rect(692), (8, 48, 252, 500));
-    assert!(!ui.toggle_visible());
-    ui.hide();
-    assert!(!ui.visible);
-    ui.show();
-    assert!(ui.visible);
-    assert_eq!(HistoryUiState::window_origin(100, 50, 1600), (1700, 50));
-    assert_eq!(HISTORY_COLUMNS, ["Name", "GUID", "Template", "Region"]);
-}
-
-#[test]
-fn lvtoarr_column_helper() {
-    let rows = vec![
-        vec![
-            "Cotton".to_owned(),
-            "15000000".to_owned(),
-            "Product".to_owned(),
-        ],
-        vec!["Steel".to_owned(), "15000001".to_owned()],
-    ];
-    assert_eq!(list_view_column(&rows, 0), vec!["Cotton", "Steel"]);
-    assert_eq!(list_view_column(&rows, 1), vec!["15000000", "15000001"]);
-    assert_eq!(list_view_column(&rows, 2), vec!["Product", ""]);
-    assert_eq!(list_view_column(&rows, 9), vec!["", ""]);
+    assert_eq!(History::from_cache(messy).entries(), &["15000000"]);
 }

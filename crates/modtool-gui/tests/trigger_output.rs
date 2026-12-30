@@ -1194,7 +1194,12 @@ fn find_and_resolve_triggers_cache_definitions_and_pools() {
     // Missing legacy pool cache is an honest error.
     let missing_editor_files = dir.path().join("NoPools");
     fs::create_dir_all(&missing_editor_files).unwrap();
-    let err = load_asset_pools(&missing_editor_files, AssetPoolScope::Default, &mut |_, _| {}).unwrap_err();
+    let err = load_asset_pools(
+        &missing_editor_files,
+        AssetPoolScope::Default,
+        &mut |_, _| {},
+    )
+    .unwrap_err();
     assert!(err.contains("asset pool cache"), "{err}");
 
     // --- Cache rows ---

@@ -39,12 +39,13 @@ use crate::app::APP_TITLE;
 use crate::desaturate::ModalDesaturation;
 use crate::form::{ControlSpec, Lang, WindowSpec, translate};
 use crate::form_data_extra::form as extra_form;
-use crate::infomsg_ui::{InfoMsg, InfoMsgOptions};
 use crate::native::{
     CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages, status,
 };
 use crate::packaging::{ASSETS_XML_RELATIVE_PATH, MOD_GUID_BASE, sanitize_mod_folder_name};
+use crate::popups::{InfoMsg, InfoMsgOptions, ask_model_size};
 use crate::resources::Resources;
+use crate::tool_dialog::ToolDialog;
 
 /// Form id in `form_data_extra`.
 pub const FORM_ID: &str = "F14";
@@ -643,9 +644,7 @@ impl CreateModDialog {
         };
         let used_total = request
             .used_guids_total
-            .or_else(|| {
-                crate::dialogs::guid_session_base().map(|_| crate::dialogs::used_guids().len())
-            })
+            .or_else(|| crate::guids::guid_session_base().map(|_| crate::guids::used_guids().len()))
             .unwrap_or(plan.collector_guids.len());
         let bindings = F14Bindings {
             width,
@@ -835,7 +834,7 @@ impl CreateModDialog {
     }
 
     /// `SHOWINFOMSG($HEADER = "", $TEXT, $CLOSE, $COLOR, $FORGET)` (55416–55522)
-    /// through [`crate::infomsg_ui::show_info_msg`]: replaces the previous
+    /// through [`InfoMsg::open`]: replaces the previous
     /// overlay (`55417`), translates `text_key` for the current language and
     /// stores the live F17 window.
     fn show_info_overlay(&mut self, text_key: &str, close_ms: u32, color: u32, forget: bool) {
@@ -850,7 +849,7 @@ impl CreateModDialog {
             parent,
             ..InfoMsgOptions::default()
         };
-        let result = crate::infomsg_ui::show_info_msg(&options, &self.resources);
+        let result = InfoMsg::open(&options, &self.resources);
         let mut record = InfoOverlayRecord {
             text,
             close_ms,
@@ -861,9 +860,9 @@ impl CreateModDialog {
         };
         match result {
             Ok(overlay) => {
-                record.shown = overlay.is_some();
-                record.hwnd = overlay.as_ref().map(InfoMsg::hwnd);
-                self.info_overlay = overlay;
+                record.shown = true;
+                record.hwnd = Some(overlay.hwnd());
+                self.info_overlay = Some(overlay);
             }
             Err(error) => {
                 self.push_notice(
@@ -1355,8 +1354,7 @@ pub fn open_create_mod(
     });
     let texts = resources.clone();
     dialog.set_size_question(move || {
-        let options = crate::dialogs::Get2ValOptions::default();
-        let (width, height) = crate::dialogs::get2val(parent, lang, &texts, &options)?;
+        let (width, height) = ask_model_size(parent, lang, &texts)?;
         let number = |text: String| text.trim().replace(',', ".").parse::<f64>().ok();
         Some(ModelDimensions {
             width: number(width)?,
