@@ -919,11 +919,16 @@ pub fn strip_modgraphics_prefix(layout: &BuildMenuLayout, raw: &str) -> String {
         .modgraphics_dir()
         .to_string_lossy()
         .replace('\\', "/");
-    let stripped = normalized
+    normalized
         .strip_prefix(&prefix)
         .map(|rest| rest.trim_start_matches('/'))
-        .unwrap_or(normalized.as_str());
-    stripped.to_owned()
+        .or_else(|| {
+            // An icon in the shipped ModTool folder.
+            let at = normalized.find("/modgraphics/data/")?;
+            Some(&normalized[at + "/modgraphics/".len()..])
+        })
+        .unwrap_or(&normalized)
+        .to_owned()
 }
 
 // ---------------------------------------------------------------------------
@@ -941,6 +946,8 @@ pub fn strip_modgraphics_prefix(layout: &BuildMenuLayout, raw: &str) -> String {
 pub struct AssetFiles {
     dirs: Vec<PathBuf>,
     prefer_mods: bool,
+    /// `<Asset>` text by GUID, used before the folders.
+    objects: std::collections::HashMap<String, String>,
 }
 
 impl AssetFiles {
@@ -952,7 +959,7 @@ impl AssetFiles {
     {
         Self {
             dirs: dirs.into_iter().map(Into::into).collect(),
-            prefer_mods: false,
+            ..Self::default()
         }
     }
 
@@ -975,6 +982,20 @@ impl AssetFiles {
     /// Search directories in order.
     pub fn dirs(&self) -> &[PathBuf] {
         &self.dirs
+    }
+
+    /// Serve object `guid` from memory (`asset` is its `<Asset>` element), for
+    /// callers that already have the game's `assets.xml` loaded.
+    pub fn insert_object(&mut self, guid: &str, asset: impl Into<String>) {
+        self.objects.insert(normalize_guid(guid), asset.into());
+    }
+
+    /// The parsed file (or in-memory object) of `guid`.
+    fn document(&self, guid: &str) -> Result<Option<Document>, BuildMenuError> {
+        if let Some(asset) = self.objects.get(&normalize_guid(guid)) {
+            return parse_text(&format!("<ModOps><ModOp>{asset}</ModOp></ModOps>")).map(Some);
+        }
+        self.resolve(guid).as_deref().map(parse_document).transpose()
     }
 
     /// Resolve a GUID to an existing asset wrapper file.
@@ -1018,10 +1039,9 @@ impl AssetFiles {
     /// `MODGETTEMPLATE` (66930–66939): first `<Template>` below the first
     /// `<Asset>` of the wrapper file.
     pub fn template(&self, guid: &str) -> Result<Option<String>, BuildMenuError> {
-        let Some(file) = self.resolve(guid) else {
+        let Some(doc) = self.document(guid)? else {
             return Ok(None);
         };
-        let doc = parse_document(&file)?;
         let Some(asset) = doc.descendants_named(doc.root(), "Asset").next() else {
             return Ok(None);
         };
@@ -1030,10 +1050,9 @@ impl AssetFiles {
 
     /// `IconFilename` from the asset matching `guid` (first if unspecified).
     pub fn icon_filename(&self, guid: &str) -> Result<Option<String>, BuildMenuError> {
-        let Some(file) = self.resolve(guid) else {
+        let Some(doc) = self.document(guid)? else {
             return Ok(None);
         };
-        let doc = parse_document(&file)?;
         let asset = find_assets(&doc, guid)
             .into_iter()
             .next()
@@ -1355,10 +1374,9 @@ pub fn load_region_menu_categories(
             "region must not be empty".to_owned(),
         ));
     }
-    let Some(file) = assets.resolve(CONSTRUCTION_MENU_ID) else {
+    let Some(doc) = assets.document(CONSTRUCTION_MENU_ID)? else {
         return Ok(RegionMenuCategories::default());
     };
-    let doc = parse_document(&file)?;
     let region_node = doc
         .descendants_named(doc.root(), "RegionMenu")
         .find_map(|node| child_element(&doc, node, region));
@@ -1426,10 +1444,9 @@ pub fn production_chains_for_building(
         .filter(|menu| !menu.is_empty() && *menu != "0")
     {
         Some(menu) => {
-            let Some(menu_file) = assets.resolve(menu) else {
+            let Some(doc) = assets.document(menu)? else {
                 return Ok(Vec::new());
             };
-            let doc = parse_document(&menu_file)?;
             for candidate in menu_building_values(&doc) {
                 let Some(chain_file) = find_file_with_prefix(&chain_dir, &candidate) else {
                     continue;
@@ -1499,10 +1516,7 @@ pub fn menus_using(
         let Some(id) = line.split_whitespace().next() else {
             continue;
         };
-        let Some(file) = assets.resolve(id) else {
-            continue;
-        };
-        let Ok(doc) = parse_document(&file) else {
+        let Ok(Some(doc)) = assets.document(id) else {
             continue;
         };
         let hit = doc
@@ -3040,10 +3054,9 @@ pub fn new_menu_btn_load(
     if guid.is_empty() {
         return Ok(MenuAssetLoad::default());
     }
-    let Some(file) = assets.resolve(guid) else {
+    let Some(doc) = assets.document(guid)? else {
         return Ok(MenuAssetLoad::default());
     };
-    let doc = parse_document(&file)?;
     let count = slots.len();
     let asset = find_assets(&doc, guid).into_iter().next();
     let Some(asset) = asset else {
@@ -3288,10 +3301,7 @@ pub fn get_prodchain_mode(assets: &AssetFiles, guid: &str) -> Result<ChainMode, 
     if guid.is_empty() {
         return Ok(ChainMode::Binary);
     }
-    let Some(file) = assets.resolve(guid) else {
-        return Ok(ChainMode::Binary);
-    };
-    let Ok(doc) = parse_document(&file) else {
+    let Ok(Some(doc)) = assets.document(guid) else {
         return Ok(ChainMode::Binary);
     };
     let Some(asset) = find_assets(&doc, guid).into_iter().next() else {
@@ -3315,10 +3325,9 @@ pub fn new_prodchain_load(
     if guid.is_empty() {
         return Ok(ChainLoadOutcome::default());
     }
-    let Some(file) = assets.resolve(guid) else {
+    let Some(doc) = assets.document(guid)? else {
         return Ok(ChainLoadOutcome::default());
     };
-    let doc = parse_document(&file)?;
     let asset = find_assets(&doc, guid).into_iter().next();
     let mode = match asset {
         Some(asset) => ChainMode::from_tier1_count(count_tier1_items(&doc, asset)),
@@ -5197,13 +5206,22 @@ pub fn refresh_global_build_menu_copy(
 /// 3. Trims any text after the closing `</ModOps>` of the menu file (the
 ///    original only trimmed when at least two lines followed).
 ///
-/// The original's progress dialog and blocking "This takes a long time"
-/// prompt are GUI-only; this function never blocks and records unreadable
-/// mods as warnings while continuing.  `SPLITMOD` is no longer needed because
+/// The progress dialog and the "This takes a long time" prompt belong to the
+/// GUI ([`update_build_menus_with`]); unreadable mods are recorded as warnings.  `SPLITMOD` is no longer needed because
 /// the in-process patcher handles each ModOp independently.
 pub fn update_build_menus(
     layout: &BuildMenuLayout,
     options: &UpdateBuildMenusOptions<'_>,
+) -> Result<UpdateBuildMenusReport, BuildMenuError> {
+    update_build_menus_with(layout, options, &mut |_, _, _| true)
+}
+
+/// [`update_build_menus`] with a callback before each mod: number, total and
+/// folder name (`_PROGRESSSET`, 74424). `false` stops the scan (74463).
+pub fn update_build_menus_with(
+    layout: &BuildMenuLayout,
+    options: &UpdateBuildMenusOptions<'_>,
+    on_mod: &mut dyn FnMut(usize, usize, &str) -> bool,
 ) -> Result<UpdateBuildMenusReport, BuildMenuError> {
     let menu_file = layout.build_menu_path();
     let demands_file = layout.working_demands_path();
@@ -5274,6 +5292,9 @@ pub fn update_build_menus(
     let mut population_modified = false;
 
     for name in &candidates {
+        if !on_mod(report.mods_scanned + 1, candidates.len(), name) {
+            break;
+        }
         report.mods_scanned += 1;
         if name.starts_with('-') || name.starts_with('.') {
             continue;
