@@ -21,11 +21,6 @@ use crate::createmod_ui::CreateModRequest;
 use crate::desaturate::ModalDesaturation;
 use crate::editor_tools::*;
 use crate::form::{COL_GREEN, Kind, Lang, translate};
-use crate::form_data_buildings::{
-    FACTORY_CONTROLS, FACTORY_EXTRAS_CONTROLS, FACTORY_EXTRAS_WINDOW, FACTORY_MENUS,
-    FACTORY_WINDOW, FARM_CONTROLS, FARM_EXTRAS_CONTROLS, FARM_EXTRAS_WINDOW, FARM_MENUS,
-    FARM_WINDOW,
-};
 use crate::guid_allocator::{GuidAllocator, free_guid_with_extra};
 use crate::history::HistoryHost;
 use crate::load_helpers::{object_file, show_guid};
@@ -43,6 +38,11 @@ use crate::related::Relation;
 use crate::resources::Resources;
 use crate::save_tools::{self, ExportTriggers, SavedMod};
 use crate::search::{FilterXmlResult, find_by_xml};
+use crate::tables::buildings::{
+    FACTORY_CONTROLS, FACTORY_EXTRAS_CONTROLS, FACTORY_EXTRAS_WINDOW, FACTORY_MENUS,
+    FACTORY_WINDOW, FARM_CONTROLS, FARM_EXTRAS_CONTROLS, FARM_EXTRAS_WINDOW, FARM_MENUS,
+    FARM_WINDOW,
+};
 use crate::texts::GameTexts;
 use crate::trigger_output::AssetPoolScope;
 use crate::trigger_state::{TriggerMode, TriggerState, TriggerTarget};

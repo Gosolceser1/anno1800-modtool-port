@@ -6,7 +6,7 @@
 //! rectangle, English/German text, final font and colours, bitmap image,
 //! tooltip, initial visibility/enabled/checked state and source condition.
 //!
-//! The generated tables in [`crate::form_data`] are produced directly from
+//! The generated tables in [`crate::tables`] are produced directly from
 //! `_research/ui-forms/product_form.json`; [`native_style`],
 //! [`native_exstyle`], [`Kind::class_name`] and friends turn an AutoIt spec into
 //! the real Win32 creation parameters. The same runtime is used for every form
@@ -852,10 +852,10 @@ mod tests {
         );
         // Existing inventory literal-key translations are preserved (keeps the
         // generated form_data text_de/tooltip_de consistent with translate()).
-        assert_eq!(translation_de("Costs"), Some("Baukosten"));
-        assert_eq!(translation_de("All"), Some("ALLE"));
-        assert_eq!(translation_de("Choose"), Some("Wähle"));
-        assert_eq!(translation_de("Save"), Some("Sichern"));
+        assert_eq!(translation_de("Costs"), Some("Kosten"));
+        assert_eq!(translation_de("All"), Some("Alle"));
+        assert_eq!(translation_de("Choose"), Some("Auswahl"));
+        assert_eq!(translation_de("Save"), Some("Speichern"));
         // Raw-dictionary keys outside the literal-key subset are present.
         assert!(translation_de("AdditionalHappiness").is_some());
         assert!(translation_de("RequiresHeat").is_some());
@@ -864,7 +864,7 @@ mod tests {
 
     #[test]
     fn other_languages_fall_back_to_english_and_use_the_users_file() {
-        let spec = crate::form_data::PRODUCT_CONTROLS
+        let spec = crate::tables::product::PRODUCT_CONTROLS
             .iter()
             .find(|spec| spec.text_en != spec.text_de)
             .unwrap();

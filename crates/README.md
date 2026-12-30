@@ -84,9 +84,9 @@ a workspace library member but is not yet a dependency of `modtool-cli` or
   quicksave, trigger output, model viewer, pickers and cross-module workflows).
   Native GUI tests create real Win32 windows and use
   `MODTOOL_OFFSCREEN_UI=1` (see Rules) so forms are parked off-screen.
-- **Generated data:** `form_data_extra.rs` (and other form tables) are generated
-  by `crates/modtool-gui/tools/gen_form_data*.py` — rerun the generator instead
-  of editing generated files by hand.
+- **Window tables:** `src/tables/` holds the controls of every window as the
+  AutoIt source creates them; correct them by hand after comparing with the
+  original.
 - **Evidence:** reproducible GUI evidence uses the test/evidence flags in
   `modtool-gui.exe --help` (`--auto-close-ms`, `--exit-after-bind`,
   `--dump-report`, `--auto-save`, `--show-extras`, `--extras-tab`,

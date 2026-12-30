@@ -280,7 +280,7 @@ fn farm_picker_arms_update_model_lists_and_trigger_state() {
     app.test_set_picker_result("193401");
     app.test_click("$BTADDTARGETGROUP");
     assert_eq!(app.test_form().listview_count("$LTARGETLIST"), 2);
-    // `$LTARGETLIST` is `LVS_SORTASCENDING` (form_data_buildings.rs): the
+    // `$LTARGETLIST` is `LVS_SORTASCENDING` (tables::buildings.rs): the
     // label-less 193401 sorts before "Effect Target One", so find its row
     // instead of assuming insertion order.
     let row_193401 = (0..2)

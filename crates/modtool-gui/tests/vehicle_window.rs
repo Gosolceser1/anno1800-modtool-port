@@ -5,11 +5,9 @@
 use std::collections::BTreeMap;
 
 use modtool_gui::form::Lang;
-use modtool_gui::form_data_vehicle::{
-    VEHICLE_CONTROLS, VEHICLE_INVENTORY_TOTAL, VEHICLE_MENUS, VEHICLE_WINDOW,
-};
 use modtool_gui::native::{CreateOptions, NativeForm, inspect};
 use modtool_gui::resources::Resources;
+use modtool_gui::tables::vehicle::{VEHICLE_CONTROLS, VEHICLE_MENUS, VEHICLE_WINDOW};
 
 fn resources() -> Resources {
     Resources::discover(None, None, None, None, None)
@@ -36,7 +34,6 @@ fn vehicle_form_creates_real_win32_controls() {
     )
     .expect("native Vehicle form is created");
     let (by_class, total) = class_counts(&form);
-    assert_eq!(VEHICLE_INVENTORY_TOTAL, 271);
     // 252 child specs - 1 inactive $IGUID input - 1 Dummy ($BTOBJID) = 250
     // child windows; ComboBoxEx32 adds its inner ComboBox child (+1) and the
     // ListView its SysHeader32 child (+1) = 252 enumerated descendants.

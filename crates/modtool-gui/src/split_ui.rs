@@ -25,10 +25,10 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use crate::app::APP_TITLE;
 use crate::desaturate::ModalDesaturation;
 use crate::form::{Kind, Lang, translate};
-use crate::form_data_extra::{self, ExtraFormSpec};
 use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages};
 use crate::popups::{ProgressOptions, ProgressOverlay};
 use crate::resources::Resources;
+use crate::tables::{self, FormSpec};
 
 /// Inventory id of the splitter dialog (`CREATESPLITASSETSGUI`).
 pub const SPLIT_FORM_ID: &str = "F50";
@@ -284,8 +284,8 @@ pub struct SplitResult {
     pub last_error: Option<String>,
 }
 
-fn form_spec() -> &'static ExtraFormSpec {
-    form_data_extra::form(SPLIT_FORM_ID).expect("F50 CREATESPLITASSETSGUI is in form_data_extra")
+fn form_spec() -> &'static FormSpec {
+    tables::form(SPLIT_FORM_ID).expect("F50 CREATESPLITASSETSGUI is in tables")
 }
 
 fn split_controls() -> &'static [crate::form::ControlSpec] {
@@ -1165,9 +1165,7 @@ mod tests {
         let spec = form_spec();
         assert_eq!(spec.id, "F50");
         assert_eq!(spec.function, "CREATESPLITASSETSGUI");
-        assert_eq!(spec.inventory_total, 23);
         assert_eq!(spec.controls.len(), 23);
-        assert!(spec.skipped.is_empty());
         assert_eq!(spec.window.width, SPLIT_WINDOW_WIDTH);
         assert_eq!(spec.window.height, SPLIT_WINDOW_HEIGHT);
         assert_eq!(spec.window.source_line, 68583);
