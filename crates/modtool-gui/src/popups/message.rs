@@ -266,8 +266,18 @@ impl Question {
         label.style_value = 1;
         (label.fg, label.bg) = (0, -2);
         let buttons = [
-            ("$_YES", "Yes", COL_GREEN, if options.cancel { 40 } else { 80 }),
-            ("$_NO", "No", COL_RED, if options.cancel { 160 } else { 240 }),
+            (
+                "$_YES",
+                "Yes",
+                COL_GREEN,
+                if options.cancel { 40 } else { 80 },
+            ),
+            (
+                "$_NO",
+                "No",
+                COL_RED,
+                if options.cancel { 160 } else { 240 },
+            ),
             ("$_CANCEL", "Cancel", COL_YELLOW, 280),
         ];
         let shown = match (options.close_ms, options.cancel) {

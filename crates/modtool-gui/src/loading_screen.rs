@@ -2,8 +2,8 @@
 //! loaded its object (`SHOWEMPTYGUI` 65987, `HIDEEMPTYGUI` 66000).
 
 use std::cell::RefCell;
-use std::mem::ManuallyDrop;
 use std::collections::HashMap;
+use std::mem::ManuallyDrop;
 
 use windows_sys::Win32::Foundation::HWND;
 

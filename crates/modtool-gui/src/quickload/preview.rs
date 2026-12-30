@@ -6,7 +6,7 @@ use super::lists::Lists;
 use crate::control_table::{Table, bookman};
 use crate::form::{FontSpec, Kind, Rect, translate};
 use crate::item_preview::{
-    Place, Property, build, load_properties, document_of, object_file, read_document,
+    Place, Property, build, document_of, load_properties, object_file, read_document,
 };
 use crate::native::NativeForm;
 use crate::object_icon::DEFAULT_BACKDROP;

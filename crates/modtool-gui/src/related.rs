@@ -36,7 +36,13 @@ pub(crate) fn choose(
     relation: Relation,
 ) -> Option<String> {
     let editor_files = crate::paths::home(objects.resources).join("EditorFiles");
-    let filter = match write_lists(&editor_files, objects.loaded?, objects.texts, guid, relation) {
+    let filter = match write_lists(
+        &editor_files,
+        objects.loaded?,
+        objects.texts,
+        guid,
+        relation,
+    ) {
         Ok(filter) => filter,
         Err(error) => {
             crate::native::message_box(parent, &error, "ModTool", 0x10);

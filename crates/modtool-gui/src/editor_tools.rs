@@ -476,9 +476,8 @@ pub(crate) fn model_guid_for_file(
     guids
         .iter()
         .find(|guid| {
-            editor_files.is_some_and(|files| {
-                crate::load_helpers::object_file(files, guid, false).is_some()
-            })
+            editor_files
+                .is_some_and(|files| crate::load_helpers::object_file(files, guid, false).is_some())
         })
         .or(guids.first())
         .cloned()

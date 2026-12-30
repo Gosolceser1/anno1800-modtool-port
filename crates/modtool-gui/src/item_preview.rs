@@ -349,11 +349,7 @@ pub fn build(
     // `Err` only means that there is no room for more.
     let _ = (|| {
         if let Some(allocation) = allocation(document) {
-            let text = format!(
-                "{} {}",
-                builder.gt("Equipped in"),
-                builder.gt(&allocation)
-            );
+            let text = format!("{} {}", builder.gt("Equipped in"), builder.gt(&allocation));
             builder.put(text, builder.x, 290, 24, true)?;
             builder.y += 24;
         }
@@ -416,8 +412,13 @@ impl ItemPreview {
         position: Option<(i32, i32)>,
     ) -> Result<Option<Self>, String> {
         let properties = load_properties(icons.resources);
-        let Some(preview) = build(document, &properties, icons.texts, icons.lang, Place::Window)
-        else {
+        let Some(preview) = build(
+            document,
+            &properties,
+            icons.texts,
+            icons.lang,
+            Place::Window,
+        ) else {
             return Ok(None);
         };
         let blank = string_size(" ", 12.0, 800, ARIAL, 344).1;
@@ -504,7 +505,13 @@ fn window_controls(
     let rarity = translate(lang, preview.rarity.as_deref().unwrap_or("Common"));
     let second = 48 + preview.name_height;
     for (instance, text, weight, y, h) in [
-        ("F10-I0003", preview.name.as_str(), 800, 48, preview.name_height),
+        (
+            "F10-I0003",
+            preview.name.as_str(),
+            800,
+            48,
+            preview.name_height,
+        ),
         ("F10-I0004", rarity.as_str(), 200, second, 24),
     ] {
         let mut control = find(instance);
@@ -564,8 +571,13 @@ mod tests {
         </Values></Asset></ModOps>";
 
     fn texts() -> GameTexts {
-        let mut texts = GameTexts::default();
-        for (id, text) in [("1", "Fish"), ("2", "Wood"), ("3925", "Faith"), ("190001", "Monk")] {
+        let texts = GameTexts::default();
+        for (id, text) in [
+            ("1", "Fish"),
+            ("2", "Wood"),
+            ("3925", "Faith"),
+            ("190001", "Monk"),
+        ] {
             texts.insert(id, text);
         }
         texts
@@ -580,7 +592,11 @@ mod tests {
     #[test]
     fn an_item_lists_what_it_does() {
         let preview = preview(ITEM, PROPERTIES, Place::Strip);
-        let texts: Vec<&str> = preview.labels.iter().map(|label| label.text.as_str()).collect();
+        let texts: Vec<&str> = preview
+            .labels
+            .iter()
+            .map(|label| label.text.as_str())
+            .collect();
         let expected = [
             "Equipped in Guildhouse",
             "Affects Fish, Wood",

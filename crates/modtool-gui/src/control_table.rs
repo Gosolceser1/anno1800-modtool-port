@@ -53,7 +53,8 @@ impl Table {
         rect: Rect,
         font: FontSpec,
     ) -> &mut ControlSpec {
-        let instance = Box::leak(format!("{}-{}", self.function, self.controls.len()).into_boxed_str());
+        let instance =
+            Box::leak(format!("{}-{}", self.function, self.controls.len()).into_boxed_str());
         self.controls.push(ControlSpec {
             instance,
             line: self.line,

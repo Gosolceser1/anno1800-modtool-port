@@ -364,7 +364,11 @@ impl<'a> FilterWindow<'a> {
     }
 }
 
-fn copy_presets(icons: &IconContext<'_>, name: &str, target: &std::path::Path) -> Result<(), String> {
+fn copy_presets(
+    icons: &IconContext<'_>,
+    name: &str,
+    target: &std::path::Path,
+) -> Result<(), String> {
     let source = icons.resources.res_file(name);
     let source = source.ok_or_else(|| format!("res\\{name} is missing"))?;
     target
@@ -441,16 +445,14 @@ mod tests {
             dir.path().join("EditorFiles/_pProductsRaw/xml.list"),
             "101 [Wood].xml\r\n102 [Woodwork].xml\r\n205 [Fish].xml\r\n",
         );
-        let mut texts = GameTexts::default();
+        let texts = GameTexts::default();
         for (id, text) in [("101", "Wood"), ("102", "Woodwork"), ("205", "Fish")] {
             texts.insert(id, text);
         }
-        let resources = Resources {
-            workspace_root: Some(dir.path().to_path_buf()),
-            res_dir: Some(dir.path().join("shipped")),
-            editor_files: Some(dir.path().join("EditorFiles")),
-            ..Resources::default()
-        };
+        let mut resources = Resources::default();
+        resources.workspace_root = Some(dir.path().to_path_buf());
+        resources.res_dir = Some(dir.path().join("shipped"));
+        resources.editor_files = Some(dir.path().join("EditorFiles"));
         let icons = IconContext {
             loaded: None,
             resources: &resources,

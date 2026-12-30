@@ -13,21 +13,21 @@ use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::HWND;
 
-use crate::search::{FilterXmlResult, find_by_xml};
 use crate::editor_tools::*;
 use crate::form::{COL_BLUE, Lang, translate};
 use crate::form_data::{PRODUCT_CONTROLS, PRODUCT_MENUS, PRODUCT_WINDOW};
 use crate::history::HistoryHost;
 use crate::loader::{CatalogLoader, LoadTarget, LoaderEvent, load_object};
 use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages};
+use crate::popups::Choice;
 use crate::product::{
     CIV_LEVELS, GuidAllocator, MOD_GUID_BASE, PRODUCT_CATEGORIES, ProductModel, REGION_NAMES,
     TriggerState, WarehouseRow, expedition_attribute_for_guid, free_guid_with,
 };
-use crate::popups::Choice;
 use crate::quickload::QuickRequest;
 use crate::related::Relation;
 use crate::resources::Resources;
+use crate::search::{FilterXmlResult, find_by_xml};
 use crate::texts::GameTexts;
 use crate::trigger_output::TriggerTargetKind;
 
@@ -894,7 +894,8 @@ pub(crate) fn attach_export_model(
 /// Whether a game object uses this model (`Temp/modelsCFG.cache`, 44346);
 /// `None` without that file.
 fn is_game_model(app_root: &Path, model: &str) -> Option<bool> {
-    let cache = modtool_core::autoit::read_text(app_root.join("Temp").join("modelsCFG.cache")).ok()?;
+    let cache =
+        modtool_core::autoit::read_text(app_root.join("Temp").join("modelsCFG.cache")).ok()?;
     let mut entries = cache.lines().filter_map(|line| line.split_once("->"));
     Some(entries.any(|(guid, path)| {
         let game = guid

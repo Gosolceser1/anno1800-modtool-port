@@ -22,8 +22,7 @@ use modtool_features::settings::{
 };
 pub use modtool_features::settings::{
     GUID_RELEASED_SUFFIX, ReleaseUnusedGuidsOutcome, UnderscoreModsOutcome,
-    execute_release_unused_guids, execute_underscore_mods,
-    path_in_shipped_distribution,
+    execute_release_unused_guids, execute_underscore_mods, path_in_shipped_distribution,
 };
 use modtool_features::translation::Language;
 use windows_sys::Win32::Foundation::{HWND, RECT};

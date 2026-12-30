@@ -234,7 +234,13 @@ pub fn ask_name_and_description(
     let info = crate::form::translate(lang, info);
     table.heading("", &info, Rect::new(8, 12, 284, 24), font);
     let name = default_text(name);
-    table.text(Kind::Input, INPUTS[0], &name, Rect::new(8, 32, 284, 24), font);
+    table.text(
+        Kind::Input,
+        INPUTS[0],
+        &name,
+        Rect::new(8, 32, 284, 24),
+        font,
+    );
     let label = crate::form::translate(lang, "Description");
     table.heading("", &label, Rect::new(8, 70, 284, 24), font);
     let rect = Rect::new(8, 90, 284, 70);

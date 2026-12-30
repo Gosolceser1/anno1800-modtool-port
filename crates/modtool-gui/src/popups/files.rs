@@ -197,7 +197,7 @@ mod tests {
         assert_eq!(rows(&window), ["A.WSP", "b.wsp"]);
         let click = |window: &FileWindow, code| UiEvent::Notify {
             window: window.form.hwnd as isize,
-            id: window.form.id_by_var(LIST).expect("list"),
+            id: window.form.control_id_for_var(LIST).expect("list"),
             code,
         };
         window.form.listview_select(LIST, 1);

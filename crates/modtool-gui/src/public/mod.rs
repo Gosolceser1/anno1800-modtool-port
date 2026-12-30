@@ -26,13 +26,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::ChildWindowFromPoint;
 use crate::app::{
     APP_TITLE, EditorKind, LaunchOptions, PickerSeam, apply_about_outcome,
     apply_export_modtool_block, base_modtool_data, modtool_author, open_external_xml_editor,
-    pick_quick,
-    restore_quick, save_form_quick_compat,
+    pick_quick, restore_quick, save_form_quick_compat,
 };
 use crate::editor_tools::*;
-use crate::popups::{Choice, Rows};
-use crate::related::Relation;
-use crate::search::{FilterXmlResult, find_by_xml};
 use crate::form::{COL_BACKCOLOR, Lang, MenuItemSpec, MenuSpec, translate};
 use crate::form_data_public::{PUBLIC_CONTROLS, PUBLIC_MENUS, PUBLIC_WINDOW};
 use crate::history::HistoryHost;
@@ -43,10 +39,13 @@ use crate::native::{
     CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages, status,
 };
 use crate::object_icon::{DEFAULT_BACKDROP, MOD_BACKDROP};
+use crate::popups::{Choice, Rows};
 use crate::product::{GuidAllocator, TriggerState, free_guid_with_extra, parse_list_file_name};
 use crate::quickload::QuickRequest;
+use crate::related::Relation;
 use crate::resources::Resources;
 use crate::save_tools::{self, ExportTriggers, SavedMod};
+use crate::search::{FilterXmlResult, find_by_xml};
 use crate::texts::GameTexts;
 use crate::trigger_output::AssetPoolScope;
 use crate::vehicle::modops_wrapper;

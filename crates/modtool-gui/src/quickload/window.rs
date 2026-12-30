@@ -17,9 +17,7 @@ use super::controls::{
 use super::lists::{Lists, RESULT_FOLDER, Row, button_texts, contains, find_assets, folders_of};
 use super::preview::{self, Strip};
 use super::{EDITOR_FILTERS, QuickRequest, memory, remember};
-use crate::form::{
-    COL_BACKCOLOR, COL_GREEN, COL_YELLOW, LAYERED_COLOR_KEY, WindowSpec, translate,
-};
+use crate::form::{COL_BACKCOLOR, COL_GREEN, COL_YELLOW, LAYERED_COLOR_KEY, WindowSpec, translate};
 use crate::messages::Messages;
 use crate::native::{CreateOptions, NativeForm, UiEvent, WaitCursor};
 use crate::object_icon::{DEFAULT_BACKDROP, IconContext};
@@ -89,7 +87,11 @@ impl<'a> QuickLoad<'a> {
             tag
         });
 
-        let strip = if settings.item_preview { preview::WIDTH } else { 0 };
+        let strip = if settings.item_preview {
+            preview::WIDTH
+        } else {
+            0
+        };
         let window = WindowSpec {
             title: "",
             width: WIDTH + strip,
@@ -127,8 +129,7 @@ impl<'a> QuickLoad<'a> {
             filter: filter.to_owned(),
             tag,
             category,
-            hide_unsupported: !request.show_unsupported
-                && super::hide_unsupported(icons.resources),
+            hide_unsupported: !request.show_unsupported && super::hide_unsupported(icons.resources),
             rows: Vec::new(),
             shown: None,
             typed: None,
@@ -155,9 +156,9 @@ impl<'a> QuickLoad<'a> {
     }
 
     fn send(&self, var: &str, message: u32, wparam: usize, lparam: isize) -> isize {
-        self.form
-            .hwnd_by_var(var)
-            .map_or(0, |hwnd| unsafe { SendMessageW(hwnd, message, wparam, lparam) })
+        self.form.hwnd_by_var(var).map_or(0, |hwnd| unsafe {
+            SendMessageW(hwnd, message, wparam, lparam)
+        })
     }
 
     fn select_row(&self, row: usize) {
@@ -187,9 +188,8 @@ impl<'a> QuickLoad<'a> {
         self.lists.editor_files = super::editor_files(self.lists.icons.resources, filter);
         let folders = folders_of(&self.lists.editor_files, filter);
         let tag = tag.max(0) as usize;
-        let color = |index: usize, other: u32| {
-            Some(if tag == index { BUTTON_SELECTED } else { other })
-        };
+        let color =
+            |index: usize, other: u32| Some(if tag == index { BUTTON_SELECTED } else { other });
         self.form
             .set_bk_color_var(FOLDERS[0], color(0, COL_BACKCOLOR));
         for (index, var) in FOLDERS.into_iter().enumerate().skip(1) {
@@ -423,7 +423,9 @@ impl<'a> QuickLoad<'a> {
                     self.select_row(selected.min(self.rows.len() - 1));
                 }
             }
-            Ok(_) => self.messages.info(window, "No mods found.", 0, COL_BACKCOLOR),
+            Ok(_) => self
+                .messages
+                .info(window, "No mods found.", 0, COL_BACKCOLOR),
             Err(error) => self.messages.error(window, &error.to_string()),
         }
         if !with_mod {
@@ -586,15 +588,13 @@ mod tests {
         write(&files, "_tAll/1 [Fish_MOD].xml", "");
         write(&files, "_tFarmsAll/xml.list", "");
         write(&files, "_tFarmsModerate/xml.list", "3 [Fishery].xml\r\n");
-        let mut texts = GameTexts::default();
+        let texts = GameTexts::default();
         for (id, text) in [("1", "Fish"), ("2", "Wood"), ("3", "Fishery")] {
             texts.insert(id, text);
         }
-        let resources = Resources {
-            workspace_root: Some(dir.path().to_path_buf()),
-            editor_files: Some(files.clone()),
-            ..Resources::default()
-        };
+        let mut resources = Resources::default();
+        resources.workspace_root = Some(dir.path().to_path_buf());
+        resources.editor_files = Some(files.clone());
         let icons = IconContext {
             loaded: None,
             resources: &resources,

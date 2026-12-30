@@ -235,7 +235,9 @@ impl<'a> QuickRequest<'a> {
 /// `$APPSOURCE`. Lists written while the program runs are in the home folder.
 pub(crate) fn editor_files(resources: &Resources, filter: &str) -> PathBuf {
     let name = filter.trim_start_matches('#');
-    let written = ["_g", "_tChoose", "_lTemp"].iter().any(|start| name.starts_with(start));
+    let written = ["_g", "_tChoose", "_lTemp"]
+        .iter()
+        .any(|start| name.starts_with(start));
     let shipped = resources.editor_files.clone().filter(|_| !written);
     shipped.unwrap_or_else(|| crate::paths::home(resources).join("EditorFiles"))
 }

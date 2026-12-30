@@ -90,8 +90,14 @@ impl ProgressOverlay {
             hidden: true,
             ..CreateOptions::default()
         };
-        let form =
-            NativeForm::create(&window, table.controls, &[], resources, Lang::English, create)?;
+        let form = NativeForm::create(
+            &window,
+            table.controls,
+            &[],
+            resources,
+            Lang::English,
+            create,
+        )?;
         let mut progress = Self {
             form,
             kind: options.kind,
@@ -169,7 +175,10 @@ impl ProgressOverlay {
 impl Drop for ProgressOverlay {
     fn drop(&mut self) {
         self.form.hide();
-        if let Some(parent) = self.parent.filter(|&parent| unsafe { IsWindow(parent) } != 0) {
+        if let Some(parent) = self
+            .parent
+            .filter(|&parent| unsafe { IsWindow(parent) } != 0)
+        {
             unsafe {
                 EnableWindow(parent, 1);
                 SetForegroundWindow(parent);

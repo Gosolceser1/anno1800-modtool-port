@@ -153,7 +153,15 @@ impl Messages {
         } else if self.silent {
             None
         } else {
-            ask_value(owner, self.lang, &self.resources, info, default, clean, false)
+            ask_value(
+                owner,
+                self.lang,
+                &self.resources,
+                info,
+                default,
+                clean,
+                false,
+            )
         };
         value.filter(|value| !value.is_empty())
     }

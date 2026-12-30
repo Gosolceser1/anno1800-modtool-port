@@ -9,8 +9,7 @@ use windows_sys::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     EnumChildWindows, GetCursorPos, GetForegroundWindow, GetSystemMetrics, GetWindowRect,
-    GetWindowTextW, GetWindowThreadProcessId, IsWindow, IsWindowVisible,
-    SetWindowTextW,
+    GetWindowTextW, GetWindowThreadProcessId, IsWindow, IsWindowVisible, SetWindowTextW,
 };
 use windows_sys::core::BOOL;
 

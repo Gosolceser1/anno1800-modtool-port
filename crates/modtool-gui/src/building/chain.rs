@@ -154,7 +154,8 @@ impl BuildingApp {
         let old = [0, 1].map(|slot: usize| model.maintenance[slot].guid.clone());
         let mut shown = None;
         for (slot, old) in old.iter().enumerate() {
-            let (guid, participant) = modtool_features::guid::workforce_for_region(old, &region, &workforce);
+            let (guid, participant) =
+                modtool_features::guid::workforce_for_region(old, &region, &workforce);
             if let Some(index) = participant {
                 self.quick_edit(index);
                 shown = Some(index);

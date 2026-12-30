@@ -49,8 +49,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, TPM_RETURNCMD, TPM_RIGHTBUTTON,
     TrackPopupMenu, TranslateMessage, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_CTLCOLORBTN,
     WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_DESTROY, WM_ERASEBKGND, WM_KEYDOWN,
-    WM_MOUSEWHEEL, WM_MOVE, WM_NCHITTEST, WM_NCDESTROY, WM_NCLBUTTONDOWN, WM_NOTIFY, WM_QUIT, WM_SETCURSOR,
-    WM_SETFONT, WM_SETTEXT, WNDCLASSEXW, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
+    WM_MOUSEWHEEL, WM_MOVE, WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDOWN, WM_NOTIFY, WM_QUIT,
+    WM_SETCURSOR, WM_SETFONT, WM_SETTEXT, WNDCLASSEXW, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
 };
 
 use crate::form::{
@@ -2885,7 +2885,12 @@ impl NativeForm {
             }
             ScreenToClient(hwnd, &mut point);
             hit.pt = point;
-            SendMessageW(hwnd, LVM_HITTEST, 0, &mut hit as *mut LVHITTESTINFO as isize)
+            SendMessageW(
+                hwnd,
+                LVM_HITTEST,
+                0,
+                &mut hit as *mut LVHITTESTINFO as isize,
+            )
         };
         (row >= 0).then(|| list_order::row_at(hwnd, row as usize))
     }

@@ -12,12 +12,12 @@ use modtool_tools::watchdog::compose_package;
 use windows_sys::Win32::Foundation::HWND;
 
 use crate::app::APP_TITLE;
-use crate::popups::last_user_input;
 use crate::form::{COL_BACKCOLOR, COL_BLUE, COL_GREEN, COL_RED, Lang, translate};
 use crate::messages::Messages;
 use crate::native::{NativeForm, UiEvent, message_box};
 use crate::packaging::{zip_pack, zip_unpack};
 use crate::paths::replace_mod;
+use crate::popups::last_user_input;
 use crate::resources::Resources;
 use crate::tool_dialog::{
     EN_CHANGE, LVN_BEGINDRAG, LVN_ITEMCHANGED, ListRow, NM_DBLCLK, RowDrag, ToolDialog,

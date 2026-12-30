@@ -57,11 +57,7 @@ impl<'a> Choice<'a> {
 }
 
 /// Show the list; `None` when cancelled or when nothing was chosen.
-pub fn choose(
-    parent: HWND,
-    context: &IconContext<'_>,
-    choice: &Choice<'_>,
-) -> Option<Vec<String>> {
+pub fn choose(parent: HWND, context: &IconContext<'_>, choice: &Choice<'_>) -> Option<Vec<String>> {
     match ChoiceWindow::open(parent, context, choice) {
         Ok(window) => {
             // Without DESATURATEGUI_ON the editor keeps its colours.
@@ -104,13 +100,23 @@ fn controls(choice: &Choice<'_>) -> &'static [ControlSpec] {
     let y = height - 40;
     if only_shows(choice) {
         // The original has a second button "Close" outside of the window.
-        table.button_tip("$CANCEL", "OK", Rect::new((width - 64) / 2, y, 64, 24), font);
+        table.button_tip(
+            "$CANCEL",
+            "OK",
+            Rect::new((width - 64) / 2, y, 64, 24),
+            font,
+        );
     } else {
         let rect = Rect::new((width - 160) / 2, y, 64, 24);
         let ok = table.button_tip("$OK", "OK", rect, font);
         ok.style_value = 1;
         ok.enabled = !choice.checkboxes;
-        table.button_tip("$CANCEL", "Cancel", Rect::new(width / 2 + 16, y, 64, 24), font);
+        table.button_tip(
+            "$CANCEL",
+            "Cancel",
+            Rect::new(width / 2 + 16, y, 64, 24),
+            font,
+        );
     }
     table.leak()
 }
@@ -129,11 +135,7 @@ struct ChoiceWindow {
 }
 
 impl ChoiceWindow {
-    fn open(
-        parent: HWND,
-        context: &IconContext<'_>,
-        choice: &Choice<'_>,
-    ) -> Result<Self, String> {
+    fn open(parent: HWND, context: &IconContext<'_>, choice: &Choice<'_>) -> Result<Self, String> {
         let (width, height) = choice.size;
         let options = CreateOptions {
             owner: (!parent.is_null()).then_some(parent),
@@ -272,7 +274,7 @@ mod tests {
     use crate::texts::GameTexts;
 
     fn with_window(choice: &Choice<'_>, test: impl FnOnce(&mut ChoiceWindow)) {
-        let mut texts = GameTexts::default();
+        let texts = GameTexts::default();
         for (id, text) in [("1", "Wood"), ("2", "Fish"), ("1400000001", "New")] {
             texts.insert(id, text);
         }

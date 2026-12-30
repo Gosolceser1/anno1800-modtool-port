@@ -198,7 +198,11 @@ impl Window {
             "$BTHONTOP" => {
                 self.on_top = !self.on_top;
                 self.form.set_topmost(self.on_top);
-                let image = if self.on_top { "bt_pin.bmp" } else { "bt_pin_d.bmp" };
+                let image = if self.on_top {
+                    "bt_pin.bmp"
+                } else {
+                    "bt_pin_d.bmp"
+                };
                 self.form.set_image(var, resources, image);
             }
             _ => {}
@@ -447,7 +451,12 @@ mod tests {
         let xml = "<Asset><Template>Product</Template><Values><Building>\
                    <AssociatedRegions>Moderate;Colony01</AssociatedRegions>\
                    </Building></Values></Asset>";
-        for file in ["101 [A].xml", "102 [B].xml", "102 [B_MOD].xml", "1500000001 [C_MOD].xml"] {
+        for file in [
+            "101 [A].xml",
+            "102 [B].xml",
+            "102 [B_MOD].xml",
+            "1500000001 [C_MOD].xml",
+        ] {
             fs::write(all.join(file), xml).expect("object");
         }
         let mut resources = Resources::discover(None, None, None, None, None);

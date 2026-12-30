@@ -268,8 +268,11 @@ impl<'a> EffectListDialog<'a> {
         let folder = self.new_mods.join(folder);
         write_object_mod(&folder, "Effect list", modops.as_bytes(), &guid, name, &[])?;
         // 68115: no empty line at the end, unlike CREATEMODROOT.
-        fs::write(folder.join(MODTOOL_TAG_FILE), "[ModTool]\r\nEffect list\r\n")
-            .map_err(|error| format!("{MODTOOL_TAG_FILE}: {error}"))?;
+        fs::write(
+            folder.join(MODTOOL_TAG_FILE),
+            "[ModTool]\r\nEffect list\r\n",
+        )
+        .map_err(|error| format!("{MODTOOL_TAG_FILE}: {error}"))?;
         if let Some(files) = &resources.editor_files {
             let file = format!("{guid} [{clean}_MOD].xml");
             for folder in ["_tAll", "_lEffectsMODs", "_lEffects"] {

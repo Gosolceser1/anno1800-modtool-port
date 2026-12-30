@@ -379,7 +379,12 @@ mod tests {
     #[test]
     fn filters_name_folders() {
         let dir = tempfile::tempdir().expect("tempdir");
-        for folder in ["_pProductsAll", "_pProductsMODs", "_pProductsRaw", "_pProductsBasics"] {
+        for folder in [
+            "_pProductsAll",
+            "_pProductsMODs",
+            "_pProductsRaw",
+            "_pProductsBasics",
+        ] {
             write(dir.path(), &format!("{folder}/xml.list"), "");
         }
         write(dir.path(), "_x/xml.list", "one\r\ntwo\r\n");
@@ -392,7 +397,9 @@ mod tests {
         // Four mod folders end up in the order of the original.
         assert_eq!(
             folders("_aAll;_aMODs;_bAll;_bMODs;_cAll;_cMODs;_dAll;_dMODs"),
-            ["_aAll", "_bAll", "_cAll", "_dAll", "_aMODs", "_cMODs", "_bMODs", "_dMODs"]
+            [
+                "_aAll", "_bAll", "_cAll", "_dAll", "_aMODs", "_cMODs", "_bMODs", "_dMODs"
+            ]
         );
     }
 
@@ -400,14 +407,29 @@ mod tests {
     fn folder_buttons() {
         for (folder, lang, text, tip) in [
             ("_pProductsBasics", Lang::English, "Basics", "Products"),
-            ("_pProductsMODs", Lang::English, "MODs (Products)", "Products"),
+            (
+                "_pProductsMODs",
+                Lang::English,
+                "MODs (Products)",
+                "Products",
+            ),
             ("_tFarms1Moderate", Lang::English, "1Moderate", "Farms"),
             ("_iItemsTownhall_", Lang::English, "Townhall_", "Items"),
-            ("_lExpeditionAll", Lang::English, "All Expedition", "Expedition"),
+            (
+                "_lExpeditionAll",
+                Lang::English,
+                "All Expedition",
+                "Expedition",
+            ),
             ("_pProducts", Lang::English, "Products", "Products"),
             ("plain", Lang::English, "plain", "plain"),
             ("_pProductsRaw", Lang::German, "Rohstoffe", "Produkte"),
-            ("_pProductsMODs", Lang::German, "MODs (Produkte)", "Produkte"),
+            (
+                "_pProductsMODs",
+                Lang::German,
+                "MODs (Produkte)",
+                "Produkte",
+            ),
         ] {
             let expected = (text.to_owned(), tip.to_owned());
             assert_eq!(button_texts(folder, lang), expected, "{folder}");
@@ -418,7 +440,11 @@ mod tests {
     fn rows_follow_the_folder_rules() {
         let dir = tempfile::tempdir().expect("tempdir");
         let editor_files = dir.path();
-        write(editor_files, "_pProductsRaw/xml.list", "2 [Wood].xml\r\n1 [Fish].xml\r\n1500000001 [New_MOD].xml\r\n");
+        write(
+            editor_files,
+            "_pProductsRaw/xml.list",
+            "2 [Wood].xml\r\n1 [Fish].xml\r\n1500000001 [New_MOD].xml\r\n",
+        );
         write(editor_files, "_pProductsMODs/1 [Fish_MOD].xml", "");
         write(editor_files, "_pProductsMODs/1500000001 [New_MOD].xml", "");
         write(
@@ -427,13 +453,11 @@ mod tests {
             "<ModOps><ModOp><Asset><Template>Product</Template><Values><Standard><GUID>1</GUID></Standard>\
              <Product><AssociatedRegion>Moderate;Arctic</AssociatedRegion></Product></Values></Asset></ModOp></ModOps>",
         );
-        let mut texts = GameTexts::default();
+        let texts = GameTexts::default();
         texts.insert("1", "Fish");
         texts.insert("2", "Wood");
-        let resources = Resources {
-            editor_files: Some(editor_files.to_path_buf()),
-            ..Resources::default()
-        };
+        let mut resources = Resources::default();
+        resources.editor_files = Some(editor_files.to_path_buf());
         let icons = IconContext {
             loaded: None,
             resources: &resources,
@@ -458,7 +482,10 @@ mod tests {
         assert!(mods[0].region.contains(", "), "{}", mods[0].region);
 
         assert_eq!(find_assets(editor_files, &texts, "fi", ""), ["1"]);
-        assert_eq!(find_assets(editor_files, &texts, "15", "#_pProducts"), ["1500000001"]);
+        assert_eq!(
+            find_assets(editor_files, &texts, "15", "#_pProducts"),
+            ["1500000001"]
+        );
         assert_eq!(find_assets(editor_files, &texts, "1", ""), [""; 0]);
     }
 }

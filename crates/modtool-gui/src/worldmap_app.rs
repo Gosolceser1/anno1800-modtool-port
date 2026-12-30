@@ -519,8 +519,7 @@ impl WorldMapApp {
             .map(|row| row.display_name.clone())
             .collect();
         let (owner, layout) = (self.form.hwnd, &self.layout);
-        let selection =
-            ask_new_session(owner, self.lang, &self.resources, layout, region, &names);
+        let selection = ask_new_session(owner, self.lang, &self.resources, layout, region, &names);
         if let Some(selection) = selection {
             self.create_session(self.add_at, &selection);
         }

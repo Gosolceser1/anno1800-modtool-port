@@ -745,95 +745,70 @@ mod tests {
         let document = Document::parse(xml).unwrap();
         // `*` includes Products and FactoryBuilding7.
         assert_eq!(
-                find_assets_by_xml(
-                    &document,
-                    "*",
-                    "Values//StorageLevel",
-                    "3",
-                    "is equal to"
-                )
-                .unwrap(),
+            find_assets_by_xml(&document, "*", "Values//StorageLevel", "3", "is equal to").unwrap(),
             vec!["10", "20"]
         );
         // `;Product` only Products; `greater than`.
         assert_eq!(
-                find_assets_by_xml(
-                    &document,
-                    ";Product",
-                    "Values//StorageLevel",
-                    "3",
-                    "greater than"
-                )
-                .unwrap(),
-            vec!["11"]
-        );
-        assert_eq!(
-                find_assets_by_xml(
-                    &document,
-                    ";Product",
-                    "Values//StorageLevel",
-                    "5",
-                    "lesser than"
-                )
-                .unwrap(),
-            vec!["10"]
-        );
-        // Boolean force "1"/"0" is done by the dialog; is true/is false match 1/0.
-        assert_eq!(
-                find_assets_by_xml(
-                    &document,
-                    ";Product",
-                    "Values//IsAbstract",
-                    "1",
-                    "is true"
-                )
-                .unwrap(),
-            vec!["10"]
-        );
-        assert_eq!(
-                find_assets_by_xml(
-                    &document,
-                    ";Product",
-                    "Values//IsAbstract",
-                    "0",
-                    "is false"
-                )
-                .unwrap(),
-            vec!["11"]
-        );
-        // Contains / does not contain (negative matches assets without nodes).
-        assert_eq!(
-                find_assets_by_xml(
-                    &document,
-                    ";Product",
-                    "Values//Costs/Item/Ingredient",
-                    "10",
-                    "contains"
-                )
-                .unwrap(),
-            vec!["10"]
-        );
-        assert_eq!(
-                find_assets_by_xml(
-                    &document,
-                    ";Product",
-                    "Values//Shipyard/ModuleLimitPercent",
-                    "25",
-                    "does not contain"
-                )
-                .unwrap(),
-            vec!["11"]
-        );
-        // Invalid comparison and invalid group are errors.
-        assert!(
             find_assets_by_xml(
                 &document,
                 ";Product",
                 "Values//StorageLevel",
                 "3",
-                "bogus"
+                "greater than"
             )
-            .is_err()
+            .unwrap(),
+            vec!["11"]
+        );
+        assert_eq!(
+            find_assets_by_xml(
+                &document,
+                ";Product",
+                "Values//StorageLevel",
+                "5",
+                "lesser than"
+            )
+            .unwrap(),
+            vec!["10"]
+        );
+        // Boolean force "1"/"0" is done by the dialog; is true/is false match 1/0.
+        assert_eq!(
+            find_assets_by_xml(&document, ";Product", "Values//IsAbstract", "1", "is true")
+                .unwrap(),
+            vec!["10"]
+        );
+        assert_eq!(
+            find_assets_by_xml(&document, ";Product", "Values//IsAbstract", "0", "is false")
+                .unwrap(),
+            vec!["11"]
+        );
+        // Contains / does not contain (negative matches assets without nodes).
+        assert_eq!(
+            find_assets_by_xml(
+                &document,
+                ";Product",
+                "Values//Costs/Item/Ingredient",
+                "10",
+                "contains"
+            )
+            .unwrap(),
+            vec!["10"]
+        );
+        assert_eq!(
+            find_assets_by_xml(
+                &document,
+                ";Product",
+                "Values//Shipyard/ModuleLimitPercent",
+                "25",
+                "does not contain"
+            )
+            .unwrap(),
+            vec!["11"]
+        );
+        // Invalid comparison and invalid group are errors.
+        assert!(
+            find_assets_by_xml(&document, ";Product", "Values//StorageLevel", "3", "bogus")
+                .is_err()
         );
         assert!(
             find_assets_by_xml(

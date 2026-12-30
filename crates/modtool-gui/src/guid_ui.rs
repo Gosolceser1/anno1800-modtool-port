@@ -148,7 +148,13 @@ impl GuidManagerDialog {
         }
         let free = guids::free_guid(&self.resources).unwrap_or_default();
         let owner = self.form.hwnd;
-        match ask_guid(owner, self.lang, &self.resources, "New GUID:", &free.to_string()) {
+        match ask_guid(
+            owner,
+            self.lang,
+            &self.resources,
+            "New GUID:",
+            &free.to_string(),
+        ) {
             Some(guid) => self.change_guid(guid),
             None => guids::release_last_guid(),
         }

@@ -45,19 +45,19 @@ use crate::form::{COL_BACKCOLOR, Kind, Lang, translate};
 use crate::form_data_item::{ITEM_CONTROLS, ITEM_MENUS, ITEM_WINDOW};
 use crate::history::HistoryHost;
 use crate::item_preview::ItemPreview;
-use crate::popups::Choice;
 use crate::load_helpers::{UsageList, show_guid, usage_lists};
 use crate::loader::{CatalogLoader, LoadTarget, LoadedCatalog, LoaderEvent, load_object};
 use crate::native::{
     CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages, status,
 };
+use crate::popups::Choice;
 use crate::popups::{YesNoOptions, YesNoResult, yes_no};
 use crate::product::{GuidAllocator, TriggerState, free_guid_with_extra};
 use crate::product_demand::{NEED_POPULATION_GUIDS, needs_for_index};
 use crate::quickload::QuickRequest;
 use crate::resources::Resources;
-use crate::search::{FilterXmlResult, find_by_xml};
 use crate::save_tools::{self, ExportTriggers, SavedMod};
+use crate::search::{FilterXmlResult, find_by_xml};
 use crate::texts::GameTexts;
 use crate::trigger_output::AssetPoolScope;
 use crate::vehicle::{is_mod_guid, modops_wrapper_after};

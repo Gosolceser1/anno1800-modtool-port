@@ -27,12 +27,12 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use crate::form::translate;
 use crate::form_data_extra;
 use crate::icon_ui::open_image_file_dialog;
-use crate::object_icon::resolve_icon_path;
 use crate::loader::LoadedCatalog;
 use crate::menu_panel::{add_custom_names, menu_layout};
 use crate::native::{
     CreateOptions, ModalParentGuard, NativeForm, UiEvent, pump_modal_messages, test_popup_ms,
 };
+use crate::object_icon::resolve_icon_path;
 use crate::object_icon::{DEFAULT_BACKDROP, IconContext};
 use crate::popups::{
     Choice, InfoMsgOptions, YesNoOptions, YesNoResult, ask_value, choose, run_info_msg, yes_no,

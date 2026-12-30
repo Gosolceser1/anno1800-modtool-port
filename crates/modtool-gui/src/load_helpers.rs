@@ -131,11 +131,7 @@ pub fn usage_lists(
         let text = texts.text_for_id(&guid_of_list);
         lists.push(UsageList {
             // 47511: without a text the name of the file.
-            name: if autoit_int(&text) > 0 {
-                name
-            } else {
-                text
-            },
+            name: if autoit_int(&text) > 0 { name } else { text },
             weight: (tag == "ItemLink")
                 .then(|| document.child_text(document.parent(hit)?, "Weight"))
                 .flatten()

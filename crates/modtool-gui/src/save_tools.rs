@@ -28,12 +28,12 @@ use crate::editor_tools::{
 };
 use crate::form::{Lang, translate};
 use crate::guids;
-use crate::popups::{
-    Choice, ProgressOptions, ProgressOverlay, YesNoOptions, YesNoResult, choose, yes_no,
-};
 use crate::loader::LoadedCatalog;
 use crate::messages::Messages;
 use crate::native::{NativeForm, pump_messages, status};
+use crate::popups::{
+    Choice, ProgressOptions, ProgressOverlay, YesNoOptions, YesNoResult, choose, yes_no,
+};
 use crate::product::{TriggerMode, TriggerState, TriggerTarget};
 use crate::quicksave::ModToolBlock;
 use crate::resources::Resources;
@@ -474,9 +474,11 @@ pub(crate) fn keep_working_copy(resources: &Resources, guid: &str) {
         return;
     }
     let prefer_mods = crate::quickload::memory().prefer_mods;
-    let Some(file) = resources.editor_files.as_deref().and_then(|dir| {
-        crate::load_helpers::object_file(dir, guid.trim(), prefer_mods)
-    }) else {
+    let Some(file) = resources
+        .editor_files
+        .as_deref()
+        .and_then(|dir| crate::load_helpers::object_file(dir, guid.trim(), prefer_mods))
+    else {
         return;
     };
     let folder = crate::paths::home(resources).join("Temp/export/current");

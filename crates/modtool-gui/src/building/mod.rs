@@ -24,9 +24,6 @@ use crate::app::{
 use crate::createmod_ui::CreateModRequest;
 use crate::desaturate::ModalDesaturation;
 use crate::editor_tools::*;
-use crate::popups::{Choice, Rows};
-use crate::related::Relation;
-use crate::search::{FilterXmlResult, find_by_xml};
 use crate::form::{COL_GREEN, Kind, Lang, translate};
 use crate::form_data_buildings::{
     FACTORY_CONTROLS, FACTORY_EXTRAS_CONTROLS, FACTORY_EXTRAS_WINDOW, FACTORY_MENUS,
@@ -41,12 +38,15 @@ use crate::native::{
     CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages, status,
 };
 use crate::object_icon::DEFAULT_BACKDROP;
+use crate::popups::{Choice, Rows};
 use crate::product::{
     GuidAllocator, TriggerMode, TriggerState, TriggerTarget, free_guid_with_extra,
 };
 use crate::quickload::QuickRequest;
+use crate::related::Relation;
 use crate::resources::Resources;
 use crate::save_tools::{self, ExportTriggers, SavedMod};
+use crate::search::{FilterXmlResult, find_by_xml};
 use crate::texts::GameTexts;
 use crate::trigger_output::AssetPoolScope;
 

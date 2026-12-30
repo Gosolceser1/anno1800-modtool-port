@@ -152,7 +152,7 @@
 //!     wrappers print a warning) and never aborts generation; the overlay is
 //!     closed on both success and backend error. `GenIconOptions::show_progress
 //!     = false` disables the window; `GenIconOptions::progress_hook` observes
-//!     the real overlay at [`GenIconStage::Opened`] / `Updated` / `Closed`.
+//!     the real overlay at [`GenIconStage::Opened`] / `Updated`.
 //!
 //! # Not ported / GUI-only
 //!
@@ -195,10 +195,10 @@ use modtool_features::translation::GuiTranslations;
 use crate::editor_tools::shift_pressed;
 use crate::form::{Condition, ControlSpec, FontSpec, Kind, Lang, Rect, WindowSpec, translate};
 use crate::form_data_extra;
-use crate::popups::{ProgressOptions, ProgressOverlay};
 use crate::native::{
     CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages, wide,
 };
+use crate::popups::{ProgressOptions, ProgressOverlay};
 use crate::resources::Resources;
 
 // ---------------------------------------------------------------------------
@@ -2349,14 +2349,11 @@ pub enum GenIconStage {
     /// `_PROGRESSSET` (43156 / 43175 → 63217–63236): the percentage was
     /// updated from the backend `(processed, total)` callback.
     Updated,
-    /// `_PROGRESSOFF` (43176 → 63237–63245): the overlay was hidden and the
-    /// parent re-enabled (`ProgressOverlay::is_closed()` is `true`).
-    Closed,
 }
 
 /// Observer of the real F38 [`ProgressOverlay`] during a `GENICONLIB` run
-/// (tests/embedding): called synchronously at [`GenIconStage::Opened`], every
-/// [`GenIconStage::Updated`] and [`GenIconStage::Closed`] while the overlay is
+/// (tests/embedding): called synchronously at [`GenIconStage::Opened`] and
+/// every [`GenIconStage::Updated`] while the overlay is
 /// alive. After [`generate_icon_library_with_options`] returns, the overlay
 /// window has been destroyed.
 pub type GenIconProgressHook = Box<dyn FnMut(&ProgressOverlay, GenIconStage)>;
@@ -2541,13 +2538,8 @@ pub fn generate_icon_library_with_options(
     };
 
     // _PROGRESSOFF($PARENT) (43176): close and re-enable the parent on both
-    // success and error; the window is destroyed right after the hook.
-    if let Some(opened) = overlay.take() {
-        if let Some(hook) = hook.as_mut() {
-            hook(&opened, GenIconStage::Closed);
-        }
-        drop(opened);
-    }
+    // success and error.
+    drop(overlay);
 
     result
         .map(|report| GenIconLibraryOutcome {

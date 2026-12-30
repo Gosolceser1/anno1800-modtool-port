@@ -23,13 +23,11 @@ use modtool_features::editors_objects::{
 use modtool_features::export::product_icon_filename;
 use modtool_features::settings::Settings;
 
-use crate::search::{FilterXmlResult, find_by_xml};
 use crate::app::{
     APP_TITLE, EditorKind, LaunchOptions, PickerSeam, apply_export_modtool_block,
     base_modtool_data, modtool_author, pick_quick,
 };
 use crate::editor_tools::*;
-use crate::popups::{Choice, Rows};
 use crate::form::{COL_BACKCOLOR, COL_GREEN, COL_RED, COL_YELLOW, Kind, Lang, translate};
 use crate::form_data_vehicle::{VEHICLE_CONTROLS, VEHICLE_MENUS, VEHICLE_WINDOW};
 use crate::history::HistoryHost;
@@ -37,11 +35,13 @@ use crate::loader::{CatalogLoader, LoadTarget, LoadedCatalog, LoaderEvent, load_
 use crate::native::{
     CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages, status,
 };
+use crate::popups::{Choice, Rows};
 use crate::product::{GuidAllocator, TriggerMode, free_guid_with_extra};
 use crate::quickload::QuickRequest;
 use crate::related::Relation;
 use crate::resources::Resources;
 use crate::save_tools::{self, ExportTriggers, SavedMod};
+use crate::search::{FilterXmlResult, find_by_xml};
 use crate::texts::GameTexts;
 use crate::trigger_output::AssetPoolScope;
 use crate::vehicle::{
@@ -502,7 +502,8 @@ impl VehicleApp {
         if self.auto_cargo {
             self.form.set_bk_color_var("$ICARGOSTACK", Some(COL_GREEN));
         } else {
-            self.form.set_bk_color_var("$ICARGOSTACK", Some(COL_BACKCOLOR));
+            self.form
+                .set_bk_color_var("$ICARGOSTACK", Some(COL_BACKCOLOR));
         }
     }
 

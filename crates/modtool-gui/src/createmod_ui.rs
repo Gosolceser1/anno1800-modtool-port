@@ -644,9 +644,7 @@ impl CreateModDialog {
         };
         let used_total = request
             .used_guids_total
-            .or_else(|| {
-                crate::guids::guid_session_base().map(|_| crate::guids::used_guids().len())
-            })
+            .or_else(|| crate::guids::guid_session_base().map(|_| crate::guids::used_guids().len()))
             .unwrap_or(plan.collector_guids.len());
         let bindings = F14Bindings {
             width,
