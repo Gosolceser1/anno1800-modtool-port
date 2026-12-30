@@ -119,12 +119,8 @@
 //!   `<settings-app-root>/quickload/filterxml/`. A chosen search result
 //!   (`FilterXmlResult::OpenAsset(guid)`) is returned through the normal
 //!   QuickLoad result flow (`guid` in mode 0, `name->guid` otherwise).
-//! * `$Q_TOGGLE_MODEL` (46833-46836) and F7 (`CHECKKEYBOARD` 52165-52170)
-//!   toggle an in-process [`crate::model_viewer::ModelViewer`]
-//!   (`TOGGLEMODELVIEWER` 76607-76609 / `MODELVIEWER` 76610-76643) for the
-//!   selected pick-list item. `$Q_TOGGLE_MODEL` shows
-//!   [`crate::model_viewer::model_viewer_button_image`]; viewer events are
-//!   forwarded, and the viewer closes on QuickLoad accept/cancel/close/drop.
+//! * `$Q_TOGGLE_MODEL` (46833) and F7 open or close [`crate::model_viewer`]
+//!   with the selected object.
 //! * `$Q_BT_CREATE_LIST` (46837-46851) reads the selected pick-list rows
 //!   (`GUID [NAME].xml`, skipping non-positive/non-numeric GUIDs and keeping
 //!   the displayed ` (MOD)` suffix), prompts for a list name with the native
@@ -288,11 +284,6 @@
 //!   QuickLoad and calls `LOADOBJECT` directly; QuickLoad has no `LOADOBJECT`
 //!   hook, so the Import branch cannot route a GUID through this dialog.
 //!   Cancelled likewise returns no result (AutoIt `0 -> ""`).
-//! * **Model viewer is in-process.** External `ModelView.exe` is replaced by
-//!   [`crate::model_viewer::ModelViewer`]. AutoIt `TOGGLEMODELVIEWER` (76607)
-//!   reads the parent editor's `$IGUID`; QuickLoad targets the selected
-//!   pick-list item (`selected_guid`), the only model selector available in
-//!   this standalone dialog.
 //! * **F1-F7 always use the QuickLoad mapping.** `CHECKKEYBOARD` (52123+)
 //!   chooses between editor-wide shortcuts (`$G_USE_F_KEYS`) and the QuickLoad
 //!   category/viewer shortcuts; key events delivered to this dialog always use
@@ -342,9 +333,7 @@ use crate::itempreview_ui::{
     load_item_dictionary,
 };
 use crate::loader::LoadedCatalog;
-use crate::model_viewer::{
-    ModelViewer, ModelViewerOptions, model_viewer_button_image, open_model_viewer,
-};
+use crate::model_viewer;
 use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, pump_messages};
 use crate::product::parse_list_file_name;
 use crate::resources::Resources;
@@ -641,8 +630,6 @@ pub struct QuickLoad {
     /// Last preview error (malformed item wrapper XML); recorded without a
     /// modal box, mirroring the source's silent early return.
     pub last_preview_error: Option<String>,
-    /// In-process model viewer toggled by `$Q_TOGGLE_MODEL` / F7 (`MODELVIEWER`).
-    pub model_viewer: Option<ModelViewer>,
     /// Test/automation: answer consumed by the next YESNO delete confirmation
     /// instead of opening a blocking dialog.
     pub queued_confirm: Option<bool>,
@@ -1826,7 +1813,6 @@ impl QuickLoad {
             show_preview,
             quick_preview: None,
             last_preview_error: None,
-            model_viewer: None,
             queued_confirm: None,
             queued_list_name: None,
             suppress_dialogs: false,
@@ -1911,7 +1897,7 @@ impl QuickLoad {
             function: "QUICKLOAD",
             source_line: 46521,
         };
-        NativeForm::create(
+        let form = NativeForm::create(
             &window,
             specs,
             &[],
@@ -1925,7 +1911,9 @@ impl QuickLoad {
                 initial_text: &[],
                 owner_offset: Some(((1600 - width) / 2, (692 - QL_H) / 2)),
             },
-        )
+        )?;
+        model_viewer::bind_button(&form, "$Q_TOGGLE_MODEL", resources);
+        Ok(form)
     }
 
     fn apply_base_column_widths(&self) {
@@ -2013,8 +2001,7 @@ impl QuickLoad {
             preview,
             Some((rect.left, rect.top)),
         )?;
-        // The model viewer and preview state belong to the old window.
-        self.close_model_viewer();
+        // The preview belongs to the old window.
         self.quick_preview = None;
         self.selicon_icon_guid = None;
         self.row_icon_indices.clear();
@@ -2741,14 +2728,6 @@ impl QuickLoad {
         self.update_selicon(env);
         self.update_mod_buttons(env.resources);
         self.update_tag_buttons();
-        if self
-            .model_viewer
-            .as_ref()
-            .is_some_and(|viewer| viewer.is_closed())
-        {
-            self.model_viewer = None;
-        }
-        self.update_model_button(env.resources, self.model_viewer_active());
         self.sync_quick_preview(env);
     }
 
@@ -2886,6 +2865,10 @@ impl QuickLoad {
     /// `Name: <TEXTFORID>\nGUID: <ID>\n`; otherwise blend/set the
     /// `back_button48.bmp` fallback.
     fn update_selicon(&mut self, env: &QuickLoadEnv<'_>) {
+        // 46448
+        if let Some(guid) = &self.selected_guid {
+            model_viewer::show_object(env.resources, env.texts, guid, self.category + 1);
+        }
         let selected = self.selected_item_cloned();
         let selected_icon = if self.show_icons {
             selected.as_ref().and_then(|item| {
@@ -3036,7 +3019,6 @@ impl QuickLoad {
         self.accepted = true;
         self.done = true;
         self.close_quick_preview();
-        self.close_model_viewer();
     }
 
     /// Allow several rows (`$MULTI`; `LVS_SINGLESEL` is left out, 46540).
@@ -3067,72 +3049,12 @@ impl QuickLoad {
         self.refresh(env);
     }
 
-    /// `$Q_TOGGLE_MODEL` bitmap state (`MODELVIEWER` active flag).
-    pub fn model_viewer_active(&self) -> bool {
-        self.model_viewer
-            .as_ref()
-            .is_some_and(|viewer| !viewer.is_closed())
-    }
-
-    /// Bitmap file currently shown by `$Q_TOGGLE_MODEL`
-    /// ([`crate::model_viewer::model_viewer_button_image`]).
-    pub fn toggle_model_button_image(&self) -> &'static str {
-        model_viewer_button_image(self.model_viewer_active())
-    }
-
-    fn update_model_button(&self, resources: &Resources, active: bool) {
-        self.form.set_image(
-            "$Q_TOGGLE_MODEL",
-            resources,
-            model_viewer_button_image(active),
-        );
-    }
-
-    fn close_model_viewer(&mut self) {
-        if let Some(mut viewer) = self.model_viewer.take() {
-            viewer.close();
-        }
-    }
-
-    /// `TOGGLEMODELVIEWER` (76607-76609) / `MODELVIEWER($ID, 1)`
-    /// (76610-76643): close the active in-process viewer or open one for the
-    /// selected pick-list item.
-    fn toggle_model_viewer(&mut self, env: &QuickLoadEnv<'_>) {
-        if let Some(mut viewer) = self.model_viewer.take() {
-            viewer.close();
-            self.update_model_button(env.resources, false);
-            return;
-        }
-        let Some(guid) = self
-            .selected_guid
-            .clone()
-            .filter(|guid| !guid.trim().is_empty())
-        else {
-            self.update_model_button(env.resources, false);
-            return;
-        };
-        let item = self.items.iter().find(|item| item.guid == guid).cloned();
-        let mut options =
-            ModelViewerOptions::for_model_guid(self.lang, guid).with_parent(self.form.hwnd);
-        if let Some(item) = item {
-            options = options.with_model_name(item.name);
-            if !item.region.trim().is_empty() {
-                options = options.with_region(item.region);
-            }
-        }
-        match open_model_viewer(env.resources, &options) {
-            Ok(Some(viewer)) => {
-                let active = !viewer.is_closed();
-                self.model_viewer = Some(viewer);
-                self.update_model_button(env.resources, active);
-            }
-            Ok(None) => self.update_model_button(env.resources, false),
-            Err(error) => {
-                self.update_model_button(env.resources, false);
-                let message = format!("Could not open model viewer: {error}");
-                self.notify(&message, 0x30);
-            }
-        }
+    /// `TOGGLEMODELVIEWER` (76607). The original opens it with the object of
+    /// the editor although it shows the selected one from then on.
+    fn toggle_model_viewer(&self, env: &QuickLoadEnv<'_>) {
+        let guid = self.selected_guid.as_deref().unwrap_or_default();
+        let mode = self.category + 1;
+        model_viewer::toggle(self.lang, env.resources, env.texts, guid, mode);
     }
 
     fn notify(&mut self, message: &str, flags: u32) {
@@ -3203,7 +3125,6 @@ impl QuickLoad {
     /// GUID; Cancel/Import close with no result).
     fn open_xml_search(&mut self, env: &QuickLoadEnv<'_>) -> bool {
         self.close_quick_preview();
-        self.close_model_viewer();
         self.form.hide();
         let dir = quickload_work_root(env.resources).join("filterxml");
         let presets = dir.join("filter_all.txt");
@@ -3429,24 +3350,9 @@ impl QuickLoad {
     /// Process a UI event directed at the QuickLoad window. Returns `true` when
     /// the dialog has finished (accepted or cancelled).
     pub fn handle_event(&mut self, event: UiEvent, env: &QuickLoadEnv<'_>) -> bool {
-        // The preview strip is embedded in the QuickLoad window; only the
-        // model viewer is a separate owned window whose events are forwarded.
-        // Forward events addressed to the in-process model viewer window.
-        if let Some(viewer) = self.model_viewer.as_mut() {
-            let viewer_hwnd = viewer.hwnd() as isize;
-            if event.window() == viewer_hwnd {
-                let closed = viewer.handle_event(event);
-                if closed {
-                    self.model_viewer = None;
-                    self.update_model_button(env.resources, false);
-                }
-                return false;
-            }
-        }
         match event {
             UiEvent::Close { window } if window == self.form.hwnd as isize => {
                 self.close_quick_preview();
-                self.close_model_viewer();
                 self.done = true;
                 self.accepted = false;
                 true
@@ -3479,7 +3385,6 @@ impl QuickLoad {
                         self.refresh(env);
                     } else {
                         self.close_quick_preview();
-                        self.close_model_viewer();
                         self.done = true;
                         self.accepted = false;
                     }
@@ -3542,7 +3447,6 @@ impl QuickLoad {
                     }
                     "$CANCEL" => {
                         self.close_quick_preview();
-                        self.close_model_viewer();
                         self.done = true;
                         self.accepted = false;
                         return true;
@@ -3621,9 +3525,6 @@ impl QuickLoad {
 impl Drop for QuickLoad {
     fn drop(&mut self) {
         self.quick_preview = None;
-        if let Some(mut viewer) = self.model_viewer.take() {
-            viewer.close();
-        }
     }
 }
 

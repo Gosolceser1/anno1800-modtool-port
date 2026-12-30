@@ -732,7 +732,7 @@ fn vehicle_airship_export_preserves_vector_elements_and_auto_cargo() {
         assert_eq!(form.text("$IINGREDIENTGUID2"), "1010196");
         assert_eq!(form.text("$IINGREDIENTGUID3"), "1010224");
         assert_eq!(form.text("$IINGREDIENTGUID4"), "");
-        assert_eq!(form.text("$BTINGREDIENT1"), "");
+        assert_eq!(form.text("$BTINGREDIENT1"), "1010017");
         assert_eq!(form.listview_count("$LSKINS"), 5);
     }
     {
@@ -1735,16 +1735,9 @@ fn vehicle_clone_language_reset_buttons_and_clicks() {
 
     // $BTMODELVIEW (73733–73734): toggle opens and closes the in-process viewer.
     app.test_click("$BTMODELVIEW");
-    assert!(
-        app.test_model_viewer()
-            .is_some_and(|viewer| !viewer.is_closed()),
-        "model viewer opens for $IMODELGUID"
-    );
+    assert!(modtool_gui::model_viewer::is_open());
     app.test_click("$BTMODELVIEW");
-    assert!(
-        app.test_model_viewer().is_none(),
-        "second $BTMODELVIEW click closes and drops the viewer"
-    );
+    assert!(!modtool_gui::model_viewer::is_open());
 
     // $BTFIXEDCARGO (73707–73717): #_pProducts sets label + fixed slot content.
     app.test_set_picker_result("1010196");
