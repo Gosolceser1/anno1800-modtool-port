@@ -71,6 +71,7 @@ mod tests {
 
     #[test]
     fn the_chosen_language_is_saved_and_modtool_starts_again() {
+        let _turn = crate::program::app::lock_restart_for_test();
         let dir = tempfile::tempdir().unwrap();
         let mut resources = Resources::discover(None, None, None, None, None);
         resources.workspace_root = Some(dir.path().to_owned());

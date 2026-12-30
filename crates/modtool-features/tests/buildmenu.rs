@@ -2191,6 +2191,27 @@ fn chain_based_menu_usage() {
         vec!["900", "901"]
     );
     assert!(menus_using(&layout, &assets, "123456").unwrap().is_empty());
+    // The menus of the first chain come first, not those of the list.
+    write_file(
+        &layout.production_chain_dir().join("100 [Other].xml"),
+        &synthetic_chain_asset("100", "<Building>777</Building>"),
+    );
+    write_file(
+        &layout.production_chain_dir().join("777 [Last].xml"),
+        &synthetic_chain_asset("777", "<Building>777</Building>"),
+    );
+    write_file(
+        &layout.t_all_dir().join("903 [Third Menu].xml"),
+        "<Asset><Building>100</Building></Asset>",
+    );
+    write_file(
+        &layout.menu_summary_list_path(),
+        "900 [a]\n901 [b]\n903 [c]\n",
+    );
+    assert_eq!(
+        menus_using(&layout, &assets, "777").unwrap(),
+        vec!["903", "900", "901"]
+    );
 }
 
 #[test]

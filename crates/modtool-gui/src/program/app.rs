@@ -76,6 +76,13 @@ pub(crate) fn lock_pending_load_guid_for_test() -> std::sync::MutexGuard<'static
 /// legacy executable).
 static IN_PROCESS_RESTART_REQUESTED: AtomicBool = AtomicBool::new(false);
 
+/// Tests that look at the restart request take turns: there is only one.
+#[cfg(test)]
+pub(crate) fn lock_restart_for_test() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: Mutex<()> = Mutex::new(());
+    LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 /// Request an in-process restart from [`run`] (the calling editor must quit).
 pub(crate) fn request_in_process_restart() {
     IN_PROCESS_RESTART_REQUESTED.store(true, Ordering::SeqCst);

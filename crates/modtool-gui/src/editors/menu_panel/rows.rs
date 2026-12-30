@@ -158,7 +158,10 @@ pub fn menu_use(
     if guid.is_empty() {
         return found;
     }
+    // The files of `ProductionChain` come in the order of their names.
     let mut wanted = chains_of(loaded, guid);
+    wanted.sort();
+    wanted.dedup();
     if wanted.is_empty() {
         wanted.push(guid.to_owned());
     }
@@ -169,19 +172,24 @@ pub fn menu_use(
         menus.retain(|(menu, _)| position(menu).is_some());
         menus.sort_by_key(|(menu, _)| position(menu));
     }
-    for (menu, entries) in menus {
-        let Some(chain) = entries.iter().find(|entry| wanted.contains(entry)) else {
-            continue;
-        };
-        let position = if by_chain {
-            found.chain = Some(chain.clone());
-            chain
-        } else {
-            guid
-        };
-        found
-            .rows
-            .push(row(menu, position, InsertMode::Replace, 1, texts, lang));
+    // Chain by chain (47601): the last row decides which chain is edited.
+    for searched in &wanted {
+        for (menu, entries) in &menus {
+            let first = entries.iter().find(|entry| wanted.contains(entry));
+            let listed = found.rows.iter().any(|row| row[3] == *menu);
+            let (Some(chain), true, false) = (first, entries.contains(searched), listed) else {
+                continue;
+            };
+            let position = if by_chain {
+                found.chain = Some(chain.clone());
+                chain
+            } else {
+                guid
+            };
+            found
+                .rows
+                .push(row(menu, position, InsertMode::Replace, 1, texts, lang));
+        }
     }
     found
 }
@@ -266,5 +274,56 @@ pub(crate) fn set_rows_mode(form: &NativeForm, mode: InsertMode, lang: Lang) {
     for index in 0..form.listview_count(LIST) {
         form.listview_set_cell(LIST, index, 1, &mode_label(mode, lang));
         form.listview_set_cell(LIST, index, 5, &mode.flag().to_string());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `MENUSUSING` (47590): the chains in the order of their file names, the
+    /// menus of each chain below it (chocolate factory 1010341).
+    #[test]
+    fn menus_are_listed_chain_by_chain() {
+        let asset = |template: &str, guid: &str, values: &str| {
+            format!(
+                "<Asset><Template>{template}</Template><Values><Standard><GUID>{guid}</GUID>\
+                 </Standard>{values}</Values></Asset>"
+            )
+        };
+        let menu = |guid: &str, chain: &str| {
+            let list = format!(
+                "<ConstructionCategory><BuildingList><Item><Building>{chain}</Building></Item>\
+                 </BuildingList></ConstructionCategory>"
+            );
+            asset("ConstructionCategory", guid, &list)
+        };
+        let chain = |guid: &str| {
+            let building = "<ProductionChain><Building>7</Building></ProductionChain>";
+            asset("ProductionChain", guid, building)
+        };
+        let xml = format!(
+            "<AssetList><Groups><Group><Assets>{}{}{}{}{}</Assets></Group></Groups></AssetList>",
+            chain("500909"),
+            chain("500014"),
+            menu("25000194", "500909"),
+            menu("500447", "500014"),
+            menu("500950", "500909"),
+        );
+        let loaded =
+            LoadedCatalog::from_document("assets.xml".into(), Document::parse(&xml).unwrap());
+        let texts = GameTexts::default();
+        let used = |by_chain| menu_use(&loaded, None, "7", by_chain, &texts, Lang::English);
+        let pairs = |found: &MenuUse| -> Vec<String> {
+            let pair = |row: &MenuRow| format!("{} {}", row[3], row[4]);
+            found.rows.iter().map(pair).collect()
+        };
+        let factory = used(true);
+        assert_eq!(
+            pairs(&factory),
+            ["500447 500014", "25000194 500909", "500950 500909"]
+        );
+        assert_eq!(factory.chain.as_deref(), Some("500909"));
+        assert_eq!(pairs(&used(false)), ["500447 7", "25000194 7", "500950 7"]);
     }
 }

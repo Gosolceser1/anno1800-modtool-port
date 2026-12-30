@@ -108,23 +108,26 @@ pub fn menus_using(
         return Ok(Vec::new());
     }
     let text = fs::read_to_string(&list_path).map_err(|source| io_error(&list_path, source))?;
-    let mut result = Vec::new();
-    for line in text.lines() {
-        let Some(id) = line.split_whitespace().next() else {
-            continue;
-        };
-        let Ok(Some(doc)) = assets.document(id) else {
-            continue;
-        };
-        let hit = doc
-            .descendants_named(doc.root(), "Building")
-            .any(|building| {
-                doc.text_content(building).is_some_and(|value| {
-                    candidates.iter().any(|candidate| value.trim() == candidate)
-                })
-            });
-        if hit {
-            result.push(id.to_owned());
+    let menus: Vec<(&str, Vec<String>)> = text
+        .lines()
+        .filter_map(|line| line.split_whitespace().next())
+        .filter_map(|id| {
+            let doc = assets.document(id).ok()??;
+            let buildings = doc
+                .descendants_named(doc.root(), "Building")
+                .filter_map(|building| doc.text_content(building))
+                .map(|value| value.trim().to_owned())
+                .collect();
+            Some((id, buildings))
+        })
+        .collect();
+    // Chain by chain, and the menus of each in the order of the list (47601).
+    let mut result: Vec<String> = Vec::new();
+    for candidate in &candidates {
+        for (id, buildings) in &menus {
+            if buildings.contains(candidate) && !result.iter().any(|known| known == id) {
+                result.push((*id).to_owned());
+            }
         }
     }
     Ok(result)
