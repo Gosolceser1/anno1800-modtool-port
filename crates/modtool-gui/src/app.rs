@@ -661,6 +661,7 @@ pub(crate) fn load_startup_quick(
     workspace: &crate::quicksave::QuickSaveWorkspace,
     kind: crate::quicksave::QuickSaveKind,
 ) -> Result<Option<crate::quicksave::ApplyQuickReport>, String> {
+    use crate::quicksave::QuickSaveKind;
     let Some(save) = crate::quicksave::consume_quick(workspace, kind)? else {
         return Ok(None);
     };
@@ -668,6 +669,9 @@ pub(crate) fn load_startup_quick(
         && !saved_guid.is_empty()
         && !live_guid.is_empty()
         && saved_guid != live_guid
+        // A clone that is not saved yet goes on with its source object.
+        && !(matches!(kind, QuickSaveKind::Vehicle | QuickSaveKind::Item)
+            && crate::vehicle::is_mod_guid(&saved_guid))
     {
         return Ok(None);
     }

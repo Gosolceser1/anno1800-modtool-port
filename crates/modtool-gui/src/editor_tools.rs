@@ -1,5 +1,12 @@
 //! Tool windows and folder helpers used by every editor.
 
+use std::fs;
+use std::path::Path;
+
+use modtool_anno::splitter::serialize_asset_xml;
+use modtool_core::asset_xml::{Document, NodeId};
+use modtool_features::translation::{GameTextDictionary, SaveLanguageInput};
+use modtool_mods::{Guid, ModMetadata};
 use windows_sys::Win32::Foundation::HWND;
 
 use crate::app::APP_TITLE;
@@ -8,6 +15,7 @@ use crate::form::Lang;
 use crate::loader::LoadedCatalog;
 use crate::native::{NativeForm, message_box};
 use crate::object_icon::{DEFAULT_BACKDROP, IconContext};
+use crate::packaging::{ASSETS_XML_RELATIVE_PATH, LANGUAGE_TEXT_FILES, MODTOOL_TAG_FILE};
 use crate::resources::Resources;
 use crate::texts::GameTexts;
 
@@ -18,6 +26,20 @@ pub(crate) struct Tools<'a> {
     pub resources: &'a Resources,
     pub texts: &'a GameTexts,
     pub loaded: Option<&'a LoadedCatalog>,
+}
+
+/// Arguments of [`Tools::choose`]; `title` and `subtitle` are translated.
+pub(crate) struct Choice<'a> {
+    pub title: &'a str,
+    pub subtitle: &'a str,
+    pub entries: &'a [String],
+    /// Rows to choose; 1000 and more: any number, 0 and less: only show.
+    pub numsel: i32,
+    pub checkboxes: i32,
+    pub width: i32,
+    pub height: i32,
+    pub sort: bool,
+    pub regions: bool,
 }
 
 impl Tools<'_> {
@@ -305,6 +327,244 @@ impl Tools<'_> {
             }
         }
     }
+
+    /// `SHOWINFOMSG("", $TEXT, $CLOSE, $COLOR)` (55416): closes by itself
+    /// after `close_ms`; 0 waits for OK.
+    pub(crate) fn info(&self, text: &str, close_ms: u32, color: u32) {
+        let options = crate::infomsg_ui::InfoMsgOptions {
+            text: text.to_owned(),
+            close_ms,
+            color,
+            parent: Some(self.hwnd),
+            ..Default::default()
+        };
+        crate::dialogs::run_info_msg(self.hwnd, &options, self.resources);
+    }
+
+    /// `SHOWINFOMSG` with `$FORGET = 1`, e.g. "Saving...": stays until the
+    /// returned value is dropped.
+    pub(crate) fn busy(&self, text: &str) -> Option<crate::infomsg_ui::InfoMsg> {
+        let options = crate::infomsg_ui::InfoMsgOptions {
+            text: text.to_owned(),
+            forget: true,
+            parent: Some(self.hwnd),
+            ..Default::default()
+        };
+        let message = crate::infomsg_ui::show_info_msg(&options, self.resources)
+            .ok()
+            .flatten()?;
+        unsafe {
+            windows_sys::Win32::Graphics::Gdi::UpdateWindow(message.hwnd());
+        }
+        Some(message)
+    }
+
+    /// `YESNO("", $TEXT)` = yes.
+    pub(crate) fn ask(&self, text: &str) -> bool {
+        const YES_NO: u32 = 0x24;
+        const ID_YES: i32 = 6;
+        message_box(self.hwnd, text, APP_TITLE, YES_NO) == ID_YES
+    }
+
+    /// `ASKAUTOINSTALL` (58842) and `AUTOINSTALL` (54390) for a finished mod
+    /// folder. Without a configured game folder there is nothing to install to.
+    pub(crate) fn ask_auto_install(&self, folder: &std::path::Path) {
+        use modtool_mods::store::{CollisionPolicy, InstallRequest, ModStore};
+        let Some(mods) = crate::paths::install_dir(self.resources) else {
+            return;
+        };
+        let settings =
+            modtool_features::settings::Settings::load(&crate::paths::home(self.resources))
+                .map(|load| load.settings)
+                .unwrap_or_default();
+        if !settings.auto_install && !self.ask(&crate::form::translate(self.lang, "Install MOD?")) {
+            return;
+        }
+        let request = InstallRequest::new(folder)
+            .with_name(folder.file_name().unwrap_or_default().to_string_lossy())
+            .with_collision(if settings.backup_mods {
+                CollisionPolicy::Backup
+            } else {
+                CollisionPolicy::Replace
+            });
+        match ModStore::new(&mods).install(&request) {
+            Ok(_) => {
+                let text = crate::form::translate(self.lang, "MOD installed.");
+                crate::native::status(&text, 2000);
+                self.info(&text, 1000, crate::infomsg_ui::COL_BLUE);
+            }
+            Err(error) => {
+                eprintln!("warning: {error}");
+                crate::native::status(
+                    &crate::form::translate(self.lang, "MOD NOT installed."),
+                    2000,
+                );
+                let text = crate::form::translate(self.lang, "Error installing MOD!");
+                self.info(&text, 1600, crate::infomsg_ui::COL_RED);
+            }
+        }
+    }
+
+    /// `QUICKCHOICE` (45681): the chosen GUIDs, `None` when cancelled.
+    pub(crate) fn choose(&self, choice: &Choice<'_>) -> Option<Vec<String>> {
+        let region_of = |guid: &str| {
+            crate::effectlist_ui::object_region(self.lang, self.loaded, guid).replace(", ", ";")
+        };
+        let choice = crate::choice::QuickChoice::open(
+            crate::choice::QuickChoiceParams {
+                parent: self.hwnd,
+                lang: self.lang,
+                title0: choice.title,
+                title1: choice.subtitle,
+                choices: choice.entries,
+                numsel: choice.numsel,
+                checkboxes: choice.checkboxes,
+                width: choice.width,
+                height: choice.height,
+                sort: choice.sort,
+                single: 0,
+                show_regions: choice.regions,
+                region_of: choice.regions.then_some(&region_of),
+                texts: self.texts,
+            },
+            self.resources,
+        );
+        match choice {
+            Ok(choice) => crate::effectlist_ui::run_choice_until_done(choice, self.hwnd)
+                .map(|result| result.split('|').map(str::to_owned).collect()),
+            Err(error) => {
+                eprintln!("warning: QUICKCHOICE: {error}");
+                None
+            }
+        }
+    }
+}
+
+/// A separate copy of an asset to edit (`Temp\export\current\assets.xml`): the
+/// merged `EditorFiles\_tAll` file or, without it, the catalog entry.
+pub(crate) fn asset_copy(
+    loaded: &LoadedCatalog,
+    guid: &str,
+) -> Result<(Document, NodeId), String> {
+    let node = loaded
+        .find_object(guid)
+        .and_then(|record| {
+            loaded
+                .index
+                .node_for_record(record, &loaded.catalog.assets[record])
+        })
+        .ok_or_else(|| format!("FileNameFromID: {guid}"))?;
+    let xml = serialize_asset_xml(&loaded.document, node).map_err(|error| error.to_string())?;
+    let document = Document::parse(&xml).map_err(|error| error.to_string())?;
+    let node = document
+        .root_element()
+        .ok_or_else(|| "empty asset".to_owned())?;
+    Ok((document, node))
+}
+
+/// `Temp\export\current\assets.xml`, the file `$BTFINDER` opens in the text
+/// editor.
+pub(crate) fn write_current_asset(resources: &Resources, guid: &str, asset_xml: &str) {
+    if !crate::paths::uses_home() {
+        return;
+    }
+    let folder = crate::paths::home(resources).join("Temp/export/current");
+    let xml = format!(
+        "<ModOps>\r\n<ModOp GUID='{guid}' Type=\"Replace\" Path=\"/\">\r\n{asset_xml}\r\n</ModOp>\r\n</ModOps>\r\n"
+    );
+    if let Err(error) = fs::create_dir_all(&folder)
+        .and_then(|()| fs::write(folder.join("assets.xml"), xml))
+    {
+        eprintln!("warning: {}: {error}", folder.display());
+    }
+}
+
+/// `GETMODELID` (47529): the first asset, in the order of the `_tAll` file
+/// names, that uses this model file.
+pub(crate) fn model_guid_for_file(
+    loaded: &LoadedCatalog,
+    editor_files: Option<&Path>,
+    filename: &str,
+) -> Option<String> {
+    let document = &loaded.document;
+    let filename = filename.trim();
+    let mut guids: Vec<String> = document
+        .descendants_named(document.root_element()?, "Filename")
+        .filter(|&node| {
+            document
+                .text_content(node)
+                .is_some_and(|text| text.trim().eq_ignore_ascii_case(filename))
+        })
+        .filter_map(|node| {
+            let asset = document
+                .ancestors(node)
+                .find(|&parent| document.name(parent) == Some("Asset"))?;
+            document
+                .path_text(asset, &["Values", "Standard", "GUID"])
+                .map(|guid| guid.trim().to_owned())
+        })
+        .collect();
+    guids.sort_by_key(|guid| format!("{guid} ["));
+    guids
+        .iter()
+        .find(|guid| {
+            editor_files.is_some_and(|files| {
+                crate::clonefarmfield_ui::find_field_wrapper(files, guid, false).is_some()
+            })
+        })
+        .or(guids.first())
+        .cloned()
+}
+
+/// A mod with one cloned object (`MODCLONE` 57907): the folders of
+/// `CREATEMODROOT` (69417), `assets.xml`, `modtool.tag` and the language files
+/// with its name and `texts`. An older mod of that name is replaced. Returns
+/// the files written.
+pub(crate) fn write_object_mod(
+    mod_dir: &Path,
+    mod_type: &str,
+    xml: &[u8],
+    guid: &str,
+    name: &str,
+    texts: &[(&str, &str)],
+) -> Result<Vec<String>, String> {
+    let failed =
+        |path: &Path, error: std::io::Error| format!("cannot write {}: {error}", path.display());
+    if mod_dir.is_dir() {
+        fs::remove_dir_all(mod_dir).map_err(|error| failed(mod_dir, error))?;
+    } else if mod_dir.exists() {
+        fs::remove_file(mod_dir).map_err(|error| failed(mod_dir, error))?;
+    }
+    for folder in [
+        "data/config/export/main/asset",
+        "data/config/gui",
+        "data/modgraphics/icons",
+        "data/modgraphics/models",
+    ] {
+        let folder = mod_dir.join(folder);
+        fs::create_dir_all(&folder).map_err(|error| failed(&folder, error))?;
+    }
+    let id = Guid::parse(guid).map_err(|_| format!("invalid GUID {guid:?}"))?;
+    let tag = ModMetadata::new(mod_type).tag_contents(&[id]);
+    let mut files = vec![
+        ASSETS_XML_RELATIVE_PATH.to_owned(),
+        MODTOOL_TAG_FILE.to_owned(),
+    ];
+    for (file, bytes) in files.iter().zip([xml, tag.as_bytes()]) {
+        let path = mod_dir.join(file);
+        fs::write(&path, bytes).map_err(|error| failed(&path, error))?;
+    }
+    // SAVELANGUAGES (53899)
+    let input = SaveLanguageInput {
+        extra_entries: texts,
+        ..SaveLanguageInput::new("", name, "0", "0", guid, "0")
+    };
+    GameTextDictionary::new()
+        .save_languages_in_dir(&mod_dir.join("data/config/gui"), &input)
+        .map_err(|error| error.to_string())?;
+    files.extend(LANGUAGE_TEXT_FILES.map(|file| format!("data/config/gui/{file}")));
+    files.sort();
+    Ok(files)
 }
 
 fn is_mod_guid(guid: &str) -> bool {

@@ -149,8 +149,8 @@ use modtool_features::editors::{
 };
 use modtool_features::export::ExportLayout;
 use modtool_features::modmanager::{PickupLayout, PickupReport, pickup_mods};
-use modtool_features::translation::{GameTextDictionary, SaveLanguageInput};
-use modtool_mods::{Guid, ModMetadata, ModOpsDocument};
+use modtool_features::translation::GameTextDictionary;
+use modtool_mods::{Guid, ModOpsDocument};
 
 use crate::app::{APP_TITLE, build_prompt};
 use crate::form::{ControlSpec, FontSpec, Kind, Lang, WindowSpec, translate};
@@ -159,7 +159,7 @@ use crate::infomsg_ui::{COL_GREEN, InfoMsg, InfoMsgOptions};
 use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages};
 use crate::overlay_ui::Desaturation;
 use crate::packaging::{
-    ASSETS_XML_RELATIVE_PATH, LANGUAGE_TEXT_FILES, MODTOOL_TAG_FILE, sanitize_mod_folder_name,
+    ASSETS_XML_RELATIVE_PATH, sanitize_mod_folder_name,
 };
 use crate::resources::Resources;
 use crate::texts::GameTexts;
@@ -834,7 +834,7 @@ impl CloneFarmFieldDialog {
         let folder_name = format!("{}{}", self.options.layout.sorter(), clone.mod_folder);
         sanitize_mod_folder_name(&folder_name)?;
         let mod_dir = self.options.layout.new_mods_dir.join(&folder_name);
-        let files = write_clone_mod(&mod_dir, &clone, &folder_name)?;
+        let files = write_clone_mod(&mod_dir, &clone)?;
         let mut notes = Vec::new();
         notes.push(
             "caller updates the Farm editor from CloneFarmFieldResult ($BTMODULE/$IMODULEGUID, 58013–58014)"
@@ -1011,63 +1011,15 @@ impl Drop for CloneFarmFieldDialog {
 fn write_clone_mod(
     mod_dir: &Path,
     clone: &modtool_features::editors::FarmFieldClone,
-    folder_name: &str,
 ) -> Result<Vec<String>, String> {
-    // CREATEMODROOT (69417–69427): remove + recreate folder and subfolders.
-    if mod_dir.exists() {
-        if mod_dir.is_dir() {
-            fs::remove_dir_all(mod_dir)
-                .map_err(|error| format!("cannot replace {}: {error}", mod_dir.display()))?;
-        } else {
-            fs::remove_file(mod_dir)
-                .map_err(|error| format!("cannot replace {}: {error}", mod_dir.display()))?;
-        }
-    }
-    for relative in [
-        "data/config/export/main/asset",
-        "data/config/gui",
-        "data/modgraphics/icons",
-        "data/modgraphics/models",
-    ] {
-        let dir = mod_dir.join(relative.replace('/', std::path::MAIN_SEPARATOR_STR));
-        fs::create_dir_all(&dir)
-            .map_err(|error| format!("cannot create {}: {error}", dir.display()))?;
-    }
-    let mut files = Vec::new();
-    // Cloned ModOps document (MODCLONE + field patches).
-    let assets_path =
-        mod_dir.join(ASSETS_XML_RELATIVE_PATH.replace('/', std::path::MAIN_SEPARATOR_STR));
-    fs::write(&assets_path, &clone.xml)
-        .map_err(|error| format!("cannot write {}: {error}", assets_path.display()))?;
-    files.push(ASSETS_XML_RELATIVE_PATH.to_owned());
-    // modtool.tag (CREATEMODTAG 69447–69461, fixed folder + real GUIDs).
-    let guid = Guid::parse(&clone.new_guid)
-        .map_err(|_| format!("invalid cloned GUID {:?}", clone.new_guid))?;
-    let tag = ModMetadata::new(MOD_TAG_TYPE).tag_contents(&[guid]);
-    let tag_path = mod_dir.join(MODTOOL_TAG_FILE);
-    fs::write(&tag_path, tag.as_bytes())
-        .map_err(|error| format!("cannot write {}: {error}", tag_path.display()))?;
-    files.push(MODTOOL_TAG_FILE.to_owned());
-    // SAVELANGUAGES(dir, "", NEWNAME, 0, NEWGUID, 0) — 53899–53958.
-    let gui_dir = mod_dir.join("data/config/gui".replace('/', std::path::MAIN_SEPARATOR_STR));
-    let mut dictionary = GameTextDictionary::new();
-    let input = SaveLanguageInput {
-        desc: "",
-        object_name: &clone.display_name,
-        chain_guid: "0",
-        output_guid: "0",
-        guid: &clone.new_guid,
-        desc_guid: "0",
-        extra_entries: &[],
-    };
-    dictionary
-        .save_languages_in_dir(&gui_dir, &input)
-        .map_err(|error| format!("SAVELANGUAGES failed for {folder_name}: {error}"))?;
-    for file in LANGUAGE_TEXT_FILES {
-        files.push(format!("data/config/gui/{file}"));
-    }
-    files.sort();
-    Ok(files)
+    crate::editor_tools::write_object_mod(
+        mod_dir,
+        MOD_TAG_TYPE,
+        clone.xml.as_ref(),
+        &clone.new_guid,
+        &clone.display_name,
+        &[],
+    )
 }
 
 // ---------------------------------------------------------------------------

@@ -2055,8 +2055,8 @@ impl StandardFields {
 /// * `clean_name`: item editor writes `CLEANSTRING($ONAME)` (lower-case,
 ///   sanitised), vehicle/public editors write `$ONAME` verbatim.  This mirrors
 ///   56396–56400, 59438–59444 and 60745–60751.
-/// * If the icon itself did not change but the name did, the legacy-derived
-///   `data/modgraphics/icons/icon_<clean>.png` is written.
+/// * The icon is written only when the caller changed it: a new name alone
+///   does not bring a new PNG.
 fn patch_standard(
     doc: &mut Document,
     values: NodeId,
@@ -2065,10 +2065,7 @@ fn patch_standard(
     clean_name: bool,
 ) -> EditorResult<bool> {
     let mut changed = false;
-    let name_changed = normalize_opt(&current.name) != normalize_opt(&baseline.name);
-    let icon_changed =
-        normalize_opt(&current.icon_filename) != normalize_opt(&baseline.icon_filename);
-    if name_changed {
+    if normalize_opt(&current.name) != normalize_opt(&baseline.name) {
         let desired = normalize_opt(&current.name).map(|name| {
             if clean_name {
                 clean_string(&name, 1)
@@ -2078,23 +2075,14 @@ fn patch_standard(
         });
         changed |= patch_text(doc, values, &["Standard"], "Name", &desired, &baseline.name)?;
     }
-    let icon = if icon_changed {
-        normalize_opt(&current.icon_filename)
-    } else if name_changed {
-        normalize_opt(&current.name).map(|name| mod_icon_filename(&name))
-    } else {
-        None
-    };
-    if icon_changed || name_changed {
-        changed |= patch_text(
-            doc,
-            values,
-            &["Standard"],
-            "IconFilename",
-            &icon,
-            &baseline.icon_filename,
-        )?;
-    }
+    changed |= patch_text(
+        doc,
+        values,
+        &["Standard"],
+        "IconFilename",
+        &current.icon_filename,
+        &baseline.icon_filename,
+    )?;
     changed |= patch_text(
         doc,
         values,
@@ -3707,6 +3695,20 @@ pub struct ItemSaveOptions {
     /// when passive-trade goods/probability create a pool that does not exist
     /// yet (`GETFREEGUID` in SAVEITEM 57069).  May be any unused mod GUID.
     pub new_pool_guid: Option<String>,
+    /// Lists of the game that already contain the item.
+    pub known: KnownOrigins,
+}
+
+/// Where the game itself already offers one of its own items. Those entries
+/// are not added a second time.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct KnownOrigins {
+    /// Reward pools (and the item's weight in them).
+    pub rows: Vec<OriginRow>,
+    /// Trelawney's crafting list (77).
+    pub trelawney: bool,
+    /// The Arctic crafting list (117422).
+    pub arctic: bool,
 }
 
 /// Result of saving an item.
@@ -3812,6 +3814,7 @@ fn apply_item(
 ) -> EditorResult<ItemSaveReport> {
     let mut report = ItemSaveReport::default();
     let mut changed = false;
+    let (model, baseline) = (&without_zeros(model), &without_zeros(baseline));
 
     // Template / GUID standard fields.  For an existing asset only patch when
     // the model changed; `render_new_asset` passes baseline values equal to
@@ -4209,15 +4212,24 @@ fn apply_item(
             &base.attack_range,
             true,
         )?;
+        // 56852: a new attack range is also the line of sight.
+        let line_of_sight = if cur.attack_range != base.attack_range
+            && cur.line_of_sight_range == base.line_of_sight_range
+        {
+            &cur.attack_range
+        } else {
+            &cur.line_of_sight_range
+        };
         changed |= patch_percental(
             doc,
             values,
             &["AttackerUpgrade", "LineOfSightRangeUpgrade"],
             "Value",
-            &cur.line_of_sight_range,
+            line_of_sight,
             &base.line_of_sight_range,
             true,
         )?;
+        model_out.attacker.line_of_sight_range = line_of_sight.clone();
         changed |= patch_percental(
             doc,
             values,
@@ -4246,19 +4258,15 @@ fn apply_item(
     )?;
 
     // ---- InfluenceSourceUpgrade ------------------------------------------
-    {
-        let cur = normalized_nonzero(&model.influence_amount);
-        let base = normalized_nonzero(&baseline.influence_amount);
-        changed |= patch_percental(
-            doc,
-            values,
-            &["InfluenceSourceUpgrade", "InfluenceAmounUpgrade"],
-            "Value",
-            &cur,
-            &base,
-            false,
-        )?;
-    }
+    changed |= patch_percental(
+        doc,
+        values,
+        &["InfluenceSourceUpgrade", "InfluenceAmounUpgrade"],
+        "Value",
+        &model.influence_amount,
+        &baseline.influence_amount,
+        false,
+    )?;
 
     // ---- PowerplantUpgrade ------------------------------------------------
     changed |= patch_percental(
@@ -4444,19 +4452,48 @@ fn apply_item(
     )?;
 
     // ---- Companion origin/craftable ModOps --------------------------------
-    if model.origins != baseline.origins
-        || model.nate_trelawney != baseline.nate_trelawney
-        || model.nate_arctic != baseline.nate_arctic
-        || model.is_craftable() != baseline.is_craftable()
-        || model.crafting_costs != baseline.crafting_costs
-    {
-        report.companion_modops.extend(item_origin_modops(model));
-    }
+    report
+        .companion_modops
+        .extend(item_origin_modops(model, &options.known));
     // The legacy saver also copies referenced ItemEffectTargetPool assets and
     // language text; those are export-module concerns (see module docs).
     report.changed = changed || report.changed;
-    let _ = model_out;
     Ok(report)
+}
+
+/// The model without the zeros `SAVEITEM` leaves out (`If Int($READ) <> 0`,
+/// 56452–57033).
+fn without_zeros(model: &ItemModel) -> ItemModel {
+    let mut model = model.clone();
+    for field in [
+        &mut model.item_action.charges,
+        &mut model.item_action.action_distance,
+        &mut model.item_action.active_buff,
+        &mut model.trade_ship.active_trade_price_in_percent,
+        &mut model.trade_ship.loading_speed,
+        &mut model.vehicle.maintainance,
+        &mut model.vehicle.ignore_damage_factor,
+        &mut model.vehicle.ignore_weight_factor,
+        &mut model.vehicle.forward_speed,
+        &mut model.attacker.damage_building,
+        &mut model.attacker.damage_sail_ship,
+        &mut model.attacker.damage_steam_ship,
+        &mut model.attacker.accuracy,
+        &mut model.attacker.attack_range,
+        &mut model.attacker.line_of_sight_range,
+        &mut model.attacker.base_damage,
+        &mut model.module_limit_percent,
+        &mut model.influence_amount,
+        &mut model.powerplant_industrialization_range,
+        &mut model.attractiveness,
+        &mut model.visitor_harbor_spawn_probability,
+        &mut model.heater_range,
+        &mut model.irrigation_pipe_capacity,
+        &mut model.pier_speed,
+    ] {
+        *field = normalized_nonzero(field);
+    }
+    model
 }
 
 /// Normalize a value for fields written only when nonzero
@@ -5183,6 +5220,11 @@ fn patch_incident_infectable(
     Ok(changed)
 }
 
+/// `PassiveTradeGoodGenUpgrade` and its pool (57064–57079, 57130–57157).
+///
+/// The goods always go into a pool of the item's own, with a new GUID. Only an
+/// unchanged list of a game pool keeps using that pool, with its amounts and
+/// weights.
 fn patch_passive_trade(
     doc: &mut Document,
     values: NodeId,
@@ -5192,100 +5234,51 @@ fn patch_passive_trade(
     model_out: &mut ItemModel,
     report: &mut ItemSaveReport,
 ) -> EditorResult<bool> {
-    let cur = &model.passive_trade;
-    let base = &baseline.passive_trade;
-    if cur == base {
+    const SECTION: &[&str] = &["PassiveTradeGoodGenUpgrade"];
+    let cur = model.passive_trade.clone().unwrap_or_default();
+    let base = baseline.passive_trade.clone().unwrap_or_default();
+    let own_pool = !cur.pool_items.is_empty()
+        && cur
+            .gen_pool
+            .as_deref()
+            .is_some_and(|pool| autoit_int(pool) >= i64::from(crate::export::BASE_GUID_LOWEST));
+    if cur == base && !own_pool {
         return Ok(false);
     }
-    let mut changed = false;
-    match (cur, base) {
-        (None, Some(_)) => {
-            // Passive trade switched off: the legacy saver deletes the whole
-            // section (57064, 57068).
-            remove_container(doc, values, &["PassiveTradeGoodGenUpgrade"]);
-            return Ok(true);
+    let same_pool = cur.gen_pool.is_some() && !own_pool && cur.pool_items == base.pool_items;
+    let probability = normalized_positive(&cur.probability);
+    if probability.is_none() || (!same_pool && cur.pool_items.is_empty()) {
+        if probability.is_some() {
+            report
+                .warnings
+                .push("passive trade without goods is not saved (57132)".to_owned());
         }
-        (Some(cur), base_opt) => {
-            let base = base_opt.as_ref();
-            let base_probability = base.and_then(|b| b.probability.clone());
-            let base_pool = base.and_then(|b| b.gen_pool.clone());
-            let base_items = base.map(|b| b.pool_items.clone()).unwrap_or_default();
-            let probability_changed =
-                normalize_opt(&cur.probability) != normalize_opt(&base_probability);
-            if probability_changed {
-                changed |= patch_text(
-                    doc,
-                    values,
-                    &["PassiveTradeGoodGenUpgrade"],
-                    "GenProbability",
-                    &cur.probability,
-                    &base_probability,
-                )?;
-            }
-            let active = autoit_int(cur.probability.as_deref().unwrap_or("")) > 0;
-            if !active {
-                // Legacy only creates the section when probability > 0.
-                if base_probability.is_some() || base.is_some() {
-                    remove_container(doc, values, &["PassiveTradeGoodGenUpgrade"]);
-                    return Ok(true);
-                }
-                return Ok(changed);
-            }
-            // Decide the pool GUID.
-            let mut pool_guid = cur.gen_pool.clone();
-            let pool_items_changed = cur.pool_items != base_items;
-            if pool_guid.is_none() {
-                // Legacy allocates a new GUID when probability > 0 (57069).
-                let Some(new_guid) = options
-                    .new_pool_guid
-                    .clone()
-                    .filter(|g| !g.trim().is_empty())
-                else {
-                    return Err(EditorObjectError::MissingGuid("passive trade RewardPool"));
-                };
-                pool_guid = Some(new_guid.clone());
-                model_out.passive_trade.as_mut().unwrap().gen_pool = Some(new_guid);
-            }
-            if normalize_opt(&pool_guid) != normalize_opt(&cur.gen_pool) {
-                changed |= patch_text(
-                    doc,
-                    values,
-                    &["PassiveTradeGoodGenUpgrade"],
-                    "GenPool",
-                    &pool_guid,
-                    &cur.gen_pool,
-                )?;
-            }
-            if pool_items_changed {
-                let target_guid = pool_guid.clone().unwrap_or_default();
-                let reused =
-                    base_pool.as_deref() == Some(target_guid.as_str()) && base_pool.is_some();
-                if cur.pool_items.is_empty() {
-                    report.warnings.push(format!(
-                        "passive trade pool {target_guid} has no goods; no RewardPool asset was produced (57130-57157)"
-                    ));
-                } else {
-                    let payload = reward_pool_xml(&target_guid, &cur.pool_items);
-                    if reused {
-                        report.companion_modops.push(ModOpRequest::new(
-                            "replace",
-                            &target_guid,
-                            "/",
-                            payload,
-                        ));
-                    } else {
-                        report.companion_modops.push(ModOpRequest::new(
-                            "addnextSibling",
-                            REWARD_POOL_ANCHOR_GUID,
-                            "",
-                            payload,
-                        ));
-                    }
-                }
-            }
-        }
-        (None, None) => {}
+        let existed = existing_container(doc, values, SECTION).is_some();
+        remove_container(doc, values, SECTION);
+        return Ok(existed);
     }
+    let mut changed = patch_text(
+        doc,
+        values,
+        SECTION,
+        "GenProbability",
+        &probability,
+        &base.probability,
+    )?;
+    if same_pool {
+        return Ok(changed);
+    }
+    let pool = normalize_opt(&options.new_pool_guid)
+        .ok_or(EditorObjectError::MissingGuid("passive trade RewardPool"))?;
+    report.companion_modops.push(ModOpRequest::new(
+        "addnextSibling",
+        REWARD_POOL_ANCHOR_GUID,
+        "",
+        reward_pool_xml(&pool, &cur.pool_items),
+    ));
+    let pool = Some(pool);
+    changed |= patch_text(doc, values, SECTION, "GenPool", &pool, &base.gen_pool)?;
+    model_out.passive_trade.get_or_insert_default().gen_pool = pool;
     Ok(changed)
 }
 
@@ -5301,8 +5294,10 @@ fn patch_passive_trade(
 ///   the origin row carries one (the list-view helper adds `|50` for
 ///   `RewardItemPool` rows, 49358–49360);
 /// * when the item is craftable and NATE Trelawney/Arctic is ticked, the item
-///   is added to item crafter 77 / 117422 (57192–57207).
-pub fn item_origin_modops(model: &ItemModel) -> Vec<ModOpRequest> {
+///   is added to item crafter 77 / 117422 (57192–57207);
+/// * lists of the game that already contain a game item (`known`) are not
+///   extended again, only a changed weight is written.
+pub fn item_origin_modops(model: &ItemModel, known: &KnownOrigins) -> Vec<ModOpRequest> {
     let mut requests = Vec::new();
     let guid = model.guid.as_str();
     let mut research: Vec<String> = Vec::new();
@@ -5321,11 +5316,27 @@ pub fn item_origin_modops(model: &ItemModel) -> Vec<ModOpRequest> {
         if list_type == "77" {
             continue;
         }
-        let mut payload = format!("<Item><ItemLink>{}</ItemLink>", escape_xml_text(guid));
-        if let Some(weight) = normalize_opt(&row.weight) {
-            payload.push_str(&format!("<Weight>{}</Weight>", escape_xml_text(&weight)));
+        let weight = normalize_opt(&row.weight)
+            .map(|weight| format!("<Weight>{}</Weight>", escape_xml_text(&weight)));
+        let same_list = |known: &&OriginRow| known.list_type.trim() == list_type;
+        if let Some(known) = known.rows.iter().find(same_list) {
+            if known.weight != row.weight
+                && let Some(weight) = weight
+            {
+                requests.push(ModOpRequest::new(
+                    "replace",
+                    list_type,
+                    &format!("/Values/RewardPool/ItemsPool/Item[ItemLink='{guid}']/Weight"),
+                    weight,
+                ));
+            }
+            continue;
         }
-        payload.push_str("</Item>");
+        let payload = format!(
+            "<Item><ItemLink>{}</ItemLink>{}</Item>",
+            escape_xml_text(guid),
+            weight.unwrap_or_default()
+        );
         requests.push(ModOpRequest::new(
             "add",
             list_type,
@@ -5345,12 +5356,12 @@ pub fn item_origin_modops(model: &ItemModel) -> Vec<ModOpRequest> {
     if model.is_craftable() {
         for (enabled, list_guid, path) in [
             (
-                model.nate_trelawney,
+                model.nate_trelawney && !known.trelawney,
                 "77",
                 "/Values/ItemCrafter/CraftableItemsInRegion/Moderate/CraftableItems",
             ),
             (
-                model.nate_arctic,
+                model.nate_arctic && !known.arctic,
                 "117422",
                 "/Values/ItemCrafter/CraftableItemsInRegion/Arctic/CraftableItems",
             ),
