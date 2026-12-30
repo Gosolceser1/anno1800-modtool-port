@@ -15,7 +15,7 @@ use modtool_features::export::{
     plan_export,
 };
 use modtool_features::modmanager::{mod_delete, mod_get_guid};
-use modtool_mods::{LegacyEditor, ModOpsDocument};
+use modtool_mods::{LEGACY_RESERVED_GUIDS, LegacyEditor, ModOpsDocument};
 use windows_sys::Win32::Foundation::HWND;
 
 use crate::data::packaging::{ASSETS_XML_RELATIVE_PATH, sanitize_mod_folder_name};
@@ -187,10 +187,16 @@ impl<'a> ExportWindow<'a> {
         let controls = controls(table.controls, window.width, doubles);
         let form = NativeForm::create(&window, controls, &[], resources, lang, options)?;
 
-        let used = match crate::data::guids::used_guids().len() {
-            0 => plan.collector_guids.len(),
-            used => used,
-        };
+        // The original forgets its fixed numbers when it collects those of the
+        // mods (47954); here they stay reserved but are not counted.
+        let used = crate::data::guids::used_guids()
+            .iter()
+            .filter(|&&guid| {
+                !LEGACY_RESERVED_GUIDS
+                    .iter()
+                    .any(|&fixed| u64::from(fixed) == guid)
+            })
+            .count();
         let title = format!("{} ({used} total)", translate(lang, "GUIDs used"));
         form.set_text("F14-I0020", &title);
         form.update_tip("F14-I0020", &title);

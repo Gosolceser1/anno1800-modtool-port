@@ -207,7 +207,18 @@ impl BuildingApp {
     }
 
     pub(super) fn show_effects(&self, rows: &[[String; 2]]) {
-        self.form.listview_clear("$LTARGETLIST");
+        let list = "$LTARGETLIST";
+        let shown = (0..self.form.listview_count(list))
+            .map(|row| [0, 1].map(|column| self.form.listview_cell(list, row, column)));
+        let sorted = |mut rows: Vec<[String; 2]>| {
+            rows.sort();
+            rows
+        };
+        // Filled again, rows with the same name would change places.
+        if sorted(shown.collect()) == sorted(rows.to_vec()) {
+            return;
+        }
+        self.form.listview_clear(list);
         for row in rows {
             self.form.listview_add_row("$LTARGETLIST", row);
         }

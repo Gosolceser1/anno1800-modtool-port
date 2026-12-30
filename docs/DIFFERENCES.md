@@ -13,16 +13,34 @@ original that would lose work or show something wrong. Numbers are lines of
 - The mod list in `custom_assets` checks every object by itself, not only the first of a file.
 - Names and translations are rebuilt after a change of the language (43323).
 - An effect list that contains itself no longer hangs the program.
+- Cancelling the object picker of a trigger changes nothing.
+- Save is disabled for names that cannot be a folder name.
+- The own mod is not reported as a second user of its own GUID.
 
 ## Product, Farm, Factory, Public
 
 - Product: right click on the warehouse grid does not draw the construction menu over it (52394).
 - Farm: the tip "Create a new Farm Field" stands on "Clone" (66486 puts it on "Fertility editor").
+- Product: a cloned product takes over the demand of every population with its amounts. The original writes them only for the population on screen; the others get an entry without an amount.
 - Farm: a changed farm keeps its `SoundEmitter`.
+- Factory: the own copy of a changed production chain keeps its steps (54461 writes them only into the mod).
 - Product: the description is written to the language files; the icon path stays when there is no icon file; expedition amounts without an effect are left out.
 - A trigger that is reset has its `Template` inside its `Asset`.
 - Public: power plants write only the chosen output; harbour warehouses get no `PathLayers` or `TransporterCountMax`; "none" removes `SocketScopeRadiusOverlapCategory`; `modinfo.json` also goes to a mod folder that starts with `_`.
 - Public: `CultureBuildingColony`, `HarborWarehouseSlot7` and the range of the oil power plant show their own values; the original shows only 50 and 100, or old ones (60368-60440).
+- Product: resetting the demands keeps the menus of mods; adding a consumer that is already listed does nothing.
+- Public: numbers that are empty are left out; upgrade costs go with their own goods.
+
+## Menus, chains, fertility and farm fields
+
+- New menu: an object that is no menu stays on the first tile. The original clears the tile and saves an empty `BuildingList` (75315).
+- Icon paths of menus and chains use `/`, as in the game files.
+- Menu window: inserting on an empty tile adds at the end; dragging an empty tile does nothing.
+- Construction menu list: "after" on slot 15 does not crash; a menu with exactly 14 entries is not shifted; adding a row keeps rows that contain the GUID of the menu only as a position; a submenu of a building keeps the building.
+- Clone farm field: no `Locked` inside actions (57932); `modtool.tag` names the type; the window stays open when nothing is selected.
+- Fertility: saving stops with a message when the file of a region is missing or broken. The original reports it and saves the rest (58058).
+- Farm: "Convert region" works (dead in the original, 71889).
+- Factory: an empty participant changes nothing (the original adds a row without GUID); the tip of the chain buttons shows the region.
 
 ## Item and Ship
 

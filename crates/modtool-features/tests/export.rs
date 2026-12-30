@@ -270,7 +270,7 @@ fn factory_request(temp: &tempfile::TempDir) -> ExportRequest {
     // Model source folder under the app's modgraphics cache.
     write_file(
         &app.join("modgraphics/data/graphics/test/model.cfg"),
-        b"<Model>\n  <ADJUST_TO_TERRAIN_HEIGHT>\n</Model>\n",
+        b"<Model>\n  <ADJUST_TO_TERRAIN_HEIGHT>1</ADJUST_TO_TERRAIN_HEIGHT>\n</Model>\n",
     );
     write_file(
         &app.join("modgraphics/data/graphics/test/model.ifo"),
@@ -775,7 +775,7 @@ fn fix_model_copies_cfg_ifo_and_builds_blocker() {
     let model_dir = app.join("modgraphics/data/graphics/test");
     write_file(
         &model_dir.join("model.cfg"),
-        b"<Model>\n  <ADJUST_TO_TERRAIN_HEIGHT>\n  <X>1</X>\n</Model>\n",
+        b"<Model>\n  <ADJUST_TO_TERRAIN_HEIGHT>1</ADJUST_TO_TERRAIN_HEIGHT>\n  <X>1</X>\n</Model>\n",
     );
     write_file(
         &model_dir.join("model.ifo"),
@@ -806,8 +806,10 @@ fn fix_model_copies_cfg_ifo_and_builds_blocker() {
     );
 
     let cfg = read_text(&mod_dir.join("data/graphics/test/model.cfg"));
-    assert!(cfg.contains("<ADJUST_TO_TERRAIN_HEIGHT>0</ADJUST_TO_TERRAIN_HEIGHT>"));
-    assert!(cfg.contains("  <X>1</X>\n")); // indentation of the marker line is kept
+    assert_eq!(
+        cfg,
+        "<Model>\n  <ADJUST_TO_TERRAIN_HEIGHT>0</ADJUST_TO_TERRAIN_HEIGHT>\n  <X>1</X>\n</Model>\n"
+    );
     let ifo = read_text(&mod_dir.join("data/graphics/test/model.ifo"));
     assert!(ifo.contains("  <BuildBlocker>\n"));
     assert!(ifo.contains("      <xf>2</xf>\n      <zf>3</zf>"));
@@ -843,7 +845,7 @@ fn fix_model_variants_and_missing_inputs() {
     let model_dir = app.join("modgraphics/data/graphics/test");
     write_file(
         &model_dir.join("model.cfg"),
-        b"<Model>\n  <ADJUST_TO_TERRAIN_HEIGHT />\n</Model>\n",
+        b"<Model>\n  <ADJUST_TO_TERRAIN_HEIGHT>0</ADJUST_TO_TERRAIN_HEIGHT>\r\n</Model>\n",
     );
     write_file(
         &model_dir.join("model.ifo"),
@@ -3019,7 +3021,7 @@ fn real_retail_item_build_mod_end_to_end() {
     let layout = layout_for(&app, &temp.path().join("new_mods"));
     write_file(
         &app.join("modgraphics/data/graphics/test/model.cfg"),
-        b"<Model>\n  <ADJUST_TO_TERRAIN_HEIGHT>\n</Model>\n",
+        b"<Model>\n  <ADJUST_TO_TERRAIN_HEIGHT>1</ADJUST_TO_TERRAIN_HEIGHT>\n</Model>\n",
     );
     write_file(
         &app.join("modgraphics/data/graphics/test/model.ifo"),

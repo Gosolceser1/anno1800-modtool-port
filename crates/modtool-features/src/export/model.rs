@@ -11,8 +11,8 @@ pub struct ModelRequest {
     pub model_path: String,
     /// `GET2VAL` result used when generating a `<BuildBlocker>`.
     pub dimensions: ModelDimensions,
-    /// `$CBTERRAINTYPE` selection `> 0`: replace the empty
-    /// `<ADJUST_TO_TERRAIN_HEIGHT>` marker with `0` in the `.cfg`.
+    /// `$CBTERRAINTYPE` selection `> 0`: set every
+    /// `<ADJUST_TO_TERRAIN_HEIGHT>` in the `.cfg` to `0`.
     pub zero_terrain_height: bool,
     /// `$GINSTALLFLAG = 2` (install + model tickbox): copy the whole model
     /// source folder (`DirCopy($SRCFOLDER, $DSTFOLDER, 1)`), not only the
@@ -55,7 +55,7 @@ pub struct ModelCopyReport {
     pub copied_graphics_folder: bool,
     /// Number of files copied from the model source folder.
     pub graphics_files_copied: usize,
-    /// Number of `<ADJUST_TO_TERRAIN_HEIGHT>` markers set to `0`.
+    /// Number of `<ADJUST_TO_TERRAIN_HEIGHT>` lines set to `0`.
     pub terrain_height_zeroed: usize,
     /// A `<BuildBlocker>` was inserted into the `.ifo`.
     pub build_blocker_added: bool,
@@ -63,23 +63,30 @@ pub struct ModelCopyReport {
     pub warnings: Vec<String>,
 }
 
-pub(super) fn replace_ascii_token(bytes: &mut Vec<u8>, from: &[u8], to: &[u8]) -> usize {
-    let mut count = 0usize;
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut index = 0usize;
-    while index < bytes.len() {
-        if bytes[index..].starts_with(from) {
-            out.extend_from_slice(to);
-            index += from.len();
-            count += 1;
-        } else {
-            out.push(bytes[index]);
-            index += 1;
+/// 53302: every line with the terrain height becomes the value `0`; its
+/// indentation and line end stay. Returns the number of lines.
+fn zero_terrain_height(cfg: &mut Vec<u8>) -> usize {
+    const OPEN: &[u8] = b"<ADJUST_TO_TERRAIN_HEIGHT>";
+    let mut count = 0;
+    let mut out = Vec::with_capacity(cfg.len());
+    for line in cfg.split_inclusive(|&byte| byte == b'\n') {
+        if find_subslice(line, OPEN).is_none() {
+            out.extend_from_slice(line);
+            continue;
         }
+        let blank = |byte: &u8| byte.is_ascii_whitespace();
+        let start = line.iter().position(|byte| !blank(byte)).unwrap_or(0);
+        let end = line
+            .iter()
+            .rposition(|byte| !blank(byte))
+            .map_or(0, |last| last + 1);
+        out.extend_from_slice(&line[..start]);
+        out.extend_from_slice(OPEN);
+        out.extend_from_slice(b"0</ADJUST_TO_TERRAIN_HEIGHT>");
+        out.extend_from_slice(&line[end..]);
+        count += 1;
     }
-    if count > 0 {
-        *bytes = out;
-    }
+    *cfg = out;
     count
 }
 
@@ -233,25 +240,7 @@ pub fn fix_model(
     };
     let mut cfg = cfg_bytes;
     if model.zero_terrain_height {
-        let mut replaced = 0usize;
-        for marker in [
-            "<ADJUST_TO_TERRAIN_HEIGHT>",
-            "<ADJUST_TO_TERRAIN_HEIGHT/>",
-            "<ADJUST_TO_TERRAIN_HEIGHT />",
-        ] {
-            replaced += replace_ascii_token(
-                &mut cfg,
-                marker.as_bytes(),
-                b"<ADJUST_TO_TERRAIN_HEIGHT>0</ADJUST_TO_TERRAIN_HEIGHT>",
-            );
-        }
-        report.terrain_height_zeroed = replaced;
-        if replaced == 0 {
-            report.warnings.push(format!(
-                "terrain height requested but no empty <ADJUST_TO_TERRAIN_HEIGHT> marker was found in {}",
-                source_cfg.display()
-            ));
-        }
+        report.terrain_height_zeroed = zero_terrain_height(&mut cfg);
     }
     write_atomic(&destination_cfg, &cfg)?;
     report.copied_cfg = true;
