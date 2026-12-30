@@ -1,60 +1,10 @@
-//! AutoIt GUID-manager / used-GUID cache backend port (full-port wave 7).
+//! GUIDs of mods: the list of used GUIDs (`GETUSEDGUIDS` 57429,
+//! `RELEASEUNUSEDGUIDS` 47948), GUIDs used by two mods (`SCANDOUBLEGUIDS`
+//! 68018, `FIXDOUBLEGUIDS` 67993) and changing a GUID (67947).
 //!
-//! Source file: `_research/autoit/AssetEditor.decoded.au3` (SHA-256
-//! `0D2723C6…EF22F716`); line ranges below refer to that file. The
-//! identification/allocation primitives (`ISFREEGUID`, `GETFREEGUID`,
-//! `ADDUSEDGUID`, `GETUSEDGUIDS` reservations) are already implemented by
-//! `modtool-mods::guid::GuidRegistry`; this module ports the remaining
-//! GUID-manager functions on top of that registry.
-//!
-//! | AutoIt function | Lines | Port |
-//! |---|---|---|
-//! | `ISFREEGUID` | 57394-57400 | [`is_free_guid`] |
-//! | `ADDUSEDGUID` | 57411-57415 | [`add_used_guid`] |
-//! | `GETUSEDGUIDS` | 57429-57458 | [`default_workforce_catalog`] + [`load_used_guids`] |
-//! | `GETUSEDGUIDSFROMCACHE` | 57416-57428 | [`GuidCache`], [`load_used_guids`] |
-//! | `CONVERTGUID` | 57732-57764 | [`convert_guid`], [`Region`], [`PARTICIPANTS`] |
-//! | `VALIDGUID` | 64915-64922 | [`valid_guid`] |
-//! | `GUIDCHECK` | 56219-56237 | [`guid_check`] |
-//! | `RELEASEUNUSEDGUIDS_XMLGET` | 47921-47947 | [`release_unused_guids`] |
-//! | `RELEASEUNUSEDGUIDS` | 47948-47996 | [`release_unused_guids`] |
-//! | `REPLACESTRINGINFILE` | 67976-67992 | [`replace_guid_references`] (XML-aware) |
-//! | `FIXDOUBLEGUIDS` | 67993-68017 | [`fix_double_guids`] |
-//! | `SCANDOUBLEGUIDS` | 68018-68053 | [`scan_double_guids`] |
-//! | `REFRESHGUIDLISTVIEW` / `CREATEGUIDMGR` | 67813-67975 | GUI-only: ported in `modtool-gui::guid_ui` (this module supplies the data backend) |
-//! | `ISSEPMOD` / `SORTER` helpers | 63590-63615, 67472-67476 | [`is_sep_mod`], [`resolve_mod_folder`] |
-//!
-//! # Fixed original defects
-//!
-//! * `REPLACESTRINGINFILE` was a line-by-line case-insensitive text replace
-//!   through a single temp file (`$APPTEMP\guid.tmp`) with `FileDelete` +
-//!   `FileMove`; it could corrupt XML (replaced inside comments/CDATA),
-//!   silently drop a file without a trailing newline, and two saves could
-//!   collide on the shared temp name. GUID repair now parses the XML with the
-//!   tolerant Rust DOM, replaces only exact GUID text/attribute values
-//!   (`replace_guid_references`) and writes atomically.
-//! * `SCANDOUBLEGUIDS` and `FIXDOUBLEGUIDS` disagreed about `ISSEPMOD` folders
-//!   and `"->"` was used as a field separator, so mod folders containing
-//!   `"->"` produced bogus records. Both now use the same structured scan and
-//!   skip separator folders consistently.
-//! * `FIXDOUBLEGUIDS` allocated one GUID per *reported* duplicate even when
-//!   the duplicate was in the same mod as the original, then replaced every
-//!   occurrence in that mod with the same new GUID (leaving it duplicated).
-//!   Cross-mod duplicates rename all references of the later mod; a repeated
-//!   GUID inside one mod keeps the first occurrence and renumbers each later
-//!   occurrence.
-//! * `REPLACESTRINGINFILE` touched only the 11 hard-coded language files.
-//!   Repair now updates every `texts_*.xml` present in the mod.
-//! * `RELEASEUNUSEDGUIDS` rebuilt the used list from disk only, dropping the
-//!   hard-coded reserved GUIDs (`GETUSEDGUIDS`), so a later allocation could
-//!   hand out IDs the original code deliberately reserved. Reserved GUIDs are
-//!   always retained. Its `GGTARGET & "\" & SORTER() & name` join could double
-//!   a `_` prefix; [`resolve_mod_folder`] probes both spellings.
-//! * `GETUSEDGUIDSFROMCACHE` trusted every line of `guids.cache` (duplicates,
-//!   blanks, garbage). [`GuidCache`] validates, de-duplicates and sorts.
-//! * `VALIDGUID` returned the raw string when its numeric value was in range
-//!   (keeping whitespace/leading zeros). [`valid_guid`] returns the canonical
-//!   decimal spelling.
+//! Different from the original on purpose: the reserved GUIDs always stay
+//! reserved, a GUID that one mod uses twice gets a new number only from the
+//! second time on, and files are replaced only after they were written.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -892,8 +842,6 @@ pub struct GuidAssignment {
     pub mod_name: String,
     pub fields: Vec<GuidField>,
     pub scope: FixScope,
-    /// Number of XML text/attribute values replaced by this assignment.
-    pub references: usize,
     /// Number of duplicate occurrences covered by this assignment.
     pub occurrences: usize,
 }
@@ -1001,11 +949,6 @@ pub fn fix_double_guids(
                     .allocate_for(format!("fix-double-guid:{mod_name}:{guid}"))
                     .map_err(GuidManagerError::Guid)?
                     .value();
-                let references = replace_guid_references(
-                    &mut docs[index].doc,
-                    &guid.to_string(),
-                    &new_guid.to_string(),
-                );
                 let fields: Vec<GuidField> = indices
                     .iter()
                     .map(|&position| occurrences[position].1)
@@ -1016,11 +959,9 @@ pub fn fix_double_guids(
                     mod_name: mod_name.clone(),
                     fields,
                     scope: FixScope::WholeMod,
-                    references,
                     occurrences: indices.len(),
                 });
                 whole_renames[index].push((guid, new_guid));
-                changed_assets[index] = true;
             } else if indices.len() > 1 {
                 // Keep the first occurrence in this mod; renumber later ones.
                 for &position in indices.iter().skip(1) {
@@ -1042,7 +983,6 @@ pub fn fix_double_guids(
                         mod_name: mod_name.clone(),
                         fields: vec![field],
                         scope: FixScope::LaterOccurrence,
-                        references: 1,
                         occurrences: 1,
                     });
                     changed_assets[index] = true;
@@ -1051,60 +991,24 @@ pub fn fix_double_guids(
         }
     }
 
-    for index in 0..docs.len() {
-        if !changed_assets[index] {
-            continue;
-        }
-        let bytes = docs[index].doc.to_bytes();
-        atomic_write(&docs[index].assets_path, &bytes).map_err(|source| GuidManagerError::Io {
-            path: docs[index].assets_path.clone(),
-            source,
-        })?;
-        report.rewritten_assets.push(docs[index].name.clone());
-        // Update localized texts for cross-mod renames.
-        let renames = whole_renames[index].clone();
-        if renames.is_empty() {
-            continue;
-        }
-        let gui_dir = docs[index].root.join(GUI_TEXTS_RELATIVE);
-        for texts_path in gui_texts_files(&gui_dir) {
-            let mut doc = match parse_document(&texts_path) {
-                Ok(doc) => doc,
-                Err(error) => {
-                    report.warnings.push(error.to_string());
-                    continue;
+    for (index, module) in docs.iter().enumerate() {
+        if changed_assets[index] {
+            atomic_write(&module.assets_path, &module.doc.to_bytes()).map_err(|source| {
+                GuidManagerError::Io {
+                    path: module.assets_path.clone(),
+                    source,
                 }
-            };
-            if !doc.is_well_formed() {
-                report.warnings.push(format!(
-                    "{}: XML is not well-formed; left unchanged",
-                    texts_path.display()
-                ));
-                continue;
-            }
-            let mut changed = 0usize;
-            for &(old, new) in &renames {
-                changed += replace_guid_references(&mut doc, &old.to_string(), &new.to_string());
-            }
-            if changed > 0 {
-                atomic_write(&texts_path, &doc.to_bytes()).map_err(|source| {
-                    GuidManagerError::Io {
-                        path: texts_path.clone(),
-                        source,
-                    }
-                })?;
-                let relative = texts_path
-                    .strip_prefix(&docs[index].root)
-                    .map(|path| path.to_string_lossy().replace('\\', "/"))
-                    .unwrap_or_else(|_| texts_path.display().to_string());
-                if !report
-                    .rewritten_texts
-                    .contains(&format!("{}/{}", docs[index].name, relative))
-                {
-                    report
-                        .rewritten_texts
-                        .push(format!("{}/{}", docs[index].name, relative));
-                }
+            })?;
+        }
+        let renames = &whole_renames[index];
+        if replace_guids_in_file(&module.assets_path, renames)? > 0 || changed_assets[index] {
+            report.rewritten_assets.push(module.name.clone());
+        }
+        for path in gui_texts_files(&module.root.join(GUI_TEXTS_RELATIVE)) {
+            if replace_guids_in_file(&path, renames)? > 0 {
+                let file = path.file_name().unwrap_or_default().to_string_lossy();
+                let name = format!("{}/{GUI_TEXTS_RELATIVE}/{file}", module.name);
+                report.rewritten_texts.push(name);
             }
         }
     }
@@ -1112,48 +1016,47 @@ pub fn fix_double_guids(
     Ok(report)
 }
 
-/// Replace exact GUID references in a DOM document: text/CDATA nodes whose
-/// trimmed content equals `old`, and attribute values whose trimmed value
-/// equals `old`, are set to `new`. Comments and unrelated text are untouched.
-///
-/// This is the XML-aware replacement for `REPLACESTRINGINFILE` (67976-67992).
-/// Returns the number of replaced text/attribute values.
-pub fn replace_guid_references(doc: &mut Document, old: &str, new: &str) -> usize {
-    let root = doc.root();
-    let nodes: Vec<NodeId> = doc.descendants(root).collect();
-    let mut replaced = 0usize;
-    for node in nodes {
-        match doc.node_kind(node) {
-            Some(modtool_core::asset_xml::NodeKind::Text)
-            | Some(modtool_core::asset_xml::NodeKind::CData) => {
-                let matches = doc
-                    .text_content(node)
-                    .map(|text| text.trim() == old)
-                    .unwrap_or(false);
-                if matches && doc.set_text_content(node, new).is_ok() {
-                    replaced += 1;
-                }
-            }
-            Some(modtool_core::asset_xml::NodeKind::Element) => {
-                let attributes: Vec<String> = doc
-                    .attrs(node)
-                    .iter()
-                    .map(|attribute| attribute.name().to_owned())
-                    .collect();
-                for name in attributes {
-                    let matches = doc
-                        .attr(node, &name)
-                        .map(|value| value.trim() == old)
-                        .unwrap_or(false);
-                    if matches && doc.set_attr(node, &name, new).is_ok() {
-                        replaced += 1;
-                    }
-                }
-            }
-            _ => {}
+/// GUIDs of one mod for the list of the GUID manager (67818–67835).
+pub fn mod_guids(mod_folder: &Path) -> Result<Vec<(u32, GuidField)>, GuidManagerError> {
+    let doc = parse_document(&mod_folder.join(ASSETS_XML_RELATIVE))?;
+    let guids = standard_occurrences(&doc).into_iter();
+    Ok(guids.map(|(guid, field, _)| (guid, field)).collect())
+}
+
+/// Give an object of a mod another GUID, in `assets.xml` and in all its texts
+/// (67947–67965). Returns the number of changed places.
+pub fn change_mod_guid(mod_folder: &Path, old: u32, new: u32) -> Result<usize, GuidManagerError> {
+    let mut changed = replace_guids_in_file(&mod_folder.join(ASSETS_XML_RELATIVE), &[(old, new)])?;
+    for path in gui_texts_files(&mod_folder.join(GUI_TEXTS_RELATIVE)) {
+        changed += replace_guids_in_file(&path, &[(old, new)])?;
+    }
+    Ok(changed)
+}
+
+/// `REPLACESTRINGINFILE` (67976) for GUIDs: element text, attribute values and
+/// quoted numbers in paths. The rest of the file stays as it is. Returns the
+/// number of changed places.
+fn replace_guids_in_file(path: &Path, renames: &[(u32, u32)]) -> Result<usize, GuidManagerError> {
+    let fail = |source| GuidManagerError::Io {
+        path: path.to_path_buf(),
+        source,
+    };
+    if renames.is_empty() {
+        return Ok(0);
+    }
+    let mut text = fs::read_to_string(path).map_err(fail)?;
+    let mut places = 0;
+    for (old, new) in renames {
+        for (open, close) in [('>', '<'), ('"', '"'), ('\'', '\'')] {
+            let old = format!("{open}{old}{close}");
+            places += text.matches(&old).count();
+            text = text.replace(&old, &format!("{open}{new}{close}"));
         }
     }
-    replaced
+    if places > 0 {
+        atomic_write(path, text.as_bytes()).map_err(fail)?;
+    }
+    Ok(places)
 }
 
 /// `GUIDCHECK($CHECKARR)` (56219-56237, dead in 5.5): scan each mod folder in

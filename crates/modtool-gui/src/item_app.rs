@@ -174,7 +174,7 @@ use modtool_core::asset_xml::NodeId;
 use modtool_features::editors_objects::{
     ALLOCATIONS, AdditionalOutput, CraftableCost, ExpeditionAttribute, GoodConsumption,
     ITEM_ANCHOR_GUID, ITEM_TEMPLATES, InputAmount, InputBenefit, ItemEditor, ItemModel,
-    ItemSaveOptions, ModOpRequest, NeedProvideNeed, OriginRow, PassiveTradeGen,
+    ItemSaveOptions, KnownOrigins, ModOpRequest, NeedProvideNeed, OriginRow, PassiveTradeGen,
     REWARD_POOL_ANCHOR_GUID, ReplaceInput, RewardPoolItem, autoit_int, item_handle_calc,
     item_origin_modops, read_reward_pool_items, reward_pool_xml,
 };
@@ -2409,16 +2409,6 @@ impl ItemApp {
         }
     }
 
-    /// Tools menu `$M_IGNOREMODS`: native `CREATEIGNOREGUI` (F27, 58370–58471).
-    fn open_ignore_mods_dialog(&mut self) {
-        let options = crate::ignore_ui::IgnoreModsOptions::sandbox(
-            self.form.hwnd,
-            self.lang,
-            &self.resources,
-        );
-        let _ = crate::ignore_ui::create_ignore_gui(options, &self.resources);
-    }
-
     /// Tools menu `$M_DEFBUILDMENU`: native `CREATEBUILDMENUGUI` (F63,
     /// 78249–78546; 52250–52251).
     fn open_build_menu_pager(&mut self) {
@@ -2722,14 +2712,22 @@ impl ItemApp {
         match var {
             "$M_HIST_DEL" => self.clear_history(),
             "$M_HIST_SHOW" => self.choose_from_history(),
-            "$M_DEFCOMPOSE" => self.tools().open_mod_tools_dialog(false),
-            "$M_DEFMODMAN" => self.tools().open_mod_tools_dialog(true),
+            "$M_DEFCOMPOSE" | "$M_DEFMODMAN" => {
+                let mods = self.tools().open_mod_tools_dialog(var == "$M_DEFMODMAN");
+                crate::save_tools::pick_up_mods(
+                    &self.resources,
+                    self.lang,
+                    &mods,
+                    self.loaded.as_mut(),
+                    &mut self.texts,
+                );
+            }
             "$M_DEFFERTILITY" => self.tools().open_fertility_dialog(),
             "$M_DEFGLOBAL" => self.tools().open_global_settings_dialog(),
             "$M_DEFWORLDMAPPER" => self.request_editor(EditorKind::WorldMap),
             "$M_DEFGUIDMGR" => self.tools().open_guid_manager_dialog(),
             "$M_DEFEMERGENCY" => self.tools().open_emergency_dialog(),
-            "$M_IGNOREMODS" => self.open_ignore_mods_dialog(),
+            "$M_IGNOREMODS" => drop(self.tools().open_ignore_mods()),
             "$M_DEFSPLITTER" => self.tools().open_splitter_dialog(),
             "$M_DEFICONLIB" => self.tools().open_icon_library_dialog(),
             "$M_DEFSETTINGS" => self.open_about_dialog(),
@@ -4213,7 +4211,7 @@ impl ItemApp {
         if !model.origins.is_empty()
             || (model.is_craftable() && (model.nate_trelawney || model.nate_arctic))
         {
-            requests.extend(item_origin_modops(model));
+            requests.extend(item_origin_modops(model, &KnownOrigins::default()));
         }
         requests
     }
@@ -4230,6 +4228,11 @@ impl ItemApp {
             // SAVEITEM 56333–56335: silently refuses to save without a template.
             return Err("The item has no template.".to_owned());
         }
+        let known = KnownOrigins {
+            rows: editor_check.baseline.origins.clone(),
+            trelawney: editor_check.baseline.nate_trelawney,
+            arctic: editor_check.baseline.nate_arctic,
+        };
         let notes = self.prepare_description();
         let (guid, is_new, description_guid) = {
             let editor = self.editor.as_ref().expect("checked above");
@@ -4247,6 +4250,7 @@ impl ItemApp {
         );
         let options = ItemSaveOptions {
             new_pool_guid: Some(pool_guid),
+            known,
         };
         let (asset_xml, companions, warnings, changed) = if is_new {
             let rendered = {

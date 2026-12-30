@@ -2835,12 +2835,7 @@ impl PublicApp {
     /// (F27, 58370–58471; 67592–67593). On OK the caller refreshes the build
     /// menu (`UPDATEMENUPREVIEW`, 58463).
     fn open_ignore_mods_dialog(&mut self) {
-        let options = crate::ignore_ui::IgnoreModsOptions::sandbox(
-            self.form.hwnd,
-            self.lang,
-            &self.resources,
-        );
-        if crate::ignore_ui::create_ignore_gui(options, &self.resources) {
+        if self.tools().open_ignore_mods() {
             self.refresh_after_build_menu_change();
         }
     }
@@ -3261,8 +3256,16 @@ impl PublicApp {
         match var {
             "$M_HIST_DEL" => self.clear_history(),
             "$M_HIST_SHOW" => self.choose_from_history(),
-            "$M_DEFCOMPOSE" => self.tools().open_mod_tools_dialog(false),
-            "$M_DEFMODMAN" => self.tools().open_mod_tools_dialog(true),
+            "$M_DEFCOMPOSE" | "$M_DEFMODMAN" => {
+                let mods = self.tools().open_mod_tools_dialog(var == "$M_DEFMODMAN");
+                crate::save_tools::pick_up_mods(
+                    &self.resources,
+                    self.lang,
+                    &mods,
+                    self.loaded.as_mut(),
+                    &mut self.texts,
+                );
+            }
             "$M_DEFFERTILITY" => self.tools().open_fertility_dialog(),
             "$M_DEFGLOBAL" => self.tools().open_global_settings_dialog(),
             "$M_DEFWORLDMAPPER" => self.request_editor(EditorKind::WorldMap),

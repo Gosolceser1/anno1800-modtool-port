@@ -19,15 +19,20 @@
 //! (`CreateModDialog` / `open_create_mod`) and calls [`package_mod`] with the
 //! already-produced ModOps XML, metadata and language entries; the same
 //! function is used by `effectlist_ui.rs`, `research_app.rs` and tests.
-//! Nothing here starts processes or touches files outside the chosen target
-//! root / single mod folder.
+//! `pack.7z` and session sets go through the shipped 7-Zip ([`zip_pack`],
+//! [`zip_unpack`]).
 
+use std::ffi::OsStr;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::os::windows::process::CommandExt;
+use std::path::{Component, Path, PathBuf};
+use std::process::{Command, Stdio};
 
 use modtool_mods::{
     CompatSeverity, MODINFO_FILE, ModInfo, ModMetadata, ModOpsDocument, check_anno_1800,
 };
+
+use crate::resources::Resources;
 
 /// `$G_ASSETXML` — compiled/generated asset patches path inside a mod.
 pub const ASSETS_XML_RELATIVE_PATH: &str = "data/config/export/main/asset/assets.xml";
@@ -368,4 +373,124 @@ pub fn package_mod(request: &ModPackageRequest<'_>) -> Result<PackagedMod, Strin
         files,
         notes,
     })
+}
+
+/// Run the shipped 7-Zip without a window and wait for it.
+fn run_7zip(resources: &Resources, args: &[&OsStr]) -> Result<String, String> {
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let program = resources
+        .modtool_dir
+        .iter()
+        .flat_map(|dir| [dir.join("bin/7z.exe"), dir.join("bin/7zG.exe")])
+        .find(|path| path.is_file())
+        .ok_or("7-Zip is missing: bin\\7z.exe was not found in the ModTool folder.")?;
+    let output = Command::new(&program)
+        .args(args)
+        .stdin(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map_err(|error| format!("cannot start {}: {error}", program.display()))?;
+    if output.status.success() {
+        return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
+    }
+    let detail = String::from_utf8_lossy(&output.stderr);
+    let detail = detail.lines().find(|line| !line.trim().is_empty());
+    Err(format!(
+        "7-Zip failed ({}): {}",
+        output.status,
+        detail.unwrap_or("no details").trim()
+    ))
+}
+
+/// Whether an archive entry stays below the folder it is unpacked to.
+fn is_safe_entry(name: &str) -> bool {
+    !name.is_empty()
+        && Path::new(name)
+            .components()
+            .all(|part| matches!(part, Component::Normal(_) | Component::CurDir))
+}
+
+/// `ZIPUNPACK` (63616): unpack the entries of `package` that match `filter`
+/// (`*` for all) into `target`, replacing files. Packages with links or paths
+/// that leave the folder are refused.
+pub fn zip_unpack(
+    resources: &Resources,
+    package: &Path,
+    target: &Path,
+    filter: &str,
+) -> Result<(), String> {
+    if !package.is_file() {
+        return Err(format!("{} does not exist.", package.display()));
+    }
+    let listing = run_7zip(
+        resources,
+        &[
+            "l".as_ref(),
+            "-slt".as_ref(),
+            "-ba".as_ref(),
+            "-sccUTF-8".as_ref(),
+            "--".as_ref(),
+            package.as_ref(),
+        ],
+    )?;
+    let unsafe_entry = listing.lines().find(|line| {
+        line.strip_prefix("Path = ")
+            .is_some_and(|name| !is_safe_entry(name))
+            || line
+                .strip_prefix("Symbolic Link = ")
+                .is_some_and(|link| !link.trim().is_empty())
+    });
+    if let Some(line) = unsafe_entry {
+        return Err(format!("{} is not a safe package: {line}", package.display()));
+    }
+    let mut output = std::ffi::OsString::from("-o");
+    output.push(target);
+    run_7zip(
+        resources,
+        &[
+            "x".as_ref(),
+            "-aoa".as_ref(),
+            output.as_ref(),
+            "--".as_ref(),
+            package.as_ref(),
+            filter.as_ref(),
+        ],
+    )
+    .map(drop)
+}
+
+/// `ZIPPACK` (63622): pack `source` (a folder, or `folder\\*` for its content)
+/// into `package`. An existing package is replaced only when packing worked.
+pub fn zip_pack(resources: &Resources, package: &Path, source: &Path) -> Result<(), String> {
+    let fail = |error: std::io::Error| format!("cannot write {}: {error}", package.display());
+    let folder = if source.ends_with("*") {
+        source.parent().unwrap_or(source)
+    } else {
+        source
+    };
+    if !folder.is_dir() {
+        return Err(format!("{} does not exist.", folder.display()));
+    }
+    if let Some(parent) = package.parent() {
+        fs::create_dir_all(parent).map_err(fail)?;
+    }
+    let fresh = package.with_extension("new.7z");
+    let _ = fs::remove_file(&fresh);
+    run_7zip(
+        resources,
+        &[
+            "a".as_ref(),
+            "-r".as_ref(),
+            "--".as_ref(),
+            fresh.as_ref(),
+            source.as_ref(),
+        ],
+    )
+    .inspect_err(|_| {
+        let _ = fs::remove_file(&fresh);
+    })?;
+    if package.exists() {
+        fs::remove_file(package).map_err(fail)?;
+    }
+    fs::rename(&fresh, package).map_err(fail)
 }

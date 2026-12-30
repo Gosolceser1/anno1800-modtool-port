@@ -536,6 +536,7 @@ dependencies = [
  "modtool-features",
  "modtool-formats",
  "modtool-mods",
+ "modtool-tools",
  "quick-xml",
  "serde_json",
  "tempfile",

@@ -2154,6 +2154,15 @@ impl NativeForm {
         }
     }
 
+    /// Draw a changed control now, before the next message is handled.
+    pub fn repaint(&self, var: &str) {
+        if let Some(hwnd) = self.hwnd_by_var(var) {
+            unsafe {
+                windows_sys::Win32::Graphics::Gdi::UpdateWindow(hwnd);
+            }
+        }
+    }
+
     pub fn text(&self, var: &str) -> String {
         match self.hwnd_by_var(var) {
             Some(hwnd) => unsafe { window_text(hwnd) },
@@ -2609,7 +2618,9 @@ impl NativeForm {
             if row < 0 {
                 return;
             }
-            list_order::added(hwnd, row as usize);
+            if !list_order::added(hwnd, row as usize) {
+                insert_listview_row(hwnd, row as usize);
+            }
             for (column, cell) in cells.iter().enumerate().skip(1) {
                 let mut text = wide(cell);
                 let mut sub: LVITEMW = std::mem::zeroed();
@@ -3544,6 +3555,19 @@ fn remove_listview_rows(hwnd: HWND, removed: &[usize]) {
     });
 }
 
+/// Row colours stay with their rows when a list that sorts itself puts a new
+/// row between them.
+fn insert_listview_row(hwnd: HWND, row: usize) {
+    LISTVIEW_COLORS.with(|colors| {
+        if let Some(state) = colors.borrow_mut().get_mut(&(hwnd as isize)) {
+            state.rows = std::mem::take(&mut state.rows)
+                .into_iter()
+                .map(|(index, rgb)| (index + usize::from(index >= row), rgb))
+                .collect();
+        }
+    });
+}
+
 impl Drop for NativeForm {
     fn drop(&mut self) {
         // Release any thread-local bookkeeping owned by this form/its controls
@@ -4258,7 +4282,7 @@ pub fn status(text: &str, clear_ms: u32) {
 
 /// Close every message by itself after this many milliseconds, so tests that
 /// run on screen do not wait for a click (`MODTOOL_TEST_POPUP_MS`).
-fn test_popup_ms() -> Option<u32> {
+pub(crate) fn test_popup_ms() -> Option<u32> {
     std::env::var("MODTOOL_TEST_POPUP_MS").ok()?.parse().ok()
 }
 

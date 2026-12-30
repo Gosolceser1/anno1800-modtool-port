@@ -1090,263 +1090,12 @@ impl WatchDog {
         target_dir: &Path,
         package_lines: &[String],
     ) -> Result<ComposeReport, ToolsError> {
-        let mut warnings = Vec::new();
         validate_compose_target(&self.layout, target_dir)?;
-        if target_dir.exists() && !target_dir.is_dir() {
-            return Err(ToolsError::UnsafePath(format!(
-                "compose target {} exists and is not a directory",
-                target_dir.display()
-            )));
-        }
-
-        // ---- preflight / build in memory ---------------------------------
-        struct PackagePlan {
-            name: String,
-            kind: String,
-            copy_dirs: Vec<(String, PathBuf)>,
-            assets_doc: Document,
-            texts: Vec<Option<Document>>,
-        }
-        let mut plans: Vec<PackagePlan> = Vec::new();
-        let mut skipped = 0usize;
-        for line in package_lines {
-            let parts: Vec<&str> = line.split('*').collect();
-            if parts.len() != 2 {
-                skipped += 1;
-                warnings.push(format!(
-                    "package line {line:?} does not split into exactly two '*' fields; skipped (still written to WD.result)"
-                ));
-                continue;
-            }
-            let (name, kind) = (parts[0], parts[1]);
-            let valid_name = SafeRelativePath::parse(name)
-                .map(|path| path.components().len() == 1)
-                .unwrap_or(false);
-            if !valid_name {
-                skipped += 1;
-                warnings.push(format!(
-                    "package name {name:?} is not a safe single folder name; package skipped"
-                ));
-                continue;
-            }
-            let mod_dir = self.layout.mods_dir.join(name);
-            let data_dir = mod_dir.join("data");
-            if !data_dir.is_dir() {
-                return Err(ToolsError::Compose(format!(
-                    "mod {name:?}: data directory is missing: {}",
-                    data_dir.display()
-                )));
-            }
-            let assets_path = data_dir
-                .join("config")
-                .join("export")
-                .join("main")
-                .join("asset")
-                .join("assets.xml");
-            let assets_doc = read_document(&assets_path).map_err(|error| {
-                ToolsError::Compose(format!(
-                    "mod {name:?}: cannot load {}: {error}",
-                    assets_path.display()
-                ))
-            })?;
-            require_well_formed(&assets_path, &assets_doc)
-                .map_err(|error| ToolsError::Compose(format!("mod {name:?}: {error}")))?;
-            if assets_doc.root_element().is_none() {
-                return Err(ToolsError::Compose(format!(
-                    "mod {name:?}: {} has no root element",
-                    assets_path.display()
-                )));
-            }
-            let mut copy_dirs = Vec::new();
-            for entry in
-                fs::read_dir(&data_dir).map_err(|error| ToolsError::io(&data_dir, error))?
-            {
-                let entry = entry.map_err(|error| ToolsError::io(&data_dir, error))?;
-                let file_type = entry
-                    .file_type()
-                    .map_err(|error| ToolsError::io(entry.path(), error))?;
-                if !file_type.is_dir() {
-                    continue;
-                }
-                let dir_name = entry.file_name().to_string_lossy().into_owned();
-                if dir_name == "config" {
-                    continue;
-                }
-                let valid = SafeRelativePath::parse(&dir_name)
-                    .map(|path| path.components().len() == 1)
-                    .unwrap_or(false);
-                if !valid {
-                    warnings.push(format!(
-                        "mod {name:?}: data subfolder {dir_name:?} is not a safe single folder name; not copied"
-                    ));
-                    continue;
-                }
-                copy_dirs.push((dir_name, entry.path()));
-            }
-            copy_dirs.sort_by(|left, right| left.0.cmp(&right.0));
-            let mut texts = Vec::with_capacity(COMPOSE_LANGUAGES.len());
-            for language in COMPOSE_LANGUAGES {
-                let texts_path = data_dir
-                    .join("config")
-                    .join("gui")
-                    .join(format!("texts_{language}.xml"));
-                if !texts_path.is_file() {
-                    // C# swallowed the load exception; a missing language file
-                    // is an ordinary state for a mod.
-                    texts.push(None);
-                    continue;
-                }
-                match read_document(&texts_path) {
-                    Ok(document)
-                        if document.root_element().is_some() && document.is_well_formed() =>
-                    {
-                        texts.push(Some(document))
-                    }
-                    Ok(_) => {
-                        warnings.push(format!(
-                            "mod {name:?}: language file {} has no root element or is malformed; skipped",
-                            texts_path.display()
-                        ));
-                        texts.push(None);
-                    }
-                    Err(error) => {
-                        warnings.push(format!(
-                            "mod {name:?}: language file {} could not be loaded ({error}); skipped",
-                            texts_path.display()
-                        ));
-                        texts.push(None);
-                    }
-                }
-            }
-            plans.push(PackagePlan {
-                name: name.to_owned(),
-                kind: kind.to_owned(),
-                copy_dirs,
-                assets_doc,
-                texts,
-            });
-        }
-
-        let mut assets_doc = Document::parse("<ModOps></ModOps>")?;
-        let assets_root = assets_doc
-            .root_element()
-            .ok_or_else(|| ToolsError::data(None, "compose assets root missing"))?;
-        let mut assets_modops = 0usize;
-        let mut language_docs: Vec<Document> = Vec::with_capacity(COMPOSE_LANGUAGES.len());
-        let mut language_modops: Vec<usize> = vec![0; COMPOSE_LANGUAGES.len()];
-        for _ in COMPOSE_LANGUAGES {
-            language_docs.push(Document::parse("<ModOps></ModOps>")?);
-        }
-        for plan in &plans {
-            for modop in all_elements(&plan.assets_doc)
-                .into_iter()
-                .filter(|&node| plan.assets_doc.name(node) == Some("ModOp"))
-            {
-                if let Some(imported) = import_node(&mut assets_doc, &plan.assets_doc, modop)? {
-                    assets_doc.append_child(assets_root, imported)?;
-                    assets_modops += 1;
-                }
-            }
-            for (index, texts) in plan.texts.iter().enumerate() {
-                let Some(texts) = texts else {
-                    continue;
-                };
-                let target_root = language_docs[index]
-                    .root_element()
-                    .ok_or_else(|| ToolsError::data(None, "compose language root missing"))?;
-                for modop in all_elements(texts)
-                    .into_iter()
-                    .filter(|&node| texts.name(node) == Some("ModOp"))
-                {
-                    if let Some(imported) = import_node(&mut language_docs[index], texts, modop)? {
-                        language_docs[index].append_child(target_root, imported)?;
-                        language_modops[index] += 1;
-                    }
-                }
-            }
-        }
-
-        // ---- replace target and write files ------------------------------
-        if target_dir.exists() {
-            fs::remove_dir_all(target_dir).map_err(|error| ToolsError::io(target_dir, error))?;
-        }
-        let assets_dir = target_dir
-            .join("data")
-            .join("config")
-            .join("export")
-            .join("main")
-            .join("asset");
-        let gui_dir = target_dir.join("data").join("config").join("gui");
-        fs::create_dir_all(&assets_dir).map_err(|error| ToolsError::io(&assets_dir, error))?;
-        fs::create_dir_all(&gui_dir).map_err(|error| ToolsError::io(&gui_dir, error))?;
-
-        // Empty language files first (CreateDirectory + Save); final content
-        // is written below from the in-memory documents.
-        write_atomic(
-            &target_dir.join("modtool.tag"),
-            "[ModTool]\r\nMOD package".as_bytes(),
-        )?;
-
-        let mut files_copied = 0usize;
-        let mut data_dirs_copied = 0usize;
-        for plan in &plans {
-            for (dir_name, source_dir) in &plan.copy_dirs {
-                let target_subdir = target_dir.join("data").join(dir_name);
-                let report = copy_tree(source_dir, &target_subdir, false, false)?;
-                files_copied += report.files_copied;
-                data_dirs_copied += 1;
-                warnings.extend(report.warnings);
-            }
-            append_csharp_lines(
-                &target_dir.join("package_dir.txt"),
-                std::slice::from_ref(&plan.name),
-            )?;
-            append_csharp_lines(
-                &target_dir.join("package_info.txt"),
-                &[format!("{} ({})", plan.name, plan.kind)],
-            )?;
-        }
-
-        let assets_bytes = if has_visible_children(&assets_doc, assets_root) {
-            serialize_pretty_bytes(&assets_doc)
-        } else {
-            empty_document_bytes("ModOps")
-        };
-        write_atomic(&assets_dir.join("assets.xml"), &assets_bytes)?;
-
-        let mut language_reports = Vec::with_capacity(COMPOSE_LANGUAGES.len());
-        for (index, language) in COMPOSE_LANGUAGES.iter().enumerate() {
-            let output = gui_dir.join(format!("texts_{language}.xml"));
-            let root = language_docs[index]
-                .root_element()
-                .ok_or_else(|| ToolsError::data(None, "compose language root missing"))?;
-            let bytes = if has_visible_children(&language_docs[index], root) {
-                serialize_pretty_bytes(&language_docs[index])
-            } else {
-                empty_document_bytes("ModOps")
-            };
-            write_atomic(&output, &bytes)?;
-            language_reports.push(LanguageComposeReport {
-                language: (*language).to_owned(),
-                modops: language_modops[index],
-                output,
-            });
-        }
-
+        let mut report = compose_package(&self.layout.mods_dir, target_dir, package_lines)?;
         write_csharp_lines(&self.layout.result_path, package_lines)?;
         self.write_finish()?;
-        Ok(ComposeReport {
-            target_dir: target_dir.to_path_buf(),
-            result_lines: package_lines.to_vec(),
-            packages_valid: plans.len(),
-            packages_skipped: skipped,
-            assets_modops,
-            languages: language_reports,
-            data_dirs_copied,
-            files_copied,
-            result_path: self.layout.result_path.clone(),
-            warnings,
-        })
+        report.result_path = self.layout.result_path.clone();
+        Ok(report)
     }
 
     // -- SortList (5.55) ------------------------------------------------------
@@ -1916,6 +1665,267 @@ fn xpath_inner_text(document: &Document, node: NodeId) -> String {
             .unwrap_or_default(),
         _ => csharp_inner_text(document, node),
     }
+}
+
+/// Build a package folder from the mods in `mods_dir` (C# `Compose`).
+pub fn compose_package(
+    mods_dir: &Path,
+    target_dir: &Path,
+    package_lines: &[String],
+) -> Result<ComposeReport, ToolsError> {
+    let mut warnings = Vec::new();
+    if target_dir.exists() && !target_dir.is_dir() {
+        return Err(ToolsError::UnsafePath(format!(
+            "compose target {} exists and is not a directory",
+            target_dir.display()
+        )));
+    }
+
+    // ---- preflight / build in memory ---------------------------------
+    struct PackagePlan {
+        name: String,
+        kind: String,
+        copy_dirs: Vec<(String, PathBuf)>,
+        assets_doc: Document,
+        texts: Vec<Option<Document>>,
+    }
+    let mut plans: Vec<PackagePlan> = Vec::new();
+    let mut skipped = 0usize;
+    for line in package_lines {
+        let parts: Vec<&str> = line.split('*').collect();
+        if parts.len() != 2 {
+            skipped += 1;
+            warnings.push(format!(
+                "package line {line:?} does not split into exactly two '*' fields; skipped (still written to WD.result)"
+            ));
+            continue;
+        }
+        let (name, kind) = (parts[0], parts[1]);
+        let valid_name = SafeRelativePath::parse(name)
+            .map(|path| path.components().len() == 1)
+            .unwrap_or(false);
+        if !valid_name {
+            skipped += 1;
+            warnings.push(format!(
+                "package name {name:?} is not a safe single folder name; package skipped"
+            ));
+            continue;
+        }
+        let mod_dir = mods_dir.join(name);
+        let data_dir = mod_dir.join("data");
+        if !data_dir.is_dir() {
+            return Err(ToolsError::Compose(format!(
+                "mod {name:?}: data directory is missing: {}",
+                data_dir.display()
+            )));
+        }
+        let assets_path = data_dir
+            .join("config")
+            .join("export")
+            .join("main")
+            .join("asset")
+            .join("assets.xml");
+        let assets_doc = read_document(&assets_path).map_err(|error| {
+            ToolsError::Compose(format!(
+                "mod {name:?}: cannot load {}: {error}",
+                assets_path.display()
+            ))
+        })?;
+        require_well_formed(&assets_path, &assets_doc)
+            .map_err(|error| ToolsError::Compose(format!("mod {name:?}: {error}")))?;
+        if assets_doc.root_element().is_none() {
+            return Err(ToolsError::Compose(format!(
+                "mod {name:?}: {} has no root element",
+                assets_path.display()
+            )));
+        }
+        let mut copy_dirs = Vec::new();
+        for entry in
+            fs::read_dir(&data_dir).map_err(|error| ToolsError::io(&data_dir, error))?
+        {
+            let entry = entry.map_err(|error| ToolsError::io(&data_dir, error))?;
+            let file_type = entry
+                .file_type()
+                .map_err(|error| ToolsError::io(entry.path(), error))?;
+            if !file_type.is_dir() {
+                continue;
+            }
+            let dir_name = entry.file_name().to_string_lossy().into_owned();
+            if dir_name == "config" {
+                continue;
+            }
+            let valid = SafeRelativePath::parse(&dir_name)
+                .map(|path| path.components().len() == 1)
+                .unwrap_or(false);
+            if !valid {
+                warnings.push(format!(
+                    "mod {name:?}: data subfolder {dir_name:?} is not a safe single folder name; not copied"
+                ));
+                continue;
+            }
+            copy_dirs.push((dir_name, entry.path()));
+        }
+        copy_dirs.sort_by(|left, right| left.0.cmp(&right.0));
+        let mut texts = Vec::with_capacity(COMPOSE_LANGUAGES.len());
+        for language in COMPOSE_LANGUAGES {
+            let texts_path = data_dir
+                .join("config")
+                .join("gui")
+                .join(format!("texts_{language}.xml"));
+            if !texts_path.is_file() {
+                // C# swallowed the load exception; a missing language file
+                // is an ordinary state for a mod.
+                texts.push(None);
+                continue;
+            }
+            match read_document(&texts_path) {
+                Ok(document)
+                    if document.root_element().is_some() && document.is_well_formed() =>
+                {
+                    texts.push(Some(document))
+                }
+                Ok(_) => {
+                    warnings.push(format!(
+                        "mod {name:?}: language file {} has no root element or is malformed; skipped",
+                        texts_path.display()
+                    ));
+                    texts.push(None);
+                }
+                Err(error) => {
+                    warnings.push(format!(
+                        "mod {name:?}: language file {} could not be loaded ({error}); skipped",
+                        texts_path.display()
+                    ));
+                    texts.push(None);
+                }
+            }
+        }
+        plans.push(PackagePlan {
+            name: name.to_owned(),
+            kind: kind.to_owned(),
+            copy_dirs,
+            assets_doc,
+            texts,
+        });
+    }
+
+    let mut assets_doc = Document::parse("<ModOps></ModOps>")?;
+    let assets_root = assets_doc
+        .root_element()
+        .ok_or_else(|| ToolsError::data(None, "compose assets root missing"))?;
+    let mut assets_modops = 0usize;
+    let mut language_docs: Vec<Document> = Vec::with_capacity(COMPOSE_LANGUAGES.len());
+    let mut language_modops: Vec<usize> = vec![0; COMPOSE_LANGUAGES.len()];
+    for _ in COMPOSE_LANGUAGES {
+        language_docs.push(Document::parse("<ModOps></ModOps>")?);
+    }
+    for plan in &plans {
+        for modop in all_elements(&plan.assets_doc)
+            .into_iter()
+            .filter(|&node| plan.assets_doc.name(node) == Some("ModOp"))
+        {
+            if let Some(imported) = import_node(&mut assets_doc, &plan.assets_doc, modop)? {
+                assets_doc.append_child(assets_root, imported)?;
+                assets_modops += 1;
+            }
+        }
+        for (index, texts) in plan.texts.iter().enumerate() {
+            let Some(texts) = texts else {
+                continue;
+            };
+            let target_root = language_docs[index]
+                .root_element()
+                .ok_or_else(|| ToolsError::data(None, "compose language root missing"))?;
+            for modop in all_elements(texts)
+                .into_iter()
+                .filter(|&node| texts.name(node) == Some("ModOp"))
+            {
+                if let Some(imported) = import_node(&mut language_docs[index], texts, modop)? {
+                    language_docs[index].append_child(target_root, imported)?;
+                    language_modops[index] += 1;
+                }
+            }
+        }
+    }
+
+    // ---- replace target and write files ------------------------------
+    if target_dir.exists() {
+        fs::remove_dir_all(target_dir).map_err(|error| ToolsError::io(target_dir, error))?;
+    }
+    let assets_dir = target_dir
+        .join("data")
+        .join("config")
+        .join("export")
+        .join("main")
+        .join("asset");
+    let gui_dir = target_dir.join("data").join("config").join("gui");
+    fs::create_dir_all(&assets_dir).map_err(|error| ToolsError::io(&assets_dir, error))?;
+    fs::create_dir_all(&gui_dir).map_err(|error| ToolsError::io(&gui_dir, error))?;
+
+    // Empty language files first (CreateDirectory + Save); final content
+    // is written below from the in-memory documents.
+    write_atomic(
+        &target_dir.join("modtool.tag"),
+        "[ModTool]\r\nMOD package".as_bytes(),
+    )?;
+
+    let mut files_copied = 0usize;
+    let mut data_dirs_copied = 0usize;
+    for plan in &plans {
+        for (dir_name, source_dir) in &plan.copy_dirs {
+            let target_subdir = target_dir.join("data").join(dir_name);
+            let report = copy_tree(source_dir, &target_subdir, false, false)?;
+            files_copied += report.files_copied;
+            data_dirs_copied += 1;
+            warnings.extend(report.warnings);
+        }
+        append_csharp_lines(
+            &target_dir.join("package_dir.txt"),
+            std::slice::from_ref(&plan.name),
+        )?;
+        append_csharp_lines(
+            &target_dir.join("package_info.txt"),
+            &[format!("{} ({})", plan.name, plan.kind)],
+        )?;
+    }
+
+    let assets_bytes = if has_visible_children(&assets_doc, assets_root) {
+        serialize_pretty_bytes(&assets_doc)
+    } else {
+        empty_document_bytes("ModOps")
+    };
+    write_atomic(&assets_dir.join("assets.xml"), &assets_bytes)?;
+
+    let mut language_reports = Vec::with_capacity(COMPOSE_LANGUAGES.len());
+    for (index, language) in COMPOSE_LANGUAGES.iter().enumerate() {
+        let output = gui_dir.join(format!("texts_{language}.xml"));
+        let root = language_docs[index]
+            .root_element()
+            .ok_or_else(|| ToolsError::data(None, "compose language root missing"))?;
+        let bytes = if has_visible_children(&language_docs[index], root) {
+            serialize_pretty_bytes(&language_docs[index])
+        } else {
+            empty_document_bytes("ModOps")
+        };
+        write_atomic(&output, &bytes)?;
+        language_reports.push(LanguageComposeReport {
+            language: (*language).to_owned(),
+            modops: language_modops[index],
+            output,
+        });
+    }
+    Ok(ComposeReport {
+        target_dir: target_dir.to_path_buf(),
+        result_lines: package_lines.to_vec(),
+        packages_valid: plans.len(),
+        packages_skipped: skipped,
+        assets_modops,
+        languages: language_reports,
+        data_dirs_copied,
+        files_copied,
+        result_path: PathBuf::new(),
+        warnings,
+    })
 }
 
 /// Validate the Compose target before any destructive operation.

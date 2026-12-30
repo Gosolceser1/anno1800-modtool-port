@@ -4,9 +4,9 @@ use std::fs;
 use std::path::PathBuf;
 
 use modtool_gui::packaging::{
-    LANGUAGE_TEXT_FILES, MOD_GUID_BASE, ModPackageRequest, TextEntry, package_mod,
-    sanitize_mod_folder_name, texts_modops_xml,
+    LANGUAGE_TEXT_FILES, MOD_GUID_BASE, ModPackageRequest, TextEntry, package_mod, sanitize_mod_folder_name, texts_modops_xml, zip_pack, zip_unpack,
 };
+use modtool_gui::resources::Resources;
 use modtool_mods::{GuidRangeRegistry, ModInfo, check_mod_path};
 
 const ASSETS: &str = r#"<?xml version="1.0"?>
@@ -280,3 +280,67 @@ fn editor_export_self_check_validates_modops_and_reports_lint() {
 }
 
 const ASSETS_EXPORT: &str = r#"<Asset><Template>Product</Template><Values><Standard><GUID>1010253</GUID><Name>cotton</Name></Standard></Values></Asset>"#;
+
+#[test]
+fn packages_are_packed_and_unpacked_with_the_shipped_7zip() {
+    let resources = Resources::discover(None, None, None, None, None);
+    let temp = tempfile::tempdir().unwrap();
+    let stage = temp.path().join("stage");
+    for (file, text) in [
+        ("[Sessions] ModTool/data/ä b.txt", "one"),
+        ("_Beer/modtool.tag", "two"),
+    ] {
+        fs::create_dir_all(stage.join(file).parent().unwrap()).unwrap();
+        fs::write(stage.join(file), text).unwrap();
+    }
+    let package = temp.path().join("pack.7z");
+    zip_pack(&resources, &package, &stage.join("*")).unwrap();
+    let target = temp.path().join("target");
+    fs::create_dir_all(target.join("_Beer")).unwrap();
+    fs::write(target.join("_Beer/modtool.tag"), "old").unwrap();
+    zip_unpack(&resources, &package, &target, "*").unwrap();
+    let read = |file: &str| fs::read_to_string(target.join(file)).unwrap();
+    assert_eq!(read("[Sessions] ModTool/data/ä b.txt"), "one");
+    assert_eq!(read("_Beer/modtool.tag"), "two");
+
+    // Packing again leaves nothing of the old package behind.
+    fs::remove_dir_all(stage.join("_Beer")).unwrap();
+    zip_pack(&resources, &package, &stage.join("*")).unwrap();
+    let target = temp.path().join("again");
+    zip_unpack(&resources, &package, &target, "*").unwrap();
+    assert!(target.join("[Sessions] ModTool").is_dir());
+    assert!(!target.join("_Beer").exists());
+    let error = zip_pack(&resources, &package, &temp.path().join("nothing")).unwrap_err();
+    assert!(!error.is_empty());
+    assert!(package.is_file(), "a failure keeps the package");
+}
+
+#[test]
+fn unsafe_and_broken_packages_are_refused() {
+    let mut resources = Resources::discover(None, None, None, None, None);
+    let temp = tempfile::tempdir().unwrap();
+    let source = temp.path().join("source");
+    fs::create_dir_all(&source).unwrap();
+    fs::write(source.join("a.txt"), "x").unwrap();
+    let package = temp.path().join("pack.7z");
+    zip_pack(&resources, &package, &source.join("*")).unwrap();
+    let program = resources.modtool_dir.clone().unwrap().join("bin/7z.exe");
+    let renamed = std::process::Command::new(program)
+        .arg("rn")
+        .arg(&package)
+        .args(["a.txt", "..\\evil.txt"])
+        .output()
+        .unwrap();
+    assert!(renamed.status.success());
+    let target = temp.path().join("deep/target");
+    let error = zip_unpack(&resources, &package, &target, "*").unwrap_err();
+    assert!(error.contains("not a safe package"), "{error}");
+    assert!(!temp.path().join("deep/evil.txt").exists());
+
+    fs::write(&package, "no archive").unwrap();
+    assert!(zip_unpack(&resources, &package, &target, "*").is_err());
+
+    resources.modtool_dir = Some(temp.path().to_path_buf());
+    let error = zip_unpack(&resources, &package, &target, "*").unwrap_err();
+    assert!(error.contains("7-Zip is missing"), "{error}");
+}
