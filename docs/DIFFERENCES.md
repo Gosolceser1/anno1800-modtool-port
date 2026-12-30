@@ -23,6 +23,7 @@ original that would lose work or show something wrong. Numbers are lines of
 - Product: the description is written to the language files; the icon path stays when there is no icon file; expedition amounts without an effect are left out.
 - A trigger that is reset has its `Template` inside its `Asset`.
 - Public: power plants write only the chosen output; harbour warehouses get no `PathLayers` or `TransporterCountMax`; "none" removes `SocketScopeRadiusOverlapCategory`; `modinfo.json` also goes to a mod folder that starts with `_`.
+- Public: `CultureBuildingColony`, `HarborWarehouseSlot7` and the range of the oil power plant show their own values; the original shows only 50 and 100, or old ones (60368-60440).
 
 ## Item and Ship
 
