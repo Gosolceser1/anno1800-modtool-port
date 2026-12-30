@@ -1,276 +1,29 @@
-//! AutoIt world-map / Sessions editor backend, ported from the recovered 5.5
-//! source (`_research/autoit/AssetEditor.decoded.au3`, SHA-256
-//! `0D2723C6…EF22F716`).
+//! World map / session editor data (`WORLDMAPPER` 76844-77468, `REMOVESESSION`
+//! 77491, `CREATESESSION` 77552, `NEWSESSIONFILL` 77867, `GETSESSIONNAME` 77987).
 //!
-//! The module ports the **data, XML, file, model and controller logic** of the
-//! world-map editor. Win32 painting, widget creation and the modal event loop
-//! live in the GUI crate (`modtool-gui::worldmap_app`); the 7-Zip session-set
-//! load/save (`BTSAVESET`/`BTLOADSET`) remains unported there (honest
-//! notices), and the dead `CROPSESSIONSHOT` dialog is ported natively in
-//! `modtool-gui::cropsession_ui`. See [GUI-only remainder](#gui-only-remainder).
+//! The editor changes one mod, `mods/[Sessions] ModTool`:
 //!
-//! # What the original editor edits
+//! * `world_map_01.fc` holds one dummy per session and the route splines. Its
+//!   binary `CDATA` blocks are hex-encoded while editing ([`fc_to_xml_bytes`],
+//!   [`xml_to_fc_bytes`]; the original called `FileDBReader.exe`).
+//! * `assets.xml`, `texts_*.xml`, `data/modgraphics` and `data/sessions/maps`
+//!   hold the added sessions. New maps and pictures come from `res/Sessions`.
 //!
-//! * `mods/[Sessions] ModTool/data/graphics/ui/3d_objects/world_map/world_map_01.fc`
-//!   is an Anno *FC* text file: `<DummyRoot>` (session dummy groups with one
-//!   `Dummies/i` per session), `<IdCounter>` and `<SplineData>` (interleaved
-//!   `<k>`/`<v>` pairs; `<v>` holds `ControlPoints`, `ApproximationPoints`,
-//!   `ApproximationMapping`). Raw `ApproximationMapping` blocks use the
-//!   `CDATA[<int32 length><bytes>]` dialect, which is not well-formed XML.
-//!   The original called `FileDBReader.exe fctohex` to wrap the file in
-//!   `<Content>` and hex-encode the binary blocks, edited
-//!   `world_map_01.xml`, and called `hextofc` to write the `.fc` back.
-//!   [`fc_to_xml_bytes`] / [`xml_to_fc_bytes`] port that conversion in-process
-//!   (FileDBReader `FcFileHelper.cs`), so no external tool is needed.
-//! * `mods/[Sessions] ModTool/data/config/export/main/asset/assets.xml` is a
-//!   `<ModOps>` file describing the custom session assets (session, map
-//!   template, icons, texts, transfer data, key binding, session switch list).
-//! * `mods/[Sessions] ModTool/data/config/gui/texts_*.xml` hold the session
-//!   and key-binding labels; `data/modgraphics/*.png` the session icons;
-//!   `data/sessions/maps/<clean>/<clean>.{a7t,a7te,a7tinfo}` the map files.
-//! * `res/Sessions/<Region>/` supplies map layouts for new sessions and
-//!   `res/Sessions/<Region>_ui/` the UI images.
+//! The `AssetFix.exe` commands of the original (`-w`, `-d`, `-l`, `-s`) are
+//! functions in [`modtool_tools::worldmap`].
 //!
-//! The C# `AssetFix.exe` world-map commands called by the AutoIt editor are
-//! already ported in [`modtool_tools::worldmap`] (`fixWorldMap`,
-//! `deleteWorldMap`, `readSplines`, `replaceSplines`, `CalcZ`). This module
-//! calls those helpers in-process instead of spawning `AssetFix.exe`, and adds
-//! the AutoIt-level model/controller around them.
+//! Defects of the original that are corrected here:
 //!
-//! # Function map (AutoIt 5.5 line ranges)
-//!
-//! | AutoIt function | Lines | Rust entry point |
-//! |---|---|---|
-//! | `REFRESHCONNECTS` | 76690–76739 | [`refresh_connects`], [`WorldMapEditor::connections`], [`WorldMapEditor::select_session`] |
-//! | `WMDRAW` | 76740–76770 | [`build_draw_plan`], [`worldmap_route_points`], [`draw_worldmap_routes`], [`WorldMapEditor::route`], geometry helpers |
-//! | `SESSIONMENUS` | 76771–76786 | [`session_menu_items`] |
-//! | `GETSPLINESNUM` (dead in 5.5) | 76787–76807 | [`get_splines_num`] |
-//! | `CHECKALIENSESSIONS` | 76808–76831 | [`find_alien_sessions`], [`disable_alien_sessions`] (prompt is GUI-only) |
-//! | `GETSESSIONREGION` | 76832–76843 | [`get_session_region`], [`WorldMapEditor::session_region`] |
-//! | `WORLDMAPPER` | 76844–77468 | [`WorldMapEditor`] (`open`, `select_session`, `select_connection`, `add_route_point`, `delete_route_points`, `reduce_route`, `clear_route`, `save_route`, `add_session`, `delete_session`, `rename_session`, `set_replace_trelawney`, `reset_all_custom_sessions`, `close`) |
-//! | `GETDISTANCE` | 77469–77473 | [`get_distance`] |
-//! | `GETDURATION` | 77474–77476 | [`get_duration`] |
-//! | `GETDIRECTION` | 77477–77490 | [`get_direction`] |
-//! | `REMOVESESSION` | 77491–77551 | [`remove_session`], [`WorldMapEditor::delete_session`] |
-//! | `CREATESESSION` | 77552–77849 | [`create_session`], [`WorldMapEditor::add_session`] |
-//! | `GUICTRLSETONTOP` (dead in 5.5) | 77850–77854 | GUI-only; documented below |
-//! | `CALCX` | 77855–77857 | [`calc_x`] |
-//! | `RECALCX` | 77858–77860 | [`recalc_x`] |
-//! | `CALCZ` | 77861–77863 | [`calc_z`] |
-//! | `RECALCZ` | 77864–77866 | [`recalc_z`] |
-//! | `NEWSESSIONFILL` | 77867–77878 | [`new_session_fill`], [`NewSessionDialog`] |
-//! | `CROPSESSIONSHOT` (dead in 5.5) | 77879–77986 | [`session_shot_crop`] geometry + native F61 dialog in `modtool-gui::cropsession_ui` (not yet hooked into `worldmap_app`) |
-//! | `GETSESSIONNAME` | 77987–78155 | [`SessionNameCatalog`], [`NewSessionDialog`], [`layout_preview`] |
-//!
-//! # Route pixel renderer (`WMDRAW`, 76740–76770)
-//!
-//! [`draw_worldmap_routes`] paints the route polyline and the selected-node
-//! marker into a top-down RGBA8 image buffer using the original pens:
-//! [`WMDRAW_LINE_PEN_ARGB`] (`0x80FFFFFF`, width 2, semi-transparent white)
-//! and [`WMDRAW_SELECT_PEN_ARGB`] (`0xFF80FF80`, width 2, opaque light green -
-//! the signed AutoIt values `-2130706433` and `-8323200` cast with `as u32`).
-//! Blending is straight-alpha SourceOver, so the line pen alpha-composites
-//! over the decoded map picture. [`worldmap_route_points`] converts the
-//! list-view rows (`x`/`z` text) through `RECALCX`/`RECALCZ` plus the
-//! `(10, 50)` picture offset ([`MAP_PICTURE_OFFSET_X`],
-//! [`MAP_PICTURE_OFFSET_Y`]); [`build_draw_plan`] remains the float-precision
-//! geometry model.
-//!
-//! `WMDRAW`'s `$ERASE <> 0` branch (reset the picture to `res\WorldMap.jpg`
-//! via `GUICtrlSetImage` and show the flag controls, 76744–76750) and the
-//! GDI+ window drawing are implemented in `modtool-gui::worldmap_app`: it
-//! decodes `res/WorldMap.jpg` once with `icon_ui::decode_image`, calls
-//! [`draw_worldmap_routes`] on the RGBA base and uploads the result with
-//! `NativeForm::set_image_rgba("$WMPIC", ...)`; [`build_draw_plan`] remains
-//! the float-precision geometry model. The renderer here only draws the
-//! overlay pixels and clips safely to the supplied image bounds.
-//!
-//! # Deliberate deviations (fixed AutoIt/C# defects)
-//!
-//! 1. **`AssetFix -w` / `-d` / `-l` / `-s` are in-process.** The C# port
-//!    already fixes null/number crashes; `deleteWorldMap` now removes the whole
-//!    `<v>` record instead of leaving an unnamed orphan (C# removed only its
-//!    `<Name>` child), malformed `splines.txt` is validated, and
-//!    `replaceSplines` uses direct DOM lookups instead of interpolating names
-//!    into XPath. This module inherits those fixes.
-//! 2. **Auto-reverse on an asymmetric route no longer crashes.** Most bundled
-//!    splines are one-directional. With "Auto-reverse route" checked (the
-//!    default), the C# `replaceSplines` dereferenced a missing
-//!    `TO_FROM/ControlPoints` and crashed; AutoIt still reported "Success.".
-//!    [`WorldMapEditor::save_route`] now creates the missing reverse `<v>/<k>`
-//!    spline (clone of the forward record, reversed by the spline writer,
-//!    fresh `Id`, `IdCounter` updated) and reports `reverse_created`. The
-//!    binary `ApproximationMapping` is copied from the forward record because
-//!    the legacy tools never regenerated it; see the gaps section.
-//! 3. **Saving an empty route is rejected.** `BTSAVE` with no route points
-//!    emptied a spline's `ControlPoints`/`ApproximationPoints`; the port
-//!    requires at least one point and a valid spline name, and validates all
-//!    coordinates before writing. (The legacy code also saved a route with no
-//!    connection selected, which crashed `AssetFix`.)
-//! 4. **Stale world-map keys are matched exactly.** `fixWorldMap` and
-//!    `deleteWorldMap` use `String.Contains(guid)`, so GUID `180023` would also
-//!    match `1800235`; the C# port and this module match the `FROM_TO` tokens /
-//!    group name exactly.
-//! 5. **`NEWSESSIONFILL` / `GETSESSIONNAME` no longer mutate `res/`.** The
-//!    original copied the chosen layout over `res/Sessions/<Region>/<Region>.*`
-//!    (`FileCopy(..., 1)`) and later `CREATESESSION` copied those files. The
-//!    port keeps the chosen layout in [`NewSessionSelection::layout`] and
-//!    copies the layout files directly; read-only resources are untouched.
-//!    Region directory casing is normalised (`Moderate`, `Colony01`, `Arctic`,
-//!    `Africa`).
-//! 6. **Enbesa (Africa) template.** `CREATESESSION`'s `Else` branch emitted
-//!    `SessionModerate` for `africa`; the real Enbesa session (`112132`) uses
-//!    `SessionSouthAmerica`. [`SessionRegion::template_name`] maps Africa to
-//!    `SessionSouthAmerica` and the map type to `Corners` as before.
-//! 7. **Duplicate/empty session names.** `CLEANSTRING` maps disallowed
-//!    characters to `_`, so names like `"???"` or duplicates could overwrite an
-//!    existing session folder and its icons. Creating/renaming now requires a
-//!    non-blank name with at least one ASCII alphanumeric character and rejects
-//!    a clean-name collision with another session.
-//! 8. **New session positions** are stored with six decimals (the precision
-//!    used by the bundled dummies) instead of AutoIt's 15-digit numeric string
-//!    conversion; durations/directions still use the full-precision
-//!    `CALCX`/`CALCZ` values. The stored coordinates are parsed for later
-//!    durations.
-//! 9. **All known sessions are used for transfer data.** `CREATESESSION`
-//!    iterated the currently visible `$WMFLAGS` list, so with "Show other"
-//!    active it only used the hidden "other" list. The port uses every *known*
-//!    session row from the model (excluding the new session), as intended.
-//! 10. **Wrong comment target.** When adding the new session to each existing
-//!    session's `TransferData`, `CREATESESSION` wrote the *existing* session's
-//!    name as the comment on the new-session item (source 77746). The port
-//!    comments it with the new session's name.
-//! 11. **Texts are synchronised on create.** `CREATESESSION` copied
-//!    `texts_german.xml` to the other languages without the overwrite flag, so
-//!    after the first session the new labels never reached the other language
-//!    files. Create/rename/remove now rewrite all 13 language files.
-//! 12. **Rename updates the key-binding label too.** The original `BTRENAME`
-//!    only updated the session label and left `""Old name"" betreten`
-//!    untouched (and only in `texts_german.xml`). [`WorldMapEditor::rename_session`]
-//!    updates both labels in every language. File/asset clean names stay as
-//!    created, so icon/template paths remain valid.
-//! 13. **Remove cleans renamed sessions and switch/keybind entries.** The
-//!    original computed paths from the *current* display name (so a renamed
-//!    session leaked its files), and after `//ModOp[@GUID="140011"]` was rebuilt
-//!    by a later create it lacked a stale `LeavingSession` cleanup until then.
-//!    [`remove_session`] resolves all clean names from the mod asset
-//!    (`TemplateFilename`, `IconFilename`), removes the session/keymap/key
-//!    binding ModOps and rebuilds the session-switch list from the remaining
-//!    sessions. The key-binding ModOp is removed via `Item/Text='<keymap>'`
-//!    as in the original (it also matches that item). The handler's obsolete
-//!    `mods/[Session] <clean current display name>` cleanup is performed by
-//!    [`WorldMapEditor::delete_session`] and reported in
-//!    [`DeleteSessionReport::removed_legacy_mods`].
-//! 14. **`BTRESET` clears the in-memory state too.** The controller reloads the
-//!    base `.fc`/`.ok`, drops all custom names/text entries and clears the
-//!    selection, so the next open does not see stale names.
-//! 15. **Waypoint reduction fixed.** `BTREDUCE` and the `>64` reduction loop
-//!    deleted items while iterating with shifting indexes, producing an
-//!    irregular subset. [`halve_route`] keeps the first and last point and
-//!    every second interior point, and reduces until at most 64 points
-//!    (`G_REDUCE_SPLINES`). Endpoints are always kept.
-//! 16. **Coordinate parsing is validated.** `WMDRAW`, transfer durations and
-//!    spline reads validate numeric text; missing/non-numeric coordinates
-//!    return a structured error instead of AutoIt's `""` arithmetic (`0`).
-//! 17. **`GETDIRECTION` is intentionally preserved.** Retail `TransferData`
-//!    confirms its convention: from Old World (`180023`, x −0.80/z −0.34) to
-//!    New World (`180025`, x 16.13/z 10.54) is `SouthWest`; increasing x is
-//!    named west and increasing z named south. Equality falls into
-//!    `North`/`East`, exactly as the original.
-//! 18. **`GETDURATION` formula preserved as legacy.** It is
-//!    `100 * Int(100 * EuclideanDistance)` retuned to `%d` text; it does not
-//!    reproduce the hand-authored base-game values (e.g. 202800 vs retail
-//!    270000 for 180023→180025). No evidence-backed replacement formula exists,
-//!    so it is preserved and documented as an approximation, not "fixed".
-//! 19. **`CHECKALIENSESSIONS` is split.** [`find_alien_sessions`] only detects;
-//!    the GUI asks the confirmation question, then [`disable_alien_sessions`]
-//!    renames mods that actually contain session maps to `-<name>` (a free
-//!    `-<name>.<NNNN>` suffix is used if that name exists, instead of an
-//!    unchecked `DirMove`).
-//! 20. **Session name randomness** uses a seeded SplitMix64 helper
-//!    ([`random_session_name`]) with the same "pick an unused name" rule and a
-//!    bounded retry budget instead of a 1-second timer and `Random()`.
-//! 21. **Crop geometry (`CROPSESSIONSHOT`, dead).** This module exposes the
-//!    crop rectangle as data ([`session_shot_crop`]); the dead screen-capture
-//!    dialog is ported natively as F61 in `modtool-gui::cropsession_ui`
-//!    (capture, 268×268 resize, region/layout selection, preview replace;
-//!    not yet hooked into `worldmap_app.rs`). `GUICTRLSETONTOP` (dead) has no
-//!    backend effect.
-//! 22. **Session-set `.7z` save/load** (`BTSAVESET`/`BTLOADSET`) remains
-//!    unported (`worldmap_app.rs` shows honest not-ported notices); this
-//!    module does not invoke 7-Zip.
-//! 23. **Discarding changes is now complete.** The legacy close handler only
-//!    restored `.fc.last`/`assets.xml.last`; after a delete that left the
-//!    restored asset pointing at deleted map/icon files, and after an add it
-//!    left created files orphaned (and renamed labels in the text files).
-//!    [`WorldMapEditor::close`] with `save_changes = false` now also restores
-//!    the pre-open text files, removes files created by the session (or
-//!    layout/Trelawney copy) and writes back files deleted by a session
-//!    delete, and resets the in-memory names/model accordingly.
-//! 24. **`WMDRAW` pixel rasterization is analytic.** The original GDI+
-//!    `DrawLine`/`DrawEllipse` calls are replaced by pure pixel logic:
-//!    width-2 flat-capped lines and a width-2 elliptical outline (the 4×4
-//!    marker box has radius 2 around the selected point) with linear
-//!    anti-aliased coverage and clipped to the image; edge pixels may differ
-//!    slightly from GDI+'s subpixel rasterizer. The width-2 marker stroke is
-//!    centred on the outline, so its anti-aliased ring extends up to 1.5 px
-//!    from the radius-2 ellipse (slightly outside the nominal 4×4 box, as
-//!    GDI+ pen width does). Zero-length segments draw nothing. Route rows are
-//!    rounded to the nearest pixel by [`worldmap_route_points`].
-//!
-//! # Gaps / limitations
-//!
-//! * `ApproximationMapping` (binary CDATA) and `SegmentLength` are not
-//!    regenerated by the legacy `replaceSplines`; the port preserves them
-//!    verbatim. A newly created reverse spline copies the forward mapping.
-//!    This matches the old tools' observable output (mapping remained stale on
-//!    every route edit) but may not be what the game expects for a brand-new
-//!    reverse route.
-//! * Route points are written with the hard-coded `y = -0.181641` from
-//!    `BTSAVE`; control points loaded from a spline with another `y` lose it if
-//!    the route is saved (legacy behaviour).
-//! * Spline writer uses `AssetFix`'s variant: reversed `ControlPoints` and
-//!    `ApproximationPoints` both walk the input backwards.
-//! * `GETSESSIONREGION` only knows regions of sessions defined in the mod
-//!    asset. Base-game sessions have no `ModOp` there; the legacy fallback map
-//!    (180023/110934 moderate, 180045 arctic, 180025 colony01, 112132 africa)
-//!    is applied for flag icons by [`flag_icon_for_session`].
-//! * `res/Sessions/Trelawney` is copied only for the "Shrink Crown Falls"
-//!    option; its map files are not otherwise validated.
-//!
-//! # GUI-only remainder
-//!
-//! The native world-map editor shell lives in `modtool-gui::worldmap_app`;
-//! these pieces remain outside this backend module (and the noted gaps remain
-//! in the GUI):
-//!
-//! * `WORLDMAPPER` widget creation (43 controls), the `WM_PAINT`/`WMDRAW`
-//!    drawing calls, flag buttons/labels, list-view clicks/columns, mouse drag
-//!    handling (Ctrl+drag route drawing is not wired in `worldmap_app.rs`;
-//!    right-click session menu), cursor changes, tooltips, layered-window
-//!    attributes, the message loop, prompts and `SHOWINFOMSG` messages.
-//! * [`build_draw_plan`] returns the polyline and selected-point marker in
-//!    the same map-pixel space as `WMDRAW`, and [`draw_worldmap_routes`]
-//!    rasterizes them into an RGBA8 buffer; `worldmap_app.rs` decodes
-//!    `res/WorldMap.jpg`, calls the renderer and uploads the image with
-//!    `NativeForm::set_image_rgba("$WMPIC", ...)`, resetting the base map and
-//!    re-showing the flag slots for `$ERASE <> 0`.
-//! * `SESSIONMENUS` menu creation and icons: [`session_menu_items`] supplies
-//!    actions/labels/enabled state.
-//! * `NEWSESSIONFILL` list-view population and image preview:
-//!    [`new_session_fill`] / [`NewSessionDialog`] / [`layout_preview`] supply
-//!    the names and file paths.
-//! * `GETSESSIONNAME` dialog/painting/radio handling: [`NewSessionDialog`]
-//!    models the name, region, layout, trader checkboxes and key shortcut;
-//!    `worldmap_app.rs` currently uses a plain name/region prompt (the full
-//!    layout-preview/trader/key dialog is not ported).
-//! * `CROPSESSIONSHOT` screen capture, resize, BMP save and dialog: ported
-//!    natively as F61 in `modtool-gui::cropsession_ui` using the
-//!    [`session_shot_crop`] geometry (not yet hooked into `worldmap_app.rs`).
-//! * `BTSAVESET`/`BTLOADSET` 7-Zip packaging remains unported (honest
-//!    not-ported notices in `worldmap_app.rs`); `BTSAVE`'s external AssetFix
-//!    call is now in-process.
-//! * `GUICTRLSETONTOP` (dead Win32 z-order helper): no Rust backend.
+//! * GUIDs are matched exactly; `180023` no longer matches `1800235`.
+//! * Saving a route creates a missing reverse spline (`AssetFix` crashed) and
+//!   refuses an empty route.
+//! * Choosing a map layout does not overwrite files in `res/Sessions`.
+//! * Enbesa sessions use the `SessionSouthAmerica` template.
+//! * Names that lead to the same folder are refused; removing a renamed session
+//!   also finds its files; texts are written to every language.
+//! * "Reduce" keeps the first and the last point.
+//! * Closing without saving restores every file, not only `.fc` and
+//!   `assets.xml`.
 
 #![allow(clippy::doc_lazy_continuation)]
 #![allow(clippy::doc_overindented_list_items)]
@@ -665,11 +418,6 @@ impl WorldMapLayout {
         self.app_dir.join("res")
     }
 
-    /// Session set directory (`$APPSETS`).
-    pub fn session_sets_dir(&self) -> PathBuf {
-        self.app_dir.join("Sessions")
-    }
-
     /// `data/config/gui/texts_<language>.xml` inside the session mod.
     pub fn texts_path(&self, language: &str) -> PathBuf {
         self.session_mod_dir()
@@ -986,94 +734,6 @@ pub fn route_point_from_pixel(pixel: MapPixel) -> Result<RoutePoint, WorldMapErr
     Ok(RoutePoint::new(format!("{x:.6}"), format!("{z:.6}")))
 }
 
-/// A point in `WMDRAW`'s window coordinate system (picture offset included).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct ScreenPoint {
-    /// Window X.
-    pub x: f64,
-    /// Window Y (world Z mapped through `RECALCZ`).
-    pub y: f64,
-}
-
-/// One line segment `WMDRAW` draws (`_GDIPLUS_GRAPHICSDRAWLINE`).
-#[derive(Debug, Clone, PartialEq)]
-pub struct MapSegment {
-    /// Segment start in window coordinates.
-    pub from: ScreenPoint,
-    /// Segment end in window coordinates.
-    pub to: ScreenPoint,
-}
-
-/// The selected-route-point ellipse `WMDRAW` draws (`x-2, y-2, 4, 4`).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct MapMarker {
-    /// Top-left X of the 4×4 ellipse.
-    pub x: f64,
-    /// Top-left Y.
-    pub y: f64,
-    /// Ellipse width (4).
-    pub width: f64,
-    /// Ellipse height (4).
-    pub height: f64,
-}
-
-/// The data `WMDRAW($LIST, $GUI, $PIC, $ERASE)` paints.
-///
-/// The legacy function first resets the picture to `WorldMap.jpg` and shows
-/// all flags when `$ERASE <> 0`; that and the GDI+ calls are GUI-only. The
-/// returned plan holds the polyline segments and the selected marker in the
-/// exact same window coordinates.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct DrawPlan {
-    /// Polyline segments between consecutive waypoints.
-    pub segments: Vec<MapSegment>,
-    /// Selected-point marker, when a selected waypoint exists.
-    pub marker: Option<MapMarker>,
-    /// The unmodified route points (for the GUI's own hit testing).
-    pub points: Vec<ScreenPoint>,
-}
-
-/// `WMDRAW` (source 76740–76770) geometry: map each route point through
-/// `RECALCX(RECALCZ) + (10, 50)`, connect consecutive points, and mark the
-/// selected point with a 4×4 ellipse.
-///
-/// Invalid coordinates return [`WorldMapError::InvalidCoordinate`] instead of
-/// silently drawing at the `(10, 50)` offset (AutoIt treated empty text as 0).
-/// An out-of-range `selected` index is ignored (no marker).
-pub fn build_draw_plan(
-    route: &[RoutePoint],
-    selected: Option<usize>,
-) -> Result<DrawPlan, WorldMapError> {
-    let mut points = Vec::with_capacity(route.len());
-    for point in route {
-        let (x, z) = point.values()?;
-        points.push(ScreenPoint {
-            x: recalc_x(x) + f64::from(MAP_PICTURE_OFFSET_X),
-            y: recalc_z(z) + f64::from(MAP_PICTURE_OFFSET_Y),
-        });
-    }
-    let segments = points
-        .windows(2)
-        .map(|window| MapSegment {
-            from: window[0],
-            to: window[1],
-        })
-        .collect();
-    let marker = selected
-        .and_then(|index| points.get(index))
-        .map(|point| MapMarker {
-            x: point.x - 2.0,
-            y: point.y - 2.0,
-            width: 4.0,
-            height: 4.0,
-        });
-    Ok(DrawPlan {
-        segments,
-        marker,
-        points,
-    })
-}
-
 // ---------------------------------------------------------------------------
 // WMDRAW pixel renderer (76740–76770)
 // ---------------------------------------------------------------------------
@@ -1095,19 +755,14 @@ pub const WMDRAW_PEN_WIDTH: u32 = 2;
 /// source 76765): 4×4 (radius 2 around the selected point).
 pub const WMDRAW_MARKER_DIAMETER: f64 = 4.0;
 
-/// Build the integer pixel points passed to [`draw_worldmap_routes`] from
-/// route/list rows (`$WMLIST` column 0 = world X, column 1 = world Z).
-///
-/// Each row is mapped through `RECALCX`/`RECALCZ` plus the picture offset
-/// (`+10`, `+50`, source 76753–76754) and rounded to the nearest pixel.
-/// Invalid coordinate text returns [`WorldMapError::InvalidCoordinate`].
+/// Picture pixels of the route rows (`$WMLIST`: world X, world Z) for
+/// [`draw_worldmap_routes`]. The original draws on the window and therefore
+/// adds the position of the picture (`+ 10`, `+ 50`).
 pub fn worldmap_route_points(rows: &[RoutePoint]) -> Result<Vec<(i32, i32)>, WorldMapError> {
     rows.iter()
         .map(|row| {
             let (x, z) = row.values()?;
-            let screen_x = recalc_x(x) + f64::from(MAP_PICTURE_OFFSET_X);
-            let screen_y = recalc_z(z) + f64::from(MAP_PICTURE_OFFSET_Y);
-            Ok((round_map_pixel(screen_x), round_map_pixel(screen_y)))
+            Ok((round_map_pixel(recalc_x(x)), round_map_pixel(recalc_z(z))))
         })
         .collect()
 }
@@ -1638,10 +1293,8 @@ impl SessionRow {
         Ok((x, z))
     }
 
-    /// The flag button's picture-relative position (`RECALCX(x) + 10`,
-    /// `RECALCZ(z) + 50`, source 77095–77096). Add
-    /// [`MAP_PICTURE_OFFSET_X`]/[`MAP_PICTURE_OFFSET_Y`] for window
-    /// coordinates.
+    /// Position on the map picture; add [`MAP_PICTURE_OFFSET_X`] and
+    /// [`MAP_PICTURE_OFFSET_Y`] for the window.
     pub fn map_point(&self) -> Result<(f64, f64), WorldMapError> {
         let (x, z) = self.coordinates()?;
         Ok((recalc_x(x), recalc_z(z)))
@@ -1666,19 +1319,6 @@ pub struct SplineInfo {
     /// `ApproximationPoints/i` in document order (the points `readSplines`
     /// reads and `WMDRAW` draws).
     pub approximation_points: Vec<RoutePoint>,
-}
-
-impl SplineInfo {
-    /// Number of approximation points.
-    pub fn approximation_count(&self) -> usize {
-        self.approximation_points.len()
-    }
-
-    /// `DETECT` condition of `REFRESHCONNECTS`: missing when there is no
-    /// `<v>` or fewer than two approximation points.
-    pub fn is_missing_approximation(&self) -> bool {
-        !self.has_record || self.approximation_points.len() < 2
-    }
 }
 
 /// Parsed world-map model: session dummies, spline connections and warnings.
@@ -1849,9 +1489,6 @@ pub fn build_world_map_model(
 /// Options for [`refresh_connects`].
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ConnectOptions {
-    /// `DETECT` (`REFRESHCONNECTS($CONNECTS, $DETECT, ...)`): mark rows with
-    /// fewer than two approximation points.
-    pub detect_empty: bool,
     /// `$BTFLAGSTOGGLE` ("Show other"): include connections where at least one
     /// GUID has no name.
     pub show_other: bool,
@@ -1877,20 +1514,13 @@ pub struct ConnectionRow {
     pub to_guid: String,
     /// Spline name (`FROM_TO`).
     pub spline_name: String,
-    /// Number of approximation points.
-    pub approximation_points: usize,
-    /// `true` when `detect_empty` is on and the spline has fewer than two
-    /// approximation points (the red row in the legacy list).
-    pub missing_approximation: bool,
 }
 
-/// `REFRESHCONNECTS($CONNECTS, $DETECT = 0, $OTHER = 0)` (source 76690–76739):
+/// `REFRESHCONNECTS($CONNECTS, 0, $OTHER)` (source 76690–76739):
 /// derive the "Routes" rows from the spline keys.
 ///
 /// * A key is included when both GUIDs resolve to names, or `show_other` is
 ///   set (the original `$OTHER = 1` branch).
-/// * With `detect_empty`, [`ConnectionRow::missing_approximation`] marks rows
-///   whose `ApproximationPoints` has fewer than two items (the red rows).
 /// * Rows are then filtered by `selected_session` unless `show_all` is set:
 ///   with `auto_reverse` only routes starting at the selected session remain;
 ///   otherwise routes touching it in either direction remain.
@@ -1902,7 +1532,6 @@ pub fn refresh_connects(model: &WorldMapModel, options: &ConnectOptions) -> Vec<
         if !both_known && !options.show_other {
             continue;
         }
-        let missing = options.detect_empty && spline.is_missing_approximation();
         if !options.show_all {
             let keep = if options.auto_reverse {
                 spline.from_guid == selected
@@ -1919,105 +1548,14 @@ pub fn refresh_connects(model: &WorldMapModel, options: &ConnectOptions) -> Vec<
             to_name: spline.to_name.clone(),
             to_guid: spline.to_guid.clone(),
             spline_name: spline.name.clone(),
-            approximation_points: spline.approximation_points.len(),
-            missing_approximation: missing,
         });
     }
     rows
 }
 
-/// `GETSPLINESNUM` (dead in 5.5; source 76787–76807): count connections for
-/// which both endpoints have resolved names.
-pub fn get_splines_num(model: &WorldMapModel) -> usize {
-    model
-        .splines
-        .iter()
-        .filter(|spline| spline.from_name != spline.from_guid && spline.to_name != spline.to_guid)
-        .count()
-}
-
 // ---------------------------------------------------------------------------
-// Context menu / session names / layout helpers
+// Session names / layout helpers
 // ---------------------------------------------------------------------------
-
-/// Actions of the world-map context menu.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SessionMenuAction {
-    /// Add an Old World (`Moderate`) session.
-    AddModerate,
-    /// Add a New World (`Colony01`) session.
-    AddColony,
-    /// Add an Arctic session.
-    AddArctic,
-    /// Add an Enbesa (`Africa`) session (disabled in the original).
-    AddAfrica,
-    /// Delete the selected custom session.
-    Delete,
-    /// Rename the selected custom session.
-    Rename,
-}
-
-/// One context-menu item (`SESSIONMENUS`, source 76771–76786).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SessionMenuItem {
-    /// Action dispatched by the GUI.
-    pub action: SessionMenuAction,
-    /// English label (`GT(...)` in the original).
-    pub label: &'static str,
-    /// Bitmap used for the item (`$ICO_FLAG0..3`, source 43348–43351).
-    pub icon: Option<&'static str>,
-    /// `false` for the Enbesa entry, which the AutoIt code disabled.
-    pub enabled: bool,
-}
-
-/// `SESSIONMENUS($TYPE)` (source 76771–76786): menu data for the session
-/// context menu.
-///
-/// The original only created the items when `$TYPE` was 1 or 2 (it is called
-/// with 2 from `WORLDMAPPER`). Other values return an empty vector.
-pub fn session_menu_items(menu_type: u8) -> Vec<SessionMenuItem> {
-    if menu_type != 1 && menu_type != 2 {
-        return Vec::new();
-    }
-    vec![
-        SessionMenuItem {
-            action: SessionMenuAction::AddModerate,
-            label: "Add Old World session here...",
-            icon: Some("flag_moderate.bmp"),
-            enabled: true,
-        },
-        SessionMenuItem {
-            action: SessionMenuAction::AddColony,
-            label: "Add New World session here...",
-            icon: Some("flag_colony01.bmp"),
-            enabled: true,
-        },
-        SessionMenuItem {
-            action: SessionMenuAction::AddArctic,
-            label: "Add Arctic session here...",
-            icon: Some("flag_arctic.bmp"),
-            enabled: true,
-        },
-        SessionMenuItem {
-            action: SessionMenuAction::AddAfrica,
-            label: "Add Enbesian session here...",
-            icon: Some("flag_africa.bmp"),
-            enabled: false,
-        },
-        SessionMenuItem {
-            action: SessionMenuAction::Delete,
-            label: "Delete",
-            icon: None,
-            enabled: true,
-        },
-        SessionMenuItem {
-            action: SessionMenuAction::Rename,
-            label: "Rename",
-            icon: None,
-            enabled: true,
-        },
-    ]
-}
 
 /// `CHECKALIENSESSIONS` (source 76808–76831), detection half: list mod folders
 /// (other than `[Sessions] ModTool`) that ship a `world_map_01.fc`, ignoring
@@ -2507,51 +2045,6 @@ pub fn validate_session_name(name: &str) -> Result<String, WorldMapError> {
         )));
     }
     Ok(clean)
-}
-
-/// `CROPSESSIONSHOT` crop geometry (dead in 5.5; source 77879–77986).
-///
-/// The original captured `(0, 1086/1440*H)` to `(310/2560*W, +300/1440*H)` of
-/// the desktop and resized the result to 268×268. The capture, resize, BMP
-/// save and replacement dialog (F61) are ported in
-/// `modtool-gui::cropsession_ui`; this module only supplies the crop
-/// rectangle.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct CropRect {
-    /// Left desktop coordinate.
-    pub left: f64,
-    /// Top desktop coordinate.
-    pub top: f64,
-    /// Right desktop coordinate.
-    pub right: f64,
-    /// Bottom desktop coordinate.
-    pub bottom: f64,
-    /// Crop width.
-    pub width: f64,
-    /// Crop height.
-    pub height: f64,
-    /// Target thumbnail width after resize (268).
-    pub target_width: u32,
-    /// Target thumbnail height after resize (268).
-    pub target_height: u32,
-}
-
-/// Compute the `CROPSESSIONSHOT` desktop crop rectangle (source 77887–77890).
-pub fn session_shot_crop(desktop_width: f64, desktop_height: f64) -> CropRect {
-    let left = 0.0;
-    let top = 1086.0 / 1440.0 * desktop_height;
-    let right = 310.0 / 2560.0 * desktop_width;
-    let bottom = top + 300.0 / 1440.0 * desktop_height;
-    CropRect {
-        left,
-        top,
-        right,
-        bottom,
-        width: right - left,
-        height: bottom - top,
-        target_width: 268,
-        target_height: 268,
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -3851,11 +3344,6 @@ pub struct WorldMapEditor {
     pub selected_connection: Option<ConnectionRef>,
     /// Current route waypoints (`$WMLIST`).
     pub route: Vec<RoutePoint>,
-    /// Selected waypoint index.
-    pub selected_route_point: Option<usize>,
-    /// Last right-click position (picture-relative), used by "add session
-    /// here".
-    pub add_anchor: Option<MapPixel>,
     /// Whether the session-mod asset file existed when the editor opened.
     asset_existed_at_open: bool,
     /// Last route-save report.
@@ -3946,8 +3434,6 @@ impl WorldMapEditor {
             selected_session: None,
             selected_connection: None,
             route: Vec::new(),
-            selected_route_point: None,
-            add_anchor: None,
             asset_existed_at_open: asset_existed,
             last_save: None,
             file_backups: BTreeMap::new(),
@@ -4040,14 +3526,10 @@ impl WorldMapEditor {
     }
 
     /// `REFRESHCONNECTS` with the editor's current filter state.
-    ///
-    /// `detect_empty` mirrors the `$DETECT` argument (the hidden "detect empty"
-    /// button passed 1).
-    pub fn connections(&self, detect_empty: bool) -> Vec<ConnectionRow> {
+    pub fn connections(&self) -> Vec<ConnectionRow> {
         refresh_connects(
             &self.model,
             &ConnectOptions {
-                detect_empty,
                 show_other: self.show_other,
                 show_all: self.show_all,
                 auto_reverse: self.auto_reverse,
@@ -4063,8 +3545,7 @@ impl WorldMapEditor {
         self.selected_session = guid.map(str::to_owned);
         self.selected_connection = None;
         self.route.clear();
-        self.selected_route_point = None;
-        self.connections(false)
+        self.connections()
     }
 
     /// Select a connection row and load its `ApproximationPoints` into the
@@ -4110,7 +3591,6 @@ impl WorldMapEditor {
             spline_name,
         });
         self.route = points.clone();
-        self.selected_route_point = None;
         Ok(LoadedRoute {
             from_guid: from_guid.to_owned(),
             to_guid: to_guid.to_owned(),
@@ -4125,62 +3605,32 @@ impl WorldMapEditor {
         })
     }
 
-    /// Add a waypoint from picture-relative coordinates (the Ctrl+drag handler,
-    /// source 77106–77114). The new point becomes the selected waypoint.
+    /// Add a waypoint at a picture position (Ctrl+drag, source 77106–77114).
     pub fn add_route_point(&mut self, pixel: MapPixel) -> Result<RoutePoint, WorldMapError> {
         let point = route_point_from_pixel(pixel)?;
         self.route.push(point.clone());
-        self.selected_route_point = Some(self.route.len() - 1);
         self.changed = true;
         Ok(point)
     }
 
-    /// Delete selected waypoints (`$BTDELETE`, source 77461–77465). Duplicate or
-    /// out-of-range indices are ignored; if points remain, the last one is
-    /// selected (as the original clicked `NUM - 1`).
-    pub fn delete_route_points(&mut self, indices: &[usize]) -> usize {
-        let mut sorted: Vec<usize> = indices
-            .iter()
-            .copied()
-            .filter(|&index| index < self.route.len())
-            .collect();
-        sorted.sort_unstable();
-        sorted.dedup();
-        let mut removed = 0usize;
-        for index in sorted.into_iter().rev() {
-            if index < self.route.len() {
-                self.route.remove(index);
-                removed += 1;
-            }
-        }
-        if removed > 0 {
-            self.changed = true;
-        }
-        self.selected_route_point = if self.route.is_empty() {
-            None
-        } else {
-            Some(self.route.len() - 1)
-        };
-        removed
+    /// Delete waypoints (`$BTDELETE`, source 77461–77465). Only saving the
+    /// route counts as a change of the map, here and in the next two.
+    pub fn delete_route_points(&mut self, indices: &[usize]) {
+        let mut index = 0;
+        self.route.retain(|_| {
+            index += 1;
+            !indices.contains(&(index - 1))
+        });
     }
 
     /// `$BTCLEAR`: clear the whole route.
     pub fn clear_route(&mut self) {
         self.route.clear();
-        self.selected_route_point = None;
-        self.changed = true;
     }
 
-    /// `$BTREDUCE`: halve the route (fixed implementation, see
-    /// [`halve_route`]).
-    pub fn reduce_route(&mut self) -> usize {
-        let before = self.route.len();
+    /// `$BTREDUCE`: halve the route, see [`halve_route`].
+    pub fn reduce_route(&mut self) {
         self.route = halve_route(&self.route);
-        self.selected_route_point = None;
-        if self.route.len() != before {
-            self.changed = true;
-        }
-        self.route.len()
     }
 
     /// `$BTSAVE` / `$BTSAVEQUIET` (source 77405–77423): write the current route
@@ -4353,12 +3803,14 @@ impl WorldMapEditor {
         })
     }
 
-    /// `$BTDELSESSION` / `$M_BM_DELETE` (source 77377–77404): delete a custom
-    /// session from the world map, asset, texts and files.
-    ///
-    /// The original only allowed custom sessions (GUID >= `$G_BASEGUIDLOWEST`);
-    /// base-game sessions are refused here as well.
-    pub fn delete_session(&mut self, guid: &str) -> Result<DeleteSessionReport, WorldMapError> {
+    /// `$BTDELSESSION` / `$M_BM_DELETE` (source 77377–77404): delete a session
+    /// from the world map, asset, texts and files. Sessions of the game need
+    /// `force` (Shift held); they only exist on the map.
+    pub fn delete_session(
+        &mut self,
+        guid: &str,
+        force: bool,
+    ) -> Result<DeleteSessionReport, WorldMapError> {
         validate_guid_token(guid)?;
         let row = self
             .model
@@ -4368,7 +3820,17 @@ impl WorldMapEditor {
             .cloned()
             .ok_or_else(|| WorldMapError::SessionNotFound(guid.to_owned()))?;
         if !row.custom {
-            return Err(WorldMapError::NotCustomSession(guid.to_owned()));
+            if !force {
+                return Err(WorldMapError::NotCustomSession(guid.to_owned()));
+            }
+            let world_map = delete_world_map(&self.xml_path, guid)?;
+            self.after_delete()?;
+            return Ok(DeleteSessionReport {
+                guid: guid.to_owned(),
+                world_map,
+                session: SessionRemoveReport::default(),
+                removed_legacy_mods: Vec::new(),
+            });
         }
         // Remaining custom sessions for the rebuilt SessionSwitch list.
         let remaining: Vec<SessionPeer> = self
@@ -4462,12 +3924,7 @@ impl WorldMapEditor {
             }
         }
         self.rebuild_names();
-        self.selected_session = None;
-        self.selected_connection = None;
-        self.route.clear();
-        self.selected_route_point = None;
-        self.reload_model()?;
-        self.changed = true;
+        self.after_delete()?;
         self.file_backups.extend(file_backups);
         self.file_backups.extend(legacy_backups);
         Ok(DeleteSessionReport {
@@ -4476,6 +3933,14 @@ impl WorldMapEditor {
             session,
             removed_legacy_mods,
         })
+    }
+
+    fn after_delete(&mut self) -> Result<(), WorldMapError> {
+        self.selected_session = None;
+        self.selected_connection = None;
+        self.route.clear();
+        self.changed = true;
+        self.reload_model()
     }
 
     /// `$BTRESET` (source 77308–77318): delete all custom sessions by restoring
@@ -4525,7 +3990,6 @@ impl WorldMapEditor {
         self.selected_session = None;
         self.selected_connection = None;
         self.route.clear();
-        self.selected_route_point = None;
         self.changed = false;
         self.reload_model()?;
         Ok(report)
@@ -4765,7 +4229,6 @@ impl WorldMapEditor {
         self.selected_session = Some(guid.clone());
         self.selected_connection = None;
         self.route.clear();
-        self.selected_route_point = None;
         self.changed = true;
         self.file_backups.extend(file_backups);
         let mut warnings = Vec::new();
@@ -4802,23 +4265,11 @@ impl WorldMapEditor {
         flag_icon_for_session(session_guid, region.as_deref())
     }
 
-    /// Build a [`NewSessionDialog`] pre-populated with the existing session
-    /// names (for the random-name chooser).
-    pub fn new_session_dialog(
-        &self,
-        catalog: &SessionNameCatalog,
-        info: impl Into<String>,
-        name: &str,
-        region: SessionRegion,
-        seed: u64,
-    ) -> Result<NewSessionDialog, WorldMapError> {
-        let existing: Vec<String> = self
-            .model
-            .sessions
-            .iter()
-            .map(|row| row.display_name.clone())
-            .collect();
-        NewSessionDialog::new(&self.layout, catalog, info, name, region, &existing, seed)
+    /// Write the edited map to `world_map_01.fc` (`hextofc`).
+    pub fn save_fc(&self) -> Result<(), WorldMapError> {
+        let xml = fs::read(&self.xml_path).map_err(|source| io_error(&self.xml_path, source))?;
+        write_atomic(&self.layout.fc_path(), &xml_to_fc_bytes(&xml)?)?;
+        Ok(())
     }
 
     /// `$BTCLOSE` / `$BTSAVECLOSE` / `$GUI_EVENT_CLOSE` (source 77424–77457):
@@ -4845,10 +4296,7 @@ impl WorldMapEditor {
         let mut report = CloseReport::default();
         let xml_path = self.xml_path.clone();
         if self.changed && save_changes {
-            let xml = fs::read(&xml_path).map_err(|source| io_error(&xml_path, source))?;
-            let fc = xml_to_fc_bytes(&xml)?;
-            let fc_path = self.layout.fc_path();
-            write_atomic(&fc_path, &fc)?;
+            self.save_fc()?;
             report.saved = true;
             self.file_backups.clear();
             self.text_backups.clear();
@@ -4904,8 +4352,7 @@ impl WorldMapEditor {
             self.selected_session = None;
             self.selected_connection = None;
             self.route.clear();
-            self.selected_route_point = None;
-            if fc_restored {
+                if fc_restored {
                 // Rebuild the working XML from the restored .fc so the model
                 // reflects the discarded state before the XML is removed.
                 let fc_bytes = fs::read(self.layout.fc_path())
