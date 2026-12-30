@@ -29,6 +29,7 @@ original that would lose work or show something wrong. Numbers are lines of
 - Item: no trigger is written for objects of the game (56382).
 - Ship: the reset buttons of the five trade limits reset their own field. In the original all five write into the first one (73552 ff.).
 - Ship: changes made in the text editor survive saving.
+- Ship: the working copy `assets.xml.old` is not left in the mod folder (59637).
 
 ## World Map, Docklands, Research
 
