@@ -140,7 +140,7 @@ impl BuildingApp {
                     self.lang,
                     &mods,
                     self.loaded.as_mut(),
-                    &mut self.texts,
+                    &self.texts,
                 );
                 self.chain_index = None;
             }

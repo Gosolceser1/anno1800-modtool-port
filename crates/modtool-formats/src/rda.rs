@@ -1,8 +1,7 @@
 //! RDA (`Resource File V2.2`) reader used by Anno 1800.
 //!
 //! The implementation follows the behavior recovered from ModTool's
-//! `ModTool.dll` and the format observations in `_research/reports/dotnet.md`
-//! and `_research/reports/formats.md`. It is defensive: offsets and sizes are
+//! `ModTool.dll` and from the files of the game. It is defensive: offsets and sizes are
 //! checked before allocation, block chains must advance and terminate at EOF,
 //! decompression is capped, and entries are never path-joined here.
 //!

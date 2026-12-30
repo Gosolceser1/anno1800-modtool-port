@@ -67,7 +67,7 @@ impl ProductApp {
                 &self.resources,
                 &app_root,
                 self.loaded.as_mut(),
-                &mut self.texts,
+                &self.texts,
                 &result,
                 &crate::data::save_tools::SavedMod {
                     kind: EditorKind::Product,

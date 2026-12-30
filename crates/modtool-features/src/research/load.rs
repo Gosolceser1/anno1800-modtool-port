@@ -36,8 +36,8 @@ fn copy_xml_dir(
     let mut files: Vec<PathBuf> = fs::read_dir(source_dir)
         .map_err(|source| io_error(source_dir, source))?
         .filter_map(Result::ok)
+        .filter(modtool_core::files::is_file)
         .map(|entry| entry.path())
-        .filter(|path| path.is_file())
         .filter(|path| {
             path.extension()
                 .is_some_and(|extension| extension.eq_ignore_ascii_case("xml"))

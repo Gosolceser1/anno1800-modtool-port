@@ -114,8 +114,8 @@ pub(super) fn xml_files_in(dir: &Path) -> Result<Vec<PathBuf>, BuildMenuError> {
     let entries = fs::read_dir(dir).map_err(|source| io_error(dir, source))?;
     let mut files: Vec<PathBuf> = entries
         .filter_map(Result::ok)
+        .filter(modtool_core::files::is_file)
         .map(|entry| entry.path())
-        .filter(|path| path.is_file())
         .filter(|path| {
             path.extension()
                 .is_some_and(|ext| ext.eq_ignore_ascii_case("xml"))

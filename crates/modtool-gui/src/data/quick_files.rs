@@ -105,7 +105,7 @@ pub(crate) fn save(form: &NativeForm, temp: &Path, editor: EditorKind, icon: Opt
 /// nothing to load.
 pub(crate) fn restore(form: &NativeForm, temp: &Path, editor: EditorKind) -> Option<String> {
     let stem = stem(editor)?;
-    let text = read_text(&temp.join(format!("{stem}.quick"))).ok()?;
+    let text = read_text(temp.join(format!("{stem}.quick"))).ok()?;
     let mut lines = text.lines();
     let icon = lines.next().unwrap_or_default().trim().to_owned();
     let mut saved = HashMap::new();
@@ -130,7 +130,7 @@ pub(crate) fn restore(form: &NativeForm, temp: &Path, editor: EditorKind) -> Opt
             "Edit" | "Static" => form.set_text(var, text),
             "SysListView32" => {
                 form.listview_clear(var);
-                let file = read_text(&list_file(temp, stem, control.instance)).unwrap_or_default();
+                let file = read_text(list_file(temp, stem, control.instance)).unwrap_or_default();
                 let mut lines = file.lines();
                 let rows = lines.next().map_or(0, autoit_int).max(0) as usize;
                 for line in lines.take(rows) {

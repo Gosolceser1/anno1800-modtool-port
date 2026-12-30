@@ -643,8 +643,8 @@ pub fn resolve_default_template(
     })?;
     let mut candidates: Vec<PathBuf> = entries
         .filter_map(Result::ok)
+        .filter(modtool_core::files::is_file)
         .map(|entry| entry.path())
-        .filter(|path| path.is_file())
         .filter(|path| {
             path.file_name()
                 .map(|name| name.to_string_lossy().starts_with(wanted))

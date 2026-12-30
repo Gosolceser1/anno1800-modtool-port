@@ -103,7 +103,7 @@ pub(super) fn list_mod_folders(folder: &Path) -> Result<Vec<(String, PathBuf, Pa
     let entries = fs::read_dir(folder).map_err(|error| format!("{}: {error}", folder.display()))?;
     let mut mods: Vec<(String, PathBuf)> = entries
         .filter_map(Result::ok)
-        .filter(|entry| entry.path().is_dir())
+        .filter(modtool_core::files::is_dir)
         .map(|entry| {
             (
                 entry.file_name().to_string_lossy().into_owned(),
@@ -137,8 +137,8 @@ pub(super) fn gui_texts_files(gui_dir: &Path) -> Vec<PathBuf> {
     if let Ok(entries) = fs::read_dir(gui_dir) {
         let mut extra: Vec<PathBuf> = entries
             .filter_map(Result::ok)
+            .filter(modtool_core::files::is_file)
             .map(|entry| entry.path())
-            .filter(|path| path.is_file())
             .filter(|path| {
                 let name = path
                     .file_name()

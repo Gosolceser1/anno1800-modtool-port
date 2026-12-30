@@ -11,6 +11,14 @@ impl ItemApp {
         self.read_form()
     }
 
+    /// Show the item again after `change`, as if it was loaded like this.
+    pub fn test_reload_with(&mut self, change: impl FnOnce(&mut ItemModel)) {
+        let item = self.item.as_ref().expect("item");
+        let (xml, mut model) = (item.asset_xml.clone(), item.loaded.clone());
+        change(&mut model);
+        self.show_item(xml, model);
+    }
+
     /// The item as it was loaded.
     pub fn test_loaded_model(&self) -> Option<ItemModel> {
         let mut model = self.item.as_ref()?.loaded.clone();

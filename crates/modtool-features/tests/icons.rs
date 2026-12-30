@@ -337,7 +337,7 @@ fn a_dds_picture_becomes_a_png() {
     let lookups = AssetLookups::new(&texts, None, &t_all);
     let report = generate_icon_library(&library, &out, &lookups, &mut |_, _| {}).unwrap();
     let written = out.join("Products/6001 [Schokolade].png");
-    assert_eq!(report.written, [written.clone()]);
+    assert_eq!(report.written, std::slice::from_ref(&written));
     assert_eq!(report.failed.len(), 1, "6002 has no picture any more");
     let png = decode_dds_png(&fs::read(&shipped).unwrap(), 0).unwrap();
     assert_eq!(fs::read(&written).unwrap(), png);

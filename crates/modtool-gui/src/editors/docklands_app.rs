@@ -214,7 +214,7 @@ impl DocklandsApp {
         }
         self.show_triggers();
         self.show_trader();
-        let trigger = self.controller.state().trigger_state.clone();
+        let trigger = self.controller.state().trigger_state;
         self.window.show_trigger(&trigger);
     }
 

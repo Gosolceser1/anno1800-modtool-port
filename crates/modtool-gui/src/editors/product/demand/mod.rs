@@ -420,7 +420,7 @@ impl PopulationDemandEditor {
         if next < 0.0 {
             next = 0.0;
         }
-        let text = format_autoit_number(next);
+        let text = modtool_core::autoit::number_text(next);
         self.values.amount = text.clone();
         text
     }

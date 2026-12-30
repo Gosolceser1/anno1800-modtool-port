@@ -82,7 +82,7 @@ fn folders_starting_with(editor_files: &Path, start: &str) -> Vec<String> {
         .into_iter()
         .flatten()
         .flatten()
-        .filter(|entry| entry.path().is_dir())
+        .filter(modtool_core::files::is_dir)
         .filter_map(|entry| entry.file_name().into_string().ok())
         .filter(|name| starts_with(name, start))
         .collect();

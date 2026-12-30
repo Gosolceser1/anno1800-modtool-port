@@ -42,7 +42,7 @@ impl Picture {
             return None;
         }
         let target = unsafe { std::slice::from_raw_parts_mut(bits.cast::<u8>(), image.len()) };
-        for (target, pixel) in target.chunks_exact_mut(4).zip(image.pixels()) {
+        for (target, pixel) in target.as_chunks_mut::<4>().0.iter_mut().zip(image.pixels()) {
             let [r, g, b, a] = pixel.0;
             target.copy_from_slice(&[b, g, r, a]);
         }
@@ -123,7 +123,12 @@ pub fn apply_bitmap_alpha(path: &Path, image: &mut RgbaImage) {
     let (width, height) = image.dimensions();
     let pixels = file.get(start as usize..).unwrap_or_default();
     let known = file.starts_with(b"BM") && file.get(28..30) == Some(&[32, 0]);
-    let alpha: Vec<u8> = pixels.chunks_exact(4).map(|pixel| pixel[3]).collect();
+    let alpha: Vec<u8> = pixels
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|pixel| pixel[3])
+        .collect();
     let size = (width * height) as usize;
     if !known || alpha.len() < size || alpha[..size].iter().all(|&alpha| alpha == 0) {
         return;
@@ -182,7 +187,7 @@ pub fn draw(window: HWND, at: (i32, i32), image: &RgbaImage) {
 pub fn draw_on(target: HDC, (x, y): (i32, i32), image: &RgbaImage) {
     let (width, height) = image.dimensions();
     let mut bits = image.as_raw().clone();
-    for pixel in bits.chunks_exact_mut(4) {
+    for pixel in bits.as_chunks_mut::<4>().0 {
         pixel.swap(0, 2);
     }
     let info = bitmap_info(width as i32, height as i32);

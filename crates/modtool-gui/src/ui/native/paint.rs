@@ -41,6 +41,9 @@ pub(super) unsafe fn handle_ctlcolor(msg: u32, wparam: WPARAM, lparam: LPARAM) -
                 if unsafe { paint_pictures_behind(hwnd, hdc) } {
                     return unsafe { GetStockObject(NULL_BRUSH) } as LRESULT;
                 }
+                if unsafe { fill_around_labels(hwnd, hdc) } {
+                    return unsafe { GetStockObject(NULL_BRUSH) } as LRESULT;
+                }
                 unsafe { background_brush(hdc, hwnd) as LRESULT }
             }
         },
@@ -170,6 +173,69 @@ pub(super) unsafe fn paint_pictures_behind(hwnd: HWND, hdc: HDC) -> bool {
     true
 }
 
+/// Two labels may overlap (`%` and `Income`, 62142 and 62153): the later one
+/// does not wipe out the text of the earlier one. Fills the background of the
+/// later label apart from the earlier ones; `false` when none is below it.
+unsafe fn fill_around_labels(hwnd: HWND, hdc: HDC) -> bool {
+    use windows_sys::Win32::Graphics::Gdi::{
+        ClientToScreen, ExcludeClipRect, IntersectRect, RestoreDC, SaveDC,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GW_HWNDNEXT, GW_HWNDPREV, GetDlgCtrlID};
+    let is_label = |hwnd: HWND| {
+        PAINT.with(|paint| {
+            let paint = paint.borrow();
+            paint
+                .get(&(hwnd as isize))
+                .is_some_and(|info| info.kind == Kind::Label)
+        })
+    };
+    if !is_label(hwnd) {
+        return false;
+    }
+    unsafe {
+        let mut own: RECT = std::mem::zeroed();
+        GetWindowRect(hwnd, &mut own);
+        let mut below = Vec::new();
+        for direction in [GW_HWNDPREV, GW_HWNDNEXT] {
+            let mut sibling = GetWindow(hwnd, direction);
+            while !sibling.is_null() {
+                let mut rect: RECT = std::mem::zeroed();
+                let mut common: RECT = std::mem::zeroed();
+                GetWindowRect(sibling, &mut rect);
+                if GetDlgCtrlID(sibling) < GetDlgCtrlID(hwnd)
+                    && IntersectRect(&mut common, &rect, &own) != 0
+                    && IsWindowVisible(sibling) != 0
+                    && is_label(sibling)
+                    && GetWindowTextLengthW(sibling) > 0
+                {
+                    below.push(common);
+                }
+                sibling = GetWindow(sibling, direction);
+            }
+        }
+        if below.is_empty() {
+            return false;
+        }
+        let mut origin = windows_sys::Win32::Foundation::POINT { x: 0, y: 0 };
+        ClientToScreen(hwnd, &mut origin);
+        let mut client: RECT = std::mem::zeroed();
+        GetClientRect(hwnd, &mut client);
+        let saved = SaveDC(hdc);
+        for rect in below {
+            ExcludeClipRect(
+                hdc,
+                rect.left - origin.x,
+                rect.top - origin.y,
+                rect.right - origin.x,
+                rect.bottom - origin.y,
+            );
+        }
+        FillRect(hdc, &client, background_brush(hdc, hwnd));
+        RestoreDC(hdc, saved);
+    }
+    true
+}
+
 /// Background erase for top-level windows created by this crate.
 pub(super) unsafe fn erase_background(hwnd: HWND, hdc: HDC) -> LRESULT {
     let mut rect: RECT = unsafe { std::mem::zeroed() };
@@ -256,7 +322,15 @@ pub(super) unsafe fn handle_button_custom_draw(lparam: LPARAM) -> Option<LRESULT
     let mut rect = draw.rc;
     unsafe {
         FillRect(hdc, &rect, background_brush(hdc, hwnd));
-        let pen = CreatePen(PS_SOLID, 1, rgb_to_colorref(COLOR_BUTTON_BORDER));
+        let grey = windows_sys::Win32::Graphics::Gdi::GetSysColor(17 /* COLOR_GRAYTEXT */);
+        let disabled = draw.uItemState & CDIS_DISABLED != 0;
+        // A disabled button has a grey frame, measured in the original.
+        let border = if disabled {
+            grey
+        } else {
+            rgb_to_colorref(COLOR_BUTTON_BORDER)
+        };
+        let pen = CreatePen(PS_SOLID, 1, border);
         let brush = CreateSolidBrush(rgb_to_colorref(color));
         let old_pen = SelectObject(hdc, pen as HGDIOBJ);
         let old_brush = SelectObject(hdc, brush as HGDIOBJ);
@@ -280,15 +354,7 @@ pub(super) unsafe fn handle_button_custom_draw(lparam: LPARAM) -> Option<LRESULT
         let font = SendMessageW(hwnd, 0x0031 /* WM_GETFONT */, 0, 0) as HGDIOBJ;
         let old_font = SelectObject(hdc, font);
         SetBkMode(hdc, 1 /* TRANSPARENT */);
-        let disabled = draw.uItemState & CDIS_DISABLED != 0;
-        SetTextColor(
-            hdc,
-            if disabled {
-                windows_sys::Win32::Graphics::Gdi::GetSysColor(17 /* COLOR_GRAYTEXT */)
-            } else {
-                info.fg.unwrap_or(0)
-            },
-        );
+        SetTextColor(hdc, if disabled { grey } else { info.fg.unwrap_or(0) });
         if draw.uItemState & CDIS_SELECTED != 0 {
             rect.left += 1;
             rect.top += 1;

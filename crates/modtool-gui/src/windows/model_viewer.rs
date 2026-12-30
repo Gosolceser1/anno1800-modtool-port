@@ -856,7 +856,9 @@ fn upload(image: &image::RgbaImage, wrap: u32) -> u32 {
         // Smaller copies against flicker; not in the oldest drivers.
         if let Some(function) = wglGetProcAddress(c"glGenerateMipmap".as_ptr().cast()) {
             type GenerateMipmap = unsafe extern "system" fn(u32);
-            std::mem::transmute::<_, GenerateMipmap>(function)(GL_TEXTURE_2D);
+            std::mem::transmute::<unsafe extern "system" fn() -> isize, GenerateMipmap>(function)(
+                GL_TEXTURE_2D,
+            );
             let filter = GL_LINEAR_MIPMAP_LINEAR as i32;
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
         }

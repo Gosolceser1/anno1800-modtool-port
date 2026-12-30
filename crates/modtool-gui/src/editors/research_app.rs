@@ -124,7 +124,7 @@ impl ResearchApp {
     /// `UPDATERESEARCH` (70332) and a click on the first row.
     fn show_all(&mut self) {
         self.show_populations();
-        let trigger = self.editor.data.trigger_state.clone();
+        let trigger = self.editor.data.trigger_state;
         self.window.show_trigger(&trigger);
         self.window.form.listview_click(OBJECTS, 0);
         self.show_selected();

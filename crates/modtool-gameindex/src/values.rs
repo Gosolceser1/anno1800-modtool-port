@@ -6,7 +6,7 @@
 //!   is known; otherwise from a copy of the `BaseAssetGUID` asset (or, for a
 //!   scenario overlay, the `ScenarioBaseAssetGUID` asset). The asset's own
 //!   `<Values>` is then read **over** that copy. A read of a value later never
-//!   walks up to the base (`data-loading-speed.md`, 2026-12-24).
+//!   walks up to the base.
 //! * Missing defaults come from `properties.xml`: `DefaultValues/<Property>`
 //!   for a whole property and `DefaultContainerValues/<Property>` for the
 //!   items of nested containers (lists and structs).

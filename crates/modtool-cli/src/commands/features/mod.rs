@@ -1,7 +1,6 @@
 //! `features` command handlers: expose the ported `modtool-features` backends.
 //!
-//! Full user-facing reference (flags, JSON shapes, examples):
-//! `docs/FEATURES_CLI.md`.
+//! `modtool <command> --help` lists the options.
 //!
 //! | Command | Backend (`modtool-features`) | AutoIt source |
 //! |---|---|---|
@@ -180,11 +179,13 @@ pub(crate) fn run(args: &FeaturesArgs) -> Result<()> {
             json,
         } => guids::guid_release_preview(
             cache,
-            modtool_xml_dir,
-            game_mods_dir,
-            target_mods_dir,
-            target_prefix,
-            docklands_texts,
+            &ReleaseRoots {
+                modtool_xml_dir: modtool_xml_dir.clone(),
+                game_mods_dir: game_mods_dir.clone(),
+                target_mods_dir: target_mods_dir.clone(),
+                target_prefix: target_prefix.clone(),
+                docklands_texts: docklands_texts.clone(),
+            },
             *base_guid,
             *json,
         ),

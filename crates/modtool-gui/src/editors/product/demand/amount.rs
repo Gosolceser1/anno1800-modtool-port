@@ -87,24 +87,6 @@ pub(super) fn parse_autoit_number(text: &str) -> Option<f64> {
     trimmed[..index].parse::<f64>().ok()
 }
 
-pub(super) fn format_autoit_number(value: f64) -> String {
-    if !value.is_finite() {
-        return "0".to_owned();
-    }
-    if value.fract() == 0.0 && value.abs() < 9.0e15 {
-        format!("{}", value as i64)
-    } else {
-        let mut text = format!("{value:.10}");
-        while text.ends_with('0') {
-            text.pop();
-        }
-        if text.ends_with('.') {
-            text.pop();
-        }
-        text
-    }
-}
-
 /// `REFRESHDEMANDVALUES` / `REFRESHDEMAND` display conversion of an
 /// `<Amount>` value: `Round(1 / Amount)` — and for Tourists (`601379`)
 /// `Round(1 / Amount) * 20` in `REFRESHDEMANDVALUES` (50254–50259).

@@ -78,8 +78,8 @@ pub fn release_unused_guids(previous: &GuidRegistry, roots: &ReleaseRoots) -> Re
             Ok(entries) => {
                 let mut files: Vec<PathBuf> = entries
                     .filter_map(Result::ok)
+                    .filter(modtool_core::files::is_file)
                     .map(|entry| entry.path())
-                    .filter(|path| path.is_file())
                     .collect();
                 files.sort();
                 for path in files {
@@ -141,7 +141,7 @@ pub fn release_unused_guids(previous: &GuidRegistry, roots: &ReleaseRoots) -> Re
             Ok(entries) => {
                 let mut children: Vec<(String, PathBuf)> = entries
                     .filter_map(Result::ok)
-                    .filter(|entry| entry.path().is_dir())
+                    .filter(modtool_core::files::is_dir)
                     .map(|entry| {
                         (
                             entry.file_name().to_string_lossy().into_owned(),

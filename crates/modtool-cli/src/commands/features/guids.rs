@@ -260,14 +260,17 @@ pub(super) fn check(
 
 pub(super) fn guid_release_preview(
     cache: &Path,
-    modtool_xml_dir: &Option<PathBuf>,
-    game_mods_dir: &Option<PathBuf>,
-    target_mods_dir: &Option<PathBuf>,
-    target_prefix: &Option<String>,
-    docklands_texts: &Option<PathBuf>,
+    roots: &ReleaseRoots,
     base_guid: u32,
     json: bool,
 ) -> Result<()> {
+    let ReleaseRoots {
+        modtool_xml_dir,
+        game_mods_dir,
+        target_mods_dir,
+        target_prefix,
+        docklands_texts,
+    } = roots;
     if base_guid == 0 || base_guid >= VALID_GUID_MAX_EXCLUSIVE {
         bail!("--base-guid must be in 1..{VALID_GUID_MAX_EXCLUSIVE}, got {base_guid}");
     }
@@ -296,14 +299,7 @@ pub(super) fn guid_release_preview(
         bail!("docklands texts file not found: {}", texts.display());
     }
     let previous = load_used_guids(cache, docklands_texts.as_deref(), base_guid);
-    let roots = ReleaseRoots {
-        modtool_xml_dir: modtool_xml_dir.clone(),
-        game_mods_dir: game_mods_dir.clone(),
-        target_mods_dir: target_mods_dir.clone(),
-        target_prefix: target_prefix.clone(),
-        docklands_texts: docklands_texts.clone(),
-    };
-    let report = release_unused_guids(&previous.registry, &roots);
+    let report = release_unused_guids(&previous.registry, roots);
     let value = json!({
         "dry_run": true,
         "written": false,

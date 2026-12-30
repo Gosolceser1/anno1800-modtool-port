@@ -184,8 +184,10 @@ mod tests {
     use super::*;
 
     fn shown(count: usize, position: &str, offset: usize) -> Vec<String> {
-        let mut grid = WarehouseGrid::default();
-        grid.slots = std::array::from_fn(|_| Some("old".to_owned()));
+        let mut grid = WarehouseGrid {
+            slots: std::array::from_fn(|_| Some("old".to_owned())),
+            ..Default::default()
+        };
         grid.set_products(
             (1..=count).map(|index| format!("P{index}")).collect(),
             "CUR",

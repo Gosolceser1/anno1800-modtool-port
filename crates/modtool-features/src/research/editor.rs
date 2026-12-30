@@ -153,8 +153,8 @@ impl ResearchEditor {
                 let mut files: Vec<PathBuf> = fs::read_dir(&source_dir)
                     .map_err(|source| io_error(&source_dir, source))?
                     .filter_map(Result::ok)
+                    .filter(modtool_core::files::is_file)
                     .map(|entry| entry.path())
-                    .filter(|path| path.is_file())
                     .filter(|path| {
                         path.file_name()
                             .and_then(|name| name.to_str())
@@ -190,8 +190,8 @@ impl ResearchEditor {
                 let mut files: Vec<PathBuf> = fs::read_dir(&work_dir)
                     .map_err(|source| io_error(&work_dir, source))?
                     .filter_map(Result::ok)
+                    .filter(modtool_core::files::is_file)
                     .map(|entry| entry.path())
-                    .filter(|path| path.is_file())
                     .filter(|path| {
                         path.file_name()
                             .and_then(|name| name.to_str())

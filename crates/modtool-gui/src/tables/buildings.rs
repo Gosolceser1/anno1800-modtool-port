@@ -716,7 +716,7 @@ pub const FARM_WINDOW: crate::ui::form::WindowSpec = crate::ui::form::WindowSpec
 // $WS_POPUP, $WS_EX_LAYERED, $PARENT). The source never calls
 // _WinAPI_SetLayeredWindowAttributes on this window; with WS_EX_LAYERED and no
 // attributes Windows would not show it. The runtime sets LWA_ALPHA=255 so the
-// Extras dialog is visible (deliberate defect fix, see PORTING_REPORT.md).
+// Extras dialog is visible (deliberate defect fix).
 #[rustfmt::skip]
 pub const FARM_EXTRAS_WINDOW: crate::ui::form::WindowSpec = crate::ui::form::WindowSpec {
     title: "",
@@ -747,7 +747,7 @@ pub const FACTORY_WINDOW: crate::ui::form::WindowSpec = crate::ui::form::WindowS
 // $WS_POPUP, $WS_EX_LAYERED, $PARENT). The source never calls
 // _WinAPI_SetLayeredWindowAttributes on this window; with WS_EX_LAYERED and no
 // attributes Windows would not show it. The runtime sets LWA_ALPHA=255 so the
-// Extras dialog is visible (deliberate defect fix, see PORTING_REPORT.md).
+// Extras dialog is visible (deliberate defect fix).
 #[rustfmt::skip]
 pub const FACTORY_EXTRAS_WINDOW: crate::ui::form::WindowSpec = crate::ui::form::WindowSpec {
     title: "",
