@@ -188,29 +188,6 @@ pub(crate) fn pick_id_cache(
     )
 }
 
-/// `picker_support::pick_guids` with the one-shot test seam.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn pick_guids(
-    seam: &mut PickerSeam,
-    parent: HWND,
-    lang: Lang,
-    resources: &Resources,
-    texts: &GameTexts,
-    title0: &str,
-    title1: &str,
-    guids: &[String],
-    width: i32,
-    height: i32,
-    sort: bool,
-) -> Option<String> {
-    if let Some(guid) = seam.picked.take() {
-        return Some(guid);
-    }
-    picker_support::pick_guids(
-        parent, lang, resources, texts, title0, title1, guids, width, height, sort,
-    )
-}
-
 /// `trigger_ui::pick_trigger_target` with the one-shot test seam.
 pub(crate) fn pick_trigger_target(
     seam: &mut PickerSeam,
@@ -1277,8 +1254,7 @@ static SESSION_OBSERVATION: Mutex<Option<SessionObservation>> = Mutex::new(None)
 
 /// Position of a window, unless it is minimized.
 fn hwnd_origin(hwnd: HWND) -> Option<(i32, i32)> {
-    if hwnd.is_null()
-        || unsafe { windows_sys::Win32::UI::WindowsAndMessaging::IsIconic(hwnd) } != 0
+    if hwnd.is_null() || unsafe { windows_sys::Win32::UI::WindowsAndMessaging::IsIconic(hwnd) } != 0
     {
         return None;
     }
@@ -1577,8 +1553,7 @@ pub fn run(options: LaunchOptions) -> Result<(), String> {
                 options.editor = editor_for_app_mode(started.settings.app_mode);
             }
             if options.x.is_none() || options.y.is_none() {
-                (options.x, options.y) =
-                    crate::startup::saved_origin(&started.settings).unzip();
+                (options.x, options.y) = crate::startup::saved_origin(&started.settings).unzip();
             }
             options.welcome_help |= first_editor && started.welcome;
             crate::history_side::restore(&home);
@@ -2543,7 +2518,15 @@ impl App {
     }
 
     fn dispatch_main(&mut self, event: UiEvent) {
-        if self.history_event(&event) || event.window() != self.form.hwnd as isize {
+        if self.history_event(&event) {
+            return;
+        }
+        // A key press may name the control that has the focus.
+        if let UiEvent::Key { vk, ctrl, .. } = event {
+            self.handle_key(vk, ctrl);
+            return;
+        }
+        if event.window() != self.form.hwnd as isize {
             return;
         }
         match event {
@@ -2566,7 +2549,7 @@ impl App {
             }
             UiEvent::Command { id, code, .. } => self.handle_command(id, code),
             UiEvent::Notify { id, code, .. } => self.handle_notify(id, code),
-            UiEvent::Key { vk, ctrl, .. } => self.handle_key(vk, ctrl),
+            UiEvent::Key { .. } => {}
         }
     }
 
@@ -3633,6 +3616,7 @@ impl App {
         }
         crate::native::status(&translate(self.lang, "Saving..."), 0);
         let Some(bundle) = self.prepare_product_export() else {
+            crate::native::status("", 0);
             return;
         };
         let request = match self.create_mod_request_from_bundle(&bundle) {
@@ -3641,6 +3625,7 @@ impl App {
                 request
             }
             Err(error) => {
+                crate::native::status("", 0);
                 if self.opts.auto_save.is_none() {
                     message_box(
                         self.form.hwnd,
@@ -3653,6 +3638,7 @@ impl App {
             }
         };
         if let Some(path) = self.opts.auto_save.clone() {
+            crate::native::status("", 0);
             self.write_product_xml_file(&path, &bundle);
             return;
         }
@@ -4518,38 +4504,6 @@ impl Prompt {
             _ => {}
         }
     }
-}
-
-/// Native Save-As dialog (`GetSaveFileNameW`).
-pub(crate) fn save_file_dialog(owner: HWND, default_name: &str) -> Option<PathBuf> {
-    use windows_sys::Win32::UI::Controls::Dialogs::{
-        GetSaveFileNameW, OFN_EXPLORER, OFN_NOCHANGEDIR, OFN_OVERWRITEPROMPT, OFN_PATHMUSTEXIST,
-        OPENFILENAMEW,
-    };
-    let mut file = [0u16; 1024];
-    for (slot, unit) in file.iter_mut().zip(default_name.encode_utf16()) {
-        *slot = unit;
-    }
-    let filter: Vec<u16> = "ModOps XML (*.xml)\0*.xml\0All files (*.*)\0*.*\0\0"
-        .encode_utf16()
-        .collect();
-    let title = wide("Save product as ModOps XML (SAVEPRODUCT XML part)");
-    let extension = wide("xml");
-    let mut ofn: OPENFILENAMEW = unsafe { std::mem::zeroed() };
-    ofn.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32;
-    ofn.hwndOwner = owner;
-    ofn.lpstrFilter = filter.as_ptr();
-    ofn.lpstrFile = file.as_mut_ptr();
-    ofn.nMaxFile = file.len() as u32;
-    ofn.lpstrTitle = title.as_ptr();
-    ofn.lpstrDefExt = extension.as_ptr();
-    ofn.Flags = OFN_EXPLORER | OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
-    let ok = unsafe { GetSaveFileNameW(&mut ofn) };
-    if ok == 0 {
-        return None;
-    }
-    let len = file.iter().position(|&c| c == 0).unwrap_or(file.len());
-    Some(PathBuf::from(String::from_utf16_lossy(&file[..len])))
 }
 
 /// Format translation for tests and evidence helpers.

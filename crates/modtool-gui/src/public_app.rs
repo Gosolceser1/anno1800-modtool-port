@@ -1,233 +1,90 @@
-//! Native Public buildings editor application.
+//! Editor of public buildings (`PUBLIC_EDITOR`, 73862-74319).
 //!
-//! Ports the AutoIt Public editor GUI 1:1 from the recovered source
-//! (`_research/autoit/AssetEditor.decoded.au3`):
-//!
-//! * `CREATEPUBLICGUI` 61083-61275 and its builders `CREATEBACKGROUND`
-//!   (67740-67783), `CREATESTANDARDOBJECTGUI` (66572-66623),
-//!   `FARMCREATECOSTS` (66268-66350), `FARMCREATETERRAIN` (66221-66267),
-//!   `CREATETRIGGERGUI` (66624-66746, layout 0), `FARMCREATEREGIONS`
-//!   (66188-66204), `FARMCREATEBUILDMENU` (66389-66456), `SHOWBUILDMENU`
-//!   (67784-67799), `FARMCREATEEFFECTSLIST` (66160-66187),
-//!   `FARMCREATECUSTOMMENUS` (66124-66139), `CREATEASSEMBLY` (74747-74771),
-//!   `CREATEDEFBUTTONS` (65812-65909).
-//! * `PUBLIC_EDITOR` 73862-74314: combo items, default build-menu host
-//!   `25000189`, event loop cases.
-//! * `LOADPUBLICXML` 60261-60304 / `__LOADPUBLICXML` 60305-60571 (via the
-//!   backend `PublicEditor::load_node` plus the cache lookups `MENUSUSING`,
-//!   `GETMODELID`, `GETEFFECTLISTS`), `ZEROPUBLIC` 59959-59996,
-//!   `UPDATEPUBLICGUI` 59997-60208 (via `PublicUiProfile`),
-//!   `RESETPUBLICSETTINGS` defaults, `XMLGETCOSTSFARMSFACTORIES`
-//!   51196-51256, `SETREGIONSTRING`/`GETREGIONSTRING` 47650/48226,
-//!   `UPDATEGUIDLABEL` 50552.
-//! * `SAVEPUBLIC` 60688-61082 (via the backend `PublicEditor::save_node` /
-//!   `render_new_asset`, `PublicSaveOptions`, build menu, WorkforceConnector
-//!   and EffectForward companion ModOps).
-//! * `HANDLETRIGGERRADIO` 57322-57387, `CONVERTREGION` 57765-57886,
-//!   `MENUSUSING` 47590-47623, `LOADMENU` 66902-66915, `MENUSHOWSELECTED` /
-//!   `UPDATEMENUPREVIEW` 67176-67414, `CHECKBUILDMENU` 67523-67689,
-//!   `SETBUILDMENUENTRIES` / `SETBUILDMENUPOS` 60595-60638, `SHIPYARDDRAW`
-//!   61486-61509, `CHECKTRIGGERRADIO` 52254-52322, `CHECKDEFBUTTONS`
-//!   72185-72266, `CHECKKEYBOARD` 52123-52187.
-//!
-//! # Deliberate deviations / fixed defects
-//!
-//! 1. **Dead range-tab controls**: the original `PUBLIC_EDITOR` references
-//!    `$IGUILDHOUSE*`, `$ITOWNHALL*`, `$IHARBOOUROFFICE*`, `$IDOCKLAND*`,
-//!    `$BTPUBGH/TH/HO/DO`, `$TGUILDHOUSEOVERLAP`, ... but
-//!    `CREATEPUBLICGUI` never creates them (they stay `0`).  The generated
-//!    form (`PUBLIC_CONTROLS`) faithfully contains no such controls;
-//!    `RESETPUBLICSETTINGS` / the range-tab handlers are consequently
-//!    unreachable and not simulated.  The backend `PublicSettingsReset`
-//!    defaults are reported in `--dump-report`.
-//! 2. **Radios without `WS_GROUP`**: the generated specs have no group style
-//!    on the trigger/resolver radios, so the port manages the selection
-//!    explicitly (one radio checked per group and sibling radios cleared on
-//!    every click/sync).  Likewise `$CMENUPOSITION`'s `BS_AUTO3STATE` style
-//!    is normalized to `BS_GROUPBOX` by `NativeForm`'s forced checkbox bits;
-//!    the insert mode is tracked in `state.build_mode` and cycled
-//!    before → after → replace on click (`SETBUILDMENUPOS` caption/image).
-//! 3. **Trigger mode always selected**: like `BuildingApp`, the trigger
-//!    panel always has a mode radio checked (`TriggerMode::Always` default
-//!    when the trigger cache is missing); the original could leave all four
-//!    radios unchecked when no cache file existed.
-//! 4. **Clone keeps the full loaded asset**: `BTGETFRESHGUID` marks the
-//!    editor as a new object, allocates a new object and description GUID;
-//!    export deep-copies the loaded `<Asset>` XML and runs the backend
-//!    `save_node` patch against the original baseline (the legacy
-//!    `SAVEPUBLIC` rewrote the loaded working copy).  The shell-based
-//!    `PublicEditor::render_new_asset` would drop inherited template data
-//!    (Skins, BuildingCategoryName, Attackable, ...) and is therefore only
-//!    documented as the from-scratch path, not used for existing-asset clones.
-//! 5. **Description GUID reuse**: the clone allocates a fresh description
-//!    GUID once and remembers the current text as baseline; saving only
-//!    allocates another GUID when the description was actually edited
-//!    (the original burned a second GUID on the first save after cloning
-//!    because `TEXTFORID(new_guid)` never equals the copied text).
-//! 6. **Description fallback**: `$IDESC` falls back to the inline `Text`
-//!    asset and `"11143"` when the game text cache lacks the key; the
-//!    description-change check compares against the displayed baseline
-//!    text instead of `TEXTFORID($IGUID_D)` (which caused spurious new
-//!    description GUIDs when the text cache was missing an entry).
-//! 7. **Cost/maintenance display**: ingredient/maintenance button bitmaps
-//!    fall back to `back_factory.bmp` (modgraphics PNG icons are not shipped
-//!    in the recovered data); the hidden effective regional material shown
-//!    in `$IINGREDIENTGUIDn` stays display-only when the XML item has no
-//!    explicit `Ingredient`, so editing an amount keeps inherited raw cost
-//!    placeholders untouched.  Existing raw maintenance entries keep their
-//!    `InactiveAmount` unless the amount of product `1010017` is edited
-//!    (then it is recomputed by the backend).
-//! 8. **Build-menu preview**: `LOADMENU` reads the recovered
-//!    `EditorFiles/_lGlobalBuildMenu/000000 BuildMenus.xml` directly and
-//!    keeps entries without a generated PNG icon (the original filtered
-//!    them out; the recovered distribution has no icon cache at all).
-//!    Preview buttons show BMP fallback artwork instead of GUICTRLPUREPNG
-//!    icon blends; the 15-slot viewport/marker/insert logic follows
-//!    `UPDATEMENUPREVIEW`/`CHECKBUILDMENU` with a clean deterministic model
-//!    (`$MENUARR`, `$MENUMARKERARR`, `$PRODCHAINMARKERARR`,
-//!    `$CONSTRUCTIONMARKERARR`, add/remove/clear, fallback double-click
-//!    edit, mode cycling via `$PICMENUMODE` / `$CMENUPOSITION`).
-//! 9. **`$BTBUILDMENU` host picker**: the QUICKLOAD mode-4 chooser is
-//!    replaced by the native GETUSERVALUE prompt for the host menu GUID
-//!    (the host menu GUID is also editable when selecting build-menu rows).
-//! 10. **Influence cost type chooser**: `$BTCHOOSEINFLUENCECOSTTYPE` uses
-//!     the native GETUSERVALUE prompt instead of the `QUICKCHOICE` dialog.
-//! 11. **Wave 7a pickers** (`PickerSeam` + shared helpers in `app.rs`):
-//!     `$BTOBJID` (no `PUBLIC_EDITOR` handler exists in the source; wired over
-//!     `public_ids.cache` into the button and `PublicState::object_id`,
-//!     GUI-only), `$BTSOUND` (`#_tFarms;#_tFactories` → `$BTSOUND` /
-//!     `$ISOUNDGUID`, kept in `PublicState::sound_guid` since `PublicModel`
-//!     has no SoundGuid field; `$BTSOUNDDEF` resets it), `$BTOUTPUT` /
-//!     `$BTOUTPUTPOWER` (`#_pProducts` → hidden GUID + family model field),
-//!     `$IPICKINGASSET` / `$IWAREHOUSEUPGRADE` (`_tPublicWarehouse;_tPublicMODs`
-//!     → model `picking_asset` / `upgrade_guid` + label/tooltip),
-//!     `$BTINGREDIENT1..6` / `$BTMAINTENANCE1/2` (`#_pProducts`, defaults
-//!     `10` / `25` / `250`), `$BTADDTARGETGROUP` (`#_lEffects` → list +
-//!     `model.effect_lists`), `$BTMODEL` / `$BTMODELDEF` / `$BTMODELVIEW`
-//!     (in-process `ModelViewer` toggle; Esc/close/language/run-loop cleanup,
-//!     button images), the four trigger-target buttons
-//!     (`apply_trigger_target_pick` + `sync_trigger_values`), the shipyard
-//!     empty-cell `$SHIPYARD[slot]` picker and `$YARDMENUADD` context command
-//!     (`#_sShips`, insert at cell / after selection), and `$BTSHOWMYITEMS`
-//!     (`catalog_query::find_related_items` → native picker → `LOADOBJECT`).
-//!     Picker dialogs return a single selection; product-icon PNG blits and
-//!     the `$ODICTICONS` main-icon swap are skipped (BMP fallbacks).
-//! 12. **Icons/tooltips**: the `$BTICON` chooser uses `icon_ui::get_item_image`
-//!     (writes converted icons to the sandbox, never the shipped tree);
-//!     product/preview icons use the shipped BMP fallbacks (modgraphics PNGs
-//!     are absent).  Runtime `update_tip` only affects controls that already
-//!     have a tooltip spec entry in `form_data_public` (a `NativeForm`
-//!     limitation).
-//! 13. **Right-click on `$IRESOLVERCOUNT`** decrements the count (legacy
-//!     mouse-button handling); the legacy left-click increment is not
-//!     delivered by Win32 for EDIT controls, the value is directly editable.
-//! 14. **`$BTMODELDEF` / `$BTSOUNDDEF`** reset to the originally loaded
-//!     object GUID (`$G_LASTGUID`); after a clone this stays the source GUID
-//!     like the AutoIt globals.
-//! 15. **Export packaging**: interactive `$DEFEXPORT` (SAVEPUBLIC 61053 →
-//!     `CREATEMOD`) opens the native F14 dialog (`createmod_ui::open_create_mod`)
-//!     with a `CreateModRequest` built by `build_create_mod_request` (name,
-//!     GUIDs, raw XML, `<ModTool>`, icon, region suffix, install defaults):
-//!     the dialog writes the full mod folder (`assets.xml`, `modtool.tag`/
-//!     `modtool.desc`, `data/config/gui` texts, icon, `modinfo.json`, optional
-//!     install) and handles final-folder overwrite (`plan_export`, 53254)
-//!     plus `MODDELETE` wrappers. `--auto-save`/`test_export_to` keep the raw
-//!     ModOps XML (`<ModOp>`, build-menu, companion ModOps, `<ModTool>`)
-//!     output; `PICKUPMODS` and custom model files (`ExportRequest::model`)
-//!     are not wired.
-//! 16. **Build menu mode reset**: the legacy `LOADPUBLICXML` left
-//!     `$CMENUPOSITION` in "replace" after loading an object without menu
-//!     rows; the port resets it to "after" (the startup default).
-//! 17. **Harbor picture**: `UPDATEPUBLICGUI` overwrote the harbor-depot
-//!     `$PCULTURE` image with the warehouse image right after
-//!     `__LOADPUBLICXML` set it; the port keeps the specific harbor-depot
-//!     bitmap (`bk_pbl_harbordepot.bmp`) for harbor depot / pier templates.
-//! 18. **`$HISTORY`/quick files**: `DEFSAVE`/`DEFLOAD` quick files
-//!     (`public.quick` family + sidecars) are wired in the writable
-//!     `<settings-app-root>/quicksave` sandbox (`$DEFCANCEL`/editor switches
-//!     save, startup bind loads; **gap**: `DEFLOAD` restores form controls
-//!     only, the typed `PublicState` model is not refreshed). The history list
-//!     and screenshot transitions remain unported.
-//! 19. **`$IWAREHOUSENEXT` / `$IPICKINGASSETLOAD`**: load the referenced
-//!     asset from the catalog into this editor (legacy `LOADPUBLICXML`).
-//! 20. **Wave 7b**: `IMPORTOBJECT` (49386–49394) on F9 / Ctrl+O /
-//!     `$DEFIMPORT` and XML-search results via
-//!     `quickload::pick_import_object[_preview]_with` (`$APPMODE` 6 Public →
-//!     `#_tPublic`; preview when `Settings::item_preview`) → `parse_import_guid`
-//!     → `load_search_result_guid`; `$BTPEEK` traces GUID column 1 of
-//!     `$LTARGETLIST` (selected rows if any, else all rows;
-//!     `TRACELISTFROMLV($LISTVIEW, 0)` 53011–53033) and opens
-//!     `effectlist_ui::peek_list_rows`; cross-editor handoff
-//!     (`template_for_guid` / `template_editor_kind` with `_tAll` fallback)
-//!     from Finder, related items and import; first-run `#welcome` help
-//!     (`settings_ui::welcome_if_due`); `$BTFINDER` opens the configured
-//!     external editor on `Temp/export/current/assets.xml` via `ShellExecuteW`
-//!     (honest notice when missing); `$BTFINDERCUR` toggles
-//!   the shared history window (`history_side`); F44 `RELOADAPP` outcomes re-enter `app::run` in-process.
-//!
-//! # Not ported (honest notices on click)
-//!
-//! The dead legacy range-tab controls documented above.  `GENICONLIB` uses the
-//! native icon-library dialog and shows a message when the ModTool directory
-//! is missing; XML search, history, finder, translation editor, ModTool tools
-//! and build-menu dialogs are wired through their native helpers.
+//! As in the original the controls hold the building: loading writes them,
+//! saving reads them. Only what no control holds is kept in [`Building`].
 
-use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
+use modtool_anno::splitter::serialize_asset_xml;
 use modtool_core::asset_xml::Document;
-use modtool_features::editors_objects::{
-    CostItem, CultureKind, MaintenanceItem, MenuMode, ModOpRequest, PUBLIC_ANCHOR_GUID,
-    PUBLIC_TEMPLATES, PublicBuildMenuRow, PublicEditor, PublicFamily, PublicModel,
-    PublicSaveOptions, PublicUiProfile, ResolverKind, SERVICE_TAGS, TerrainType,
-    build_menu_rows_from_menus, effective_cost_ingredient, mod_icon_filename,
+use modtool_features::buildmenu::{
+    BuildMenuLayout, InsertMode, PoolListRow, apply_menu_modops, output_build_menu,
+    output_pool_lists,
 };
-use windows_sys::Win32::Foundation::{HWND, RECT};
-use windows_sys::Win32::UI::Shell::ShellExecuteW;
-use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GWL_EXSTYLE, GWL_STYLE, GetClientRect, GetWindowLongPtrW, GetWindowRect, SendMessageW,
-};
+use modtool_features::editors::{RegionSet, TerrainType};
+use modtool_features::export::{ExportRequest, ModToolData, product_icon_filename};
+use modtool_features::modmanager::{AnnoModsFilter, get_anno_mods};
+use modtool_features::public::{Amount, Influence, PublicFamily, PublicModel, Resolver};
+use modtool_mods::compiler::LegacyEditor;
+use windows_sys::Win32::Foundation::{HWND, POINT};
+use windows_sys::Win32::UI::WindowsAndMessaging::ChildWindowFromPoint;
 
 use crate::app::{
-    APP_TITLE, EditorKind, LaunchOptions, PickerSeam, Prompt, apply_export_modtool_block,
-    apply_trigger_target_pick, base_modtool_data, build_prompt, modtool_author, pick_filter,
-    pick_id_cache, pick_model, pick_trigger_target, trigger_target_kind_for_var,
-    trigger_target_var_names,
+    APP_TITLE, EditorKind, LaunchOptions, PickerSeam, apply_about_outcome,
+    apply_export_modtool_block, base_modtool_data, modtool_author, open_external_xml_editor,
+    parse_import_guid, pick_id_cache, pick_import_object_seam, pick_model, pick_quick,
+    restore_quick, save_form_quick_compat,
 };
 use crate::editor_tools::*;
-use crate::finder_ui::{FinderCatalog, FinderOptions};
-use crate::form::{Kind, Lang, MenuItemSpec, MenuSpec, translate};
+use crate::finder_ui::FinderCatalog;
+use crate::form::{Lang, MenuItemSpec, MenuSpec, translate};
 use crate::form_data_public::{PUBLIC_CONTROLS, PUBLIC_MENUS, PUBLIC_WINDOW};
 use crate::history_side::HistoryHost;
 use crate::html_ui::{HtmlCommand, HtmlPanel, HtmlPanelOptions};
+use crate::infomsg_ui::COL_BACK;
+use crate::load_helpers::show_guid;
 use crate::loader::{CatalogLoader, LoadTarget, LoadedCatalog, LoaderEvent, load_object};
 use crate::menu_panel::{self, MenuPanel, PanelHost, PanelObject, menu_use, set_rows_mode};
 use crate::model_viewer::{
     ModelViewer, ModelViewerOptions, model_viewer_button_image, open_model_viewer,
 };
-use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages};
-use crate::product::{
-    GuidAllocator, TriggerMode, TriggerState, TriggerTarget, find_text_element,
-    free_guid_with_extra, load_trigger_state, parse_list_file_name,
+use crate::native::{
+    CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages, status,
 };
+use crate::object_icon::{DEFAULT_BACKDROP, MOD_BACKDROP};
+use crate::product::{GuidAllocator, TriggerState, free_guid_with_extra, parse_list_file_name};
+use crate::quickload::QuickRequest;
 use crate::resources::Resources;
+use crate::save_tools::{self, ExportTriggers, SavedMod};
 use crate::texts::GameTexts;
+use crate::trigger_output::AssetPoolScope;
+use crate::vehicle::modops_wrapper;
 
-/// Default public building opened when no GUID is requested: Guildhouse
-/// `1010516` ("Trade Union"), verified in the 96,102-asset live catalog.
+/// Building of the first start: the Trade Union.
 pub const DEFAULT_PUBLIC_GUID: &str = "1010516";
 
-/// `$G_BASEGUID` / `$G_BASEGUIDLOWEST` (38957-38958).
-const MOD_GUID_BASE: u64 = 1_400_000_000;
-/// `$COL_YELLOW` / `$COL_BACKCOLOR` (38609, 38611).
-const COLOR_YELLOW: u32 = 15_843_084;
-const COLOR_BACKCOLOR: u32 = 14_340_007;
 /// `$G_ONLINE_BUILDMENU` (38332).
 const ONLINE_BUILD_MENU_URL: &str =
     "https://annomodtool.wixsite.com/main/kopie-von-baumen%C3%BC-probleme";
+/// `CHECKINGREDIENTS` (66802)
+const INFLUENCE_TYPES: [&str; 13] = [
+    "None",
+    "AirShip",
+    "Guildhouse",
+    "HarborOffice",
+    "Townhall",
+    "WarShip",
+    "TradeShip",
+    "MuseumModule",
+    "ZooModule",
+    "CharterRoutes",
+    "DefenseBuilding",
+    "WorkforceTransfer",
+    "BotanicModule",
+];
+const REGIONS: [&str; 4] = ["$CMODERATE", "$CCOLONY01", "$CARCTIC", "$CAFRICA"];
+const RESOLVERS: [(&str, Resolver); 4] = [
+    ("$CHOSPITAL", Resolver::Hospital),
+    ("$CFIRE", Resolver::Fire),
+    ("$CPOLICE", Resolver::Police),
+    ("$CPOLAR", Resolver::Arctic),
+];
+const SHIPS: &str = "#_sShips";
+/// Cells of the ship list, three in a row.
+const CELLS: usize = 9;
 /// `$ARRWF_*` (38948-38951).
 const WORKFORCE_MODERATE: [&str; 6] = [
     "1010052", "1010115", "1010116", "1010117", "1010128", "124478",
@@ -235,55 +92,6 @@ const WORKFORCE_MODERATE: [&str; 6] = [
 const WORKFORCE_COLONY01: [&str; 2] = ["1010366", "1010367"];
 const WORKFORCE_ARCTIC: [&str; 2] = ["112653", "112654"];
 const WORKFORCE_AFRICA: [&str; 2] = ["114340", "114341"];
-
-/// `GETTIP` (67202-67211): `Name\r\nTemplate\r\nguid (Mod|Original)`.
-fn get_tip(label: &str, template: &str, guid: &str) -> String {
-    format!(
-        "{label}\r\n{template}\r\n{guid} ({})",
-        if is_mod_guid(guid) { "Mod" } else { "Original" }
-    )
-}
-
-fn is_mod_guid(guid: &str) -> bool {
-    guid.trim()
-        .parse::<u64>()
-        .is_ok_and(|value| value >= MOD_GUID_BASE)
-}
-
-/// `CLEANSTRING`-style trimmed optional field (`None` for empty input).
-fn opt_trimmed(value: &str) -> Option<String> {
-    let text = value.trim();
-    if text.is_empty() {
-        None
-    } else {
-        Some(text.to_owned())
-    }
-}
-
-/// AutoIt `Int()` approximation for the cost/maintenance zero checks.
-fn autoit_int(text: &str) -> i64 {
-    let trimmed = text.trim();
-    if trimmed.is_empty() {
-        return 0;
-    }
-    trimmed
-        .parse::<f64>()
-        .map(|value| value as i64)
-        .unwrap_or(0)
-}
-
-/// `$CBTERRAINTYPE` items (PUBLIC_EDITOR 73878-73881 / TERRAIN_OPTIONS).
-fn terrain_items(lang: Lang) -> Vec<String> {
-    [
-        "Solid ground",
-        "Coast only",
-        "Water only",
-        "Water and coast",
-    ]
-    .iter()
-    .map(|key| translate(lang, key))
-    .collect()
-}
 
 /// `$MPUBLICYARDCONTEXT` (PUBLIC_EDITOR 73869-73877): created dynamically on
 /// a Dummy after `CREATEPUBLICGUI`, so it is not part of `PUBLIC_MENUS`.
@@ -355,38 +163,6 @@ fn app_menus() -> &'static [MenuSpec] {
             menus
         })
         .as_slice()
-}
-
-// ---------------------------------------------------------------------------
-// Filesystem lookups (EditorFiles caches)
-// ---------------------------------------------------------------------------
-
-/// `GETMODELID` 47529-47547: scan `EditorFiles/_tAll/*.xml` for
-/// `<Filename>{filename}</Filename>` and return the cache file's GUID.
-fn resolve_model_guid(editor_files: Option<&Path>, filename: &str) -> Option<String> {
-    let editor_files = editor_files?;
-    let dir = editor_files.join("_tAll");
-    let entries = fs::read_dir(&dir).ok()?;
-    let needle = format!("<Filename>{filename}</Filename>");
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.extension().and_then(|ext| ext.to_str()) != Some("xml") {
-            continue;
-        }
-        let Some(name) = path
-            .file_name()
-            .map(|name| name.to_string_lossy().to_string())
-        else {
-            continue;
-        };
-        let Ok(contents) = fs::read_to_string(&path) else {
-            continue;
-        };
-        if contents.lines().any(|line| line.contains(&needle)) {
-            return parse_list_file_name(&name).map(|(guid, _)| guid);
-        }
-    }
-    None
 }
 
 /// `GETEFFECTLISTS` 47450-47471: scan `EditorFiles/_lEffects/*.xml` for
@@ -471,200 +247,73 @@ fn convert_guid_for_region(guid: &str, region: &str, workforce: &[String]) -> Op
     }
 }
 
-/// `TEXTFORID` plus fallback to `Standard/Name`, catalog record name, then
-/// the GUID itself.
-fn display_name(
-    guid: &str,
-    xml_name: Option<&str>,
-    record_name: &str,
-    texts: &GameTexts,
-) -> String {
-    if texts.contains(guid) {
-        let localized = texts.text_for_id(guid);
-        if !localized.trim().is_empty() {
-            return localized;
+/// Ships of installed mods: `LOADPUBLICXML` (60274) applies every installed
+/// ship mod to the working copy of a shipyard.
+fn add_installed_ships(asset_xml: &str, guid: &str, game_dir: &Path) -> Option<String> {
+    let mut document = Document::parse(&format!(
+        "<ModOps><ModOp GUID=\"{guid}\">{asset_xml}</ModOp></ModOps>"
+    ))
+    .ok()?;
+    let mods = game_dir.join("mods");
+    for name in get_anno_mods(game_dir, AnnoModsFilter::WithModToolTag) {
+        let folder = mods.join(name);
+        // MODGETALLBYTYPE (60249): the second line of modtool.tag
+        let ship = fs::read_to_string(folder.join("modtool.tag")).is_ok_and(|tag| {
+            tag.lines()
+                .nth(1)
+                .is_some_and(|line| line.trim() == "Vehicle")
+        });
+        if !ship {
+            continue;
+        }
+        let file = folder.join("data/config/export/main/asset/assets.xml");
+        match fs::read(&file)
+            .map_err(|error| error.to_string())
+            .and_then(|bytes| Document::parse_bytes(&bytes).map_err(|error| error.to_string()))
+        {
+            Ok(patch) => drop(apply_menu_modops(&mut document, &patch)),
+            Err(error) => eprintln!("warning: {}: {error}", file.display()),
         }
     }
-    if let Some(name) = xml_name.map(str::trim).filter(|name| !name.is_empty()) {
-        return name.to_owned();
-    }
-    if !record_name.trim().is_empty() {
-        return record_name.to_owned();
-    }
-    guid.to_owned()
+    let asset = document
+        .descendants_named(document.root_element()?, "Asset")
+        .find(|asset| {
+            document
+                .path_text(*asset, &["Values", "Standard", "GUID"])
+                .is_some_and(|text| text.trim() == guid)
+        })?;
+    serialize_asset_xml(&document, asset).ok()
 }
 
-/// `__LOADPUBLICXML` 60517-60526: `InfoDescription` text from the game text
-/// cache, the inline `Text` asset, or the fallback text `"11143"`.
-fn description_text(loaded: &LoadedCatalog, texts: &GameTexts, guid: &str) -> String {
-    if texts.contains(guid) {
-        let text = texts.text_for_id(guid);
-        if !text.trim().is_empty() {
-            return text;
-        }
-    }
-    if let Some(node) = find_text_element(loaded, guid)
-        && let Some(text) = loaded.document.text_content(node)
-    {
-        let text = text.trim();
-        if !text.is_empty() {
-            return text.to_owned();
-        }
-    }
-    texts.text_for_id("11143")
-}
-
-/// `GETFREEGUID` (57401), remembering the result in `used`.
-fn next_free_guid(
-    loaded: Option<&LoadedCatalog>,
-    allocator: Option<&GuidAllocator>,
-    used: &mut Vec<String>,
-) -> Option<String> {
-    let extra_used: Vec<u32> = used
-        .iter()
-        .filter_map(|guid| guid.trim().parse::<u32>().ok())
-        .collect();
-    let guid = free_guid_with_extra(loaded?, allocator, &extra_used);
-    used.push(guid.clone());
-    Some(guid)
-}
-
-/// `XMLOUTPUTTERRAINTYPE`'s ModOps envelope of `SAVEPUBLIC` (60714-60721,
-/// 61050-61058) with the build-menu ModOps and companion ModOps.
-fn modops_wrapper(
-    guid: &str,
-    asset_xml: &str,
-    build_menu_xml: &str,
-    companion: &[ModOpRequest],
-) -> String {
-    let mut output = String::new();
-    output.push_str("<?xml version=\"1.0\"?>\n");
-    output.push_str("<!-- Author: Pogobuckel -->\n");
-    output.push_str("<ModOps>\n");
-    if is_mod_guid(guid) {
-        output.push_str(&format!(
-            "<ModOp GUID='{PUBLIC_ANCHOR_GUID}' Type=\"addNextSibling\">\n"
-        ));
-    } else {
-        output.push_str(&format!(
-            "<ModOp GUID='{guid}' Type=\"Replace\" Path=\"/\">\n"
-        ));
-    }
-    output.push_str(asset_xml);
-    output.push('\n');
-    output.push_str("</ModOp>\n");
-    let menu_xml = build_menu_xml.trim();
-    if !menu_xml.is_empty() {
-        output.push_str(menu_xml);
-        output.push('\n');
-    }
-    for request in companion {
-        output.push_str(&request.to_xml());
-        output.push('\n');
-    }
-    output.push_str("</ModOps>\n");
-    output
-}
-
-fn check_state(form: &NativeForm, var: &str) -> usize {
-    form.hwnd_by_var(var)
-        .map(|hwnd| unsafe {
-            SendMessageW(hwnd, 0x00F0 /* BM_GETCHECK */, 0, 0) as usize
-        })
-        .unwrap_or(0)
-}
-
-// ---------------------------------------------------------------------------
-// Application state
-// ---------------------------------------------------------------------------
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum PromptAction {
-    CloneObject,
-    InfluenceCostType,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum PostCommit {
-    None,
-    Costs,
-    Maintenance,
-    Picking,
-    Upgrade,
-    ModelLabel,
-}
-
-/// ModOps parts produced by one export (`SAVEPUBLIC` XML part).
-struct ExportOutcome {
+/// What no control holds.
+struct Building {
+    /// The asset that saving starts from.
     asset_xml: String,
-    build_menu_xml: String,
-    menu_string: String,
-    companion: Vec<ModOpRequest>,
-    warnings: Vec<String>,
-    changed: bool,
+    /// `$G_LASTGUID`
+    source_guid: String,
+    template: String,
+    module: String,
+    /// `IconFilename` of the loaded object.
+    icon: String,
+    /// `$YARDARRAY`
+    ships: Vec<String>,
+    /// The ships of the loaded object.
+    loaded_ships: Vec<String>,
+    /// Description as loaded; a changed one gets its own text GUID.
+    loaded_description: String,
+    /// Text GUIDs that belong to this object only.
+    own_texts: Vec<String>,
 }
 
-/// GUI-facing state of one bound public building.
-#[derive(Clone)]
-struct PublicState {
-    /// Backend model + incremental baseline + new-object flag.
-    editor: PublicEditor,
-    /// Baseline at load time; used when exporting a clone of this asset.
-    source_baseline: PublicModel,
-    /// Catalog record of the loaded source asset (`None` for from-scratch).
-    record_index: Option<usize>,
-    /// `$INAME` displayed/edited name.
-    name: String,
-    /// `$IDESC` free description text.
+struct ExportBundle {
+    model: PublicModel,
     description: String,
-    /// `$IGUID_D` description text GUID.
-    description_guid: String,
-    /// Text displayed in `$IDESC` right after bind / clone / export; a
-    /// different `description` allocates a new description GUID on export.
-    baseline_description: String,
-    /// `$IMODELGUID` (resolved via `_tAll` or fallback own GUID).
-    model_guid: String,
-    /// `$BTMODEL` label (`TEXTFORID(model_guid)`).
-    model_label: String,
-    /// `$BTOBJID` cached object-id choice (GUI state; the public asset model
-    /// has no ObjectId field).
-    object_id: String,
-    /// `$ISOUNDGUID` / `$BTSOUND` (GUI state; the public asset model has no
-    /// SoundGuid field, so this is not written on export).
-    sound_guid: String,
-    /// `$IPICKINGASSETGUID` / `$IPICKINGASSET`.
-    picking_guid: String,
-    /// `$IWAREHOUSEUPGRADEGUID` / `$IWAREHOUSEUPGRADE`.
-    upgrade_guid: String,
-    /// `$LTARGETLIST` rows (`[TEXTFORID, GUID]`).
-    effect_rows: Vec<[String; 2]>,
-    /// Trigger panel state (`FINDTRIGGERS`).
-    trigger: TriggerState,
-    /// `$SHIPYARD` grid scroll offset (vehicles index of the first cell).
-    ship_start: usize,
-    /// `$LASTYARDNUM` selected shipyard tile (vehicles index).
-    ship_selected: Option<usize>,
-    /// `$G_LASTGUID`: originally loaded GUID (model/sound default buttons).
-    last_guid: String,
-    /// `Standard/IconFilename` of the loaded asset (non-empty → icon button
-    /// fallback artwork).
-    icon_filename: String,
-}
-
-#[derive(Clone)]
-struct PublicExportBundle {
-    state: PublicState,
     output: String,
-    modtool_data: modtool_features::export::ModToolData,
+    modtool: ModToolData,
     author: String,
-    is_new: bool,
-    changed: bool,
-    warnings: Vec<String>,
+    collector: String,
+    trigger: TriggerState,
     notes: Vec<String>,
-    build_menu_modops: usize,
-    companion_modops: usize,
-    menu_string: String,
-    trigger_collector: String,
 }
 
 pub struct PublicApp {
@@ -675,27 +324,21 @@ pub struct PublicApp {
     loader: CatalogLoader,
     loaded: Option<LoadedCatalog>,
     texts: GameTexts,
-    state: Option<PublicState>,
+    building: Option<Building>,
+    trigger: TriggerState,
+    resolver: Option<Resolver>,
+    /// First shown ship and the ship that the menu acts on.
+    yard_start: usize,
+    yard_selected: Option<usize>,
     current_icon: Option<String>,
-    prompt: Option<Prompt>,
-    prompt_action: Option<PromptAction>,
-    /// In-process native help panel (`INFOBOX` → `HtmlPanel`, F49).
     help_panel: Option<HtmlPanel>,
-    /// In-process model viewer (`$BTMODELVIEW` toggle).
     model_viewer: Option<ModelViewer>,
-    /// One-shot test seam for the modal picker helpers.
-    picker_seam: PickerSeam,
-    /// Test/evidence override for the writable quicksave workspace root.
-    quick_root_override: Option<PathBuf>,
-    /// Test seam: writable `@ScriptDir` for F14 exports.
-    export_root_override: Option<PathBuf>,
-    /// Last F14 `CREATEMOD` request built by an export (test seam).
-    last_create_request: Option<crate::createmod_ui::CreateModRequest>,
-    /// GUIDs allocated in this session (`$G_USEDGUIDS`).
-    used_new_guids: Vec<String>,
-    /// Registered creator GUID range (`--creator` + `--guid-registry`).
-    allocator: Option<GuidAllocator>,
     menu_panel: MenuPanel,
+    picker_seam: PickerSeam,
+    quick_root_override: Option<PathBuf>,
+    export_root_override: Option<PathBuf>,
+    last_create_request: Option<crate::createmod_ui::CreateModRequest>,
+    allocator: Option<GuidAllocator>,
     quit: bool,
     next_editor: Option<EditorKind>,
     started: Instant,
@@ -705,7 +348,7 @@ pub struct PublicApp {
     export_status: Option<String>,
 }
 
-impl crate::history_side::HistoryHost for PublicApp {
+impl HistoryHost for PublicApp {
     fn history_context(&self) -> crate::history_side::HistoryContext<'_> {
         crate::history_side::HistoryContext {
             window: self.form.hwnd,
@@ -713,11 +356,7 @@ impl crate::history_side::HistoryHost for PublicApp {
             resources: &self.resources,
             loaded: self.loaded.as_ref(),
             texts: &self.texts,
-            guid: self
-                .state
-                .as_ref()
-                .map(|m| m.editor.model.guid.clone())
-                .unwrap_or_default(),
+            guid: self.guid(),
         }
     }
 
@@ -727,17 +366,6 @@ impl crate::history_side::HistoryHost for PublicApp {
 }
 
 impl PublicApp {
-    /// Tool windows shared by all editors.
-    fn tools(&self) -> crate::editor_tools::Tools<'_> {
-        crate::editor_tools::Tools {
-            hwnd: self.form.hwnd,
-            lang: self.lang,
-            resources: &self.resources,
-            texts: &self.texts,
-            loaded: self.loaded.as_ref(),
-        }
-    }
-
     pub fn new(opts: LaunchOptions) -> Result<Self, String> {
         let resources = Resources::discover(
             opts.assets.as_deref(),
@@ -757,10 +385,7 @@ impl PublicApp {
             &resources,
             lang,
             CreateOptions {
-                position: match (opts.x, opts.y) {
-                    (Some(x), Some(y)) => Some((x, y)),
-                    _ => None,
-                },
+                position: opts.x.zip(opts.y),
                 owner: None,
                 manual_guid: opts.manual_guid,
                 hidden: true,
@@ -777,19 +402,23 @@ impl PublicApp {
             loader: CatalogLoader::new(),
             loaded: None,
             texts,
-            state: None,
+            building: None,
+            trigger: TriggerState {
+                bind: crate::trigger_panel::bound(),
+                ..TriggerState::default()
+            },
+            resolver: None,
+            yard_start: 0,
+            yard_selected: None,
             current_icon: None,
-            prompt: None,
-            prompt_action: None,
             help_panel: None,
             model_viewer: None,
+            menu_panel: MenuPanel::default(),
             picker_seam: PickerSeam::default(),
             quick_root_override: None,
             export_root_override: None,
             last_create_request: None,
-            used_new_guids: Vec::new(),
             allocator,
-            menu_panel: MenuPanel::default(),
             quit: false,
             next_editor: None,
             started: Instant::now(),
@@ -809,30 +438,81 @@ impl PublicApp {
         Ok(app)
     }
 
-    fn text_for(&self, guid: &str) -> String {
-        if guid.is_empty() {
-            String::new()
-        } else {
-            self.texts.text_for_id(guid)
+    /// 73878-73901
+    fn initialise_controls(&mut self) {
+        let terrain = [
+            "Solid ground",
+            "Coast only",
+            "Water only",
+            "Water and coast",
+        ]
+        .map(|text| translate(self.lang, text));
+        self.form
+            .combo_set_items("$CBTERRAINTYPE", &terrain, Some(0));
+        self.form.listview_set_column_width("$LTARGETLIST", 0, 290);
+        self.form.fit_amount_fonts();
+        self.form.set_text("$LBAPPTITLE", "");
+        self.form.set_image(
+            "$BTMODELVIEW",
+            &self.resources,
+            model_viewer_button_image(false),
+        );
+        crate::trigger_panel::show(&self.form, &self.resources, &self.trigger);
+        self.show_family("");
+        self.with_panel(|panel, host| panel.reload(host));
+        let _ = drain_events();
+    }
+
+    /// Tool windows shared by all editors.
+    fn tools(&self) -> crate::editor_tools::Tools<'_> {
+        crate::editor_tools::Tools {
+            hwnd: self.form.hwnd,
+            lang: self.lang,
+            resources: &self.resources,
+            texts: &self.texts,
+            loaded: self.loaded.as_ref(),
         }
     }
 
-    /// Initial control state from `PUBLIC_EDITOR` 73878-73901 and the
-    /// creation-time hidden state (`UPDATEPUBLICGUI` baseline).
-    fn initialise_controls(&mut self) {
-        let terrain = terrain_items(self.lang);
-        self.form
-            .combo_set_items("$CBTERRAINTYPE", &terrain, Some(0));
-        self.form.fit_amount_fonts();
-        self.form.set_text("$LBAPPTITLE", "");
-        self.form
-            .set_image("$BTTRIGGERBIND", &self.resources, "bt_trigger_bind_d.bmp");
-        self.form
-            .set_image("$BTMODELVIEW", &self.resources, "bt_modelview_d.bmp");
-        let profile = PublicUiProfile::for_template("");
-        self.apply_ui_profile(&profile);
-        self.with_panel(|panel, host| panel.reload(host));
-        let _ = drain_events();
+    /// Icon drawing with this editor's data.
+    fn icons(&self) -> crate::object_icon::IconContext<'_> {
+        crate::object_icon::IconContext {
+            loaded: self.loaded.as_ref(),
+            resources: &self.resources,
+            texts: &self.texts,
+            lang: self.lang,
+        }
+    }
+
+    /// `QUICKLOAD` with this editor's data.
+    fn quick_load(&mut self, request: &QuickRequest<'_>) -> Vec<String> {
+        pick_quick(
+            &mut self.picker_seam,
+            self.form.hwnd,
+            self.lang,
+            &self.resources,
+            self.loaded.as_ref(),
+            &self.texts,
+            request,
+        )
+    }
+
+    fn pick_one(&mut self, filter: &str, tag: i32) -> Option<String> {
+        self.quick_load(&QuickRequest::new(filter, tag))
+            .into_iter()
+            .next()
+    }
+
+    fn ask(&mut self, info: &str, default: &str, centred: bool) -> Option<String> {
+        ask_value(
+            &mut self.picker_seam,
+            self.form.hwnd,
+            self.lang,
+            &self.resources,
+            info,
+            default,
+            centred,
+        )
     }
 
     fn start_loading(&mut self) {
@@ -856,37 +536,22 @@ impl PublicApp {
             .map(|ms| self.started + Duration::from_millis(ms));
         loop {
             self.poll_loader();
-            if self.opts.exit_after_bind && self.bound_once && !self.report_written {
-                self.write_report();
-            }
-            if self.opts.exit_after_bind && self.bound_once {
-                self.quit = true;
-            }
-            if self.quit {
-                break;
-            }
-            if let Some(deadline) = deadline
-                && Instant::now() >= deadline
-            {
-                self.write_report();
-                self.quit = true;
+            let bound = self.opts.exit_after_bind && self.bound_once;
+            if self.quit || bound || deadline.is_some_and(|deadline| Instant::now() >= deadline) {
                 break;
             }
             self.with_panel(|panel, host| panel.tick(host));
             if !pump_messages(15) {
                 break;
             }
-            let events = drain_events();
-            for event in events {
+            for event in drain_events() {
                 self.dispatch(event);
                 if self.quit {
                     break;
                 }
             }
         }
-        if let Some(prompt) = self.prompt.take() {
-            drop(prompt);
-        }
+        self.quit = true;
         if let Some(panel) = self.help_panel.take() {
             panel.close();
         }
@@ -906,935 +571,681 @@ impl PublicApp {
                         self.form.set_text("$LBAPPTITLE", progress.stage.label());
                     }
                 }
-                LoaderEvent::Finished(result) => match *result {
-                    Ok(loaded) => {
-                        self.loaded = Some(loaded);
-                        self.texts = self.resources.load_texts(self.lang).unwrap_or_default();
-                        self.bind_default();
-                        self.form.set_text("$LBAPPTITLE", "");
-                    }
-                    Err(error) => {
-                        self.form.set_text("$LBAPPTITLE", "");
-                        if !self.load_error_reported {
-                            self.load_error_reported = true;
-                            message_box(
-                                self.form.hwnd,
-                                &format!("Could not load assets.xml:\n{error}"),
-                                APP_TITLE,
-                                0x30,
-                            );
+                LoaderEvent::Finished(result) => {
+                    self.form.set_text("$LBAPPTITLE", "");
+                    match *result {
+                        Ok(loaded) => {
+                            self.loaded = Some(loaded);
+                            self.texts = self.resources.load_texts(self.lang).unwrap_or_default();
+                            self.bind_default();
                         }
+                        Err(error) if !self.load_error_reported => {
+                            self.load_error_reported = true;
+                            self.warn(&format!("Could not load assets.xml:\n{error}"));
+                        }
+                        Err(_) => {}
                     }
-                },
+                }
             }
         }
     }
 
-    fn requested_guid(&self) -> String {
-        self.opts
-            .guid
-            .clone()
-            .or_else(|| std::env::var("MODTOOL_GUID").ok())
-            .unwrap_or_else(|| DEFAULT_PUBLIC_GUID.to_owned())
+    fn warn(&self, message: &str) {
+        message_box(self.form.hwnd, message, APP_TITLE, 0x30);
     }
 
     fn bind_default(&mut self) {
         let Some(loaded) = self.loaded.as_ref() else {
             return;
         };
-        let requested = self.requested_guid();
-        let mut record_index = loaded.find_object(&requested);
-        if record_index.is_none() {
-            record_index = loaded
-                .catalog
-                .assets
-                .iter()
-                .position(|asset| asset.guid == DEFAULT_PUBLIC_GUID);
-        }
-        if record_index.is_none() {
-            record_index = loaded.catalog.assets.iter().position(|asset| {
-                PUBLIC_TEMPLATES.contains(&asset.template.as_str())
-                    || PUBLIC_TEMPLATES.contains(&asset.effective_template.as_str())
-                    || PublicFamily::of(&asset.template) != PublicFamily::Other
-                    || PublicFamily::of(&asset.effective_template) != PublicFamily::Other
+        let requested = self
+            .opts
+            .guid
+            .clone()
+            .or_else(|| std::env::var("MODTOOL_GUID").ok())
+            .or_else(|| save_tools::last_object(&self.resources, EditorKind::Public))
+            .unwrap_or_else(|| DEFAULT_PUBLIC_GUID.to_owned());
+        let record = loaded
+            .find_object(&requested)
+            .or_else(|| loaded.find_object(DEFAULT_PUBLIC_GUID))
+            .or_else(|| {
+                loaded
+                    .catalog
+                    .assets
+                    .iter()
+                    .position(|asset| PublicFamily::of(&asset.template) != PublicFamily::Other)
             });
-        }
-        match record_index {
-            Some(index) => {
-                if !self.load_record(index) {
-                    self.form.set_text("$LBAPPTITLE", "");
-                } else {
-                    self.load_quick_state();
-                }
-            }
-            None => {
-                message_box(
-                    self.form.hwnd,
-                    &format!("No public building asset found in the catalog for GUID {requested}."),
-                    APP_TITLE,
-                    0x30,
-                );
-            }
+        if let Some(record) = record {
+            self.load_record(record);
         }
     }
 
-    /// Bind catalog record `record_index`: `LOADPUBLICXML` 60261-60571 with
-    /// the `MENUSUSING` / `GETMODELID` / `GETEFFECTLISTS` cache lookups.
-    fn load_record(&mut self, record_index: usize) -> bool {
-        if let Some(loaded) = self.loaded.as_mut() {
-            loaded.restore_record(record_index);
-        }
-        let Some(loaded) = self.loaded.as_ref() else {
+    // Loading ----------------------------------------------------------------
+
+    /// `LOADPUBLICXML` (60261)
+    fn load_record(&mut self, record: usize) -> bool {
+        let _wait = WaitCursor::new();
+        let Some(loaded) = self.loaded.as_mut() else {
             return false;
         };
-        let Some(record) = loaded.catalog.assets.get(record_index) else {
-            return false;
+        loaded.restore_record(record);
+        let guid = loaded.catalog.assets[record].guid.clone();
+        let read = || -> Result<(String, PublicModel), String> {
+            let (document, node) = asset_copy(loaded, &guid)?;
+            let mut xml =
+                serialize_asset_xml(&document, node).map_err(|error| error.to_string())?;
+            let mut model = PublicModel::load(&document, node);
+            if model.template == "Shipyard"
+                && crate::paths::uses_home()
+                && let Some(patched) =
+                    add_installed_ships(&xml, &guid, &crate::paths::game_dir(&self.resources))
+            {
+                let document = Document::parse(&patched).map_err(|error| error.to_string())?;
+                let node = document.root_element().ok_or("empty asset")?;
+                model = PublicModel::load(&document, node);
+                xml = patched;
+            }
+            Ok((xml, model))
         };
-        let Some(node) = loaded.index.node_for_record(record_index, record) else {
-            message_box(
-                self.form.hwnd,
-                &format!("no <Asset> node found for catalog record #{record_index}"),
-                APP_TITLE,
-                0x30,
-            );
-            return false;
-        };
-        let guid = record.guid.clone();
-        let record_name = record.name.clone();
-        let editor_files = self.resources.editor_files.clone();
-        let mut editor = match PublicEditor::load_node(&loaded.document, node) {
-            Ok(editor) => editor,
+        let (asset_xml, model) = match read() {
+            Ok(read) => read,
             Err(error) => {
-                message_box(
-                    self.form.hwnd,
-                    &format!("Could not bind public building asset: {error}"),
-                    APP_TITLE,
-                    0x30,
-                );
+                message_box(self.form.hwnd, &error, "ERROR", 0x30);
                 return false;
             }
         };
-        // LOADPUBLICXML 60261-60303 + load_with_lookup lookups.
-        let menus = menu_use(
-            loaded,
-            editor_files.as_deref(),
-            &guid,
-            false,
-            &self.texts,
-            self.lang,
-        );
-        let menu_guids: Vec<String> = menus.rows.iter().map(|row| row[3].clone()).collect();
-        editor.model.build_menu = build_menu_rows_from_menus(&menu_guids, &guid);
-        editor.model.model_guid = if let Some(filename) = editor.model.model_filename.clone() {
-            resolve_model_guid(editor_files.as_deref(), &filename).or_else(|| Some(guid.clone()))
-        } else {
-            Some(guid.clone())
-        };
-        let effect_ids = get_effect_lists(editor_files.as_deref(), &guid);
-        editor.model.effect_lists = effect_ids.clone();
-        editor.baseline = editor.model.clone();
-
-        let mut used = std::mem::take(&mut self.used_new_guids);
-        if is_mod_guid(&guid) && !used.iter().any(|entry| entry == &guid) {
-            used.push(guid.clone());
-        }
-        let mut description_guid = editor
-            .model
-            .standard
-            .info_description
-            .clone()
-            .map(|value| value.trim().to_owned())
-            .filter(|value| !value.is_empty())
-            .unwrap_or_default();
-        let mut fresh_description = false;
-        if description_guid.is_empty() {
-            // __LOADPUBLICXML 60521-60525: GETFREEGUID + ADDTEXT(val, "").
-            if let Some(new_guid) = next_free_guid(Some(loaded), self.allocator.as_ref(), &mut used)
-            {
-                description_guid = new_guid.clone();
-                editor.model.standard.info_description = Some(new_guid);
-                fresh_description = true;
-            }
-        }
-        self.used_new_guids = used;
-
-        let description = if fresh_description {
-            String::new()
-        } else {
-            description_text(loaded, &self.texts, &description_guid)
-        };
-        let name = display_name(
-            &guid,
-            editor.model.standard.name.as_deref(),
-            &record_name,
-            &self.texts,
-        );
-        let model_guid = editor
-            .model
-            .model_guid
-            .clone()
-            .unwrap_or_else(|| guid.clone());
-        let model_label = self.text_for(&model_guid);
-        let picking_guid = editor.model.picking_asset.clone().unwrap_or_default();
-        let upgrade_guid = editor.model.upgrade_guid.clone().unwrap_or_default();
-        let effect_rows: Vec<[String; 2]> = effect_ids
-            .iter()
-            .map(|id| [self.text_for(id), id.clone()])
-            .collect();
-        let trigger = load_trigger_state(editor_files.as_deref(), &guid, &self.texts);
-        let icon_filename = editor
-            .model
-            .standard
-            .icon_filename
-            .clone()
-            .unwrap_or_default();
-        let source_baseline = editor.baseline.clone();
-        let state = PublicState {
-            editor,
-            source_baseline,
-            record_index: Some(record_index),
-            name,
-            baseline_description: description.clone(),
-            description,
-            description_guid,
-            model_guid,
-            model_label,
-            object_id: String::new(),
-            sound_guid: guid.clone(),
-            picking_guid,
-            upgrade_guid,
-            effect_rows,
-            trigger,
-            ship_start: 0,
-            ship_selected: None,
-            last_guid: guid,
-            icon_filename,
-        };
-        self.current_icon = None;
-        self.add_to_history(&state.last_guid);
-        self.state = Some(state);
-        self.bound_once = true;
-        self.sync_form_from_model();
-        self.menu_panel = MenuPanel::default();
-        self.with_panel(|panel, host| panel.object_loaded(host, &menus.rows));
-        self.form.set_text("$LBAPPTITLE", "");
+        write_current_asset(&self.resources, &guid, &asset_xml);
+        self.show_building(model, asset_xml);
         true
     }
 
-    // -----------------------------------------------------------------
-    // Model -> form
-    // -----------------------------------------------------------------
-
-    fn template_for_guid(&self, guid: &str) -> String {
-        let Some(loaded) = self.loaded.as_ref() else {
-            return String::new();
+    /// `__LOADPUBLICXML` (60305) and the steps after it.
+    fn show_building(&mut self, mut model: PublicModel, asset_xml: String) {
+        let guid = model.guid.clone();
+        let editor_files = self.resources.editor_files.clone();
+        let mut own_texts = Vec::new();
+        if model.description_guid.is_empty()
+            && let Some(loaded) = self.loaded.as_ref()
+        {
+            // 60521
+            let used: Vec<u32> = guid.parse().into_iter().collect();
+            model.description_guid = free_guid_with_extra(loaded, self.allocator.as_ref(), &used);
+            self.texts.insert(&model.description_guid, "");
+            own_texts.push(model.description_guid.clone());
+        }
+        let name = self.texts.text_for_id(&guid);
+        if name != guid {
+            model.name = name;
+        }
+        self.trigger = TriggerState {
+            bind: crate::trigger_panel::bound(),
+            ..TriggerState::default()
         };
-        loaded
-            .catalog
-            .assets
-            .iter()
-            .find(|asset| asset.guid == guid)
-            .map(|asset| {
-                if asset.effective_template.is_empty() {
-                    asset.template.clone()
-                } else {
-                    asset.effective_template.clone()
-                }
+        if crate::paths::uses_home()
+            && let Some(trigger) = save_tools::find_triggers(
+                self.form.hwnd,
+                self.lang,
+                &self.resources,
+                &self.texts,
+                &guid,
+                &self.trigger,
+                AssetPoolScope::Default,
+                false,
+            )
+        {
+            self.trigger = trigger;
+        }
+        let mut menus = self
+            .loaded
+            .as_ref()
+            .map(|loaded| {
+                let files = editor_files.as_deref();
+                menu_use(loaded, files, &guid, false, &self.texts, self.lang).rows
             })
-            .unwrap_or_default()
+            .unwrap_or_default();
+        let mut effects = get_effect_lists(editor_files.as_deref(), &guid);
+        // LOADMODTOOLDATA (48852)
+        let block = save_tools::load_modtool_block(editor_files.as_deref(), &guid);
+        if let Some(block) = &block {
+            save_tools::show_modtool_block(&self.form, self.lang, block);
+            if let Some(state) = &block.data.trigger_state {
+                self.trigger = trigger_state_from_output(state, &self.texts);
+                self.trigger.bind = crate::trigger_panel::bound();
+            }
+            if let Some(regions) = &block.data.regions {
+                model.regions = RegionSet::from_region_string(regions);
+            }
+            if block.data.menu_string.is_some() {
+                menus = block
+                    .menu
+                    .iter()
+                    .map(|entry| {
+                        menu_panel::row(
+                            &entry.menu_guid,
+                            &entry.entry_guid,
+                            InsertMode::from_flag(entry.action as i64),
+                            entry.default_position.trim().parse().unwrap_or(1),
+                            &self.texts,
+                            self.lang,
+                        )
+                    })
+                    .collect();
+            }
+            if !block.data.effect_lists.is_empty() {
+                effects = block.data.effect_lists.clone();
+            }
+        }
+        // 60547-60559: the object itself when no model is known
+        let model_guid = self
+            .loaded
+            .as_ref()
+            .filter(|_| !model.model_file.is_empty())
+            .and_then(|loaded| {
+                model_guid_for_file(loaded, editor_files.as_deref(), &model.model_file)
+            })
+            .unwrap_or_else(|| guid.clone());
+
+        self.current_icon = None;
+        self.yard_start = 0;
+        self.yard_selected = None;
+        self.building = Some(Building {
+            asset_xml,
+            source_guid: guid.clone(),
+            template: model.template.clone(),
+            module: model.module.clone(),
+            icon: if !model.icon.is_empty() || model.output.is_empty() {
+                model.icon.clone()
+            } else {
+                // 60435: power plants and heaters without a picture of their own
+                self.icons().icon_name(&model.output).unwrap_or_default()
+            },
+            ships: model.ships.clone(),
+            loaded_ships: model.ships.clone(),
+            loaded_description: String::new(),
+            own_texts,
+        });
+        self.show(&model);
+        self.set_model_guid(&model_guid);
+        self.set_sound(&guid);
+        self.show_effects(&effects);
+        let description = self.texts.text_for_id(&model.description_guid);
+        self.form.set_text("$IDESC", &description);
+        let shown = self.form.text("$IDESC");
+        if let Some(building) = self.building.as_mut() {
+            building.loaded_description = shown;
+        }
+        crate::trigger_panel::show(&self.form, &self.resources, &self.trigger);
+        self.check_resolver();
+        self.show_family(&model.template);
+        self.menu_panel = MenuPanel::default();
+        self.with_panel(|panel, host| panel.object_loaded(host, &menus));
+        self.bound_once = true;
+        if crate::paths::uses_home() {
+            let home = crate::paths::home(&self.resources);
+            save_tools::remember_last_object(&home, EditorKind::Public, &guid);
+        }
+        self.load_quick_state();
+        // LOADGENERAL (52075)
+        self.form.set_focus_var("$DEFIMPORT");
+        let _ = drain_events();
+        self.add_to_history(&guid);
     }
 
-    /// `UPDATEPUBLICGUI` 59997-60208 baseline profile (visibility, labels,
-    /// warehouse-2 enable state, effect list / assembly visibility).
-    fn apply_ui_profile(&self, profile: &PublicUiProfile) {
+    /// Write `model` into the controls.
+    fn show(&mut self, model: &PublicModel) {
         let form = &self.form;
-        let lang = self.lang;
-        // Never shown by the original (`LBLWAREHOUSE4/6`, `IWAREHOUSE4/6`,
-        // `CWAREHOUSE4`).
-        for var in [
-            "$LBLWAREHOUSE4",
-            "$IWAREHOUSE4",
-            "$CWAREHOUSE4",
-            "$LBLWAREHOUSE6",
-            "$IWAREHOUSE6",
-        ] {
-            form.set_visible_var(var, false);
+        let name_and_guid = |guid: &str| format!("{} ({guid})", self.texts.text_for_id(guid));
+        show_guid(&self.form, &model.guid);
+        form.set_text("$INAME", &model.name);
+        form.set_text("$IGUID_D", &model.description_guid);
+        form.set_text("$BTTEMPLATE", &model.template);
+        form.set_text("$BTOBJID", "");
+        let regions = model.regions;
+        let checked = [
+            regions.moderate,
+            regions.colony01,
+            regions.arctic,
+            regions.africa,
+        ];
+        for (var, on) in REGIONS.into_iter().zip(checked) {
+            form.set_checked(var, on);
         }
-        let visibility: [(&str, bool); 52] = [
-            ("$LBLWAREHOUSE1", profile.show_warehouse1),
-            ("$IWAREHOUSE1", profile.show_warehouse1),
-            ("$LBLWAREHOUSE2", profile.show_warehouse2),
-            ("$IWAREHOUSE2", profile.show_warehouse2),
-            ("$LBLWAREHOUSE3", profile.show_warehouse3),
-            // Guildhouse-like templates show the label ("Allow overlapping")
-            // and $CWAREHOUSE3 but never $IWAREHOUSE3 (60194-60196).
+        form.combo_select("$CBTERRAINTYPE", model.terrain as usize);
+        form.set_enabled_var("$CADDDECAL", model.terrain != TerrainType::Terrain);
+        form.set_checked("$CADDDECAL", model.decals);
+        for (index, cost) in model.costs.iter().enumerate() {
+            let number = index + 1;
+            form.set_text(&format!("$IINGREDIENTGUID{number}"), &cost.guid);
+            form.set_text(&format!("$IAMOUNT{number}"), &cost.amount);
+        }
+        for (index, cost) in model.maintenance.iter().enumerate() {
+            let number = index + 1;
+            form.set_text(&format!("$IMAINTENANCEGUID{number}"), &cost.guid);
+            form.set_text(&format!("$IMAINTENANCEAMOUNT{number}"), &cost.amount);
+        }
+        form.set_text("$BTCHOOSEINFLUENCECOSTTYPE", &model.influence_type);
+        form.set_text("$IINFLUENCECOSTPOINTS", &model.influence_points);
+        for (index, text) in model.warehouse.iter().enumerate() {
+            form.set_text(&format!("$IWAREHOUSE{}", index + 1), text);
+        }
+        for (button, hidden, guid) in [
+            ("$IPICKINGASSET", "$IPICKINGASSETGUID", &model.picking_asset),
             (
+                "$IWAREHOUSEUPGRADE",
+                "$IWAREHOUSEUPGRADEGUID",
+                &model.upgrade,
+            ),
+        ] {
+            form.set_text(hidden, guid);
+            if guid.is_empty() {
+                form.set_text(button, "---");
+                form.update_tip(button, "");
+            } else {
+                form.set_text(button, &self.texts.text_for_id(guid));
+                form.update_tip(button, &name_and_guid(guid));
+            }
+        }
+        form.set_text("$IFULLSATISFACTIONDISTANCE", &model.full_distance);
+        form.set_text("$INOSATISFACTIONDISTANCE", &model.no_distance);
+        form.set_checked("$CWAREHOUSE3", model.overlap);
+        form.set_text("$IOUTPUTGUID", &model.output);
+        form.set_text("$BTINPUT1", &model.input_amount);
+        form.set_text("$BTSTORAGE1", &model.storage_amount);
+        form.set_text("$IOUTPUTPOWERGUID", &model.output_power);
+        form.set_text("$IRESOLVERCOUNT", &model.resolver_count);
+        for (index, service) in model.services.iter().enumerate() {
+            let number = index + 1;
+            form.set_text(&format!("$BTSERVICEVALUE{number}"), &service.value);
+            form.set_text(&format!("$BTSERVICEDISTANCE{number}"), &service.distance);
+        }
+        form.set_checked("$CNEEDSPOWER", model.needs_power);
+        self.resolver = model.resolver;
+        self.draw_pictures();
+    }
+
+    /// Draw every picture button from the GUID that belongs to it.
+    fn draw_pictures(&self) {
+        let form = &self.form;
+        let icons = self.icons();
+        let pairs = (1..=6)
+            .map(|n| (format!("$BTINGREDIENT{n}"), format!("$IINGREDIENTGUID{n}")))
+            .chain((1..=2).map(|n| {
+                (
+                    format!("$BTMAINTENANCE{n}"),
+                    format!("$IMAINTENANCEGUID{n}"),
+                )
+            }))
+            .chain([
+                ("$BTOUTPUT".to_owned(), "$IOUTPUTGUID".to_owned()),
+                ("$BTOUTPUTPOWER".to_owned(), "$IOUTPUTPOWERGUID".to_owned()),
+            ]);
+        for (button, hidden) in pairs {
+            let guid = form.text(&hidden);
+            if guid.is_empty() {
+                icons.set_res_png(form, &button, DEFAULT_BACKDROP);
+                form.set_text(&button, "");
+                form.update_tip(&button, "");
+            } else {
+                icons.set_png(form, &button, &guid, DEFAULT_BACKDROP);
+            }
+        }
+        let power = form.text("$IOUTPUTPOWERGUID");
+        let (title, name) = if power.is_empty() {
+            Default::default()
+        } else {
+            let title = translate(self.lang, "PublicServiceOutputs");
+            (title, self.texts.text_for_id(&power))
+        };
+        form.set_text("$LBLOUTPUTPOWER_TEXT1", &title);
+        form.set_text("$LBLOUTPUTPOWER_TEXT2", &name);
+        let icon = self.current_icon_path().unwrap_or_default();
+        icons.update_icon(form, &icon, DEFAULT_BACKDROP);
+        self.draw_shipyard();
+    }
+
+    /// Read the controls (`SAVEPUBLIC`, 60688-60985).
+    fn read_form(&self) -> Option<PublicModel> {
+        let building = self.building.as_ref()?;
+        let form = &self.form;
+        let text = |var: &str| form.text(var).trim().to_owned();
+        let numbered = |var: &str, index: usize| text(&format!("{var}{}", index + 1));
+        Some(PublicModel {
+            guid: text("$IGUID"),
+            template: building.template.clone(),
+            name: form.text("$INAME"),
+            description_guid: text("$IGUID_D"),
+            icon: building.icon.clone(),
+            model_file: String::new(),
+            regions: self.regions(),
+            terrain: match form.combo_selected("$CBTERRAINTYPE") {
+                Some(1) => TerrainType::Coast,
+                Some(2) => TerrainType::WaterExcludingCoast,
+                Some(3) => TerrainType::WaterIncludingCoast,
+                _ => TerrainType::Terrain,
+            },
+            decals: form.is_checked("$CADDDECAL"),
+            influence_type: text("$BTCHOOSEINFLUENCECOSTTYPE"),
+            influence_points: text("$IINFLUENCECOSTPOINTS"),
+            costs: std::array::from_fn(|index| Amount {
+                guid: numbered("$IINGREDIENTGUID", index),
+                amount: numbered("$IAMOUNT", index),
+            }),
+            maintenance: std::array::from_fn(|index| Amount {
+                guid: numbered("$IMAINTENANCEGUID", index),
+                amount: numbered("$IMAINTENANCEAMOUNT", index),
+            }),
+            warehouse: std::array::from_fn(|index| numbered("$IWAREHOUSE", index)),
+            picking_asset: text("$IPICKINGASSETGUID"),
+            upgrade: text("$IWAREHOUSEUPGRADEGUID"),
+            full_distance: text("$IFULLSATISFACTIONDISTANCE"),
+            no_distance: text("$INOSATISFACTIONDISTANCE"),
+            overlap: form.is_checked("$CWAREHOUSE3"),
+            output: text("$IOUTPUTGUID"),
+            input_amount: text("$BTINPUT1"),
+            storage_amount: text("$BTSTORAGE1"),
+            output_power: text("$IOUTPUTPOWERGUID"),
+            resolver: self.resolver,
+            resolver_count: text("$IRESOLVERCOUNT"),
+            services: std::array::from_fn(|index| Influence {
+                value: numbered("$BTSERVICEVALUE", index),
+                distance: numbered("$BTSERVICEDISTANCE", index),
+            }),
+            ships: building.ships.clone(),
+            needs_power: form.is_checked("$CNEEDSPOWER"),
+            module: building.module.clone(),
+        })
+    }
+
+    fn guid(&self) -> String {
+        self.form.text("$IGUID").trim().to_owned()
+    }
+
+    fn regions(&self) -> RegionSet {
+        let [moderate, colony01, arctic, africa] = REGIONS.map(|var| self.form.is_checked(var));
+        RegionSet {
+            moderate,
+            colony01,
+            arctic,
+            africa,
+        }
+    }
+
+    fn set_model_guid(&self, guid: &str) {
+        self.form
+            .set_text("$BTMODEL", &self.texts.text_for_id(guid));
+        self.form.set_text("$IMODELGUID", guid);
+        self.form.update_tip("$BTMODEL", guid);
+    }
+
+    fn set_sound(&self, guid: &str) {
+        self.form
+            .set_text("$BTSOUND", &self.texts.text_for_id(guid));
+        self.form.set_text("$ISOUNDGUID", guid);
+    }
+
+    fn show_effects(&self, guids: &[String]) {
+        self.form.listview_clear("$LTARGETLIST");
+        self.add_effects(guids);
+    }
+
+    fn add_effects(&self, guids: &[String]) {
+        for guid in guids {
+            let row = [self.texts.text_for_id(guid), guid.clone()];
+            self.form.listview_add_row("$LTARGETLIST", &row);
+        }
+    }
+
+    /// `UPDATEPUBLICGUI` (59997): show the controls of this kind of building.
+    fn show_family(&self, template: &str) {
+        use PublicFamily::*;
+        let form = &self.form;
+        let family = PublicFamily::of(template);
+        let show = |on: bool, vars: &[&str]| {
+            for var in vars {
+                form.set_visible_var(var, on);
+            }
+        };
+        let label = |var: &str, text: &str| {
+            let text = if text.is_empty() {
+                String::new()
+            } else {
+                translate(self.lang, text)
+            };
+            form.set_text(var, &text);
+        };
+        let storage = matches!(family, Pier | Warehouse);
+        let supplied = matches!(family, Powerplant | Heater);
+        show(
+            false,
+            &[
+                "$LBLWAREHOUSE4",
+                "$IWAREHOUSE4",
+                "$CWAREHOUSE4",
+                "$LBLWAREHOUSE6",
+                "$IWAREHOUSE6",
+            ],
+        );
+        show(
+            storage,
+            &[
+                "$LBLWAREHOUSE1",
+                "$IWAREHOUSE1",
+                "$LBLWAREHOUSE2",
+                "$IWAREHOUSE2",
                 "$IWAREHOUSE3",
-                profile.show_warehouse3 && !profile.show_warehouse3_checkbox,
-            ),
-            ("$CWAREHOUSE3", profile.show_warehouse3_checkbox),
-            ("$LBLWAREHOUSEUPGRADE", profile.show_warehouse_upgrade),
-            ("$IWAREHOUSEUPGRADE", profile.show_warehouse_upgrade),
-            ("$IWAREHOUSENEXT", profile.show_warehouse_next),
-            ("$LBLPICKINGASSET", profile.show_picking_asset),
-            ("$IPICKINGASSET", profile.show_picking_asset),
-            ("$IPICKINGASSETLOAD", profile.show_picking_asset_load),
-            ("$PCULTURE", profile.show_culture),
-            ("$EFFLABEL", profile.show_effects_label),
-            (
-                "$LBLFULLSATISFACTIONDISTANCE",
-                profile.show_full_satisfaction_label,
-            ),
-            ("$IFULLSATISFACTIONDISTANCE", profile.show_full_satisfaction),
-            (
-                "$LBLNOSATISFACTIONDISTANCE",
-                profile.show_no_satisfaction_label,
-            ),
-            ("$INOSATISFACTIONDISTANCE", profile.show_no_satisfaction),
-            ("$LBLDISTANCE", profile.show_distance_label),
-            ("$LBLRESOLVER", profile.show_resolver),
-            ("$CPOLICE", profile.show_resolver),
-            ("$CHOSPITAL", profile.show_resolver),
-            ("$CFIRE", profile.show_resolver),
-            ("$CPOLAR", profile.show_resolver),
-            ("$LBLRESOLVERCOUNT", profile.show_resolver),
-            ("$IRESOLVERCOUNT", profile.show_resolver),
-            ("$BTINPUT1", profile.show_input1),
-            ("$BTSTORAGE1", profile.show_storage1),
-            ("$BTOUTPUT", profile.show_output),
-            ("$LBLSERVICE1", profile.show_service_slots),
-            ("$LBLSERVICE2", profile.show_service_slots),
-            ("$LBLSERVICE3", profile.show_service_slots),
-            ("$LBLSERVICE4", profile.show_service_slots),
-            ("$LBLSERVICE5", profile.show_service_slots),
-            ("$BTSERVICEDISTANCE0", profile.show_service_slots),
-            ("$BTSERVICEDISTANCE1", profile.show_service_slots),
-            ("$BTSERVICEDISTANCE2", profile.show_service_slots),
-            ("$BTSERVICEDISTANCE3", profile.show_service_slots),
-            ("$BTSERVICEDISTANCE4", profile.show_service_slots),
-            ("$BTSERVICEDISTANCE5", profile.show_service_slots),
-            ("$BTSERVICEVALUE0", profile.show_service_slots),
-            ("$BTSERVICEVALUE1", profile.show_service_slots),
-            ("$BTSERVICEVALUE2", profile.show_service_slots),
-            ("$BTSERVICEVALUE3", profile.show_service_slots),
-            ("$BTSERVICEVALUE4", profile.show_service_slots),
-            ("$BTSERVICEVALUE5", profile.show_service_slots),
-            ("$LBLOUTPUTPOWER", profile.show_output_power),
-            ("$LBLOUTPUTPOWER_TEXT1", profile.show_output_power),
-            ("$LBLOUTPUTPOWER_TEXT2", profile.show_output_power),
-            ("$BTOUTPUTPOWER", profile.show_output_power),
-            ("$BTSWITCHLANG", true),
-        ];
-        for (var, show) in visibility {
-            form.set_visible_var(var, show);
-        }
-        // SHOWASSEMBLY / HIDEASSEMBLY (74772-74797).
-        for var in [
-            "$LBYARD",
-            "$BTRESTOREYARD",
-            "$BTSHIPYARDUP",
-            "$BTSHIPYARDDOWN",
-            "$CNEEDSPOWER",
-        ] {
-            form.set_visible_var(var, profile.show_assembly);
-        }
-        for index in 0..9 {
-            form.set_visible_var(&format!("$SHIPYARD[{index}]"), profile.show_assembly);
-        }
-        // FARMSHOWEFFECTSLIST / FARMHIDEEFFECTSLIST (66140-66159).
-        for var in [
-            "$G_EFF_LABEL",
-            "$BTTARGETCLEAR",
-            "$BTTARGETDEL",
-            "$BTTARGETDEF",
-            "$BTPEEK",
-            "$BTADDTARGETGROUP",
-            "$BTHELPTARGETLIST",
-            "$LTARGETLIST",
-        ] {
-            form.set_visible_var(var, !profile.hide_effect_list);
-        }
-        form.set_text("$EFFLABEL", &translate(lang, profile.effects_label));
-        form.set_text(
-            "$LBLFULLSATISFACTIONDISTANCE",
-            &translate(lang, profile.label_full_satisfaction),
+                "$LBLWAREHOUSEUPGRADE",
+                "$IWAREHOUSEUPGRADE",
+                "$IWAREHOUSENEXT",
+                "$LBLPICKINGASSET",
+                "$IPICKINGASSET",
+                "$IPICKINGASSETLOAD",
+            ],
         );
-        form.set_text(
-            "$LBLNOSATISFACTIONDISTANCE",
-            &translate(lang, profile.label_no_satisfaction),
+        show(storage || family == Guildhouse, &["$LBLWAREHOUSE3"]);
+        show(family == Guildhouse, &["$CWAREHOUSE3"]);
+        show(
+            storage || matches!(family, Culture | Guildhouse),
+            &["$PCULTURE"],
         );
-        form.set_text("$LBLDISTANCE", &translate(lang, profile.label_distance));
-        if !profile.label_warehouse1.is_empty() {
-            form.set_text("$LBLWAREHOUSE1", &translate(lang, profile.label_warehouse1));
-        }
-        if !profile.label_warehouse2.is_empty() {
-            form.set_text("$LBLWAREHOUSE2", &translate(lang, profile.label_warehouse2));
-        }
-        if profile.show_warehouse3 {
-            // Warehouse/pier keep the creation caption "Current tier"; only
-            // Guildhouse-like templates override it with "Allow overlapping".
-            let label = if profile.label_warehouse3.is_empty() {
-                translate(lang, "Current tier")
-            } else {
-                translate(lang, profile.label_warehouse3)
-            };
-            form.set_text("$LBLWAREHOUSE3", &label);
-        }
-        // Baseline enables warehouse-2 controls; only HarborDepot /
-        // DocklandStorageModule disable them (60059-60060, 60088-60091,
-        // 60111-60114).
-        form.set_enabled_var("$LBLWAREHOUSE2", profile.warehouse2_enabled);
-        form.set_enabled_var("$IWAREHOUSE2", profile.warehouse2_enabled);
-    }
-
-    /// `XMLGETCOSTSFARMSFACTORIES` 51196-51256 cost/maintenance/influence
-    /// controls.
-    fn sync_costs_and_maintenance(&self, state: &PublicState) {
-        let model = &state.editor.model;
-        let form = &self.form;
-        for index in 0..6 {
-            let item = model.costs.get(index).cloned().unwrap_or_default();
-            let explicit = item
-                .ingredient
-                .clone()
-                .map(|value| value.trim().to_owned())
-                .filter(|value| !value.is_empty());
-            let effective =
-                effective_cost_ingredient(model.region.africa, index, &item).unwrap_or_default();
-            let has_amount = item
-                .amount
-                .as_deref()
-                .is_some_and(|value| !value.trim().is_empty());
-            // Deviation: keep an explicit Ingredient visible even when the
-            // legacy both-nonempty condition blanked it.
-            let display_guid = if let Some(ingredient) = &explicit {
-                ingredient.clone()
-            } else if has_amount {
-                effective
-            } else {
-                String::new()
-            };
-            let mut amount = item.amount.clone().unwrap_or_default();
-            if autoit_int(&amount) == 0 {
-                amount.clear();
+        show(
+            matches!(family, Culture | Service | Powerplant | Guildhouse | Heater),
+            &["$LBLFULLSATISFACTIONDISTANCE", "$IFULLSATISFACTIONDISTANCE"],
+        );
+        show(
+            matches!(family, Culture | Service | Powerplant | Guildhouse),
+            &["$LBLNOSATISFACTIONDISTANCE", "$INOSATISFACTIONDISTANCE"],
+        );
+        show(
+            matches!(family, Service | Powerplant | Guildhouse | Heater),
+            &["$LBLDISTANCE"],
+        );
+        show(
+            family == Institution,
+            &[
+                "$LBLRESOLVER",
+                "$CPOLICE",
+                "$CHOSPITAL",
+                "$CFIRE",
+                "$CPOLAR",
+                "$LBLRESOLVERCOUNT",
+                "$IRESOLVERCOUNT",
+                "$BTSERVICEDISTANCE0",
+                "$BTSERVICEVALUE0",
+            ],
+        );
+        for number in 1..=5 {
+            for var in ["$LBLSERVICE", "$BTSERVICEDISTANCE", "$BTSERVICEVALUE"] {
+                form.set_visible_var(&format!("{var}{number}"), family == Institution);
             }
-            let n = index + 1;
-            form.set_text(&format!("$IINGREDIENTGUID{n}"), &display_guid);
-            form.set_text(&format!("$IAMOUNT{n}"), &amount);
-            self.icons().set_png(
-                form,
-                &format!("$BTINGREDIENT{n}"),
-                if amount.is_empty() { "" } else { &display_guid },
-                "back_factory.bmp",
-            );
         }
-        for index in 0..2 {
-            let item = model.maintenances.get(index).cloned().unwrap_or_default();
-            let product = item.product.clone().unwrap_or_default();
-            let n = index + 1;
-            form.set_text(&format!("$IMAINTENANCEGUID{n}"), &product);
-            form.set_text(
-                &format!("$IMAINTENANCEAMOUNT{n}"),
-                item.amount.as_deref().unwrap_or(""),
-            );
-            self.icons().set_png(
-                form,
-                &format!("$BTMAINTENANCE{n}"),
-                &product,
-                "back_factory.bmp",
-            );
-        }
-        form.set_text(
-            "$BTCHOOSEINFLUENCECOSTTYPE",
-            model.influence_cost_type.as_deref().unwrap_or("None"),
+        show(supplied, &["$BTINPUT1", "$BTSTORAGE1"]);
+        show(supplied || family == Service, &["$BTOUTPUT"]);
+        show(
+            family == Powerplant,
+            &[
+                "$LBLOUTPUTPOWER",
+                "$LBLOUTPUTPOWER_TEXT1",
+                "$LBLOUTPUTPOWER_TEXT2",
+                "$BTOUTPUTPOWER",
+            ],
         );
-        form.set_text(
-            "$IINFLUENCECOSTPOINTS",
-            model.influence_cost_points.as_deref().unwrap_or("1"),
+        // SHOWASSEMBLY (74772)
+        let yard = family == Shipyard;
+        show(
+            yard,
+            &[
+                "$LBYARD",
+                "$BTRESTOREYARD",
+                "$BTSHIPYARDUP",
+                "$BTSHIPYARDDOWN",
+                "$CNEEDSPOWER",
+            ],
         );
-    }
-
-    /// Icon drawing with this editor's data.
-    fn icons(&self) -> crate::object_icon::IconContext<'_> {
-        crate::object_icon::IconContext {
-            loaded: self.loaded.as_ref(),
-            resources: &self.resources,
-            texts: &self.texts,
-            lang: self.lang,
+        for index in 0..CELLS {
+            form.set_visible_var(&format!("$SHIPYARD[{index}]"), yard);
         }
-    }
+        // FARMSHOWEFFECTSLIST (66140)
+        show(
+            family != Research,
+            &[
+                "$G_EFF_LABEL",
+                "$BTTARGETCLEAR",
+                "$BTTARGETDEL",
+                "$BTTARGETDEF",
+                "$BTPEEK",
+                "$BTADDTARGETGROUP",
+                "$BTHELPTARGETLIST",
+                "$LTARGETLIST",
+            ],
+        );
 
-    fn text_fallback(&self, guid: &str) -> String {
-        self.texts.text_for_id(guid.trim())
-    }
-
-    /// Lightweight cost/maintenance refresh after an in-place edit: only the
-    /// ingredient button images/tooltips change; the text inputs are left
-    /// untouched so typing does not lose the caret or clear a typed "0".
-    fn refresh_cost_visuals(&self, state: &PublicState) {
-        let model = &state.editor.model;
-        let form = &self.form;
-        for index in 0..6 {
-            let item = model.costs.get(index).cloned().unwrap_or_default();
-            let explicit = item
-                .ingredient
-                .clone()
-                .map(|value| value.trim().to_owned())
-                .filter(|value| !value.is_empty());
-            let has_amount = item
-                .amount
-                .as_deref()
-                .is_some_and(|value| !value.trim().is_empty());
-            let display_guid = if let Some(ingredient) = &explicit {
-                ingredient.clone()
-            } else if has_amount {
-                effective_cost_ingredient(model.region.africa, index, &item).unwrap_or_default()
-            } else {
-                String::new()
-            };
-            let n = index + 1;
-            self.icons().set_png(
-                form,
-                &format!("$BTINGREDIENT{n}"),
-                if item
-                    .amount
-                    .as_deref()
-                    .is_none_or(|value| autoit_int(value) == 0)
-                {
-                    ""
-                } else {
-                    &display_guid
-                },
-                "back_factory.bmp",
-            );
-        }
-        for index in 0..2 {
-            let item = model.maintenances.get(index).cloned().unwrap_or_default();
-            let product = item.product.clone().unwrap_or_default();
-            let n = index + 1;
-            self.icons().set_png(
-                form,
-                &format!("$BTMAINTENANCE{n}"),
-                &product,
-                "back_factory.bmp",
-            );
-        }
-    }
-
-    /// Warehouse / landing-pier fields (`__LOADPUBLICXML` 60359-60399).
-    fn sync_warehouse_refs(&self, state: &PublicState) {
-        let model = &state.editor.model;
-        let form = &self.form;
-        let (first, second) = match model.family() {
-            PublicFamily::LandingPier => (
-                model.loading_speed.as_deref(),
-                model.num_of_piers.as_deref(),
-            ),
-            PublicFamily::Warehouse => (
-                model.storage_max.as_deref(),
-                model.processing_queue_parallel.as_deref(),
-            ),
-            _ => (None, None),
+        let effect = match family {
+            Pier | Warehouse => "Warehouse",
+            Culture => "Modules",
+            Institution | Service => "Effect",
+            Powerplant | Heater => "Inputs",
+            _ => "",
         };
-        form.set_text("$IWAREHOUSE1", first.unwrap_or(""));
-        form.set_text("$IWAREHOUSE2", second.unwrap_or(""));
-        form.set_text("$IWAREHOUSE3", model.current_tier.as_deref().unwrap_or(""));
-        form.set_text("$IPICKINGASSETGUID", &state.picking_guid);
-        let picking_label = if state.picking_guid.is_empty() {
-            "---".to_owned()
-        } else {
-            self.text_fallback(&state.picking_guid)
+        show(!effect.is_empty(), &["$EFFLABEL"]);
+        label("$EFFLABEL", effect);
+        let (full, none) = match family {
+            Service | Powerplant => ("Full satisfaction range", "Satisfaction range"),
+            Guildhouse => ("Item effect range", "Socket count (max. 4)"),
+            Heater => ("Heat range", "Connecting elements"),
+            _ => ("Module build radius", "Connecting elements"),
         };
-        form.set_text("$IPICKINGASSET", &picking_label);
-        let picking_tip = if state.picking_guid.is_empty() {
-            String::new()
-        } else {
-            format!(
-                "{} ({})",
-                self.text_fallback(&state.picking_guid),
-                state.picking_guid
+        label("$LBLFULLSATISFACTIONDISTANCE", full);
+        label("$LBLNOSATISFACTIONDISTANCE", none);
+        let (full, none) = if family == Culture {
+            (
+                "Values greater 0 mean unrestricted placement of modules within radius.",
+                "Max. number of connecting elements.",
             )
-        };
-        form.update_tip("$IPICKINGASSET", &picking_tip);
-        form.set_text("$IWAREHOUSEUPGRADEGUID", &state.upgrade_guid);
-        let upgrade_label = if state.upgrade_guid.is_empty() {
-            "---".to_owned()
         } else {
-            self.text_fallback(&state.upgrade_guid)
+            ("", "")
         };
-        form.set_text("$IWAREHOUSEUPGRADE", &upgrade_label);
-        let upgrade_tip = if state.upgrade_guid.is_empty() {
-            String::new()
-        } else {
-            format!(
-                "{} ({})",
-                self.text_fallback(&state.upgrade_guid),
-                state.upgrade_guid
-            )
-        };
-        form.update_tip("$IWAREHOUSEUPGRADE", &upgrade_tip);
-    }
-
-    /// `HANDLETRIGGERRADIO` 57322-57387: radio selection + enabled/visible
-    /// target rows.
-    fn set_trigger_radio_checked(&self, mode: TriggerMode) {
-        for (var, radio_mode) in [
-            ("$CTRIGGERTRUE", TriggerMode::Always),
-            ("$CTRIGGERPOPULATION", TriggerMode::Population),
-            ("$CTRIGGEROBJECT", TriggerMode::Objects),
-            ("$CTRIGGERUNLOCK", TriggerMode::Unlock),
+        for (var, tip) in [
+            ("$IFULLSATISFACTIONDISTANCE", full),
+            ("$INOSATISFACTIONDISTANCE", none),
         ] {
-            self.form.set_checked(var, radio_mode == mode);
-        }
-    }
-
-    fn apply_trigger_mode_visuals(&self, mode: TriggerMode) {
-        let form = &self.form;
-        let object_controls = [
-            "$BTTRIGGERUNHIDEOBJECT",
-            "$BTTRIGGERUNLOCKOBJECT",
-            "$ITRIGGERUNHIDEOBJECT",
-            "$ITRIGGERUNLOCKOBJECT",
-        ];
-        let population_controls = [
-            "$BTTRIGGERUNHIDEPOPULATION",
-            "$BTTRIGGERUNLOCKPOPULATION",
-            "$ITRIGGERUNHIDEPOPULATION",
-            "$ITRIGGERUNLOCKPOPULATION",
-        ];
-        match mode {
-            TriggerMode::Always => {
-                for var in ["$LBLTRIG1", "$LBLTRIG2"]
-                    .into_iter()
-                    .chain(object_controls)
-                    .chain(population_controls)
-                {
-                    form.set_enabled_var(var, false);
-                }
-            }
-            TriggerMode::Objects => {
-                for var in ["$LBLTRIG1", "$LBLTRIG2"]
-                    .into_iter()
-                    .chain(object_controls)
-                {
-                    form.set_enabled_var(var, true);
-                    form.set_visible_var(var, true);
-                }
-                for var in population_controls {
-                    form.set_visible_var(var, false);
-                }
-            }
-            TriggerMode::Population => {
-                for var in ["$LBLTRIG1", "$LBLTRIG2"]
-                    .into_iter()
-                    .chain(population_controls)
-                {
-                    form.set_enabled_var(var, true);
-                    form.set_visible_var(var, true);
-                }
-                for var in object_controls {
-                    form.set_visible_var(var, false);
-                }
-            }
-            TriggerMode::Unlock => {
-                for var in ["$LBLTRIG1", "$LBLTRIG2"]
-                    .into_iter()
-                    .chain(object_controls)
-                {
-                    form.set_enabled_var(var, true);
-                }
-                form.set_visible_var("$BTTRIGGERUNHIDEOBJECT", true);
-                form.set_visible_var("$BTTRIGGERUNLOCKOBJECT", true);
-                form.set_visible_var("$ITRIGGERUNHIDEOBJECT", false);
-                form.set_visible_var("$ITRIGGERUNLOCKOBJECT", false);
-                for var in population_controls {
-                    form.set_visible_var(var, false);
-                }
-            }
-        }
-    }
-
-    fn sync_trigger_values(&self, trigger: &TriggerState) {
-        let pairs: [(&str, &str, &str, &TriggerTarget); 4] = [
-            (
-                "$BTTRIGGERUNHIDEPOPULATION",
-                "$ITRIGGERUNHIDEPOPULATION",
-                "$ITRIGGERUNHIDEPOPULATIONGUID",
-                &trigger.unhide_population,
-            ),
-            (
-                "$BTTRIGGERUNLOCKPOPULATION",
-                "$ITRIGGERUNLOCKPOPULATION",
-                "$ITRIGGERUNLOCKPOPULATIONGUID",
-                &trigger.unlock_population,
-            ),
-            (
-                "$BTTRIGGERUNHIDEOBJECT",
-                "$ITRIGGERUNHIDEOBJECT",
-                "$ITRIGGERUNHIDEOBJECTGUID",
-                &trigger.unhide_object,
-            ),
-            (
-                "$BTTRIGGERUNLOCKOBJECT",
-                "$ITRIGGERUNLOCKOBJECT",
-                "$ITRIGGERUNLOCKOBJECTGUID",
-                &trigger.unlock_object,
-            ),
-        ];
-        for (button, amount, guid, target) in pairs {
-            self.form.set_text(button, &target.label);
-            self.form.set_text(amount, &target.amount);
-            self.form.set_text(guid, &target.guid);
-        }
-        self.set_trigger_radio_checked(trigger.mode);
-        self.form.set_image(
-            "$BTTRIGGERBIND",
-            &self.resources,
-            if trigger.bind {
-                "bt_trigger_bind.bmp"
+            let tip = if tip.is_empty() {
+                String::new()
             } else {
-                "bt_trigger_bind_d.bmp"
+                translate(self.lang, tip)
+            };
+            form.update_tip(var, &tip);
+        }
+        label(
+            "$LBLDISTANCE",
+            if family == Guildhouse {
+                "Properties"
+            } else {
+                "Service distance"
             },
         );
-    }
-
-    fn sync_resolver_radios(&self, kind: ResolverKind) {
-        for (var, radio_kind) in [
-            ("$CHOSPITAL", ResolverKind::Hospital),
-            ("$CFIRE", ResolverKind::Fire),
-            ("$CPOLICE", ResolverKind::Police),
-            ("$CPOLAR", ResolverKind::Arctic),
-        ] {
-            self.form.set_checked(var, kind == radio_kind);
-        }
-    }
-
-    /// `SHIPYARDDRAW` 61486-61509 over the 3x3 `$SHIPYARD[0..8]` grid.
-    fn draw_shipyard(&self, state: &PublicState) {
-        let model = &state.editor.model;
-        let vehicles: &[String] = model
-            .shipyard
-            .as_ref()
-            .map(|shipyard| shipyard.vehicles.as_slice())
-            .unwrap_or(&[]);
-        for offset in 0..9 {
-            let var = format!("$SHIPYARD[{offset}]");
-            if let Some(guid) = vehicles.get(state.ship_start + offset) {
-                let is_mod = is_mod_guid(guid);
-                self.icons().set_pure_png(
-                    &self.form,
-                    &var,
-                    guid,
-                    if is_mod {
-                        "back_uncommon.bmp"
-                    } else {
-                        "back_factory.bmp"
-                    },
-                );
-                self.form.set_text(&var, guid);
-                let template = self.template_for_guid(guid);
-                let tip = get_tip(&self.text_fallback(guid), &template, guid);
-                self.form.update_tip(&var, &tip);
+        // The original keeps "Allow overlapping" for a warehouse loaded later.
+        label(
+            "$LBLWAREHOUSE3",
+            if family == Guildhouse {
+                "Allow overlapping"
             } else {
-                self.form
-                    .set_image(&var, &self.resources, "back_factory.bmp");
-                self.form.set_text(&var, "");
-                self.form.update_tip(&var, "");
-            }
-        }
-    }
-
-    /// Complete form sync (`__LOADPUBLICXML` + `UPDATEPUBLICGUI` +
-    /// `RESETPUBLICSETTINGS` defaults).
-    fn sync_form_from_model(&mut self) {
-        let Some(state) = self.state.clone() else {
-            return;
-        };
-        let model = &state.editor.model;
-        let profile = PublicUiProfile::for_template(&model.template);
-        self.apply_ui_profile(&profile);
-        {
-            let form = &self.form;
-            // ---- Standard object ------------------------------------
-            form.set_text("$IGUID", &model.guid);
-            form.set_bk_color_var(
-                "$IGUID",
-                Some(if is_mod_guid(&model.guid) {
-                    COLOR_YELLOW
-                } else {
-                    COLOR_BACKCOLOR
-                }),
-            );
-            form.set_text("$IGUID_D", &state.description_guid);
-            form.set_text("$INAME", &state.name);
-            form.set_text("$IDESC", &state.description);
-            form.set_text("$BTTEMPLATE", &model.template);
-            form.set_text("$BTOBJID", &state.object_id);
-            form.set_text("$BTSOUND", &self.text_fallback(&state.sound_guid));
-            form.set_text("$ISOUNDGUID", &state.sound_guid);
-            if !state.icon_filename.trim().is_empty() {
-                self.icons()
-                    .update_icon(form, &state.icon_filename, "back_factory.bmp");
-            }
-            form.set_text("$IMODELGUID", &state.model_guid);
-            form.set_text("$BTMODEL", &state.model_label);
-            form.update_tip("$BTMODEL", &state.model_guid);
-
-            // ---- Family picture (`__LOADPUBLICXML` 60361-60496) -----
-            match profile.family {
-                PublicFamily::Warehouse => {
-                    let harbor = model.template.contains("HarborDepot")
-                        || model.template.contains("DocklandStorageModule");
-                    form.set_image(
-                        "$PCULTURE",
-                        &self.resources,
-                        if harbor {
-                            "bk_pbl_harbordepot.bmp"
-                        } else {
-                            "bk_pbl_warehouse.bmp"
-                        },
-                    );
-                }
-                PublicFamily::LandingPier => {
-                    form.set_image("$PCULTURE", &self.resources, "bk_pbl_harbordepot.bmp");
-                }
-                PublicFamily::Culture => {
-                    let image = match model.culture_kind {
-                        CultureKind::Museum => "bk_cul_museum.bmp",
-                        CultureKind::BotanicGarden => "bk_cul_botanic.bmp",
-                        CultureKind::Zoo => "bk_cul_zoo.bmp",
-                    };
-                    form.set_image("$PCULTURE", &self.resources, image);
-                }
-                PublicFamily::GuildhouseLike => {
-                    form.set_image("$PCULTURE", &self.resources, "bk_guildhouse.bmp");
-                }
-                _ => {}
-            }
-
-            // ---- Regions / terrain / decal ---------------------------
-            form.set_checked("$CMODERATE", model.region.moderate);
-            form.set_checked("$CCOLONY01", model.region.colony01);
-            form.set_checked("$CARCTIC", model.region.arctic);
-            form.set_checked("$CAFRICA", model.region.africa);
-            let terrain = model.terrain.unwrap_or(TerrainType::Terrain);
-            form.combo_select("$CBTERRAINTYPE", terrain.combo_index() as usize);
-            form.set_checked("$CADDDECAL", model.add_decal);
-            form.set_enabled_var("$CADDDECAL", terrain.is_water());
-
-            // ---- Distances -------------------------------------------
-            form.set_text(
-                "$IFULLSATISFACTIONDISTANCE",
-                model.full_satisfaction_distance.as_deref().unwrap_or(""),
-            );
-            form.set_text(
-                "$INOSATISFACTIONDISTANCE",
-                model.no_satisfaction_distance.as_deref().unwrap_or(""),
-            );
-
-            // ---- Output / input fields -------------------------------
-            let output_guid = match profile.family {
-                PublicFamily::Powerplant | PublicFamily::HeaterArctic => {
-                    model.factory_input_product.as_deref()
-                }
-                PublicFamily::PublicService | PublicFamily::Market => {
-                    model.public_service_output_product.as_deref()
-                }
-                _ => None,
+                "Current tier"
+            },
+        );
+        if storage {
+            let (first, second) = if family == Pier {
+                ("Loading speed", "Piers")
+            } else {
+                ("Storage bonus", "Processing queue")
             };
-            form.set_text("$IOUTPUTGUID", output_guid.unwrap_or(""));
-            form.set_text(
-                "$BTINPUT1",
-                model.factory_input_amount.as_deref().unwrap_or(""),
-            );
-            form.set_text(
-                "$BTSTORAGE1",
-                model.factory_input_storage.as_deref().unwrap_or(""),
-            );
-            self.icons().set_png(
-                form,
-                "$BTOUTPUT",
-                output_guid.unwrap_or(""),
-                "back_factory.bmp",
-            );
-            let (power_guid, power_text1, power_text2) =
-                if profile.family == PublicFamily::Powerplant {
-                    match model
-                        .public_service_output_product
-                        .as_deref()
-                        .filter(|value| !value.trim().is_empty())
-                    {
-                        Some(guid) => (
-                            guid,
-                            translate(self.lang, "PublicServiceOutputs"),
-                            self.text_fallback(guid),
-                        ),
-                        None => ("", String::new(), String::new()),
-                    }
-                } else {
-                    ("", String::new(), String::new())
-                };
-            form.set_text("$IOUTPUTPOWERGUID", power_guid);
-            form.set_text("$LBLOUTPUTPOWER_TEXT1", &power_text1);
-            form.set_text("$LBLOUTPUTPOWER_TEXT2", &power_text2);
-            self.icons()
-                .set_png(form, "$BTOUTPUTPOWER", power_guid, "back_factory.bmp");
-
-            // ---- City institution resolver + services ---------------
-            form.set_text(
-                "$IRESOLVERCOUNT",
-                model.resolver_unit_count.as_deref().unwrap_or("1"),
-            );
-            self.sync_resolver_radios(model.resolver_kind);
-            for index in 0..5 {
-                let n = index + 1;
-                form.set_text(
-                    &format!("$BTSERVICEVALUE{n}"),
-                    model.services[index].value.as_deref().unwrap_or(""),
-                );
-                form.set_text(
-                    &format!("$BTSERVICEDISTANCE{n}"),
-                    model.services[index].distance.as_deref().unwrap_or(""),
-                );
-            }
-            form.set_checked("$CWAREHOUSE3", model.overlap_none);
-            form.set_checked(
-                "$CNEEDSPOWER",
-                model.mandatory_industrialization.unwrap_or(false),
-            );
-
-            // ---- Effect list + build-menu list -----------------------
-            form.listview_clear("$LTARGETLIST");
-            for row in &state.effect_rows {
-                form.listview_add_row("$LTARGETLIST", row);
-            }
-
-            // ---- Costs / maintenance / warehouse / trigger / yard ----
-            self.sync_costs_and_maintenance(&state);
-            self.sync_warehouse_refs(&state);
-            self.sync_trigger_values(&state.trigger);
-            self.apply_trigger_mode_visuals(state.trigger.mode);
-            self.draw_shipyard(&state);
+            label("$LBLWAREHOUSE1", first);
+            label("$LBLWAREHOUSE2", second);
         }
-        let _ = drain_events();
+        let queue =
+            !template.contains("HarborDepot") && !template.contains("DocklandStorageModule");
+        form.set_enabled_var("$LBLWAREHOUSE2", queue);
+        form.set_enabled_var("$IWAREHOUSE2", queue);
+        let module = self
+            .building
+            .as_ref()
+            .map_or("", |building| &building.module);
+        let picture = match family {
+            Warehouse if queue => "bk_pbl_warehouse.bmp",
+            Pier | Warehouse => "bk_pbl_harbordepot.bmp",
+            Culture if module == "100454" => "bk_cul_museum.bmp",
+            Culture if module == "111104" => "bk_cul_botanic.bmp",
+            Culture => "bk_cul_zoo.bmp",
+            Guildhouse => "bk_guildhouse.bmp",
+            _ => return,
+        };
+        form.set_image("$PCULTURE", &self.resources, picture);
     }
 
-    // -----------------------------------------------------------------
-    // Event dispatch
-    // -----------------------------------------------------------------
+    // Events -----------------------------------------------------------------
 
     fn dispatch(&mut self, event: UiEvent) {
-        if self.prompt.is_some() {
-            self.dispatch_prompt(event);
+        if self.dispatch_model_viewer(event) || self.dispatch_help(event) {
             return;
         }
-        if self.dispatch_model_viewer(event) {
+        if self.history_event(&event) {
             return;
         }
-        if self.dispatch_help(event) {
+        // A key press may name the control that has the focus.
+        if let UiEvent::Key { vk, ctrl, .. } = event {
+            self.handle_key(vk, ctrl);
             return;
         }
-        self.dispatch_main(event);
+        if event.window() != self.form.hwnd as isize
+            || self.with_panel(|panel, host| panel.event(&event, host))
+        {
+            return;
+        }
+        match event {
+            UiEvent::Command { id, code, .. } => {
+                if let Some(var) = self.form.var_by_control_id(id) {
+                    self.handle_command(var, code);
+                }
+            }
+            UiEvent::MenuCommand { id, .. } => self.handle_menu_command(id),
+            UiEvent::ContextMenu { target, .. } => self.right_click(target),
+            UiEvent::AltClick { target, .. } => {
+                if let Some(guid) = alt_click(&self.form, self.loaded.as_ref(), target) {
+                    self.load_search_result_guid(&guid);
+                }
+            }
+            UiEvent::Wheel { steps, x, y, .. } => {
+                let cell = unsafe { ChildWindowFromPoint(self.form.hwnd, POINT { x, y }) };
+                if self.form.var_by_hwnd(cell).and_then(yard_cell).is_some() {
+                    self.scroll_shipyard(steps < 0);
+                }
+            }
+            UiEvent::Close { .. } => {
+                self.save_quick_state();
+                self.quit = true;
+            }
+            UiEvent::Destroyed { .. } => self.quit = true,
+            UiEvent::Notify { .. } | UiEvent::Key { .. } => {}
+        }
     }
 
     /// Route events for the in-process model viewer (`$BTMODELVIEW`): events
@@ -1900,83 +1311,21 @@ impl PublicApp {
         false
     }
 
-    fn dispatch_prompt(&mut self, event: UiEvent) {
-        let Some(prompt) = self.prompt.as_mut() else {
-            return;
-        };
-        prompt.handle_event(event);
-        if prompt.done {
-            let prompt = self.prompt.take().expect("prompt");
-            let accepted = prompt.accepted;
-            let value = prompt.value.clone();
-            let action = self.prompt_action.take();
-            self.form.enable(true);
-            self.form.foreground();
-            if accepted {
-                self.finish_prompt(action, value);
-            }
-        }
-    }
-
-    fn finish_prompt(&mut self, action: Option<PromptAction>, value: String) {
-        match action {
-            Some(PromptAction::CloneObject) => self.finish_clone(value),
-            Some(PromptAction::InfluenceCostType) => {
-                let text = value.trim().to_owned();
-                if let Some(state) = self.state.as_mut() {
-                    state.editor.model.influence_cost_type = opt_trimmed(&text);
-                }
-                self.form.set_text("$BTCHOOSEINFLUENCECOSTTYPE", &text);
-                let _ = drain_events();
-            }
-            None => {}
-        }
-    }
-
-    fn dispatch_main(&mut self, event: UiEvent) {
-        if self.history_event(&event) {
-            return;
-        }
-        if event.window() == self.form.hwnd as isize
-            && self.with_panel(|panel, host| panel.event(&event, host))
-        {
-            self.read_menu_rows();
-            return;
-        }
-        match event {
-            UiEvent::Close { window } if window == self.form.hwnd as isize => self.quit = true,
-            UiEvent::Destroyed { window } if window == self.form.hwnd as isize => {
-                self.quit = true;
-            }
-            UiEvent::Command { window, id, code } if window == self.form.hwnd as isize => {
-                self.handle_command(id, code);
-            }
-            UiEvent::MenuCommand { window, id } if window == self.form.hwnd as isize => {
-                self.handle_menu_command(id);
-            }
-            UiEvent::ContextMenu { window, target } if window == self.form.hwnd as isize => {
-                self.handle_context_menu(target);
-            }
-            UiEvent::Key { vk, ctrl, .. } => self.handle_key(vk, ctrl),
-            _ => {}
-        }
-    }
-
+    /// `CHECKKEYBOARD` (52123)
     fn handle_key(&mut self, vk: u32, ctrl: bool) {
-        // CHECKKEYBOARD 52123-52187.
         if !crate::settings_ui::shortcut_allowed(&self.resources, vk, ctrl) {
             return;
         }
         match vk {
             0x70 /* F1 */ => self.request_editor(EditorKind::Product),
-            0x71 /* F2 */ => self.request_editor(EditorKind::Farm),
-            0x72 /* F3 */ => self.request_editor(EditorKind::Factory),
-            0x73 /* F4 */ => self.request_editor(EditorKind::Item),
-            0x74 /* F5 */ => self.request_editor(EditorKind::Vehicle),
-            0x75 /* F6 */ => self.request_editor(EditorKind::Public),
-            0x76 /* F7 */ => {} // TOGGLEMODELVIEWER: this editor has no viewer in the port yet
-            0x77 /* F8 */ => self.open_xml_search_dialog(),
-            0x78 /* F9 */ => self.import_object(),
+            0x71 => self.request_editor(EditorKind::Farm),
+            0x72 => self.request_editor(EditorKind::Factory),
+            0x73 => self.request_editor(EditorKind::Item),
+            0x74 => self.request_editor(EditorKind::Vehicle),
+            0x75 /* F6 */ => {}
+            0x76 => self.toggle_model_viewer(),
+            0x77 => self.open_xml_search_dialog(),
+            0x78 => self.import_object(),
             0x79 /* F10 */ => self.export(),
             0x4F /* O */ if ctrl => self.import_object(),
             0x53 /* S */ if ctrl => self.export(),
@@ -1984,37 +1333,605 @@ impl PublicApp {
         }
     }
 
-    fn handle_context_menu(&mut self, target: isize) {
-        if target == 0 {
-            return;
-        }
-        let Some(hwnd) = self.form.var_by_hwnd(target as HWND) else {
-            return;
-        };
-        if hwnd == "$IRESOLVERCOUNT" {
-            self.step_resolver_count(-1);
-            return;
-        }
-        let template = self
-            .state
-            .as_ref()
-            .map(|state| state.editor.model.template.clone())
-            .unwrap_or_default();
-        if hwnd == "$BTFINDER" {
-            crate::settings_ui::choose_text_editor(self.form.hwnd, self.lang, &self.resources);
-            return;
-        }
-        let command = if hwnd == "$BTFINDERCUR" {
-            self.form.show_menu_at("$BTFINDERCUR", true)
-        } else if hwnd == "$DEFTOOLS" {
-            self.form.show_menu_at("$DEFTOOLS", true)
-        } else if hwnd.starts_with("$SHIPYARD[") && template.contains("Shipyard") {
-            self.form.show_menu_var("$MPUBLICYARDCONTEXT", true)
-        } else {
-            None
+    fn right_click(&mut self, target: isize) {
+        let var = self.form.var_by_hwnd(target as HWND);
+        let command = match var {
+            Some(owner @ ("$BTFINDERCUR" | "$DEFTOOLS")) => self.form.show_menu_at(owner, true),
+            Some("$IRESOLVERCOUNT") => {
+                // 73924
+                let count = self
+                    .form
+                    .text("$IRESOLVERCOUNT")
+                    .trim()
+                    .parse()
+                    .unwrap_or(0);
+                let count = (count - 1).max(1);
+                self.form.set_text("$IRESOLVERCOUNT", &count.to_string());
+                return;
+            }
+            _ => match var.and_then(yard_cell) {
+                Some(cell) => {
+                    self.select_ship(cell);
+                    self.form.show_menu_var("$MPUBLICYARDCONTEXT", true)
+                }
+                None => {
+                    right_click(&self.form, &self.icons(), crate::mouse::PUBLIC, target);
+                    return;
+                }
+            },
         };
         if let Some(command) = command {
             self.handle_menu_command(command);
+        }
+    }
+
+    fn trigger_command(&mut self, var: &str, code: u16) -> bool {
+        let guid = self.guid();
+        let new = crate::trigger_panel::TriggerPanel {
+            form: &self.form,
+            lang: self.lang,
+            resources: &self.resources,
+            loaded: self.loaded.as_ref(),
+            texts: &self.texts,
+            seam: &mut self.picker_seam,
+            guid: &guid,
+            scope: AssetPoolScope::Default,
+        }
+        .command(var, code, &self.trigger);
+        let Some(new) = new else {
+            return false;
+        };
+        self.trigger = new;
+        self.check_resolver();
+        true
+    }
+
+    /// The two groups of radio buttons are one for Windows.
+    fn check_resolver(&self) {
+        for (var, resolver) in RESOLVERS {
+            self.form.set_checked(var, self.resolver == Some(resolver));
+        }
+    }
+
+    fn handle_command(&mut self, var: &'static str, code: u16) {
+        if self.trigger_command(var, code) {
+            return;
+        }
+        if var == "$CBTERRAINTYPE" && code == 1 {
+            // UPDATEDECALOPTION
+            let water = self.form.combo_selected(var).unwrap_or(0) > 0;
+            self.form.set_enabled_var("$CADDDECAL", water);
+            return;
+        }
+        if code != 0 {
+            return;
+        }
+        if let Some((_, resolver)) = RESOLVERS.into_iter().find(|(radio, _)| *radio == var) {
+            self.resolver = Some(resolver);
+            crate::trigger_panel::show_mode(&self.form, self.trigger.mode);
+            self.check_resolver();
+            return;
+        }
+        if REGIONS.contains(&var) {
+            self.convert_region();
+            return;
+        }
+        if let Some(cell) = yard_cell(var) {
+            if !self.select_ship(cell) {
+                self.add_ship();
+            }
+            return;
+        }
+        if self.product_command(var) {
+            return;
+        }
+        match var {
+            "$DEFCANCEL" => {
+                self.save_quick_state();
+                self.quit = true;
+            }
+            "$DEFEXPORT" => self.export(),
+            "$BTMINIMIZE" => self.form.minimize(),
+            "$BTGETFRESHGUID" => {
+                let name = self.form.text("$INAME");
+                if let Some(name) = self.ask("New object:", &name, false) {
+                    self.new_object(&name);
+                }
+            }
+            "$BTSWITCHLANG" => self.switch_language(),
+            "$BTRELOAD" => self.reload_current(),
+            "$BTHELP" => self.open_help("#publiceditor"),
+            "$BTHELPTRIGGER" => self.open_help("#trigger"),
+            "$BTHELPTARGETLIST" => self.open_help("#targets"),
+            "$BTHELPBUILDMENU" => self.open_help("#buildmenu"),
+            "$BTINFOREGION" => self.open_help("#Region"),
+            "$BTONLINEHELPBUILDMENU" => shell_open(ONLINE_BUILD_MENU_URL),
+            "$BTDONATE" => self.open_about_dialog(),
+            "$BTTRANS" => {
+                if self.tools().open_translator_dialog() {
+                    self.reopen();
+                }
+            }
+            "$BTFINDER" => {
+                if let Err(error) = open_external_xml_editor(self.form.hwnd, &self.resources) {
+                    message_box(self.form.hwnd, &error, APP_TITLE, 0x40);
+                }
+            }
+            "$BTFINDERCUR" => self.toggle_history(),
+            "$DEFTOOLS" => {
+                if let Some(command) = self.form.show_menu_at("$DEFTOOLS", false) {
+                    self.handle_menu_command(command);
+                }
+            }
+            "$DEFPRODUCT" => self.request_editor(EditorKind::Product),
+            "$DEFFARM" => self.request_editor(EditorKind::Farm),
+            "$DEFFACTORY" => self.request_editor(EditorKind::Factory),
+            "$DEFITEM" => self.request_editor(EditorKind::Item),
+            "$DEFVEHICLE" => self.request_editor(EditorKind::Vehicle),
+            "$DEFDOCKLANDS" => self.request_editor(EditorKind::Docklands),
+            "$DEFRESEARCH" => self.request_editor(EditorKind::Research),
+            "$DEFXMLSEARCH" => self.open_xml_search_dialog(),
+            "$DEFIMPORT" => self.import_object(),
+            "$BTICON" => self.open_icon_chooser_dialog(),
+            "$BTOBJID" => self.pick_object_id(),
+            "$BTSHOWMYITEMS" => self.show_related_items(),
+            "$BTCHOOSEINFLUENCECOSTTYPE" => self.choose_influence_type(),
+            "$BTPEEK" => self.peek_target_list(),
+            "$BTADDTARGETGROUP" => {
+                let picked = self.quick_load(&QuickRequest::new("#_lEffects", -1).multi());
+                self.add_effects(&picked);
+            }
+            "$BTTARGETDEL" => self.form.listview_delete_selected("$LTARGETLIST"),
+            "$BTTARGETCLEAR" => self.form.listview_clear("$LTARGETLIST"),
+            "$BTTARGETDEF" => {
+                if let Some(guid) = self.source_guid() {
+                    let files = self.resources.editor_files.as_deref();
+                    self.show_effects(&get_effect_lists(files, &guid));
+                }
+            }
+            "$BTRESTOREYARD" => self.restore_ships(),
+            "$BTSHIPYARDUP" => self.scroll_shipyard(false),
+            "$BTSHIPYARDDOWN" => self.scroll_shipyard(true),
+            "$IPICKINGASSET" => self.pick_warehouse(var, "$IPICKINGASSETGUID"),
+            "$IWAREHOUSEUPGRADE" => self.pick_warehouse(var, "$IWAREHOUSEUPGRADEGUID"),
+            "$IPICKINGASSETLOAD" => self.load_named("$IPICKINGASSETGUID"),
+            "$IWAREHOUSENEXT" => self.load_named("$IWAREHOUSEUPGRADEGUID"),
+            "$BTMODEL" => {
+                let current = self.form.text("$IMODELGUID");
+                if let Some(guid) = pick_model(
+                    &mut self.picker_seam,
+                    self.form.hwnd,
+                    self.lang,
+                    &self.resources,
+                    Some(current.trim()).filter(|guid| !guid.is_empty()),
+                ) {
+                    self.set_model_guid(&guid);
+                }
+            }
+            "$BTMODELVIEW" => self.toggle_model_viewer(),
+            "$BTMODELDEF" => {
+                if let Some(guid) = self.source_guid() {
+                    self.set_model_guid(&guid);
+                }
+            }
+            "$BTSOUND" => {
+                if let Some(guid) = self.pick_one("#_tFarms;#_tFactories", 1) {
+                    self.set_sound(&guid);
+                }
+            }
+            "$BTSOUNDDEF" => {
+                let Some(guid) = self.source_guid() else {
+                    return;
+                };
+                if menu_panel::is_mod(&guid) {
+                    let text = translate(self.lang, "Not available with exported objects");
+                    self.tools().info(&text, 2000, COL_BACK);
+                } else {
+                    self.set_sound(&guid);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Buttons that show a product (`CHECKINGREDIENTS`, 66801; 74256).
+    fn product_command(&mut self, var: &str) -> bool {
+        let (tag, hidden, amount, default) = if let Some(number) = var.strip_prefix("$BTINGREDIENT")
+        {
+            (
+                -3,
+                format!("$IINGREDIENTGUID{number}"),
+                format!("$IAMOUNT{number}"),
+                "10",
+            )
+        } else if let Some(number) = var.strip_prefix("$BTMAINTENANCE") {
+            let (tag, default) = if number == "1" {
+                (-5, "25")
+            } else {
+                (-8, "250")
+            };
+            (
+                tag,
+                format!("$IMAINTENANCEGUID{number}"),
+                format!("$IMAINTENANCEAMOUNT{number}"),
+                default,
+            )
+        } else if var == "$BTOUTPUT" {
+            (7, "$IOUTPUTGUID".to_owned(), String::new(), "")
+        } else if var == "$BTOUTPUTPOWER" {
+            (5, "$IOUTPUTPOWERGUID".to_owned(), String::new(), "")
+        } else {
+            return false;
+        };
+        let Some(guid) = self.pick_one("#_pProducts", tag) else {
+            return true;
+        };
+        self.form.set_text(&hidden, guid.trim());
+        if !amount.is_empty() && number(&self.form.text(&amount)) == 0 {
+            self.form.set_text(&amount, default);
+        }
+        if var == "$BTOUTPUTPOWER"
+            && let Some(icon) = self.icons().icon_name(&guid)
+        {
+            // 74265: the plant takes over the picture of the product.
+            self.current_icon = Some(self.icon_path(&icon).unwrap_or(icon));
+        }
+        self.draw_pictures();
+        true
+    }
+
+    fn handle_menu_command(&mut self, id: u32) {
+        let Some(var) = self.form.menu_var_by_id(id) else {
+            return;
+        };
+        match var {
+            "$M_HIST_DEL" => self.clear_history(),
+            "$M_HIST_SHOW" => self.choose_from_history(),
+            "$M_DEFCOMPOSE" | "$M_DEFMODMAN" => {
+                let mods = self.tools().open_mod_tools_dialog(var == "$M_DEFMODMAN");
+                save_tools::pick_up_mods(
+                    &self.resources,
+                    self.lang,
+                    &mods,
+                    self.loaded.as_mut(),
+                    &mut self.texts,
+                );
+            }
+            "$M_DEFFERTILITY" => self.tools().open_fertility_dialog(),
+            "$M_DEFGLOBAL" => self.tools().open_global_settings_dialog(),
+            "$M_DEFWORLDMAPPER" => self.request_editor(EditorKind::WorldMap),
+            "$M_DEFGUIDMGR" => self.tools().open_guid_manager_dialog(),
+            "$M_DEFEMERGENCY" => self.tools().open_emergency_dialog(),
+            "$M_IGNOREMODS" => {
+                if self.tools().open_ignore_mods() {
+                    self.with_panel(|panel, host| panel.reload(host));
+                }
+            }
+            "$M_DEFSPLITTER" => self.tools().open_splitter_dialog(),
+            "$M_DEFICONLIB" => self.tools().open_icon_library_dialog(),
+            "$M_DEFSETTINGS" => self.open_about_dialog(),
+            _ => self.yard_command(var),
+        }
+    }
+
+    // Build menu ---------------------------------------------------------------
+
+    /// Run `action` on the build-menu panel.
+    fn with_panel<R>(&mut self, action: impl FnOnce(&mut MenuPanel, &mut PanelHost<'_>) -> R) -> R {
+        let object = self.panel_object();
+        action(
+            &mut self.menu_panel,
+            &mut PanelHost {
+                form: &self.form,
+                lang: self.lang,
+                resources: &self.resources,
+                loaded: self.loaded.as_mut(),
+                texts: &mut self.texts,
+                allocator: self.allocator.as_ref(),
+                seam: &mut self.picker_seam,
+                object,
+            },
+        )
+    }
+
+    fn panel_object(&self) -> PanelObject {
+        let regions = self.regions();
+        PanelObject {
+            guid: self.guid(),
+            name: self.form.text("$INAME"),
+            icon: self.current_icon_path().unwrap_or_default(),
+            chain: None,
+            regions: [
+                regions.moderate,
+                regions.colony01,
+                regions.arctic,
+                regions.africa,
+            ],
+            triggers: self.trigger.clone(),
+        }
+    }
+
+    // Ships --------------------------------------------------------------------
+
+    /// `SHIPYARDDRAW` (61486)
+    fn draw_shipyard(&self) {
+        let ships = self
+            .building
+            .as_ref()
+            .map_or(&[][..], |building| &building.ships);
+        let icons = self.icons();
+        for cell in 0..CELLS {
+            let var = format!("$SHIPYARD[{cell}]");
+            if let Some(guid) = ships.get(self.yard_start + cell) {
+                let backdrop = if menu_panel::is_mod(guid) {
+                    MOD_BACKDROP
+                } else {
+                    DEFAULT_BACKDROP
+                };
+                icons.set_png(&self.form, &var, guid, backdrop);
+            } else {
+                icons.set_res_png(&self.form, &var, DEFAULT_BACKDROP);
+                self.form.set_text(&var, "");
+                self.form.update_tip(&var, "");
+            }
+        }
+    }
+
+    /// `false` when no ship is shown in `cell`.
+    fn select_ship(&mut self, cell: usize) -> bool {
+        let index = self.yard_start + cell;
+        let count = self
+            .building
+            .as_ref()
+            .map_or(0, |building| building.ships.len());
+        self.yard_selected = Some(index).filter(|index| *index < count);
+        self.yard_selected.is_some()
+    }
+
+    /// 73956: put a ship before the selected one, or at the end.
+    fn add_ship(&mut self) {
+        let Some(ship) = self.pick_one(SHIPS, 1) else {
+            return;
+        };
+        if let Some(building) = self.building.as_mut() {
+            let end = building.ships.len();
+            let index = self.yard_selected.unwrap_or(end).min(end);
+            building.ships.insert(index, ship);
+            self.yard_selected = Some(index);
+        }
+        self.draw_shipyard();
+    }
+
+    fn restore_ships(&mut self) {
+        if let Some(building) = self.building.as_mut() {
+            building.ships = building.loaded_ships.clone();
+        }
+        self.yard_start = 0;
+        self.yard_selected = None;
+        self.draw_shipyard();
+    }
+
+    /// The menu of the ships (73951-73990). The original mixes up cells and
+    /// ships once the list is scrolled; here the menu acts on the clicked ship.
+    fn yard_command(&mut self, var: &str) {
+        if self
+            .building
+            .as_ref()
+            .is_none_or(|building| PublicFamily::of(&building.template) != PublicFamily::Shipyard)
+        {
+            return;
+        }
+        match var {
+            "$YARDMENUADD" => return self.add_ship(),
+            "$YARDMENURESET" => return self.restore_ships(),
+            _ => {}
+        }
+        let (Some(building), Some(ship)) = (self.building.as_mut(), self.yard_selected) else {
+            return;
+        };
+        let ships = &mut building.ships;
+        match var {
+            "$YARDMENUREMOVE" if ship < ships.len() => {
+                ships.remove(ship);
+                self.yard_selected = Some(ship).filter(|ship| *ship < ships.len());
+            }
+            "$YARDMENULEFT" if ship > 0 => {
+                ships.swap(ship, ship - 1);
+                self.yard_selected = Some(ship - 1);
+            }
+            "$YARDMENURIGHT" if ship + 1 < ships.len() => {
+                ships.swap(ship, ship + 1);
+                self.yard_selected = Some(ship + 1);
+            }
+            _ => return,
+        }
+        self.draw_shipyard();
+    }
+
+    /// One row up or down; the last row keeps an empty cell for a new ship.
+    fn scroll_shipyard(&mut self, down: bool) {
+        let count = self
+            .building
+            .as_ref()
+            .map_or(0, |building| building.ships.len());
+        if !down {
+            self.yard_start = self.yard_start.saturating_sub(3);
+        } else if self.yard_start + CELLS <= count {
+            self.yard_start += 3;
+        }
+        self.draw_shipyard();
+    }
+
+    // Actions ------------------------------------------------------------------
+
+    fn source_guid(&self) -> Option<String> {
+        self.building
+            .as_ref()
+            .map(|building| building.source_guid.clone())
+    }
+
+    /// `CONVERTREGION` (57765)
+    fn convert_region(&mut self) {
+        let workforce = workforce_guids(self.resources.editor_files.as_deref());
+        let regions = self.regions();
+        let region = regions.to_region_string();
+        for number in 1..=2 {
+            let hidden = format!("$IMAINTENANCEGUID{number}");
+            match convert_guid_for_region(self.form.text(&hidden).trim(), &region, &workforce) {
+                Some(guid) if !guid.is_empty() => self.form.set_text(&hidden, &guid),
+                _ => {
+                    self.form.set_text(&hidden, "");
+                    self.form
+                        .set_text(&format!("$IMAINTENANCEAMOUNT{number}"), "");
+                }
+            }
+        }
+        for number in 1..=6 {
+            let hidden = format!("$IINGREDIENTGUID{number}");
+            let new = match (self.form.text(&hidden).trim(), regions.africa) {
+                ("114356", false) => "1010196",
+                ("1010196", true) => "114356",
+                ("114402", false) => "1010205",
+                ("1010205", true) => "114402",
+                _ => continue,
+            };
+            self.form.set_text(&hidden, new);
+        }
+        self.draw_pictures();
+    }
+
+    fn pick_warehouse(&mut self, button: &str, hidden: &str) {
+        if let Some(guid) = self.pick_one("_tPublicWarehouse;_tPublicMODs", 1) {
+            let name = self.texts.text_for_id(&guid);
+            self.form.set_text(button, &name);
+            self.form.set_text(hidden, &guid);
+            self.form.update_tip(button, &format!("{name} ({guid})"));
+        }
+    }
+
+    fn load_named(&mut self, hidden: &str) {
+        let guid = self.form.text(hidden).trim().to_owned();
+        if !guid.is_empty() {
+            self.load_search_result_guid(&guid);
+        }
+    }
+
+    fn choose_influence_type(&mut self) {
+        let chosen = self.picker_seam.picked.take().or_else(|| {
+            self.tools()
+                .choose(&Choice {
+                    title: &translate(self.lang, "Influence Cost Type"),
+                    subtitle: "",
+                    entries: &INFLUENCE_TYPES.map(str::to_owned),
+                    numsel: 1,
+                    checkboxes: 0,
+                    width: 200,
+                    height: 500,
+                    sort: false,
+                    regions: false,
+                })?
+                .into_iter()
+                .next()
+        });
+        if let Some(chosen) = chosen.filter(|chosen| !chosen.is_empty()) {
+            self.form.set_text("$BTCHOOSEINFLUENCECOSTTYPE", &chosen);
+        }
+    }
+
+    fn pick_object_id(&mut self) {
+        let title = translate(self.lang, "Choose");
+        if let Some(id) = pick_id_cache(
+            &mut self.picker_seam,
+            self.form.hwnd,
+            self.lang,
+            &self.resources,
+            &self.texts,
+            "ID",
+            &title,
+            "public_ids.cache",
+            400,
+            300,
+        ) {
+            self.form.set_text("$BTOBJID", &id);
+        }
+    }
+
+    fn show_related_items(&mut self) {
+        let guid = self.guid();
+        let Some(loaded) = self.loaded.as_ref() else {
+            return;
+        };
+        if let Some(chosen) = crate::related::choose(
+            &mut self.picker_seam,
+            self.form.hwnd,
+            self.lang,
+            &self.resources,
+            loaded,
+            &self.texts,
+            &guid,
+            crate::related::Relation::Items,
+        ) {
+            self.load_search_result_guid(&chosen);
+        }
+    }
+
+    /// `$BTPEEK` (66897)
+    fn peek_target_list(&mut self) {
+        let rows = crate::app::traced_list_rows(&self.form, "$LTARGETLIST", 1);
+        if rows.is_empty() || crate::app::capture_peek_rows(&mut self.picker_seam, &rows) {
+            return;
+        }
+        crate::effectlist_ui::peek_list_rows(
+            self.form.hwnd,
+            self.lang,
+            &self.resources,
+            &self.texts,
+            &rows,
+            self.resources.editor_files.as_deref(),
+        );
+    }
+
+    /// `$BTGETFRESHGUID` (74243)
+    fn new_object(&mut self, name: &str) {
+        let Some(loaded) = self.loaded.as_ref() else {
+            return;
+        };
+        let guid = free_guid_with_extra(loaded, self.allocator.as_ref(), &[]);
+        let used: Vec<u32> = guid.parse().into_iter().collect();
+        let description = free_guid_with_extra(loaded, self.allocator.as_ref(), &used);
+        self.form.set_text("$INAME", name);
+        show_guid(&self.form, &guid);
+        self.form.set_text("$IGUID_D", &description);
+        if let Some(building) = self.building.as_mut() {
+            building.own_texts.push(description);
+        }
+        set_rows_mode(&self.form, InsertMode::Before, self.lang);
+    }
+
+    fn toggle_model_viewer(&mut self) {
+        if let Some(mut viewer) = self.model_viewer.take() {
+            viewer.close();
+            self.form.set_image(
+                "$BTMODELVIEW",
+                &self.resources,
+                model_viewer_button_image(false),
+            );
+            return;
+        }
+        let guid = self.form.text("$IMODELGUID");
+        let mut options =
+            ModelViewerOptions::for_model_guid(self.lang, guid.trim()).with_parent(self.form.hwnd);
+        if let Some(dir) = self.resources.modtool_dir.clone() {
+            options = options.with_app_dir(dir);
+        }
+        match open_model_viewer(&self.resources, &options) {
+            Ok(Some(viewer)) => {
+                self.form
+                    .set_image("$BTMODELVIEW", &self.resources, viewer.button_image());
+                self.model_viewer = Some(viewer);
+            }
+            Ok(None) => {}
+            Err(error) => self.warn(&format!("Could not open the model viewer: {error}")),
         }
     }
 
@@ -2030,7 +1947,7 @@ impl PublicApp {
         match crate::settings_ui::open_about(options) {
             Ok(outcome) => {
                 let hwnd = self.form.hwnd;
-                if crate::app::apply_about_outcome(&self.resources, &outcome, |notice| {
+                if apply_about_outcome(&self.resources, &outcome, |notice| {
                     message_box(hwnd, notice, APP_TITLE, 0x30);
                 }) {
                     self.quit = true;
@@ -2045,346 +1962,6 @@ impl PublicApp {
                     0x30,
                 );
             }
-        }
-    }
-
-    /// Pick one product from `#_pProducts` (QUICKLOAD mode 1).
-    fn pick_product(&mut self) -> Option<String> {
-        let title = translate(self.lang, "Choose");
-        pick_filter(
-            &mut self.picker_seam,
-            self.form.hwnd,
-            self.lang,
-            &self.resources,
-            &self.texts,
-            "",
-            &title,
-            "#_pProducts",
-            400,
-            300,
-        )
-    }
-
-    /// `$BTOBJID` over `res/cache/public_ids.cache` (`QUICKCHOICE("ID",
-    /// GT("Choose"), $ARRPUBLICIDS, …)`; the public asset model has no
-    /// ObjectId field, so the choice is kept in `PublicState::object_id` and
-    /// the `$BTOBJID` control).
-    fn pick_object_id_cache(&mut self) {
-        let title1 = translate(self.lang, "Choose");
-        let Some(value) = pick_id_cache(
-            &mut self.picker_seam,
-            self.form.hwnd,
-            self.lang,
-            &self.resources,
-            &self.texts,
-            "ID",
-            &title1,
-            "public_ids.cache",
-            400,
-            300,
-        ) else {
-            return;
-        };
-        self.form.set_text("$BTOBJID", &value);
-        if let Some(state) = self.state.as_mut() {
-            state.object_id = value;
-        }
-    }
-
-    /// `$BTSOUND` (74282–74287): `#_tFarms;#_tFactories` → `$BTSOUND` label
-    /// and `$ISOUNDGUID` (kept in `PublicState::sound_guid`).
-    fn pick_sound(&mut self) {
-        let title = translate(self.lang, "Choose");
-        let Some(res) = pick_filter(
-            &mut self.picker_seam,
-            self.form.hwnd,
-            self.lang,
-            &self.resources,
-            &self.texts,
-            "",
-            &title,
-            "#_tFarms;#_tFactories",
-            400,
-            300,
-        ) else {
-            return;
-        };
-        let label = self.text_fallback(&res);
-        self.form.set_text("$BTSOUND", &label);
-        self.form.set_text("$ISOUNDGUID", &res);
-        if let Some(state) = self.state.as_mut() {
-            state.sound_guid = res;
-        }
-    }
-
-    /// `$BTOUTPUT` (74256–74261): `#_pProducts` → `$IOUTPUTGUID` (committed by
-    /// family through `commit_value`, like the input edit).
-    fn pick_output_product(&mut self) {
-        let Some(res) = self.pick_product() else {
-            return;
-        };
-        self.form.set_text("$IOUTPUTGUID", &res);
-        self.commit_value("$IOUTPUTGUID", &res, None);
-    }
-
-    /// `$BTOUTPUTPOWER` (74262–74269): `#_pProducts` →
-    /// `$IOUTPUTPOWERGUID` (`PublicServiceOutputs/Item/Product`).
-    fn pick_output_power_product(&mut self) {
-        let Some(res) = self.pick_product() else {
-            return;
-        };
-        self.form.set_text("$IOUTPUTPOWERGUID", &res);
-        self.commit_value("$IOUTPUTPOWERGUID", &res, None);
-    }
-
-    /// `$IPICKINGASSET` (74097–74102): `_tPublicWarehouse;_tPublicMODs` →
-    /// `$IPICKINGASSETGUID` and the `TEXTFORID` button label/tooltip.
-    fn pick_picking_asset(&mut self) {
-        let title = translate(self.lang, "Choose");
-        let Some(res) = pick_filter(
-            &mut self.picker_seam,
-            self.form.hwnd,
-            self.lang,
-            &self.resources,
-            &self.texts,
-            "",
-            &title,
-            "_tPublicWarehouse;_tPublicMODs",
-            400,
-            300,
-        ) else {
-            return;
-        };
-        self.form.set_text("$IPICKINGASSETGUID", &res);
-        self.commit_value("$IPICKINGASSETGUID", &res, None);
-    }
-
-    /// `$IWAREHOUSEUPGRADE` (74108–74113): `_tPublicWarehouse;_tPublicMODs`
-    /// → `$IWAREHOUSEUPGRADEGUID` and the next-tier button label/tooltip.
-    fn pick_warehouse_upgrade(&mut self) {
-        let title = translate(self.lang, "Choose");
-        let Some(res) = pick_filter(
-            &mut self.picker_seam,
-            self.form.hwnd,
-            self.lang,
-            &self.resources,
-            &self.texts,
-            "",
-            &title,
-            "_tPublicWarehouse;_tPublicMODs",
-            400,
-            300,
-        ) else {
-            return;
-        };
-        self.form.set_text("$IWAREHOUSEUPGRADEGUID", &res);
-        self.commit_value("$IWAREHOUSEUPGRADEGUID", &res, None);
-    }
-
-    /// `CHECKINGREDIENTS` 66826–66874: `$BTINGREDIENT1..6` (`#_pProducts`,
-    /// default amount `10`).
-    fn pick_ingredient(&mut self, index: usize) {
-        let Some(guid) = self.pick_product() else {
-            return;
-        };
-        let n = index + 1;
-        let amount_var = format!("$IAMOUNT{n}");
-        let default_amount =
-            modtool_features::editors_objects::autoit_int(&self.form.text(&amount_var)) == 0;
-        self.form.set_text(&format!("$IINGREDIENTGUID{n}"), &guid);
-        if default_amount {
-            self.form.set_text(&amount_var, "10");
-        }
-        self.commit_value(&format!("$IINGREDIENTGUID{n}"), &guid, None);
-        if default_amount {
-            self.commit_value(&amount_var, "10", None);
-        }
-    }
-
-    /// `CHECKINGREDIENTS` 66806–66825: `$BTMAINTENANCE1/2` (`#_pProducts`,
-    /// default amounts `25` / `250`).
-    fn pick_maintenance(&mut self, index: usize) {
-        let Some(guid) = self.pick_product() else {
-            return;
-        };
-        let guid = guid.trim().to_owned();
-        let n = index + 1;
-        let amount_var = format!("$IMAINTENANCEAMOUNT{n}");
-        let default_amount =
-            modtool_features::editors_objects::autoit_int(&self.form.text(&amount_var)) == 0;
-        let fallback = if index == 0 { "25" } else { "250" };
-        self.form.set_text(&format!("$IMAINTENANCEGUID{n}"), &guid);
-        if default_amount {
-            self.form.set_text(&amount_var, fallback);
-        }
-        self.commit_value(&format!("$IMAINTENANCEGUID{n}"), &guid, None);
-        if default_amount {
-            self.commit_value(&amount_var, fallback, None);
-        }
-    }
-
-    /// `$BTADDTARGETGROUP` (74231–74238): `QUICKLOAD("", "#_lEffects", -1, 0)`
-    /// appends `TEXTFORID | GUID` rows to `$LTARGETLIST`.
-    fn add_target_group(&mut self) {
-        let title = translate(self.lang, "Choose");
-        let Some(res) = pick_filter(
-            &mut self.picker_seam,
-            self.form.hwnd,
-            self.lang,
-            &self.resources,
-            &self.texts,
-            "",
-            &title,
-            "#_lEffects",
-            400,
-            300,
-        ) else {
-            return;
-        };
-        let label = self.text_fallback(&res);
-        self.form
-            .listview_add_row("$LTARGETLIST", &[label.clone(), res.clone()]);
-        if let Some(state) = self.state.as_mut() {
-            state.editor.model.effect_lists.push(res.clone());
-            state.effect_rows.push([label, res]);
-        }
-    }
-
-    /// `$BTMODEL` (74270–74276): choose a model GUID and update `$BTMODEL`,
-    /// `$IMODELGUID`, the tooltip and `PublicState`/model `model_guid`.
-    fn pick_model_dialog(&mut self) {
-        let initial = self
-            .state
-            .as_ref()
-            .map(|state| state.model_guid.clone())
-            .filter(|guid| !guid.trim().is_empty())
-            .or_else(|| {
-                let text = self.form.text("$IMODELGUID");
-                (!text.trim().is_empty()).then_some(text)
-            });
-        let Some(res) = pick_model(
-            &mut self.picker_seam,
-            self.form.hwnd,
-            self.lang,
-            &self.resources,
-            initial.as_deref(),
-        ) else {
-            return;
-        };
-        let label = self.text_fallback(&res);
-        self.form.set_text("$BTMODEL", &label);
-        self.form.set_text("$IMODELGUID", &res);
-        self.form.update_tip("$BTMODEL", &res);
-        if let Some(state) = self.state.as_mut() {
-            state.model_guid = res.clone();
-            state.model_label = label;
-            state.editor.model.model_guid = opt_trimmed(&res);
-        }
-    }
-
-    /// `$BTMODELVIEW` (74277–74278): toggle the in-process model viewer.
-    fn toggle_model_viewer(&mut self) {
-        if self.model_viewer.is_some() {
-            if let Some(mut viewer) = self.model_viewer.take() {
-                viewer.close();
-            }
-            self.form.set_image(
-                "$BTMODELVIEW",
-                &self.resources,
-                model_viewer_button_image(false),
-            );
-            return;
-        }
-        let guid = {
-            let form_guid = self.form.text("$IMODELGUID");
-            if form_guid.trim().is_empty() {
-                self.state
-                    .as_ref()
-                    .map(|state| state.model_guid.clone())
-                    .unwrap_or_default()
-            } else {
-                form_guid
-            }
-        };
-        let mut options = ModelViewerOptions::for_model_guid(self.lang, guid.trim());
-        options = options.with_parent(self.form.hwnd);
-        if let Some(dir) = self.resources.modtool_dir.clone() {
-            options = options.with_app_dir(dir);
-        }
-        match open_model_viewer(&self.resources, &options) {
-            Ok(Some(viewer)) => {
-                self.form
-                    .set_image("$BTMODELVIEW", &self.resources, viewer.button_image());
-                self.model_viewer = Some(viewer);
-            }
-            Ok(None) => {}
-            Err(error) => {
-                message_box(
-                    self.form.hwnd,
-                    &format!("Could not open the model viewer: {error}"),
-                    APP_TITLE,
-                    0x30,
-                );
-            }
-        }
-    }
-
-    /// `CHECKTRIGGERRADIO` (52262–52321): pick one of the four trigger target
-    /// rows and apply the GUID + paired-button/bind semantics.
-    fn pick_trigger_target_into(&mut self, var: &str) {
-        let Some(kind) = trigger_target_kind_for_var(var) else {
-            return;
-        };
-        let vars = trigger_target_var_names(kind);
-        let initial = self.form.text(vars.guid);
-        let Some(guid) = pick_trigger_target(
-            &mut self.picker_seam,
-            self.form.hwnd,
-            self.lang,
-            &self.resources,
-            &self.texts,
-            kind,
-            initial.trim(),
-        ) else {
-            return;
-        };
-        let next = {
-            let Some(state) = self.state.as_ref() else {
-                return;
-            };
-            apply_trigger_target_pick(&state.trigger, kind, &guid, &self.texts)
-        };
-        if let Some(state) = self.state.as_mut() {
-            state.trigger = next.clone();
-        }
-        self.sync_trigger_values(&next);
-        self.apply_trigger_mode_visuals(next.mode);
-        let _ = drain_events();
-    }
-
-    /// `$BTSHOWMYITEMS` → `SHOWRELATEDITEMS` (52051, 43757-43779).
-    fn show_related_items(&mut self) {
-        let Some(guid) = self
-            .state
-            .as_ref()
-            .map(|state| state.editor.model.guid.clone())
-        else {
-            return;
-        };
-        let Some(loaded) = self.loaded.as_ref() else {
-            return;
-        };
-        if let Some(chosen) = crate::related::choose(
-            &mut self.picker_seam,
-            self.form.hwnd,
-            self.lang,
-            &self.resources,
-            loaded,
-            &self.texts,
-            &guid,
-            crate::related::Relation::Items,
-        ) {
-            self.load_search_result_guid(&chosen);
         }
     }
 
@@ -2415,7 +1992,7 @@ impl PublicApp {
         }
     }
 
-    /// `LOADOBJECT` (72105) for a chosen GUID.
+    /// `LOADOBJECT` (72105)
     fn load_search_result_guid(&mut self, guid: &str) {
         let workspace = self.quick_workspace();
         match load_object(
@@ -2425,54 +2002,27 @@ impl PublicApp {
             guid,
             EditorKind::Public,
         ) {
-            LoadTarget::Here(index) => {
-                let _ = self.load_record(index);
-            }
+            LoadTarget::Here(index) => drop(self.load_record(index)),
             LoadTarget::Editor(kind) => self.request_editor(kind),
             LoadTarget::Nowhere => {}
         }
     }
 
-    /// `$BTFINDER` / `$BTFINDERCUR` → native `GLOBALFINDER` (F55,
-    /// `finder_ui::global_finder`). A chosen GUID is loaded through
-    /// `load_search_result_guid`; cancel is a no-op. (Deviation from the 5.5
-    /// source, where `$BTFINDER` launched the external XML editor and
-    /// `$BTFINDERCUR` toggled the history list; history stays on its context
-    /// menu and the Tools menu.)
-    #[allow(dead_code)] // Source 5.5 never calls GLOBALFINDER; kept as an internal helper.
-    fn open_global_finder(&mut self) {
-        let catalog = self.tools().finder_catalog();
-        let text = translate(self.lang, "Global finder");
-        let mut options = FinderOptions::new(&text, "");
-        if let Some(guid) = crate::finder_ui::global_finder(
-            self.form.hwnd,
-            self.lang,
-            &self.resources,
-            catalog,
-            &mut options,
-        ) {
-            self.load_search_result_guid(&guid);
-        }
+    fn icon_path(&self, icon: &str) -> Option<String> {
+        crate::iteminfo_ui::resolve_icon_path(&self.resources, icon)
+            .map(|file| file.to_string_lossy().into_owned())
     }
 
-    /// Current `$CURRENTICON`: the last icon chosen in this session, else the
-    /// loaded object's `<Standard><IconFilename>` under the shipped
-    /// `modgraphics` folder (`@ScriptDir & "\modgraphics\" & IconFilename`).
+    /// `$CURRENTICON`: the chosen picture or the one of the loaded object.
     fn current_icon_path(&self) -> Option<String> {
-        if let Some(icon) = &self.current_icon {
-            return Some(icon.clone());
-        }
-        let state = self.state.as_ref()?;
-        let icon = state.icon_filename.trim();
-        if icon.is_empty() {
-            return None;
-        }
-        let root = crate::icon_ui::resolve_modgraphics_dir(&self.resources)?;
-        Some(
-            root.join(icon.replace('/', "\\"))
-                .to_string_lossy()
-                .into_owned(),
-        )
+        self.current_icon.clone().or_else(|| {
+            let icon = self.building.as_ref()?.icon.trim();
+            if icon.is_empty() {
+                return None;
+            }
+            self.icon_path(icon)
+                .or_else(|| Some(icon.replace('/', "\\")))
+        })
     }
 
     /// `$BTICON`: `GETITEMIMAGE` + `UPDATEICON` (43645–43665, 43721–43740,
@@ -2506,858 +2056,6 @@ impl PublicApp {
         }
     }
 
-    fn handle_menu_command(&mut self, id: u32) {
-        let Some(var) = self.form.menu_var_by_id(id) else {
-            return;
-        };
-        match var {
-            "$M_HIST_DEL" => self.clear_history(),
-            "$M_HIST_SHOW" => self.choose_from_history(),
-            "$M_DEFCOMPOSE" | "$M_DEFMODMAN" => {
-                let mods = self.tools().open_mod_tools_dialog(var == "$M_DEFMODMAN");
-                crate::save_tools::pick_up_mods(
-                    &self.resources,
-                    self.lang,
-                    &mods,
-                    self.loaded.as_mut(),
-                    &mut self.texts,
-                );
-            }
-            "$M_DEFFERTILITY" => self.tools().open_fertility_dialog(),
-            "$M_DEFGLOBAL" => self.tools().open_global_settings_dialog(),
-            "$M_DEFWORLDMAPPER" => self.request_editor(EditorKind::WorldMap),
-            "$M_DEFGUIDMGR" => self.tools().open_guid_manager_dialog(),
-            "$M_DEFEMERGENCY" => self.tools().open_emergency_dialog(),
-            "$M_IGNOREMODS" => self.open_ignore_mods_dialog(),
-            "$M_DEFSPLITTER" => self.tools().open_splitter_dialog(),
-            "$M_DEFICONLIB" => self.tools().open_icon_library_dialog(),
-            "$M_DEFSETTINGS" => self.open_about_dialog(),
-            "$YARDMENULEFT" | "$YARDMENURIGHT" | "$YARDMENUADD" | "$YARDMENUREMOVE"
-            | "$YARDMENURESET" => self.handle_yard_menu(var),
-            _ => {}
-        }
-    }
-
-    fn handle_yard_menu(&mut self, var: &str) {
-        // The legacy loop only handled the yard menu when `$BTTEMPLATE`
-        // equalled "Shipyard"; the port accepts any Shipyard-family template.
-        let is_shipyard = self
-            .state
-            .as_ref()
-            .is_some_and(|state| state.editor.model.template.contains("Shipyard"));
-        if !is_shipyard {
-            return;
-        }
-        match var {
-            "$YARDMENULEFT" => self.move_yard_vehicle(-1),
-            "$YARDMENURIGHT" => self.move_yard_vehicle(1),
-            "$YARDMENUADD" => self.add_yard_vehicle(),
-            "$YARDMENUREMOVE" => self.remove_yard_vehicle(),
-            "$YARDMENURESET" => self.reset_yard(),
-            _ => {}
-        }
-    }
-
-    fn handle_command(&mut self, id: u32, code: u16) {
-        let Some(var) = self.form.var_by_control_id(id) else {
-            return;
-        };
-        if self.form.kind_by_control_id(id) == Some(Kind::Tab) {
-            return;
-        }
-        match code {
-            0x0300 => {
-                // EN_CHANGE: commit the edited text immediately.
-                let value = self.form.text(var);
-                self.commit_value(var, &value, None);
-            }
-            1 => {
-                // CBN_SELCHANGE
-                self.handle_combo(var);
-            }
-            0 => self.handle_click(var),
-            _ => {}
-        }
-    }
-
-    fn handle_combo(&mut self, var: &str) {
-        if var == "$CBTERRAINTYPE" {
-            let select = self.form.combo_selected("$CBTERRAINTYPE").unwrap_or(0);
-            let terrain = TerrainType::from_combo_index(select as i64);
-            if let Some(state) = self.state.as_mut() {
-                state.editor.model.terrain = Some(terrain);
-            }
-            // UPDATEDECALOPTION 67449-67456: only the enabled state changes.
-            self.form.set_enabled_var("$CADDDECAL", terrain.is_water());
-        }
-    }
-
-    fn handle_click(&mut self, var: &str) {
-        if var.starts_with("$SHIPYARD[") {
-            let slot = var
-                .trim_start_matches("$SHIPYARD[")
-                .trim_end_matches(']')
-                .parse::<usize>()
-                .unwrap_or(usize::MAX);
-            if slot < 9 {
-                self.select_shipyard_cell(slot);
-            }
-            return;
-        }
-        match var {
-            "$DEFEXPORT" => self.export(),
-            "$DEFCANCEL" => {
-                self.save_quick_state();
-                self.quit = true;
-            }
-            "$BTMINIMIZE" => self.form.minimize(),
-            "$BTSWITCHLANG" => self.switch_language(),
-            "$BTRELOAD" => self.reload(),
-            "$BTHELP" => self.open_help("#publiceditor"),
-            "$BTHELPTRIGGER" => self.open_help("#trigger"),
-            "$BTHELPTARGETLIST" => self.open_help("#targets"),
-            "$BTHELPBUILDMENU" => self.open_help("#buildmenu"),
-            "$BTINFOREGION" => self.open_help("#Region"),
-            "$BTONLINEHELPBUILDMENU" => self.open_url(ONLINE_BUILD_MENU_URL),
-            "$DEFPRODUCT" => self.request_editor(EditorKind::Product),
-            "$DEFFARM" => self.request_editor(EditorKind::Farm),
-            "$DEFFACTORY" => self.request_editor(EditorKind::Factory),
-            "$DEFITEM" => self.request_editor(EditorKind::Item),
-            "$DEFVEHICLE" => self.request_editor(EditorKind::Vehicle),
-            "$DEFPUBLIC" => {}
-            "$DEFDOCKLANDS" => self.request_editor(EditorKind::Docklands),
-            "$DEFRESEARCH" => self.request_editor(EditorKind::Research),
-            "$DEFTOOLS" => {
-                if let Some(command) = self.form.show_menu_at("$DEFTOOLS", false) {
-                    self.handle_menu_command(command);
-                }
-            }
-            "$DEFXMLSEARCH" => self.open_xml_search_dialog(),
-            "$DEFIMPORT" => self.import_object(),
-            "$BTDONATE" => self.open_about_dialog(),
-            "$BTTRANS" => {
-                if self.tools().open_translator_dialog() {
-                    self.reopen();
-                }
-            }
-            "$BTFINDER" => {
-                if let Err(error) =
-                    crate::app::open_external_xml_editor(self.form.hwnd, &self.resources)
-                {
-                    self.notice_status(&error);
-                }
-            }
-            "$BTFINDERCUR" => self.toggle_history(),
-            "$BTEXTRAS" | "$MAINFACTORYCHECK" | "$CBTERRAINTYPE" | "$CBREGION" | "$IGUID" => {}
-            "$BTGETFRESHGUID" => self.open_clone_prompt(),
-            "$BTICON" => self.open_icon_chooser_dialog(),
-            "$BTOBJID" => self.pick_object_id_cache(),
-            "$BTSHOWMYITEMS" => self.show_related_items(),
-            "$BTMODEL" => self.pick_model_dialog(),
-            "$BTMODELVIEW" => self.toggle_model_viewer(),
-            "$BTMODELDEF" => self.reset_model_guid(),
-            "$BTSOUND" => self.pick_sound(),
-            "$BTSOUNDDEF" => self.reset_sound_guid(),
-            "$BTOUTPUT" => self.pick_output_product(),
-            "$BTOUTPUTPOWER" => self.pick_output_power_product(),
-            "$IPICKINGASSET" => self.pick_picking_asset(),
-            "$IPICKINGASSETLOAD" => self.load_referenced_asset("$IPICKINGASSETGUID"),
-            "$IWAREHOUSEUPGRADE" => self.pick_warehouse_upgrade(),
-            "$IWAREHOUSENEXT" => self.load_referenced_asset("$IWAREHOUSEUPGRADEGUID"),
-            "$BTCHOOSEINFLUENCECOSTTYPE" => {
-                let default = self.form.text("$BTCHOOSEINFLUENCECOSTTYPE");
-                let message = translate(self.lang, "Influence Cost Type");
-                self.open_prompt(&message, &default, PromptAction::InfluenceCostType);
-            }
-            "$BTINGREDIENT1" | "$BTINGREDIENT2" | "$BTINGREDIENT3" | "$BTINGREDIENT4"
-            | "$BTINGREDIENT5" | "$BTINGREDIENT6" => {
-                if let Some(index) = var
-                    .trim_start_matches("$BTINGREDIENT")
-                    .parse::<usize>()
-                    .ok()
-                    .filter(|index| (1..=6).contains(index))
-                {
-                    self.pick_ingredient(index - 1);
-                }
-            }
-            "$BTMAINTENANCE1" | "$BTMAINTENANCE2" => {
-                if let Some(index) = var
-                    .trim_start_matches("$BTMAINTENANCE")
-                    .parse::<usize>()
-                    .ok()
-                    .filter(|index| (1..=2).contains(index))
-                {
-                    self.pick_maintenance(index - 1);
-                }
-            }
-            "$BTADDTARGETGROUP" => self.add_target_group(),
-            "$BTTARGETCLEAR" => {
-                self.form.listview_clear("$LTARGETLIST");
-                if let Some(state) = self.state.as_mut() {
-                    state.effect_rows.clear();
-                    state.editor.model.effect_lists.clear();
-                }
-            }
-            "$BTTARGETDEL" => {
-                if self.form.listview_selected("$LTARGETLIST").is_some() {
-                    self.form.listview_delete_selected("$LTARGETLIST");
-                    let count = self.form.listview_count("$LTARGETLIST");
-                    let mut rows = Vec::with_capacity(count);
-                    for row in 0..count {
-                        rows.push([
-                            self.form.listview_cell("$LTARGETLIST", row, 0),
-                            self.form.listview_cell("$LTARGETLIST", row, 1),
-                        ]);
-                    }
-                    if let Some(state) = self.state.as_mut() {
-                        state.editor.model.effect_lists =
-                            rows.iter().map(|row| row[1].clone()).collect();
-                        state.effect_rows = rows;
-                    }
-                }
-            }
-            "$BTTARGETDEF" => self.refresh_effect_rows(),
-            "$BTPEEK" => self.peek_target_list(),
-            "$BTTRIGGERBIND" => {
-                if let Some(state) = self.state.as_mut() {
-                    state.trigger.bind = !state.trigger.bind;
-                    let file = if state.trigger.bind {
-                        "bt_trigger_bind.bmp"
-                    } else {
-                        "bt_trigger_bind_d.bmp"
-                    };
-                    self.form.set_image("$BTTRIGGERBIND", &self.resources, file);
-                }
-            }
-            "$BTIMPORTTRIGGER" => self.import_trigger(),
-            "$BTFINDTRIGGER" => self.find_triggers(),
-            "$BTTRIGGERUNHIDEPOPULATION"
-            | "$BTTRIGGERUNLOCKPOPULATION"
-            | "$BTTRIGGERUNHIDEOBJECT"
-            | "$BTTRIGGERUNLOCKOBJECT" => self.pick_trigger_target_into(var),
-            "$CTRIGGERTRUE" | "$CTRIGGERPOPULATION" | "$CTRIGGEROBJECT" | "$CTRIGGERUNLOCK" => {
-                self.handle_trigger_radio(var);
-            }
-            "$CHOSPITAL" | "$CFIRE" | "$CPOLICE" | "$CPOLAR" => self.handle_resolver_radio(var),
-            "$CADDDECAL" | "$CWAREHOUSE3" | "$CNEEDSPOWER" => {
-                self.commit_value(var, "", None);
-            }
-            "$CMODERATE" | "$CCOLONY01" | "$CARCTIC" | "$CAFRICA" => {
-                self.commit_value(var, "", None);
-                self.convert_region();
-            }
-            "$BTRESTOREYARD" => self.reset_yard(),
-            "$BTSHIPYARDUP" => self.scroll_shipyard(-1),
-            "$BTSHIPYARDDOWN" => self.scroll_shipyard(1),
-            "$IRESOLVERCOUNT" => self.step_resolver_count(1),
-            _ => {}
-        }
-    }
-
-    fn handle_trigger_radio(&mut self, var: &str) {
-        if !self.form.is_checked(var) {
-            return;
-        }
-        let mode = match var {
-            "$CTRIGGERPOPULATION" => TriggerMode::Population,
-            "$CTRIGGEROBJECT" => TriggerMode::Objects,
-            "$CTRIGGERUNLOCK" => TriggerMode::Unlock,
-            _ => TriggerMode::Always,
-        };
-        let resolver_kind = if let Some(state) = self.state.as_mut() {
-            state.trigger.mode = mode;
-            state.editor.model.resolver_kind
-        } else {
-            ResolverKind::None
-        };
-        self.set_trigger_radio_checked(mode);
-        self.apply_trigger_mode_visuals(mode);
-        // Radios share no WS_GROUP in the generated spec; restore the
-        // resolver group selection that Win32 may have cleared.
-        self.sync_resolver_radios(resolver_kind);
-    }
-
-    fn handle_resolver_radio(&mut self, var: &str) {
-        if !self.form.is_checked(var) {
-            return;
-        }
-        let kind = match var {
-            "$CHOSPITAL" => ResolverKind::Hospital,
-            "$CFIRE" => ResolverKind::Fire,
-            "$CPOLICE" => ResolverKind::Police,
-            "$CPOLAR" => ResolverKind::Arctic,
-            _ => return,
-        };
-        let trigger_mode = if let Some(state) = self.state.as_mut() {
-            state.editor.model.resolver_kind = kind;
-            state.editor.model.resolver_unit = kind.resolver_unit().map(str::to_owned);
-            state.trigger.mode
-        } else {
-            TriggerMode::Always
-        };
-        self.sync_resolver_radios(kind);
-        self.set_trigger_radio_checked(trigger_mode);
-    }
-
-    fn step_resolver_count(&mut self, delta: i64) {
-        let Some(state) = self.state.as_mut() else {
-            return;
-        };
-        let current = autoit_int(&self.form.text("$IRESOLVERCOUNT"));
-        let value = (current + delta).clamp(1, 5).to_string();
-        state.editor.model.resolver_unit_count = Some(value.clone());
-        self.form.set_text("$IRESOLVERCOUNT", &value);
-        let _ = drain_events();
-    }
-
-    fn commit_value(&mut self, var: &str, value: &str, checked: Option<bool>) {
-        let Some(mut state) = self.state.clone() else {
-            return;
-        };
-        let checked = checked.unwrap_or_else(|| self.form.is_checked(var));
-        let mut post = PostCommit::None;
-        {
-            let text = value.trim();
-            match var {
-                "$INAME" => {
-                    state.name = value.to_owned();
-                    state.editor.model.standard.name = opt_trimmed(value);
-                }
-                "$IDESC" => state.description = value.to_owned(),
-                "$IGUID_D" => {
-                    state.description_guid = text.to_owned();
-                    state.editor.model.standard.info_description = opt_trimmed(value);
-                }
-                "$IRESOLVERCOUNT" => state.editor.model.resolver_unit_count = opt_trimmed(value),
-                "$IFULLSATISFACTIONDISTANCE" => {
-                    state.editor.model.full_satisfaction_distance = opt_trimmed(value);
-                }
-                "$INOSATISFACTIONDISTANCE" => {
-                    let parsed = opt_trimmed(value);
-                    state.editor.model.no_satisfaction_distance = parsed.clone();
-                    if state.editor.model.family() == PublicFamily::Powerplant {
-                        state.editor.model.industrialization_distance = parsed;
-                    }
-                }
-                "$BTINPUT1" => state.editor.model.factory_input_amount = opt_trimmed(value),
-                "$BTSTORAGE1" => state.editor.model.factory_input_storage = opt_trimmed(value),
-                "$IOUTPUTGUID" => match state.editor.model.family() {
-                    PublicFamily::Powerplant | PublicFamily::HeaterArctic => {
-                        state.editor.model.factory_input_product = opt_trimmed(value);
-                    }
-                    PublicFamily::PublicService | PublicFamily::Market => {
-                        state.editor.model.public_service_output_product = opt_trimmed(value);
-                    }
-                    _ => {}
-                },
-                "$IOUTPUTPOWERGUID" => {
-                    state.editor.model.public_service_output_product = opt_trimmed(value);
-                }
-                "$IINFLUENCECOSTPOINTS" => {
-                    state.editor.model.influence_cost_points = opt_trimmed(value)
-                }
-                "$IWAREHOUSE1" => match state.editor.model.family() {
-                    PublicFamily::LandingPier => {
-                        state.editor.model.loading_speed = opt_trimmed(value)
-                    }
-                    PublicFamily::Warehouse => state.editor.model.storage_max = opt_trimmed(value),
-                    _ => {}
-                },
-                "$IWAREHOUSE2" => match state.editor.model.family() {
-                    PublicFamily::LandingPier => {
-                        state.editor.model.num_of_piers = opt_trimmed(value)
-                    }
-                    PublicFamily::Warehouse => {
-                        state.editor.model.processing_queue_parallel = opt_trimmed(value);
-                    }
-                    _ => {}
-                },
-                "$IWAREHOUSE3" => {
-                    if state.editor.model.family().is_warehouse_family() {
-                        state.editor.model.current_tier = opt_trimmed(value);
-                    }
-                }
-                "$IPICKINGASSETGUID" => {
-                    state.editor.model.picking_asset =
-                        opt_trimmed(value).filter(|entry| autoit_int(entry) > 0);
-                    post = PostCommit::Picking;
-                }
-                "$IWAREHOUSEUPGRADEGUID" => {
-                    let is_warehouse = state.editor.model.family().is_warehouse_family();
-                    state.editor.model.upgrade_guid =
-                        opt_trimmed(value).filter(|entry| autoit_int(entry) > 0 && is_warehouse);
-                    post = PostCommit::Upgrade;
-                }
-                "$IWAREHOUSE4" | "$IWAREHOUSE6" => {}
-                "$IAMOUNT1" | "$IAMOUNT2" | "$IAMOUNT3" | "$IAMOUNT4" | "$IAMOUNT5"
-                | "$IAMOUNT6" => {
-                    let index = var
-                        .trim_start_matches("$IAMOUNT")
-                        .parse::<usize>()
-                        .unwrap_or(1)
-                        - 1;
-                    commit_cost_amount(&mut state.editor.model, index, value);
-                    post = PostCommit::Costs;
-                }
-                "$IINGREDIENTGUID1" | "$IINGREDIENTGUID2" | "$IINGREDIENTGUID3"
-                | "$IINGREDIENTGUID4" | "$IINGREDIENTGUID5" | "$IINGREDIENTGUID6" => {
-                    let index = var
-                        .trim_start_matches("$IINGREDIENTGUID")
-                        .parse::<usize>()
-                        .unwrap_or(1)
-                        - 1;
-                    if state.editor.model.costs.len() <= index {
-                        state
-                            .editor
-                            .model
-                            .costs
-                            .resize(index + 1, CostItem::default());
-                    }
-                    state.editor.model.costs[index].ingredient = opt_trimmed(value);
-                    post = PostCommit::Costs;
-                }
-                "$IMAINTENANCEAMOUNT1" | "$IMAINTENANCEAMOUNT2" => {
-                    let index = var
-                        .trim_start_matches("$IMAINTENANCEAMOUNT")
-                        .parse::<usize>()
-                        .unwrap_or(1)
-                        - 1;
-                    commit_maintenance_amount(&mut state.editor.model, index, value);
-                    post = PostCommit::Maintenance;
-                }
-                "$IMAINTENANCEGUID1" | "$IMAINTENANCEGUID2" => {
-                    let index = var
-                        .trim_start_matches("$IMAINTENANCEGUID")
-                        .parse::<usize>()
-                        .unwrap_or(1)
-                        - 1;
-                    commit_maintenance_guid(&mut state.editor.model, index, value);
-                    post = PostCommit::Maintenance;
-                }
-                "$IMODELGUID" => {
-                    state.model_guid = text.to_owned();
-                    state.editor.model.model_guid = opt_trimmed(value);
-                    post = PostCommit::ModelLabel;
-                }
-                // ---- Trigger target inputs ---------------------------
-                "$ITRIGGERUNHIDEPOPULATION" => {
-                    state.trigger.unhide_population.amount = text.to_owned();
-                }
-                "$ITRIGGERUNLOCKPOPULATION" => {
-                    state.trigger.unlock_population.amount = text.to_owned();
-                }
-                "$ITRIGGERUNHIDEOBJECT" => {
-                    state.trigger.unhide_object.amount = text.to_owned();
-                }
-                "$ITRIGGERUNLOCKOBJECT" => {
-                    state.trigger.unlock_object.amount = text.to_owned();
-                }
-                "$ITRIGGERUNHIDEPOPULATIONGUID" => {
-                    state.trigger.unhide_population.guid = text.to_owned();
-                }
-                "$ITRIGGERUNLOCKPOPULATIONGUID" => {
-                    state.trigger.unlock_population.guid = text.to_owned();
-                }
-                "$ITRIGGERUNHIDEOBJECTGUID" => {
-                    state.trigger.unhide_object.guid = text.to_owned();
-                }
-                "$ITRIGGERUNLOCKOBJECTGUID" => {
-                    state.trigger.unlock_object.guid = text.to_owned();
-                }
-                // ---- Region / flag checkboxes ------------------------
-                "$CMODERATE" => state.editor.model.region.moderate = checked,
-                "$CCOLONY01" => state.editor.model.region.colony01 = checked,
-                "$CARCTIC" => state.editor.model.region.arctic = checked,
-                "$CAFRICA" => state.editor.model.region.africa = checked,
-                "$CADDDECAL" => state.editor.model.add_decal = checked,
-                "$CWAREHOUSE3" => state.editor.model.overlap_none = checked,
-                "$CNEEDSPOWER" => state.editor.model.mandatory_industrialization = Some(checked),
-                _ => {}
-            }
-        }
-        if var == "$IPICKINGASSETGUID" {
-            state.picking_guid = state.editor.model.picking_asset.clone().unwrap_or_default();
-        }
-        if var == "$IWAREHOUSEUPGRADEGUID" {
-            state.upgrade_guid = state.editor.model.upgrade_guid.clone().unwrap_or_default();
-        }
-        self.state = Some(state);
-        match post {
-            PostCommit::None => {}
-            PostCommit::Costs | PostCommit::Maintenance => {
-                if let Some(state) = self.state.as_ref() {
-                    self.refresh_cost_visuals(state);
-                }
-            }
-            PostCommit::Picking => self.refresh_picking_ui(),
-            PostCommit::Upgrade => self.refresh_upgrade_ui(),
-            PostCommit::ModelLabel => {
-                if let Some(state) = self.state.as_ref() {
-                    self.form.set_text("$IMODELGUID", &state.model_guid);
-                    self.form.set_text("$BTMODEL", &state.model_label);
-                    self.form.update_tip("$BTMODEL", &state.model_guid);
-                }
-                let _ = drain_events();
-            }
-        }
-    }
-
-    fn refresh_picking_ui(&mut self) {
-        let Some(state) = self.state.as_ref() else {
-            return;
-        };
-        let guid = state.picking_guid.clone();
-        let label = if guid.is_empty() {
-            "---".to_owned()
-        } else {
-            self.text_fallback(&guid)
-        };
-        self.form.set_text("$IPICKINGASSET", &label);
-        let tip = if guid.is_empty() {
-            String::new()
-        } else {
-            format!("{} ({})", self.text_fallback(&guid), guid)
-        };
-        self.form.update_tip("$IPICKINGASSET", &tip);
-    }
-
-    fn refresh_upgrade_ui(&mut self) {
-        let Some(state) = self.state.as_ref() else {
-            return;
-        };
-        let guid = state.upgrade_guid.clone();
-        let label = if guid.is_empty() {
-            "---".to_owned()
-        } else {
-            self.text_fallback(&guid)
-        };
-        self.form.set_text("$IWAREHOUSEUPGRADE", &label);
-        let tip = if guid.is_empty() {
-            String::new()
-        } else {
-            format!("{} ({})", self.text_fallback(&guid), guid)
-        };
-        self.form.update_tip("$IWAREHOUSEUPGRADE", &tip);
-    }
-
-    /// `CONVERTREGION` 57765-57886: region checkbox conversion of workforce
-    /// maintenance products and Timber/Bricks material swaps.
-    fn convert_region(&mut self) {
-        let Some(mut state) = self.state.clone() else {
-            return;
-        };
-        let workforce = workforce_guids(self.resources.editor_files.as_deref());
-        let region = state.editor.model.region.to_legacy();
-        let maintenance_len = state.editor.model.maintenances.len().min(2);
-        for index in 0..maintenance_len {
-            let Some(old) = state.editor.model.maintenances[index]
-                .product
-                .clone()
-                .filter(|value| !value.trim().is_empty())
-            else {
-                continue;
-            };
-            match convert_guid_for_region(&old, &region, &workforce) {
-                Some(new) if new != old => {
-                    state.editor.model.maintenances[index].product = Some(new);
-                    state.editor.model.maintenances[index].inactive_amount = None;
-                }
-                None => {
-                    state.editor.model.maintenances[index] = MaintenanceItem::default();
-                }
-                _ => {}
-            }
-        }
-        while state.editor.model.maintenances.last().is_some_and(|item| {
-            item.product.is_none() && item.amount.is_none() && item.inactive_amount.is_none()
-        }) {
-            state.editor.model.maintenances.pop();
-        }
-        let africa = state.editor.model.region.africa;
-        let cost_len = state.editor.model.costs.len().min(6);
-        for index in 0..cost_len {
-            let Some(old) = state.editor.model.costs[index].ingredient.clone() else {
-                continue;
-            };
-            let new = match old.trim() {
-                "114356" if !africa => Some("1010196"),
-                "1010196" if africa => Some("114356"),
-                "114402" if !africa => Some("1010205"),
-                "1010205" if africa => Some("114402"),
-                _ => None,
-            };
-            if let Some(new) = new {
-                state.editor.model.costs[index].ingredient = Some(new.to_owned());
-            }
-        }
-        self.state = Some(state);
-        self.sync_form_from_model();
-    }
-
-    // -----------------------------------------------------------------
-    // Build menu panel
-    // -----------------------------------------------------------------
-
-    /// Run `action` on the build-menu panel.
-    fn with_panel<R>(&mut self, action: impl FnOnce(&mut MenuPanel, &mut PanelHost<'_>) -> R) -> R {
-        let object = self.panel_object();
-        action(
-            &mut self.menu_panel,
-            &mut PanelHost {
-                form: &self.form,
-                lang: self.lang,
-                resources: &self.resources,
-                loaded: self.loaded.as_mut(),
-                texts: &mut self.texts,
-                allocator: self.allocator.as_ref(),
-                seam: &mut self.picker_seam,
-                object,
-            },
-        )
-    }
-
-    fn panel_object(&self) -> PanelObject {
-        let Some(state) = self.state.as_ref() else {
-            return PanelObject::default();
-        };
-        let model = &state.editor.model;
-        PanelObject {
-            guid: model.guid.clone(),
-            name: state.name.clone(),
-            icon: self.current_icon_path().unwrap_or_default(),
-            chain: None,
-            regions: [
-                model.region.moderate,
-                model.region.colony01,
-                model.region.arctic,
-                model.region.africa,
-            ],
-            triggers: state.trigger.clone(),
-        }
-    }
-
-    /// The list holds the rows; the export reads them from the model.
-    fn read_menu_rows(&mut self) {
-        if let Some(state) = self.state.as_mut() {
-            state.editor.model.build_menu = menu_panel::rows(&self.form)
-                .into_iter()
-                .map(
-                    |[_, _, _, menu_guid, position_guid, mode, position]| PublicBuildMenuRow {
-                        menu_guid,
-                        position_guid,
-                        mode: MenuMode::from_flag(mode.trim().parse().unwrap_or(2)),
-                        emergency_position: position.trim().parse().unwrap_or(0),
-                    },
-                )
-                .collect();
-        }
-    }
-
-    /// `$M_IGNOREMODS` (58463)
-    fn open_ignore_mods_dialog(&mut self) {
-        if self.tools().open_ignore_mods() {
-            self.with_panel(|panel, host| panel.reload(host));
-        }
-    }
-
-    // -----------------------------------------------------------------
-    // Shipyard assembly grid
-    // -----------------------------------------------------------------
-
-    fn select_shipyard_cell(&mut self, slot: usize) {
-        let selected = {
-            let Some(state) = self.state.as_mut() else {
-                return;
-            };
-            let count = state
-                .editor
-                .model
-                .shipyard
-                .as_ref()
-                .map(|shipyard| shipyard.vehicles.len())
-                .unwrap_or(0);
-            let index = state.ship_start + slot;
-            if index < count {
-                state.ship_selected = Some(index);
-                true
-            } else {
-                false
-            }
-        };
-        if selected {
-            if let Some(state) = self.state.as_ref() {
-                self.draw_shipyard(state);
-            }
-        } else {
-            // PUBLIC_EDITOR 73939–73995: an empty `$SHIPYARD[$T]` cell opens
-            // `QUICKLOAD("", "#_sShips", 1, 0, …)` and inserts the chosen ship.
-            let title = translate(self.lang, "Choose");
-            let Some(res) = pick_filter(
-                &mut self.picker_seam,
-                self.form.hwnd,
-                self.lang,
-                &self.resources,
-                &self.texts,
-                "",
-                &title,
-                "#_sShips",
-                400,
-                300,
-            ) else {
-                return;
-            };
-            let Some(state) = self.state.as_mut() else {
-                return;
-            };
-            let Some(shipyard) = state.editor.model.shipyard.as_mut() else {
-                return;
-            };
-            let index = (state.ship_start + slot).min(shipyard.vehicles.len());
-            shipyard.vehicles.insert(index, res);
-            state.ship_selected = Some(index);
-            if let Some(state) = self.state.as_ref() {
-                self.draw_shipyard(state);
-            }
-        }
-    }
-
-    /// `$YARDMENUADD` (PUBLIC_EDITOR 73955–73960): choose a ship from
-    /// `#_sShips` and insert it after the selected yard slot.
-    fn add_yard_vehicle(&mut self) {
-        let title = translate(self.lang, "Choose");
-        let Some(res) = pick_filter(
-            &mut self.picker_seam,
-            self.form.hwnd,
-            self.lang,
-            &self.resources,
-            &self.texts,
-            "",
-            &title,
-            "#_sShips",
-            400,
-            300,
-        ) else {
-            return;
-        };
-        let Some(state) = self.state.as_mut() else {
-            return;
-        };
-        let Some(shipyard) = state.editor.model.shipyard.as_mut() else {
-            return;
-        };
-        let index = state
-            .ship_selected
-            .map(|selected| (selected + 1).min(shipyard.vehicles.len()))
-            .unwrap_or(shipyard.vehicles.len());
-        shipyard.vehicles.insert(index, res);
-        state.ship_selected = Some(index);
-        if let Some(state) = self.state.as_ref() {
-            self.draw_shipyard(state);
-        }
-    }
-
-    fn scroll_shipyard(&mut self, direction: i32) {
-        let Some(state) = self.state.as_mut() else {
-            return;
-        };
-        let total = state
-            .editor
-            .model
-            .shipyard
-            .as_ref()
-            .map(|shipyard| shipyard.vehicles.len())
-            .unwrap_or(0);
-        if direction < 0 {
-            if state.ship_start >= 3 {
-                state.ship_start -= 3;
-                if let Some(selected) = state.ship_selected.as_mut() {
-                    *selected = selected.saturating_sub(3);
-                }
-            }
-        } else if state.ship_start + 9 < total {
-            state.ship_start += 3;
-            if let Some(selected) = state.ship_selected.as_mut() {
-                *selected = (*selected + 3).min(total.saturating_sub(1));
-            }
-        }
-        if let Some(state) = self.state.as_ref() {
-            self.draw_shipyard(state);
-        }
-    }
-
-    fn move_yard_vehicle(&mut self, direction: i32) {
-        let Some(state) = self.state.as_mut() else {
-            return;
-        };
-        let Some(selected) = state.ship_selected else {
-            return;
-        };
-        let Some(shipyard) = state.editor.model.shipyard.as_mut() else {
-            return;
-        };
-        let len = shipyard.vehicles.len();
-        if len < 2 || selected >= len {
-            return;
-        }
-        let target = if direction < 0 {
-            if selected == 0 {
-                return;
-            }
-            selected - 1
-        } else {
-            if selected + 1 >= len {
-                return;
-            }
-            selected + 1
-        };
-        shipyard.vehicles.swap(selected, target);
-        state.ship_selected = Some(target);
-        if let Some(state) = self.state.as_ref() {
-            self.draw_shipyard(state);
-        }
-    }
-
-    fn remove_yard_vehicle(&mut self) {
-        let Some(state) = self.state.as_mut() else {
-            return;
-        };
-        let Some(selected) = state.ship_selected else {
-            return;
-        };
-        if let Some(shipyard) = state.editor.model.shipyard.as_mut()
-            && selected < shipyard.vehicles.len()
-        {
-            shipyard.vehicles.remove(selected);
-            let len = shipyard.vehicles.len();
-            state.ship_selected = if selected < len { Some(selected) } else { None };
-        }
-        if let Some(state) = self.state.as_ref() {
-            self.draw_shipyard(state);
-        }
-    }
-
-    fn reset_yard(&mut self) {
-        let Some(state) = self.state.as_mut() else {
-            return;
-        };
-        state.editor.model.shipyard = state.source_baseline.shipyard.clone();
-        state.ship_start = 0;
-        state.ship_selected = None;
-        if let Some(state) = self.state.as_ref() {
-            self.draw_shipyard(state);
-        }
-    }
-
-    // -----------------------------------------------------------------
-    // Misc actions
-    // -----------------------------------------------------------------
-
-    fn notice_status(&self, message: &str) {
-        message_box(self.form.hwnd, message, APP_TITLE, 0x40);
-    }
-
-    /// Writable quicksave workspace (`<settings_app_root>/quicksave`, or the
-    /// test override).
     fn quick_workspace(&self) -> crate::quicksave::QuickSaveWorkspace {
         crate::app::quick_workspace(&self.resources, self.quick_root_override.as_deref())
     }
@@ -3373,90 +2071,43 @@ impl PublicApp {
                 && !self.opts.no_load)
     }
 
-    /// `DEFSAVE()` (72056–72072): capture the live controls into
-    /// `Temp/public.quick` (+ ListView sidecars).
+    /// `DEFSAVE` (72056)
     fn save_quick_state(&mut self) {
         if !self.quick_wiring_enabled() {
             return;
         }
         let workspace = self.quick_workspace();
         let icon = self.current_icon.clone().unwrap_or_default();
-        if let Err(error) = crate::app::save_form_quick_compat(
-            &self.form,
-            &workspace,
-            crate::quicksave::QuickSaveKind::Public,
-            icon,
-        ) {
-            eprintln!("warning: DEFSAVE failed: {error}");
+        let kind = crate::quicksave::QuickSaveKind::Public;
+        if let Err(error) = save_form_quick_compat(&self.form, &workspace, kind, icon) {
+            eprintln!("warning: DEFSAVE: {error}");
         }
     }
 
-    /// `DEFLOAD()` (72073–72089) into the freshly loaded Public form.
+    /// `DEFLOAD` (72073)
     fn load_quick_state(&mut self) {
         if !self.quick_wiring_enabled() {
             return;
         }
         let workspace = self.quick_workspace();
-        match crate::app::load_startup_quick(
-            &self.form,
-            &workspace,
-            crate::quicksave::QuickSaveKind::Public,
-        ) {
-            Ok(Some(report)) => {
-                if let Some(icon) = report.current_icon.filter(|icon| !icon.trim().is_empty()) {
-                    self.current_icon = Some(icon);
-                }
-                self.with_panel(|panel, host| panel.restored(host));
-                self.read_menu_rows();
-            }
-            Ok(None) => {}
-            Err(error) => eprintln!("warning: DEFLOAD failed: {error}"),
-        }
-    }
-
-    /// `IMPORTOBJECT()` (49386–49394): blocking native `QUICKLOAD("", "*", 2,
-    /// 0, $PARENT)` → `LOADOBJECT($RES)`.
-    fn import_object(&mut self) {
-        let outcome = crate::app::pick_import_object_seam(
-            &mut self.picker_seam,
-            self.form.hwnd,
-            self.lang,
-            &self.resources,
-            self.loaded.as_ref(),
-            &self.texts,
-            6,
-        );
-        match outcome {
-            Ok(Some(text)) => {
-                if let Some(guid) = crate::app::parse_import_guid(&text) {
-                    self.load_search_result_guid(&guid);
-                }
-            }
-            Ok(None) => {}
-            Err(error) => {
-                self.notice_status(&format!("Import object (IMPORTOBJECT) failed: {error}"))
-            }
-        }
-    }
-
-    /// `$BTPEEK` (CHECKINGREDIENTS 66897–66899): trace the selected (else all)
-    /// `$LTARGETLIST` GUID rows and show the read-only contents chooser.
-    fn peek_target_list(&mut self) {
-        let rows = crate::app::traced_list_rows(&self.form, "$LTARGETLIST", 1);
-        if rows.is_empty() {
+        let kind = crate::quicksave::QuickSaveKind::Public;
+        let Some(report) = restore_quick(&self.form, &workspace, kind) else {
             return;
+        };
+        if let Some(icon) = report.current_icon.filter(|icon| !icon.trim().is_empty()) {
+            self.current_icon = Some(icon);
         }
-        if crate::app::capture_peek_rows(&mut self.picker_seam, &rows) {
-            return;
-        }
-        crate::effectlist_ui::peek_list_rows(
-            self.form.hwnd,
-            self.lang,
-            &self.resources,
-            &self.texts,
-            &rows,
-            self.resources.editor_files.as_deref(),
-        );
+        self.trigger = crate::trigger_panel::read(&self.form);
+        self.resolver = RESOLVERS
+            .into_iter()
+            .find(|(var, _)| self.form.is_checked(var))
+            .map(|(_, resolver)| resolver);
+        let guid = self.guid();
+        show_guid(&self.form, &guid);
+        self.draw_pictures();
+        crate::trigger_panel::show(&self.form, &self.resources, &self.trigger);
+        self.check_resolver();
+        self.with_panel(|panel, host| panel.restored(host));
     }
 
     /// Close this window and open the same editor again.
@@ -3466,12 +2117,10 @@ impl PublicApp {
         self.quit = true;
     }
 
+    /// Switch to another editor (the outer `run` loop creates its form).
     fn request_editor(&mut self, editor: EditorKind) {
-        if editor == EditorKind::Public {
-            // CHECKGLOBALSWITCH 52055 / CHECKDEFBUTTONS 72238: active editor
-            // selection is a no-op.
-            return;
-        }
+        // `CHECKGLOBALSWITCH` 52058 / `CHECKDEFBUTTONS` 72204–72240: DEFSAVE
+        // before switching editors.
         self.save_quick_state();
         self.next_editor = Some(editor);
         self.quit = true;
@@ -3506,21 +2155,29 @@ impl PublicApp {
         }
     }
 
-    fn open_url(&self, url: &str) {
-        shell_open(url);
-    }
-
-    fn open_prompt(&mut self, message: &str, default: &str, action: PromptAction) {
-        match build_prompt(&self.resources, self.lang, self.form.hwnd, message, default) {
-            Ok(prompt) => {
-                self.form.enable(false);
-                self.prompt = Some(prompt);
-                self.prompt_action = Some(action);
+    /// `IMPORTOBJECT()` (49386–49394): blocking native `QUICKLOAD("", "*", 2,
+    /// 0, $PARENT)` → `LOADOBJECT($RES)`.
+    fn import_object(&mut self) {
+        let outcome = pick_import_object_seam(
+            &mut self.picker_seam,
+            self.form.hwnd,
+            self.lang,
+            &self.resources,
+            self.loaded.as_ref(),
+            &self.texts,
+            1,
+        );
+        match outcome {
+            Ok(Some(text)) => {
+                if let Some(guid) = parse_import_guid(&text) {
+                    self.load_search_result_guid(&guid);
+                }
             }
+            Ok(None) => {}
             Err(error) => {
                 message_box(
                     self.form.hwnd,
-                    &format!("Could not open the input prompt: {error}"),
+                    &format!("Import object (IMPORTOBJECT) failed: {error}"),
                     APP_TITLE,
                     0x30,
                 );
@@ -3528,272 +2185,16 @@ impl PublicApp {
         }
     }
 
-    fn open_clone_prompt(&mut self) {
-        let Some(state) = self.state.as_ref() else {
-            return;
-        };
-        let default = state.name.clone();
-        // GT("New object:") in PUBLIC_EDITOR 74245.
-        let message = translate(self.lang, "New object:");
-        self.open_prompt(&message, &default, PromptAction::CloneObject);
-    }
-
-    /// `BTGETFRESHGUID` 74244-74255: new object name, new object GUID, new
-    /// description GUID and `SETBUILDMENUENTRIES(0)`/`SETBUILDMENUPOS(0)`.
-    fn finish_clone(&mut self, value: String) {
-        if value.is_empty() {
-            return;
-        }
-        let Some(mut state) = self.state.clone() else {
-            return;
-        };
-        let mut used = std::mem::take(&mut self.used_new_guids);
-        let new_guid = next_free_guid(self.loaded.as_ref(), self.allocator.as_ref(), &mut used);
-        let desc_guid = next_free_guid(self.loaded.as_ref(), self.allocator.as_ref(), &mut used);
-        self.used_new_guids = used;
-        let (Some(new_guid), Some(desc_guid)) = (new_guid, desc_guid) else {
-            return;
-        };
-        state.editor.is_new = true;
-        state.editor.model.guid = new_guid.clone();
-        state.editor.model.standard.name = opt_trimmed(&value);
-        state.editor.model.standard.icon_filename = Some(mod_icon_filename(&value));
-        state.editor.model.standard.info_description = Some(desc_guid.clone());
-        state.name = value.clone();
-        state.description_guid = desc_guid.clone();
-        state.baseline_description = state.description.clone();
-        self.state = Some(state);
-        self.form.set_text("$INAME", &value);
-        self.form.set_text("$IGUID", &new_guid);
-        self.form.set_bk_color_var("$IGUID", Some(COLOR_YELLOW));
-        self.form.set_text("$IGUID_D", &desc_guid);
-        // A new object is inserted before the original (74253).
-        let before = modtool_features::buildmenu::InsertMode::Before;
-        set_rows_mode(&self.form, before, self.lang);
-        self.read_menu_rows();
-        let _ = drain_events();
-    }
-
-    fn reset_model_guid(&mut self) {
-        let Some(last) = self.state.as_ref().map(|state| state.last_guid.clone()) else {
-            return;
-        };
-        let model_label = self.text_fallback(&last);
-        if let Some(state) = self.state.as_mut() {
-            state.model_guid = last.clone();
-            state.model_label = model_label.clone();
-            state.editor.model.model_guid = opt_trimmed(&last);
-        }
-        self.form.set_text("$IMODELGUID", &last);
-        self.form.set_text("$BTMODEL", &model_label);
-        self.form.update_tip("$BTMODEL", &last);
-        let _ = drain_events();
-    }
-
-    fn reset_sound_guid(&mut self) {
-        let Some(state) = self.state.as_ref() else {
-            return;
-        };
-        let last = state.last_guid.clone();
-        // `If $G_LASTGUID < $G_BASEGUID` (74289).
-        if last.parse::<u64>().is_ok_and(|value| value < MOD_GUID_BASE) {
-            let label = self.text_fallback(&last);
-            if let Some(state) = self.state.as_mut() {
-                state.sound_guid = last.clone();
-            }
-            self.form.set_text("$BTSOUND", &label);
-            self.form.set_text("$ISOUNDGUID", &last);
-            let _ = drain_events();
-        } else {
-            self.notice_status("Not available with exported objects");
-        }
-    }
-
-    fn load_referenced_asset(&mut self, guid_var: &str) {
-        let guid = self.form.text(guid_var).trim().to_owned();
-        if guid.is_empty() {
-            return;
-        }
-        let Some(index) = self.loaded.as_ref().and_then(|loaded| {
-            loaded
-                .catalog
-                .assets
-                .iter()
-                .position(|asset| asset.guid == guid)
-        }) else {
-            self.notice_status(&format!("Asset {guid} is not in the catalog."));
-            return;
-        };
-        self.load_record(index);
-    }
-
-    fn refresh_effect_rows(&mut self) {
-        let Some(mut state) = self.state.clone() else {
-            return;
-        };
-        let ids = get_effect_lists(self.resources.editor_files.as_deref(), &state.last_guid);
-        state.editor.model.effect_lists = ids.clone();
-        state.effect_rows = ids
-            .iter()
-            .map(|id| [self.text_fallback(id), id.clone()])
-            .collect();
-        self.state = Some(state);
-        self.form.listview_clear("$LTARGETLIST");
-        if let Some(state) = self.state.as_ref() {
-            for row in &state.effect_rows {
-                self.form.listview_add_row("$LTARGETLIST", row);
-            }
-        }
-    }
-
-    /// Current object GUID + trigger panel state for `FINDTRIGGERS` /
-    /// `IMPORTTRIGGERS`.
-    fn trigger_current(&self) -> Option<(String, crate::product::TriggerState)> {
-        let state = self.state.as_ref()?;
-        Some((state.editor.model.guid.clone(), state.trigger.clone()))
-    }
-
-    /// Apply a `FINDTRIGGERS` / `IMPORTTRIGGERS` state to the trigger panel
-    /// (`HANDLETRIGGERRADIO`, 57322–57387).
-    fn apply_output_trigger_state(&mut self, output: crate::trigger_output::TriggerState) {
-        let Some(mut state) = self.state.clone() else {
-            return;
-        };
-        let mut converted = trigger_state_from_output(&output, &self.texts);
-        converted.bind = state.trigger.bind;
-        let mode = converted.mode;
-        state.trigger = converted.clone();
-        let resolver_kind = state.editor.model.resolver_kind;
-        self.state = Some(state);
-        self.sync_trigger_values(&converted);
-        self.apply_trigger_mode_visuals(mode);
-        self.sync_resolver_radios(resolver_kind);
-        let _ = drain_events();
-    }
-
-    fn trigger_source(&self) -> crate::trigger_output::EditorTriggerSource {
-        crate::trigger_output::EditorTriggerSource::Public
-    }
-
-    fn trigger_pool_scope(&self) -> crate::trigger_output::AssetPoolScope {
-        crate::trigger_output::AssetPoolScope::Default
-    }
-
-    /// `$BTFINDTRIGGER`: `FINDTRIGGERS($IGUID, 1)` (52207–52208, 63313–63482).
-    fn find_triggers(&mut self) {
-        let Some((guid, ui_state)) = self.trigger_current() else {
-            return;
-        };
-        let Some(root) = trigger_editor_files(&self.resources) else {
-            message_box(
-                self.form.hwnd,
-                "EditorFiles directory was not found.",
-                APP_TITLE,
-                0x30,
-            );
-            return;
-        };
-        let Some(target) = self
-            .trigger_source()
-            .find_target_guid(guid.trim().parse::<modtool_mods::Guid>().ok())
-        else {
-            message_box(
-                self.form.hwnd,
-                "The current object has no valid GUID.",
-                APP_TITLE,
-                0x40,
-            );
-            return;
-        };
-        let initial = trigger_output_state_from_ui(&ui_state);
-        let store = crate::trigger_output::TriggerCacheStore::new(&root)
-            .with_base_guid(modtool_features::export::BASE_GUID_LOWEST);
-        let scope = self.trigger_pool_scope();
-        let (pools, mut warnings) = trigger_asset_pools(&self.resources, scope);
-        let report = match crate::trigger_ui::resolve_triggers_with_picker(
-            self.form.hwnd,
-            self.lang,
-            &self.resources,
-            &store,
-            &pools,
-            target,
-            &initial,
-            &self.texts,
-        ) {
-            Ok(report) => report,
-            Err(error) => {
-                message_box(self.form.hwnd, &error, APP_TITLE, 0x30);
-                return;
-            }
-        };
-        warnings.extend(report.warnings.iter().cloned());
-        show_trigger_warnings(self.form.hwnd, &warnings);
-        match report.state {
-            Some(state) => self.apply_output_trigger_state(state),
-            None => {
-                message_box(
-                    self.form.hwnd,
-                    "No trigger definitions were found in EditorFiles/Trigger.",
-                    APP_TITLE,
-                    0x40,
-                );
-            }
-        }
-    }
-
-    /// `$BTIMPORTTRIGGER`: trigger import picker (`IMPORTTRIGGERS`,
-    /// 52255–52257, 63483–63519); cache rows restore, definitions import.
-    fn import_trigger(&mut self) {
-        let Some((_, ui_state)) = self.trigger_current() else {
-            return;
-        };
-        let Some(root) = trigger_editor_files(&self.resources) else {
-            message_box(
-                self.form.hwnd,
-                "EditorFiles directory was not found.",
-                APP_TITLE,
-                0x30,
-            );
-            return;
-        };
-        let initial = trigger_output_state_from_ui(&ui_state);
-        let outcome = {
-            let candidates = crate::trigger_ui::trigger_import_candidates(&root, None, &self.texts);
-            let options = crate::trigger_ui::TriggerImportPickOptions::new(
-                &candidates,
-                crate::trigger_output::TriggerRole::Unlock,
-                &initial,
-                &root,
-            );
-            crate::trigger_ui::pick_trigger_import(
-                self.form.hwnd,
-                self.lang,
-                &self.resources,
-                &options,
-                &self.texts,
-            )
-        };
-        if let Some(outcome) = outcome {
-            show_trigger_warnings(self.form.hwnd, &outcome.warnings);
-            self.apply_output_trigger_state(outcome.state);
-        }
-    }
-
-    /// `BTRELOAD` (CHECKDEFBUTTONS 72197-72201): reload the current asset
-    /// from the working DOM, discarding unsaved edits.
-    fn reload(&mut self) {
+    /// `$BTRELOAD` (72197): forget the quick files and load the object again.
+    fn reload_current(&mut self) {
         clear_quick_sandbox(&self.resources);
-        let Some(index) = self.state.as_ref().and_then(|state| state.record_index) else {
-            return;
-        };
-        if self.load_record(index) {
-            self.notice_status("Object reloaded from assets.xml (unsaved edits discarded).");
+        let record = self
+            .source_guid()
+            .and_then(|guid| self.loaded.as_ref()?.find_object(&guid));
+        if let Some(record) = record {
+            self.load_record(record);
         }
     }
-
-    // -----------------------------------------------------------------
-    // Language switch
-    // -----------------------------------------------------------------
 
     /// `$BTSWITCHLANG` (72187): ModTool starts again in the chosen language.
     fn switch_language(&mut self) {
@@ -3806,880 +2207,307 @@ impl PublicApp {
         }
     }
 
-    // -----------------------------------------------------------------
-    // Export (SAVEPUBLIC XML part)
-    // -----------------------------------------------------------------
+    // Saving -------------------------------------------------------------------
 
+    /// `SAVEPUBLIC` (60688)
     fn export(&mut self) {
-        let bundle = match self.build_export_bundle() {
-            Ok(bundle) => bundle,
-            Err(message) => {
-                self.export_status = Some(format!("export_ok: false\nexport_error: {message}\n"));
-                if self.opts.auto_save.is_none() {
-                    message_box(self.form.hwnd, &message, APP_TITLE, 0x30);
-                }
-                return;
-            }
-        };
-        let request = match self.create_mod_request_from_bundle(&bundle) {
-            Ok(request) => {
-                self.last_create_request = Some(request.clone());
-                request
-            }
-            Err(error) => {
-                self.export_status = Some(format!("export_ok: false\nexport_error: {error}\n"));
-                if self.opts.auto_save.is_none() {
-                    message_box(
-                        self.form.hwnd,
-                        &format!("Export failed: {error}"),
-                        APP_TITLE,
-                        0x30,
-                    );
-                }
-                return;
-            }
-        };
-        if let Some(path) = self.opts.auto_save.clone() {
-            let _ = self.write_public_xml_file(&path, &bundle, true);
+        if self.building.is_none() {
             return;
         }
-        match crate::createmod_ui::open_create_mod(
+        let _wait = WaitCursor::new();
+        status(&translate(self.lang, "Saving..."), 0);
+        let built = self.build_export().and_then(|bundle| {
+            let request = self.create_mod_request(&bundle)?;
+            Ok((bundle, request))
+        });
+        let (bundle, request) = match built {
+            Ok(built) => built,
+            Err(error) => {
+                status("", 0);
+                self.export_status = Some(format!("export_ok: false\nexport_error: {error}\n"));
+                if self.opts.auto_save.is_none() {
+                    self.warn(&format!("Export failed: {error}"));
+                }
+                return;
+            }
+        };
+        self.last_create_request = Some(request.clone());
+        if let Some(path) = self.opts.auto_save.clone() {
+            status("", 0);
+            self.export_status = Some(match fs::write(&path, &bundle.output) {
+                Ok(()) => format!(
+                    "export_ok: true\nexport_path: {}\nexport_notes: {:?}\n",
+                    path.display(),
+                    bundle.notes
+                ),
+                Err(error) => format!("export_ok: false\nexport_error: {error}\n"),
+            });
+            return;
+        }
+        let Some(result) = crate::createmod_ui::open_create_mod(
             self.form.hwnd,
             self.lang,
             &self.resources,
             &request,
-        ) {
-            Some(result) => {
-                crate::app::remember_auto_install_models(result.auto_install_models);
-                self.export_status = Some(crate::app::create_mod_export_status(&result));
-            }
-            None => {
-                self.export_status =
-                    Some("createmod_cancelled: true\nexport_ok: false\n".to_owned());
-            }
+        ) else {
+            status("", 0);
+            self.export_status = Some("createmod_cancelled: true\nexport_ok: false\n".to_owned());
+            return;
+        };
+        self.export_status = Some(crate::app::create_mod_export_status(&result));
+        let app_root = request.export.layout.app_dir().to_path_buf();
+        let model = &bundle.model;
+        // 61074
+        save_tools::save_triggers(&app_root, &model.guid, &bundle.trigger);
+        save_tools::after_save(
+            self.lang,
+            &self.resources,
+            &app_root,
+            self.loaded.as_mut(),
+            &mut self.texts,
+            &result,
+            &SavedMod {
+                kind: EditorKind::Public,
+                guid: &model.guid,
+                name: &model.name,
+                description_guid: &model.description_guid,
+                description: &bundle.description,
+            },
+        );
+        // 61071, 61082: the preview shows the menu of the first row
+        if self.form.listview_count("$LBUILDMENULIST") > 0 {
+            self.form.listview_select("$LBUILDMENULIST", 0);
         }
+        self.with_panel(|panel, host| panel.reload(host));
     }
 
-    /// `SAVEPUBLIC` 60688–61082 XML assembly + `<ModTool>` block (no file).
-    fn build_export_bundle(&mut self) -> Result<PublicExportBundle, String> {
-        let Some(mut state) = self.state.clone() else {
-            return Err("no public building loaded".to_owned());
-        };
-        if self.loaded.is_none() {
-            return Err("assets.xml is not loaded".to_owned());
+    /// 60698: a changed description gets a text GUID of its own, so the text
+    /// of the source object stays as it is.
+    fn description_for_export(&mut self) -> String {
+        let text = self.form.text("$IDESC");
+        let current = self.form.text("$IGUID_D").trim().to_owned();
+        let guid = self.guid();
+        if let (Some(loaded), Some(building)) = (self.loaded.as_ref(), self.building.as_mut())
+            && text != building.loaded_description
+            && !building.own_texts.contains(&current)
+        {
+            let used: Vec<u32> = guid.parse().into_iter().collect();
+            let new = free_guid_with_extra(loaded, self.allocator.as_ref(), &used);
+            self.form.set_text("$IGUID_D", &new);
+            building.own_texts.push(new);
         }
-        // SAVEPUBLIC 60699-60703: a changed description gets a new text GUID.
-        let mut desc_note: Option<String> = None;
-        if state.description != state.baseline_description {
-            let mut used = std::mem::take(&mut self.used_new_guids);
-            let new_guid = next_free_guid(self.loaded.as_ref(), self.allocator.as_ref(), &mut used);
-            self.used_new_guids = used;
-            if let Some(new_guid) = new_guid {
-                state.description_guid = new_guid.clone();
-                state.baseline_description = state.description.clone();
-                state.editor.model.standard.info_description = Some(new_guid.clone());
-                self.form.set_text("$IGUID_D", &new_guid);
-                desc_note = Some(format!(
-                    "description text GUID {new_guid} allocated; language files (SAVELANGUAGES/ADDTHISTEXT) are not written"
-                ));
-                let _ = drain_events();
-            }
+        text
+    }
+
+    fn build_export(&mut self) -> Result<ExportBundle, String> {
+        let description = self.description_for_export();
+        let mut model = self.read_form().ok_or("no building loaded")?;
+        let building = self.building.as_ref().ok_or("no building loaded")?;
+        if self.icon_file().is_some() {
+            model.icon = product_icon_filename(&model.name);
         }
-        // SAVEPUBLIC 60757-60765: resolve the model filename for a changed
-        // model GUID from the `_tAll` cache.
-        let options = PublicSaveOptions {
-            cursor_position: 1,
-            base_guid_lowest: 1_400_000_000,
-            model_filename_for_guid: crate::app::model_path_for_guid(
-                self.loaded.as_ref(),
-                self.resources.editor_files.as_deref(),
-                &state.model_guid,
-            ),
-        };
-        let is_new = state.editor.is_new;
-        let outcome: Result<ExportOutcome, String> = if is_new {
-            self.export_clone(&mut state, &options)
-        } else {
-            self.export_existing(&mut state, &options)
-        };
-        let ExportOutcome {
-            asset_xml,
-            build_menu_xml,
-            menu_string,
-            companion,
-            warnings,
-            changed,
-        } = match outcome {
-            Ok(result) => result,
-            Err(message) => {
-                self.state = Some(state);
-                return Err(message);
-            }
-        };
-        let mut output = modops_wrapper(
-            &state.editor.model.guid,
-            &asset_xml,
-            &build_menu_xml,
-            &companion,
+        let mut document =
+            Document::parse(&building.asset_xml).map_err(|error| error.to_string())?;
+        let asset = document.root_element().ok_or("empty asset")?;
+        let model_file = crate::app::model_path_for_guid(
+            self.loaded.as_ref(),
+            self.resources.editor_files.as_deref(),
+            &self.form.text("$IMODELGUID"),
         );
-        // 60734: OUTPUTTRIGGERS($TMPFILE, $GUID, ""), gated on mod-range GUIDs
-        // like the other editors (the source called it unconditionally).
-        let mut trigger_lint: Vec<String> = Vec::new();
-        let mut trigger_collector = String::new();
-        match crate::save_tools::append_export_triggers(
-            &output,
-            &crate::save_tools::ExportTriggers {
-                guid: &state.editor.model.guid,
-                extra_guids: &[state.description_guid.as_str()],
-                state: &state.trigger,
+        model
+            .save(&mut document, asset, model_file.as_deref())
+            .map_err(|error| error.to_string())?;
+        let asset_xml = serialize_asset_xml(&document, asset).map_err(|error| error.to_string())?;
+
+        let author = modtool_author(&self.resources);
+        let mut notes = Vec::new();
+        let (mut output, lint, collector) = save_tools::append_export_triggers(
+            &modops_wrapper(&author, &model.guid, &asset_xml, &[]),
+            &ExportTriggers {
+                guid: &model.guid,
+                extra_guids: &[model.description_guid.as_str()],
+                state: &self.trigger,
                 chain_guid: None,
                 reset: true,
             },
             &self.texts,
             self.loaded.as_ref(),
             &self.resources,
-        ) {
-            Ok((xml, lint, collector)) => {
-                output = xml;
-                trigger_lint = lint;
-                trigger_collector = collector;
-            }
-            Err(error) => trigger_lint.push(format!("trigger output not written: {error}")),
+        )?;
+        notes.extend(lint);
+
+        let pools: Vec<PoolListRow> = (0..self.form.listview_count("$LTARGETLIST"))
+            .map(|row| PoolListRow {
+                name: self.form.listview_cell("$LTARGETLIST", row, 0),
+                guid: self.form.listview_cell("$LTARGETLIST", row, 1),
+            })
+            .collect();
+        let mut more = output_pool_lists(&pools, &model.guid).unwrap_or_default();
+        let app_root =
+            crate::app::export_app_root(&self.resources, self.export_root_override.as_deref());
+        let menu = output_build_menu(
+            &crate::building_export::build_menu_list(&menu_panel::rows(&self.form)),
+            &model.guid,
+            None,
+            0,
+            &BuildMenuLayout::new(&app_root, app_root.join("mods")),
+        )
+        .map_err(|error| format!("build menu: {error}"))?;
+        more.push_str(&menu.xml);
+        for request in model.companion_modops() {
+            more.push_str(&request.to_xml());
+            more.push('\n');
         }
-        // 61058: SAVEMODTOOLDATA($OUTFILE, $MENUSTRING): insert the <ModTool>
-        // block (fields from the editor state; ModToolMenu = OUTPUTBUILDMENU's
-        // menu string when non-empty).
-        let author = modtool_author(&self.resources);
-        let mut modtool_lint: Vec<String> = Vec::new();
-        let modtool_data = modtool_features::export::ModToolData {
-            menu_string: if menu_string.is_empty() {
-                None
-            } else {
-                Some(menu_string.clone())
-            },
-            regions: Some(modtool_features::export::region_string(
-                state.editor.model.region.moderate,
-                state.editor.model.region.colony01,
-                state.editor.model.region.arctic,
-                state.editor.model.region.africa,
-            )),
-            effect_lists: state
-                .editor
-                .model
-                .effect_lists
-                .iter()
-                .map(|id| id.trim().to_owned())
-                .filter(|id| !id.is_empty())
-                .collect(),
-            ..base_modtool_data(&author, trigger_output_state_from_ui(&state.trigger))
+        let end = output
+            .rfind("</ModOps>")
+            .ok_or("the exported document has no <ModOps>")?;
+        output.insert_str(end, &more);
+
+        // SAVEMODTOOLDATA (61057)
+        let modtool = ModToolData {
+            menu_string: Some(menu.menu_string).filter(|menu| !menu.is_empty()),
+            effect_lists: pools.into_iter().map(|pool| pool.guid).collect(),
+            regions: Some(model.regions.to_region_string()),
+            ..base_modtool_data(&author, trigger_output_state_from_ui(&self.trigger))
         };
         apply_export_modtool_block(
             &mut output,
-            modtool_mods::compiler::LegacyEditor::Public,
-            &modtool_data,
+            LegacyEditor::Public,
+            &modtool,
             &author,
-            &mut modtool_lint,
+            &mut notes,
         );
-        // Self-check the generated ModOps XML before anything is written:
-        // fatal ModOps/lint errors abort the export, lint notes join `notes`.
-        let lint_notes = match crate::packaging::validate_export_modops(&output) {
-            Ok(notes) => notes,
-            Err(error) => {
-                self.state = Some(state);
-                return Err(error);
-            }
-        };
-        let mut notes: Vec<String> = Vec::new();
-        if let Some(note) = desc_note {
-            notes.push(note);
-        }
-        if is_new {
-            notes.push(format!(
-                "new object: deep copy of the source asset with new GUID {}; wrapper anchor {PUBLIC_ANCHOR_GUID} addNextSibling",
-                state.editor.model.guid
-            ));
-        }
-        notes.push(
-            "mod folder (CREATEMOD), modtool.tag, language files (SAVELANGUAGES), MAKEJSON and auto-install are not written"
-                .to_owned(),
-        );
-        let build_menu_modops = build_menu_xml.matches("<ModOp ").count();
-        if !build_menu_xml.trim().is_empty() {
-            notes.push(format!(
-                "build-menu ModOps included ({build_menu_modops} entries rendered)"
-            ));
-        }
-        notes.extend(lint_notes);
-        notes.extend(trigger_lint);
-        notes.extend(modtool_lint);
-        if !trigger_collector.is_empty() {
-            notes.push(format!("trigger collector: {trigger_collector}"));
-        }
-        let companion_modops = companion.len();
-        self.state = Some(state.clone());
-        Ok(PublicExportBundle {
-            state,
+        notes.extend(crate::packaging::validate_export_modops(&output)?);
+        Ok(ExportBundle {
+            model,
+            description,
             output,
-            modtool_data,
+            modtool,
             author,
-            is_new,
-            changed,
-            warnings,
+            collector,
+            trigger: self.trigger.clone(),
             notes,
-            build_menu_modops,
-            companion_modops,
-            menu_string,
-            trigger_collector,
         })
     }
 
-    fn write_public_xml_file(
-        &mut self,
-        path: &Path,
-        bundle: &PublicExportBundle,
-        auto_save: bool,
-    ) -> Result<(), String> {
-        let mut status = String::new();
-        status.push_str(&format!("export_path: {}\n", path.display()));
-        status.push_str("export_ok: true\n");
-        status.push_str(&format!("export_is_new: {}\n", bundle.is_new));
-        status.push_str(&format!("export_changed: {}\n", bundle.changed));
-        status.push_str(&format!(
-            "export_wrapper: {}\n",
-            if is_mod_guid(&bundle.state.editor.model.guid) {
-                format!("addNextSibling anchor {PUBLIC_ANCHOR_GUID}")
-            } else {
-                "Replace Path=/".to_owned()
-            }
-        ));
-        status.push_str(&format!(
-            "export_build_menu_modops: {}\n",
-            bundle.build_menu_modops
-        ));
-        status.push_str(&format!(
-            "export_companion_modops: {}\n",
-            bundle.companion_modops
-        ));
-        status.push_str(&format!("export_menu_string: {}\n", bundle.menu_string));
-        status.push_str(&format!("export_warnings: {:?}\n", bundle.warnings));
-        status.push_str(&format!("export_notes: {:?}\n", bundle.notes));
-        let _ = &bundle.trigger_collector;
-        match fs::write(path, bundle.output.as_bytes()) {
-            Ok(()) => {
-                self.export_status = Some(status);
-                if auto_save {
-                    return Ok(());
-                }
-                let mut message = format!("Saved ModOps XML:\n{}\n", path.display());
-                if !bundle.warnings.is_empty() {
-                    message.push_str("\nWarnings:\n");
-                    for warning in &bundle.warnings {
-                        message.push_str(&format!("- {warning}\n"));
-                    }
-                }
-                message.push_str("\nNot written by this XML export:\n");
-                for note in &bundle.notes {
-                    message.push_str(&format!("- {note}\n"));
-                }
-                message_box(self.form.hwnd, &message, APP_TITLE, 0x40);
-                Ok(())
-            }
-            Err(error) => {
-                self.export_status = Some(format!(
-                    "export_path: {}\nexport_ok: false\nexport_error: {error}\n",
-                    path.display()
-                ));
-                if !auto_save {
-                    message_box(
-                        self.form.hwnd,
-                        &format!("Could not write {}: {error}", path.display()),
-                        APP_TITLE,
-                        0x30,
-                    );
-                }
-                Err(error.to_string())
-            }
-        }
+    fn icon_file(&self) -> Option<PathBuf> {
+        self.current_icon_path()
+            .map(PathBuf::from)
+            .filter(|path| path.is_file())
     }
 
-    fn create_mod_request_from_bundle(
+    fn create_mod_request(
         &self,
-        bundle: &PublicExportBundle,
+        bundle: &ExportBundle,
     ) -> Result<crate::createmod_ui::CreateModRequest, String> {
         let app_root =
             crate::app::export_app_root(&self.resources, self.export_root_override.as_deref());
         crate::app::ensure_export_resources(&self.resources, &app_root)?;
-        let state = &bundle.state;
-        let guid = state.editor.model.guid.clone();
-        let object_name = if state.name.trim().is_empty() {
-            guid.clone()
+        let model = &bundle.model;
+        let name = if model.name.trim().is_empty() {
+            &model.guid
         } else {
-            state.name.clone()
+            &model.name
         };
-        let region = modtool_features::export::region_string(
-            state.editor.model.region.moderate,
-            state.editor.model.region.colony01,
-            state.editor.model.region.arctic,
-            state.editor.model.region.africa,
-        );
-        let layout = crate::app::export_layout(&app_root, &bundle.author);
-        let mut export = modtool_features::export::ExportRequest::new(
-            layout,
-            modtool_mods::compiler::LegacyEditor::Public,
-            object_name,
-            guid,
+        let mut export = ExportRequest::new(
+            crate::app::export_layout(&app_root, &bundle.author),
+            LegacyEditor::Public,
+            name.clone(),
+            model.guid.clone(),
         )
-        .with_description(state.description.clone(), state.description_guid.clone())
-        .with_region(region)
+        .with_description(bundle.description.clone(), model.description_guid.clone())
+        .with_region(model.regions.to_region_string())
         .with_save_xml(bundle.output.clone());
-        export.modtool = bundle.modtool_data.clone();
-        if let Some(icon) = self
-            .current_icon_path()
-            .map(PathBuf::from)
-            .filter(|path| path.is_file())
-        {
-            export.icon_source = Some(icon);
-        }
+        export.modtool = bundle.modtool.clone();
+        export.icon_source = self.icon_file();
         let mut request = crate::createmod_ui::CreateModRequest::new(export);
-        let _ = bundle.is_new;
+        request.collector = bundle.collector.clone();
         crate::app::apply_create_mod_install_defaults(&mut request, &self.resources, &app_root);
         crate::app::attach_export_model(
             &mut request,
             &self.resources,
             &app_root,
-            self.form.combo_selected("$CBTERRAINTYPE").unwrap_or(0) > 0,
+            model.terrain != TerrainType::Terrain,
         );
         Ok(request)
     }
 
-    /// F14 `CREATEMOD` request built from the current Public model (test seam
-    /// verifying name, GUIDs, XML, icon and suffix without opening F14).
+    /// The request of the save window without opening it.
     #[doc(hidden)]
     pub fn build_create_mod_request(
         &mut self,
     ) -> Result<crate::createmod_ui::CreateModRequest, String> {
-        let bundle = self.build_export_bundle()?;
-        let request = self.create_mod_request_from_bundle(&bundle)?;
+        let bundle = self.build_export()?;
+        let request = self.create_mod_request(&bundle)?;
         self.last_create_request = Some(request.clone());
         Ok(request)
     }
 
-    /// Request of the last export attempt (test/evidence seam).
-    #[doc(hidden)]
-    pub fn test_last_create_request(&self) -> Option<&crate::createmod_ui::CreateModRequest> {
-        self.last_create_request.as_ref()
-    }
-
-    /// Test/evidence instrumentation: writable `@ScriptDir` for F14 exports.
-    #[doc(hidden)]
-    pub fn test_set_export_root(&mut self, root: &Path) {
-        self.export_root_override = Some(root.to_path_buf());
-    }
-
-    /// Test/evidence instrumentation: set `$CURRENTICON` for export requests.
-    #[doc(hidden)]
-    pub fn test_set_current_icon(&mut self, icon: &str) {
-        self.current_icon = Some(icon.to_owned());
-    }
-    /// Existing asset: `PublicEditor::save_node` on the fresh catalog node of
-    /// `loaded.document` (SAVEPUBLIC 60744-61082).
-    fn export_existing(
-        &mut self,
-        state: &mut PublicState,
-        options: &PublicSaveOptions,
-    ) -> Result<ExportOutcome, String> {
-        let Some(record_index) = state.record_index else {
-            return Err("the bound asset has no catalog record".to_owned());
-        };
-        let loaded = self
-            .loaded
-            .as_mut()
-            .ok_or_else(|| "assets.xml is not loaded".to_owned())?;
-        let Some(record) = loaded.catalog.assets.get(record_index) else {
-            return Err(format!("catalog record #{record_index} is missing"));
-        };
-        let Some(node) = loaded.index.node_for_record(record_index, record) else {
-            return Err(format!(
-                "no <Asset> node found for catalog record #{record_index}"
-            ));
-        };
-        let report = state
-            .editor
-            .save_node(&mut loaded.document, node, options)
-            .map_err(|error| format!("Export failed while updating the asset XML: {error}"))?;
-        let asset_xml = modtool_anno::splitter::serialize_asset_xml(&loaded.document, node)
-            .map_err(|error| format!("Export failed while serializing the asset: {error}"))?;
-        Ok(ExportOutcome {
-            asset_xml,
-            build_menu_xml: report.build_menu_xml,
-            menu_string: report.menu_string,
-            companion: report.companion_modops,
-            warnings: report.warnings,
-            changed: report.changed,
-        })
-    }
-
-    /// Cloned / new asset: deep-copy the loaded `<Asset>` XML (legacy
-    /// SAVEPUBLIC rewrites the loaded working copy) and run the backend
-    /// `save_node` patch against the original load baseline.
-    fn export_clone(
-        &mut self,
-        state: &mut PublicState,
-        options: &PublicSaveOptions,
-    ) -> Result<ExportOutcome, String> {
-        let source_xml = {
-            let Some(record_index) = state.record_index else {
-                return Err("the cloned asset has no source record".to_owned());
-            };
-            let loaded = self
-                .loaded
-                .as_ref()
-                .ok_or_else(|| "assets.xml is not loaded".to_owned())?;
-            let Some(record) = loaded.catalog.assets.get(record_index) else {
-                return Err(format!("catalog record #{record_index} is missing"));
-            };
-            let Some(node) = loaded.index.node_for_record(record_index, record) else {
-                return Err(format!(
-                    "no <Asset> node found for catalog record #{record_index}"
-                ));
-            };
-            modtool_anno::splitter::serialize_asset_xml(&loaded.document, node)
-                .map_err(|error| format!("Export failed while serializing the asset: {error}"))?
-        };
-        let mut clone_doc = Document::parse(&source_xml)
-            .map_err(|error| format!("Export failed while copying the asset XML: {error}"))?;
-        let root = clone_doc
-            .root_element()
-            .ok_or_else(|| "Export failed: empty cloned asset document".to_owned())?;
-        let mut editor = state.editor.clone();
-        editor.is_new = false;
-        editor.baseline = state.source_baseline.clone();
-        // SAVEPUBLIC 60748-60752 always rewrites the icon from the name.
-        let icon_name = state.name.clone();
-        editor.model.standard.icon_filename = Some(mod_icon_filename(&icon_name));
-        editor.model.standard.name = opt_trimmed(&state.name);
-        let report = editor
-            .save_node(&mut clone_doc, root, options)
-            .map_err(|error| {
-                format!("Export failed while updating the cloned asset XML: {error}")
-            })?;
-        let asset_xml = modtool_anno::splitter::serialize_asset_xml(&clone_doc, root)
-            .map_err(|error| format!("Export failed while serializing the asset: {error}"))?;
-        let changed = editor.model != state.source_baseline;
-        state.editor.model = editor.model;
-        state.editor.baseline = editor.baseline;
-        state.editor.is_new = true;
-        Ok(ExportOutcome {
-            asset_xml,
-            build_menu_xml: report.build_menu_xml,
-            menu_string: report.menu_string,
-            companion: report.companion_modops,
-            warnings: report.warnings,
-            changed,
-        })
-    }
-
-    // -----------------------------------------------------------------
-    // Native inspection report (evidence for `--dump-report`)
-    // -----------------------------------------------------------------
+    // Report of `--dump-report` -------------------------------------------------
 
     fn build_report(&self) -> String {
-        let mut out = String::new();
-        out.push_str("ModTool native Win32 GUI inspection report\n");
-        out.push_str("runtime: Rust + windows-sys (Win32 FFI), no AutoIt/.NET/egui\n");
-        out.push_str("editor: Public (Public)\n");
-        out.push_str(&format!("window_title: {APP_TITLE}\n"));
-        out.push_str(&format!("language: {:?}\n", self.lang));
-        out.push_str(&format!("assets_loaded: {}\n", self.loaded.is_some()));
-        if let Some(loaded) = &self.loaded {
-            out.push_str(&format!("assets_file: {}\n", loaded.path.display()));
-            out.push_str(&format!(
-                "catalog_assets: {}\n",
-                loaded.catalog.assets.len()
-            ));
-            out.push_str(&format!("dom_nodes: {}\n", loaded.node_count));
-            out.push_str(&format!("load_ms: {}\n", loaded.load_duration.as_millis()));
-        } else {
-            out.push_str(&format!("assets_candidate: {:?}\n", self.resources.assets));
-        }
-        out.push_str(&format!("texts_entries: {}\n", self.texts.len()));
-        let form = &self.form;
-        let mut rect: RECT = unsafe { std::mem::zeroed() };
-        let mut client: RECT = unsafe { std::mem::zeroed() };
-        unsafe {
-            GetWindowRect(form.hwnd, &mut rect);
-            GetClientRect(form.hwnd, &mut client);
-        }
-        let style = unsafe { GetWindowLongPtrW(form.hwnd, GWL_STYLE) as u32 };
-        let exstyle = unsafe { GetWindowLongPtrW(form.hwnd, GWL_EXSTYLE) as u32 };
-        out.push_str(&format!(
-            "main_window: rect=({}, {}, {}, {}) client={}x{} style=0x{style:08X} exstyle=0x{exstyle:08X} visible={}\n",
-            rect.left,
-            rect.top,
-            rect.right - rect.left,
-            rect.bottom - rect.top,
-            client.right - client.left,
-            client.bottom - client.top,
-            form.is_visible()
-        ));
-        let children = crate::native::inspect::children(form.hwnd);
-        out.push_str(&format!("main_child_windows: {}\n", children.len()));
-        let mut by_class: BTreeMap<String, usize> = BTreeMap::new();
-        for child in &children {
-            *by_class.entry(child.class.clone()).or_default() += 1;
-        }
-        out.push_str(&format!("main_classes: {by_class:?}\n"));
-        out.push_str("\n# main native controls (HWND order, with AutoIt instance/source line)\n");
-        for child in &children {
-            let id = child.id as u32;
-            let var = form.var_by_control_id(id).unwrap_or("");
-            let instance = form.instance_by_control_id(id).unwrap_or("");
-            let text = unsafe {
-                let hwnd = child.hwnd as HWND;
-                let len = windows_sys::Win32::UI::WindowsAndMessaging::GetWindowTextLengthW(hwnd);
-                let mut buffer = vec![0u16; len.max(0) as usize + 1];
-                let copied = windows_sys::Win32::UI::WindowsAndMessaging::GetWindowTextW(
-                    hwnd,
-                    buffer.as_mut_ptr(),
-                    buffer.len() as i32,
-                );
-                String::from_utf16_lossy(&buffer[..copied.max(0) as usize])
-            };
-            let font = crate::native::inspect::font_face(child.hwnd as HWND)
-                .map(|(face, height)| format!("{face} {height}"))
-                .unwrap_or_default();
-            let visible = unsafe {
-                windows_sys::Win32::UI::WindowsAndMessaging::IsWindowVisible(child.hwnd as HWND)
-                    != 0
-            };
-            out.push_str(&format!(
-                "{instance}\t{var}\tclass={}\tid={}\tstyle=0x{:08X}\trect=({},{},{},{})\tvisible={}\ttext={:?}\tfont={:?}\n",
-                child.class, child.id, child.style, child.rect.0, child.rect.1, child.rect.2, child.rect.3, visible, text, font
-            ));
-        }
-
-        out.push_str("\n# public editor gui state\n");
-        out.push_str(&format!(
-            "cm_position_text: {}\nbuild_preview_menu: {}\n",
-            form.text("$CMENUPOSITION"),
-            form.text("$IBUILDMENUGUID")
-        ));
-        out.push_str(&format!(
-            "trigger_bind: {}\n",
-            self.state.as_ref().is_some_and(|state| state.trigger.bind)
-        ));
-        for (name, button, amount, guid) in [
-            (
-                "unhide_population",
-                "$BTTRIGGERUNHIDEPOPULATION",
-                "$ITRIGGERUNHIDEPOPULATION",
-                "$ITRIGGERUNHIDEPOPULATIONGUID",
-            ),
-            (
-                "unlock_population",
-                "$BTTRIGGERUNLOCKPOPULATION",
-                "$ITRIGGERUNLOCKPOPULATION",
-                "$ITRIGGERUNLOCKPOPULATIONGUID",
-            ),
-            (
-                "unhide_object",
-                "$BTTRIGGERUNHIDEOBJECT",
-                "$ITRIGGERUNHIDEOBJECT",
-                "$ITRIGGERUNHIDEOBJECTGUID",
-            ),
-            (
-                "unlock_object",
-                "$BTTRIGGERUNLOCKOBJECT",
-                "$ITRIGGERUNLOCKOBJECT",
-                "$ITRIGGERUNLOCKOBJECTGUID",
-            ),
-        ] {
-            out.push_str(&format!(
-                "trigger_target[{name}]: label={:?} amount={:?} guid={:?}\n",
-                form.text(button),
-                form.text(amount),
-                form.text(guid)
-            ));
-        }
-        out.push_str(&format!(
-            "radios: trigger_true={} trigger_population={} trigger_object={} trigger_unlock={} hospital={} fire={} police={} polar={}\n",
-            check_state(form, "$CTRIGGERTRUE"),
-            check_state(form, "$CTRIGGERPOPULATION"),
-            check_state(form, "$CTRIGGEROBJECT"),
-            check_state(form, "$CTRIGGERUNLOCK"),
-            check_state(form, "$CHOSPITAL"),
-            check_state(form, "$CFIRE"),
-            check_state(form, "$CPOLICE"),
-            check_state(form, "$CPOLAR")
-        ));
-        let b01 = |value: bool| u8::from(value);
-        out.push_str(&format!(
-            "checkboxes: moderate={} colony01={} arctic={} africa={} add_decal={} overlap={} needs_power={} decal_enabled={}\n",
-            b01(form.is_checked("$CMODERATE")),
-            b01(form.is_checked("$CCOLONY01")),
-            b01(form.is_checked("$CARCTIC")),
-            b01(form.is_checked("$CAFRICA")),
-            b01(form.is_checked("$CADDDECAL")),
-            b01(form.is_checked("$CWAREHOUSE3")),
-            b01(form.is_checked("$CNEEDSPOWER")),
-            b01(form.is_enabled_var("$CADDDECAL"))
-        ));
-        out.push_str(&format!(
-            "warehouse2_enabled: label={} input={}\n",
-            b01(form.is_enabled_var("$LBLWAREHOUSE2")),
-            b01(form.is_enabled_var("$IWAREHOUSE2"))
-        ));
-        out.push_str(&format!(
-            "terrain_combo_selected: {:?}\n",
-            form.combo_selected("$CBTERRAINTYPE")
-        ));
-        out.push_str(&format!(
-            "target_list_rows: {}\n",
-            form.listview_count("$LTARGETLIST")
-        ));
-        out.push_str(&format!(
-            "build_menu_list_rows: {}\n",
-            form.listview_count("$LBUILDMENULIST")
-        ));
-        for row in 0..form.listview_count("$LBUILDMENULIST") {
-            let cells = form.listview_cells("$LBUILDMENULIST", row, 7);
-            out.push_str(&format!("build_menu_list_row[{row}]: {cells:?}\n"));
-        }
-
-        if let Some(state) = &self.state {
-            let model = &state.editor.model;
-            out.push_str("\n# bound editor model\n");
-            out.push_str(&format!("guid: {}\n", model.guid));
-            out.push_str(&format!("name: {}\n", state.name));
-            out.push_str(&format!("description: {}\n", state.description));
-            out.push_str(&format!("description_guid: {}\n", state.description_guid));
-            out.push_str(&format!("template: {}\n", model.template));
-            out.push_str(&format!("family: {:?}\n", model.family()));
-            out.push_str(&format!(
-                "icon_filename: {:?}\n",
-                model.standard.icon_filename
-            ));
-            out.push_str(&format!("region: {}\n", model.region.to_legacy()));
-            out.push_str(&format!("regions: {:?}\n", model.region));
-            out.push_str(&format!(
-                "terrain: {:?} (combo {})\n",
-                model.terrain,
-                model.terrain.unwrap_or(TerrainType::Terrain).combo_index()
-            ));
-            out.push_str(&format!("add_decal: {}\n", model.add_decal));
-            out.push_str(&format!(
-                "influence_cost_type: {:?}\n",
-                model.influence_cost_type
-            ));
-            out.push_str(&format!(
-                "influence_cost_points: {:?}\n",
-                model.influence_cost_points
-            ));
-            out.push_str(&format!("costs: {}\n", model.costs.len()));
-            for (index, item) in model.costs.iter().enumerate() {
-                out.push_str(&format!(
-                    "cost[{index}]: ingredient={:?} amount={:?}\n",
-                    item.ingredient, item.amount
-                ));
-            }
-            out.push_str(&format!("maintenances: {}\n", model.maintenances.len()));
-            for (index, item) in model.maintenances.iter().enumerate() {
-                out.push_str(&format!(
-                    "maintenance[{index}]: product={:?} amount={:?} inactive_amount={:?}\n",
-                    item.product, item.amount, item.inactive_amount
-                ));
-            }
-            out.push_str(&format!("storage_max: {:?}\n", model.storage_max));
-            out.push_str(&format!(
-                "processing_queue_parallel: {:?}\n",
-                model.processing_queue_parallel
-            ));
-            out.push_str(&format!("loading_speed: {:?}\n", model.loading_speed));
-            out.push_str(&format!("num_of_piers: {:?}\n", model.num_of_piers));
-            out.push_str(&format!("current_tier: {:?}\n", model.current_tier));
-            out.push_str(&format!("picking_asset: {:?}\n", model.picking_asset));
-            out.push_str(&format!("upgrade_guid: {:?}\n", model.upgrade_guid));
-            out.push_str(&format!(
-                "full_satisfaction_distance: {:?}\n",
-                model.full_satisfaction_distance
-            ));
-            out.push_str(&format!(
-                "no_satisfaction_distance: {:?}\n",
-                model.no_satisfaction_distance
-            ));
-            out.push_str(&format!(
-                "factory_input_product: {:?}\n",
-                model.factory_input_product
-            ));
-            out.push_str(&format!(
-                "factory_input_amount: {:?}\n",
-                model.factory_input_amount
-            ));
-            out.push_str(&format!(
-                "factory_input_storage: {:?}\n",
-                model.factory_input_storage
-            ));
-            out.push_str(&format!(
-                "public_service_output_product: {:?}\n",
-                model.public_service_output_product
-            ));
-            out.push_str(&format!(
-                "industrialization_distance: {:?}\n",
-                model.industrialization_distance
-            ));
-            out.push_str(&format!(
-                "electricity_distance: {:?}\n",
-                model.electricity_distance
-            ));
-            out.push_str(&format!("heat_range: {:?}\n", model.heat_range));
-            out.push_str(&format!(
-                "resolver_unit_count: {:?}\n",
-                model.resolver_unit_count
-            ));
-            out.push_str(&format!("resolver_unit: {:?}\n", model.resolver_unit));
-            out.push_str(&format!("resolver_kind: {:?}\n", model.resolver_kind));
-            out.push_str("services: 5\n");
-            for (index, tag) in SERVICE_TAGS.iter().enumerate() {
-                out.push_str(&format!(
-                    "service[{tag}]: value={:?} distance={:?}\n",
-                    model.services[index].value, model.services[index].distance
-                ));
-            }
-            out.push_str(&format!(
-                "resolvable_incidents: {:?}\n",
-                model.resolvable_incidents
-            ));
-            out.push_str(&format!("culture_kind: {:?}\n", model.culture_kind));
-            out.push_str(&format!("overlap_none: {}\n", model.overlap_none));
-            out.push_str(&format!(
-                "mandatory_industrialization: {:?}\n",
-                model.mandatory_industrialization
-            ));
-            out.push_str(&format!("model_guid_control: {}\n", state.model_guid));
-            out.push_str(&format!("model_label: {}\n", state.model_label));
-            out.push_str(&format!("model_guid: {:?}\n", model.model_guid));
-            out.push_str(&format!("model_filename: {:?}\n", model.model_filename));
-            out.push_str(&format!("pick_asset_label: {:?}\n", state.picking_guid));
-            out.push_str(&format!("upgrade_guid_control: {:?}\n", state.upgrade_guid));
-            out.push_str(&format!("last_guid: {}\n", state.last_guid));
-            out.push_str(&format!("build_menu_rows: {}\n", model.build_menu.len()));
-            for row in &model.build_menu {
-                out.push_str(&format!("build_menu_row: {row:?}\n"));
-            }
-            out.push_str(&format!("effect_lists: {:?}\n", model.effect_lists));
-            for row in &state.effect_rows {
-                out.push_str(&format!("effect_row: {row:?}\n"));
-            }
-            out.push_str(&format!("trigger_mode: {:?}\n", state.trigger.mode));
-            out.push_str(&format!(
-                "trigger_targets: unhide_population={:?} unlock_population={:?} unhide_object={:?} unlock_object={:?}\n",
-                state.trigger.unhide_population,
-                state.trigger.unlock_population,
-                state.trigger.unhide_object,
-                state.trigger.unlock_object
-            ));
-            out.push_str(&format!("shipyard: {:?}\n", model.shipyard));
-            out.push_str(&format!("shipyard_start: {}\n", state.ship_start));
-            out.push_str(&format!("shipyard_selected: {:?}\n", state.ship_selected));
-            for index in 0..9 {
-                let var = format!("$SHIPYARD[{index}]");
-                out.push_str(&format!(
-                    "shipyard_cell[{index}]: text={:?} visible={}\n",
-                    form.text(&var),
-                    form.is_visible_var(&var)
-                ));
-            }
-            out.push_str(&format!("is_new: {}\n", state.editor.is_new));
-            out.push_str(&format!(
-                "cloned: {}\n",
-                is_mod_guid(&model.guid) || state.editor.is_new
-            ));
-        }
-        let settings = modtool_features::editors_objects::PublicSettingsReset::defaults();
-        out.push_str("\n# public range settings (dead controls in 5.5; data only)\n");
-        out.push_str(&format!("settings: {settings:?}\n"));
-        if let Some(status) = &self.export_status {
-            out.push_str("\n# export (test helper)\n");
-            out.push_str(status);
-        }
-        out
+        format!(
+            "editor: Public (Public)\nassets_loaded: {}\ntexts_entries: {}\nmain_child_windows: {}\nmodel: {:?}\n{}",
+            self.loaded.is_some(),
+            self.texts.len(),
+            crate::native::inspect::children(self.form.hwnd).len(),
+            self.read_form(),
+            self.export_status.as_deref().unwrap_or(""),
+        )
     }
 
     fn write_report(&mut self) {
-        if self.report_written {
-            return;
+        if !std::mem::replace(&mut self.report_written, true)
+            && let Some(path) = &self.opts.dump_report
+            && let Err(error) = fs::write(path, self.build_report())
+        {
+            eprintln!("warning: {}: {error}", path.display());
         }
-        let Some(path) = self.opts.dump_report.clone() else {
-            self.report_written = true;
-            return;
-        };
-        self.report_written = true;
-        let report = self.build_report();
-        let _ = fs::write(&path, report);
     }
 
-    // -----------------------------------------------------------------
-    // Public test helpers (integration tests use these directly)
-    // -----------------------------------------------------------------
+    // Used by the tests ----------------------------------------------------------
 
-    /// The live native form (for reading controls / simulating clicks).
     pub fn test_form(&self) -> &NativeForm {
         &self.form
     }
 
-    /// The bound backend model, when an asset is loaded.
-    pub fn test_model(&self) -> Option<&PublicModel> {
-        self.state.as_ref().map(|state| &state.editor.model)
+    pub fn test_model(&self) -> Option<PublicModel> {
+        self.read_form()
     }
 
-    /// The same inspection report `--dump-report` writes.
     pub fn test_report(&self) -> String {
         self.build_report()
     }
 
-    /// Bind another catalog asset by GUID using the already loaded catalog.
     pub fn test_bind_guid(&mut self, guid: &str) -> bool {
-        let Some(index) = self.loaded.as_ref().and_then(|loaded| {
-            loaded
-                .catalog
-                .assets
-                .iter()
-                .position(|asset| asset.guid == guid)
-        }) else {
-            return false;
-        };
-        self.load_record(index)
+        self.loaded
+            .as_ref()
+            .and_then(|loaded| loaded.find_object(guid))
+            .is_some_and(|record| self.load_record(record))
     }
 
-    /// Set an input's text and run the EN_CHANGE commit for it.
-    pub fn test_commit_text(&mut self, var: &str, value: &str) {
-        self.form.set_text(var, value);
-        let _ = drain_events();
-        self.commit_value(var, value, None);
-    }
-
-    /// Run the click handler for `var` (set checkbox/radio state first when
-    /// simulating a toggle).
-    pub fn test_click(&mut self, var: &str) {
-        if self.with_panel(|panel, host| panel.command(var, 0, host)) {
-            self.read_menu_rows();
-        } else {
-            self.handle_click(var);
+    /// Choose an entry of a list or type a text.
+    pub fn test_click(&mut self, var: &'static str) {
+        if !self.with_panel(|panel, host| panel.command(var, 0, host)) {
+            self.handle_command(var, 0);
         }
     }
 
-    /// Invoke a shipyard context-menu command (`$YARDMENUADD`, ...) directly.
-    #[doc(hidden)]
+    pub fn test_right_click(&mut self, var: &str) {
+        if let Some(target) = self.form.hwnd_by_var(var) {
+            self.right_click(target as isize);
+        }
+    }
+
     pub fn test_yard_menu(&mut self, var: &str) {
-        self.handle_yard_menu(var);
+        self.yard_command(var);
     }
 
-    /// Simulate an accepted Clone prompt with `name`.
     pub fn test_clone(&mut self, name: &str) {
-        self.finish_clone(name.to_owned());
+        self.new_object(name);
     }
 
-    /// Export to `path` bypassing the Save-As dialog; returns `export_status`.
+    /// Save only the ModOps file.
     pub fn test_export_to(&mut self, path: &Path) -> Option<String> {
         let previous = self.opts.auto_save.replace(path.to_path_buf());
         self.export();
@@ -4687,156 +2515,78 @@ impl PublicApp {
         self.export_status.clone()
     }
 
-    /// Test/evidence instrumentation: the in-process help panel, if open.
-    #[doc(hidden)]
     pub fn test_help_panel(&self) -> Option<&HtmlPanel> {
         self.help_panel.as_ref()
     }
 
-    /// Test/evidence instrumentation: the `GLOBALFINDER` catalog built from
-    /// the loaded catalog.
-    #[doc(hidden)]
     pub fn test_finder_catalog(&self) -> FinderCatalog {
         self.tools().finder_catalog()
     }
 
-    /// Test/evidence instrumentation: apply a `GLOBALFINDER` result GUID.
-    #[doc(hidden)]
     pub fn test_load_finder_result(&mut self, guid: &str) {
         self.load_search_result_guid(guid);
     }
 
-    /// Test/evidence instrumentation: canned result for the next picker arm.
-    #[doc(hidden)]
     pub fn test_set_picker_result(&mut self, guid: &str) {
         self.picker_seam.picked = Some(guid.to_owned());
     }
 
-    /// Test/evidence instrumentation: open model viewer state.
-    #[doc(hidden)]
     pub fn test_model_viewer(&self) -> Option<&ModelViewer> {
         self.model_viewer.as_ref()
     }
 
-    /// Test/evidence instrumentation: `PublicState::object_id`.
-    #[doc(hidden)]
-    pub fn test_object_id(&self) -> Option<&str> {
-        self.state.as_ref().map(|state| state.object_id.as_str())
-    }
-
-    /// Test/evidence instrumentation: `PublicState::sound_guid`.
-    #[doc(hidden)]
-    pub fn test_sound_guid(&self) -> Option<&str> {
-        self.state.as_ref().map(|state| state.sound_guid.as_str())
-    }
-
-    /// Test/evidence instrumentation: canned `IMPORTOBJECT` picker result.
-    #[doc(hidden)]
     pub fn test_set_import_result(&mut self, outcome: Option<&str>) {
         self.picker_seam.import = Some(Ok(outcome.map(str::to_owned)));
     }
 
-    /// Test/evidence instrumentation: simulate a picker failure.
-    #[doc(hidden)]
-    pub fn test_set_import_error(&mut self, error: &str) {
-        self.picker_seam.import = Some(Err(error.to_owned()));
-    }
-
-    /// Test/evidence instrumentation: capture `$BTPEEK` rows without a dialog.
-    #[doc(hidden)]
     pub fn test_capture_peek(&mut self) {
         self.picker_seam.peek_capture = Some(Vec::new());
     }
 
-    /// Test/evidence instrumentation: rows captured by `$BTPEEK`.
-    #[doc(hidden)]
     pub fn test_peek_rows(&self) -> Option<Vec<String>> {
         self.picker_seam.peek_capture.clone()
     }
 
-    /// Test/evidence instrumentation: use a temp sandbox quicksave root.
-    #[doc(hidden)]
     pub fn test_set_quick_root(&mut self, root: &Path) {
         self.quick_root_override = Some(root.to_path_buf());
     }
 
-    /// Test/evidence instrumentation: run `DEFLOAD` on the live form.
-    #[doc(hidden)]
     pub fn test_quick_load(&mut self) {
         self.load_quick_state();
     }
 
-    /// Test/evidence instrumentation: run `DEFSAVE`.
-    #[doc(hidden)]
     pub fn test_quick_save(&mut self) {
         self.save_quick_state();
     }
 
-    /// Test/evidence instrumentation: trigger CHECKKEYBOARD handling.
-    #[doc(hidden)]
     pub fn test_key(&mut self, vk: u32, ctrl: bool) {
         self.handle_key(vk, ctrl);
     }
-}
 
-/// `commit_value` cost amount edit (XMLSETCOSTS 59836-59876 / model patch).
-fn commit_cost_amount(model: &mut PublicModel, index: usize, value: &str) {
-    if index >= 6 {
-        return;
+    pub fn test_last_create_request(&self) -> Option<&crate::createmod_ui::CreateModRequest> {
+        self.last_create_request.as_ref()
     }
-    if model.costs.len() <= index {
-        model.costs.resize(index + 1, CostItem::default());
-    }
-    model.costs[index].amount = opt_trimmed(value);
-}
 
-/// `commit_value` maintenance amount edit.
-fn commit_maintenance_amount(model: &mut PublicModel, index: usize, value: &str) {
-    if index >= 2 {
-        return;
+    pub fn test_set_export_root(&mut self, root: &Path) {
+        self.export_root_override = Some(root.to_path_buf());
     }
-    if model.maintenances.len() <= index {
-        model
-            .maintenances
-            .resize(index + 1, MaintenanceItem::default());
-    }
-    model.maintenances[index].amount = opt_trimmed(value);
-    // Legacy XMLSETCOSTS 59885-59888 derives InactiveAmount = Amount / 2
-    // for product 1010017; clear the stored value so the backend recomputes
-    // it when the amount is actually edited.
-    if model.maintenances[index].product.as_deref() == Some("1010017") {
-        model.maintenances[index].inactive_amount = None;
+
+    pub fn test_set_current_icon(&mut self, path: &str) {
+        self.current_icon = Some(path.to_owned());
     }
 }
 
-/// `commit_value` maintenance product edit.
-fn commit_maintenance_guid(model: &mut PublicModel, index: usize, value: &str) {
-    if index >= 2 {
-        return;
-    }
-    if model.maintenances.len() <= index {
-        model
-            .maintenances
-            .resize(index + 1, MaintenanceItem::default());
-    }
-    match opt_trimmed(value) {
-        Some(product) => {
-            if model.maintenances[index].product.as_deref() != Some(product.as_str()) {
-                model.maintenances[index].product = Some(product);
-                model.maintenances[index].inactive_amount = None;
-            }
-        }
-        None => {
-            model.maintenances[index] = MaintenanceItem::default();
-            while model
-                .maintenances
-                .last()
-                .is_some_and(MaintenanceItem::is_empty)
-            {
-                model.maintenances.pop();
-            }
-        }
-    }
+/// Number of the cell `$SHIPYARD[n]`.
+fn yard_cell(var: &str) -> Option<usize> {
+    var.strip_prefix("$SHIPYARD[")?
+        .strip_suffix(']')?
+        .parse()
+        .ok()
+}
+
+/// AutoIt `Int()`
+fn number(text: &str) -> i64 {
+    modtool_features::editors_objects::autoit_int(text)
 }
 
 /// `ShellExecuteW("open", target)` for help pages and the online build-menu
@@ -4845,7 +2595,7 @@ fn shell_open(target: &str) {
     let operation: Vec<u16> = "open".encode_utf16().chain(std::iter::once(0)).collect();
     let file: Vec<u16> = target.encode_utf16().chain(std::iter::once(0)).collect();
     let _ = unsafe {
-        ShellExecuteW(
+        windows_sys::Win32::UI::Shell::ShellExecuteW(
             std::ptr::null_mut(),
             operation.as_ptr(),
             file.as_ptr(),
@@ -4854,4 +2604,39 @@ fn shell_open(target: &str) {
             1,
         )
     };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn installed_ship_mods_are_added_to_the_shipyard() {
+        let game = tempfile::tempdir().unwrap();
+        let make = |name: &str, kind: &str, ship: &str| {
+            let folder = game.path().join("mods").join(name);
+            let file = folder.join("data/config/export/main/asset/assets.xml");
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(
+                folder.join("modtool.tag"),
+                format!("[ModTool]\r\n{kind}\r\n"),
+            )
+            .unwrap();
+            fs::write(
+                file,
+                format!(
+                    "<ModOps><ModOp Type=\"addNextSibling\" GUID=\"1010520\" Path=\"/Values/Shipyard/AssemblyOptions/Item[Vehicle='100438']\"><Item><Vehicle>{ship}</Vehicle></Item></ModOp></ModOps>"
+                ),
+            )
+            .unwrap();
+        };
+        make("ship", "Vehicle", "1400000001");
+        make("-off", "Vehicle", "1400000002");
+        make("item", "Item", "1400000003");
+        let asset = "<Asset><Template>Shipyard</Template><Values><Standard><GUID>1010520</GUID></Standard><Shipyard><AssemblyOptions><Item><Vehicle>100438</Vehicle></Item><Item><Vehicle>100439</Vehicle></Item></AssemblyOptions></Shipyard></Values></Asset>";
+        let xml = add_installed_ships(asset, "1010520", game.path()).unwrap();
+        let document = Document::parse(&xml).unwrap();
+        let model = PublicModel::load(&document, document.root_element().unwrap());
+        assert_eq!(model.ships, ["100438", "1400000001", "100439"]);
+    }
 }
