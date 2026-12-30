@@ -361,20 +361,7 @@ fn modal_position(width: i32, height: i32) -> (i32, i32) {
 
 /// `GUI_TRANSLATE` / `GT` language conversion for the backend `Language`.
 pub fn ui_language(lang: Lang) -> Language {
-    match lang {
-        Lang::German => Language::German,
-        Lang::English => Language::English,
-    }
-}
-
-/// Map a configured UI language to the GUI table language (only German has
-/// its own table; every other language uses the English captions).
-fn lang_for_language(language: Language) -> Lang {
-    if language == Language::German {
-        Lang::German
-    } else {
-        Lang::English
-    }
+    lang
 }
 
 fn is_item_click(code: u16) -> bool {
@@ -2989,10 +2976,7 @@ impl IniLoadDialog {
     /// Language used for the folder picker title (`GUI_TRANSLATE("Point to
     /// your Anno 1800 gamefolder")`, 64904).
     pub fn picker_title(&self) -> String {
-        translate(
-            lang_for_language(self.setup.language),
-            "Point to your Anno 1800 gamefolder",
-        )
+        translate(self.setup.language, "Point to your Anno 1800 gamefolder")
     }
 
     fn set_texture_quality_checks(&mut self) {

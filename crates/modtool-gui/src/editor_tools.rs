@@ -283,10 +283,7 @@ pub(crate) fn splitter_readonly_source(
     resources: &Resources,
     lang: Lang,
 ) -> Option<modtool_anno::legacy_split::LocalSource> {
-    let language = match lang {
-        Lang::English => "english",
-        Lang::German => "german",
-    };
+    let language = lang.game_language_name();
     if let Some(dir) = &resources.modtool_dir {
         let root = dir.join("source_xml");
         if root.join("assets.xml").is_file() {
@@ -358,10 +355,7 @@ pub(crate) fn mod_tools_manager(
 ) -> modtool_features::modmanager::ModManager {
     let root = crate::paths::home(resources);
     let anno = crate::paths::game_dir(resources);
-    let language = match lang {
-        Lang::English => "english",
-        Lang::German => "german",
-    };
+    let language = lang.game_language_name();
     let mut manager =
         modtool_features::modmanager::ModManager::new(&root, &anno).with_language(language);
     // The folder every editor exports to, so new mods show up in the manager.

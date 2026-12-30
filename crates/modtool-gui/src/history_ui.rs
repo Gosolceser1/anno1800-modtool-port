@@ -900,7 +900,7 @@ impl HistoryPanel {
     pub fn toggle_language(&mut self) -> Result<(), String> {
         let next = match self.lang {
             Lang::English => Lang::German,
-            Lang::German => Lang::English,
+            _ => Lang::English,
         };
         self.set_language(next)
     }
