@@ -16,7 +16,6 @@ use modtool_features::research::{
 };
 use modtool_features::triggers::{TriggerMode, TriggerTarget};
 use modtool_gui::app::{EditorKind, LaunchOptions};
-use modtool_gui::form::Lang;
 use modtool_gui::icon_ui::decode_image;
 use modtool_gui::infomsg_ui::{COL_BLUE, COL_GREEN};
 use modtool_gui::native::UiEvent;

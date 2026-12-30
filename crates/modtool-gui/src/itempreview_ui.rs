@@ -151,13 +151,7 @@ use std::path::{Path, PathBuf};
 
 use image::{Rgba, RgbaImage};
 use windows_sys::Win32::Foundation::{HWND, POINT};
-use windows_sys::Win32::Graphics::Gdi::{
-    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateDIBSection, DIB_RGB_COLORS, DeleteObject, GetDC,
-    HBITMAP, ReleaseDC,
-};
-use windows_sys::Win32::UI::WindowsAndMessaging::{
-    BM_SETIMAGE, GetCursorPos, IsWindow, SendMessageW, SetForegroundWindow,
-};
+use windows_sys::Win32::UI::WindowsAndMessaging::{GetCursorPos, IsWindow, SetForegroundWindow};
 
 use modtool_core::asset_xml::Document;
 use modtool_features::editors::autoit_int;
@@ -169,6 +163,7 @@ use crate::form::{Condition, ControlSpec, FontSpec, Kind, Lang, Rect, WindowSpec
 use crate::form_data_extra::form as extra_form;
 use crate::native::{CreateOptions, NativeForm, UiEvent};
 use crate::resources::Resources;
+use crate::text_size::string_size;
 use crate::texts::GameTexts;
 
 /// Form id in `form_data_extra`.
@@ -260,188 +255,6 @@ fn spec_by_instance(instance: &str) -> ControlSpec {
                 .copied()
         })
         .unwrap_or_else(|| panic!("F10 spec {instance} missing"))
-}
-
-// ---------------------------------------------------------------------------
-// `_STRINGSIZE` (37168–37328): width and height
-// ---------------------------------------------------------------------------
-
-fn normalize_crlf(text: &str) -> String {
-    let mut out = String::with_capacity(text.len() + 8);
-    let mut chars = text.chars().peekable();
-    while let Some(ch) = chars.next() {
-        match ch {
-            '\r' => {
-                if chars.peek() == Some(&'\n') {
-                    chars.next();
-                }
-                out.push_str("\r\n");
-            }
-            '\n' => out.push_str("\r\n"),
-            other => out.push(other),
-        }
-    }
-    out
-}
-
-unsafe fn text_extent(dc: windows_sys::Win32::Graphics::Gdi::HDC, text: &str) -> (i32, i32) {
-    if text.is_empty() {
-        return (0, 0);
-    }
-    let units: Vec<u16> = text.encode_utf16().collect();
-    let mut size: windows_sys::Win32::Foundation::SIZE = unsafe { std::mem::zeroed() };
-    let ok = unsafe {
-        windows_sys::Win32::Graphics::Gdi::GetTextExtentPoint32W(
-            dc,
-            units.as_ptr(),
-            units.len() as i32,
-            &mut size,
-        )
-    };
-    if ok == 0 { (0, 0) } else { (size.cx, size.cy) }
-}
-
-fn fallback_strings_size(text: &str, size_pt: f32, max_width: i32) -> (i32, i32) {
-    let line_height = ((size_pt * 96.0 / 72.0).round() as i32).max(1);
-    let char_width = (size_pt * 0.65).max(1.0);
-    let normalized = normalize_crlf(text);
-    let lines: Vec<&str> = normalized.split("\r\n").collect();
-    let measured = lines
-        .iter()
-        .map(|line| (line.chars().count() as f32 * char_width).ceil() as i32)
-        .max()
-        .unwrap_or(0);
-    if max_width > 0 && measured > max_width {
-        let mut count = 0i32;
-        for line in &lines {
-            let width = (line.chars().count() as f32 * char_width).ceil() as i32;
-            count += (width.max(1) + max_width - 1) / max_width;
-        }
-        return (max_width, count.max(1) * line_height + 4);
-    }
-    (measured, lines.len() as i32 * line_height + 4)
-}
-
-/// Port of `_STRINGSIZE` (`$BOX[2]` width, `$BOX[3]` height; 37168–37328):
-/// measures with `CreateFontW`/`GetTextExtentPoint32W`, greedily wraps at
-/// spaces when a positive `max_width` is exceeded and hard-breaks overlong
-/// words (fixed).
-pub fn strings_size(
-    text: &str,
-    size_pt: f32,
-    weight: u16,
-    face: &str,
-    max_width: i32,
-) -> (i32, i32) {
-    use windows_sys::Win32::Graphics::Gdi::{CreateFontW, GetDeviceCaps, LOGPIXELSY, SelectObject};
-    unsafe {
-        let screen = GetDC(std::ptr::null_mut());
-        if screen.is_null() {
-            return fallback_strings_size(text, size_pt, max_width);
-        }
-        let dpi = {
-            let value = GetDeviceCaps(screen, LOGPIXELSY as i32);
-            if value <= 0 { 96 } else { value }
-        };
-        let height = -(((size_pt * dpi as f32) / 72.0).round() as i32);
-        let face_wide = crate::native::wide(face);
-        let font = CreateFontW(
-            height,
-            0,
-            0,
-            0,
-            weight as i32,
-            0,
-            0,
-            0,
-            1,
-            0,
-            0,
-            5,
-            0,
-            face_wide.as_ptr(),
-        );
-        if font.is_null() {
-            ReleaseDC(std::ptr::null_mut(), screen);
-            return fallback_strings_size(text, size_pt, max_width);
-        }
-        let old = SelectObject(screen, font);
-        let result = measure_string_size(screen, text, max_width, (-height).max(1));
-        SelectObject(screen, old);
-        let _ = DeleteObject(font);
-        ReleaseDC(std::ptr::null_mut(), screen);
-        result
-    }
-}
-
-unsafe fn measure_string_size(
-    dc: windows_sys::Win32::Graphics::Gdi::HDC,
-    text: &str,
-    max_width: i32,
-    font_height: i32,
-) -> (i32, i32) {
-    let normalized = normalize_crlf(text);
-    let mut lines: Vec<String> = normalized.split("\r\n").map(str::to_owned).collect();
-    let mut line_height = 0i32;
-    let mut line_width = 0i32;
-    for line in &lines {
-        let (w, h) = unsafe { text_extent(dc, line) };
-        line_width = line_width.max(w);
-        line_height = line_height.max(h);
-    }
-    if line_height == 0 {
-        line_height = font_height;
-    }
-    if max_width == 0 || line_width <= max_width {
-        return (line_width, lines.len() as i32 * line_height + 4);
-    }
-    let mut line_count = 0i32;
-    for line in &mut lines {
-        let (w, _) = unsafe { text_extent(dc, line) };
-        if w < max_width - 4 {
-            line_count += 1;
-            continue;
-        }
-        let mut rest: Vec<char> = line.chars().collect();
-        while !rest.is_empty() {
-            let mut last_word = 0usize;
-            let mut break_at: Option<usize> = None;
-            for i in 1..=rest.len() {
-                if rest[i - 1] == ' ' {
-                    last_word = i;
-                }
-                let prefix: String = rest[..i].iter().collect();
-                if unsafe { text_extent(dc, &prefix) }.0 >= max_width - 4 {
-                    break_at = Some(i);
-                    break;
-                }
-            }
-            line_count += 1;
-            let Some(_) = break_at else {
-                break;
-            };
-            let keep = if last_word > 0 {
-                last_word
-            } else {
-                let mut take = 1usize;
-                for k in 1..=rest.len() {
-                    let prefix: String = rest[..k].iter().collect();
-                    if unsafe { text_extent(dc, &prefix) }.0 >= max_width - 4 {
-                        break;
-                    }
-                    take = k;
-                }
-                take
-            };
-            let next: String = rest[keep..].iter().collect();
-            let trimmed = next.trim_start();
-            if trimmed.is_empty() {
-                break;
-            }
-            rest = trimmed.chars().collect();
-        }
-    }
-    (max_width, line_count.max(1) * line_height + 4)
 }
 
 // ---------------------------------------------------------------------------
@@ -689,7 +502,7 @@ pub fn build_item_preview_layout(
             .map(|target| texts.text_for_id(target))
             .collect();
         text.push_str(&names.join(", "));
-        let (_, box_h) = strings_size(&text, 11.0, 200, ARIAL, 344);
+        let (_, box_h) = string_size(&text, 11.0, 200, ARIAL, 344);
         push_label(
             &mut labels,
             8,
@@ -731,7 +544,7 @@ pub fn build_item_preview_layout(
                             .join(", ")
                     })
                     .unwrap_or_default();
-                let (box_w, box_h) = strings_size(&text, 11.0, 200, ARIAL, 344);
+                let (box_w, box_h) = string_size(&text, 11.0, 200, ARIAL, 344);
                 push_label(
                     &mut labels,
                     8,
@@ -761,7 +574,7 @@ pub fn build_item_preview_layout(
                     false,
                 );
                 let value = translate(lang, &first);
-                let (box_w, _) = strings_size(&value, 11.0, 200, ARIAL, 160);
+                let (box_w, _) = string_size(&value, 11.0, 200, ARIAL, 160);
                 push_label(
                     &mut labels,
                     360 - box_w - 20,
@@ -792,7 +605,7 @@ pub fn build_item_preview_layout(
                         45992,
                         false,
                     );
-                    let (box_w, _) = strings_size(&value, 11.0, 200, ARIAL, 160);
+                    let (box_w, _) = string_size(&value, 11.0, 200, ARIAL, 160);
                     push_label(
                         &mut labels,
                         360 - box_w - 20,
@@ -845,7 +658,7 @@ pub fn build_item_preview_layout(
                     value = format!("+{value}");
                 }
                 value.push('%');
-                let (box_w, _) = strings_size(&value, 11.0, 200, ARIAL, 160);
+                let (box_w, _) = string_size(&value, 11.0, 200, ARIAL, 160);
                 push_label(
                     &mut labels,
                     360 - box_w - 20,
@@ -878,7 +691,7 @@ pub fn build_item_preview_layout(
                 if autoit_int(&value) > 0 {
                     value = format!("+{value}");
                 }
-                let (box_w, _) = strings_size(&value, 11.0, 200, ARIAL, 160);
+                let (box_w, _) = string_size(&value, 11.0, 200, ARIAL, 160);
                 push_label(
                     &mut labels,
                     360 - box_w - 20,
@@ -931,7 +744,7 @@ pub fn build_item_preview_layout(
                     if autoit_int(&base) != 0 {
                         let label = translate(lang, "Base Morale");
                         push_label(&mut labels, 8, dy, 180, 18, label, 11.0, 200, 46047, false);
-                        let (box_w, _) = strings_size(&base, 11.0, 200, ARIAL, 160);
+                        let (box_w, _) = string_size(&base, 11.0, 200, ARIAL, 160);
                         push_label(
                             &mut labels,
                             360 - box_w - 20,
@@ -962,7 +775,7 @@ pub fn build_item_preview_layout(
                             false,
                         );
                         let amount = val3[row].clone();
-                        let (box_w, _) = strings_size(&amount, 11.0, 200, ARIAL, 160);
+                        let (box_w, _) = string_size(&amount, 11.0, 200, ARIAL, 160);
                         push_label(
                             &mut labels,
                             360 - box_w - 20,
@@ -995,7 +808,7 @@ pub fn build_item_preview_layout(
                         let name = texts.text_for_id(&val[row]);
                         push_label(&mut labels, 8, dy, 290, 18, name, 11.0, 200, 46087, false);
                         let right = format!("({}/{})", val2[row], val3[row]);
-                        let (box_w, _) = strings_size(&right, 11.0, 200, ARIAL, 160);
+                        let (box_w, _) = string_size(&right, 11.0, 200, ARIAL, 160);
                         push_label(
                             &mut labels,
                             360 - box_w - 20,
@@ -1031,7 +844,7 @@ pub fn build_item_preview_layout(
                         if text.ends_with("\r\n") {
                             text.truncate(text.len() - 2);
                         }
-                        let (_, box_h) = strings_size(&text, 11.0, 200, ARIAL, 344);
+                        let (_, box_h) = string_size(&text, 11.0, 200, ARIAL, 344);
                         push_label(
                             &mut labels,
                             8,
@@ -1055,7 +868,7 @@ pub fn build_item_preview_layout(
     }
 
     // Spacer label " " (12 pt weight 800) and dynamic height (46115–46125).
-    let (_, spacer_h) = strings_size(" ", 12.0, 800, ARIAL, 344);
+    let (_, spacer_h) = string_size(" ", 12.0, 800, ARIAL, 344);
     push_label(
         &mut labels,
         8,
@@ -1072,7 +885,7 @@ pub fn build_item_preview_layout(
     dy += 24 + spacer_h;
     let height = dy.max(MIN_WINDOW_HEIGHT);
 
-    let (_, name_height) = strings_size(&name, 11.0, 800, ARIAL, 284);
+    let (_, name_height) = string_size(&name, 11.0, 800, ARIAL, 284);
     Ok(Some(ItemPreviewLayout {
         guid,
         name,
@@ -1258,7 +1071,7 @@ pub fn build_quick_preview_layout(
     }
     let allocation = (!allocation.is_empty()).then_some(allocation);
 
-    let (_, name_height) = strings_size(&name, 11.0, 800, ARIAL, 284);
+    let (_, name_height) = string_size(&name, 11.0, 800, ARIAL, 284);
     let xoff = QUICK_XOFF;
     let yoff = QUICK_YOFF;
     let mut labels: Vec<ItemPreviewLabel> = Vec::new();
@@ -1291,7 +1104,7 @@ pub fn build_quick_preview_layout(
             .map(|target| texts.text_for_id(target))
             .collect();
         text.push_str(&names.join(", "));
-        let (_, box_h) = strings_size(&text, 11.0, 200, ARIAL, 344);
+        let (_, box_h) = string_size(&text, 11.0, 200, ARIAL, 344);
         push_quick_label(
             &mut labels,
             8 + xoff,
@@ -1336,7 +1149,7 @@ pub fn build_quick_preview_layout(
                             .join(", ")
                     })
                     .unwrap_or_default();
-                let (box_w, box_h) = strings_size(&text, 11.0, 200, ARIAL, 344);
+                let (box_w, box_h) = string_size(&text, 11.0, 200, ARIAL, 344);
                 if !push_quick_label(
                     &mut labels,
                     8 + xoff,
@@ -1375,7 +1188,7 @@ pub fn build_quick_preview_layout(
                         stop = true;
                     } else {
                         let value = translate(lang, &first);
-                        let (box_w, _) = strings_size(&value, 11.0, 200, ARIAL, 160);
+                        let (box_w, _) = string_size(&value, 11.0, 200, ARIAL, 160);
                         if !push_quick_label(
                             &mut labels,
                             360 - box_w - 20 + xoff,
@@ -1415,7 +1228,7 @@ pub fn build_quick_preview_layout(
                     ) {
                         stop = true;
                     } else {
-                        let (box_w, _) = strings_size(&value, 11.0, 200, ARIAL, 160);
+                        let (box_w, _) = string_size(&value, 11.0, 200, ARIAL, 160);
                         if !push_quick_label(
                             &mut labels,
                             360 - box_w - 20 + xoff,
@@ -1480,7 +1293,7 @@ pub fn build_quick_preview_layout(
                         value = format!("+{value}");
                     }
                     value.push('%');
-                    let (box_w, _) = strings_size(&value, 11.0, 200, ARIAL, 160);
+                    let (box_w, _) = string_size(&value, 11.0, 200, ARIAL, 160);
                     if !push_quick_label(
                         &mut labels,
                         360 - box_w - 20 + xoff,
@@ -1521,7 +1334,7 @@ pub fn build_quick_preview_layout(
                     if autoit_int(&value) > 0 {
                         value = format!("+{value}");
                     }
-                    let (box_w, _) = strings_size(&value, 11.0, 200, ARIAL, 160);
+                    let (box_w, _) = string_size(&value, 11.0, 200, ARIAL, 160);
                     if !push_quick_label(
                         &mut labels,
                         360 - box_w - 20 + xoff,
@@ -1610,7 +1423,7 @@ pub fn build_quick_preview_layout(
                         ) {
                             stop = true;
                         } else {
-                            let (box_w, _) = strings_size(&base, 11.0, 200, ARIAL, 160);
+                            let (box_w, _) = string_size(&base, 11.0, 200, ARIAL, 160);
                             if !push_quick_label(
                                 &mut labels,
                                 360 - box_w - 20 + xoff,
@@ -1651,7 +1464,7 @@ pub fn build_quick_preview_layout(
                                 break;
                             }
                             let amount = val3[row].clone();
-                            let (box_w, _) = strings_size(&amount, 11.0, 200, ARIAL, 160);
+                            let (box_w, _) = string_size(&amount, 11.0, 200, ARIAL, 160);
                             if !push_quick_label(
                                 &mut labels,
                                 360 - box_w - 20 + xoff,
@@ -1704,7 +1517,7 @@ pub fn build_quick_preview_layout(
                             break;
                         }
                         let right = format!("({}/{})", val2[row], val3[row]);
-                        let (box_w, _) = strings_size(&right, 11.0, 200, ARIAL, 160);
+                        let (box_w, _) = string_size(&right, 11.0, 200, ARIAL, 160);
                         if !push_quick_label(
                             &mut labels,
                             360 - box_w - 20 + xoff,
@@ -1744,7 +1557,7 @@ pub fn build_quick_preview_layout(
                         if text.ends_with("\r\n") {
                             text.truncate(text.len() - 2);
                         }
-                        let (box_w, box_h) = strings_size(&text, 11.0, 200, ARIAL, 344);
+                        let (box_w, box_h) = string_size(&text, 11.0, 200, ARIAL, 344);
                         if !push_quick_label(
                             &mut labels,
                             8 + xoff,
@@ -1853,56 +1666,6 @@ fn alpha_blend_over(dst: &mut RgbaImage, src: &RgbaImage) {
                 ]),
             );
         }
-    }
-}
-
-fn create_hbitmap(image: &RgbaImage) -> Option<HBITMAP> {
-    let (width, height) = image.dimensions();
-    if width == 0 || height == 0 || width > 8192 || height > 8192 {
-        return None;
-    }
-    unsafe {
-        let screen = GetDC(std::ptr::null_mut());
-        if screen.is_null() {
-            return None;
-        }
-        let mut info: BITMAPINFO = std::mem::zeroed();
-        info.bmiHeader = BITMAPINFOHEADER {
-            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-            biWidth: width as i32,
-            biHeight: -(height as i32),
-            biPlanes: 1,
-            biBitCount: 32,
-            biCompression: BI_RGB,
-            biSizeImage: 0,
-            biXPelsPerMeter: 0,
-            biYPelsPerMeter: 0,
-            biClrUsed: 0,
-            biClrImportant: 0,
-        };
-        let mut bits: *mut std::ffi::c_void = std::ptr::null_mut();
-        let bitmap = CreateDIBSection(
-            screen,
-            &info,
-            DIB_RGB_COLORS,
-            &mut bits,
-            std::ptr::null_mut(),
-            0,
-        );
-        if bitmap.is_null() || bits.is_null() {
-            ReleaseDC(std::ptr::null_mut(), screen);
-            return None;
-        }
-        let dst = std::slice::from_raw_parts_mut(bits as *mut u8, (width * height * 4) as usize);
-        for (index, pixel) in image.pixels().enumerate() {
-            let [r, g, b, a] = pixel.0;
-            dst[index * 4] = b;
-            dst[index * 4 + 1] = g;
-            dst[index * 4 + 2] = r;
-            dst[index * 4 + 3] = a;
-        }
-        ReleaseDC(std::ptr::null_mut(), screen);
-        Some(bitmap)
     }
 }
 
@@ -2300,16 +2063,7 @@ impl ItemPreview {
                 owner_offset: None,
             },
         )?;
-        let mut icon_loaded = false;
-        if let Some(image) = icon_image
-            && let Some(hbmp) = create_hbitmap(&image)
-            && let Some(hwnd) = form.hwnd_by_var("$PREVICON")
-        {
-            unsafe {
-                SendMessageW(hwnd, BM_SETIMAGE, 0, hbmp as isize);
-            }
-            icon_loaded = true;
-        }
+        let icon_loaded = icon_image.is_some_and(|image| form.set_image_rgba("$PREVICON", &image));
         form.show();
         if let Some(parent) = live {
             // `WinActivate($PARENT)` (46132).
@@ -2628,16 +2382,7 @@ fn open_quick_preview_form(
             owner_offset: None,
         },
     )?;
-    let mut icon_loaded = false;
-    if let Some(image) = icon_image
-        && let Some(hbmp) = create_hbitmap(&image)
-        && let Some(hwnd) = form.hwnd_by_var("$PREVICON")
-    {
-        unsafe {
-            SendMessageW(hwnd, BM_SETIMAGE, 0, hbmp as isize);
-        }
-        icon_loaded = true;
-    }
+    let icon_loaded = icon_image.is_some_and(|image| form.set_image_rgba("$PREVICON", &image));
     Ok(Some((form, layout, icon_path, icon_loaded)))
 }
 

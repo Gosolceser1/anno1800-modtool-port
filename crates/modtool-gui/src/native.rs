@@ -10,17 +10,9 @@
 //! [`UiEvent`] values on a thread-local queue; application logic runs in the
 //! main loop in [`crate::app`] (never re-enters the handler while mutating).
 //!
-//! Dynamic control images ([`NativeForm::set_image_path`],
-//! [`NativeForm::set_image_rgba`], [`NativeForm::set_image_rgba_on`]) decode
-//! arbitrary BMP/PNG/JPEG/DDS files (DDS through [`crate::icon_ui::decode_image`])
-//! or take an RGBA buffer, upload a 32-bit top-down DIB and install it with
-//! `STM_SETIMAGE` (`Kind::Pic`) / `BM_SETIMAGE` (`Kind::Button`). The created
-//! HBITMAPs are tracked per form: replaced bitmaps and all remaining dynamic
-//! bitmaps are `DeleteObject`-ed on replacement / form drop, while static spec
-//! bitmaps loaded by `load_image_cached` are never tracked or double-freed.
-//! [`inspect::dynamic_image_count`], [`NativeForm::image_bitmap_handle`] and
-//! [`NativeForm::image_pixel`] expose bitmap lifetime and DIB contents for
-//! tests/evidence.
+//! Pictures ([`NativeForm::set_image`], [`NativeForm::set_image_path`],
+//! [`NativeForm::set_image_rgba`]) belong to the window that shows them, see
+//! [`crate::pictures`].
 //!
 //! ListView row icons share one `LVSIL_SMALL` `HIMAGELIST` per control
 //! (`LISTVIEW_ICONS`): the file-based [`NativeForm::listview_set_item_icon`]
@@ -85,47 +77,22 @@
 //! [`NativeForm::focus_and_home`] / [`focus_control_home`] call `SetFocus` on
 //! the EDIT control and `EM_SETSEL(0, 0)`, verified through `EM_GETSEL`
 //! ([`edit_selection`]).
-//!
-//! # `SCALEFILETOHBITMAP` (43330–43344) and `LOADGLOBALIMAGES` (43345–43352)
-//!
-//! [`scale_file_to_hbitmap`] decodes BMP/PNG/JPEG/DDS (DDS through
-//! [`crate::icon_ui::decode_image`]), resizes to the requested `(x, y)` with
-//! the shared Triangle resize used by the icon scalers (deviation: GDI+
-//! `_GDIPLUS_IMAGERESIZE` defaults to HighQualityBicubic at 13153) and returns
-//! a 32bpp top-down DIB `HBITMAP`. The handle is tracked in the runtime's dynamic
-//! bitmap accounting (`inspect::dynamic_image_count`,
-//! `inspect::is_tracked_bitmap`) until [`delete_tracked_bitmap`].
-//! [`load_global_image_bitmaps`] builds the six `LOADGLOBALIMAGES` 32×32
-//! icons (`GLOBAL_MENU_IMAGE_FILES`) and [`global_menu_bitmap_pairs`] maps
-//! `(menu item var, res file)` lists (`SESSION_MENU_BITMAP_FILES`,
-//! `BUILD_MENU_BITMAP_FILES`) to `(command id, HBITMAP)` pairs.
-//!
-//! [`set_menu_item_bitmaps`] wraps `_GUICTRLMENU_SETITEMBMP` (18968–18974,
-//! `MENUITEMINFO` `$MIIM_BITMAP` / `BmpItem` through `SetMenuItemInfoW`, by
-//! command id; the Win32 check-mark `SetMenuItemBitmaps` API sets
-//! `MIIM_CHECKMARKS` instead and is not what the AutoIt helper does).
-//! [`NativeForm::show_menu_var_with_bitmaps`] and
-//! [`NativeForm::show_menu_at_with_bitmaps`] apply those pairs before
-//! `TrackPopupMenu`, then clear the item bitmaps and delete the HBITMAPs after
-//! the popup closes (RAII cleanup; the old `show_menu_var`/`show_menu_at` are
-//! unchanged). [`NativeForm::menu_item_bitmap`] exposes the current
-//! `MIIM_BITMAP` handle for tests/evidence.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
-use std::ffi::c_void;
 use std::path::Path;
 use std::sync::{LazyLock, Once};
 
+use image::RgbaImage;
 use windows_sys::Win32::Foundation::{
     COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM,
 };
 use windows_sys::Win32::Graphics::Gdi::{
-    BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CreateCompatibleDC, CreateDIBSection,
-    CreateFontW, CreateSolidBrush, DIB_RGB_COLORS, DIBSECTION, DeleteDC, DeleteObject, FillRect,
-    GetDC, GetDeviceCaps, GetObjectW, GetStockObject, GetSysColorBrush, HBITMAP, HBRUSH, HDC,
-    HFONT, HGDIOBJ, InvalidateRect, LOGPIXELSY, NULL_BRUSH, ReleaseDC, SRCCOPY, SelectObject,
-    SetBkColor, SetBkMode, SetTextColor, UpdateWindow,
+    BITMAP, BitBlt, CreateCompatibleDC, CreateFontW, CreateSolidBrush, DC_BRUSH, DEFAULT_CHARSET,
+    DeleteDC, DeleteObject, FillRect, GetDC, GetDeviceCaps, GetObjectW, GetStockObject,
+    GetSysColorBrush, HBITMAP, HBRUSH, HDC, HFONT, HGDIOBJ, InvalidateRect, LOGPIXELSY, NULL_BRUSH,
+    PROOF_QUALITY, ReleaseDC, SRCCOPY, SelectObject, SetBkColor, SetBkMode, SetDCBrushColor,
+    SetTextColor, UpdateWindow,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Controls::{
@@ -146,36 +113,35 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     EnableWindow, GetFocus, GetKeyState, IsWindowEnabled, ReleaseCapture, SetFocus, VK_CONTROL,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, BM_GETIMAGE, BM_SETIMAGE, CallWindowProcW, CreatePopupMenu, CreateWindowExW,
-    DefWindowProcW, DestroyMenu, DestroyWindow, DispatchMessageW, GWL_EXSTYLE, GWL_STYLE,
-    GWLP_USERDATA, GWLP_WNDPROC, GetClassNameW, GetClientRect, GetCursorPos, GetMenuItemInfoW,
-    GetParent, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
-    HMENU, HTCAPTION, HWND_NOTOPMOST, HWND_TOPMOST, IDC_ARROW, IDI_APPLICATION, IsDialogMessageW,
+    AppendMenuW, BM_GETIMAGE, CallWindowProcW, CreatePopupMenu, CreateWindowExW, DefWindowProcW,
+    DestroyMenu, DestroyWindow, DispatchMessageW, GWL_EXSTYLE, GWL_STYLE, GWLP_USERDATA,
+    GWLP_WNDPROC, GetClassNameW, GetClientRect, GetCursorPos, GetMenuItemInfoW, GetParent,
+    GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW, HMENU,
+    HTCAPTION, HWND_NOTOPMOST, HWND_TOPMOST, IDC_ARROW, IDI_APPLICATION, IsDialogMessageW,
     IsWindow, IsWindowVisible, KillTimer, LWA_ALPHA, LWA_COLORKEY, LoadCursorW, LoadIconW,
     MENUITEMINFOW, MF_GRAYED, MF_SEPARATOR, MF_STRING, MIIM_BITMAP, MSG, MessageBoxW,
     MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW, QS_ALLINPUT, RegisterClassExW,
-    STM_GETIMAGE, STM_SETIMAGE, SW_HIDE, SW_SHOW, SW_SHOWMINIMIZED, SW_SHOWNOACTIVATE,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SendMessageW,
-    SetForegroundWindow, SetLayeredWindowAttributes, SetMenuItemInfoW, SetTimer, SetWindowLongPtrW,
-    SetWindowPos, SetWindowTextW, ShowWindow, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu,
-    TranslateMessage, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_CTLCOLORBTN, WM_CTLCOLOREDIT,
-    WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_DESTROY, WM_ERASEBKGND, WM_KEYDOWN, WM_MOUSEWHEEL,
-    WM_NCDESTROY, WM_NCLBUTTONDOWN, WM_NOTIFY, WM_QUIT, WM_SETFONT, WM_SETTEXT, WNDCLASSEXW,
-    WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
+    STM_GETIMAGE, SW_HIDE, SW_SHOW, SW_SHOWMINIMIZED, SW_SHOWNOACTIVATE, SWP_NOACTIVATE,
+    SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetForegroundWindow,
+    SetLayeredWindowAttributes, SetMenuItemInfoW, SetTimer, SetWindowLongPtrW, SetWindowPos,
+    SetWindowTextW, ShowWindow, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage,
+    WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_CTLCOLORBTN, WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX,
+    WM_CTLCOLORSTATIC, WM_DESTROY, WM_ERASEBKGND, WM_KEYDOWN, WM_MOUSEWHEEL, WM_NCDESTROY,
+    WM_NCLBUTTONDOWN, WM_NOTIFY, WM_QUIT, WM_SETFONT, WM_SETTEXT, WNDCLASSEXW, WS_EX_TOPMOST,
+    WS_POPUP, WS_VISIBLE,
 };
 
 use crate::form::{
     ControlSpec, Kind, Lang, MenuSpec, WindowSpec, listview_exstyle, native_exstyle, native_style,
 };
 use crate::list_order;
+use crate::pictures::{self, Picture};
 use crate::resources::Resources;
 use crate::strong_rows;
 
 /// `WM_CTLCOLOR*` background state. The foreground colour lives in
 /// [`PaintInfo::fg`] and can be changed at runtime with
-/// [`NativeForm::set_fg_color_var`]; brushes are kept alive for the process
-/// lifetime (the original keeps its GUI resources alive until `GUIDelete`;
-/// the Rust binary exits after the window closes).
+/// [`NativeForm::set_fg_color_var`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PaintBg {
     /// Explicit `GUICtrlSetBkColor` / `GUICtrlSetDefBkColor` colour.
@@ -191,7 +157,6 @@ pub struct PaintInfo {
     pub kind: Kind,
     pub fg: Option<COLORREF>,
     pub bg: PaintBg,
-    pub brush: isize,
     /// Owning top-level form HWND (cleaned when the form is destroyed).
     pub form: isize,
 }
@@ -304,23 +269,15 @@ impl UiEvent {
 
 thread_local! {
     static EVENTS: RefCell<Vec<UiEvent>> = const { RefCell::new(Vec::new()) };
-    /// Live dynamically-set control bitmaps owned by `NativeForm`s on this
-    /// thread plus runtime-created tracked bitmaps (`SCALEFILETOHBITMAP` /
-    /// menu-item bitmaps), exposed by `inspect::dynamic_image_count`.
-    static DYNAMIC_IMAGE_COUNT: Cell<usize> = const { Cell::new(0) };
     /// Amount inputs whose font follows the length of the number.
     static AMOUNT_INPUTS: RefCell<HashSet<isize>> = RefCell::new(HashSet::new());
-    static AMOUNT_FONTS: RefCell<[isize; 3]> = const { RefCell::new([0; 3]) };
+    static FONTS: RefCell<HashMap<(u32, u16, String), isize>> = RefCell::new(HashMap::new());
     /// The last created 1600x692 editor window.
     static EDITOR_WINDOW: Cell<isize> = const { Cell::new(0) };
     /// `$LBAPPTITLE` of the open editor, where `status` writes.
     static STATUS_LABEL: Cell<isize> = const { Cell::new(0) };
     /// Resources and language of the last created form, for `message_box`.
     static MESSAGE_CONTEXT: RefCell<Option<(Resources, Lang)>> = const { RefCell::new(None) };
-    /// Runtime-created HBITMAP handles that are not owned by one control's
-    /// `dynamic_bitmaps` map (`scale_file_to_hbitmap`, menu bitmaps). They are
-    /// counted in `DYNAMIC_IMAGE_COUNT` until `delete_tracked_bitmap`.
-    static TRACKED_BITMAPS: RefCell<HashSet<isize>> = RefCell::new(HashSet::new());
     /// Active modal window stack for this thread (top = active dialog). Nested
     /// dialogs push on top; input addressed outside the top window's hierarchy
     /// is ignored while a scope is active (no parent-input bleed).
@@ -491,6 +448,17 @@ fn paint_globals() -> PaintGlobals {
     })
 }
 
+/// Fills a control with a colour. The brush belongs to the device context, so
+/// it need not be freed.
+unsafe fn color_brush(hdc: HDC, color: u32) -> LRESULT {
+    let color = rgb_to_colorref(color);
+    unsafe {
+        SetBkColor(hdc, color);
+        SetDCBrushColor(hdc, color);
+        GetStockObject(DC_BRUSH) as LRESULT
+    }
+}
+
 unsafe fn handle_ctlcolor(msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     let hwnd = lparam as HWND;
     let hdc = wparam as HDC;
@@ -504,10 +472,7 @@ unsafe fn handle_ctlcolor(msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     }
     match msg {
         WM_CTLCOLORSTATIC => match info.bg {
-            PaintBg::Solid(color) => {
-                unsafe { SetBkColor(hdc, rgb_to_colorref(color)) };
-                info.brush as LRESULT
-            }
+            PaintBg::Solid(color) => unsafe { color_brush(hdc, color) },
             PaintBg::Transparent | PaintBg::Default => {
                 unsafe {
                     SetBkMode(hdc, 1 /* TRANSPARENT */)
@@ -521,10 +486,9 @@ unsafe fn handle_ctlcolor(msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
         WM_CTLCOLORBTN => match info.bg {
             PaintBg::Solid(color) => {
                 unsafe {
-                    SetBkColor(hdc, rgb_to_colorref(color));
                     SetBkMode(hdc, 2 /* OPAQUE */);
+                    color_brush(hdc, color)
                 }
-                info.brush as LRESULT
             }
             _ => {
                 // AutoIt's default button face (Windows classic button).
@@ -534,10 +498,7 @@ unsafe fn handle_ctlcolor(msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
             }
         },
         WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX => match info.bg {
-            PaintBg::Solid(color) => {
-                unsafe { SetBkColor(hdc, rgb_to_colorref(color)) };
-                info.brush as LRESULT
-            }
+            PaintBg::Solid(color) => unsafe { color_brush(hdc, color) },
             _ => {
                 if info.kind == Kind::Edit || info.kind == Kind::Input {
                     // Coloured edit controls are painted by AutoIt's
@@ -1017,265 +978,10 @@ unsafe extern "system" fn listview_proc(
 // Bitmaps (decoded with the pure-Rust `image` crate, uploaded to GDI DIB)
 // ---------------------------------------------------------------------------
 
-/// Build a 32-bit top-down BGRA DIB section from an RGBA image.
-///
-/// `background = Some(rgb)` flattens straight alpha onto that colour
-/// (`out = (src * a + rgb * (255 - a) + 127) / 255`, result alpha 255), which
-/// matches the opaque GDI/GDI+ control backdrop blend. `None` keeps the raw
-/// RGBA channels (straight alpha) unchanged, like [`load_hbitmap`].
-/// Dimensions `0` or `> 8192` are rejected (`None`).
-fn rgba_to_hbitmap(image: &image::RgbaImage, background: Option<[u8; 3]>) -> Option<HBITMAP> {
-    let (width, height) = image.dimensions();
-    if width == 0 || height == 0 || width > 8192 || height > 8192 {
-        return None;
-    }
-    unsafe {
-        let screen = GetDC(std::ptr::null_mut());
-        let mut info: BITMAPINFO = std::mem::zeroed();
-        info.bmiHeader = BITMAPINFOHEADER {
-            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-            biWidth: width as i32,
-            biHeight: -(height as i32), // top-down
-            biPlanes: 1,
-            biBitCount: 32,
-            biCompression: BI_RGB,
-            biSizeImage: 0,
-            biXPelsPerMeter: 0,
-            biYPelsPerMeter: 0,
-            biClrUsed: 0,
-            biClrImportant: 0,
-        };
-        let mut bits: *mut c_void = std::ptr::null_mut();
-        let bitmap = CreateDIBSection(
-            screen,
-            &info,
-            DIB_RGB_COLORS,
-            &mut bits,
-            std::ptr::null_mut(),
-            0,
-        );
-        if bitmap.is_null() || bits.is_null() {
-            ReleaseDC(std::ptr::null_mut(), screen);
-            return None;
-        }
-        let dst = std::slice::from_raw_parts_mut(bits as *mut u8, (width * height * 4) as usize);
-        for (index, pixel) in image.pixels().enumerate() {
-            let [r, g, b, a] = pixel.0;
-            let (r, g, b, a) = match background {
-                Some(bg) => {
-                    let alpha = u32::from(a);
-                    let inverse = 255 - alpha;
-                    let blend = |source: u8, backdrop: u8| -> u8 {
-                        ((u32::from(source) * alpha + u32::from(backdrop) * inverse + 127) / 255)
-                            .min(255) as u8
-                    };
-                    (blend(r, bg[0]), blend(g, bg[1]), blend(b, bg[2]), 255)
-                }
-                None => (r, g, b, a),
-            };
-            dst[index * 4] = b;
-            dst[index * 4 + 1] = g;
-            dst[index * 4 + 2] = r;
-            dst[index * 4 + 3] = a;
-        }
-        ReleaseDC(std::ptr::null_mut(), screen);
-        Some(bitmap)
-    }
-}
-
-/// Load any BMP/JPEG/PNG as a 32-bit top-down DIB section for a STATIC
-/// `SS_BITMAP` or BUTTON `BS_BITMAP`.
-/// Image of a picture control. The original shows the button-face grey of
-/// these images (only `back_chain*.bmp` has it) in the window colour.
-fn load_picture(path: &Path) -> Option<HBITMAP> {
-    let mut image = image::ImageReader::open(path)
-        .ok()?
-        .with_guessed_format()
-        .ok()?
-        .decode()
-        .ok()?
-        .to_rgba8();
-    for pixel in image.pixels_mut() {
-        if pixel.0[..3] == [240, 240, 240] {
-            pixel.0 = [0xDA, 0xCF, 0xA7, 255];
-        }
-    }
-    rgba_to_hbitmap(&image, None)
-}
-
-fn load_hbitmap(path: &Path) -> Option<HBITMAP> {
-    let decoded = image::ImageReader::open(path)
-        .ok()?
-        .with_guessed_format()
-        .ok()?
-        .decode()
-        .ok()?
-        .to_rgba8();
-    rgba_to_hbitmap(&decoded, None)
-}
-
-/// Resize `image` to `width × height` with the runtime's Triangle filter
-/// (`_GDIPLUS_IMAGERESIZE` replacement shared by `icon_rgba_hbitmap` and
-/// `SCALEFILETOHBITMAP`). Exact-size images are cloned unchanged.
-fn resize_rgba(image: &image::RgbaImage, width: u32, height: u32) -> image::RgbaImage {
-    if image.width() == width && image.height() == height {
-        image.clone()
-    } else {
-        image::imageops::resize(image, width, height, image::imageops::FilterType::Triangle)
-    }
-}
-
-/// Scale an RGBA image to `size × size` and build a 32-bit top-down DIB
-/// section (BGRA, straight alpha) for `ImageList_Add`.
-fn icon_rgba_hbitmap(image: &image::RgbaImage, size: i32) -> Option<HBITMAP> {
-    if size <= 0 {
-        return None;
-    }
-    let (width, height) = image.dimensions();
-    if width == 0 || height == 0 || width > 8192 || height > 8192 {
-        return None;
-    }
-    let scaled = resize_rgba(image, size as u32, size as u32);
-    rgba_to_hbitmap(&scaled, None)
-}
-
-/// Maximum dimension accepted by [`scale_file_to_hbitmap`] and the other
-/// bitmap builders (matches `rgba_to_hbitmap`).
-pub const MAX_BITMAP_DIMENSION: i32 = 8192;
-
-/// Register a runtime-created HBITMAP in the thread-local tracked-bitmap set
-/// (counted in `inspect::dynamic_image_count` until [`delete_tracked_bitmap`]).
-fn register_tracked_bitmap(handle: HBITMAP) -> HBITMAP {
-    if !handle.is_null() {
-        let inserted = TRACKED_BITMAPS.with(|set| set.borrow_mut().insert(handle as isize));
-        if inserted {
-            DYNAMIC_IMAGE_COUNT.with(|count| count.set(count.get() + 1));
-        }
-    }
-    handle
-}
-
-/// Free a runtime-created HBITMAP (e.g. from [`scale_file_to_hbitmap`] or a
-/// menu bitmap pair). Removes it from dynamic-image tracking and calls
-/// `DeleteObject`; returns whether `DeleteObject` succeeded. Passing a handle
-/// that is not tracked (e.g. a static spec bitmap) still deletes it but does
-/// not change `inspect::dynamic_image_count`, so callers must only pass
-/// handles they own.
-pub fn delete_tracked_bitmap(handle: HBITMAP) -> bool {
-    if handle.is_null() {
-        return false;
-    }
-    let tracked = TRACKED_BITMAPS.with(|set| set.borrow_mut().remove(&(handle as isize)));
-    let deleted = unsafe { DeleteObject(handle) != 0 };
-    if tracked {
-        DYNAMIC_IMAGE_COUNT.with(|count| count.set(count.get().saturating_sub(1)));
-    }
-    deleted
-}
-
-/// `SCALEFILETOHBITMAP($FNAME, $X = 16, $Y = 16)` (AutoIt 43330–43344):
-///
-/// * `_GDIPLUS_IMAGELOADFROMFILE($FNAME)` → decode BMP/PNG/JPEG through the
-///   `image` crate and DDS through [`crate::icon_ui::decode_image`];
-/// * `_GDIPLUS_IMAGERESIZE($HIMAGE, $X, $Y)` → [`resize_rgba`] (the runtime's
-///   shared Triangle filter; the AutoIt wrapper defaults to
-///   `HighQualityBicubic` at line 13153, exact-size images are not resampled);
-/// * `_GDIPLUS_BITMAPCREATEHBITMAPFROMBITMAP($SCALED)` → 32bpp top-down DIB
-///   (`rgba_to_hbitmap`, straight alpha, like `set_image_path`).
-///
-/// Returns `None` when the file cannot be read/decoded or the dimensions are
-/// outside `1..=8192`. The returned `HBITMAP` is **tracked** in the runtime's
-/// dynamic-image accounting (`inspect::dynamic_image_count`,
-/// `inspect::is_tracked_bitmap`): free it with [`delete_tracked_bitmap`], or
-/// pass it to [`NativeForm::show_menu_var_with_bitmaps`] /
-/// [`NativeForm::show_menu_at_with_bitmaps`], which clean it up after the
-/// menu closes.
-pub fn scale_file_to_hbitmap(path: &Path, width: i32, height: i32) -> Option<HBITMAP> {
-    if !(1..=MAX_BITMAP_DIMENSION).contains(&width) || !(1..=MAX_BITMAP_DIMENSION).contains(&height)
-    {
-        return None;
-    }
-    let decoded = crate::icon_ui::decode_image(path).ok()?;
-    let scaled = resize_rgba(&decoded, width as u32, height as u32);
-    let bitmap = rgba_to_hbitmap(&scaled, None)?;
-    Some(register_tracked_bitmap(bitmap))
-}
-
-/// Read a 32bpp top-down `DIBSECTION` header from a runtime-created HBITMAP.
-fn dib_section(handle: HBITMAP) -> Option<DIBSECTION> {
-    if handle.is_null() {
-        return None;
-    }
-    let mut section: DIBSECTION = unsafe { std::mem::zeroed() };
-    let got = unsafe {
-        GetObjectW(
-            handle as HGDIOBJ,
-            std::mem::size_of::<DIBSECTION>() as i32,
-            &mut section as *mut DIBSECTION as *mut c_void,
-        )
-    };
-    if got < std::mem::size_of::<DIBSECTION>() as i32
-        || section.dsBm.bmBits.is_null()
-        || section.dsBmih.biBitCount != 32
-    {
-        return None;
-    }
-    Some(section)
-}
-
-/// Read one `[r, g, b, a]` pixel from a 32bpp top-down DIB HBITMAP created by
-/// this runtime (`rgba_to_hbitmap` / `scale_file_to_hbitmap`).
-fn dib_pixel(handle: HBITMAP, x: u32, y: u32) -> Option<[u8; 4]> {
-    let section = dib_section(handle)?;
-    let width = section.dsBmih.biWidth;
-    let height = section.dsBmih.biHeight.abs();
-    if width <= 0 || height == 0 || x >= width as u32 || y >= height as u32 {
-        return None;
-    }
-    // Every HBITMAP created by this runtime is a 32bpp top-down DIB: memory
-    // row 0 is image row 0.
-    let offset = ((y * width as u32 + x) * 4) as usize;
-    let bytes = unsafe { (section.dsBm.bmBits as *const u8).add(offset) };
-    let (b, g, r, a) = unsafe { (*bytes, *bytes.add(1), *bytes.add(2), *bytes.add(3)) };
-    Some([r, g, b, a])
-}
-
-fn dib_dimensions(handle: HBITMAP) -> Option<(i32, i32)> {
-    let section = dib_section(handle)?;
-    let width = section.dsBmih.biWidth;
-    let height = section.dsBmih.biHeight.abs();
-    (width > 0 && height > 0).then_some((width, height))
-}
-
-/// Decode a BMP/PNG/JPEG with the `image` crate, scale it to `size × size`
-/// and build a 32-bit top-down DIB section (BGRA, straight alpha) for
-/// `ImageList_Add`.
-fn load_icon_hbitmap(path: &Path, size: i32) -> Option<HBITMAP> {
-    if size <= 0 {
-        return None;
-    }
-    let decoded = image::ImageReader::open(path)
-        .ok()?
-        .with_guessed_format()
-        .ok()?
-        .decode()
-        .ok()?
-        .to_rgba8();
-    icon_rgba_hbitmap(&decoded, size)
-}
-
-/// Add one RGBA image (scaled to `size × size`, 32bpp BGRA with straight
-/// alpha) to an existing `HIMAGELIST` and return its new image index. The
-/// temporary DIB is deleted after `ImageList_Add` (which copies the pixels).
-fn image_list_add_rgba(image_list: HIMAGELIST, image: &image::RgbaImage, size: u32) -> Option<i32> {
-    if image_list == 0 {
-        return None;
-    }
-    let bitmap = icon_rgba_hbitmap(image, i32::try_from(size).ok()?)?;
-    let index = unsafe { ImageList_Add(image_list, bitmap, std::ptr::null_mut()) };
-    unsafe {
-        let _ = DeleteObject(bitmap);
-    }
+/// Adds a picture to an icon list and returns its number there.
+fn add_list_icon(list: HIMAGELIST, image: &RgbaImage, size: u32) -> Option<i32> {
+    let icon = Picture::new(&pictures::resized(image, size, size))?;
+    let index = unsafe { ImageList_Add(list, icon.handle(), std::ptr::null_mut()) };
     (index >= 0).then_some(index)
 }
 
@@ -1492,13 +1198,9 @@ pub struct NativeForm {
     tooltip: HWND,
     hinstance: HINSTANCE,
     pub background: u32,
-    /// HBITMAPs created at runtime by [`Self::set_image`],
-    /// [`Self::set_image_path`], [`Self::set_image_rgba`] /
-    /// [`Self::set_image_rgba_on`], keyed by control HWND. Replaced entries
-    /// and all remaining entries are `DeleteObject`-ed on replacement /
-    /// `NativeForm` drop; static spec bitmaps loaded by `load_image_cached`
-    /// are never tracked and therefore never double-freed.
-    dynamic_bitmaps: RefCell<HashMap<isize, HBITMAP>>,
+    /// What the picture controls and buttons show, by control.
+    pictures: RefCell<HashMap<isize, Picture>>,
+    menu_pictures: Vec<Picture>,
 }
 
 impl NativeForm {
@@ -1591,12 +1293,12 @@ impl NativeForm {
             tooltip: std::ptr::null_mut(),
             hinstance,
             background: window.background,
-            dynamic_bitmaps: RefCell::new(HashMap::new()),
+            pictures: RefCell::new(HashMap::new()),
+            menu_pictures: Vec::new(),
         };
 
-        // Virtual "form" font: GUISetFont(10, $FW_NORMAL, 0, $G_LVFONT).
-        let mut fonts: Vec<(u32, u16, String, HFONT)> = Vec::new();
-        let mut bitmaps: HashMap<String, Option<HBITMAP>> = HashMap::new();
+        // Image files that several controls show are read once.
+        let mut images = HashMap::new();
 
         for (index, spec) in specs.iter().enumerate() {
             if !spec.active(options.manual_guid) {
@@ -1643,16 +1345,8 @@ impl NativeForm {
                 _ => {}
             }
             let hidden_page = form.control_page[index].is_some_and(|(_, page)| page > 0);
-            let control = form.create_control(
-                spec,
-                index,
-                resources,
-                lang,
-                &mut fonts,
-                &mut bitmaps,
-                options,
-                hidden_page,
-            )?;
+            let control =
+                form.create_control(spec, index, resources, lang, &mut images, hidden_page)?;
             form.controls.push(Some(control));
             form.install_paint(spec, control);
         }
@@ -1716,16 +1410,13 @@ impl NativeForm {
         Ok(form)
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn create_control(
         &self,
         spec: &ControlSpec,
         index: usize,
         resources: &Resources,
         lang: Lang,
-        fonts: &mut Vec<(u32, u16, String, HFONT)>,
-        bitmaps: &mut HashMap<String, Option<HBITMAP>>,
-        options: CreateOptions,
+        images: &mut HashMap<(&'static str, Kind), Option<RgbaImage>>,
         hidden_inactive_page: bool,
     ) -> Result<HWND, String> {
         // AutoIt hides controls of non-selected tab pages at creation time.
@@ -1771,7 +1462,7 @@ impl NativeForm {
         unsafe {
             SetWindowLongPtrW(control, GWLP_USERDATA, index as isize);
         }
-        let font = self.font_for(spec, fonts);
+        let font = font(spec.font.pt, spec.font.weight, spec.font.face);
         unsafe {
             SendMessageW(control, WM_SETFONT, font as usize, 1);
         }
@@ -1787,44 +1478,15 @@ impl NativeForm {
                 );
             }
         }
-        // Static/Pic bitmap.
-        if spec.kind == Kind::Pic {
-            let image = spec.image_for(lang);
-            if !image.is_empty() {
-                let name = format!("{image}|picture");
-                let loaded = *bitmaps.entry(name).or_insert_with(|| {
-                    resources
-                        .res_file(image)
-                        .and_then(|path| load_picture(&path))
-                });
-                if let Some(bitmap) = loaded {
-                    let bitmap = match unsafe { stretched_copy(control, bitmap) } {
-                        Some(copy) => {
-                            let name = format!("{image}|{}", control as isize);
-                            bitmaps.insert(name, Some(copy));
-                            copy
-                        }
-                        None => bitmap,
-                    };
-                    unsafe {
-                        SendMessageW(
-                            control,
-                            STM_SETIMAGE,
-                            0, /* IMAGE_BITMAP */
-                            bitmap as isize,
-                        );
-                    }
-                }
-            }
-        }
-        if spec.kind == Kind::Button {
-            let image = spec.image_for(lang);
-            if !image.is_empty() && (native_style(&effective) & 0x80) != 0 {
-                if let Some(bitmap) = load_image_cached(bitmaps, resources, image) {
-                    unsafe {
-                        SendMessageW(control, BM_SETIMAGE, 0, bitmap as isize);
-                    }
-                }
+        let shows_image = spec.kind == Kind::Pic
+            || spec.kind == Kind::Button && native_style(&effective) & 0x80 /* BS_BITMAP */ != 0;
+        let file = spec.image_for(lang);
+        if shows_image && !file.is_empty() {
+            let image = images
+                .entry((file, spec.kind))
+                .or_insert_with(|| table_image(resources, file, spec.kind));
+            if let Some(image) = image {
+                self.show_image(control, spec.kind, image);
             }
         }
         // Drag-handle pictures ($GUI_WS_EX_PARENTDRAG 0x100000).
@@ -1844,21 +1506,7 @@ impl NativeForm {
                 });
             }
         }
-        let _ = options;
         Ok(control)
-    }
-
-    fn font_for(&self, spec: &ControlSpec, fonts: &mut Vec<(u32, u16, String, HFONT)>) -> HFONT {
-        let key_pt = (spec.font.pt * 10.0).round() as u32;
-        let face = spec.font.face.to_owned();
-        if let Some((_, _, _, font)) = fonts.iter().find(|(pt, weight, font_face, _)| {
-            *pt == key_pt && *weight == spec.font.weight && *font_face == face
-        }) {
-            return *font;
-        }
-        let font = unsafe { create_font(spec.font.pt, spec.font.weight.into(), &face) };
-        fonts.push((key_pt, spec.font.weight, face, font));
-        font
     }
 
     fn install_paint(&self, spec: &ControlSpec, control: HWND) {
@@ -1885,10 +1533,6 @@ impl NativeForm {
             value if value >= 0 => PaintBg::Solid(value as u32),
             _ => PaintBg::Default,
         };
-        let brush = match bg {
-            PaintBg::Solid(color) => unsafe { CreateSolidBrush(rgb_to_colorref(color)) as isize },
-            _ => 0,
-        };
         PAINT.with(|paint| {
             paint.borrow_mut().insert(
                 control as isize,
@@ -1896,7 +1540,6 @@ impl NativeForm {
                     kind: spec.kind,
                     fg,
                     bg,
-                    brush,
                     form: self.hwnd as isize,
                 },
             );
@@ -2394,53 +2037,33 @@ impl NativeForm {
             .iter()
             .find(|m| m.var == menu_var)
             .and_then(|m| self.hwnd_by_var(m.owner));
-        self.show_menu_handle(menu, anchor, at_cursor, &[])
+        self.show_menu_handle(menu, anchor, at_cursor)
     }
 
-    /// [`Self::show_menu_at`] with `_GUICTRLMENU_SETITEMBMP`
-    /// (`MENUITEMINFO` `MIIM_BITMAP` via [`set_menu_item_bitmaps`]) applied
-    /// from `(command_id, HBITMAP)` pairs before `TrackPopupMenu`; the bitmaps
-    /// are owned by this call: after the popup closes the item bitmaps are
-    /// cleared and the handles are deleted (also when the menu cannot be
-    /// resolved or the popup is cancelled), so later menus never reference
-    /// freed handles. The old API is unchanged.
-    pub fn show_menu_at_with_bitmaps(
-        &self,
-        owner_var: &str,
-        at_cursor: bool,
-        bitmaps: &[(u32, HBITMAP)],
-    ) -> Option<u32> {
-        let Some(menu) = self.menu_for_owner(owner_var) else {
-            delete_menu_bitmaps(bitmaps);
-            return None;
-        };
-        let anchor = self.hwnd_by_var(owner_var);
-        self.show_menu_handle(menu, anchor, at_cursor, bitmaps)
+    /// `_GUICTRLMENU_SETITEMBMP`: 32x32 pictures in front of menu items,
+    /// given as item variable and file in the `res` folder.
+    pub fn set_menu_pictures(&mut self, resources: &Resources, items: &[(&str, &str)]) {
+        for (var, file) in items {
+            let picture = resources
+                .res_file(file)
+                .and_then(|path| Picture::from_file(&path, 32, 32));
+            let (Some(&item), Some(picture)) = (self.menu_items.get(var), picture) else {
+                continue;
+            };
+            let mut info: MENUITEMINFOW = unsafe { std::mem::zeroed() };
+            info.cbSize = size_of::<MENUITEMINFOW>() as u32;
+            info.fMask = MIIM_BITMAP;
+            info.hbmpItem = picture.handle();
+            for &menu in &self.menu_handles {
+                unsafe {
+                    SetMenuItemInfoW(menu as HMENU, item, 0 /* by command */, &info)
+                };
+            }
+            self.menu_pictures.push(picture);
+        }
     }
 
-    /// [`Self::show_menu_var`] with menu-item bitmaps (see
-    /// [`Self::show_menu_at_with_bitmaps`]).
-    pub fn show_menu_var_with_bitmaps(
-        &self,
-        menu_var: &str,
-        at_cursor: bool,
-        bitmaps: &[(u32, HBITMAP)],
-    ) -> Option<u32> {
-        let Some(menu) = self.menu_for_var(menu_var) else {
-            delete_menu_bitmaps(bitmaps);
-            return None;
-        };
-        let anchor = self
-            .menus
-            .iter()
-            .find(|m| m.var == menu_var)
-            .and_then(|m| self.hwnd_by_var(m.owner));
-        self.show_menu_handle(menu, anchor, at_cursor, bitmaps)
-    }
-
-    /// Current `MIIM_BITMAP` handle of a popup menu item addressed by its
-    /// command id, for tests/evidence of [`set_menu_item_bitmaps`] and the
-    /// `*_with_bitmaps` menu helpers.
+    /// Picture in front of a menu item, for tests.
     pub fn menu_item_bitmap(&self, menu_var: &str, item_id: u32) -> Option<isize> {
         let menu = self.menu_for_var(menu_var)?;
         let mut info: MENUITEMINFOW = unsafe { std::mem::zeroed() };
@@ -2456,13 +2079,7 @@ impl NativeForm {
         }
     }
 
-    fn show_menu_handle(
-        &self,
-        menu: HMENU,
-        anchor: Option<HWND>,
-        at_cursor: bool,
-        bitmaps: &[(u32, HBITMAP)],
-    ) -> Option<u32> {
+    fn show_menu_handle(&self, menu: HMENU, anchor: Option<HWND>, at_cursor: bool) -> Option<u32> {
         let (mut x, mut y) = (0i32, 0i32);
         unsafe {
             if at_cursor {
@@ -2476,9 +2093,6 @@ impl NativeForm {
                 x = rect.left;
                 y = rect.bottom;
             }
-            // Applies the bitmaps and, on every exit path after the popup
-            // closes, clears the item bitmaps and deletes the handles.
-            let _cleanup = MenuBitmapCleanup::apply(menu, bitmaps);
             let command = TrackPopupMenu(
                 menu,
                 TPM_RETURNCMD | TPM_RIGHTBUTTON,
@@ -2499,7 +2113,7 @@ impl NativeForm {
     /// Show a menu at the cursor or at the bottom of its owner control.
     pub fn show_menu_at(&self, owner_var: &str, at_cursor: bool) -> Option<u32> {
         let menu = self.menu_for_owner(owner_var)?;
-        self.show_menu_handle(menu, self.hwnd_by_var(owner_var), at_cursor, &[])
+        self.show_menu_handle(menu, self.hwnd_by_var(owner_var), at_cursor)
     }
 
     /// Show/hide, enable/disable and repaint a control by `$VAR` or instance.
@@ -2603,21 +2217,16 @@ impl NativeForm {
         let Some(hwnd) = self.hwnd_by_var(var) else {
             return;
         };
-        let (bg, brush) = match rgb {
-            Some(color) => {
-                let brush = unsafe { CreateSolidBrush(rgb_to_colorref(color)) as isize };
-                (PaintBg::Solid(color), brush)
-            }
-            None => (PaintBg::Default, 0),
-        };
-        PAINT.with(|paint| {
-            if let Some(info) = paint.borrow_mut().get_mut(&(hwnd as isize)) {
-                info.bg = bg;
-                info.brush = brush;
-            }
+        let bg = rgb.map_or(PaintBg::Default, PaintBg::Solid);
+        let changed = PAINT.with(|paint| {
+            let mut paint = paint.borrow_mut();
+            let info = paint.get_mut(&(hwnd as isize));
+            info.is_some_and(|info| std::mem::replace(&mut info.bg, bg) != bg)
         });
-        unsafe {
-            InvalidateRect(hwnd, std::ptr::null(), 1);
+        if changed {
+            unsafe {
+                InvalidateRect(hwnd, std::ptr::null(), 1);
+            }
         }
     }
 
@@ -2716,126 +2325,37 @@ impl NativeForm {
         None
     }
 
-    /// Install a freshly created HBITMAP on `hwnd` via `message`
-    /// (`STM_SETIMAGE` / `BM_SETIMAGE`), tracking it in
-    /// [`Self::dynamic_bitmaps`]. A previously tracked dynamic bitmap of the
-    /// same control is `DeleteObject`-ed; a static spec bitmap returned by
-    /// the control is left untouched (it is not owned by this map).
-    fn install_dynamic_bitmap(&self, hwnd: HWND, message: u32, bitmap: HBITMAP) -> bool {
-        if bitmap.is_null() {
+    /// Shows a picture on a picture control or a button. It is freed when the
+    /// control gets another one or the window closes.
+    fn show_image(&self, control: HWND, kind: Kind, image: &RgbaImage) -> bool {
+        let Some(picture) = Picture::new(image) else {
             return false;
-        }
-        if hwnd.is_null() || unsafe { IsWindow(hwnd) } == 0 {
-            unsafe {
-                let _ = DeleteObject(bitmap);
-            }
-            return false;
-        }
-        let mut bitmap = bitmap;
-        if message == STM_SETIMAGE
-            && let Some(copy) = unsafe { stretched_copy(hwnd, bitmap) }
-        {
-            unsafe { DeleteObject(bitmap) };
-            bitmap = copy;
-        }
-        let key = hwnd as isize;
-        let previous = self.dynamic_bitmaps.borrow_mut().remove(&key);
-        unsafe {
-            SendMessageW(hwnd, message, 0, bitmap as isize);
-        }
-        self.dynamic_bitmaps.borrow_mut().insert(key, bitmap);
-        DYNAMIC_IMAGE_COUNT.with(|count| count.set(count.get() + 1));
-        if let Some(previous) = previous
-            && previous != bitmap
-        {
-            unsafe {
-                let _ = DeleteObject(previous);
-            }
-            DYNAMIC_IMAGE_COUNT.with(|count| count.set(count.get().saturating_sub(1)));
-        }
+        };
+        let shown = picture.show(control, kind);
+        self.pictures.borrow_mut().insert(control as isize, shown);
         true
     }
 
-    /// `GUICtrlSetImage($ctrl, filename)` (real BS_BITMAP / SS_BITMAP image).
-    /// The created bitmap is tracked as a dynamic bitmap (replaced bitmaps and
-    /// the last one are deleted with the form).
+    /// `GUICtrlSetImage` with a file of the `res` folder.
     pub fn set_image(&self, var: &str, resources: &Resources, file: &str) {
-        let Some((spec, hwnd)) = self.active_control(var) else {
-            return;
-        };
-        let Some(path) = resources.res_file(file) else {
-            return;
-        };
-        let Some(bitmap) = load_hbitmap(&path) else {
-            return;
-        };
-        let message = if spec.kind == Kind::Pic {
-            STM_SETIMAGE
-        } else {
-            BM_SETIMAGE
-        };
-        self.install_dynamic_bitmap(hwnd, message, bitmap);
+        if let Some(path) = resources.res_file(file) {
+            self.set_image_path(var, &path);
+        }
     }
 
-    /// Set a control image from an arbitrary file path (BMP/PNG/JPEG through
-    /// the `image` crate, **DDS** through `crate::icon_ui::decode_image`).
-    ///
-    /// Only `Kind::Pic` (`STM_SETIMAGE`) and `Kind::Button` (`BM_SETIMAGE`)
-    /// are accepted. Returns `false` without touching the current image when
-    /// the variable is unknown/inactive, the kind is unsupported, decoding
-    /// fails, or the dimensions are `0` or `> 8192`.
+    /// Shows a BMP, PNG, JPEG or DDS file. A control without pictures or a
+    /// file that cannot be read changes nothing and gives `false`.
     pub fn set_image_path(&self, var: &str, path: &Path) -> bool {
-        let Some((spec, hwnd)) = self.active_control(var) else {
-            return false;
-        };
-        let message = match spec.kind {
-            Kind::Pic => STM_SETIMAGE,
-            Kind::Button => BM_SETIMAGE,
-            _ => return false,
-        };
-        let Ok(decoded) = crate::icon_ui::decode_image(path) else {
-            return false;
-        };
-        let Some(bitmap) = rgba_to_hbitmap(&decoded, None) else {
-            return false;
-        };
-        self.install_dynamic_bitmap(hwnd, message, bitmap)
+        crate::icon_ui::decode_image(path).is_ok_and(|image| self.set_image_rgba(var, &image))
     }
 
-    /// Set a control image from an RGBA image, keeping raw straight alpha
-    /// (`None` background, like [`Self::set_image_path`]). See
-    /// [`Self::set_image_rgba_on`] to flatten alpha onto a backdrop colour.
-    /// Returns `false` (leaving the current image) for unsupported kinds or
-    /// dimensions `0` / `> 8192`.
-    pub fn set_image_rgba(&self, var: &str, image: &image::RgbaImage) -> bool {
-        self.set_image_rgba_on(var, image, None)
-    }
-
-    /// Set a control image from an RGBA image, optionally flattening straight
-    /// alpha onto `background = Some([r, g, b])` (transparent pixels become
-    /// the backdrop colour, blended pixels are `(src*a + bg*(255-a)+127)/255`
-    /// with alpha 255). `None` keeps raw BGRA/alpha bytes. Only `Kind::Pic`
-    /// (`STM_SETIMAGE`) and `Kind::Button` (`BM_SETIMAGE`) are accepted;
-    /// invalid dimensions (`0` or `> 8192`) return `false` without changing
-    /// the current image.
-    pub fn set_image_rgba_on(
-        &self,
-        var: &str,
-        image: &image::RgbaImage,
-        background: Option<[u8; 3]>,
-    ) -> bool {
-        let Some((spec, hwnd)) = self.active_control(var) else {
-            return false;
-        };
-        let message = match spec.kind {
-            Kind::Pic => STM_SETIMAGE,
-            Kind::Button => BM_SETIMAGE,
-            _ => return false,
-        };
-        let Some(bitmap) = rgba_to_hbitmap(image, background) else {
-            return false;
-        };
-        self.install_dynamic_bitmap(hwnd, message, bitmap)
+    pub fn set_image_rgba(&self, var: &str, image: &RgbaImage) -> bool {
+        match self.active_control(var) {
+            Some((spec, control)) if matches!(spec.kind, Kind::Pic | Kind::Button) => {
+                self.show_image(control, spec.kind, image)
+            }
+            _ => false,
+        }
     }
 
     /// Current bitmap handle of a `Kind::Pic` (`STM_GETIMAGE`) or `Kind::Button`
@@ -2852,13 +2372,9 @@ impl NativeForm {
         (handle != 0).then_some(handle)
     }
 
-    /// Read one pixel `[r, g, b, a]` from the 32-bit top-down DIB currently
-    /// set on a `Kind::Pic` / `Kind::Button` control (tests/evidence helper
-    /// for dynamic/static bitmap contents). `None` for unsupported controls,
-    /// missing/non-DIB bitmaps or out-of-bounds coordinates.
+    /// One pixel (red, green, blue, alpha) of what a control shows, for tests.
     pub fn image_pixel(&self, var: &str, x: u32, y: u32) -> Option<[u8; 4]> {
-        let handle = self.image_bitmap_handle(var)?;
-        dib_pixel(handle as HBITMAP, x, y)
+        inspect::bitmap_pixel(self.image_bitmap_handle(var)?, x, y)
     }
 
     // ---- ComboBox -------------------------------------------------------
@@ -3541,7 +3057,7 @@ impl NativeForm {
     /// a non-ListView control, invalid image dimensions (`0` or `> 8192`), a
     /// failed `ImageList_Add`, or a failed 16×16 auto-enable; on success the
     /// image list is enabled (16×16) if it was not yet attached.
-    pub fn listview_add_item_icon_rgba(&self, var: &str, image: &image::RgbaImage) -> Option<i32> {
+    pub fn listview_add_item_icon_rgba(&self, var: &str, image: &RgbaImage) -> Option<i32> {
         let (spec, hwnd) = self.active_control(var)?;
         if spec.kind != Kind::ListView {
             return None;
@@ -3556,7 +3072,7 @@ impl NativeForm {
                 .get(&key)
                 .map(|state| (state.image_list, state.size))
         })?;
-        image_list_add_rgba(image_list, image, size)
+        add_list_icon(image_list, image, size)
     }
 
     /// Assign a raw RGBA icon to one ListView row: adds the image with
@@ -3564,12 +3080,7 @@ impl NativeForm {
     /// needed) and sets the row's `iImage` to the returned index. Only
     /// `LVIF_IMAGE` is written, so cell text, check state and selection are
     /// preserved. Returns `false` for invalid control/row/image.
-    pub fn listview_set_item_icon_rgba(
-        &self,
-        var: &str,
-        row: usize,
-        image: &image::RgbaImage,
-    ) -> bool {
+    pub fn listview_set_item_icon_rgba(&self, var: &str, row: usize, image: &RgbaImage) -> bool {
         let Some((spec, hwnd)) = self.active_control(var) else {
             return false;
         };
@@ -3673,44 +3184,19 @@ impl NativeForm {
                 let Some(path) = resources.res_file(name) else {
                     return false;
                 };
-                let size = LISTVIEW_ICONS.with(|icons| {
-                    icons
-                        .borrow()
-                        .get(&key)
-                        .map(|state| state.size)
-                        .unwrap_or(16)
-                }) as i32;
-                let Some(bitmap) = load_icon_hbitmap(&path, size) else {
+                let Ok(image) = crate::icon_ui::decode_image(&path) else {
                     return false;
                 };
                 let index = LISTVIEW_ICONS.with(|icons| {
-                    let icons = icons.borrow();
-                    match icons.get(&key) {
-                        Some(state) => unsafe {
-                            ImageList_Add(state.image_list, bitmap, std::ptr::null_mut())
-                        },
-                        None => -1,
-                    }
-                });
-                unsafe {
-                    DeleteObject(bitmap);
-                }
-                if index < 0 {
-                    return false;
-                }
-                let cached_ok = LISTVIEW_ICONS.with(|icons| {
                     let mut icons = icons.borrow_mut();
-                    match icons.get_mut(&key) {
-                        Some(state) => {
-                            state.files.insert(cache_key, index);
-                            true
-                        }
-                        None => false,
-                    }
+                    let state = icons.get_mut(&key)?;
+                    let index = add_list_icon(state.image_list, &image, state.size)?;
+                    state.files.insert(cache_key, index);
+                    Some(index)
                 });
-                if !cached_ok {
+                let Some(index) = index else {
                     return false;
-                }
+                };
                 index
             }
         };
@@ -4017,153 +3503,6 @@ impl NativeForm {
 // LOADGLOBALIMAGES context-menu bitmaps (`SCALEFILETOHBITMAP` consumers)
 // ---------------------------------------------------------------------------
 
-/// `LOADGLOBALIMAGES` (43345–43352): source order and size (32×32).
-pub const GLOBAL_MENU_IMAGE_FILES: [&str; 6] = [
-    "bt_newmenu_cm.png",
-    "bt_newmenu_cp.png",
-    "flag_moderate.bmp",
-    "flag_colony01.bmp",
-    "flag_arctic.bmp",
-    "flag_africa.bmp",
-];
-
-/// `SESSIONMENUS` 76775–76781 `$MSESSIONCONTEXT` items and `$ICO_FLAG0..3`
-/// files (`flag_moderate/colony01/arctic/africa`) in source position order.
-pub const SESSION_MENU_BITMAP_FILES: [(&str, &str); 4] = [
-    ("$M_BM_ADDMODERATE", "flag_moderate.bmp"),
-    ("$M_BM_ADDCOLONY", "flag_colony01.bmp"),
-    ("$M_BM_ADDARCTIC", "flag_arctic.bmp"),
-    ("$M_BM_ADDAFRICA", "flag_africa.bmp"),
-];
-
-/// `FARMCREATECUSTOMMENUS` 66127–66129 `$MBUILDMENUCONTEXT` items 0/1 and
-/// `$ICO_1_CUSTOM_MENUS` / `$ICO_2_CUSTOM_MENUS`.
-pub const BUILD_MENU_BITMAP_FILES: [(&str, &str); 2] = [
-    ("$M_BM_ADDSUBMENU", "bt_newmenu_cm.png"),
-    ("$M_BM_ADDPRODCHAIN", "bt_newmenu_cp.png"),
-];
-
-/// `LOADGLOBALIMAGES` (43345–43352): `SCALEFILETOHBITMAP(file, 32, 32)` for
-/// the six global context-menu icons resolved through [`Resources::res_file`].
-/// Returns `(file name, tracked HBITMAP)` for each readable file in source
-/// order; free with [`delete_tracked_bitmap`] or hand to the `*_with_bitmaps`
-/// menu helpers. Missing/undecodable files are skipped.
-pub fn load_global_image_bitmaps(resources: &Resources) -> Vec<(&'static str, HBITMAP)> {
-    GLOBAL_MENU_IMAGE_FILES
-        .iter()
-        .filter_map(|file| {
-            let path = resources.res_file(file)?;
-            let bitmap = scale_file_to_hbitmap(&path, 32, 32)?;
-            Some((*file, bitmap))
-        })
-        .collect()
-}
-
-/// Build `(menu command id, tracked HBITMAP)` pairs for the menu-bitmap
-/// consumers of `LOADGLOBALIMAGES` (`_GUICTRLMENU_SETITEMBMP` 18968–18974):
-/// `entries` are `(menu item var, res file name)` pairs (for example
-/// [`SESSION_MENU_BITMAP_FILES`] or [`BUILD_MENU_BITMAP_FILES`]); each file is
-/// scaled with [`scale_file_to_hbitmap`] to `width × height` (source 32×32).
-/// Entries whose var is not in `form.menu_items` or whose file cannot be
-/// resolved/decoded are skipped (no handle leaks).
-pub fn global_menu_bitmap_pairs(
-    resources: &Resources,
-    form: &NativeForm,
-    entries: &[(&str, &str)],
-    width: i32,
-    height: i32,
-) -> Vec<(u32, HBITMAP)> {
-    entries
-        .iter()
-        .filter_map(|&(var, file)| {
-            let item_id = *form.menu_items.get(var)?;
-            let path = resources.res_file(file)?;
-            let bitmap = scale_file_to_hbitmap(&path, width, height)?;
-            Some((item_id, bitmap))
-        })
-        .collect()
-}
-
-/// `_GUICTRLMENU_SETITEMBMP($HMENU, $IITEM, $HBITMAP)` (18968–18974) for
-/// command-id pairs: fills `MENUITEMINFO` with `fMask = MIIM_BITMAP` and
-/// `hbmpItem = bitmap` and calls `SetMenuItemInfoW(menu, command_id,
-/// MF_BYCOMMAND, …)` (AutoIt's helper name notwithstanding, this is the
-/// item-bitmap field `BmpItem`/`$MIIM_BITMAP`; Win32 `SetMenuItemBitmaps`
-/// sets the check-mark bitmaps `MIIM_CHECKMARKS` instead). Item positions are
-/// addressed by command id via [`NativeForm::menu_items`]. Null handles are
-/// skipped. Returns the number of updated menu items.
-pub fn set_menu_item_bitmaps(menu: HMENU, bitmaps: &[(u32, HBITMAP)]) -> usize {
-    if menu.is_null() {
-        return 0;
-    }
-    let mut applied = 0;
-    for &(item_id, bitmap) in bitmaps {
-        if bitmap.is_null() {
-            continue;
-        }
-        let mut info: MENUITEMINFOW = unsafe { std::mem::zeroed() };
-        info.cbSize = std::mem::size_of::<MENUITEMINFOW>() as u32;
-        info.fMask = MIIM_BITMAP;
-        info.hbmpItem = bitmap;
-        let ok = unsafe {
-            SetMenuItemInfoW(menu, item_id, 0 /* MF_BYCOMMAND */, &info)
-        };
-        if ok != 0 {
-            applied += 1;
-        }
-    }
-    applied
-}
-
-/// Clear the item bitmaps set by [`set_menu_item_bitmaps`] (`MIIM_BITMAP`
-/// with a null `hbmpItem`, so a menu never keeps a pointer to a freed HBITMAP).
-pub fn clear_menu_item_bitmaps(menu: HMENU, bitmaps: &[(u32, HBITMAP)]) {
-    if menu.is_null() {
-        return;
-    }
-    for &(item_id, bitmap) in bitmaps {
-        if !bitmap.is_null() {
-            let mut info: MENUITEMINFOW = unsafe { std::mem::zeroed() };
-            info.cbSize = std::mem::size_of::<MENUITEMINFOW>() as u32;
-            info.fMask = MIIM_BITMAP;
-            info.hbmpItem = std::ptr::null_mut();
-            let _ = unsafe {
-                SetMenuItemInfoW(menu, item_id, 0 /* MF_BYCOMMAND */, &info)
-            };
-        }
-    }
-}
-
-fn delete_menu_bitmaps(bitmaps: &[(u32, HBITMAP)]) {
-    for &(_, bitmap) in bitmaps {
-        if !bitmap.is_null() {
-            let _ = delete_tracked_bitmap(bitmap);
-        }
-    }
-}
-
-/// RAII cleanup for the `*_with_bitmaps` popup helpers: applies the item
-/// bitmaps before `TrackPopupMenu` and, on drop, clears them and deletes the
-/// HBITMAPs after the menu closed (including early returns/unwind).
-struct MenuBitmapCleanup<'a> {
-    menu: HMENU,
-    bitmaps: &'a [(u32, HBITMAP)],
-}
-
-impl<'a> MenuBitmapCleanup<'a> {
-    fn apply(menu: HMENU, bitmaps: &'a [(u32, HBITMAP)]) -> Self {
-        set_menu_item_bitmaps(menu, bitmaps);
-        Self { menu, bitmaps }
-    }
-}
-
-impl Drop for MenuBitmapCleanup<'_> {
-    fn drop(&mut self) {
-        clear_menu_item_bitmaps(self.menu, self.bitmaps);
-        delete_menu_bitmaps(self.bitmaps);
-    }
-}
-
 /// Drop all row-colour state of one ListView control.
 fn clear_listview_colors(hwnd: HWND) {
     LISTVIEW_COLORS.with(|colors| {
@@ -4247,52 +3586,41 @@ impl Drop for NativeForm {
                 DestroyWindow(self.hwnd);
             }
         }
-        // Delete dynamic control bitmaps after the child controls/window are
-        // gone. Static spec bitmaps were never inserted into this map.
-        let dynamic: Vec<HBITMAP> = self
-            .dynamic_bitmaps
-            .borrow_mut()
-            .drain()
-            .map(|(_, bitmap)| bitmap)
-            .collect();
-        for bitmap in dynamic {
-            if !bitmap.is_null() {
-                unsafe {
-                    let _ = DeleteObject(bitmap);
-                }
-                DYNAMIC_IMAGE_COUNT.with(|count| count.set(count.get().saturating_sub(1)));
-            }
-        }
     }
 }
 
-/// `GUICtrlSetFont`: height in pixels at the screen DPI, rounded down as in
-/// AutoIt (20 pt is 26 px, 11 pt is 14 px at 96 DPI).
-unsafe fn create_font(pt: f32, weight: i32, face: &str) -> HFONT {
-    unsafe {
-        let screen = GetDC(std::ptr::null_mut());
-        let dpi = GetDeviceCaps(screen, LOGPIXELSY as i32);
-        ReleaseDC(std::ptr::null_mut(), screen);
-        let dpi = if dpi <= 0 { 96 } else { dpi };
-        let face = wide(face);
-        // DEFAULT_CHARSET (1); precision, quality and pitch are the defaults.
-        CreateFontW(
-            -((pt * dpi as f32 / 72.0) as i32),
-            0,
-            0,
-            0,
-            weight,
-            0,
-            0,
-            0,
-            1,
-            0,
-            0,
-            0,
-            0,
-            face.as_ptr(),
-        )
-    }
+/// `GUICtrlSetFont`. The height in pixels is rounded down as in AutoIt: 20 pt
+/// is 26 px and 11 pt is 14 px at 96 DPI. All windows share the fonts.
+pub(crate) fn font(pt: f32, weight: u16, face: &str) -> HFONT {
+    FONTS.with_borrow_mut(|fonts| {
+        let key = (pt.to_bits(), weight, face.to_owned());
+        *fonts.entry(key).or_insert_with(|| unsafe {
+            let screen = GetDC(std::ptr::null_mut());
+            let dpi = GetDeviceCaps(screen, LOGPIXELSY as i32);
+            ReleaseDC(std::ptr::null_mut(), screen);
+            let height = -((pt * dpi as f32 / 72.0) as i32);
+            let face = wide(face);
+            let (width, escapement, orientation) = (0, 0, 0);
+            let (italic, underline, strikeout) = (0, 0, 0);
+            let (precision, clipping, pitch) = (0, 0, 0);
+            CreateFontW(
+                height,
+                width,
+                escapement,
+                orientation,
+                weight.into(),
+                italic,
+                underline,
+                strikeout,
+                DEFAULT_CHARSET.into(),
+                precision,
+                clipping,
+                PROOF_QUALITY.into(),
+                pitch,
+                face.as_ptr(),
+            ) as isize
+        })
+    }) as HFONT
 }
 
 /// `EN_UPDATE` of a cost or maintenance amount (45268-45282): long numbers
@@ -4303,58 +3631,28 @@ unsafe fn fit_amount_font(input: HWND) {
     }
     let length =
         unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetWindowTextLengthW(input) };
-    let slot = match length {
-        0..=4 => 2,
-        5 => 1,
-        _ => 0,
+    let pt = match length {
+        0..=4 => 12.0,
+        5 => 10.0,
+        _ => 8.0,
     };
-    let font = AMOUNT_FONTS.with(|fonts| {
-        let mut fonts = fonts.borrow_mut();
-        if fonts[slot] == 0 {
-            let pt = [8.0, 10.0, 12.0][slot];
-            fonts[slot] = unsafe { create_font(pt, 800, "Bookman Old Style") } as isize;
-        }
-        fonts[slot]
-    });
+    let font = font(pt, 800, "Bookman Old Style");
     unsafe { SendMessageW(input, WM_SETFONT, font as usize, 1) };
 }
 
-/// AutoIt stretches the image of a picture control to the control's size.
-/// Returns a resized copy, or `None` when the size already fits (or the
-/// control has none, in which case it takes the image's size).
-unsafe fn stretched_copy(control: HWND, bitmap: HBITMAP) -> Option<HBITMAP> {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{CopyImage, LR_CREATEDIBSECTION};
-    unsafe {
-        let mut rect: RECT = std::mem::zeroed();
-        GetWindowRect(control, &mut rect);
-        let (width, height) = (rect.right - rect.left, rect.bottom - rect.top);
-        let mut info: BITMAP = std::mem::zeroed();
-        GetObjectW(
-            bitmap as HGDIOBJ,
-            std::mem::size_of::<BITMAP>() as i32,
-            (&raw mut info).cast(),
-        );
-        if width <= 0 || height <= 0 || (info.bmWidth, info.bmHeight.abs()) == (width, height) {
-            return None;
+/// Image of a picture control or button in a control table. The original shows
+/// the button-face grey of pictures (only `back_chain*.bmp` has it) in the
+/// window colour.
+fn table_image(resources: &Resources, file: &str, kind: Kind) -> Option<RgbaImage> {
+    let mut image = crate::icon_ui::decode_image(&resources.res_file(file)?).ok()?;
+    if kind == Kind::Pic {
+        for pixel in image.pixels_mut() {
+            if pixel.0[..3] == [240, 240, 240] {
+                pixel.0 = [0xDA, 0xCF, 0xA7, 255];
+            }
         }
-        let copy = CopyImage(bitmap as _, 0, width, height, LR_CREATEDIBSECTION) as HBITMAP;
-        (!copy.is_null()).then_some(copy)
     }
-}
-
-fn load_image_cached(
-    cache: &mut HashMap<String, Option<HBITMAP>>,
-    resources: &Resources,
-    file: &str,
-) -> Option<HBITMAP> {
-    if let Some(bitmap) = cache.get(file) {
-        return *bitmap;
-    }
-    let bitmap = resources
-        .res_file(file)
-        .and_then(|path| load_hbitmap(&path));
-    cache.insert(file.to_owned(), bitmap);
-    bitmap
+    Some(image)
 }
 
 /// Control IDs are derived from the spec index (creation order) so tests and
@@ -4871,34 +4169,15 @@ pub mod inspect {
         MODAL_STACK.with(|stack| stack.borrow().len())
     }
 
-    /// Number of dynamically set control bitmaps (`set_image`,
-    /// `set_image_path`, `set_image_rgba*`) currently owned by live
-    /// `NativeForm`s on this thread, plus runtime-created tracked bitmaps from
-    /// [`scale_file_to_hbitmap`] / menu bitmaps. Replaced bitmaps, deleted
-    /// tracked bitmaps and dropped forms are removed from the count after
-    /// `DeleteObject`.
-    pub fn dynamic_image_count() -> usize {
-        DYNAMIC_IMAGE_COUNT.with(|count| count.get())
-    }
-
-    /// Whether `handle` is currently a tracked runtime bitmap on this thread
-    /// (`scale_file_to_hbitmap` / menu bitmap, not a per-control dynamic
-    /// bitmap from `NativeForm::set_image*`).
-    pub fn is_tracked_bitmap(handle: isize) -> bool {
-        TRACKED_BITMAPS.with(|set| set.borrow().contains(&handle))
-    }
-
-    /// Dimensions `(width, height)` of a 32bpp top-down DIB `HBITMAP` created
-    /// by this runtime (`scale_file_to_hbitmap`, `set_image*`); `None` for
-    /// null/non-DIB handles.
+    /// Width and height of a bitmap.
     pub fn bitmap_dimensions(handle: isize) -> Option<(i32, i32)> {
-        dib_dimensions(handle as HBITMAP)
+        pictures::size(handle as HBITMAP)
     }
 
-    /// Read one pixel `[r, g, b, a]` from a 32bpp top-down DIB `HBITMAP`
-    /// created by this runtime (e.g. the result of [`scale_file_to_hbitmap`]).
+    /// One pixel of a bitmap: red, green, blue, alpha.
     pub fn bitmap_pixel(handle: isize, x: u32, y: u32) -> Option<[u8; 4]> {
-        dib_pixel(handle as HBITMAP, x, y)
+        let image = pictures::pixels(handle as HBITMAP)?;
+        image.get_pixel_checked(x, y).map(|pixel| pixel.0)
     }
 
     /// Name and height of the font a control was given. Windows draws with a

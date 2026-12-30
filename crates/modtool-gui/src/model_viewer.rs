@@ -67,20 +67,14 @@
 //!   files are not written.
 
 use std::collections::HashSet;
-use std::ffi::c_void;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use image::RgbaImage;
 use windows_sys::Win32::Foundation::{HWND, RECT};
-use windows_sys::Win32::Graphics::Gdi::{
-    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateDIBSection, DIB_RGB_COLORS, DeleteObject, GetDC,
-    HBITMAP, ReleaseDC,
-};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    AdjustWindowRectEx, IsWindow, PostMessageW, STM_SETIMAGE, SendMessageW, SetForegroundWindow,
-    WM_CLOSE,
+    AdjustWindowRectEx, IsWindow, PostMessageW, SetForegroundWindow, WM_CLOSE,
 };
 
 use modtool_core::asset_xml::Document;
@@ -994,66 +988,6 @@ fn fit_rgba(image: &RgbaImage, max_width: u32, max_height: u32) -> RgbaImage {
     resize_rgba(image, width, height)
 }
 
-fn create_hbitmap(image: &RgbaImage) -> Option<HBITMAP> {
-    let (width, height) = image.dimensions();
-    if width == 0 || height == 0 || width > 8192 || height > 8192 {
-        return None;
-    }
-    unsafe {
-        let screen = GetDC(std::ptr::null_mut());
-        if screen.is_null() {
-            return None;
-        }
-        let mut info: BITMAPINFO = std::mem::zeroed();
-        info.bmiHeader = BITMAPINFOHEADER {
-            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-            biWidth: width as i32,
-            biHeight: -(height as i32),
-            biPlanes: 1,
-            biBitCount: 32,
-            biCompression: BI_RGB,
-            biSizeImage: 0,
-            biXPelsPerMeter: 0,
-            biYPelsPerMeter: 0,
-            biClrUsed: 0,
-            biClrImportant: 0,
-        };
-        let mut bits: *mut c_void = std::ptr::null_mut();
-        let bitmap = CreateDIBSection(
-            screen,
-            &info,
-            DIB_RGB_COLORS,
-            &mut bits,
-            std::ptr::null_mut(),
-            0,
-        );
-        if bitmap.is_null() || bits.is_null() {
-            ReleaseDC(std::ptr::null_mut(), screen);
-            return None;
-        }
-        let dst = std::slice::from_raw_parts_mut(bits as *mut u8, (width * height * 4) as usize);
-        for (index, pixel) in image.pixels().enumerate() {
-            let [r, g, b, a] = pixel.0;
-            dst[index * 4] = b;
-            dst[index * 4 + 1] = g;
-            dst[index * 4 + 2] = r;
-            dst[index * 4 + 3] = a;
-        }
-        ReleaseDC(std::ptr::null_mut(), screen);
-        Some(bitmap)
-    }
-}
-
-fn set_static_bitmap(hwnd: HWND, bitmap: HBITMAP, previous: isize) -> isize {
-    let old = unsafe { SendMessageW(hwnd, STM_SETIMAGE, 0, bitmap as isize) };
-    if old != 0 && old != previous && old != bitmap as isize {
-        unsafe {
-            DeleteObject(old as *mut c_void);
-        }
-    }
-    bitmap as isize
-}
-
 /// Native non-blocking in-process model viewer window.
 pub struct ModelViewer {
     /// Live native window.
@@ -1084,7 +1018,6 @@ pub struct ModelViewer {
     pub notice: Option<String>,
     /// Esc / Close / `$BTCLOSE` closed the viewer.
     pub closed: bool,
-    preview_bitmap: isize,
 }
 
 impl ModelViewer {
@@ -1152,17 +1085,9 @@ impl ModelViewer {
             .unwrap_or_else(|| viewer_title(lang).to_owned());
         self.options.lang = lang;
         let new_form = create_viewer_form(resources, &self.options, &title)?;
-        let old_form = std::mem::replace(&mut self.form, new_form);
-        let old_bitmap = self.preview_bitmap;
+        self.form = new_form;
         self.lang = lang;
         self.title = title;
-        self.preview_bitmap = 0;
-        drop(old_form);
-        if old_bitmap != 0 {
-            unsafe {
-                DeleteObject(old_bitmap as *mut c_void);
-            }
-        }
         self.refresh(resources);
         self.form.show();
         Ok(())
@@ -1228,10 +1153,7 @@ impl ModelViewer {
                     let (width, height) = sanitized_size(self.options.size);
                     let layout = viewer_layout(width, height);
                     let fitted = fit_rgba(&image, layout.preview.w as u32, layout.preview.h as u32);
-                    if let Some(bitmap) = create_hbitmap(&fitted)
-                        && let Some(hwnd) = self.form.hwnd_by_var("$MV_PREVIEW")
-                    {
-                        self.preview_bitmap = set_static_bitmap(hwnd, bitmap, self.preview_bitmap);
+                    if self.form.set_image_rgba("$MV_PREVIEW", &fitted) {
                         self.preview_loaded = true;
                     } else {
                         self.notice = Some(
@@ -1413,7 +1335,6 @@ pub fn open_model_viewer(
         model_found: false,
         notice: None,
         closed: false,
-        preview_bitmap: 0,
     };
     viewer.refresh(resources);
     viewer.form.show();

@@ -16,11 +16,12 @@ use modtool_gui::dialogs::{
     GetUserValueResult, GetUserValues, GetUserValuesOptions, INVALID_MESSAGE_MS, LEGACY_GUID_BASE,
     MIN_USERVALUE_WIDTH, YesNo, YesNoOptions, YesNoResult, format_user_values, get_user_guid,
     get_user_value, get_user_values, get2val, last_user_input, set_last_user_input, set_used_guids,
-    strings_size_height, used_guids, yes_no,
+    used_guids, yes_no,
 };
 use modtool_gui::form::{Kind, Lang, WindowSpec};
 use modtool_gui::native::{CreateOptions, NativeForm, UiEvent, inspect, offscreen_ui_enabled};
 use modtool_gui::resources::Resources;
+use modtool_gui::text_size::string_size;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
 use windows_sys::Win32::Graphics::Gdi::MapWindowPoints;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetFocus, IsWindowEnabled};
@@ -439,7 +440,7 @@ fn yesno_header_layout_geometry_and_fonts() {
 
     // Height from _STRINGSIZE: box_h + 80 + 60 with the 12 pt font (text is
     // 30 characters >= 24; $FONT_WEIGHT 200 is only used for measuring).
-    let box_h = strings_size_height(text, 12.0, 200, BOOKMAN, 384);
+    let box_h = string_size(text, 12.0, 200, BOOKMAN, 384).1;
     assert!(box_h > 0);
     let full_h = box_h + 140;
     let (px, py, _, _) = window_rect(parent.hwnd);
@@ -726,7 +727,7 @@ fn yesno_empty_header_default_text_and_timed_close() {
         Lang::English,
     );
     let form = &dialog.form;
-    let box_h = strings_size_height("OK?", 18.0, 200, BOOKMAN, 384);
+    let box_h = string_size("OK?", 18.0, 200, BOOKMAN, 384).1;
     let full_h = box_h + 140;
     let gui_h = full_h - 40;
     let (px, py, _, _) = window_rect(parent.hwnd);
@@ -768,7 +769,7 @@ fn yesno_empty_header_default_text_and_timed_close() {
     assert_eq!(window_text(text_hwnd), "This is a question");
     let (_, height) = inspect::font_face(text_hwnd).unwrap();
     assert_eq!(height, -24, "default text uses 18 pt");
-    let box_h = strings_size_height("This is a question", 18.0, 200, BOOKMAN, 384);
+    let box_h = string_size("This is a question", 18.0, 200, BOOKMAN, 384).1;
     assert_eq!(window_rect(dialog.form.hwnd).3, box_h + 100);
 
     // Header present + empty text: same default text, header layout.
@@ -782,7 +783,7 @@ fn yesno_empty_header_default_text_and_timed_close() {
     );
     let text_hwnd = dialog.form.hwnd_by_instance("YN-TXT").unwrap();
     assert_eq!(window_text(text_hwnd), "This is a question");
-    let box_h = strings_size_height("This is a question", 18.0, 200, BOOKMAN, 384);
+    let box_h = string_size("This is a question", 18.0, 200, BOOKMAN, 384).1;
     assert_eq!(window_rect(dialog.form.hwnd).3, box_h + 140);
     assert_eq!(
         window_text(dialog.form.hwnd_by_instance("YN-HDR").unwrap()),
@@ -836,11 +837,11 @@ fn yesno_empty_header_default_text_and_timed_close() {
 #[test]
 fn yesno_multiline_and_wrapped_text_height_follows_stringsize() {
     // `_STRINGSIZE` height = line_count * line_height + 4 (37319–37321).
-    let single = strings_size_height("Hi", 12.0, 200, BOOKMAN, 384);
-    let two_lines = strings_size_height("Hi\nHi", 12.0, 200, BOOKMAN, 384);
+    let single = string_size("Hi", 12.0, 200, BOOKMAN, 384).1;
+    let two_lines = string_size("Hi\nHi", 12.0, 200, BOOKMAN, 384).1;
     assert!(single > 4 && two_lines > single, "two lines are taller");
     assert_eq!(
-        strings_size_height("Hi\r\nHi", 12.0, 200, BOOKMAN, 384),
+        string_size("Hi\r\nHi", 12.0, 200, BOOKMAN, 384).1,
         two_lines,
         "lone LF and CRLF normalise to the same lines"
     );
@@ -848,7 +849,7 @@ fn yesno_multiline_and_wrapped_text_height_follows_stringsize() {
     let long = "The quick brown fox jumps over the lazy dog and keeps on running through the forest \
                 until it reaches the river bank where it finally stops for a rest and looks back.";
     assert!(long.chars().count() > 120);
-    let wrapped = strings_size_height(long, 12.0, 200, BOOKMAN, 384);
+    let wrapped = string_size(long, 12.0, 200, BOOKMAN, 384).1;
     assert!(
         wrapped > two_lines,
         "wrapped text needs more than two lines ({wrapped} vs {two_lines})"
@@ -856,7 +857,7 @@ fn yesno_multiline_and_wrapped_text_height_follows_stringsize() {
     // Fixed defect: an unbroken word wider than the label used to make
     // _STRINGSIZE return a zeroed box (height 4); the port hard-breaks it.
     let long_word = "W".repeat(120);
-    let hard_broken = strings_size_height(&long_word, 12.0, 200, BOOKMAN, 384);
+    let hard_broken = string_size(&long_word, 12.0, 200, BOOKMAN, 384).1;
     assert!(
         hard_broken > single,
         "hard-broken long word gets a real height ({hard_broken})"
@@ -877,7 +878,7 @@ fn yesno_multiline_and_wrapped_text_height_follows_stringsize() {
         },
     )
     .unwrap();
-    let box_h = strings_size_height(long, 12.0, 200, BOOKMAN, 384);
+    let box_h = string_size(long, 12.0, 200, BOOKMAN, 384).1;
     assert_eq!(window_rect(dialog.form.hwnd).3, box_h + 140);
     let text_hwnd = dialog.form.hwnd_by_instance("YN-TXT").unwrap();
     let (x, y, w, h) = client_rect(dialog.form.hwnd, text_hwnd);

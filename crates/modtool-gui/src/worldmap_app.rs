@@ -36,9 +36,7 @@
 //!   (`$M_BM_ADDMODERATE`, `$M_BM_ADDCOLONY`, `$M_BM_ADDARCTIC`,
 //!   `$M_BM_ADDAFRICA` disabled, `$M_BM_DELETE`, `$M_BM_RENAME`) with the four
 //!   32×32 region flag bitmaps from `LOADGLOBALIMAGES` (`$ICO_FLAG0..3`,
-//!   `SESSIONMENUS` 76775–76781, `SCALEFILETOHBITMAP` 43330–43352) applied
-//!   through `NativeForm::show_menu_var_with_bitmaps` (`SetMenuItemBitmaps`;
-//!   the handles are cleared and deleted after the popup closes).
+//!   `SESSIONMENUS` 76775–76781).
 //! * **Add / rename / delete / reset**: `WorldMapEditor::add_session` (GUID
 //!   allocation through `GuidRegistry`, registered `--creator` range when
 //!   configured, in-process `AssetFix -w` + `CREATESESSION`), `rename_session`,
@@ -124,10 +122,7 @@
 //!    native popup menu is built once (`FormData` spec); `$M_BM_DELETE`/
 //!    `$M_BM_RENAME` are therefore always clickable and guarded in the handler
 //!    (custom sessions only, with an honest notice), and `$BTFLAGSTOGGLE`'s
-//!    static `$M_BM_ADDAFRICA` stays greyed by the spec. The `$ICO_FLAG0..3`
-//!    menu-item bitmaps (76775–76781) are wired through
-//!    `global_menu_bitmap_pairs` + `NativeForm::show_menu_var_with_bitmaps`
-//!    (created per popup and freed after it closes). ListView custom row
+//!    static `$M_BM_ADDAFRICA` stays greyed by the spec. ListView custom row
 //!    colours (custom sessions green, missing approximation red) and the
 //!    yellow selected flag label cannot be set through the current
 //!    `NativeForm` API; selection is shown by the ListView highlight.
@@ -207,10 +202,7 @@ use crate::app::{
 use crate::form::{Kind, Lang, translate};
 use crate::form_data_extra;
 use crate::html_ui::{HtmlCommand, HtmlPanel, HtmlPanelOptions};
-use crate::native::{
-    CreateOptions, NativeForm, SESSION_MENU_BITMAP_FILES, UiEvent, drain_events,
-    global_menu_bitmap_pairs, message_box, pump_messages,
-};
+use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages};
 use crate::product::GuidAllocator;
 use crate::resources::Resources;
 use crate::texts::GameTexts;
@@ -224,6 +216,13 @@ const ICON_RENAME_DISABLED: &str = "bt_rename_d.bmp";
 const FLAG_SLOT_DEFS: [(&str, &str); 2] = [
     ("$FLAGS[0]", "$FLAGLABELS[0]"),
     ("$FLAGS[$FLAGCOUNT]", "$FLAGLABELS[$FLAGCOUNT]"),
+];
+/// Region flags in front of the "Add session" menu items (76775–76781).
+const SESSION_FLAGS: [(&str, &str); 4] = [
+    ("$M_BM_ADDMODERATE", "flag_moderate.bmp"),
+    ("$M_BM_ADDCOLONY", "flag_colony01.bmp"),
+    ("$M_BM_ADDARCTIC", "flag_arctic.bmp"),
+    ("$M_BM_ADDAFRICA", "flag_africa.bmp"),
 ];
 const EXPEDITION_BUTTON: &str = "$WMEXPEDITIONS[0]";
 const EXPEDITION_LABEL: &str = "$WMEXPEDITIONLABELS[0]";
@@ -541,7 +540,7 @@ impl WorldMapApp {
         let lang = opts.lang;
         let spec = form_data_extra::form(FORM_ID)
             .ok_or_else(|| format!("generated form {FORM_ID} (WORLDMAPPER) is missing"))?;
-        let form = NativeForm::create(
+        let mut form = NativeForm::create(
             &spec.window,
             spec.controls,
             spec.menus,
@@ -559,6 +558,7 @@ impl WorldMapApp {
                 owner_offset: None,
             },
         )?;
+        form.set_menu_pictures(&resources, &SESSION_FLAGS);
         let allocator = guid_allocator_from_options(&opts)?;
         let texts = resources.load_texts(lang).unwrap_or_default();
         let mut app = Self {
@@ -2475,21 +2475,7 @@ impl WorldMapApp {
         if let Some(guid) = self.flag_at_window(cx, cy) {
             self.select_session_guid(&guid);
         }
-        // SESSIONMENUS 76775–76781 / LOADGLOBALIMAGES 43345–43352: the four
-        // add-session items carry the 32×32 region flag bitmaps
-        // (`$ICO_FLAG0..3`); the popup helper clears and frees them after the
-        // menu closes.
-        let bitmaps = global_menu_bitmap_pairs(
-            &self.resources,
-            &self.form,
-            &SESSION_MENU_BITMAP_FILES,
-            32,
-            32,
-        );
-        if let Some(command) =
-            self.form
-                .show_menu_var_with_bitmaps("$MSESSIONCONTEXT", true, &bitmaps)
-        {
+        if let Some(command) = self.form.show_menu_var("$MSESSIONCONTEXT", true) {
             self.handle_menu_command(command);
         }
     }
@@ -2784,7 +2770,7 @@ impl WorldMapApp {
         else {
             return;
         };
-        let new_form = match NativeForm::create(
+        let mut new_form = match NativeForm::create(
             &spec.window,
             spec.controls,
             spec.menus,
@@ -2808,6 +2794,7 @@ impl WorldMapApp {
                 return;
             }
         };
+        new_form.set_menu_pictures(&self.resources, &SESSION_FLAGS);
         let old_form = std::mem::replace(&mut self.form, new_form);
         drop(old_form);
         self.lang = new_lang;
