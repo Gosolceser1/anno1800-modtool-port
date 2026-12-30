@@ -726,15 +726,6 @@ pub fn import_children(
     Ok(())
 }
 
-/// Check that every output path is distinct from every input path. Used for
-/// multi-output operations.
-pub fn ensure_outputs_not_inputs(outputs: &[&Path], inputs: &[&Path]) -> Result<(), ToolsError> {
-    for output in outputs {
-        ensure_output_not_input(output, inputs)?;
-    }
-    Ok(())
-}
-
 /// Find a file in `dir` matching a Windows `Directory.GetFiles` pattern of the
 /// form `<prefix>*.xml` (used by AssetFix's BaseAssetGUID lookup). Only a
 /// literal prefix and the `.xml` suffix are supported; comparison is
@@ -975,15 +966,6 @@ pub struct InsertedComments {
     pub skipped_invalid: usize,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<String>,
-}
-
-/// Count occurrences of a string in all comments of a document (used for
-/// diagnostics/tests where C# used `//comment()`).
-pub fn comment_values(document: &Document) -> Vec<String> {
-    all_comment_nodes(document)
-        .into_iter()
-        .filter_map(|node| document.comment(node).map(str::to_owned))
-        .collect()
 }
 
 // Shared dictionary/property readers from the AssetSplit port. AssetFix and

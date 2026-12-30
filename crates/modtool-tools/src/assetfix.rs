@@ -118,9 +118,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use modtool_anno::legacy_split::{
-    self, FIXLIST, FixFileReport, FormatReport, Language, LocalSource,
-};
+use modtool_anno::legacy_split::{self, FIXLIST, FixFileReport, FormatReport, Language};
 use modtool_core::asset_xml::{Document, NodeId, NodeKind};
 use serde::Serialize;
 
@@ -134,18 +132,6 @@ use crate::worldmap::{
     self, CountSplinesReport, DeleteWorldMapReport, FixWorldMapReport, ReadSplinesReport,
     ReplaceSplinesReport, SplineVariant, assetfix_world_map_path,
 };
-
-/// AssetFix short help (C# `ShortHelp`, lines 371-383). Unlike C#, the Rust
-/// CLI returns instead of calling `Environment.Exit(1)`.
-pub const ASSETFIX_SHORT_HELP: &str = "\n--------------------------------\nAssetFix 1.0, 2022 by Pogobuckel\n--------------------------------\nSyntax:\nAssetFix <asset.xml> <result.xml> <lang> [-c] [-y]\n\nAssetSplit -h for help\n";
-
-/// AssetFix long help. The C# `LongHelp` (lines 406-426) described `<source>`
-/// as the game path and `<out>` as an output folder, although the normal mode
-/// actually takes a partial asset and a result XML file, and `-y` was never
-/// parsed. The port keeps the banner and syntax but corrects those misleading
-/// descriptions and documents the fixed `-n` (formerly unreachable
-/// `countSplines`) entry point.
-pub const ASSETFIX_LONG_HELP: &str = "\n+-------------------------------------------------------------------------+\n|      AssetFix is part of the ModTool Collection (c) 2022 Pogobuckel     |\n+-------------------------------------------------------------------------+\n\nSyntax:\nAssetFix <asset.xml> <result.xml> <lang> [-c] [-y]\n\n<source>    path to the partial asset XML (mandatory)\n<out>       path to the result XML (mandatory)\n<lang>      language to use (mandatory)\n[-c]        create commented GUIDs\n[-y]        overwrite an existing result file\n[-n]        count splines: AssetFix <AnnoMods> -n <XPath>\n\nLanguages can be: english, french, german, italian, polish, spanish, or none\n\n";
 
 /// Language selection for AssetFix. C# built `"texts_" + args[2] + ".xml"` and
 /// had a dead `none` check; this enum fixes that while supporting an explicit
@@ -814,11 +800,6 @@ pub fn read_properties(properties_path: &Path) -> Result<HashSet<String>, ToolsE
     read_properties_file(properties_path)
 }
 
-/// C# `fixlist.Contains(template)` helper.
-pub fn is_fixlist_template(template: &str) -> bool {
-    FIXLIST.contains(&template)
-}
-
 /// C# `CalcZ(double picZ)` (lines 366-369); a dead debug print in the original.
 pub fn calc_z(pic_z: f64) -> f64 {
     worldmap::calc_z(pic_z)
@@ -928,23 +909,6 @@ impl From<Language> for AssetFixLanguage {
     }
 }
 
-/// Report from the free-function `formatXML` helper for callers that already
-/// hold a parsed document. AssetFix's main flow uses
-/// [`modtool_anno::legacy_split::format_document`] directly.
-pub fn format_xml(
-    document: &mut Document,
-    comments: bool,
-    property_names: &HashSet<String>,
-    translator: &HashMap<String, String>,
-) -> Result<FormatReport, ToolsError> {
-    Ok(legacy_split::format_document(
-        document,
-        comments,
-        property_names,
-        translator,
-    )?)
-}
-
 /// Convenience wrapper exposing `FixFile` for callers that only need the merge
 /// operation. This is the same implementation used by AssetSplit/AssetFix.
 pub fn fix_file(base: &mut Document, fix: &Document) -> Result<FixFileReport, ToolsError> {
@@ -954,14 +918,4 @@ pub fn fix_file(base: &mut Document, fix: &Document) -> Result<FixFileReport, To
 /// Convenience wrapper exposing `findAllNodes` from the shared AssetSplit port.
 pub fn find_all_nodes(document: &Document, asset: NodeId) -> Vec<String> {
     legacy_split::find_all_nodes(document, asset)
-}
-
-/// Type alias kept for symmetry with the other helper tools.
-pub type AssetFixError = ToolsError;
-
-// Keep the `LocalSource` import meaningful for callers that want to feed the
-// reused AssetSplit source planner; this is a compile-time use only.
-#[allow(dead_code)]
-fn _local_source_typecheck(source: &LocalSource) -> &Path {
-    &source.assets
 }

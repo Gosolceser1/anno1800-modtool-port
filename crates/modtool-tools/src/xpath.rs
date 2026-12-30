@@ -58,7 +58,7 @@ use std::collections::HashSet;
 
 use modtool_core::asset_xml::{Document, NodeId, NodeKind};
 
-use crate::common::{ToolsError, csharp_inner_text, is_insignificant_whitespace};
+use crate::common::{ToolsError, csharp_inner_text};
 
 /// Evaluate `expression` with `context` as the context node and return all
 /// matching nodes in evaluation order (document order for child/descendant
@@ -1139,12 +1139,4 @@ fn evaluate_function(
             ))
         }
     }
-}
-
-// Silence unused warnings for helpers kept for completeness of the subset.
-#[allow(dead_code)]
-fn _unused(document: &Document, node: NodeId) -> bool {
-    document
-        .text_content(node)
-        .is_some_and(|text| is_insignificant_whitespace(&text))
 }

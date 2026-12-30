@@ -202,7 +202,9 @@ pub fn building_asset(
     let node = document
         .root_element()
         .ok_or_else(|| "empty asset".to_owned())?;
-    model.write_all(&mut document, node)?;
+    model
+        .write_all(&mut document)
+        .map_err(|error| error.to_string())?;
 
     // 54290: the sounds of the chosen building, or none.
     let silent = || Document::parse("<Asset/>").map_err(|error| error.to_string());

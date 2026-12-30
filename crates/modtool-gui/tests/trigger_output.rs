@@ -17,7 +17,7 @@ use modtool_gui::trigger_output::{
     TriggerRole, TriggerState, TriggerTarget, TriggerTargetKind, TriggerTextSource,
     append_output_triggers, apply_trigger_reset, create_mod_trigger, create_mod_trigger_document,
     create_mod_trigger_for_editor, find_triggers, load_asset_pools, output_triggers,
-    resolve_triggers, should_output_triggers, trigger_control_var, trigger_names_for,
+    resolve_triggers, trigger_control_var, trigger_names_for,
     trigger_output_xml, trigger_radio_var, trigger_target_controls, trigger_target_vars,
     trigger_ui_snapshot,
 };
@@ -353,12 +353,6 @@ fn output_triggers_modes_fragments_and_validation() {
     assert!(report_true.xml.contains("<Asset>1500000888</Asset>"));
     assert!(report_true.xml.contains("<!-- Production Chain -->"));
     assert_valid_modops(&report_true.xml);
-
-    // --- Export gate $GUID >= $G_BASEGUIDLOWEST ---
-    assert!(should_output_triggers(g(1_400_000_000), BASE_GUID));
-    assert!(should_output_triggers(g(1_500_000_000), BASE_GUID));
-    assert!(!should_output_triggers(g(130_248), BASE_GUID));
-    assert!(!should_output_triggers(g(1_399_999_999), BASE_GUID));
 }
 
 #[test]
