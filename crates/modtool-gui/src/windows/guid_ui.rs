@@ -16,7 +16,7 @@ use crate::ui::form::{COL_BACKCOLOR, Lang, translate};
 use crate::ui::messages::Messages;
 use crate::ui::native::{NativeForm, UiEvent, message_box};
 use crate::ui::tool_dialog::{
-    LVN_ITEMCHANGED, ListRow, NM_DBLCLK, ToolDialog, create_form, fill_list, run, select_name,
+    ListRow, NM_CLICK, NM_DBLCLK, ToolDialog, create_form, fill_list, run, select_name,
     selected_names,
 };
 use crate::windows::popups::ask_guid;
@@ -221,12 +221,8 @@ impl ToolDialog for GuidManagerDialog {
                     .is_some_and(|var| self.click(var));
             }
             UiEvent::Notify { id, code, .. } => match (code, self.form.var_by_control_id(id)) {
-                (LVN_ITEMCHANGED, Some(MODS)) => {
-                    let selected = selected_names(&self.form, MODS);
-                    if selected.first().is_some_and(|name| *name != self.shown) {
-                        self.show_guids();
-                    }
-                }
+                // A click only, not the keyboard (67919).
+                (NM_CLICK, Some(MODS)) => self.show_guids(),
                 (NM_DBLCLK, Some(GUIDS)) => self.ask_new_guid(),
                 _ => {}
             },

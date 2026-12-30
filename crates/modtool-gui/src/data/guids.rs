@@ -1,6 +1,7 @@
 //! GUIDs in use (`$G_USEDGUIDS`): one list for all editors and tools.
 
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeSet;
 
 use modtool_features::settings::{Settings, execute_release_unused_guids};
 use modtool_mods::{Guid, GuidRegistry};
@@ -97,7 +98,12 @@ pub fn with_registry<T>(resources: &Resources, action: impl FnOnce(&mut GuidRegi
         }
     }
     let result = action(&mut registry);
-    set_used_guids(&values(&registry));
+    // New ones come last: `release_last_guid` takes the newest one back.
+    let mut left: BTreeSet<u64> = values(&registry).into_iter().collect();
+    let mut used = used_guids();
+    used.retain(|guid| left.remove(guid));
+    used.extend(left);
+    set_used_guids(&used);
     result
 }
 
@@ -109,4 +115,22 @@ pub fn free_guid(resources: &Resources) -> Result<u32, String> {
             .map(|guid| guid.value())
             .map_err(|error| error.to_string())
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_newest_guid_is_given_back() {
+        let resources = Resources::discover(None, None, None, None, None);
+        start_guid_session(
+            1_400_000_000,
+            &[1_400_000_000, 1_999_999_000, 1_400_000_001],
+        );
+        assert_eq!(free_guid(&resources), Ok(1_400_000_002));
+        release_last_guid();
+        assert_eq!(free_guid(&resources), Ok(1_400_000_002));
+        assert!(used_guids().contains(&1_999_999_000));
+    }
 }
