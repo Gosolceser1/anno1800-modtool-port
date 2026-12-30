@@ -147,6 +147,10 @@ impl ProductApp {
                 }
                 self.model = Some(model);
                 self.bound_once = true;
+                // 50389: nothing of the product before stays
+                for index in 1..=9 {
+                    self.form.set_text(&format!("$PRODPOPVALUES[{index}]"), "");
+                }
                 self.sync_form_from_model();
                 // DEFLOAD at the end of LOADMODTOOLDATA (49038)
                 if self.load_quick_state() {

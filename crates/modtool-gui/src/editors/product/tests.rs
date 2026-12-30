@@ -684,8 +684,10 @@ fn product_quick_save_on_close_and_startup_def_load_restore_form() {
     // LOADOBJECT (72113) deletes the quick file before it opens an object.
     app.save_quick_state();
     assert!(quick_file.is_file());
+    app2.form.set_text("$PRODPOPVALUES[1]", "2000");
     app2.load_search_result_guid("1010254");
     assert_eq!(app2.form.text("$INAME"), "Clothes");
+    assert_eq!(app2.form.text("$PRODPOPVALUES[1]"), "");
     assert_eq!(app2.model.as_ref().expect("model").guid, "1010254");
     assert!(!quick_file.exists());
 }
