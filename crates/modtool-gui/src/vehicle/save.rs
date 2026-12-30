@@ -241,10 +241,7 @@ impl VehicleApp {
         export.modtool = bundle.modtool.clone();
         export.icon_source = self.icon_file();
 
-        let graphics = [
-            Some(app_root.join("modgraphics")),
-            crate::icon_ui::resolve_modgraphics_dir(&self.resources),
-        ];
+        let graphics = app_root.join("modgraphics");
         let mut texts = Vec::new();
         for skin in &bundle.skins {
             for (guid, source) in skin.texts() {
@@ -253,14 +250,7 @@ impl VehicleApp {
                     texts.push((guid, text));
                 }
             }
-            export.extra_resources.extend(
-                graphics
-                    .iter()
-                    .flatten()
-                    .map(|root| skin.resources(root))
-                    .find(|found| !found.is_empty())
-                    .unwrap_or_default(),
-            );
+            export.extra_resources.extend(skin.resources(&graphics));
         }
         if !texts.is_empty() {
             export
@@ -273,7 +263,7 @@ impl VehicleApp {
         request.collector = bundle.collector.clone();
         request.install.has_skins = !bundle.skins.is_empty();
         apply_create_mod_install_defaults(&mut request, &self.resources, &app_root);
-        attach_export_model(&mut request, &self.resources, &app_root, false);
+        attach_export_model(&mut request, &app_root, false);
         Ok(request)
     }
 

@@ -235,7 +235,6 @@ fn cached_model_file(editor_files: Option<&Path>, model_guid: &str) -> Option<St
 /// custom model is always requested, so a missing file is reported.
 pub(crate) fn attach_export_model(
     request: &mut CreateModRequest,
-    resources: &Resources,
     app_root: &Path,
     zero_terrain_height: bool,
 ) {
@@ -245,13 +244,7 @@ pub(crate) fn attach_export_model(
     let normalized = model.replace('\\', "/");
     let custom = normalized.contains("modgraphics");
     let relative = normalized.replace("modgraphics", "graphics");
-    let source = [
-        Some(app_root.join("modgraphics")),
-        crate::icon_ui::resolve_modgraphics_dir(resources),
-    ]
-    .into_iter()
-    .flatten()
-    .find(|root| root.join(&relative).is_file());
+    let source = Some(app_root.join("modgraphics")).filter(|root| root.join(&relative).is_file());
     // 53150: `$ODICTCFG` holds the models of the game's own objects.
     request.install.model_is_original = is_game_model(app_root, &normalized).unwrap_or(!custom);
     if source.is_none() && !custom {

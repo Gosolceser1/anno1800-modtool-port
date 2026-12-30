@@ -29,18 +29,15 @@ impl VehicleApp {
     /// `$BTICON`: `GETITEMIMAGE` (43645). Converted pictures go to
     /// `modgraphics`.
     pub(super) fn open_icon_chooser_dialog(&mut self) {
-        let modgraphics = self.tools().tool_sandbox_root().join("modgraphics");
-        let options = crate::icon_ui::IconChooserOptions {
-            current_icon: self.current_icon.as_deref(),
-            ctrl_pressed: control_pressed(),
-            modgraphics_dir: Some(modgraphics.as_path()),
-            pick_file: None,
-            background: None,
-        };
-        let chosen =
-            crate::icon_ui::get_item_image(self.form.hwnd, self.lang, &self.resources, &options);
-        if let Some(path) = chosen {
-            self.current_icon = Some(path.replace('/', "\\"));
+        let current = self.current_icon.clone();
+        let chosen = crate::icon_ui::choose_object_icon(
+            self.form.hwnd,
+            self.lang,
+            &self.resources,
+            current.as_deref(),
+        );
+        if let Some(icon) = chosen {
+            self.current_icon = Some(icon);
             self.draw_icon();
         }
     }

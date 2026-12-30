@@ -77,29 +77,19 @@ impl ItemApp {
         })
     }
 
-    /// `$BTICON`: `GETITEMIMAGE` + `UPDATEICON` (43645–43665, 43721–43740,
-    /// 71755–71756 / 71975–71976 / 72471–72472 / 73442–73443 / 73739–73740 /
-    /// 74242–74243). Converted icons go to the writable
-    /// `<settings-app-root>/modgraphics` sandbox (deviation: the shipped
-    /// `ModTool_5.5/ModTool/modgraphics` is never written).
+    /// `GETITEMIMAGE` (43645)
     pub(super) fn open_icon_chooser_dialog(&mut self) {
-        let chosen = {
-            let modgraphics = self.tools().tool_sandbox_root().join("modgraphics");
-            let current = self.current_icon_path();
-            let options = crate::icon_ui::IconChooserOptions {
-                current_icon: current.as_deref(),
-                ctrl_pressed: control_pressed(),
-                modgraphics_dir: Some(modgraphics.as_path()),
-                pick_file: None,
-                background: None,
-            };
-            crate::icon_ui::get_item_image(self.form.hwnd, self.lang, &self.resources, &options)
-        };
-        if let Some(path) = chosen {
-            let icon = path.replace('/', "\\");
-            self.current_icon = Some(icon.clone());
+        let current = self.current_icon_path();
+        let chosen = crate::icon_ui::choose_object_icon(
+            self.form.hwnd,
+            self.lang,
+            &self.resources,
+            current.as_deref(),
+        );
+        if let Some(icon) = chosen {
             self.icons()
-                .update_icon(&self.form, &icon, "back_factory.bmp");
+                .update_icon(&self.form, &icon, crate::object_icon::DEFAULT_BACKDROP);
+            self.current_icon = Some(icon);
         }
     }
 

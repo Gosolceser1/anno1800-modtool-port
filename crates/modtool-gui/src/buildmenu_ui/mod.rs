@@ -18,16 +18,16 @@ use modtool_features::buildmenu::{
     MENU_EDITOR_ENTRIES, NewMenuWrite, NewProdChainWrite, TierSlots,
 };
 use windows_sys::Win32::Foundation::{HWND, POINT};
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetCapture, GetKeyState, VK_CONTROL};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetCapture;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetCursorPos, HWND_BOTTOM, PostQuitMessage, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
     SetForegroundWindow, SetWindowPos, WindowFromPoint,
 };
 
+use crate::editor_tools::ctrl_pressed;
 use crate::form::translate;
 use crate::form_data_extra;
 use crate::guid_allocator::{GuidAllocator, free_guid_with_extra};
-use crate::icon_ui::open_image_file_dialog;
 use crate::loader::LoadedCatalog;
 use crate::menu_panel::{add_custom_names, menu_layout};
 use crate::native::{
@@ -164,10 +164,6 @@ fn tile_number(name: &str) -> Option<usize> {
     (1..=MENU_EDITOR_ENTRIES)
         .contains(&number)
         .then_some(number)
-}
-
-fn ctrl_down() -> bool {
-    unsafe { GetKeyState(i32::from(VK_CONTROL)) < 0 }
 }
 
 pub struct CustomWindow<'a> {
@@ -582,7 +578,7 @@ impl<'a> CustomWindow<'a> {
             "$BTMENUSAVE" => self.export_selected(),
             "$BTMENUKILL" => self.delete_all(),
             "$BTCLOSE" => self.finished = true,
-            _ if ctrl_down() => self.remove_object(button),
+            _ if ctrl_pressed() => self.remove_object(button),
             _ => self.choose_object(button),
         }
     }
@@ -640,7 +636,7 @@ impl<'a> CustomWindow<'a> {
         let file = self.answers.or_ask(|| {
             let folder = modgraphics.join(r"data\ui\2kimages\main\3dicons");
             let filter = "PNG images (*.png)\0*.png\0\0";
-            open_image_file_dialog(parent, &folder, "Choose image", filter)
+            crate::file_dialog::pick_file(parent, "Choose image", filter, &folder, "")
                 .map(|file| file.to_string_lossy().into_owned())
         });
         if let Some(icon) = file.and_then(|file| self.copy_icon(Path::new(&file))) {
@@ -906,7 +902,7 @@ impl<'a> CustomWindow<'a> {
             WindowFromPoint(pointer)
         };
         match self.tile_at(target) {
-            Some(to) if ctrl_down() => self.remove_object(&tile_button(to)),
+            Some(to) if ctrl_pressed() => self.remove_object(&tile_button(to)),
             Some(to) if to != from => self.move_tile(from, to),
             _ => {}
         }

@@ -282,7 +282,7 @@ fn product_buttons_change_what_is_exported() {
     let rows = model(&app).warehouse_rows;
     assert_eq!(rows.len(), before + 1);
     let added = rows.iter().position(|row| row.id == "502037").unwrap();
-    assert_eq!(rows[added].list, "502037");
+    assert_eq!(rows[added].list, app.texts.text_for_id("502037"));
     app.form.listview_select("$LPRODUCTLISTS", added);
     app.test_click("$BTREMOVEPRODUCTLIST");
     assert_eq!(model(&app).warehouse_rows.len(), before);

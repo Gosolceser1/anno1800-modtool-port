@@ -1,7 +1,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use modtool_formats::game::{archive_load_order, archive_rank, discover_latest};
+use modtool_formats::game::{
+    archive_load_order, archive_rank, discover_latest, discover_newest_versions,
+};
 use tempfile::tempdir;
 
 fn game_maindata() -> Option<PathBuf> {
@@ -94,6 +96,12 @@ fn retail_latest_resolution_finds_current_boot_documents() {
     assert_eq!(templates.archive, "data27.rda");
     assert_eq!(templates.size, 1_446_449);
     assert_eq!(templates.offset, 288_852_439);
+    // A game update deleted this icon; RDAExtract.exe still extracts it.
+    let icon = "data/ui/2kimages/main/icons/icon_resource_worker_1.dds";
+    assert!(latest.iter().all(|entry| entry.path != icon));
+    let versions = discover_newest_versions(&maindata).unwrap();
+    assert!(versions.iter().any(|entry| entry.path == icon));
+
     let texts = find("data/config/gui/texts_english.xml");
     assert_eq!(texts.archive, "data33.rda");
     assert_eq!(texts.size, 8_527_337);
