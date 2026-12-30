@@ -10,6 +10,7 @@ name = "modtool-gui"
 path = "src/main.rs"
 
 [dependencies]
+tempfile.workspace = true
 image = { version = "0.25", default-features = false, features = ["bmp", "jpeg", "png"] }
 modtool-anno = { path = "../modtool-anno" }
 modtool-core = { path = "../modtool-core" }
@@ -32,4 +33,3 @@ windows-sys = { version = "0.61", features = [
 
 [dev-dependencies]
 serde_json.workspace = true
-tempfile.workspace = true

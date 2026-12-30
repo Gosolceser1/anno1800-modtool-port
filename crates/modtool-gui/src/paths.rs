@@ -74,15 +74,48 @@ pub fn new_mods_dir(resources: &Resources) -> PathBuf {
 /// Copy the mod folder `source` to `target_dir/name`, replacing an existing
 /// one only after the copy is complete, so a failure keeps the old mod.
 pub fn replace_mod(source: &Path, target_dir: &Path, name: &str) -> Result<PathBuf, String> {
-    std::fs::create_dir_all(target_dir)
-        .map_err(|error| format!("cannot create {}: {error}", target_dir.display()))?;
-    let request = modtool_mods::InstallRequest::new(source)
-        .with_name(name)
-        .with_collision(modtool_mods::CollisionPolicy::Replace);
-    modtool_mods::ModStore::new(target_dir)
-        .install(&request)
-        .map(|outcome| outcome.target)
-        .map_err(|error| format!("cannot write {}: {error}", target_dir.join(name).display()))
+    let target = target_dir.join(name);
+    let fail = |error: std::io::Error| format!("cannot write {}: {error}", target.display());
+    std::fs::create_dir_all(target_dir).map_err(fail)?;
+    // Both folders sit next to the target, so the swap is a plain rename.
+    let staging = tempfile::Builder::new()
+        .prefix(".modtool-stage")
+        .tempdir_in(target_dir)
+        .map_err(fail)?;
+    let new = staging.path().join("new");
+    copy_tree(source, &new).map_err(fail)?;
+    let old = staging.path().join("old");
+    let had_old = target.exists();
+    if had_old {
+        std::fs::rename(&target, &old).map_err(fail)?;
+    }
+    if let Err(error) = std::fs::rename(&new, &target) {
+        if had_old && std::fs::rename(&old, &target).is_err() {
+            // Never delete the only remaining copy of the old mod.
+            let kept = staging.keep();
+            return Err(format!(
+                "{}; the previous version is in {}",
+                fail(error),
+                kept.join("old").display()
+            ));
+        }
+        return Err(fail(error));
+    }
+    Ok(target)
+}
+
+fn copy_tree(source: &Path, target: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(target)?;
+    for entry in std::fs::read_dir(source)? {
+        let entry = entry?;
+        let destination = target.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_tree(&entry.path(), &destination)?;
+        } else {
+            std::fs::copy(entry.path(), destination)?;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

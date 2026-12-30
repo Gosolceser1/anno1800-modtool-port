@@ -69,6 +69,7 @@ pub mod item_app;
 pub mod iteminfo_ui;
 pub mod itempreview_ui;
 pub mod loader;
+pub mod menu_panel;
 pub mod menu_ui;
 pub mod model_viewer;
 pub mod modman_ui;
