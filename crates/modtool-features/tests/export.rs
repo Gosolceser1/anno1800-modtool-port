@@ -485,14 +485,14 @@ fn asset_type_classifies_original_modified_and_mod_assets() {
 
     // FILENAMEFROMID/PREFER_MOD: the _MOD wrapper wins when requested, the
     // sorted first wrapper otherwise.
-    let preferred = find_t_all_wrapper(&t_all, "1002", true).unwrap().unwrap();
+    let preferred = find_t_all_wrapper(&t_all, "1002", true).unwrap();
     assert!(preferred.to_string_lossy().contains("zz_MOD"));
-    let plain = find_t_all_wrapper(&t_all, "1002", false).unwrap().unwrap();
+    let plain = find_t_all_wrapper(&t_all, "1002", false).unwrap();
     assert!(plain.to_string_lossy().contains("[Original]"));
-    assert!(find_t_all_wrapper(&t_all, "9999", true).unwrap().is_none());
+    assert!(find_t_all_wrapper(&t_all, "9999", true).is_none());
     // Zero-byte wrappers are ignored.
     write_file(&t_all.join("1003 [Empty].xml"), b"");
-    assert!(find_t_all_wrapper(&t_all, "1003", true).unwrap().is_none());
+    assert!(find_t_all_wrapper(&t_all, "1003", true).is_none());
 }
 
 // ---------------------------------------------------------------------------

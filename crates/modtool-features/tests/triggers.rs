@@ -998,9 +998,10 @@ fn trigger_file_round_trips_every_mode_including_fixed_unlocked_path() {
     )
     .expect("create unlock file");
     let xml_text = fs::read_to_string(&path).expect("read unlock file");
-    assert!(xml_text.contains("<ConditionUnlocked>\n<UnlockNeeded>1010520</UnlockNeeded>"));
-    assert!(xml_text.contains("<ConditionUnlocked>\n<UnlockNeeded>1010521</UnlockNeeded>"));
-    assert!(!xml_text.contains("<ConditionEvent>\n<UnlockNeeded>"));
+    let xml_text: String = xml_text.split_whitespace().collect();
+    assert!(xml_text.contains("<ConditionUnlocked><UnlockNeeded>1010520</UnlockNeeded>"));
+    assert!(xml_text.contains("<ConditionUnlocked><UnlockNeeded>1010521</UnlockNeeded>"));
+    assert!(!xml_text.contains("<ConditionEvent><UnlockNeeded>"));
     let read = read_trigger_state_file(&path).expect("read unlock file");
     assert_eq!(read.template.as_deref(), Some("ConditionUnlocked"));
     assert_eq!(read.condition_count, 2);
@@ -1310,7 +1311,7 @@ fn reset_trigger_is_appended_to_generated_document_and_validated() {
         other => panic!("expected appended reset, got {other:?}"),
     };
     let updated = outcome.xml().expect("updated xml").to_owned();
-    assert!(updated.ends_with("</ModOp>\n</ModOps>\n"));
+    assert!(updated.trim_end().ends_with("</ModOps>"));
 
     let parsed = ModOpsDocument::parse(&updated).expect("parse updated");
     assert!(

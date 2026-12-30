@@ -6,14 +6,9 @@ use std::path::{Path, PathBuf};
 use modtool_core::asset_xml::Document;
 
 use super::*;
+use crate::object_files::find_by_id;
 
-/// Explicit directory-based replacement for `FILENAMEFROMID` (48385–48413)
-/// and `FILENAMEWILD` (48414–48444).
-///
-/// Files are named `<GUID> [<Name>].xml` or `<GUID> [<Name>_MOD].xml`; a plain
-/// `<GUID>.xml` is also accepted.  Directories are searched in the order
-/// given; within a directory names are sorted deterministically.  When
-/// `prefer_mods` is set, a `_MOD].xml` wrapper wins over the original.
+/// The files of objects in some folders, searched in this order.
 #[derive(Debug, Clone, Default)]
 pub struct AssetFiles {
     dirs: Vec<PathBuf>,
@@ -71,39 +66,9 @@ impl AssetFiles {
     /// Resolve a GUID to an existing asset wrapper file.
     pub fn resolve(&self, guid: &str) -> Option<PathBuf> {
         let wanted = normalize_guid(guid);
-        if wanted.is_empty() {
-            return None;
-        }
-        for dir in &self.dirs {
-            let Ok(entries) = fs::read_dir(dir) else {
-                continue;
-            };
-            let mut names: Vec<String> = entries
-                .filter_map(Result::ok)
-                .filter_map(|entry| entry.file_name().into_string().ok())
-                .collect();
-            names.sort();
-            let mut candidates: Vec<&String> = names
-                .iter()
-                .filter(|name| asset_file_matches_guid(name, &wanted))
-                .collect();
-            if candidates.is_empty() {
-                continue;
-            }
-            if self.prefer_mods
-                && let Some(modified) = candidates.iter().find(|name| name.ends_with("_MOD].xml"))
-            {
-                return Some(dir.join(modified.as_str()));
-            }
-            // Prefer the original wrapper if a mod one is also present and
-            // `prefer_mods` is off (matches FILENAMEFROMID's non-mod branch).
-            if let Some(original) = candidates.iter().find(|name| !name.ends_with("_MOD].xml")) {
-                return Some(dir.join(original.as_str()));
-            }
-            candidates.sort();
-            return Some(dir.join(candidates[0].as_str()));
-        }
-        None
+        self.dirs
+            .iter()
+            .find_map(|dir| find_by_id(dir, &wanted, self.prefer_mods))
     }
 
     /// `MODGETTEMPLATE` (66930–66939): first `<Template>` below the first
@@ -129,19 +94,6 @@ impl AssetFiles {
             .or_else(|| doc.descendants_named(doc.root(), "Asset").next());
         Ok(asset.and_then(|asset| path_text(&doc, asset, &["Values", "Standard", "IconFilename"])))
     }
-}
-
-pub(super) fn asset_file_matches_guid(file_name: &str, wanted: &str) -> bool {
-    if file_name == wanted {
-        return true;
-    }
-    if file_name == format!("{wanted}.xml") {
-        return true;
-    }
-    let Some(rest) = file_name.strip_prefix(wanted) else {
-        return false;
-    };
-    rest.starts_with(' ') || rest.starts_with('_') || rest.starts_with('[') || rest.starts_with('.')
 }
 
 pub(super) fn find_file_with_prefix(dir: &Path, prefix: &str) -> Option<PathBuf> {
