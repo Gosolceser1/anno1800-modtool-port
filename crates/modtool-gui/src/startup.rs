@@ -3372,7 +3372,7 @@ pub fn run_startup(parent: HWND, options: &StartupOptions<'_>) -> Result<Startup
             guid_only: None,
             modtool: Some(ModToolTargets {
                 sibling_root: paths.editor_files_dir(),
-                collection_path: paths.root().join("bin").join("collection.xml"),
+                collection_path: Some(paths.root().join("bin").join("collection.xml")),
             }),
         };
         let summary = run_legacy_split(&split_options)
