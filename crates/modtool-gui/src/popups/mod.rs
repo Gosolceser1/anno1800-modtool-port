@@ -13,6 +13,7 @@ pub use choose::{Choice, Rows, choose};
 pub use files::choose_file;
 pub use message::{InfoMsg, InfoMsgOptions, YesNoOptions, YesNoResult, run_info_msg, yes_no};
 pub use objects::{ask_object_percent, ask_object_replace};
+pub(crate) use progress::run_with_status;
 pub use progress::{ProgressKind, ProgressOptions, ProgressOverlay};
 pub use session_name::ask_new_session;
 pub use user_guid::ask_guid;

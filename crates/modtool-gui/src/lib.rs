@@ -82,7 +82,7 @@ pub(crate) mod session;
 mod settings;
 pub mod shell;
 pub mod splash;
-pub mod split_ui;
+mod split_ui;
 pub mod startup;
 mod strong_rows;
 #[cfg(test)]

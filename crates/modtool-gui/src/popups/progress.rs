@@ -1,5 +1,7 @@
 //! Progress windows: `_PROGRESSON` (63160) and `_PROGRESSONSTART` (63187).
 
+use std::sync::mpsc;
+
 use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
     CreateSolidBrush, DeleteObject, FillRect, GetDC, ReleaseDC,
@@ -51,6 +53,28 @@ impl ProgressOptions {
             ..Self::main("", "")
         }
     }
+}
+
+/// Run `work` on another thread, so the windows stay alive, and pass the newest
+/// status it sends to `show`.
+pub(crate) fn run_with_status<S: Send, T: Send>(
+    work: impl FnOnce(mpsc::Sender<S>) -> T + Send,
+    mut show: impl FnMut(S),
+) -> T {
+    let (sender, status) = mpsc::channel();
+    std::thread::scope(|scope| {
+        let worker = scope.spawn(move || work(sender));
+        while !worker.is_finished() {
+            crate::native::pump_messages(20);
+            crate::native::drain_events();
+            if let Some(newest) = status.try_iter().last() {
+                show(newest);
+            }
+        }
+        worker
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    })
 }
 
 /// An open progress window; it closes when it is dropped.
