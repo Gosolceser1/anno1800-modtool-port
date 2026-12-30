@@ -84,6 +84,7 @@ original that would lose work or show something wrong. Numbers are lines of
 - Docklands: Cancel in "Add new trader" keeps the chosen trader (69179); "Restore trigger" without a selection does nothing, the original copies an unrelated file into the mod (69903); a good without its trigger selects none, the original selects a wrong one that Delete then removes (69312); Good and Amount are grey while "AlwaysTrue" is chosen.
 - Docklands: the pictures of the goods are there when the window opens. The original draws them before the window is shown and so finds no size for them (69066).
 - GUID Manager: a double click on a GUID works (dead in the original, 67916).
+- Ignore list: a mod that is unticked is used again. The original removes one entry too few (58451), so the last mod of the old list stays ignored.
 - MOD Composer: the archive button works (dead in the original); Save appears when there is something to save.
 - MOD Manager: the description of the mod chosen before does not stay, so it cannot be saved into another mod; it asks before it replaces an inactive copy, the original leaves it out without a word.
 - Mod packages: asks before a file is replaced, refuses archives with unsafe paths, numbers used twice get new ones.
