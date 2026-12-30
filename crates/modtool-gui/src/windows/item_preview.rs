@@ -157,7 +157,12 @@ impl Builder<'_> {
 
     /// One line: a description and, to the right, its value.
     fn line(&mut self, text: String, value: Option<String>) -> Result<(), Full> {
-        self.put(text, self.x, 290, LINE, false)?;
+        self.wide_line(text, 290, value)
+    }
+
+    /// A line whose description is `width` wide.
+    fn wide_line(&mut self, text: String, width: i32, value: Option<String>) -> Result<(), Full> {
+        self.put(text, self.x, width, LINE, false)?;
         if let Some(value) = value {
             let (width, _) = string_size(&value, 11.0, 200, ARIAL, 160);
             self.put(value, self.x + 332 - width, width, LINE, false)?;
@@ -258,7 +263,7 @@ impl Builder<'_> {
                     index += 2;
                     if autoit_int(&first) != 0 {
                         let morale = self.gt("Base Morale");
-                        self.line(morale, Some(first))?;
+                        self.wide_line(morale, 180, Some(first))?;
                     }
                     let skills = second.unwrap_or_default();
                     for (skill, amount) in skills.iter().zip(third.unwrap_or_default()) {

@@ -95,6 +95,8 @@ impl<'a> FilterWindow<'a> {
         window.form.set_text("$IVALUE", &value);
         window.show_property();
         window.form.set_focus_var("$IVALUE");
+        // The value of the last search counts as typed (71036).
+        window.typed = Some(Instant::now());
         Ok(window)
     }
 
@@ -162,10 +164,11 @@ impl<'a> FilterWindow<'a> {
 
     /// Find the object for the number or the name that was typed (71040).
     fn look_up(&mut self) {
-        self.typed = None;
+        // Kept until a property with an object is chosen.
         if self.kind != 3 {
             return;
         }
+        self.typed = None;
         let value = self.form.text("$IVALUE");
         let name = self.form.text("$IVALUELABEL");
         if value != self.old_value {
@@ -511,6 +514,7 @@ mod tests {
         window.form.comboex_select("$CBPROPERTY", 1);
         window.changed("$CBPROPERTY", CBN_SELCHANGE);
         assert_eq!(window.kind, 3);
+        assert!(window.typed.is_some(), "the first value is looked up, too");
         window.form.set_text("$IVALUELABEL", "wood");
         window.old_value = window.form.text("$IVALUE");
         window.look_up();

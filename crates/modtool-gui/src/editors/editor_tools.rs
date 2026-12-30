@@ -16,6 +16,7 @@ use crate::editors::object_icon::{DEFAULT_BACKDROP, IconContext};
 use crate::program::app::APP_TITLE;
 use crate::program::resources::Resources;
 use crate::ui::form::{COL_BLUE, COL_RED, Lang, translate};
+use crate::ui::list_order::compare_names;
 use crate::ui::native::{NativeForm, message_box};
 use crate::windows::popups::Choice;
 
@@ -207,7 +208,7 @@ impl Tools<'_> {
                 }
             }
         }
-        rows.sort_by_key(|row| row[0].to_lowercase());
+        rows.sort_by(|first, second| compare_names(&first[0], &second[0]));
         form.listview_clear_row_colors(list);
         for row in &rows {
             form.listview_add_row(list, row);

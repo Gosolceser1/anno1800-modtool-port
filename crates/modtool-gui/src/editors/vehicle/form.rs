@@ -8,6 +8,7 @@ use modtool_features::ship::Ship;
 use super::*;
 use crate::editors::object_icon::IconContext;
 use crate::editors::product::{expedition_label, parse_list_file_name};
+use crate::ui::list_order::compare_names;
 
 /// Values of `$CMESHPLACEMENT` (73582); the first one is shown as "---".
 const MESH_PLACEMENTS: [&str; 4] = ["", "OnWaterSlope", "OnWater", "OnTerrain"];
@@ -27,7 +28,8 @@ pub(super) fn projectiles(editor_files: Option<&Path>, lang: Lang) -> Vec<Projec
         .iter()
         .filter_map(|file| parse_list_file_name(file))
         .collect();
-    found.sort_by_key(|(_, name)| name.to_lowercase());
+    let key = |(guid, name): &Projectile| format!("{name}|{guid}");
+    found.sort_by(|first, second| compare_names(&key(first), &key(second)));
     for (_, name) in &mut found {
         *name = translate(lang, name);
     }

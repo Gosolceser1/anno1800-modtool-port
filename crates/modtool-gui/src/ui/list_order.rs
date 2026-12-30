@@ -148,6 +148,14 @@ pub(crate) fn text(list: HWND, position: usize, column: usize) -> String {
     String::from_utf16_lossy(&buffer[..length.max(0) as usize])
 }
 
+/// `StringCompare`: not case sensitive, in the order of the user's language.
+/// `Oil Tanker` comes before `O'Mara's Shady Clipper`.
+pub(crate) fn compare_names(first: &str, second: &str) -> Ordering {
+    let wide = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let (first, second) = (wide(first), wide(second));
+    unsafe { lstrcmpiW(first.as_ptr(), second.as_ptr()) }.cmp(&0)
+}
+
 /// A cell the way the original compares it: a number if the text is one
 /// (`StringIsInt`, `StringIsFloat`), else text.
 #[derive(Clone, Debug, PartialEq)]
@@ -183,9 +191,7 @@ impl Value {
         if let (Self::Number(first, _), Self::Number(second, _)) = (self, other) {
             return first.partial_cmp(second).unwrap_or(Ordering::Equal);
         }
-        let wide = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<u16>>();
-        let (first, second) = (wide(self.text()), wide(other.text()));
-        unsafe { lstrcmpiW(first.as_ptr(), second.as_ptr()) }.cmp(&0)
+        compare_names(self.text(), other.text())
     }
 }
 
@@ -221,6 +227,16 @@ fn quick_sort(rows: &mut [(Value, usize)], descending: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_apostrophe_hardly_counts_in_names() {
+        let mut names = ["O'Mara's Shady Clipper", "Old Nate's Clipper", "oil tanker"];
+        names.sort_by(|first, second| compare_names(first, second));
+        assert_eq!(
+            names,
+            ["oil tanker", "Old Nate's Clipper", "O'Mara's Shady Clipper"]
+        );
+    }
 
     fn sorted(cells: &[&str], descending: bool) -> Vec<String> {
         let mut rows: Vec<_> = cells

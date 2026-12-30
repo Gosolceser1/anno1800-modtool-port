@@ -15,6 +15,7 @@ use crate::data::texts::GameTexts;
 use crate::editors::object_icon::IconContext;
 use crate::editors::product::parse_list_file_name;
 use crate::ui::form::{Lang, translate};
+use crate::ui::list_order::compare_names;
 
 /// `$COL_MODCOLOR` (38380): objects of mods.
 const NEW_OBJECT: u32 = 13_693_136;
@@ -346,7 +347,9 @@ impl<'a> Lists<'a> {
                 });
             }
         }
-        rows.sort_by_cached_key(|row| format!("{}#{}", row.name.to_lowercase(), row.guid));
+        // _ARRAYSORT (47160)
+        let key = |row: &Row| format!("{}#{}", row.name, row.guid);
+        rows.sort_by(|first, second| compare_names(&key(first), &key(second)));
         rows
     }
 
