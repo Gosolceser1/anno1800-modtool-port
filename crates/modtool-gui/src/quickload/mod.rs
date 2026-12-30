@@ -27,7 +27,7 @@ use crate::form::{COL_BLUE, Lang, translate};
 use crate::messages::Messages;
 use crate::object_icon::IconContext;
 use crate::resources::Resources;
-use crate::search_ui::{FilterXmlResult, find_by_xml};
+use crate::search::{FilterXmlResult, find_by_xml};
 use window::{Outcome, QuickLoad};
 
 /// `$__TEMPLATES_*` (38229-38234): the templates of the six editors.
@@ -193,6 +193,8 @@ pub struct QuickRequest<'a> {
     pub show_icon: bool,
     /// `$G_GLOBAL_SEARCH`: the search also finds objects no editor can open.
     pub all_assets: bool,
+    /// Also list objects marked as unsupported (73435).
+    pub show_unsupported: bool,
 }
 
 impl<'a> QuickRequest<'a> {
@@ -204,6 +206,7 @@ impl<'a> QuickRequest<'a> {
             appmode: 1,
             show_icon: true,
             all_assets: false,
+            show_unsupported: false,
         }
     }
 
@@ -230,7 +233,7 @@ impl<'a> QuickRequest<'a> {
 }
 
 /// `$APPSOURCE`. Lists written while the program runs are in the home folder.
-fn editor_files(resources: &Resources, filter: &str) -> PathBuf {
+pub(crate) fn editor_files(resources: &Resources, filter: &str) -> PathBuf {
     let name = filter.trim_start_matches('#');
     let written = name.starts_with("_g") || name == "_lTemp";
     let shipped = resources.editor_files.clone().filter(|_| !written);

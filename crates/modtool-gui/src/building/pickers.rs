@@ -109,11 +109,10 @@ impl BuildingApp {
                     subtitle: "",
                     entries: &INFLUENCE_COST_TYPES.map(str::to_owned),
                     numsel: 1,
-                    checkboxes: 0,
-                    width: 200,
-                    height: 500,
+                    checkboxes: false,
+                    size: (200, 500),
                     sort: false,
-                    regions: false,
+                    rows: Rows::Names,
                 })?
                 .into_iter()
                 .next()
@@ -130,7 +129,7 @@ impl BuildingApp {
             (None, Some(model)) => &model.icon_filename,
             (None, None) => return None,
         };
-        crate::iteminfo_ui::resolve_icon_path(&self.resources, icon)
+        crate::object_icon::resolve_icon_path(&self.resources, icon)
             .map(|path| path.to_string_lossy().into_owned())
     }
 
@@ -188,33 +187,16 @@ impl BuildingApp {
         }
     }
 
-    pub(super) fn viewer_options(&self, var: &str) -> ModelViewerOptions {
-        let guid = self.form.text(var);
-        let options =
-            ModelViewerOptions::for_model_guid(self.lang, guid.trim()).with_parent(self.form.hwnd);
-        match self.resources.modtool_dir.clone() {
-            Some(dir) => options.with_app_dir(dir),
-            None => options,
-        }
-    }
-
-    pub(super) fn show_viewer_button(&self) {
-        let picture = model_viewer_button_image(self.model_viewer.is_some());
-        self.form
-            .set_image("$BTMODELVIEW", &self.resources, picture);
-    }
-
-    /// `MODELVIEWER(…, 1)`: open or close the viewer for the GUID in `var`.
+    /// `MODELVIEWER` (76610) for the GUID in `var`.
     pub(super) fn toggle_model_viewer(&mut self, var: &str) {
-        if let Some(mut viewer) = self.model_viewer.take() {
-            viewer.close();
-        } else {
-            match open_model_viewer(&self.resources, &self.viewer_options(var)) {
-                Ok(viewer) => self.model_viewer = viewer,
-                Err(error) => self.warn(&error.to_string()),
-            }
-        }
-        self.show_viewer_button();
+        let guid = self.form.text(var);
+        crate::model_viewer::toggle(
+            self.form.hwnd,
+            &self.icons(),
+            &guid,
+            self.appmode(),
+            self.form.combo_selected("$CBTERRAINTYPE").unwrap_or(0),
+        );
     }
 
     pub(super) fn with_panel<R>(

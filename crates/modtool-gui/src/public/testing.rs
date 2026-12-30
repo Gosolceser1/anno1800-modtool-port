@@ -51,10 +51,6 @@ impl PublicApp {
         self.export_status.clone()
     }
 
-    pub fn test_finder_catalog(&self) -> FinderCatalog {
-        self.tools().finder_catalog()
-    }
-
     pub fn test_load_finder_result(&mut self, guid: &str) {
         self.load_search_result_guid(guid);
     }
@@ -63,12 +59,8 @@ impl PublicApp {
         self.picker_seam.picked = Some(guid.to_owned());
     }
 
-    pub fn test_model_viewer(&self) -> Option<&ModelViewer> {
-        self.model_viewer.as_ref()
-    }
-
     pub fn test_set_import_result(&mut self, outcome: Option<&str>) {
-        self.picker_seam.import = Some(Ok(outcome.map(str::to_owned)));
+        self.picker_seam.picked = Some(outcome.unwrap_or_default().to_owned());
     }
 
     pub fn test_capture_peek(&mut self) {

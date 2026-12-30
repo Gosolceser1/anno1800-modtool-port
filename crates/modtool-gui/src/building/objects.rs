@@ -28,24 +28,10 @@ impl BuildingApp {
 
     /// `FILTERXML` (70818)
     pub(super) fn open_xml_search_dialog(&mut self) {
-        let dir = self.tools().tool_sandbox_root().join("filterxml");
-        let presets = dir.join("filter_all.txt");
-        let backup = dir.join("filter_all.Backup");
-        let result = {
-            let options = crate::search_ui::FilterXmlOptions::new(
-                &presets,
-                &backup,
-                self.loaded.as_ref(),
-                &self.texts,
-            );
-            crate::search_ui::filter_xml(self.form.hwnd, self.lang, &self.resources, &options)
-        };
-        match result {
-            crate::search_ui::FilterXmlResult::OpenAsset(guid) => {
-                self.load_search_result_guid(&guid);
-            }
-            crate::search_ui::FilterXmlResult::ImportObject => self.import_object(),
-            crate::search_ui::FilterXmlResult::Cancelled => {}
+        match find_by_xml(self.form.hwnd, &self.icons()) {
+            FilterXmlResult::OpenAsset(guid) => self.load_search_result_guid(&guid),
+            FilterXmlResult::ImportObject => self.import_object(),
+            FilterXmlResult::Cancelled => {}
         }
     }
 
@@ -87,23 +73,9 @@ impl BuildingApp {
 
     /// `IMPORTOBJECT` (49386)
     pub(super) fn import_object(&mut self) {
-        let appmode = self.appmode();
-        let outcome = crate::app::pick_import_object_seam(
-            &mut self.picker_seam,
-            self.form.hwnd,
-            self.lang,
-            &self.resources,
-            self.loaded.as_ref(),
-            &self.texts,
-            appmode,
-        );
-        match outcome {
-            Ok(text) => {
-                if let Some(guid) = text.and_then(|text| crate::app::parse_import_guid(&text)) {
-                    self.load_search_result_guid(&guid);
-                }
-            }
-            Err(error) => self.warn(&error),
+        let request = QuickRequest::import(self.appmode());
+        if let Some(guid) = self.quick_load(&request).pop() {
+            self.load_search_result_guid(&guid);
         }
     }
 

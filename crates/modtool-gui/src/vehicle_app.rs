@@ -23,21 +23,19 @@ use modtool_features::editors_objects::{
 use modtool_features::export::product_icon_filename;
 use modtool_features::settings::Settings;
 
+use crate::search::{FilterXmlResult, find_by_xml};
 use crate::app::{
     APP_TITLE, EditorKind, LaunchOptions, PickerSeam, Prompt, apply_export_modtool_block,
-    apply_trigger_target_pick, base_modtool_data, build_prompt, modtool_author, pick_model,
-    pick_quick, pick_trigger_target, trigger_target_kind_for_var, trigger_target_var_names,
+    base_modtool_data, build_prompt, modtool_author, pick_model,
+    pick_quick, 
 };
 use crate::editor_tools::*;
-use crate::finder_ui::FinderCatalog;
+use crate::popups::{Choice, Rows};
 use crate::form::{Kind, Lang, translate};
 use crate::form_data_vehicle::{VEHICLE_CONTROLS, VEHICLE_MENUS, VEHICLE_WINDOW};
 use crate::history_side::HistoryHost;
 use crate::infomsg_ui::{COL_BACK, COL_GREEN, COL_RED, COL_YELLOW};
 use crate::loader::{CatalogLoader, LoadTarget, LoadedCatalog, LoaderEvent, load_object};
-use crate::model_viewer::{
-    ModelViewer, ModelViewerOptions, model_viewer_button_image, open_model_viewer,
-};
 use crate::native::{
     CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages, status,
 };
@@ -105,8 +103,6 @@ pub struct VehicleApp {
     allocator: Option<GuidAllocator>,
     prompt: Option<Prompt>,
     prompt_action: Option<PromptAction>,
-    /// In-process model viewer (`$BTMODELVIEW` toggle).
-    model_viewer: Option<ModelViewer>,
     /// One-shot test seam for the modal picker helpers.
     picker_seam: PickerSeam,
     /// Test/evidence override for the writable quicksave workspace root.
@@ -460,7 +456,6 @@ impl VehicleApp {
             allocator,
             prompt: None,
             prompt_action: None,
-            model_viewer: None,
             picker_seam: PickerSeam::default(),
             quick_root_override: None,
             export_root_override: None,
@@ -532,8 +527,7 @@ impl VehicleApp {
             );
         }
         self.form.set_checked("$AUTOSHIPCARGO", self.auto_cargo);
-        self.form.set_checked("$CTRIGGERTRUE", true);
-        self.apply_trigger_mode(TriggerMode::Always);
+        crate::trigger_panel::show_mode(&self.form, TriggerMode::Always);
         self.show_trade_controls();
         if self.auto_cargo {
             self.form.set_bk_color_var("$ICARGOSTACK", Some(COL_GREEN));
@@ -600,6 +594,7 @@ impl VehicleApp {
             .map(|ms| self.started + Duration::from_millis(ms));
         loop {
             self.poll_loader();
+            crate::model_viewer::update_button(&self.form, &self.resources, "$BTMODELVIEW");
             if self.opts.exit_after_bind && self.bound_once && !self.report_written {
                 self.write_report();
             }
@@ -628,9 +623,6 @@ impl VehicleApp {
         }
         if let Some(prompt) = self.prompt.take() {
             drop(prompt);
-        }
-        if let Some(mut viewer) = self.model_viewer.take() {
-            viewer.close();
         }
         self.write_report();
         crate::app::remember_editor_session(self.form.hwnd, self.lang);
@@ -969,125 +961,38 @@ impl VehicleApp {
             form.set_checked("$AUTOSHIPCARGO", self.auto_cargo);
 
             // Trigger panel.
-            self.sync_trigger_values(&state.trigger);
-            self.apply_trigger_mode(state.trigger.mode);
+            crate::trigger_panel::show(form, &self.resources, &state.trigger);
         }
         // `UPDATEAUTOCARGO` runs after every load (LOADVEHICLEXML 58945).
         self.apply_update_auto_cargo();
     }
 
-    /// `HANDLETRIGGERRADIO` 57322–57390: radio state and
-    /// enable/disable/visibility of the population/object target controls.
-    fn apply_trigger_mode(&self, mode: TriggerMode) {
-        let radios = [
-            ("$CTRIGGERTRUE", TriggerMode::Always),
-            ("$CTRIGGERPOPULATION", TriggerMode::Population),
-            ("$CTRIGGEROBJECT", TriggerMode::Objects),
-            ("$CTRIGGERUNLOCK", TriggerMode::Unlock),
-        ];
-        for (var, radio_mode) in radios {
-            self.form.set_checked(var, radio_mode == mode);
+    /// The trigger panel; `false` when `var` is not part of it.
+    fn trigger_command(&mut self, var: &str, code: u16) -> bool {
+        let guid = self.form.text("$IGUID");
+        let state = self
+            .state
+            .as_ref()
+            .map(|state| state.trigger.clone())
+            .unwrap_or_default();
+        let new = crate::trigger_panel::TriggerPanel {
+            form: &self.form,
+            lang: self.lang,
+            resources: &self.resources,
+            loaded: self.loaded.as_ref(),
+            texts: &self.texts,
+            seam: &mut self.picker_seam,
+            guid: &guid,
+            scope: AssetPoolScope::Default,
         }
-        let labels = ["$LBLTRIG1", "$LBLTRIG2"];
-        let pop_controls = [
-            "$BTTRIGGERUNHIDEPOPULATION",
-            "$BTTRIGGERUNLOCKPOPULATION",
-            "$ITRIGGERUNHIDEPOPULATION",
-            "$ITRIGGERUNLOCKPOPULATION",
-        ];
-        let obj_buttons = ["$BTTRIGGERUNHIDEOBJECT", "$BTTRIGGERUNLOCKOBJECT"];
-        let obj_inputs = ["$ITRIGGERUNHIDEOBJECT", "$ITRIGGERUNLOCKOBJECT"];
-        match mode {
-            TriggerMode::Always => {
-                for var in labels {
-                    self.form.set_enabled_var(var, false);
-                }
-                for var in pop_controls
-                    .iter()
-                    .chain(obj_buttons.iter())
-                    .chain(obj_inputs.iter())
-                {
-                    self.form.set_enabled_var(var, false);
-                }
-            }
-            TriggerMode::Population => {
-                for var in labels {
-                    self.form.set_enabled_var(var, true);
-                }
-                for var in obj_buttons.iter().chain(obj_inputs.iter()) {
-                    self.form.set_visible_var(var, false);
-                    self.form.set_enabled_var(var, false);
-                }
-                for var in pop_controls {
-                    self.form.set_enabled_var(var, true);
-                    self.form.set_visible_var(var, true);
-                }
-            }
-            TriggerMode::Objects => {
-                for var in labels {
-                    self.form.set_enabled_var(var, true);
-                }
-                for var in pop_controls {
-                    self.form.set_visible_var(var, false);
-                    self.form.set_enabled_var(var, false);
-                }
-                for var in obj_buttons.iter().chain(obj_inputs.iter()) {
-                    self.form.set_enabled_var(var, true);
-                    self.form.set_visible_var(var, true);
-                }
-            }
-            TriggerMode::Unlock => {
-                for var in labels {
-                    self.form.set_enabled_var(var, true);
-                }
-                for var in pop_controls {
-                    self.form.set_visible_var(var, false);
-                    self.form.set_enabled_var(var, false);
-                }
-                for var in obj_buttons {
-                    self.form.set_enabled_var(var, true);
-                    self.form.set_visible_var(var, true);
-                }
-                for var in obj_inputs {
-                    self.form.set_enabled_var(var, true);
-                    self.form.set_visible_var(var, false);
-                }
-            }
+        .command(var, code, &state);
+        let Some(new) = new else {
+            return false;
+        };
+        if let Some(state) = self.state.as_mut() {
+            state.trigger = new;
         }
-    }
-
-    fn sync_trigger_values(&self, trigger: &crate::product::TriggerState) {
-        let pairs: [(&str, &str, &str, &crate::product::TriggerTarget); 4] = [
-            (
-                "$BTTRIGGERUNHIDEPOPULATION",
-                "$ITRIGGERUNHIDEPOPULATION",
-                "$ITRIGGERUNHIDEPOPULATIONGUID",
-                &trigger.unhide_population,
-            ),
-            (
-                "$BTTRIGGERUNLOCKPOPULATION",
-                "$ITRIGGERUNLOCKPOPULATION",
-                "$ITRIGGERUNLOCKPOPULATIONGUID",
-                &trigger.unlock_population,
-            ),
-            (
-                "$BTTRIGGERUNHIDEOBJECT",
-                "$ITRIGGERUNHIDEOBJECT",
-                "$ITRIGGERUNHIDEOBJECTGUID",
-                &trigger.unhide_object,
-            ),
-            (
-                "$BTTRIGGERUNLOCKOBJECT",
-                "$ITRIGGERUNLOCKOBJECT",
-                "$ITRIGGERUNLOCKOBJECTGUID",
-                &trigger.unlock_object,
-            ),
-        ];
-        for (button, amount, guid, target) in pairs {
-            self.form.set_text(button, &target.label);
-            self.form.set_text(amount, &target.amount);
-            self.form.set_text(guid, &target.guid);
-        }
+        true
     }
 
     /// `UPDATEAUTOCARGO` 58913–58926: sync `state.trade`, let the backend copy
@@ -1128,35 +1033,7 @@ impl VehicleApp {
             self.dispatch_prompt(event);
             return;
         }
-        if self.dispatch_model_viewer(event) {
-            return;
-        }
         self.dispatch_main(event);
-    }
-
-    /// Route events for the in-process model viewer (`$BTMODELVIEW`): events
-    /// of the viewer window and `Esc` close it; closing drops the window and
-    /// resets the button image.
-    fn dispatch_model_viewer(&mut self, event: UiEvent) -> bool {
-        let Some(viewer) = self.model_viewer.as_mut() else {
-            return false;
-        };
-        let hwnd = viewer.hwnd() as isize;
-        let targets_viewer = event.window() == hwnd;
-        let escape = matches!(event, UiEvent::Key { vk: 0x1B, .. });
-        if targets_viewer || escape {
-            let closed = viewer.handle_event(event);
-            if closed || viewer.is_closed() {
-                self.model_viewer = None;
-                self.form.set_image(
-                    "$BTMODELVIEW",
-                    &self.resources,
-                    model_viewer_button_image(false),
-                );
-            }
-            return true;
-        }
-        false
     }
 
     fn dispatch_prompt(&mut self, event: UiEvent) {
@@ -1224,7 +1101,7 @@ impl VehicleApp {
             0x73 /* F4 */ => self.request_editor(EditorKind::Item),
             0x74 /* F5 */ => {} // already the active editor
             0x75 /* F6 */ => self.request_editor(EditorKind::Public),
-            0x76 /* F7 */ => self.toggle_model_viewer(&self.form.text("$IGUID")),
+            0x76 /* F7 */ => self.toggle_model_viewer("$IGUID"),
             0x77 /* F8 */ => self.open_xml_search_dialog(),
             0x78 /* F9 */ => self.import_object(),
             0x79 /* F10 */ => self.export(),
@@ -1258,9 +1135,6 @@ impl VehicleApp {
         for (field, text) in &fields {
             self.form.set_text(field, text);
             self.commit_value(field, text);
-            if let Some(state) = self.state.as_mut() {
-                clear_trigger_label(&mut state.trigger, field);
-            }
         }
         if !fields.is_empty() && var.starts_with("$BTINGREDIENT") {
             self.icons()
@@ -1298,30 +1172,12 @@ impl VehicleApp {
         }
     }
 
-    /// Tools menu `$DEFXMLSEARCH` / F8: native `FILTERXML` (F54, 70818–71286).
-    /// Preset files are writable copies under `<settings-app-root>/filterxml/`
-    /// seeded from the shipped `res/filter_all.txt` / `filter_all.Backup`.
+    /// `FILTERXML` (70818)
     fn open_xml_search_dialog(&mut self) {
-        let dir = self.tools().tool_sandbox_root().join("filterxml");
-        let presets = dir.join("filter_all.txt");
-        let backup = dir.join("filter_all.Backup");
-        let result = {
-            let options = crate::search_ui::FilterXmlOptions::new(
-                &presets,
-                &backup,
-                self.loaded.as_ref(),
-                &self.texts,
-            );
-            crate::search_ui::filter_xml(self.form.hwnd, self.lang, &self.resources, &options)
-        };
-        match result {
-            crate::search_ui::FilterXmlResult::OpenAsset(guid) => {
-                self.load_search_result_guid(&guid);
-            }
-            crate::search_ui::FilterXmlResult::ImportObject => {
-                self.import_object();
-            }
-            crate::search_ui::FilterXmlResult::Cancelled => {}
+        match find_by_xml(self.form.hwnd, &self.icons()) {
+            FilterXmlResult::OpenAsset(guid) => self.load_search_result_guid(&guid),
+            FilterXmlResult::ImportObject => self.import_object(),
+            FilterXmlResult::Cancelled => {}
         }
     }
 
@@ -1344,7 +1200,7 @@ impl VehicleApp {
     /// The PNG file of the current icon (`$CURRENTICON`), if there is one.
     fn icon_file(&self) -> Option<PathBuf> {
         let icon = self.current_icon.as_deref()?;
-        crate::iteminfo_ui::resolve_icon_path(&self.resources, icon).filter(|path| {
+        crate::object_icon::resolve_icon_path(&self.resources, icon).filter(|path| {
             path.extension()
                 .is_some_and(|extension| extension.eq_ignore_ascii_case("png"))
         })
@@ -1378,103 +1234,6 @@ impl VehicleApp {
             self.current_icon = Some(icon.clone());
             self.icons()
                 .update_icon(&self.form, &icon, "back_factory.bmp");
-        }
-    }
-
-    /// Current object GUID + trigger panel state for `FINDTRIGGERS` /
-    /// `IMPORTTRIGGERS`.
-    fn trigger_current(&self) -> Option<(String, crate::product::TriggerState)> {
-        let state = self.state.as_ref()?;
-        Some((state.guid().to_owned(), state.trigger.clone()))
-    }
-
-    /// Show the result of `IMPORTTRIGGERS`.
-    fn apply_output_trigger_state(&mut self, output: crate::trigger_output::TriggerState) {
-        let mut trigger = trigger_state_from_output(&output, &self.texts);
-        trigger.bind = self.state.as_ref().is_some_and(|state| state.trigger.bind);
-        self.show_trigger_state(trigger);
-    }
-
-    /// `$BTTRIGGERBIND` (52212–52218): toggle `$G_BIND_TRIGGERS` and its image.
-    fn toggle_trigger_bind(&mut self) {
-        let Some(state) = self.state.as_mut() else {
-            return;
-        };
-        state.trigger.bind = !state.trigger.bind;
-        let bind = state.trigger.bind;
-        self.form.set_image(
-            "$BTTRIGGERBIND",
-            &self.resources,
-            if bind {
-                "bt_trigger_bind.bmp"
-            } else {
-                "bt_trigger_bind_d.bmp"
-            },
-        );
-    }
-
-    /// `$BTFINDTRIGGER`: `FINDTRIGGERS($IGUID, 1)` (52207).
-    fn find_triggers(&mut self) {
-        let Some((guid, current)) = self.trigger_current() else {
-            return;
-        };
-        if let Some(found) = save_tools::find_triggers(
-            self.form.hwnd,
-            self.lang,
-            &self.resources,
-            &self.texts,
-            &guid,
-            &current,
-            AssetPoolScope::Default,
-            true,
-        ) {
-            self.show_trigger_state(found);
-        }
-    }
-
-    fn show_trigger_state(&mut self, trigger: crate::product::TriggerState) {
-        self.sync_trigger_values(&trigger);
-        self.apply_trigger_mode(trigger.mode);
-        if let Some(state) = self.state.as_mut() {
-            state.trigger = trigger;
-        }
-    }
-
-    /// `$BTIMPORTTRIGGER`: trigger import picker (`IMPORTTRIGGERS`,
-    /// 52255–52257, 63483–63519); cache rows restore, definitions import.
-    fn import_trigger(&mut self) {
-        let Some((_, ui_state)) = self.trigger_current() else {
-            return;
-        };
-        let Some(root) = trigger_editor_files(&self.resources) else {
-            message_box(
-                self.form.hwnd,
-                "EditorFiles directory was not found.",
-                APP_TITLE,
-                0x30,
-            );
-            return;
-        };
-        let initial = trigger_output_state_from_ui(&ui_state);
-        let outcome = {
-            let candidates = crate::trigger_ui::trigger_import_candidates(&root, None, &self.texts);
-            let options = crate::trigger_ui::TriggerImportPickOptions::new(
-                &candidates,
-                crate::trigger_output::TriggerRole::Unlock,
-                &initial,
-                &root,
-            );
-            crate::trigger_ui::pick_trigger_import(
-                self.form.hwnd,
-                self.lang,
-                &self.resources,
-                &options,
-                &self.texts,
-            )
-        };
-        if let Some(outcome) = outcome {
-            show_trigger_warnings(self.form.hwnd, &outcome.warnings);
-            self.apply_output_trigger_state(outcome.state);
         }
     }
 
@@ -1527,6 +1286,9 @@ impl VehicleApp {
         let Some(var) = self.form.var_by_control_id(id) else {
             return;
         };
+        if self.trigger_command(var, code) {
+            return;
+        }
         match code {
             0x0300 => {
                 // EN_CHANGE: commit the edited text immediately.
@@ -1574,6 +1336,10 @@ impl VehicleApp {
         let Some(state) = self.state.as_mut() else {
             return;
         };
+        if var.starts_with("$ITRIGGER") || var.starts_with("$BTTRIGGER") {
+            state.trigger = crate::trigger_panel::read(&self.form);
+            return;
+        }
         if matches!(
             var,
             "$IEXP1"
@@ -1647,22 +1413,6 @@ impl VehicleApp {
                 let index = if var.ends_with('2') { 1 } else { 0 };
                 set_maintenance_field(&mut model.maintenances, index, value);
             }
-            "$ITRIGGERUNHIDEPOPULATION" => {
-                state.trigger.unhide_population.amount = value.to_owned()
-            }
-            "$ITRIGGERUNLOCKPOPULATION" => {
-                state.trigger.unlock_population.amount = value.to_owned()
-            }
-            "$ITRIGGERUNHIDEOBJECT" => state.trigger.unhide_object.amount = value.to_owned(),
-            "$ITRIGGERUNLOCKOBJECT" => state.trigger.unlock_object.amount = value.to_owned(),
-            "$ITRIGGERUNHIDEPOPULATIONGUID" => {
-                state.trigger.unhide_population.guid = value.to_owned();
-            }
-            "$ITRIGGERUNLOCKPOPULATIONGUID" => {
-                state.trigger.unlock_population.guid = value.to_owned();
-            }
-            "$ITRIGGERUNHIDEOBJECTGUID" => state.trigger.unhide_object.guid = value.to_owned(),
-            "$ITRIGGERUNLOCKOBJECTGUID" => state.trigger.unlock_object.guid = value.to_owned(),
             other => {
                 if let Some(index) = bracket_index(other, "$VEHICLEPROPERTIES[") {
                     if let Some(field) = walking_field_mut(model, index) {
@@ -1725,6 +1475,9 @@ impl VehicleApp {
         // `$BTTEMPLATE`, `$BTSHOWMYITEMS`, `$BTOBJID`, `$CUNLOADALL`,
         // `$MAINFACTORYCHECK` and unknown control notifications are no-ops
         // like the original VEHICLE_EDITOR dispatch.
+        if self.trigger_command(var, 0) {
+            return;
+        }
         if let Some(index) = bracket_index(var, "$TRADEROUTEPROPERTIESRESET[") {
             self.reset_trade_property(index);
             return;
@@ -1787,7 +1540,7 @@ impl VehicleApp {
             }
             "$ATTACKABLEPROPERTIES[5]" => self.toggle_can_be_attacked(),
             "$BTMODELDEF" => self.set_model_from_current_guid(),
-            "$BTMODELVIEW" => self.toggle_model_viewer(&self.form.text("$IMODELGUID")),
+            "$BTMODELVIEW" => self.toggle_model_viewer("$IMODELGUID"),
             "$BTMODEL" => self.pick_model_dialog(),
             "$BTICON" => self.open_icon_chooser_dialog(),
             "$BTFIXEDCARGO" => self.pick_fixed_cargo(),
@@ -1841,28 +1594,6 @@ impl VehicleApp {
                     self.pick_expedition(index - 1);
                 }
             }
-            // Triggers.
-            "$CTRIGGERTRUE" | "$CTRIGGERPOPULATION" | "$CTRIGGEROBJECT" | "$CTRIGGERUNLOCK" => {
-                if self.form.is_checked(var) {
-                    let mode = match var {
-                        "$CTRIGGERPOPULATION" => TriggerMode::Population,
-                        "$CTRIGGEROBJECT" => TriggerMode::Objects,
-                        "$CTRIGGERUNLOCK" => TriggerMode::Unlock,
-                        _ => TriggerMode::Always,
-                    };
-                    if let Some(state) = self.state.as_mut() {
-                        state.trigger.mode = mode;
-                    }
-                    self.apply_trigger_mode(mode);
-                }
-            }
-            "$BTIMPORTTRIGGER" => self.import_trigger(),
-            "$BTFINDTRIGGER" => self.find_triggers(),
-            "$BTTRIGGERBIND" => self.toggle_trigger_bind(),
-            "$BTTRIGGERUNHIDEPOPULATION"
-            | "$BTTRIGGERUNLOCKPOPULATION"
-            | "$BTTRIGGERUNHIDEOBJECT"
-            | "$BTTRIGGERUNLOCKOBJECT" => self.pick_trigger_target_into(var),
             _ => {}
         }
     }
@@ -1871,22 +1602,8 @@ impl VehicleApp {
     /// picked model GUID updates `$BTMODEL`, `$IMODELGUID`, their tooltip and
     /// the bound model (`model_guid`).
     fn pick_model_dialog(&mut self) {
-        let initial = self
-            .state
-            .as_ref()
-            .map(|state| state.model_guid.clone())
-            .filter(|guid| !guid.trim().is_empty())
-            .or_else(|| {
-                let text = self.form.text("$IMODELGUID");
-                (!text.trim().is_empty()).then_some(text)
-            });
-        let Some(res) = pick_model(
-            &mut self.picker_seam,
-            self.form.hwnd,
-            self.lang,
-            &self.resources,
-            initial.as_deref(),
-        ) else {
+        let picked = self.quick_load(&QuickRequest::models());
+        let Some(res) = picked.into_iter().next() else {
             return;
         };
         let label = self.text_for(&res);
@@ -1900,44 +1617,14 @@ impl VehicleApp {
         }
     }
 
-    /// `MODELVIEWER($GUID, 1)`: open the model viewer or close it.
-    fn toggle_model_viewer(&mut self, guid: &str) {
-        if self.model_viewer.is_some() {
-            if let Some(mut viewer) = self.model_viewer.take() {
-                viewer.close();
-            }
-            self.form.set_image(
-                "$BTMODELVIEW",
-                &self.resources,
-                model_viewer_button_image(false),
-            );
-            return;
-        }
-        let mut options = ModelViewerOptions::for_model_guid(self.lang, guid.trim());
-        options = options.with_parent(self.form.hwnd);
-        if let Some(dir) = self.resources.modtool_dir.clone() {
-            options = options.with_app_dir(dir);
-        }
-        match open_model_viewer(&self.resources, &options) {
-            Ok(Some(viewer)) => {
-                self.form
-                    .set_image("$BTMODELVIEW", &self.resources, viewer.button_image());
-                self.model_viewer = Some(viewer);
-            }
-            Ok(None) => {}
-            Err(error) => {
-                message_box(
-                    self.form.hwnd,
-                    &format!("Could not open the model viewer: {error}"),
-                    APP_TITLE,
-                    0x30,
-                );
-            }
-        }
+    /// `MODELVIEWER` (76610) for the GUID in `var`.
+    fn toggle_model_viewer(&mut self, var: &str) {
+        let guid = self.form.text(var);
+        crate::model_viewer::toggle(self.form.hwnd, &self.icons(), &guid, 5, 0);
     }
 
-    /// `QUICKLOAD` for one object.
-    fn pick_one(&mut self, filter: &str, tag: i32) -> Option<String> {
+    /// `QUICKLOAD` with this editor's data.
+    fn quick_load(&mut self, request: &QuickRequest<'_>) -> Vec<String> {
         pick_quick(
             &mut self.picker_seam,
             self.form.hwnd,
@@ -1945,10 +1632,12 @@ impl VehicleApp {
             &self.resources,
             self.loaded.as_ref(),
             &self.texts,
-            &QuickRequest::new(filter, tag),
+            request,
         )
-        .into_iter()
-        .next()
+    }
+
+    fn pick_one(&mut self, filter: &str, tag: i32) -> Option<String> {
+        self.quick_load(&QuickRequest::new(filter, tag)).pop()
     }
 
     /// `$BTFIXEDCARGO` (73707–73717): Ctrl+click clears the fixed cargo to
@@ -2039,37 +1728,6 @@ impl VehicleApp {
             });
             state.set_expedition_from_form(rows);
         }
-    }
-
-    /// `CHECKTRIGGERRADIO` (52262–52321): pick one of the four trigger target
-    /// rows and apply the GUID + paired-button/bind semantics.
-    fn pick_trigger_target_into(&mut self, var: &str) {
-        let Some(kind) = trigger_target_kind_for_var(var) else {
-            return;
-        };
-        let vars = trigger_target_var_names(kind);
-        let initial = self.form.text(vars.guid);
-        let Some(guid) = pick_trigger_target(
-            &mut self.picker_seam,
-            self.form.hwnd,
-            self.lang,
-            &self.resources,
-            &self.texts,
-            kind,
-            initial.trim(),
-        ) else {
-            return;
-        };
-        let next = {
-            let Some(state) = self.state.as_ref() else {
-                return;
-            };
-            apply_trigger_target_pick(&state.trigger, kind, &guid, &self.texts)
-        };
-        if let Some(state) = self.state.as_mut() {
-            state.trigger = next.clone();
-        }
-        self.sync_trigger_values(&next);
     }
 
     fn toggle_airship_type(&mut self) {
@@ -2206,15 +1864,7 @@ impl VehicleApp {
             show_icon: false,
             ..QuickRequest::new("_lTemp", 1).multi()
         };
-        let picked = pick_quick(
-            &mut self.picker_seam,
-            self.form.hwnd,
-            self.lang,
-            &self.resources,
-            self.loaded.as_ref(),
-            &self.texts,
-            &request,
-        );
+        let picked = self.quick_load(&request);
         for guid in picked {
             self.add_skin_row(&guid);
         }
@@ -2338,11 +1988,10 @@ impl VehicleApp {
                     subtitle: &translate(self.lang, "Import"),
                     entries: &self.shipyards(),
                     numsel: 1,
-                    checkboxes: 0,
-                    width: 400,
-                    height: 300,
+                    checkboxes: false,
+                    size: (400, 300),
                     sort: true,
-                    regions: true,
+                    rows: Rows::Regions,
                 })
                 .and_then(|guids| guids.into_iter().next()),
         };
@@ -2549,14 +2198,6 @@ impl VehicleApp {
     fn read_form(&mut self) {
         let guid = self.form.text("$IGUID");
         let description_guid = self.form.text("$IGUID_D");
-        let mode = [
-            ("$CTRIGGERPOPULATION", TriggerMode::Population),
-            ("$CTRIGGEROBJECT", TriggerMode::Objects),
-            ("$CTRIGGERUNLOCK", TriggerMode::Unlock),
-        ]
-        .into_iter()
-        .find(|(var, _)| self.form.is_checked(var))
-        .map_or(TriggerMode::Always, |(_, mode)| mode);
         for spec in VEHICLE_CONTROLS {
             if matches!(spec.kind, Kind::Input | Kind::Edit) {
                 let value = self.form.text(spec.var);
@@ -2588,17 +2229,8 @@ impl VehicleApp {
         model.air_constant_height = form.is_checked("$CSPECIALMOVEMENTTYPE");
         model.attackable.can_be_attacked_by_player =
             opt_text(&form.text("$ATTACKABLEPROPERTIES[5]"));
-        let trigger = &mut state.trigger;
-        trigger.mode = mode;
-        for (target, button) in [
-            (&mut trigger.unhide_population, "$BTTRIGGERUNHIDEPOPULATION"),
-            (&mut trigger.unlock_population, "$BTTRIGGERUNLOCKPOPULATION"),
-            (&mut trigger.unhide_object, "$BTTRIGGERUNHIDEOBJECT"),
-            (&mut trigger.unlock_object, "$BTTRIGGERUNLOCKOBJECT"),
-        ] {
-            target.label = form.text(button);
-        }
-        self.apply_trigger_mode(mode);
+        state.trigger = crate::trigger_panel::read(form);
+        crate::trigger_panel::show(form, &self.resources, &state.trigger);
         for index in 1..=4 {
             self.icons().set_png(
                 &self.form,
@@ -2609,28 +2241,11 @@ impl VehicleApp {
         }
     }
 
-    /// `IMPORTOBJECT()` (49386–49394): blocking native `QUICKLOAD("", "*", 2,
-    /// 0, $PARENT)` → `LOADOBJECT($RES)`.
+    /// `IMPORTOBJECT` (49386)
     fn import_object(&mut self) {
-        let outcome = crate::app::pick_import_object_seam(
-            &mut self.picker_seam,
-            self.form.hwnd,
-            self.lang,
-            &self.resources,
-            self.loaded.as_ref(),
-            &self.texts,
-            5,
-        );
-        match outcome {
-            Ok(Some(text)) => {
-                if let Some(guid) = crate::app::parse_import_guid(&text) {
-                    self.load_search_result_guid(&guid);
-                }
-            }
-            Ok(None) => {}
-            Err(error) => {
-                self.notice_status(&format!("Import object (IMPORTOBJECT) failed: {error}"))
-            }
+        let request = QuickRequest::import(5);
+        if let Some(guid) = self.quick_load(&request).pop() {
+            self.load_search_result_guid(&guid);
         }
     }
 
@@ -3080,13 +2695,6 @@ impl VehicleApp {
         self.write_export_file(path, &bundle)
     }
 
-    /// Test/evidence instrumentation: the `GLOBALFINDER` catalog built from
-    /// the loaded catalog.
-    #[doc(hidden)]
-    pub fn test_finder_catalog(&self) -> FinderCatalog {
-        self.tools().finder_catalog()
-    }
-
     /// Test/evidence instrumentation: apply a `GLOBALFINDER` result GUID.
     #[doc(hidden)]
     pub fn test_load_finder_result(&mut self, guid: &str) {
@@ -3099,23 +2707,8 @@ impl VehicleApp {
         self.picker_seam.picked = Some(guid.to_owned());
     }
 
-    /// Test/evidence instrumentation: open model viewer state (`None` when
-    /// closed).
-    #[doc(hidden)]
-    pub fn test_model_viewer(&self) -> Option<&ModelViewer> {
-        self.model_viewer.as_ref()
-    }
-
-    /// Test/evidence instrumentation: canned `IMPORTOBJECT` picker result.
-    #[doc(hidden)]
     pub fn test_set_import_result(&mut self, outcome: Option<&str>) {
-        self.picker_seam.import = Some(Ok(outcome.map(str::to_owned)));
-    }
-
-    /// Test/evidence instrumentation: simulate a picker failure.
-    #[doc(hidden)]
-    pub fn test_set_import_error(&mut self, error: &str) {
-        self.picker_seam.import = Some(Err(error.to_owned()));
+        self.picker_seam.picked = Some(outcome.unwrap_or_default().to_owned());
     }
 
     /// Test/evidence instrumentation: use a temp sandbox quicksave root.
@@ -3507,18 +3100,6 @@ impl VehicleApp {
 
 fn key_down(key: u16) -> bool {
     unsafe { GetKeyState(i32::from(key)) < 0 }
-}
-
-/// Forget the name behind a trigger button that was cleared.
-fn clear_trigger_label(trigger: &mut crate::product::TriggerState, var: &str) {
-    let target = match var {
-        "$BTTRIGGERUNHIDEPOPULATION" => &mut trigger.unhide_population,
-        "$BTTRIGGERUNLOCKPOPULATION" => &mut trigger.unlock_population,
-        "$BTTRIGGERUNHIDEOBJECT" => &mut trigger.unhide_object,
-        "$BTTRIGGERUNLOCKOBJECT" => &mut trigger.unlock_object,
-        _ => return,
-    };
-    target.label.clear();
 }
 
 fn amount_index(var: &str) -> Option<usize> {

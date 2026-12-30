@@ -291,7 +291,7 @@ pub(crate) fn find_triggers(
 fn trigger_store(root: &Path) -> TriggerCacheStore {
     TriggerCacheStore::new(root)
         .with_base_guid(LOWEST)
-        .with_prefer_mods(crate::quickload::quickload_memory().prefer_mods)
+        .with_prefer_mods(crate::quickload::memory().prefer_mods)
 }
 
 /// `SAVETRIGGERS($GUID)` (63261): remember the triggers of a mod object.
@@ -392,7 +392,7 @@ pub(crate) fn append_export_triggers(
 /// `LOADMODTOOLDATA` (48852): what ModTool stored in a saved mod. `None` for
 /// the game's own objects.
 pub(crate) fn load_modtool_block(editor_files: Option<&Path>, guid: &str) -> Option<ModToolBlock> {
-    let prefer_mods = crate::quickload::quickload_memory().prefer_mods;
+    let prefer_mods = crate::quickload::memory().prefer_mods;
     let file = crate::clonefarmfield_ui::find_field_wrapper(editor_files?, guid, prefer_mods)?;
     if !file.to_string_lossy().contains("_MOD].xml") {
         return None;
@@ -410,7 +410,7 @@ pub(crate) fn keep_working_copy(resources: &Resources, guid: &str) {
     if !crate::paths::uses_home() {
         return;
     }
-    let prefer_mods = crate::quickload::quickload_memory().prefer_mods;
+    let prefer_mods = crate::quickload::memory().prefer_mods;
     let Some(file) = resources.editor_files.as_deref().and_then(|dir| {
         crate::clonefarmfield_ui::find_field_wrapper(dir, guid.trim(), prefer_mods)
     }) else {

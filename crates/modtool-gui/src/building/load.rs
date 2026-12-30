@@ -90,12 +90,6 @@ impl BuildingApp {
                 self.extras.select_tab("$TABFACTORYEXTRA", tab);
             }
         }
-        if self.model_viewer.is_some() {
-            let options = self.viewer_options("$IMODELGUID");
-            if let Some(viewer) = self.model_viewer.as_mut() {
-                viewer.set_model(&self.resources, &options);
-            }
-        }
         // LOADGENERAL (52075)
         self.form.set_focus_var("$DEFIMPORT");
         self.add_to_history(&guid);

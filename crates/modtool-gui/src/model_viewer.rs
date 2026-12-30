@@ -20,7 +20,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 use windows_sys::w;
 
-use crate::form::{COL_BACK, translate};
+use crate::form::{COL_BACKCOLOR, COL_RED, translate};
 use crate::messages::Messages;
 use crate::native::{NativeForm, pump_messages};
 use crate::object_icon::{IconContext, value};
@@ -120,7 +120,7 @@ pub fn toggle(owner: HWND, context: &IconContext<'_>, guid: &str, appmode: i32, 
     set_next(context, guid, appmode, terrain);
     let mut messages = Messages::new(context.resources, context.lang, false);
     let Some(program) = find_program(context.resources) else {
-        messages.info(owner, "ModelViewer not installed", 0, crate::form::COL_RED);
+        messages.info(owner, "ModelViewer not installed", 0, COL_RED);
         return;
     };
     if is_open() {
@@ -135,15 +135,15 @@ pub fn toggle(owner: HWND, context: &IconContext<'_>, guid: &str, appmode: i32, 
         translate(context.lang, "Model Viewer"),
         translate(context.lang, "Loading...")
     );
-    messages.busy(owner, &loading, COL_BACK as u32);
+    messages.busy(owner, &loading, COL_BACKCOLOR);
     let folder = crate::paths::home(context.resources).join("bin");
     let model = model_file(context, guid).unwrap_or_default();
     let started = start(&program, &folder, &model);
-    messages.hide();
     match started {
         Ok(viewer) => {
             *VIEWER.lock().unwrap_or_else(|error| error.into_inner()) = Some(viewer);
             wait_for_window();
+            messages.hide();
             unsafe { SetForegroundWindow(owner) };
         }
         Err(error) => messages.error(owner, &format!("{}: {error}", program.display())),

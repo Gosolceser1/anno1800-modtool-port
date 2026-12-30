@@ -6,7 +6,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use modtool_core::asset_xml::Document;
+use modtool_core::asset_xml::{Document, NodeId};
 use modtool_core::autoit::autoit_int;
 use modtool_features::research::xml_select_values;
 use windows_sys::Win32::Foundation::{HWND, POINT};
@@ -14,6 +14,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{GetCursorPos, IsWindow, SetFor
 
 use crate::form::{ControlSpec, FontSpec, Kind, Lang, Rect, translate};
 use crate::form_data_extra;
+use crate::loader::LoadedCatalog;
 use crate::native::{CreateOptions, NativeForm, UiEvent};
 use crate::object_icon::{DEFAULT_BACKDROP, IconContext};
 use crate::resources::Resources;
@@ -326,7 +327,10 @@ pub fn build(
 ) -> Option<Preview> {
     let first = |xpath| values(document, xpath)?.into_iter().next();
     let guid = first("//Standard/GUID").filter(|guid| !guid.is_empty())?;
-    let name = texts.text_for_id(&guid);
+    let mut name = texts.text_for_id(&guid);
+    if name == guid {
+        name = first("//Standard/Name").unwrap_or(name);
+    }
     let rarity = first("//Values/Item/Rarity");
     let color = rarity.as_ref().map_or(NO_RARITY, |rarity| {
         let known = RARITIES
@@ -389,6 +393,12 @@ pub fn object_file(editor_files: &Path, guid: &str) -> Option<PathBuf> {
 
 pub fn read_document(path: &Path) -> Option<Document> {
     Document::parse_bytes(&fs::read(path).ok()?).ok()
+}
+
+/// An object of the loaded data as a document of its own.
+pub fn document_of(loaded: &LoadedCatalog, node: NodeId) -> Option<Document> {
+    let xml = modtool_anno::splitter::serialize_asset_xml(&loaded.document, node).ok()?;
+    Document::parse_bytes(xml.as_bytes()).ok()
 }
 
 /// `$PROPSGUI`: the preview in a window of its own.

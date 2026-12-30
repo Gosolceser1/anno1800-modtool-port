@@ -13,7 +13,8 @@ use crate::dialogs::{
     GetUserValueOptions, GetUserValuesOptions, YesNoOptions, get_user_value, get_user_values,
     run_info_msg, yes_no,
 };
-use crate::editor_tools::{Choice, Tools};
+use crate::editor_tools::{Tools};
+use crate::popups::{Choice, Rows};
 use crate::form::{COL_RED, Lang, translate};
 use crate::infomsg_ui::{InfoMsgOptions, InfoOverlay};
 use crate::native::test_popup_ms;
@@ -217,11 +218,10 @@ impl Messages {
                 subtitle: &translate(self.lang, subtitle),
                 entries,
                 numsel: 1,
-                checkboxes: 0,
-                width: 400,
-                height: 300,
+                checkboxes: false,
+                size: (400, 300),
                 sort: true,
-                regions: false,
+                rows: Rows::Names,
             })?
             .into_iter()
             .next()

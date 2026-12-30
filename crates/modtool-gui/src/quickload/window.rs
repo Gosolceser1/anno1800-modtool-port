@@ -127,7 +127,8 @@ impl<'a> QuickLoad<'a> {
             filter: filter.to_owned(),
             tag,
             category,
-            hide_unsupported: super::hide_unsupported(icons.resources),
+            hide_unsupported: !request.show_unsupported
+                && super::hide_unsupported(icons.resources),
             rows: Vec::new(),
             shown: None,
             typed: None,

@@ -13,8 +13,8 @@ use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::HWND;
 
+use crate::search::{FilterXmlResult, find_by_xml};
 use crate::editor_tools::*;
-use crate::finder_ui::FinderCatalog;
 use crate::form::{Condition, ControlSpec, FontSpec, Kind, Lang, Rect, WindowSpec, translate};
 use crate::form_data::{PRODUCT_CONTROLS, PRODUCT_MENUS, PRODUCT_WINDOW};
 use crate::history_side::HistoryHost;
@@ -119,8 +119,6 @@ pub(crate) struct PickerSeam {
     pub percent: Option<(String, String)>,
     /// Canned `(source, target)` result for the next `GETOBJECTREPLACE` call.
     pub replace: Option<(String, String)>,
-    /// Canned result for the next `IMPORTOBJECT` picker call.
-    pub import: Option<Result<Option<String>, String>>,
     /// When `Some`, `$BTPEEK` stores the GUID rows here instead of opening the
     /// modal read-only contents dialog.
     pub peek_capture: Option<Vec<String>>,
@@ -141,28 +139,16 @@ pub(crate) fn pick_quick(
         return guids
             .split(';')
             .filter(|guid| !guid.is_empty())
-            .map(str::to_owned)
+            .map(|guid| guid.rsplit("->").next().unwrap_or(guid).to_owned())
             .collect();
     }
-    crate::quickload::quick_load(parent, lang, resources, loaded, texts, request)
-}
-
-/// Old form of [`pick_quick`]: one row, first folder.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn pick_filter(
-    seam: &mut PickerSeam,
-    parent: HWND,
-    lang: Lang,
-    resources: &Resources,
-    texts: &GameTexts,
-    _title0: &str,
-    _title1: &str,
-    filter: &str,
-    _width: i32,
-    _height: i32,
-) -> Option<String> {
-    let request = crate::quickload::QuickRequest::new(filter, 1);
-    pick_quick(seam, parent, lang, resources, None, texts, &request).pop()
+    let icons = crate::object_icon::IconContext {
+        loaded,
+        resources,
+        texts,
+        lang,
+    };
+    crate::quickload::quick_load(parent, &icons, request)
 }
 
 /// `picker_support::pick_from_id_cache` with the one-shot test seam.
@@ -185,37 +171,6 @@ pub(crate) fn pick_id_cache(
     picker_support::pick_from_id_cache(
         parent, lang, resources, texts, title0, title1, file, width, height,
     )
-}
-
-/// `trigger_ui::pick_trigger_target` with the one-shot test seam.
-pub(crate) fn pick_trigger_target(
-    seam: &mut PickerSeam,
-    parent: HWND,
-    lang: Lang,
-    resources: &Resources,
-    texts: &GameTexts,
-    kind: TriggerTargetKind,
-    initial: &str,
-) -> Option<String> {
-    if let Some(guid) = seam.picked.take() {
-        return Some(guid);
-    }
-    crate::trigger_ui::pick_trigger_target(parent, lang, resources, texts, kind, initial)
-}
-
-/// `model_viewer::choose_model` (`GETMODEL`, F55-style `#_lModels` QUICKLOAD)
-/// with the one-shot test seam.
-pub(crate) fn pick_model(
-    seam: &mut PickerSeam,
-    parent: HWND,
-    lang: Lang,
-    resources: &Resources,
-    initial: Option<&str>,
-) -> Option<String> {
-    if let Some(guid) = seam.picked.take() {
-        return Some(guid);
-    }
-    crate::model_viewer::choose_model(parent, lang, resources, initial)
 }
 
 /// `picker_support::pick_object_percent` (`GETOBJECTPERCENT` F19) returning
@@ -292,11 +247,6 @@ pub(crate) fn trigger_target_kind_for_var(var: &str) -> Option<TriggerTargetKind
     }
 }
 
-/// Variable names of one trigger target row (`button`, `amount`, `guid`).
-pub(crate) const fn trigger_target_var_names(kind: TriggerTargetKind) -> TriggerTargetVars {
-    trigger_target_vars(kind)
-}
-
 /// Apply a picked trigger target GUID to the editors' string-based trigger
 /// panel state (`CHECKTRIGGERRADIO` 52262–52321): the chosen row gets the
 /// GUID with amount `"1"`; object rows copy to the paired row when its GUID
@@ -355,72 +305,6 @@ pub(crate) fn apply_trigger_target_pick(
 // ---------------------------------------------------------------------------
 // Wave 7b shared helpers: import picker, peek, startup, GUID handoff, quicksave
 // ---------------------------------------------------------------------------
-
-/// `IMPORTOBJECT()` (49386–49394): blocking native `QUICKLOAD("", "*", 2, 0,
-/// $PARENT)` with the calling editor's `$APPMODE` (1 Product, 2 Farm,
-/// 3 Factory, 4 Item, 5 Vehicle, 6 Public) so `QLGETFILEFILTER` opens the
-/// matching category (`#_tFarms`, `#_iItems`, ...); the preview strip is
-/// enabled when `$G_ITEM_PREVIEW` (`Settings::item_preview`) is on; the
-/// one-shot `PickerSeam::import` result is consumed first for tests.
-pub(crate) fn pick_import_object_seam(
-    seam: &mut PickerSeam,
-    parent: HWND,
-    lang: Lang,
-    resources: &Resources,
-    loaded: Option<&crate::loader::LoadedCatalog>,
-    texts: &GameTexts,
-    appmode: i32,
-) -> Result<Option<String>, String> {
-    if let Some(result) = seam.import.take() {
-        return result;
-    }
-    let preview_enabled = modtool_features::settings::Settings::load(
-        &crate::settings_ui::settings_app_root(resources),
-    )
-    .map(|load| load.settings.item_preview)
-    .unwrap_or(true);
-    let editor_files = resources.editor_files.as_deref();
-    let hook = move |quickload: &mut crate::quickload::QuickLoad,
-                     env: &crate::quickload::QuickLoadEnv<'_>| {
-        if quickload.appmode != appmode.clamp(1, 6) {
-            quickload.set_appmode(appmode, env);
-        }
-        false
-    };
-    if preview_enabled {
-        crate::quickload::pick_import_object_preview_with(
-            parent,
-            lang,
-            resources,
-            editor_files,
-            loaded,
-            texts,
-            hook,
-        )
-    } else {
-        crate::quickload::pick_import_object_with(
-            parent,
-            lang,
-            resources,
-            editor_files,
-            loaded,
-            texts,
-            hook,
-        )
-    }
-}
-
-/// Extract the GUID from a QuickLoad result (`mode != 0` returns
-/// `name->guid`, e.g. `QUICKLOAD("", "*", 2, 0, …)` for `IMPORTOBJECT`).
-pub(crate) fn parse_import_guid(text: &str) -> Option<String> {
-    let text = text.trim();
-    if text.is_empty() {
-        return None;
-    }
-    let tail = text.rsplit("->").next().unwrap_or(text);
-    let tail = tail.rsplit(';').next().unwrap_or(tail).trim();
-    (!tail.is_empty()).then(|| tail.to_owned())
-}
 
 /// GUID column rows for `TRACELISTFROMLV($LISTVIEW, 0)` (53011–53033): the
 /// selected rows when any are selected, otherwise all rows; blank cells are
@@ -1380,11 +1264,6 @@ enum MenuOwner {
     Main,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ChoiceAction {
-    StorageLevel,
-}
-
 /// Everything `SAVEPRODUCT` renders before writing the mod folder.
 #[derive(Debug, Clone)]
 struct ProductExportBundle {
@@ -1417,8 +1296,6 @@ pub struct App {
     warehouse_row: Option<(usize, String)>,
     /// `$DEFPOPULATION` non-modal Demand Preview panel (F57).
     demand_preview: Option<crate::demand_ui::DemandPreviewPanel>,
-    choice: Option<crate::choice::QuickChoice>,
-    choice_action: Option<ChoiceAction>,
     /// One-shot test seam for the modal picker helpers.
     picker_seam: PickerSeam,
     /// Test/evidence override for the writable quicksave workspace root.
@@ -1775,8 +1652,6 @@ impl App {
             warehouse_offset: 0,
             warehouse_row: None,
             demand_preview: None,
-            choice: None,
-            choice_action: None,
             picker_seam: PickerSeam::default(),
             quick_root_override: None,
             export_root_override: None,
@@ -2390,79 +2265,6 @@ impl App {
         self.dispatch_main(event);
     }
 
-    /// Events while the modal `QUICKCHOICE` dialog is open.
-    fn dispatch_choice(&mut self, event: UiEvent) {
-        let Some(choice) = self.choice.as_mut() else {
-            return;
-        };
-        if !choice.handle_event(event) {
-            return;
-        }
-        let choice = self.choice.take().expect("choice");
-        self.form.enable(true);
-        self.form.foreground();
-        if !choice.accepted {
-            return;
-        }
-        let value = choice.result.clone().unwrap_or_default();
-        if value.is_empty() {
-            return;
-        }
-        match self.choice_action.take() {
-            Some(ChoiceAction::StorageLevel) => {
-                // PRODUCT_EDITOR 71694–71697: $ISTORAGELEVEL = "Building" | "Area".
-                self.form.set_text("$ISTORAGELEVEL", &value);
-                if let Some(model) = self.model.as_mut() {
-                    model.storage_level = value;
-                }
-            }
-            None => {}
-        }
-    }
-
-    /// Open `QUICKCHOICE` for the Product editor storage-level button
-    /// (PRODUCT_EDITOR 71694–71697).
-    fn open_choice(&mut self, action: ChoiceAction) {
-        let (title, subtitle, entries): (String, String, Vec<String>) = match action {
-            ChoiceAction::StorageLevel => (
-                "Set".to_owned(),
-                "Storage".to_owned(),
-                vec!["Building".to_owned(), "Area".to_owned()],
-            ),
-        };
-        let params = crate::choice::QuickChoiceParams {
-            parent: self.form.hwnd,
-            lang: self.lang,
-            title0: &title,
-            title1: &subtitle,
-            choices: &entries,
-            numsel: 1,
-            checkboxes: 0,
-            width: 400,
-            height: 300,
-            sort: true,
-            single: 0,
-            show_regions: false,
-            region_of: None,
-            texts: &self.texts,
-        };
-        match crate::choice::QuickChoice::open(params, &self.resources) {
-            Ok(choice) => {
-                self.form.enable(false);
-                self.choice = Some(choice);
-                self.choice_action = Some(action);
-            }
-            Err(error) => {
-                message_box(
-                    self.form.hwnd,
-                    &format!("Could not open the selection dialog: {error}"),
-                    APP_TITLE,
-                    0x30,
-                );
-            }
-        }
-    }
-
     /// `$BTGETFRESHGUID` (71746-71751): go on with a copy under a new GUID.
     fn new_object(&mut self) {
         let name = self.form.text("$INAME");
@@ -2577,7 +2379,7 @@ impl App {
             0x73 /* F4 */ => self.request_editor(EditorKind::Item),
             0x74 /* F5 */ => self.request_editor(EditorKind::Vehicle),
             0x75 /* F6 */ => self.request_editor(EditorKind::Public),
-            0x76 /* F7 */ => {} // TOGGLEMODELVIEWER: this editor has no viewer in the port yet
+            0x76 /* F7 */ => self.toggle_model_viewer(),
             0x77 /* F8 */ => self.open_xml_search_dialog(),
             0x78 /* F9 */ => self.import_object(),
             0x79 /* F10 */ => self.export_product(),
@@ -2675,7 +2477,7 @@ impl App {
             "$DEFEXPORT" => self.export_product(),
             "$BTICON" => self.open_icon_chooser_dialog(),
             "$BTOBJID" => self.pick_object_id_cache(),
-            "$ISTORAGELEVEL" => self.open_choice(ChoiceAction::StorageLevel),
+            "$ISTORAGELEVEL" => self.choose_storage_level(),
             "$BTFINDPRODUCER" => self.find_product_relations(true),
             "$BTFINDCONSUMER" => self.find_product_relations(false),
             "$DEFPOPULATION" => self.open_demand_preview(),
@@ -2799,30 +2601,18 @@ impl App {
         }
     }
 
-    /// Tools menu `$DEFXMLSEARCH` / F8: native `FILTERXML` (F54, 70818–71286).
-    /// Preset files are writable copies under `<settings-app-root>/filterxml/`
-    /// seeded from the shipped `res/filter_all.txt` / `filter_all.Backup`.
+    /// `TOGGLEMODELVIEWER` (76607)
+    fn toggle_model_viewer(&self) {
+        let guid = self.form.text("$IGUID");
+        crate::model_viewer::toggle(self.form.hwnd, &self.icons(), &guid, 1, 0);
+    }
+
+    /// `FILTERXML` (70818)
     fn open_xml_search_dialog(&mut self) {
-        let dir = self.tools().tool_sandbox_root().join("filterxml");
-        let presets = dir.join("filter_all.txt");
-        let backup = dir.join("filter_all.Backup");
-        let result = {
-            let options = crate::search_ui::FilterXmlOptions::new(
-                &presets,
-                &backup,
-                self.loaded.as_ref(),
-                &self.texts,
-            );
-            crate::search_ui::filter_xml(self.form.hwnd, self.lang, &self.resources, &options)
-        };
-        match result {
-            crate::search_ui::FilterXmlResult::OpenAsset(guid) => {
-                self.load_search_result_guid(&guid);
-            }
-            crate::search_ui::FilterXmlResult::ImportObject => {
-                self.import_object();
-            }
-            crate::search_ui::FilterXmlResult::Cancelled => {}
+        match find_by_xml(self.form.hwnd, &self.icons()) {
+            FilterXmlResult::OpenAsset(guid) => self.load_search_result_guid(&guid),
+            FilterXmlResult::ImportObject => self.import_object(),
+            FilterXmlResult::Cancelled => {}
         }
     }
 
@@ -2904,7 +2694,7 @@ impl App {
         if icon.is_empty() {
             return None;
         }
-        if let Some(file) = crate::iteminfo_ui::resolve_icon_path(&self.resources, icon) {
+        if let Some(file) = crate::object_icon::resolve_icon_path(&self.resources, icon) {
             return Some(file.to_string_lossy().into_owned());
         }
         let root = crate::icon_ui::resolve_modgraphics_dir(&self.resources)?;
@@ -3426,33 +3216,11 @@ impl App {
         crate::help::show(chapter, self.lang, &self.resources);
     }
 
-    /// `IMPORTOBJECT()` (49386–49394): blocking native `QUICKLOAD("", "*", 2,
-    /// 0, $PARENT)` → `LOADOBJECT($RES)`.
+    /// `IMPORTOBJECT` (49386)
     fn import_object(&mut self) {
-        let outcome = pick_import_object_seam(
-            &mut self.picker_seam,
-            self.form.hwnd,
-            self.lang,
-            &self.resources,
-            self.loaded.as_ref(),
-            &self.texts,
-            1,
-        );
-        match outcome {
-            Ok(Some(text)) => {
-                if let Some(guid) = parse_import_guid(&text) {
-                    self.load_search_result_guid(&guid);
-                }
-            }
-            Ok(None) => {}
-            Err(error) => {
-                message_box(
-                    self.form.hwnd,
-                    &format!("Import object (IMPORTOBJECT) failed: {error}"),
-                    APP_TITLE,
-                    0x30,
-                );
-            }
+        let request = QuickRequest::import(1);
+        if let Some(guid) = self.quick_load(&request).pop() {
+            self.load_search_result_guid(&guid);
         }
     }
 
@@ -4093,13 +3861,6 @@ impl App {
     // Test / evidence instrumentation
     // -----------------------------------------------------------------
 
-    /// Test/evidence instrumentation: the `GLOBALFINDER` catalog built from
-    /// the loaded catalog.
-    #[doc(hidden)]
-    pub fn test_finder_catalog(&self) -> FinderCatalog {
-        self.tools().finder_catalog()
-    }
-
     /// Test/evidence instrumentation: apply a `GLOBALFINDER` result GUID.
     #[doc(hidden)]
     pub fn test_load_finder_result(&mut self, guid: &str) {
@@ -4120,17 +3881,8 @@ impl App {
         }
     }
 
-    /// Test/evidence instrumentation: canned `IMPORTOBJECT` picker result
-    /// (`None` = cancel, `Some(text)` = picked `name->guid` or GUID).
-    #[doc(hidden)]
     pub fn test_set_import_result(&mut self, outcome: Option<&str>) {
-        self.picker_seam.import = Some(Ok(outcome.map(str::to_owned)));
-    }
-
-    /// Test/evidence instrumentation: simulate a picker failure.
-    #[doc(hidden)]
-    pub fn test_set_import_error(&mut self, error: &str) {
-        self.picker_seam.import = Some(Err(error.to_owned()));
+        self.picker_seam.picked = Some(outcome.unwrap_or_default().to_owned());
     }
 
     /// Test/evidence instrumentation: capture `$BTPEEK` rows without a dialog.
@@ -4859,96 +4611,6 @@ mod tests {
         assert_eq!(model(&app).name, "My cotton");
         assert!(model(&app).guid.parse::<u32>().unwrap() >= 1_400_000_000);
         assert_eq!(app.form.text("$IGUID"), model(&app).guid);
-    }
-
-    #[test]
-    fn template_editor_kind_and_import_text_parsing_follow_source_mapping() {
-        assert_eq!(template_editor_kind("Product"), Some(EditorKind::Product));
-        for template in ["FarmBuilding", "farmbuilding_arctic", "FreeAreaBuilding"] {
-            assert_eq!(
-                template_editor_kind(template),
-                Some(EditorKind::Farm),
-                "{template}"
-            );
-        }
-        for template in [
-            "FactoryBuilding7",
-            "SlotFactoryBuilding7",
-            "PostBoxBuildingWithDepot",
-        ] {
-            assert_eq!(
-                template_editor_kind(template),
-                Some(EditorKind::Factory),
-                "{template}"
-            );
-        }
-        for template in [
-            "GuildhouseItem",
-            "HarborOfficeItem",
-            "CultureItem",
-            "ShipSpecialist",
-            "TownhallItem",
-            "ItemSpecialAction",
-            "CultureBuff",
-        ] {
-            assert_eq!(
-                template_editor_kind(template),
-                Some(EditorKind::Item),
-                "{template}"
-            );
-        }
-        for template in [
-            "TradeShip",
-            "AirShip",
-            "WarShip",
-            "TradeShipPermit",
-            "DivingBellShip",
-        ] {
-            assert_eq!(
-                template_editor_kind(template),
-                Some(EditorKind::Vehicle),
-                "{template}"
-            );
-        }
-        for template in [
-            "Guildhouse",
-            "Warehouse",
-            "PowerplantBuilding",
-            "PublicServiceBuilding",
-            "CityInstitutionBuilding",
-            "HarborDepot",
-            "Shipyard",
-            "Heater_Arctic",
-            "Market",
-        ] {
-            assert_eq!(
-                template_editor_kind(template),
-                Some(EditorKind::Public),
-                "{template}"
-            );
-        }
-        assert_eq!(template_editor_kind("Text"), None);
-        assert_eq!(template_editor_kind("UnknownBuilding"), None);
-        assert_eq!(
-            template_editor_kind("HeavyFactoryBuilding"),
-            Some(EditorKind::Factory)
-        );
-        assert_eq!(
-            template_editor_kind("HeavyFreeAreaBuilding"),
-            Some(EditorKind::Farm)
-        );
-        assert_eq!(template_editor_kind("ProductList"), None);
-        assert_eq!(template_editor_kind(""), None);
-        assert_eq!(
-            parse_import_guid("Cotton->1010253").as_deref(),
-            Some("1010253")
-        );
-        assert_eq!(parse_import_guid("1010253").as_deref(), Some("1010253"));
-        assert_eq!(
-            parse_import_guid("A->B;1010253").as_deref(),
-            Some("1010253")
-        );
-        assert_eq!(parse_import_guid("   "), None);
     }
 
     #[test]

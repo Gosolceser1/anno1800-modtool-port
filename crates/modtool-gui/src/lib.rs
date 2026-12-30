@@ -11,27 +11,8 @@
 
 //! Native Win32 port of the original ModTool 5.5 AutoIt GUI.
 //!
-//! The rejected egui prototype was removed completely. Every visible element
-//! is a real Win32 control created through `windows-sys` FFI, driven by a
-//! source-derived form specification generated from the recovered AutoIt code
-//! and the `_research/ui-forms/` inventory:
-//!
-//! * [`form`] — declarative AutoIt control specs + AutoIt's native style rules.
-//! * [`form_data`] — 209 Product-form child windows, 2 context menus and 17
-//!   menu items in AutoIt creation order, mapped 1:1 to the 228 inventory
-//!   instances (`_research/ui-forms/product_form.json`).
-//! * [`native`] — real STATIC/BUTTON/EDIT/COMBOBOX/SysListView32/
-//!   msctls_updown32 controls, native tooltips, HMENU popups, GDI fonts/bitmaps
-//!   and colours, layered magenta colour-key window.
-//! * [`texts`] — `TEXTFORID` game text cache (`texts_<lang>.xml`).
-//! * [`resources`] — read-only discovery of the original resources/reail data.
-//! * [`product`] — Product model over the new Rust engine (`modtool-core` DOM,
-//!   `modtool-anno` catalog) with `LOADPRODUCTXML_INTERNAL`/`SAVEPRODUCT` field
-//!   mapping.
-//! * [`app`] — Product application/event loop.
-//! * [`quickload`] — the real QUICKLOAD import dialog (780x640).
-//! * [`loader`], [`pretty_xml`] — reusable non-visual engine helpers from the
-//!   catalog slice.
+//! Every visible element is a real Win32 control, created from the control
+//! tables in `form_data*` (taken from the AutoIt source).
 
 pub mod app;
 pub mod browser;
@@ -41,6 +22,7 @@ pub mod catalog_query;
 pub mod choice;
 pub mod clonefarmfield_ui;
 pub mod composer_ui;
+mod control_table;
 pub mod createmod_ui;
 pub mod demand_ui;
 pub mod desaturate;
@@ -52,7 +34,6 @@ pub mod emergency_ui;
 mod extract;
 pub(crate) mod feature_window;
 pub mod fertility_ui;
-pub mod finder_ui;
 pub mod form;
 pub mod form_data;
 pub mod form_data_buildings;
@@ -69,8 +50,7 @@ pub mod icon_ui;
 pub mod ignore_ui;
 pub mod infomsg_ui;
 pub mod item_app;
-pub mod iteminfo_ui;
-pub mod itempreview_ui;
+pub mod item_preview;
 mod language_ui;
 mod list_order;
 pub mod load_helpers;
@@ -83,11 +63,13 @@ pub mod modman_ui;
 pub mod mouse;
 pub mod native;
 pub mod object_icon;
+mod object_info;
 pub mod packaging;
 pub mod paths;
 pub mod picker_support;
 pub mod pickers;
 pub mod pictures;
+pub mod popups;
 pub mod pretty_xml;
 pub mod product;
 pub mod product_demand;
@@ -98,7 +80,7 @@ pub(crate) mod related;
 pub mod research_app;
 pub mod resources;
 pub(crate) mod save_tools;
-pub mod search_ui;
+pub mod search;
 pub mod settings_ui;
 pub mod shell;
 pub mod splash;

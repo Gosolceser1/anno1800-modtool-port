@@ -139,11 +139,10 @@ impl PublicApp {
                     subtitle: "",
                     entries: &INFLUENCE_TYPES.map(str::to_owned),
                     numsel: 1,
-                    checkboxes: 0,
-                    width: 200,
-                    height: 500,
+                    checkboxes: false,
+                    size: (200, 500),
                     sort: false,
-                    regions: false,
+                    rows: Rows::Names,
                 })?
                 .into_iter()
                 .next()
@@ -223,31 +222,16 @@ impl PublicApp {
         set_rows_mode(&self.form, InsertMode::Before, self.lang);
     }
 
-    pub(super) fn toggle_model_viewer(&mut self) {
-        if let Some(mut viewer) = self.model_viewer.take() {
-            viewer.close();
-            self.form.set_image(
-                "$BTMODELVIEW",
-                &self.resources,
-                model_viewer_button_image(false),
-            );
-            return;
-        }
-        let guid = self.form.text("$IMODELGUID");
-        let mut options =
-            ModelViewerOptions::for_model_guid(self.lang, guid.trim()).with_parent(self.form.hwnd);
-        if let Some(dir) = self.resources.modtool_dir.clone() {
-            options = options.with_app_dir(dir);
-        }
-        match open_model_viewer(&self.resources, &options) {
-            Ok(Some(viewer)) => {
-                self.form
-                    .set_image("$BTMODELVIEW", &self.resources, viewer.button_image());
-                self.model_viewer = Some(viewer);
-            }
-            Ok(None) => {}
-            Err(error) => self.warn(&format!("Could not open the model viewer: {error}")),
-        }
+    /// `MODELVIEWER` (76610) for the GUID in `var`.
+    pub(super) fn toggle_model_viewer(&mut self, var: &str) {
+        let guid = self.form.text(var);
+        crate::model_viewer::toggle(
+            self.form.hwnd,
+            &self.icons(),
+            &guid,
+            6,
+            self.form.combo_selected("$CBTERRAINTYPE").unwrap_or(0),
+        );
     }
 
     /// Tools menu `$M_DEFSETTINGS`: native `CREATEABOUTGUI` (F44, 65472–65743).
@@ -280,30 +264,12 @@ impl PublicApp {
         }
     }
 
-    /// Tools menu `$DEFXMLSEARCH` / F8: native `FILTERXML` (F54, 70818–71286).
-    /// Preset files are writable copies under `<settings-app-root>/filterxml/`
-    /// seeded from the shipped `res/filter_all.txt` / `filter_all.Backup`.
+    /// `FILTERXML` (70818)
     pub(super) fn open_xml_search_dialog(&mut self) {
-        let dir = self.tools().tool_sandbox_root().join("filterxml");
-        let presets = dir.join("filter_all.txt");
-        let backup = dir.join("filter_all.Backup");
-        let result = {
-            let options = crate::search_ui::FilterXmlOptions::new(
-                &presets,
-                &backup,
-                self.loaded.as_ref(),
-                &self.texts,
-            );
-            crate::search_ui::filter_xml(self.form.hwnd, self.lang, &self.resources, &options)
-        };
-        match result {
-            crate::search_ui::FilterXmlResult::OpenAsset(guid) => {
-                self.load_search_result_guid(&guid);
-            }
-            crate::search_ui::FilterXmlResult::ImportObject => {
-                self.import_object();
-            }
-            crate::search_ui::FilterXmlResult::Cancelled => {}
+        match find_by_xml(self.form.hwnd, &self.icons()) {
+            FilterXmlResult::OpenAsset(guid) => self.load_search_result_guid(&guid),
+            FilterXmlResult::ImportObject => self.import_object(),
+            FilterXmlResult::Cancelled => {}
         }
     }
 
@@ -324,7 +290,7 @@ impl PublicApp {
     }
 
     pub(super) fn icon_path(&self, icon: &str) -> Option<String> {
-        crate::iteminfo_ui::resolve_icon_path(&self.resources, icon)
+        crate::object_icon::resolve_icon_path(&self.resources, icon)
             .map(|file| file.to_string_lossy().into_owned())
     }
 
@@ -446,33 +412,11 @@ impl PublicApp {
         crate::help::show(chapter, self.lang, &self.resources);
     }
 
-    /// `IMPORTOBJECT()` (49386–49394): blocking native `QUICKLOAD("", "*", 2,
-    /// 0, $PARENT)` → `LOADOBJECT($RES)`.
+    /// `IMPORTOBJECT` (49386)
     pub(super) fn import_object(&mut self) {
-        let outcome = pick_import_object_seam(
-            &mut self.picker_seam,
-            self.form.hwnd,
-            self.lang,
-            &self.resources,
-            self.loaded.as_ref(),
-            &self.texts,
-            1,
-        );
-        match outcome {
-            Ok(Some(text)) => {
-                if let Some(guid) = parse_import_guid(&text) {
-                    self.load_search_result_guid(&guid);
-                }
-            }
-            Ok(None) => {}
-            Err(error) => {
-                message_box(
-                    self.form.hwnd,
-                    &format!("Import object (IMPORTOBJECT) failed: {error}"),
-                    APP_TITLE,
-                    0x30,
-                );
-            }
+        let request = QuickRequest::import(6);
+        if let Some(guid) = self.quick_load(&request).pop() {
+            self.load_search_result_guid(&guid);
         }
     }
 

@@ -179,14 +179,14 @@ use modtool_features::editors_objects::{
     item_origin_modops, read_reward_pool_items, reward_pool_xml,
 };
 
+use crate::search::{FilterXmlResult, find_by_xml};
+use crate::quickload::QuickRequest;
 use crate::app::{
     APP_TITLE, EditorKind, LaunchOptions, PickerSeam, Prompt, apply_export_modtool_block,
-    apply_trigger_target_pick, base_modtool_data, build_prompt, modtool_author, pick_filter,
-    pick_object_percent, pick_object_replace, pick_trigger_target, sanitize_file_name,
-    trigger_target_kind_for_var, trigger_target_var_names,
+    base_modtool_data, build_prompt, modtool_author,
+    pick_object_percent, pick_object_replace, sanitize_file_name,
 };
 use crate::editor_tools::*;
-use crate::finder_ui::{FinderCatalog, FinderOptions};
 use crate::form::{Kind, Lang, translate};
 use crate::form_data_item::{ITEM_CONTROLS, ITEM_MENUS, ITEM_WINDOW};
 use crate::history_side::HistoryHost;
@@ -382,7 +382,7 @@ pub struct ItemApp {
     current_icon: Option<String>,
     /// `PROPSPREVIEW` non-modal F10 preview panel for `$IACTIONBUFF` / the
     /// current item (closed/replaced on GUID change, buff change, close).
-    item_preview: Option<crate::itempreview_ui::ItemPreview>,
+    item_preview: Option<crate::item_preview::ItemPreview>,
     record_index: Option<usize>,
     node: Option<NodeId>,
     /// `$INAME` (initialized from `TEXTFORID(GUID)` at load, prompt value after
@@ -827,9 +827,8 @@ impl ItemApp {
         form.combo_set_items("$CBITEMTYPE", &item_types, Some(1));
         form.set_text("$LBAPPTITLE", "");
         form.set_text("$IPRICE", "100000");
-        self.apply_trigger_mode(TriggerMode::Always);
-        self.form
-            .set_image("$BTTRIGGERBIND", &self.resources, "bt_trigger_bind_d.bmp");
+        self.trigger.bind = crate::trigger_panel::bound();
+        crate::trigger_panel::show(&self.form, &self.resources, &self.trigger);
         let tip = translate(
             lang,
             "Manual settings are NOT recommended!\\nUse [Choose boosters] instead.",
@@ -1164,7 +1163,7 @@ impl ItemApp {
             }
         };
         // Trigger cache (FINDTRIGGERS).
-        let trigger =
+        let mut trigger =
             load_trigger_state(self.resources.editor_files.as_deref(), &guid, &self.texts);
         self.close_item_preview();
         self.current_icon = None;
@@ -1176,6 +1175,7 @@ impl ItemApp {
         self.description = description.clone();
         self.description_source_text = description;
         self.description_guid = description_guid;
+        trigger.bind = crate::trigger_panel::bound();
         self.trigger = trigger;
         // ZEROITEM() clears the GUI-only fields before LOADITEMXML_INTERNAL.
         self.item_link_range = true;
@@ -1245,114 +1245,26 @@ impl ItemApp {
         }
     }
 
-    /// `HANDLETRIGGERRADIO` (57322–57390).
-    fn apply_trigger_mode(&self, mode: TriggerMode) {
-        let radios = [
-            ("$CTRIGGERTRUE", TriggerMode::Always),
-            ("$CTRIGGERPOPULATION", TriggerMode::Population),
-            ("$CTRIGGEROBJECT", TriggerMode::Objects),
-            ("$CTRIGGERUNLOCK", TriggerMode::Unlock),
-        ];
-        for (var, radio_mode) in radios {
-            self.form.set_checked(var, radio_mode == mode);
+    /// The trigger panel; `false` when `var` is not part of it.
+    fn trigger_command(&mut self, var: &str, code: u16) -> bool {
+        let guid = self.form.text("$IGUID");
+        let state = self.trigger.clone();
+        let new = crate::trigger_panel::TriggerPanel {
+            form: &self.form,
+            lang: self.lang,
+            resources: &self.resources,
+            loaded: self.loaded.as_ref(),
+            texts: &self.texts,
+            seam: &mut self.picker_seam,
+            guid: &guid,
+            scope: AssetPoolScope::Items,
         }
-        let labels = ["$LBLTRIG1", "$LBLTRIG2"];
-        let pop_controls = [
-            "$BTTRIGGERUNHIDEPOPULATION",
-            "$BTTRIGGERUNLOCKPOPULATION",
-            "$ITRIGGERUNHIDEPOPULATION",
-            "$ITRIGGERUNLOCKPOPULATION",
-        ];
-        let obj_buttons = ["$BTTRIGGERUNHIDEOBJECT", "$BTTRIGGERUNLOCKOBJECT"];
-        let obj_inputs = ["$ITRIGGERUNHIDEOBJECT", "$ITRIGGERUNLOCKOBJECT"];
-        match mode {
-            TriggerMode::Always => {
-                for var in labels {
-                    self.form.set_enabled_var(var, false);
-                }
-                for var in pop_controls
-                    .iter()
-                    .chain(obj_buttons.iter())
-                    .chain(obj_inputs.iter())
-                {
-                    self.form.set_enabled_var(var, false);
-                }
-            }
-            TriggerMode::Objects => {
-                for var in labels {
-                    self.form.set_enabled_var(var, true);
-                }
-                for var in obj_buttons.iter().chain(obj_inputs.iter()) {
-                    self.form.set_enabled_var(var, true);
-                    self.form.set_visible_var(var, true);
-                }
-                for var in pop_controls {
-                    self.form.set_visible_var(var, false);
-                }
-            }
-            TriggerMode::Population => {
-                for var in labels {
-                    self.form.set_enabled_var(var, true);
-                }
-                for var in obj_buttons.iter().chain(obj_inputs.iter()) {
-                    self.form.set_visible_var(var, false);
-                }
-                for var in pop_controls {
-                    self.form.set_enabled_var(var, true);
-                    self.form.set_visible_var(var, true);
-                }
-            }
-            TriggerMode::Unlock => {
-                for var in labels {
-                    self.form.set_enabled_var(var, true);
-                }
-                for var in obj_buttons {
-                    self.form.set_enabled_var(var, true);
-                    self.form.set_visible_var(var, true);
-                }
-                for var in obj_inputs {
-                    self.form.set_enabled_var(var, true);
-                    self.form.set_visible_var(var, false);
-                }
-                for var in pop_controls {
-                    self.form.set_visible_var(var, false);
-                }
-            }
-        }
-    }
-
-    fn sync_trigger_values(&self) {
-        let pairs: [(&str, &str, &str, &TriggerTarget); 4] = [
-            (
-                "$BTTRIGGERUNHIDEPOPULATION",
-                "$ITRIGGERUNHIDEPOPULATION",
-                "$ITRIGGERUNHIDEPOPULATIONGUID",
-                &self.trigger.unhide_population,
-            ),
-            (
-                "$BTTRIGGERUNLOCKPOPULATION",
-                "$ITRIGGERUNLOCKPOPULATION",
-                "$ITRIGGERUNLOCKPOPULATIONGUID",
-                &self.trigger.unlock_population,
-            ),
-            (
-                "$BTTRIGGERUNHIDEOBJECT",
-                "$ITRIGGERUNHIDEOBJECT",
-                "$ITRIGGERUNHIDEOBJECTGUID",
-                &self.trigger.unhide_object,
-            ),
-            (
-                "$BTTRIGGERUNLOCKOBJECT",
-                "$ITRIGGERUNLOCKOBJECT",
-                "$ITRIGGERUNLOCKOBJECTGUID",
-                &self.trigger.unlock_object,
-            ),
-        ];
-        for (button, amount, guid, target) in pairs {
-            self.form.set_text(button, &target.label);
-            self.form.set_text(amount, &target.amount);
-            self.form.set_text(guid, &target.guid);
-        }
+        .command(var, code, &state);
+        let Some(new) = new else {
+            return false;
+        };
+        self.trigger = new;
+        true
     }
 
     /// Rebuild all 8 ListViews from the model.
@@ -1734,17 +1646,7 @@ impl ItemApp {
             },
         );
         self.refresh_lists();
-        self.apply_trigger_mode(self.trigger.mode);
-        self.sync_trigger_values();
-        form.set_image(
-            "$BTTRIGGERBIND",
-            &self.resources,
-            if self.trigger.bind {
-                "bt_trigger_bind.bmp"
-            } else {
-                "bt_trigger_bind_d.bmp"
-            },
-        );
+        crate::trigger_panel::show(form, &self.resources, &self.trigger);
         self.handle_nate_control();
     }
 
@@ -1911,51 +1813,8 @@ impl ItemApp {
             "$IALLOWGUID1" | "$IALLOWGUID2" | "$IALLOWGUID3" | "$IALLOWGUID4" => {
                 self.sync_assembly_from_controls();
             }
-            "$ITRIGGERUNHIDEPOPULATION"
-            | "$ITRIGGERUNLOCKPOPULATION"
-            | "$ITRIGGERUNHIDEOBJECT"
-            | "$ITRIGGERUNLOCKOBJECT" => {
-                let amount = value.trim().to_owned();
-                match var {
-                    "$ITRIGGERUNHIDEPOPULATION" => {
-                        self.trigger.unhide_population.amount = amount;
-                    }
-                    "$ITRIGGERUNLOCKPOPULATION" => {
-                        self.trigger.unlock_population.amount = amount;
-                    }
-                    "$ITRIGGERUNHIDEOBJECT" => {
-                        self.trigger.unhide_object.amount = amount;
-                    }
-                    _ => {
-                        self.trigger.unlock_object.amount = amount;
-                    }
-                }
-            }
-            "$ITRIGGERUNHIDEPOPULATIONGUID"
-            | "$ITRIGGERUNLOCKPOPULATIONGUID"
-            | "$ITRIGGERUNHIDEOBJECTGUID"
-            | "$ITRIGGERUNLOCKOBJECTGUID" => {
-                let guid = value.trim().to_owned();
-                let label = self.text_for(&guid);
-                match var {
-                    "$ITRIGGERUNHIDEPOPULATIONGUID" => {
-                        self.trigger.unhide_population.guid = guid;
-                        self.trigger.unhide_population.label = label;
-                    }
-                    "$ITRIGGERUNLOCKPOPULATIONGUID" => {
-                        self.trigger.unlock_population.guid = guid;
-                        self.trigger.unlock_population.label = label;
-                    }
-                    "$ITRIGGERUNHIDEOBJECTGUID" => {
-                        self.trigger.unhide_object.guid = guid;
-                        self.trigger.unhide_object.label = label;
-                    }
-                    _ => {
-                        self.trigger.unlock_object.guid = guid;
-                        self.trigger.unlock_object.label = label;
-                    }
-                }
-                self.sync_trigger_values();
+            _ if var.starts_with("$ITRIGGER") || var.starts_with("$BTTRIGGER") => {
+                self.trigger = crate::trigger_panel::read(&self.form);
             }
             other
                 if exped_slot(other, "$IEXP").is_some()
@@ -2236,12 +2095,9 @@ impl ItemApp {
         // `PROPSPREVIEW` panel events: route its own window events and Esc
         // (the panel closes on Esc / WM_CLOSE; `ItemPreview::handle_event`).
         if let Some(preview) = self.item_preview.as_mut() {
-            let hwnd = preview.hwnd() as isize;
-            let escape = matches!(event, UiEvent::Key { vk: 0x1B, .. });
-            let targets_preview = event.window() == hwnd;
-            if targets_preview || escape {
-                let closed = preview.handle_event(event);
-                if closed || preview.is_closed() {
+            let own = event.window() == preview.form.hwnd as isize;
+            if own || matches!(event, UiEvent::Key { vk: 0x1B, .. }) {
+                if preview.handle_event(event) {
                     self.item_preview = None;
                 }
                 return;
@@ -2303,7 +2159,7 @@ impl ItemApp {
             0x73 /* F4 */ => {} // current editor
             0x74 /* F5 */ => self.request_editor(EditorKind::Vehicle),
             0x75 /* F6 */ => self.request_editor(EditorKind::Public),
-            0x76 /* F7 */ => {} // TOGGLEMODELVIEWER: this editor has no viewer in the port yet
+            0x76 /* F7 */ => self.toggle_model_viewer(),
             0x77 /* F8 */ => self.open_xml_search_dialog(),
             0x78 /* F9 */ => self.import_object(),
             0x79 /* F10 */ => self.export(),
@@ -2366,30 +2222,18 @@ impl ItemApp {
         }
     }
 
-    /// Tools menu `$DEFXMLSEARCH` / F8: native `FILTERXML` (F54, 70818–71286).
-    /// Preset files are writable copies under `<settings-app-root>/filterxml/`
-    /// seeded from the shipped `res/filter_all.txt` / `filter_all.Backup`.
+    /// `TOGGLEMODELVIEWER` (76607)
+    fn toggle_model_viewer(&self) {
+        let guid = self.form.text("$IGUID");
+        crate::model_viewer::toggle(self.form.hwnd, &self.icons(), &guid, 4, 0);
+    }
+
+    /// `FILTERXML` (70818)
     fn open_xml_search_dialog(&mut self) {
-        let dir = self.tools().tool_sandbox_root().join("filterxml");
-        let presets = dir.join("filter_all.txt");
-        let backup = dir.join("filter_all.Backup");
-        let result = {
-            let options = crate::search_ui::FilterXmlOptions::new(
-                &presets,
-                &backup,
-                self.loaded.as_ref(),
-                &self.texts,
-            );
-            crate::search_ui::filter_xml(self.form.hwnd, self.lang, &self.resources, &options)
-        };
-        match result {
-            crate::search_ui::FilterXmlResult::OpenAsset(guid) => {
-                self.load_search_result_guid(&guid);
-            }
-            crate::search_ui::FilterXmlResult::ImportObject => {
-                self.import_object();
-            }
-            crate::search_ui::FilterXmlResult::Cancelled => {}
+        match find_by_xml(self.form.hwnd, &self.icons()) {
+            FilterXmlResult::OpenAsset(guid) => self.load_search_result_guid(&guid),
+            FilterXmlResult::ImportObject => self.import_object(),
+            FilterXmlResult::Cancelled => {}
         }
     }
 
@@ -2406,28 +2250,6 @@ impl ItemApp {
             LoadTarget::Here(index) => self.load_record(index),
             LoadTarget::Editor(kind) => self.request_editor(kind),
             LoadTarget::Nowhere => {}
-        }
-    }
-
-    /// `$BTFINDER` / `$BTFINDERCUR` → native `GLOBALFINDER` (F55,
-    /// `finder_ui::global_finder`). A chosen GUID is loaded through
-    /// `load_search_result_guid`; cancel is a no-op. (Deviation from the 5.5
-    /// source, where `$BTFINDER` launched the external XML editor and
-    /// `$BTFINDERCUR` toggled the history list; history stays on its context
-    /// menu and the Tools menu.)
-    #[allow(dead_code)] // Source 5.5 never calls GLOBALFINDER; kept as an internal helper.
-    fn open_global_finder(&mut self) {
-        let catalog = self.tools().finder_catalog();
-        let text = translate(self.lang, "Global finder");
-        let mut options = FinderOptions::new(&text, "");
-        if let Some(guid) = crate::finder_ui::global_finder(
-            self.form.hwnd,
-            self.lang,
-            &self.resources,
-            catalog,
-            &mut options,
-        ) {
-            self.load_search_result_guid(&guid);
         }
     }
 
@@ -2513,12 +2335,9 @@ impl ItemApp {
         }
     }
 
-    /// Close the `PROPSPREVIEW` panel if one is open (`_GUIDELETE($PROPSGUI)`,
-    /// 72692–72694).
+    /// `_GUIDELETE($PROPSGUI)`
     fn close_item_preview(&mut self) {
-        if let Some(mut preview) = self.item_preview.take() {
-            preview.close();
-        }
+        self.item_preview = None;
     }
 
     /// Absolute `$G_GUI_X + 1024, $G_GUI_Y + 180` (72931/72934) from the
@@ -2534,115 +2353,29 @@ impl ItemApp {
         (x + 1024, y + 180)
     }
 
-    /// Materialise the `EditorFiles/_tAll/<id> [name].xml` wrapper (or
-    /// `Temp/export/current/assets.xml` for id `0`) in the writable preview
-    /// sandbox from the loaded catalog DOM. The recovered distribution ships
-    /// no `_tAll` cache, so the wrapper is rebuilt on demand; the shipped tree
-    /// is never written.
-    fn materialise_item_preview_wrapper(&self, app_dir: &Path, id: &str) {
-        let Some(loaded) = self.loaded.as_ref() else {
+    /// `PROPSPREVIEW` (72690) of the buff in `$IACTIONBUFF`, or of the item
+    /// itself without one.
+    fn open_item_props_preview(&mut self) {
+        self.close_item_preview();
+        let shown = modtool_features::settings::Settings::load(&crate::paths::home(&self.resources))
+            .map_or(true, |load| load.settings.item_preview);
+        let (Some(loaded), true) = (self.loaded.as_ref(), shown) else {
             return;
         };
-        if id.trim() == "0" || id.trim().is_empty() {
-            let Some(node) = self.node else {
-                return;
-            };
-            let Ok(asset_xml) = modtool_anno::splitter::serialize_asset_xml(&loaded.document, node)
-            else {
-                return;
-            };
-            let guid = self
-                .editor
-                .as_ref()
-                .map(|editor| editor.model.guid.clone())
-                .unwrap_or_default();
-            let path = app_dir
-                .join("Temp")
-                .join("export")
-                .join("current")
-                .join("assets.xml");
-            if let Some(parent) = path.parent() {
-                let _ = fs::create_dir_all(parent);
-            }
-            let wrapper = format!(
-                "<ModOps>\n<ModOp GUID=\"{guid}\" Type=\"replace\" Path=\"/\">\n{asset_xml}\n</ModOp>\n</ModOps>\n"
-            );
-            let _ = fs::write(path, wrapper);
-            return;
-        }
-        let Some(node) = loaded.index.first_node_for_guid(id) else {
-            return;
+        let buff = self.form.text("$IACTIONBUFF");
+        let node = match buff.trim() {
+            "" | "0" => self.node,
+            guid => loaded.find_object(guid).and_then(|record| loaded.node_of(record)),
         };
-        let t_all = app_dir.join("EditorFiles").join("_tAll");
-        let prefix = format!("{id} ");
-        let exists = fs::read_dir(&t_all)
-            .ok()
-            .into_iter()
-            .flatten()
-            .flatten()
-            .any(|item| item.file_name().to_string_lossy().starts_with(&prefix));
-        if exists {
-            return;
-        }
-        let Ok(asset_xml) = modtool_anno::splitter::serialize_asset_xml(&loaded.document, node)
+        let Some(document) = node.and_then(|node| crate::item_preview::document_of(loaded, node))
         else {
             return;
         };
-        let name = self.text_for(id);
-        let safe_name = if name.trim().is_empty() {
-            id.to_owned()
-        } else {
-            sanitize_file_name(name.trim())
-        };
-        let wrapper = format!(
-            "<ModOps>\n<ModOp GUID=\"{id}\" Type=\"replace\" Path=\"/\">\n{asset_xml}\n</ModOp>\n</ModOps>\n"
-        );
-        let _ = fs::create_dir_all(&t_all);
-        let _ = fs::write(t_all.join(format!("{id} [{safe_name}].xml")), wrapper);
-    }
-
-    /// `PROPSPREVIEW($ID, $ITEMGUI, $G_GUI_X + 1024, $G_GUI_Y + 180, 1)`
-    /// (72690–72696, 72931/72934): show the native F10 preview for
-    /// `$IACTIONBUFF` (`"0"`/empty previews the current item). The previous
-    /// panel is closed first. `$G_ITEM_PREVIEW` (`settings.item_preview`,
-    /// default true) disables the panel when false.
-    fn open_item_props_preview(&mut self) {
-        self.close_item_preview();
-        let raw_id = self.form.text("$IACTIONBUFF").trim().to_owned();
-        let id = if raw_id.is_empty() {
-            "0".to_owned()
-        } else {
-            raw_id
-        };
-        let sandbox = self.tools().tool_sandbox_root().join("item-preview");
-        self.materialise_item_preview_wrapper(&sandbox, &id);
-        let enabled = modtool_features::settings::Settings::load(
-            &crate::settings_ui::settings_app_root(&self.resources),
-        )
-        .map(|load| load.settings.item_preview)
-        .unwrap_or(true);
-        let mut options = crate::itempreview_ui::ItemPreviewOptions::for_id(&id);
-        options.enabled = enabled;
-        options.position = Some(self.item_preview_position());
-        options.app_dir = Some(sandbox);
-        options.close_param = 1;
-        options.prefer_mods = false;
-        match crate::itempreview_ui::ItemPreview::open(
-            self.form.hwnd,
-            self.lang,
-            &self.resources,
-            &options,
-        ) {
-            Ok(Some(preview)) => self.item_preview = Some(preview),
-            Ok(None) => {}
-            Err(error) => {
-                message_box(
-                    self.form.hwnd,
-                    &format!("Could not open the item preview: {error}"),
-                    APP_TITLE,
-                    0x30,
-                );
-            }
+        let position = Some(self.item_preview_position());
+        let owner = self.form.hwnd;
+        match crate::item_preview::ItemPreview::open(owner, &self.icons(), &document, position) {
+            Ok(preview) => self.item_preview = preview,
+            Err(error) => eprintln!("warning: item preview: {error}"),
         }
     }
 
@@ -2683,6 +2416,9 @@ impl ItemApp {
         if self.form.kind_by_control_id(id) == Some(Kind::Tab) {
             return;
         }
+        if self.trigger_command(var, code) {
+            return;
+        }
         match code {
             0x0300 => {
                 // EN_CHANGE: commit the edited text immediately.
@@ -2700,18 +2436,6 @@ impl ItemApp {
                         let checked = self.form.is_checked(var);
                         self.commit_check(var, checked);
                     }
-                    Some(Kind::Radio) => {
-                        if self.form.is_checked(var) {
-                            let mode = match var {
-                                "$CTRIGGERPOPULATION" => TriggerMode::Population,
-                                "$CTRIGGEROBJECT" => TriggerMode::Objects,
-                                "$CTRIGGERUNLOCK" => TriggerMode::Unlock,
-                                _ => TriggerMode::Always,
-                            };
-                            self.trigger.mode = mode;
-                            self.apply_trigger_mode(mode);
-                        }
-                    }
                     _ => self.handle_click(var),
                 }
             }
@@ -2720,6 +2444,9 @@ impl ItemApp {
     }
 
     fn handle_click(&mut self, var: &str) {
+        if self.trigger_command(var, 0) {
+            return;
+        }
         match var {
             "$DEFEXPORT" => self.export(),
             "$DEFCANCEL" => {
@@ -2917,50 +2644,44 @@ impl ItemApp {
             "$BTACTIONBUFF" => self.pick_action_buff(),
             "$BTACTIONBUFFPEEK" => self.open_item_props_preview(),
             "$ILINK" => self.toggle_item_link(),
-            "$BTTRIGGERBIND" => self.toggle_trigger_bind(),
-            "$BTIMPORTTRIGGER" => self.import_trigger(),
-            "$BTFINDTRIGGER" => self.find_triggers(),
-            "$BTTRIGGERUNHIDEPOPULATION"
-            | "$BTTRIGGERUNLOCKPOPULATION"
-            | "$BTTRIGGERUNHIDEOBJECT"
-            | "$BTTRIGGERUNLOCKOBJECT" => self.pick_trigger_target_into(var),
             _ => {}
         }
     }
 
-    /// Pick a GUID from a QuickLoad filter string (native QUICKFROMDICT
-    /// picker over the shipped `EditorFiles` list caches).
-    fn pick_filter_title(&mut self, filter: &str) -> Option<String> {
-        let title = translate(self.lang, "Choose");
-        pick_filter(
+    /// `QUICKLOAD` with this editor's data.
+    fn quick_load(&mut self, request: &QuickRequest<'_>) -> Vec<String> {
+        pick_quick(
             &mut self.picker_seam,
             self.form.hwnd,
             self.lang,
             &self.resources,
+            self.loaded.as_ref(),
             &self.texts,
-            "",
-            &title,
-            filter,
-            400,
-            300,
+            request,
         )
     }
 
-    /// Pick a product from `#_pProducts` (QUICKLOAD mode 1).
-    fn pick_product(&mut self) -> Option<String> {
-        self.pick_filter_title("#_pProducts")
+    fn pick_one(&mut self, filter: &str, tag: i32) -> Option<String> {
+        self.quick_load(&QuickRequest::new(filter, tag)).pop()
+    }
+
+    fn pick_products(&mut self, tag: i32) -> Vec<String> {
+        self.quick_load(&QuickRequest::new("#_pProducts", tag).multi())
     }
 
     /// `$BTADDTARGETGROUP` (73433–73441): effect targets / residents / ship
     /// yards / buildings from the legacy multi-folder filter.
     fn add_target_group(&mut self) {
-        let Some(guid) = self.pick_filter_title(
-            "_lEffects;_lEffectsMODs;_lResidents;_tShipYards;_tFarmsAll;_tFarmsMODs;_tPublicAll;_tPublicMODs;_tFactoriesAll;_tFactoriesMODs",
-        ) else {
+        let filter = "_lEffects;_lEffectsMODs;_lResidents;_tShipYards;_tFarmsAll;_tFarmsMODs;_tPublicAll;_tPublicMODs;_tFactoriesAll;_tFactoriesMODs";
+        let picked = self.quick_load(&QuickRequest {
+            show_unsupported: true,
+            ..QuickRequest::new(filter, -1).multi()
+        });
+        if picked.is_empty() {
             return;
-        };
+        }
         if let Some(editor) = self.editor.as_mut() {
-            editor.model.item_effect.targets.push(guid);
+            editor.model.item_effect.targets.extend(picked);
         }
         self.refresh_lists();
     }
@@ -2968,26 +2689,24 @@ impl ItemApp {
     /// `$BTADDORIGINGROUP` (73428–73432): `_sResearch; $FLTALLTRADERS;
     /// RewardItemPool; RewardPool`.
     fn add_origin_group(&mut self) {
-        let Some(guid) = self.pick_filter_title(
-            "_sResearch;_sGameplayEnd game;_sGameplayMid game;_sGameplayEarly game;RewardItemPool;RewardPool",
-        ) else {
-            return;
-        };
-        let label = self.text_for(&guid);
-        let weight = self.origin_weight(&guid, None);
-        if let Some(editor) = self.editor.as_mut() {
-            editor.model.origins.push(OriginRow {
-                name: Some(label),
-                list_type: guid,
-                weight,
-            });
+        let filter = "_sResearch;_sGameplayEnd game;_sGameplayMid game;_sGameplayEarly game;RewardItemPool;RewardPool";
+        for guid in self.quick_load(&QuickRequest::new(filter, -1).multi()) {
+            let label = self.text_for(&guid);
+            let weight = self.origin_weight(&guid, None);
+            if let Some(editor) = self.editor.as_mut() {
+                editor.model.origins.push(OriginRow {
+                    name: Some(label),
+                    list_type: guid,
+                    weight,
+                });
+            }
         }
         self.refresh_lists();
     }
 
     /// `$BTREPLACEWORKFORCE` (73278–73283): `_lWorkforce`.
     fn pick_replace_workforce(&mut self) {
-        let Some(guid) = self.pick_filter_title("_lWorkforce") else {
+        let Some(guid) = self.pick_one("_lWorkforce", 0) else {
             return;
         };
         self.form.set_text("$IREPLACEWORKFORCEGUID", &guid);
@@ -2996,7 +2715,7 @@ impl ItemApp {
 
     /// `$BTADDFERTILITY` (73284–73289): `#_lFertility`.
     fn pick_add_fertility(&mut self) {
-        let Some(guid) = self.pick_filter_title("#_lFertility") else {
+        let Some(guid) = self.pick_one("#_lFertility", 0) else {
             return;
         };
         self.form.set_text("$IADDFERTILITYGUID", &guid);
@@ -3030,13 +2749,10 @@ impl ItemApp {
     /// `$LREMOVE` (72973–72979): `QUICKLOAD("", "#_pProduct", 3, 0)` sets
     /// `$LREMOVE` (`TEXTFORID`) and `$LREMOVEGUID`.
     fn pick_remove_product(&mut self) {
-        let Some(guid) = self.pick_filter_title("#_pProduct") else {
+        let request = QuickRequest::new("#_pProduct", 3).multi();
+        let Some(guid) = self.quick_load(&request).into_iter().next() else {
             return;
         };
-        let guid = guid.split(';').next().unwrap_or("").trim().to_owned();
-        if guid.is_empty() {
-            return;
-        }
         let label = self.text_for(&guid);
         self.form.set_text("$LREMOVEGUID", &guid);
         self.form.set_text("$LREMOVE", &label);
@@ -3047,32 +2763,31 @@ impl ItemApp {
     /// `$IADDPRODUCT` (default 1) / `$ICYCLE` (default random 2..10 when 0 or
     /// `$CRANDOMRATIO`) ratio.
     fn pick_additional_output(&mut self) {
-        let Some(guid) = self.pick_product() else {
-            return;
-        };
-        let mut ratio1 = autoit_int(&self.form.text("$IADDPRODUCT"));
-        if ratio1 == 0 {
-            ratio1 = 1;
-        }
-        let mut ratio2 = autoit_int(&self.form.text("$ICYCLE"));
-        if ratio2 == 0 || self.random_ratio {
-            let nanos = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|duration| duration.subsec_nanos())
-                .unwrap_or(0);
-            ratio2 = (nanos % 9 + 2) as i64;
-        }
-        if let Some(editor) = self.editor.as_mut() {
-            editor
-                .model
-                .factory
-                .additional_outputs
-                .push(AdditionalOutput {
-                    product: Some(guid),
-                    force_same_as_factory_output: false,
-                    additional_output_cycle: Some(ratio2.to_string()),
-                    amount: Some(ratio1.to_string()),
-                });
+        for guid in self.pick_products(1) {
+            let mut ratio1 = autoit_int(&self.form.text("$IADDPRODUCT"));
+            if ratio1 == 0 {
+                ratio1 = 1;
+            }
+            let mut ratio2 = autoit_int(&self.form.text("$ICYCLE"));
+            if ratio2 == 0 || self.random_ratio {
+                let nanos = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|duration| duration.subsec_nanos())
+                    .unwrap_or(0);
+                ratio2 = (nanos % 9 + 2) as i64;
+            }
+            if let Some(editor) = self.editor.as_mut() {
+                editor
+                    .model
+                    .factory
+                    .additional_outputs
+                    .push(AdditionalOutput {
+                        product: Some(guid),
+                        force_same_as_factory_output: false,
+                        additional_output_cycle: Some(ratio2.to_string()),
+                        amount: Some(ratio1.to_string()),
+                    });
+            }
         }
         self.refresh_lists();
     }
@@ -3080,7 +2795,7 @@ impl ItemApp {
     /// `$BTALLOW1..4` (73471–73494): ship from `#_sShips` sets
     /// `$IALLOWGUIDn` / `$BTALLOWn` and the assembly options list.
     fn pick_allow_ship(&mut self, index: usize) {
-        let Some(guid) = self.pick_filter_title("#_sShips") else {
+        let Some(guid) = self.pick_one("#_sShips", 3) else {
             return;
         };
         let n = index + 1;
@@ -3092,20 +2807,19 @@ impl ItemApp {
     /// `$BTADDPASSIVELIST` (73023–73027): product from `#_pProducts` added to
     /// the passive trade pool items.
     fn pick_passive_product(&mut self) {
-        let Some(guid) = self.pick_product() else {
-            return;
-        };
-        if let Some(editor) = self.editor.as_mut() {
-            let passive = editor
-                .model
-                .passive_trade
-                .get_or_insert_with(PassiveTradeGen::default);
-            passive.pool_items.push(RewardPoolItem {
-                item_link: Some(guid),
-                min_amount: None,
-                max_amount: None,
-                weight: None,
-            });
+        for guid in self.pick_products(1) {
+            if let Some(editor) = self.editor.as_mut() {
+                let passive = editor
+                    .model
+                    .passive_trade
+                    .get_or_insert_with(PassiveTradeGen::default);
+                passive.pool_items.push(RewardPoolItem {
+                    item_link: Some(guid),
+                    min_amount: None,
+                    max_amount: None,
+                    weight: None,
+                });
+            }
         }
         self.refresh_lists();
     }
@@ -3145,30 +2859,27 @@ impl ItemApp {
         self.refresh_lists();
     }
 
-    /// `$BTADDRESBONUS` (73034–73048): `_pProductsBasics;_pProductsLuxury;
-    /// _pProductsMODs`, de-duplicated by displayed name.
+    /// `$BTADDRESBONUS` (73034)
     fn pick_resident_bonus(&mut self) {
-        let Some(guid) = self.pick_filter_title("_pProductsBasics;_pProductsLuxury;_pProductsMODs")
-        else {
-            return;
-        };
-        let label = self.text_for(&guid);
-        let duplicate = self.editor.as_ref().is_some_and(|editor| {
-            editor.model.population.input_benefits.iter().any(|entry| {
-                entry
-                    .product
-                    .as_deref()
-                    .is_some_and(|product| self.text_for(product) == label)
-            })
-        });
-        if duplicate {
-            return;
-        }
-        if let Some(editor) = self.editor.as_mut() {
-            editor.model.population.input_benefits.push(InputBenefit {
-                product: Some(guid),
-                ..Default::default()
-            });
+        let filter = "_pProductsBasics;_pProductsLuxury;_pProductsMODs";
+        for guid in self.quick_load(&QuickRequest::new(filter, 0).multi()) {
+            let label = self.text_for(&guid);
+            let known = |entry: &InputBenefit| {
+                let product = entry.product.as_deref();
+                product.is_some_and(|product| self.text_for(product) == label)
+            };
+            let Some(editor) = self.editor.as_ref() else {
+                return;
+            };
+            if editor.model.population.input_benefits.iter().any(known) {
+                continue;
+            }
+            if let Some(editor) = self.editor.as_mut() {
+                editor.model.population.input_benefits.push(InputBenefit {
+                    product: Some(guid),
+                    ..Default::default()
+                });
+            }
         }
         self.refresh_lists();
     }
@@ -3176,19 +2887,18 @@ impl ItemApp {
     /// `$BTNEEDPROVIDEADD` (72990–73002): product from `#_pProducts` with
     /// `$INEEDAMOUNT` as the percent column.
     fn add_need_provide(&mut self) {
-        let Some(guid) = self.pick_product() else {
-            return;
-        };
-        let percent = self.form.text("$INEEDAMOUNT");
-        if let Some(editor) = self.editor.as_mut() {
-            editor
-                .model
-                .residence
-                .good_consumptions
-                .push(GoodConsumption {
-                    provided_need: Some(guid),
-                    amount_in_percent: Some(percent),
-                });
+        for guid in self.pick_products(3) {
+            let percent = self.form.text("$INEEDAMOUNT");
+            if let Some(editor) = self.editor.as_mut() {
+                editor
+                    .model
+                    .residence
+                    .good_consumptions
+                    .push(GoodConsumption {
+                        provided_need: Some(guid),
+                        amount_in_percent: Some(percent),
+                    });
+            }
         }
         self.refresh_lists();
     }
@@ -3197,7 +2907,7 @@ impl ItemApp {
     /// `#_pProducts` sets the hidden GUID control and updates the last
     /// `NeedProvideNeedUpgrade` pair.
     fn pick_provide_relation(&mut self, var: &str) {
-        let Some(guid) = self.pick_product() else {
+        let Some(guid) = self.pick_one("#_pProducts", 3) else {
             return;
         };
         let hidden = if var == "$BTPROVIDEBUILDING" {
@@ -3213,7 +2923,7 @@ impl ItemApp {
     /// `#_lExpedition`, `$ODICTEXP` attribute mapping (only when known),
     /// amount `1` for `Perk…` and `15` otherwise.
     fn pick_expedition(&mut self, slot: usize) {
-        let Some(guid) = self.pick_filter_title("#_lExpedition") else {
+        let Some(guid) = self.pick_one("#_lExpedition", 0) else {
             return;
         };
         let n = slot + 1;
@@ -3242,7 +2952,8 @@ impl ItemApp {
     /// `$BTACTIONBUFF` (72924–72932): `#_tBuff` → `$IACTIONBUFF` /
     /// `$BTACTIONBUFF` and the PROPSPREVIEW panel.
     fn pick_action_buff(&mut self) {
-        let Some(guid) = self.pick_filter_title("#_tBuff") else {
+        let request = QuickRequest::new("#_tBuff", 3).multi();
+        let Some(guid) = self.quick_load(&request).into_iter().next() else {
             return;
         };
         let label = self.text_for(&guid);
@@ -3251,29 +2962,6 @@ impl ItemApp {
         self.form.set_text("$BTACTIONBUFF", &label);
         self.form.update_tip("$BTACTIONBUFF", &guid);
         self.open_item_props_preview();
-    }
-
-    /// `CHECKTRIGGERRADIO` (52262–52321): pick one of the four trigger target
-    /// rows and apply the GUID + paired-button/bind semantics.
-    fn pick_trigger_target_into(&mut self, var: &str) {
-        let Some(kind) = trigger_target_kind_for_var(var) else {
-            return;
-        };
-        let vars = trigger_target_var_names(kind);
-        let initial = self.form.text(vars.guid);
-        let Some(guid) = pick_trigger_target(
-            &mut self.picker_seam,
-            self.form.hwnd,
-            self.lang,
-            &self.resources,
-            &self.texts,
-            kind,
-            initial.trim(),
-        ) else {
-            return;
-        };
-        self.trigger = apply_trigger_target_pick(&self.trigger, kind, &guid, &self.texts);
-        self.sync_trigger_values();
     }
 
     fn toggle_item_link(&mut self) {
@@ -3287,144 +2975,6 @@ impl ItemApp {
                 "bt_link_6x30_d.bmp"
             },
         );
-    }
-
-    fn toggle_trigger_bind(&mut self) {
-        self.trigger.bind = !self.trigger.bind;
-        self.form.set_image(
-            "$BTTRIGGERBIND",
-            &self.resources,
-            if self.trigger.bind {
-                "bt_trigger_bind.bmp"
-            } else {
-                "bt_trigger_bind_d.bmp"
-            },
-        );
-    }
-
-    /// Current object GUID + trigger panel state for `FINDTRIGGERS` /
-    /// `IMPORTTRIGGERS`.
-    fn trigger_current(&self) -> Option<(String, crate::product::TriggerState)> {
-        let editor = self.editor.as_ref()?;
-        Some((editor.model.guid.clone(), self.trigger.clone()))
-    }
-
-    /// Apply a `FINDTRIGGERS` / `IMPORTTRIGGERS` state to the trigger panel
-    /// (`HANDLETRIGGERRADIO`, 57322–57390).
-    fn apply_output_trigger_state(&mut self, output: crate::trigger_output::TriggerState) {
-        let mut converted = trigger_state_from_output(&output, &self.texts);
-        converted.bind = self.trigger.bind;
-        self.trigger = converted;
-        self.apply_trigger_mode(self.trigger.mode);
-        self.sync_trigger_values();
-    }
-
-    fn trigger_source(&self) -> crate::trigger_output::EditorTriggerSource {
-        crate::trigger_output::EditorTriggerSource::Item
-    }
-
-    fn trigger_pool_scope(&self) -> crate::trigger_output::AssetPoolScope {
-        crate::trigger_output::AssetPoolScope::Items
-    }
-
-    /// `$BTFINDTRIGGER`: `FINDTRIGGERS($IGUID, 1)` (52207–52208, 63313–63482).
-    fn find_triggers(&mut self) {
-        let Some((guid, ui_state)) = self.trigger_current() else {
-            return;
-        };
-        let Some(root) = trigger_editor_files(&self.resources) else {
-            message_box(
-                self.form.hwnd,
-                "EditorFiles directory was not found.",
-                APP_TITLE,
-                0x30,
-            );
-            return;
-        };
-        let Some(target) = self
-            .trigger_source()
-            .find_target_guid(guid.trim().parse::<modtool_mods::Guid>().ok())
-        else {
-            message_box(
-                self.form.hwnd,
-                "The current object has no valid GUID.",
-                APP_TITLE,
-                0x40,
-            );
-            return;
-        };
-        let initial = trigger_output_state_from_ui(&ui_state);
-        let store = crate::trigger_output::TriggerCacheStore::new(&root)
-            .with_base_guid(modtool_features::export::BASE_GUID_LOWEST);
-        let scope = self.trigger_pool_scope();
-        let (pools, mut warnings) = trigger_asset_pools(&self.resources, scope, &mut |_, _| {});
-        let report = match crate::trigger_ui::resolve_triggers_with_picker(
-            self.form.hwnd,
-            self.lang,
-            &self.resources,
-            &store,
-            &pools,
-            target,
-            &initial,
-            &self.texts,
-        ) {
-            Ok(report) => report,
-            Err(error) => {
-                message_box(self.form.hwnd, &error, APP_TITLE, 0x30);
-                return;
-            }
-        };
-        warnings.extend(report.warnings.iter().cloned());
-        show_trigger_warnings(self.form.hwnd, &warnings);
-        match report.state {
-            Some(state) => self.apply_output_trigger_state(state),
-            None => {
-                message_box(
-                    self.form.hwnd,
-                    "No trigger definitions were found in EditorFiles/Trigger.",
-                    APP_TITLE,
-                    0x40,
-                );
-            }
-        }
-    }
-
-    /// `$BTIMPORTTRIGGER`: trigger import picker (`IMPORTTRIGGERS`,
-    /// 52255–52257, 63483–63519); cache rows restore, definitions import.
-    fn import_trigger(&mut self) {
-        let Some((_, ui_state)) = self.trigger_current() else {
-            return;
-        };
-        let Some(root) = trigger_editor_files(&self.resources) else {
-            message_box(
-                self.form.hwnd,
-                "EditorFiles directory was not found.",
-                APP_TITLE,
-                0x30,
-            );
-            return;
-        };
-        let initial = trigger_output_state_from_ui(&ui_state);
-        let outcome = {
-            let candidates = crate::trigger_ui::trigger_import_candidates(&root, None, &self.texts);
-            let options = crate::trigger_ui::TriggerImportPickOptions::new(
-                &candidates,
-                crate::trigger_output::TriggerRole::Unlock,
-                &initial,
-                &root,
-            );
-            crate::trigger_ui::pick_trigger_import(
-                self.form.hwnd,
-                self.lang,
-                &self.resources,
-                &options,
-                &self.texts,
-            )
-        };
-        if let Some(outcome) = outcome {
-            show_trigger_warnings(self.form.hwnd, &outcome.warnings);
-            self.apply_output_trigger_state(outcome.state);
-        }
     }
 
     /// Rows of a pick list assembled from `EditorFiles/<folder>/xml.list`
@@ -3918,28 +3468,11 @@ impl ItemApp {
         }
     }
 
-    /// `IMPORTOBJECT()` (49386–49394): blocking native `QUICKLOAD("", "*", 2,
-    /// 0, $PARENT)` → `LOADOBJECT($RES)`.
+    /// `IMPORTOBJECT` (49386)
     fn import_object(&mut self) {
-        let outcome = crate::app::pick_import_object_seam(
-            &mut self.picker_seam,
-            self.form.hwnd,
-            self.lang,
-            &self.resources,
-            self.loaded.as_ref(),
-            &self.texts,
-            4,
-        );
-        match outcome {
-            Ok(Some(text)) => {
-                if let Some(guid) = crate::app::parse_import_guid(&text) {
-                    self.load_search_result_guid(&guid);
-                }
-            }
-            Ok(None) => {}
-            Err(error) => {
-                self.notice_status(&format!("Import object (IMPORTOBJECT) failed: {error}"))
-            }
+        let request = QuickRequest::import(4);
+        if let Some(guid) = self.quick_load(&request).pop() {
+            self.load_search_result_guid(&guid);
         }
     }
 
@@ -4717,14 +4250,8 @@ impl ItemApp {
     /// Simulate a radio click.
     #[doc(hidden)]
     pub fn test_radio(&mut self, var: &str) {
-        let mode = match var {
-            "$CTRIGGERPOPULATION" => TriggerMode::Population,
-            "$CTRIGGEROBJECT" => TriggerMode::Objects,
-            "$CTRIGGERUNLOCK" => TriggerMode::Unlock,
-            _ => TriggerMode::Always,
-        };
-        self.trigger.mode = mode;
-        self.apply_trigger_mode(mode);
+        self.form.set_checked(var, true);
+        self.handle_click(var);
     }
 
     /// Clone the current item to `new_name` (same code path as
@@ -4782,13 +4309,6 @@ impl ItemApp {
         )
     }
 
-    /// Test/evidence instrumentation: the `GLOBALFINDER` catalog built from
-    /// the loaded catalog.
-    #[doc(hidden)]
-    pub fn test_finder_catalog(&self) -> FinderCatalog {
-        self.tools().finder_catalog()
-    }
-
     /// Test/evidence instrumentation: apply a `GLOBALFINDER` result GUID.
     #[doc(hidden)]
     pub fn test_load_finder_result(&mut self, guid: &str) {
@@ -4813,16 +4333,8 @@ impl ItemApp {
         self.picker_seam.replace = Some((source.to_owned(), target.to_owned()));
     }
 
-    /// Test/evidence instrumentation: canned `IMPORTOBJECT` picker result.
-    #[doc(hidden)]
     pub fn test_set_import_result(&mut self, outcome: Option<&str>) {
-        self.picker_seam.import = Some(Ok(outcome.map(str::to_owned)));
-    }
-
-    /// Test/evidence instrumentation: simulate a picker failure.
-    #[doc(hidden)]
-    pub fn test_set_import_error(&mut self, error: &str) {
-        self.picker_seam.import = Some(Err(error.to_owned()));
+        self.picker_seam.picked = Some(outcome.unwrap_or_default().to_owned());
     }
 
     /// Test/evidence instrumentation: capture `$BTPEEK` rows without a dialog.

@@ -24,7 +24,8 @@ use crate::app::{
 use crate::createmod_ui::CreateModRequest;
 use crate::desaturate::ModalDesaturation;
 use crate::editor_tools::*;
-use crate::finder_ui::FinderCatalog;
+use crate::popups::{Choice, Rows};
+use crate::search::{FilterXmlResult, find_by_xml};
 use crate::form::{Kind, Lang, translate};
 use crate::form_data_buildings::{
     FACTORY_CONTROLS, FACTORY_EXTRAS_CONTROLS, FACTORY_EXTRAS_WINDOW, FACTORY_MENUS,
@@ -35,9 +36,6 @@ use crate::history_side::HistoryHost;
 use crate::load_helpers::show_guid;
 use crate::loader::{CatalogLoader, LoadTarget, LoadedCatalog, LoaderEvent, load_object};
 use crate::menu_panel::{self, MenuPanel, PanelHost, PanelObject, menu_use, set_rows_mode};
-use crate::model_viewer::{
-    ModelViewer, ModelViewerOptions, model_viewer_button_image, open_model_viewer,
-};
 use crate::native::{
     CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages, status,
 };
@@ -193,7 +191,6 @@ pub struct BuildingApp {
     current_icon: Option<String>,
     /// `$ODICTINPUTS` / `$ODICTOUTPUTS`
     chain_index: Option<FactoryIndex>,
-    model_viewer: Option<ModelViewer>,
     picker_seam: PickerSeam,
     quick_root_override: Option<PathBuf>,
     export_root_override: Option<PathBuf>,
@@ -407,7 +404,6 @@ impl BuildingApp {
             model: None,
             current_icon: None,
             chain_index: None,
-            model_viewer: None,
             picker_seam: PickerSeam::default(),
             quick_root_override: None,
             export_root_override: None,
@@ -490,6 +486,7 @@ impl BuildingApp {
             .map(|ms| self.started + Duration::from_millis(ms));
         loop {
             self.poll_loader();
+            crate::model_viewer::update_button(&self.form, &self.resources, "$BTMODELVIEW");
             if self.opts.exit_after_bind && self.bound_once {
                 self.quit = true;
             }
@@ -509,9 +506,6 @@ impl BuildingApp {
                     break;
                 }
             }
-        }
-        if let Some(mut viewer) = self.model_viewer.take() {
-            viewer.close();
         }
         self.write_report();
         crate::app::remember_editor_session(self.form.hwnd, self.lang);

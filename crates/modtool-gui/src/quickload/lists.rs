@@ -7,12 +7,9 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use modtool_core::asset_xml::{Document, NodeId};
-use modtool_core::autoit::autoit_int;
-use modtool_features::editors_objects::default_allocation_for_template;
+use modtool_core::autoit::{autoit_int, read_text};
 use modtool_features::modmanager::CompatibilityList;
 
-use super::editor_of_template;
 use crate::form::{Lang, translate};
 use crate::object_icon::IconContext;
 use crate::packaging::MOD_GUID_BASE;
@@ -93,10 +90,8 @@ fn folders_starting_with(editor_files: &Path, start: &str) -> Vec<String> {
 }
 
 fn list_lines(folder: &Path) -> Option<Vec<String>> {
-    let bytes = fs::read(folder.join("xml.list")).ok()?;
-    let text = String::from_utf8_lossy(&bytes);
-    let lines = text.trim_start_matches('\u{feff}').lines();
-    Some(lines.map(str::to_owned).collect())
+    let text = read_text(folder.join("xml.list")).ok()?;
+    Some(text.lines().map(str::to_owned).collect())
 }
 
 /// The folders of a filter: names separated by `;`. `#x` stands for the
@@ -243,6 +238,7 @@ pub fn write_results(
 
 /// Reads rows and what they show about an object.
 pub(super) struct Lists<'a> {
+    /// Where the folders of the current filter are.
     pub editor_files: PathBuf,
     pub icons: IconContext<'a>,
     compatibility: CompatibilityList,
@@ -267,6 +263,11 @@ impl<'a> Lists<'a> {
         }
     }
 
+    /// The `EditorFiles` with all objects.
+    pub fn library(&self) -> PathBuf {
+        super::editor_files(self.icons.resources, "")
+    }
+
     /// Call after deleting mod files.
     pub fn forget_mods(&mut self) {
         self.modded = OnceCell::new();
@@ -275,7 +276,7 @@ impl<'a> Lists<'a> {
     fn is_modded(&self, guid: &str) -> bool {
         self.modded
             .get_or_init(|| {
-                mod_files(&self.editor_files)
+                mod_files(&self.library())
                     .iter()
                     .filter_map(|name| Some(name.split_once(' ')?.0.to_owned()))
                     .collect()
@@ -288,76 +289,11 @@ impl<'a> Lists<'a> {
         if let Some(template) = self.templates.borrow().get(guid) {
             return template.clone();
         }
-        let template = self
-            .read(guid, |document, asset| {
-                let node = document.find_path(asset, &["Template"])?;
-                document.text_content(node).map(|text| text.trim().to_owned())
-            })
-            .unwrap_or_default();
+        let template = self.icons.template_of(guid);
         self.templates
             .borrow_mut()
             .insert(guid.to_owned(), template.clone());
         template
-    }
-
-    /// Read an object from the loaded data, or from its file while the data is
-    /// still being loaded.
-    fn read<T>(
-        &self,
-        guid: &str,
-        read: impl Fn(&Document, NodeId) -> Option<T>,
-    ) -> Option<T> {
-        if let Some(loaded) = self.icons.loaded {
-            let record = loaded.find_object(guid)?;
-            let node = loaded
-                .index
-                .node_for_record(record, &loaded.catalog.assets[record])?;
-            return read(&loaded.document, node);
-        }
-        let path = crate::item_preview::object_file(&self.editor_files, guid)?;
-        let document = Document::parse_bytes(&fs::read(path).ok()?).ok()?;
-        let asset = modtool_anno::catalog::asset_definition_nodes(&document)
-            .into_iter()
-            .next()?;
-        read(&document, asset)
-    }
-
-    /// `_GETREGION_XML($ID, 1)` (47339): the regions of an object, for items
-    /// where they are equipped.
-    fn region(&self, guid: &str) -> String {
-        let template = self.template(guid);
-        let text = |path: &[&str]| {
-            self.read(guid, |document, asset| {
-                let node = document.find_path(asset, path)?;
-                document.text_content(node).map(|text| text.trim().to_owned())
-            })
-            .filter(|text| !text.is_empty())
-        };
-        let lang = self.icons.lang;
-        if editor_of_template(&template) == Some(4) {
-            let allocation = text(&["Values", "Item", "Allocation"])
-                .or_else(|| default_allocation_for_template(&template).map(str::to_owned));
-            return translate(lang, &allocation.unwrap_or_default());
-        }
-        let regions = text(&["Values", "Product", "AssociatedRegion"])
-            .or_else(|| text(&["Values", "Building", "AssociatedRegions"]))
-            .or_else(|| contains(&template, "_arc").then(|| "Arctic".to_owned()))
-            .unwrap_or_default();
-        let regions: Vec<String> = regions
-            .split(';')
-            .map(|region| translate(lang, region))
-            .collect();
-        regions.join(", ")
-    }
-
-    /// `GETRARITY_INTERNAL` (47274): the rarity, or the template.
-    fn rarity(&self, guid: &str) -> String {
-        let rarity = self.read(guid, |document, asset| {
-            let node = document.find_path(asset, &["Values", "Item", "Rarity"])?;
-            document.text_content(node).map(|text| text.trim().to_owned())
-        });
-        let text = rarity.unwrap_or_else(|| self.template(guid));
-        translate(self.icons.lang, &text)
     }
 
     /// The rows of folder `tag` (counted from 1), or of all folders for 0 and
@@ -402,8 +338,8 @@ impl<'a> Lists<'a> {
                     continue;
                 }
                 rows.push(Row {
-                    region: self.region(&guid),
-                    rarity: self.rarity(&guid),
+                    region: self.icons.region_of(&guid),
+                    rarity: self.icons.rarity_of(&guid),
                     name,
                     guid,
                     supported,
@@ -494,7 +430,10 @@ mod tests {
         let mut texts = GameTexts::default();
         texts.insert("1", "Fish");
         texts.insert("2", "Wood");
-        let resources = Resources::default();
+        let resources = Resources {
+            editor_files: Some(editor_files.to_path_buf()),
+            ..Resources::default()
+        };
         let icons = IconContext {
             loaded: None,
             resources: &resources,

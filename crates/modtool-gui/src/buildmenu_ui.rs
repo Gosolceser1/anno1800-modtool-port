@@ -26,7 +26,7 @@ use crate::form::translate;
 use crate::form_data_extra;
 use crate::icon_ui::open_image_file_dialog;
 use crate::infomsg_ui::InfoMsgOptions;
-use crate::iteminfo_ui::resolve_icon_path;
+use crate::object_icon::resolve_icon_path;
 use crate::loader::LoadedCatalog;
 use crate::menu_panel::{add_custom_names, menu_layout};
 use crate::native::{

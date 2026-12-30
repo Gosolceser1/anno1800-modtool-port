@@ -1,10 +1,8 @@
 //! The controls of `QUICKLOAD` (46521-46650).
 
 use super::preview;
-use crate::form::{
-    COL_BACKCOLOR, COL_GREEN, COL_RED, COL_YELLOW, Condition, ControlSpec, FontSpec, Kind, Rect,
-    translation_de,
-};
+use crate::control_table::{Table, bookman, set_tip};
+use crate::form::{COL_BACKCOLOR, COL_GREEN, COL_RED, COL_YELLOW, ControlSpec, Kind, Rect};
 
 pub(super) const LIST: &str = "$QPICKLIST1";
 pub(super) const SEARCH: &str = "$ISEARCH";
@@ -37,112 +35,11 @@ pub(super) const FOLDERS: [&str; 12] = [
     "$QL_BTN[11]",
 ];
 
-pub(super) const fn bookman(pt: f32, weight: u16) -> FontSpec {
-    FontSpec::new(pt, weight, "Bookman Old Style")
-}
-
-/// Collects the control table.
-#[derive(Default)]
-pub(super) struct Specs(Vec<ControlSpec>);
-
-impl Specs {
-    pub fn add(
-        &mut self,
-        kind: Kind,
-        var: &'static str,
-        text: &'static str,
-        rect: Rect,
-        font: FontSpec,
-    ) -> &mut ControlSpec {
-        let instance = Box::leak(format!("QL-{}", self.0.len()).into_boxed_str());
-        self.0.push(ControlSpec {
-            instance,
-            line: 46485,
-            function: "QUICKLOAD",
-            kind,
-            var,
-            text_key: text,
-            text_en: text,
-            text_de: translation_de(text).unwrap_or(text),
-            rect,
-            style_value: -1,
-            style_expr: "",
-            exstyle_value: -1,
-            exstyle_expr: "",
-            parent: "",
-            image: "",
-            images: &[],
-            dynamic_image: false,
-            tooltip_key: "",
-            tooltip_en: "",
-            tooltip_de: "",
-            font,
-            fg: -1,
-            bg: -3,
-            visible: true,
-            enabled: true,
-            checked: false,
-            condition: Condition::None,
-            init_kinds: &[],
-            init_lines: &[],
-        });
-        self.0.last_mut().expect("just added")
-    }
-
-    fn button(
-        &mut self,
-        var: &'static str,
-        text: &'static str,
-        rect: Rect,
-        font: FontSpec,
-    ) -> &mut ControlSpec {
-        self.add(Kind::Button, var, text, rect, font)
-    }
-
-    /// A button with `BS_BITMAP`.
-    pub fn picture_button(
-        &mut self,
-        var: &'static str,
-        tip: &'static str,
-        rect: Rect,
-        image: &'static str,
-    ) -> &mut ControlSpec {
-        let button = self.button(var, "", rect, FontSpec::new(8.25, 400, "MS Shell Dlg"));
-        button.style_value = 0x80;
-        button.image = image;
-        set_tip(button, tip);
-        button
-    }
-
-    /// `CREATEWINDOW` (67711)
-    fn frame(&mut self, width: i32) {
-        let bottom = HEIGHT - 16;
-        for (image, rect) in [
-            ("top_clear.bmp", Rect::new(0, 0, width, 40)),
-            ("back_w.bmp", Rect::new(0, 40, 4, HEIGHT - 40)),
-            ("back_e.bmp", Rect::new(width - 4, 40, 4, HEIGHT - 40)),
-            ("back_s.bmp", Rect::new(0, HEIGHT - 4, width, 4)),
-            ("back_sw.bmp", Rect::new(0, bottom, 16, 16)),
-            ("back_se.bmp", Rect::new(width - 16, bottom, 16, 16)),
-            ("back_nw.bmp", Rect::new(0, 0, 16, 16)),
-            ("back_ne.bmp", Rect::new(width - 16, 0, 16, 16)),
-        ] {
-            self.add(Kind::Pic, "", "", rect, bookman(10.0, 200)).image = image;
-        }
-    }
-}
-
-fn set_tip(control: &mut ControlSpec, tip: &'static str) {
-    control.tooltip_key = tip;
-    control.tooltip_en = tip;
-    control.tooltip_de = translation_de(tip).unwrap_or(tip);
-}
-
 /// `editors`: with a button per editor; `with_preview`: 360 pixels wider.
 pub(super) fn controls(editors: bool, multi: bool, with_preview: bool) -> Vec<ControlSpec> {
     let x = if with_preview { preview::WIDTH } else { 0 };
-    let mut specs = Specs::default();
-    specs.frame(WIDTH + x);
+    let mut specs = Table::new("QUICKLOAD", 46485);
+    specs.window_frame(WIDTH + x, HEIGHT);
     let names = [
         "Products",
         "Farms",
@@ -225,7 +122,7 @@ pub(super) fn controls(editors: bool, multi: bool, with_preview: bool) -> Vec<Co
     if with_preview {
         preview::add_controls(&mut specs);
     }
-    specs.0
+    specs.controls
 }
 
 #[cfg(test)]

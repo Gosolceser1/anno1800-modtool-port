@@ -10,12 +10,12 @@ use modtool_mods::{Guid, ModMetadata};
 use windows_sys::Win32::Foundation::HWND;
 
 use crate::app::APP_TITLE;
-use crate::finder_ui::{FinderCatalog, FinderEntry};
 use crate::form::Lang;
 use crate::loader::LoadedCatalog;
 use crate::native::{NativeForm, message_box};
 use crate::object_icon::{DEFAULT_BACKDROP, IconContext};
 use crate::packaging::{ASSETS_XML_RELATIVE_PATH, LANGUAGE_TEXT_FILES, MODTOOL_TAG_FILE};
+use crate::popups::Choice;
 use crate::resources::Resources;
 use crate::texts::GameTexts;
 
@@ -26,20 +26,6 @@ pub(crate) struct Tools<'a> {
     pub resources: &'a Resources,
     pub texts: &'a GameTexts,
     pub loaded: Option<&'a LoadedCatalog>,
-}
-
-/// Arguments of [`Tools::choose`]; `title` and `subtitle` are translated.
-pub(crate) struct Choice<'a> {
-    pub title: &'a str,
-    pub subtitle: &'a str,
-    pub entries: &'a [String],
-    /// Rows to choose; 1000 and more: any number, 0 and less: only show.
-    pub numsel: i32,
-    pub checkboxes: i32,
-    pub width: i32,
-    pub height: i32,
-    pub sort: bool,
-    pub regions: bool,
 }
 
 impl Tools<'_> {
@@ -220,50 +206,11 @@ impl Tools<'_> {
         }
     }
 
-    /// Catalog entries for `GLOBALFINDER` seeded from the loaded catalog
-    /// (guid, translated/asset name, effective template); falls back to the
-    /// `EditorFiles` `xml.list` catalog when no catalog is loaded.
-    pub(crate) fn finder_catalog(&self) -> FinderCatalog {
-        let mut entries: Vec<FinderEntry> = Vec::new();
-        if let Some(loaded) = &self.loaded {
-            for asset in &loaded.catalog.assets {
-                let guid = asset.guid.trim();
-                if guid.is_empty() {
-                    continue;
-                }
-                let translated = self.texts.text_for_id(guid);
-                let text = if translated != guid {
-                    translated
-                } else if !asset.name.trim().is_empty() {
-                    asset.name.trim().to_owned()
-                } else {
-                    guid.to_owned()
-                };
-                let template = if !asset.effective_template.trim().is_empty() {
-                    Some(asset.effective_template.trim().to_owned())
-                } else if !asset.template.trim().is_empty() {
-                    Some(asset.template.trim().to_owned())
-                } else {
-                    None
-                };
-                entries.push(FinderEntry {
-                    guid: guid.to_owned(),
-                    text,
-                    template,
-                });
-            }
-        }
-        if entries.is_empty() {
-            return FinderCatalog::from_resources(self.resources, self.lang, true);
-        }
-        FinderCatalog::from_entries(entries, true)
-    }
-
     /// `QREFRESHLIST` (46973) for a list of an editor: the objects in some
     /// `EditorFiles` folders as `Name|GUID` rows.
     pub(crate) fn show_folders(&self, form: &NativeForm, list: &str, folders: &[&str]) {
         let _wait = WaitCursor::new();
-        let hide = crate::quickload::hide_unsupported_setting(self.resources);
+        let hide = crate::quickload::hide_unsupported(self.resources);
         let compatible = crate::modman_ui::icon_compatibility(self.resources);
         let mut rows: Vec<[String; 2]> = Vec::new();
         for folder in folders {
@@ -401,36 +348,13 @@ impl Tools<'_> {
 
     /// `QUICKCHOICE` (45681): the chosen GUIDs, `None` when cancelled.
     pub(crate) fn choose(&self, choice: &Choice<'_>) -> Option<Vec<String>> {
-        let region_of = |guid: &str| {
-            crate::effectlist_ui::object_region(self.lang, self.loaded, guid).replace(", ", ";")
+        let context = IconContext {
+            loaded: self.loaded,
+            resources: self.resources,
+            texts: self.texts,
+            lang: self.lang,
         };
-        let choice = crate::choice::QuickChoice::open(
-            crate::choice::QuickChoiceParams {
-                parent: self.hwnd,
-                lang: self.lang,
-                title0: choice.title,
-                title1: choice.subtitle,
-                choices: choice.entries,
-                numsel: choice.numsel,
-                checkboxes: choice.checkboxes,
-                width: choice.width,
-                height: choice.height,
-                sort: choice.sort,
-                single: 0,
-                show_regions: choice.regions,
-                region_of: choice.regions.then_some(&region_of),
-                texts: self.texts,
-            },
-            self.resources,
-        );
-        match choice {
-            Ok(choice) => crate::effectlist_ui::run_choice_until_done(choice, self.hwnd)
-                .map(|result| result.split('|').map(str::to_owned).collect()),
-            Err(error) => {
-                eprintln!("warning: QUICKCHOICE: {error}");
-                None
-            }
-        }
+        crate::popups::choose(self.hwnd, &context, choice)
     }
 }
 

@@ -3,10 +3,10 @@
 use windows_sys::Win32::UI::WindowsAndMessaging::{SendMessageW, WM_SETFONT};
 
 use super::lists::Lists;
-use super::controls::{Specs, bookman};
+use crate::control_table::{Table, bookman};
 use crate::form::{FontSpec, Kind, Rect, translate};
 use crate::item_preview::{
-    Place, Property, build, load_properties, loaded_document, object_file, read_document,
+    Place, Property, build, load_properties, document_of, object_file, read_document,
 };
 use crate::native::NativeForm;
 use crate::object_icon::DEFAULT_BACKDROP;
@@ -19,7 +19,7 @@ const FRAME: [&str; 4] = ["$FRAME_T", "$FRAME_B", "$FRAME_L", "$FRAME_R"];
 const HEADER: [&str; 4] = ["$PREVICON", "$BKLABEL", "$PREVNAME", "$PREVKIND"];
 
 /// The hidden controls. The original creates them for every object.
-pub(super) fn add_controls(specs: &mut Specs) {
+pub(super) fn add_controls(specs: &mut Table) {
     let frame = [
         Rect::new(13, 51, 357, 1),
         Rect::new(13, 595, 357, 1),
@@ -71,7 +71,10 @@ impl Strip {
         let icons = &lists.icons;
         let Some(document) = object_file(&lists.library(), guid)
             .and_then(|path| read_document(&path))
-            .or_else(|| loaded_document(icons.loaded?, guid))
+            .or_else(|| {
+                let loaded = icons.loaded?;
+                document_of(loaded, loaded.node_of(loaded.find_object(guid)?)?)
+            })
         else {
             return;
         };
