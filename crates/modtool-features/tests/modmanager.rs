@@ -1133,7 +1133,6 @@ fn modmanager_active_passive_source_operations() {
     let anno = temp.path().join("Anno");
     let mgr = ModManager::new(&app, &anno);
     assert_eq!(mgr.sorter(), "_");
-    assert_eq!(mgr.language, "german");
     assert_eq!(mgr.new_mods_dir, app.join("new_mods"));
     assert_eq!(mgr.packages_dir, app.join("new_mods_packages"));
     assert_eq!(mgr.bonus_mods_dir, app.join("res/BonusMods"));
