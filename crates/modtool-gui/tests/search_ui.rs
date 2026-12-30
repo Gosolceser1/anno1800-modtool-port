@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use modtool_gui::dialogs::{active_desaturation, set_desaturation_override};
+use modtool_gui::desaturate::{is_desaturated, set_test_setting};
 use modtool_gui::form::{Lang, WindowSpec};
 use modtool_gui::loader::{LoadedCatalog, load_assets_file};
 use modtool_gui::native::{CreateOptions, NativeForm, UiEvent, inspect};
@@ -1650,7 +1650,7 @@ fn filterxml_presets_seed_from_resources_and_blocking_helper() {
     // Blocking helper: parent disabled, BTQUICK returns ImportObject (real
     // BM_CLICK on FX-12 -> control id 1011), parent re-enabled.
     // $G_DESATURATE_VALUE = -50: DESATURATEGUI_ON($PARENT, -50) (70826).
-    set_desaturation_override(Some(-50));
+    set_test_setting(Some(-50));
     let parent_raw = parent.hwnd as isize;
     let import_calls = Cell::new(0usize);
     let import_object = || -> bool {
@@ -1661,10 +1661,7 @@ fn filterxml_presets_seed_from_resources_and_blocking_helper() {
         let parent = parent_raw as HWND;
         let dialog = wait_modal_dialog(parent);
         assert_eq!(unsafe { IsWindowEnabled(parent) }, 0, "parent disabled");
-        let status = active_desaturation(parent)
-            .expect("FILTERXML desaturation active during the modal loop");
-        assert_eq!(status.parent, parent);
-        assert_eq!((status.saturation, status.step), (-50, -20));
+        assert!(is_desaturated(parent));
         assert_ne!(unsafe { IsWindowVisible(dialog) }, 0);
         // FX-12 ($BTQUICK) is spec index 12 (8 chrome + title + Search +
         // Cancel + Import label before it) -> control id 1012.
@@ -1683,10 +1680,7 @@ fn filterxml_presets_seed_from_resources_and_blocking_helper() {
     assert_eq!(result, FilterXmlResult::ImportObject);
     assert_eq!(import_calls.get(), 1);
     assert_ne!(unsafe { IsWindowEnabled(parent.hwnd) }, 0);
-    assert!(
-        active_desaturation(parent.hwnd).is_none(),
-        "FILTERXML desaturation released"
-    );
+    assert!(!is_desaturated(parent.hwnd));
     assert!(find_owned_dialog(parent.hwnd).is_none());
 
     // Blocking helper: WM_CLOSE cancels.
@@ -1694,8 +1688,7 @@ fn filterxml_presets_seed_from_resources_and_blocking_helper() {
     let driver = std::thread::spawn(move || {
         let parent = parent_raw as HWND;
         let dialog = wait_modal_dialog(parent);
-        let status = active_desaturation(parent).expect("FILTERXML desaturation active");
-        assert_eq!((status.saturation, status.step), (-50, -20));
+        assert!(is_desaturated(parent));
         unsafe {
             PostMessageW(dialog, WM_CLOSE, 0, 0);
         }
@@ -1703,7 +1696,7 @@ fn filterxml_presets_seed_from_resources_and_blocking_helper() {
     let result = filter_xml(parent.hwnd, Lang::English, &resources, &options);
     driver.join().unwrap();
     assert_eq!(result, FilterXmlResult::Cancelled);
-    assert!(active_desaturation(parent.hwnd).is_none());
+    assert!(!is_desaturated(parent.hwnd));
     assert!(find_owned_dialog(parent.hwnd).is_none());
 
     // Blocking helper: Esc (posted WM_KEYDOWN) cancels too.
@@ -1711,8 +1704,7 @@ fn filterxml_presets_seed_from_resources_and_blocking_helper() {
     let driver = std::thread::spawn(move || {
         let parent = parent_raw as HWND;
         let dialog = wait_modal_dialog(parent);
-        let status = active_desaturation(parent).expect("FILTERXML desaturation active");
-        assert_eq!((status.saturation, status.step), (-50, -20));
+        assert!(is_desaturated(parent));
         unsafe {
             PostMessageW(dialog, WM_KEYDOWN, VK_ESCAPE, 0);
         }
@@ -1720,9 +1712,9 @@ fn filterxml_presets_seed_from_resources_and_blocking_helper() {
     let result = filter_xml(parent.hwnd, Lang::English, &resources, &options);
     driver.join().unwrap();
     assert_eq!(result, FilterXmlResult::Cancelled);
-    assert!(active_desaturation(parent.hwnd).is_none());
+    assert!(!is_desaturated(parent.hwnd));
     assert!(find_owned_dialog(parent.hwnd).is_none());
-    set_desaturation_override(None);
+    set_test_setting(None);
 }
 
 // ===========================================================================

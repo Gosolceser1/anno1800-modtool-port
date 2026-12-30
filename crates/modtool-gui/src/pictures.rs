@@ -9,7 +9,7 @@ use image::imageops::{self, FilterType};
 use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
     BITMAP, BITMAPINFO, BITMAPINFOHEADER, CreateDIBSection, DIB_RGB_COLORS, DeleteObject, GetDC,
-    GetDIBits, GetObjectW, HBITMAP, ReleaseDC,
+    GetDIBits, GetObjectW, HBITMAP, ReleaseDC, SetDIBitsToDevice,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     BM_GETIMAGE, BM_SETIMAGE, CopyImage, GetWindowRect, IMAGE_BITMAP, LR_CREATEDIBSECTION,
@@ -140,6 +140,35 @@ pub fn pixels(bitmap: HBITMAP) -> Option<RgbaImage> {
         pixel.0.swap(0, 2);
     }
     (lines == height).then_some(image)
+}
+
+/// Draws straight onto a window, also from another thread. The window forgets
+/// it when it paints itself.
+pub fn draw(window: HWND, (x, y): (i32, i32), image: &RgbaImage) {
+    let (width, height) = image.dimensions();
+    let mut bits = image.as_raw().clone();
+    for pixel in bits.chunks_exact_mut(4) {
+        pixel.swap(0, 2);
+    }
+    let info = bitmap_info(width as i32, height as i32);
+    unsafe {
+        let screen = GetDC(window);
+        SetDIBitsToDevice(
+            screen,
+            x,
+            y,
+            width,
+            height,
+            0,
+            0,
+            0,
+            height,
+            bits.as_ptr().cast(),
+            &info,
+            DIB_RGB_COLORS,
+        );
+        ReleaseDC(window, screen);
+    }
 }
 
 /// 32 bits per pixel, first row on top.

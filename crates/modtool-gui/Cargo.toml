@@ -11,7 +11,7 @@ path = "src/main.rs"
 
 [dependencies]
 tempfile.workspace = true
-image = { version = "0.25", default-features = false, features = ["bmp", "jpeg", "png"] }
+image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png"] }
 modtool-anno = { path = "../modtool-anno" }
 modtool-core = { path = "../modtool-core" }
 modtool-features = { path = "../modtool-features" }

@@ -9,10 +9,10 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     SetForegroundWindow, WM_CLOSE, WindowFromPoint,
 };
 
-use crate::dialogs::ModalDesaturation;
+use crate::desaturate::ModalDesaturation;
 use crate::form::Lang;
 use crate::native::{
-    CreateOptions, ModalParentGuard, NativeForm, UiEvent, drain_events, pump_messages,
+    CreateOptions, NativeForm, UiEvent, drain_events, pump_messages,
 };
 use crate::resources::Resources;
 
@@ -64,8 +64,7 @@ pub fn create_form(
 /// meanwhile closes the window first.
 pub fn run<D: ToolDialog>(mut dialog: D, parent: HWND, resources: &Resources) -> D {
     let parent_alive = !parent.is_null() && unsafe { IsWindow(parent) } != 0;
-    let desaturation = parent_alive.then(|| ModalDesaturation::on(parent, resources));
-    let guard = ModalParentGuard::disable(parent);
+    let desaturation = ModalDesaturation::on(parent, resources);
     let _ = drain_events();
     dialog.form().show();
     dialog.form().foreground();
@@ -90,7 +89,6 @@ pub fn run<D: ToolDialog>(mut dialog: D, parent: HWND, resources: &Resources) ->
             dialog.idle();
         }
     }
-    drop(guard);
     drop(desaturation);
     dialog.form().hide();
     if parent_alive {

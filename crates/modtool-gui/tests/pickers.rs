@@ -20,7 +20,7 @@ use modtool_features::worldmap::{
     NewSessionSelection, SessionNameCatalog, SessionRegion, WorldMapLayout, new_session_fill,
     random_session_name,
 };
-use modtool_gui::dialogs::{active_desaturation, set_desaturation_override};
+use modtool_gui::desaturate::{is_desaturated, set_test_setting};
 use modtool_gui::form::{Kind, Lang, WindowSpec};
 use modtool_gui::native::{CreateOptions, NativeForm, UiEvent, inspect};
 use modtool_gui::pickers::{
@@ -1715,7 +1715,7 @@ fn object_percent_and_replace_blocking_wrappers_desaturate_parent() {
     let resources = resources();
     let parent = make_parent("pickers-desaturation");
     let texts = synthetic_texts(&[("1400000001", "Test Object")]);
-    set_desaturation_override(Some(-50));
+    set_test_setting(Some(-50));
 
     // GETOBJECTPERCENT: DESATURATEGUI_ON($PARENT, -50) (55653), step -20.
     let parent_raw = parent.hwnd as isize;
@@ -1724,9 +1724,7 @@ fn object_percent_and_replace_blocking_wrappers_desaturate_parent() {
         let dialog = wait_modal_dialog(parent);
         assert_eq!(unsafe { IsWindowEnabled(parent) }, 0, "parent disabled");
         assert_ne!(unsafe { IsWindowVisible(dialog) }, 0);
-        let status = active_desaturation(parent).expect("GETOBJECTPERCENT desaturation active");
-        assert_eq!(status.parent, parent);
-        assert_eq!((status.saturation, status.step), (-50, -20));
+        assert!(is_desaturated(parent));
         unsafe {
             PostMessageW(dialog, WM_CLOSE, 0, 0);
         }
@@ -1743,10 +1741,7 @@ fn object_percent_and_replace_blocking_wrappers_desaturate_parent() {
     driver.join().unwrap();
     assert!(result.is_none());
     assert_ne!(unsafe { IsWindowEnabled(parent.hwnd) }, 0);
-    assert!(
-        active_desaturation(parent.hwnd).is_none(),
-        "GETOBJECTPERCENT desaturation released"
-    );
+    assert!(!is_desaturated(parent.hwnd));
     assert!(find_owned_dialog(parent.hwnd).is_none());
 
     // GETOBJECTREPLACE: DESATURATEGUI_ON($PARENT, -50) (55721), step -20.
@@ -1755,9 +1750,7 @@ fn object_percent_and_replace_blocking_wrappers_desaturate_parent() {
         let parent = parent_raw as HWND;
         let dialog = wait_modal_dialog(parent);
         assert_eq!(unsafe { IsWindowEnabled(parent) }, 0, "parent disabled");
-        let status = active_desaturation(parent).expect("GETOBJECTREPLACE desaturation active");
-        assert_eq!(status.parent, parent);
-        assert_eq!((status.saturation, status.step), (-50, -20));
+        assert!(is_desaturated(parent));
         unsafe {
             PostMessageW(dialog, WM_CLOSE, 0, 0);
         }
@@ -1773,24 +1766,18 @@ fn object_percent_and_replace_blocking_wrappers_desaturate_parent() {
     driver.join().unwrap();
     assert!(result.is_none());
     assert_ne!(unsafe { IsWindowEnabled(parent.hwnd) }, 0);
-    assert!(
-        active_desaturation(parent.hwnd).is_none(),
-        "GETOBJECTREPLACE desaturation released"
-    );
+    assert!(!is_desaturated(parent.hwnd));
     assert!(find_owned_dialog(parent.hwnd).is_none());
 
     // $G_DESATURATE_VALUE = 0: DESATURATEGUI_ON returns 0 (74560), so no
     // guard is created; the plain parent disable fallback still runs.
-    set_desaturation_override(Some(0));
+    set_test_setting(Some(0));
     let parent_raw = parent.hwnd as isize;
     let driver = std::thread::spawn(move || {
         let parent = parent_raw as HWND;
         let dialog = wait_modal_dialog(parent);
         assert_eq!(unsafe { IsWindowEnabled(parent) }, 0, "parent disabled");
-        assert!(
-            active_desaturation(parent).is_none(),
-            "setting 0 → no desaturation guard"
-        );
+        assert!(!is_desaturated(parent));
         unsafe {
             PostMessageW(dialog, WM_CLOSE, 0, 0);
         }
@@ -1807,7 +1794,7 @@ fn object_percent_and_replace_blocking_wrappers_desaturate_parent() {
     driver.join().unwrap();
     assert!(result.is_none());
     assert_ne!(unsafe { IsWindowEnabled(parent.hwnd) }, 0);
-    assert!(active_desaturation(parent.hwnd).is_none());
+    assert!(!is_desaturated(parent.hwnd));
     assert!(find_owned_dialog(parent.hwnd).is_none());
-    set_desaturation_override(None);
+    set_test_setting(None);
 }

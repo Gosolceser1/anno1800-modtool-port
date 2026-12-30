@@ -1619,12 +1619,15 @@ pub fn icon_destination_path(modgraphics_dir: &Path, source: &Path) -> PathBuf {
         .join(format!("{stem}.png"))
 }
 
-fn open_image_file_dialog(owner: HWND, initial_dir: &Path, title: &str) -> Option<PathBuf> {
+/// `filter` holds pairs of name and pattern, each ended by a zero character.
+pub(crate) fn open_image_file_dialog(
+    owner: HWND,
+    initial_dir: &Path,
+    title: &str,
+    filter: &str,
+) -> Option<PathBuf> {
     let mut file = [0u16; 1024];
-    let filter: Vec<u16> =
-        "Images (*.png;*.bmp;*.jpg;*.tga;*.gif)\0*.png;*.bmp;*.jpg;*.tga;*.gif\0All files (*.*)\0*.*\0\0"
-            .encode_utf16()
-            .collect();
+    let filter = wide(filter);
     let title_wide = wide(title);
     let dir_text = initial_dir.to_string_lossy().into_owned();
     let dir_wide = wide(&dir_text);
@@ -1692,7 +1695,13 @@ pub fn plan_item_image(
                 .join("2kimages")
                 .join("main")
                 .join("3dicons");
-            open_image_file_dialog(parent, &initial, &translate(lang, "Choose image"))?
+            open_image_file_dialog(
+                parent,
+                &initial,
+                &translate(lang, "Choose image"),
+                "Images (*.png;*.bmp;*.jpg;*.tga;*.gif)\0*.png;*.bmp;*.jpg;*.tga;*.gif\0\
+                 All files (*.*)\0*.*\0",
+            )?
         }
     };
     let destination = icon_destination_path(&modgraphics, &source);
@@ -2362,9 +2371,6 @@ pub struct GenIconOptions {
     /// `$PARENT` / `GETPARENTGUI()`: owner of the F38 overlay and window
     /// disabled while it is open (`None` = no owner and nothing to disable).
     pub parent: Option<HWND>,
-    /// `$G_GUI_X/$G_GUI_Y` origin for the source's default `-1, -1` position
-    /// (63162–63163); `None` = centred 1600×692 editor origin.
-    pub editor_origin: Option<(i32, i32)>,
     /// Create the real F38 progress overlay (default `true`). `false` runs
     /// headless (no window; the hook is never called).
     pub show_progress: bool,
@@ -2376,7 +2382,6 @@ impl Default for GenIconOptions {
     fn default() -> Self {
         Self {
             parent: None,
-            editor_origin: None,
             show_progress: true,
             progress_hook: None,
         }
@@ -2392,12 +2397,6 @@ impl GenIconOptions {
     /// Set `$PARENT` (overlay owner and disabled window).
     pub fn with_parent(mut self, parent: HWND) -> Self {
         self.parent = Some(parent);
-        self
-    }
-
-    /// Set the editor origin used for the default F38 position.
-    pub fn with_editor_origin(mut self, origin: (i32, i32)) -> Self {
-        self.editor_origin = Some(origin);
         self
     }
 
@@ -2470,7 +2469,7 @@ pub fn generate_icon_library_with_resources(
 }
 
 /// [`generate_icon_library_with_resources`] with explicit F38 overlay
-/// options (`parent`, `editor_origin`, `show_progress`, `progress_hook`).
+/// options (`parent`, `show_progress`, `progress_hook`).
 ///
 /// The F38 [`ProgressOverlay`] (`ProgressKind::Main`, 460×87, topmost) is
 /// opened before the backend runs (`_PROGRESSON`, 43152 → 63160–63186) with
@@ -2522,7 +2521,6 @@ pub fn generate_icon_library_with_options(
         let main_text = translate(lang, "Creating icon library...");
         let mut progress = ProgressOptions::main(main_text, r"in .\Icons");
         progress.parent = options.parent;
-        progress.editor_origin = options.editor_origin;
         match ProgressOverlay::open(&progress, resources) {
             Ok(opened) => {
                 if let Some(hook) = hook.as_mut() {

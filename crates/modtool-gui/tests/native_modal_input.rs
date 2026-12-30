@@ -678,7 +678,7 @@ const TEST_MENUS: &[MenuSpec] = &[MenuSpec {
 
 #[test]
 fn menu_items_show_their_picture() {
-    let mut form = create_form(
+    let form = create_form(
         &OWNER_WINDOW,
         vec![control(
             "I0001",
@@ -695,18 +695,15 @@ fn menu_items_show_their_picture() {
             ..CreateOptions::default()
         },
     );
-    form.set_menu_pictures(
-        &resources(),
-        &[
-            ("$M_BM_ADDMODERATE", "flag_moderate.bmp"),
-            ("$M_BM_ADDCOLONY", "missing.bmp"),
-        ],
-    );
-    let picture = |var: &str| form.menu_item_bitmap("$MSESSIONCONTEXT", form.menu_items[var]);
-    let flag = picture("$M_BM_ADDMODERATE").unwrap();
+    let shown = |var: &str| form.menu_item_bitmap("$MSESSIONCONTEXT", form.menu_items[var]);
+    let file = resources().res_file("flag_moderate.bmp").unwrap();
+    form.set_menu_picture("$M_BM_ADDMODERATE", Some(&file));
+    form.set_menu_picture("$M_BM_ADDCOLONY", Some(&file));
+    form.set_menu_picture("$M_BM_ADDCOLONY", None);
+    let flag = shown("$M_BM_ADDMODERATE").unwrap();
     assert_eq!(inspect::bitmap_dimensions(flag), Some((32, 32)));
-    assert_eq!(picture("$M_BM_ADDCOLONY"), None);
-    assert_eq!(picture("$M_BM_DELETE"), None);
+    assert_eq!(shown("$M_BM_ADDCOLONY"), None);
+    assert_eq!(shown("$M_BM_DELETE"), None);
     drop(form);
     assert!(!bitmap_valid(flag));
 }

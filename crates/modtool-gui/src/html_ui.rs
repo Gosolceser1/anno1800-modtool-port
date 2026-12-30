@@ -256,11 +256,11 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CallWindowProcW, DLGC_WANTARROWS, DLGC_WANTCHARS, DefWindowProcW, GWL_EXSTYLE, GWLP_WNDPROC,
-    GetClientRect, GetDlgCtrlID, GetParent, GetScrollInfo, GetSystemMetrics, GetWindowLongPtrW,
+    GetClientRect, GetDlgCtrlID, GetParent, GetScrollInfo, GetWindowLongPtrW,
     HWND_NOTOPMOST, HWND_TOPMOST, IsWindow, PostMessageW, SB_BOTTOM, SB_HORZ, SB_LINEDOWN,
     SB_LINELEFT, SB_LINERIGHT, SB_LINEUP, SB_PAGEDOWN, SB_PAGELEFT, SB_PAGERIGHT, SB_PAGEUP,
     SB_THUMBPOSITION, SB_THUMBTRACK, SB_TOP, SB_VERT, SCROLLINFO, SIF_DISABLENOSCROLL, SIF_PAGE,
-    SIF_POS, SIF_RANGE, SIF_TRACKPOS, SM_CXSCREEN, SM_CYSCREEN, SWP_NOACTIVATE, SWP_NOMOVE,
+    SIF_POS, SIF_RANGE, SIF_TRACKPOS, SWP_NOACTIVATE, SWP_NOMOVE,
     SWP_NOOWNERZORDER, SWP_NOSIZE, SendMessageW, SetWindowLongPtrW, SetWindowPos, WM_CHAR,
     WM_COMMAND, WM_ERASEBKGND, WM_GETDLGCODE, WM_HSCROLL, WM_KEYDOWN, WM_KILLFOCUS, WM_LBUTTONDOWN,
     WM_MOUSEWHEEL, WM_NCDESTROY, WM_PAINT, WM_SETFOCUS, WM_SIZE, WM_VSCROLL, WS_EX_TOPMOST,
@@ -481,9 +481,6 @@ pub struct HtmlPanelOptions {
     pub width: Option<i32>,
     /// `$H` (`-1` = [`HTML_DEFAULT_HEIGHT`]).
     pub height: Option<i32>,
-    /// Editor origin (`$G_GUI_X, $G_GUI_Y`) used when `x`/`y` are `None`;
-    /// `None` = centred 1600×692 editor origin on the primary monitor.
-    pub editor_origin: Option<(i32, i32)>,
 }
 
 impl Default for HtmlPanelOptions {
@@ -494,7 +491,6 @@ impl Default for HtmlPanelOptions {
             y: None,
             width: None,
             height: None,
-            editor_origin: None,
         }
     }
 }
@@ -505,15 +501,6 @@ impl Default for HtmlPanelOptions {
 
 fn form_spec() -> &'static ExtraFormSpec {
     form_data_extra::form(INITHTML_FORM_ID).expect("F49 INITHTML is in form_data_extra")
-}
-
-fn centered_editor_origin() -> (i32, i32) {
-    if let Some(origin) = crate::native::editor_origin() {
-        return origin;
-    }
-    let screen_w = unsafe { GetSystemMetrics(SM_CXSCREEN) };
-    let screen_h = unsafe { GetSystemMetrics(SM_CYSCREEN) };
-    ((screen_w - G_GUI_W) / 2, (screen_h - G_GUI_H) / 2)
 }
 
 fn html_window_spec(width: i32, height: i32) -> WindowSpec {
@@ -6291,7 +6278,7 @@ impl HtmlPanel {
     ) -> Result<Self, String> {
         let width = options.width.unwrap_or(HTML_DEFAULT_WIDTH);
         let height = options.height.unwrap_or(HTML_DEFAULT_HEIGHT);
-        let (editor_x, editor_y) = options.editor_origin.unwrap_or_else(centered_editor_origin);
+        let (editor_x, editor_y) = crate::native::editor_origin();
         let x = options.x.unwrap_or(editor_x + (G_GUI_W - width) / 2);
         let y = options.y.unwrap_or(editor_y + (G_GUI_H - height) / 2);
         let window = html_window_spec(width, height);

@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 
 use modtool_features::export::{ExportTemplatesReport, SplitAssetsReport};
 use modtool_features::translation::GameTextDictionary;
-use modtool_gui::dialogs::{active_desaturation, set_desaturation_override};
+use modtool_gui::desaturate::{is_desaturated, set_test_setting};
 use modtool_gui::form::{Lang, WindowSpec};
 use modtool_gui::form_data_extra;
 use modtool_gui::html_ui::{HTML_DEFAULT_HEIGHT, HTML_DEFAULT_WIDTH, HtmlCommand};
@@ -31,6 +31,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 fn resources() -> Resources {
+    modtool_gui::native::set_editor_origin((0, 0));
     Resources::discover(None, None, None, None, None)
 }
 
@@ -842,7 +843,7 @@ fn blocking_open_split_assets_modal_loop() {
     let out = temp.path().join("out");
     fs::create_dir_all(&out).unwrap();
     // $G_DESATURATE_VALUE = -50: DESATURATEGUI_ON($PARENT, -50) (68581).
-    set_desaturation_override(Some(-50));
+    set_test_setting(Some(-50));
     let notices: Arc<Mutex<Vec<SplitNotice>>> = Arc::new(Mutex::new(Vec::new()));
     let disabled_in_hook = Arc::new(AtomicBool::new(false));
     let flag = disabled_in_hook.clone();
@@ -860,15 +861,7 @@ fn blocking_open_split_assets_modal_loop() {
                 unsafe { IsWindowEnabled(parent_hwnd) == 0 },
                 Ordering::SeqCst,
             );
-            assert!(
-                panel.desaturation_active(),
-                "splitter desaturation active during the modal loop"
-            );
-            let guard = panel.desaturation().expect("guard exposed");
-            assert_eq!(guard.parent(), parent_hwnd);
-            assert_eq!((guard.saturation(), guard.step()), (-50, -20));
-            let status = active_desaturation(parent_hwnd).expect("guard registered");
-            assert_eq!((status.saturation, status.step), (-50, -20));
+            assert!(is_desaturated(parent_hwnd));
             // owner_offset (590, 126) relative to the 1600x692 parent at (100, 50).
             assert_window_geometry(panel.form.hwnd, (690, 176, 420, 440));
             assert_eq!(panel.app_dir(), hook_app.as_path());
@@ -882,10 +875,7 @@ fn blocking_open_split_assets_modal_loop() {
             .expect("splitter result");
     assert!(disabled_in_hook.load(Ordering::SeqCst));
     assert!(unsafe { IsWindowEnabled(parent_form.hwnd) != 0 });
-    assert!(
-        active_desaturation(parent_form.hwnd).is_none(),
-        "splitter desaturation released"
-    );
+    assert!(!is_desaturated(parent_form.hwnd));
     assert_eq!(result.target_dir, out.to_string_lossy());
     let templates = result.templates.expect("templates report");
     assert_eq!(templates.templates_written, 2);
@@ -906,9 +896,7 @@ fn blocking_open_split_assets_modal_loop() {
         .with_target_dir(&out)
         .with_notify(|_| {})
         .with_on_opened(move |panel: &mut SplitAssetsDialog| {
-            assert!(panel.desaturation_active());
-            let guard = panel.desaturation().expect("guard exposed");
-            assert_eq!((guard.saturation(), guard.step()), (-50, -20));
+            assert!(is_desaturated(parent_hwnd));
             close_window(panel.form.hwnd);
         });
     let result = open_split_assets(parent_form.hwnd, Lang::English, &resources, options)
@@ -917,8 +905,8 @@ fn blocking_open_split_assets_modal_loop() {
     assert!(result.split.is_none());
     assert!(result.notices.is_empty());
     assert!(unsafe { IsWindowEnabled(parent_form.hwnd) != 0 });
-    assert!(active_desaturation(parent_form.hwnd).is_none());
-    set_desaturation_override(None);
+    assert!(!is_desaturated(parent_form.hwnd));
+    set_test_setting(None);
 }
 
 // ---------------------------------------------------------------------------

@@ -14,7 +14,7 @@ use quick_xml::Reader;
 use quick_xml::events::Event;
 
 /// `GUID -> localized text` dictionary (TEXTFORID).
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct GameTexts {
     map: HashMap<String, String>,
 }
