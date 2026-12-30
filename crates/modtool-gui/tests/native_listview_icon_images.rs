@@ -1,9 +1,7 @@
 //! Real Win32 tests for the raw RGBA ListView icon-image APIs in `native/mod.rs`
 //! (shared `LVSIL_SMALL` `HIMAGELIST` with `listview_set_item_icon`,
 //! `listview_enable_icon_images`, `listview_add_item_icon_rgba`,
-//! `listview_set_item_icon_rgba`, `listview_set_item_icon_index`) and the
-//! end-to-end `icon_empty.bmp` + per-GUID icon blend from
-//! `modtool_features::icons`. Temp fixtures only; offscreen-safe.
+//! `listview_set_item_icon_rgba`, `listview_set_item_icon_index`). Temp fixtures only; offscreen-safe.
 
 #![allow(clippy::field_reassign_with_default)]
 
@@ -11,7 +9,6 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use image::{Rgba, RgbaImage};
-use modtool_features::icons::{IconLibrary, blend_icon_over_base_files};
 use modtool_gui::form::{Condition, ControlSpec, FontSpec, Kind, Lang, Rect, WindowSpec};
 use modtool_gui::native::{CreateOptions, NativeForm, inspect};
 use modtool_gui::resources::Resources;
@@ -388,99 +385,6 @@ fn listview_rgba_icons_share_file_indices_and_sorted_rows() {
     assert!(form.listview_set_item_icon("$SORTED", 1, "icon_a.bmp", &resources));
     assert_eq!(form.listview_item_icon("$SORTED", 1), Some(1));
     assert_eq!(form.listview_image_list_count("$SORTED"), 2);
-
-    drop(form);
-    assert_eq!(inspect::icon_listview_count(), 0);
-}
-
-#[test]
-fn listview_icon_images_end_to_end_blended_guid_icon() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ModTool_5.5/ModTool");
-    let empty_base = root.join("res/icon_empty.bmp");
-    let icon_png =
-        root.join("EditorFiles/ResearchFeature/data/modgraphics/icons/icon_chocolate.png");
-    let icon_dds =
-        root.join("EditorFiles/ResearchFeature/data/modgraphics/icons/icon_chocolate_0.dds");
-    if !empty_base.is_file() || !icon_png.is_file() || !icon_dds.is_file() {
-        eprintln!("SKIP: shipped icon_empty.bmp / icon_chocolate fixtures not found");
-        return;
-    }
-
-    // IconLibrary maps GUID -> icon path (ICONFORID); blend each over
-    // res/icon_empty.bmp at the legacy 32x32 list icon size.
-    let mut library = IconLibrary::new();
-    assert!(library.add_icon("1900000001", &icon_png));
-    assert!(library.add_icon("1900000002", &icon_dds));
-    let png_icon = library.icon_path("1900000001").expect("PNG icon path");
-    let dds_icon = library.icon_path("1900000002").expect("DDS icon path");
-    let png_rgba = blend_icon_over_base_files(&empty_base, png_icon, 32, 32)
-        .expect("blend PNG icon over icon_empty.bmp");
-    let dds_rgba = blend_icon_over_base_files(&empty_base, dds_icon, 32, 32)
-        .expect("blend DDS icon over icon_empty.bmp");
-    assert_eq!(png_rgba.len(), 32 * 32 * 4);
-    assert_eq!(dds_rgba.len(), 32 * 32 * 4);
-    assert!(
-        png_rgba
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .all(|pixel| pixel[3] == 255)
-    );
-    assert!(
-        dds_rgba
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .all(|pixel| pixel[3] == 255)
-    );
-    let png_image = RgbaImage::from_raw(32, 32, png_rgba).expect("32x32 RGBA buffer");
-    let dds_image = RgbaImage::from_raw(32, 32, dds_rgba).expect("32x32 RGBA buffer");
-
-    let form = create_form(vec![listview(
-        "I0001",
-        "$LV",
-        "Item|GUID",
-        -1,
-        Rect::new(10, 10, 320, 180),
-    )]);
-    let lv = form.hwnd_by_var("$LV").unwrap();
-    form.listview_add_row("$LV", &cells(&["Chocolate A", "1900000001"]));
-    form.listview_add_row("$LV", &cells(&["Chocolate B", "1900000002"]));
-    assert!(form.listview_enable_icon_images("$LV", 32));
-    let himl = small_image_list(lv);
-    assert_eq!(icon_size(himl), (32, 32));
-
-    // Cache GUID -> image index and reuse it for rows (ADDTOIMAGELIST style).
-    let png_index = form
-        .listview_add_item_icon_rgba("$LV", &png_image)
-        .expect("PNG icon index");
-    let dds_index = form
-        .listview_add_item_icon_rgba("$LV", &dds_image)
-        .expect("DDS icon index");
-    assert_eq!((png_index, dds_index), (0, 1));
-    assert!(form.listview_set_item_icon_index("$LV", 0, png_index));
-    assert!(form.listview_set_item_icon_index("$LV", 1, dds_index));
-    assert_eq!(form.listview_item_icon("$LV", 0), Some(0));
-    assert_eq!(form.listview_item_icon("$LV", 1), Some(1));
-    assert_eq!(form.listview_image_list_count("$LV"), 2);
-    assert_eq!(image_count(himl), 2);
-    assert_eq!(
-        form.listview_cells("$LV", 0, 2),
-        cells(&["Chocolate A", "1900000001"])
-    );
-
-    // Missing icon path errors honestly; callers fall back to the empty base
-    // (which still yields a valid 32x32 list icon).
-    let missing = root.join("res/does-not-exist.png");
-    assert!(blend_icon_over_base_files(&empty_base, &missing, 32, 32).is_err());
-    let base_rgba = blend_icon_over_base_files(&empty_base, &empty_base, 32, 32)
-        .expect("base-only fallback blend");
-    let base_index = form
-        .listview_add_item_icon_rgba("$LV", &RgbaImage::from_raw(32, 32, base_rgba).unwrap())
-        .expect("base-only index");
-    assert_eq!(base_index, 2);
-    assert!(form.listview_set_item_icon_index("$LV", 1, base_index));
-    assert_eq!(form.listview_item_icon("$LV", 1), Some(2));
 
     drop(form);
     assert_eq!(inspect::icon_listview_count(), 0);

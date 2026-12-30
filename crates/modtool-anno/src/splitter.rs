@@ -4,7 +4,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use modtool_core::asset_xml::{Document, NodeId, NodeKind, XmlError};
-use modtool_core::path::SafeRelativePath;
+use modtool_core::path::{SafeRelativePath, safe_file_name};
 use thiserror::Error;
 
 use crate::catalog::{asset_definition_nodes, build_catalog_from_document};
@@ -204,30 +204,10 @@ fn filename_for(guid: &str, name: &str) -> String {
     format!("{clean_guid} [{clean_name}].xml")
 }
 
+/// AssetSplit keeps the first 64 characters.
 fn sanitize_component(raw: &str, fallback: &str) -> String {
-    let mut result = String::new();
-    for character in raw.chars().take(64) {
-        if character.is_control()
-            || matches!(
-                character,
-                '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*'
-            )
-        {
-            result.push('_');
-        } else {
-            result.push(character);
-        }
-    }
-    let result = result.trim_end_matches([' ', '.']).to_owned();
-    if result.is_empty() {
-        return sanitize_component(fallback, "Asset");
-    }
-    // Reserved Windows device names are unsafe as path components.
-    if SafeRelativePath::parse(&result).is_err() {
-        format!("_{result}")
-    } else {
-        result
-    }
+    let start: String = raw.chars().take(64).collect();
+    safe_file_name(&start, fallback)
 }
 
 fn serialize_element(document: &Document, id: NodeId, out: &mut String) -> Result<(), SplitError> {

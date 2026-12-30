@@ -427,23 +427,6 @@ pub(super) fn resolve_icon_source(layout: &BuildMenuLayout, raw: &str) -> PathBu
     }
 }
 
-pub(super) fn sanitize_file_label(label: &str, fallback: &str) -> String {
-    let mut out = String::with_capacity(label.len());
-    for ch in label.chars() {
-        if ch.is_control() || matches!(ch, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') {
-            out.push('_');
-        } else {
-            out.push(ch);
-        }
-    }
-    let trimmed = out.trim().trim_end_matches('.').to_owned();
-    if trimmed.is_empty() {
-        sanitize_file_label(fallback, "asset")
-    } else {
-        trimmed
-    }
-}
-
 pub(super) fn copy_icon_to_mod(
     layout: &BuildMenuLayout,
     kind: CustomAssetKind,

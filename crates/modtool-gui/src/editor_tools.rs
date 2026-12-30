@@ -134,28 +134,12 @@ impl Tools<'_> {
 
     /// Tools menu `$M_DEFICONLIB`: native `GENICONLIB` (52234-52237).
     pub(crate) fn open_icon_library_dialog(&self) {
-        if let Some(report) = crate::icon_ui::select_and_generate_icon_library(
+        crate::icon_ui::select_and_create_icon_library(
             self.hwnd,
             self.lang,
             self.resources,
             &self.resources.icon_library(),
-        ) {
-            let message = format!(
-                "Icon library written: {} icons copied ({} DDS converted); skipped: {} without text, {} without template, {} unclassified, {} missing source; {} failed.",
-                report.copied.len(),
-                report
-                    .copied
-                    .iter()
-                    .filter(|icon| icon.converted_dds)
-                    .count(),
-                report.skipped_no_text.len(),
-                report.skipped_no_template.len(),
-                report.skipped_unclassified.len(),
-                report.skipped_missing_source.len(),
-                report.failed.len(),
-            );
-            message_box(self.hwnd, &message, APP_TITLE, 0x40);
-        }
+        );
     }
 
     /// `QREFRESHLIST` (46973) for a list of an editor: the objects in some
