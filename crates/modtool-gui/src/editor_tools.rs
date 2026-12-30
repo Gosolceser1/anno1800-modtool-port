@@ -177,6 +177,8 @@ impl Tools<'_> {
             Ok(outcome) => {
                 if outcome.changed {
                     crate::form::load_user_translations(&app_dir);
+                    // It has the old texts (52970).
+                    crate::help::close();
                 }
                 outcome.changed
             }

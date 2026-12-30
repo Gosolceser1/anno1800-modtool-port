@@ -146,7 +146,6 @@ use modtool_features::editors::{
     FERTILITY_FIELDS, FERTILITY_GUIDS, FERTILITY_REGION_RIDS, FERTILITY_ROWS, FertilityCheck,
     FertilityChecks, NameMap, fert_close_farm_fix_mod, fert_restore, fert_save, fert_update,
 };
-use modtool_features::settings::HelpAnchor;
 
 use crate::APP_TITLE;
 use crate::app::build_prompt;
@@ -714,8 +713,6 @@ pub struct FertilityDialog {
     pub queued_import_choice: Option<String>,
     pub done: bool,
     pub warnings: Vec<String>,
-    /// In-process `INFOBOX` help panel (`#fertilities`), F49 `html_ui`.
-    help_panel: Option<crate::html_ui::HtmlPanel>,
 }
 
 impl FertilityDialog {
@@ -764,7 +761,6 @@ impl FertilityDialog {
             queued_import_choice: None,
             done: false,
             warnings: Vec::new(),
-            help_panel: None,
         };
         dialog.form.select_tab("$TABFRT", 0);
         if let Err(error) = dialog.reload_checks_from_work_dir() {
@@ -1328,23 +1324,7 @@ impl FertilityDialog {
     /// F49 `HtmlPanel` at `#fertilities`; a missing help file records an
     /// honest notice (no browser fallback).
     fn show_help(&mut self) {
-        if let Err(error) = crate::html_ui::show_info_box(
-            &mut self.help_panel,
-            &self.resources,
-            self.lang,
-            "#fertilities",
-            self.form.hwnd,
-        ) {
-            self.notice(&format!(
-                "Help {} is not available: {error}",
-                HelpAnchor::Fertilities
-            ));
-        }
-    }
-
-    /// Active native `INFOBOX` help panel (F49), when open.
-    pub fn help_panel(&self) -> Option<&crate::html_ui::HtmlPanel> {
-        self.help_panel.as_ref()
+        crate::help::show("#fertilities", self.lang, &self.resources);
     }
 
     /// Rebuild the form in `lang`, preserving all checkbox states and the
@@ -1379,7 +1359,6 @@ impl FertilityDialog {
                 owner_offset: Some(OWNER_OFFSET),
             },
         )?;
-        crate::html_ui::close_info_box(&mut self.help_panel);
         let old = std::mem::replace(&mut self.form, new_form);
         drop(old);
         self.lang = lang;
@@ -1395,19 +1374,14 @@ impl FertilityDialog {
         if self.done {
             return true;
         }
-        if crate::html_ui::dispatch_info_box(&mut self.help_panel, event) {
-            return false;
-        }
         let hwnd = self.form.hwnd as isize;
         match event {
             UiEvent::Close { window } if window == hwnd => {
-                crate::html_ui::close_info_box(&mut self.help_panel);
                 self.done = true;
                 true
             }
             UiEvent::Key { vk, .. } => {
                 if vk == 0x1B {
-                    crate::html_ui::close_info_box(&mut self.help_panel);
                     self.done = true;
                 }
                 self.done
@@ -1419,7 +1393,6 @@ impl FertilityDialog {
                 match var {
                     "$BTHELPFERT" => self.show_help(),
                     "$BTCANCELFRT" => {
-                        crate::html_ui::close_info_box(&mut self.help_panel);
                         self.done = true;
                     }
                     "$BTRESTOREALLFRT" => {

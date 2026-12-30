@@ -246,7 +246,6 @@ use crate::editor_tools::*;
 use crate::finder_ui::{FinderCatalog, FinderEntry, FinderOptions};
 use crate::form::{Lang, translate};
 use crate::form_data_extra::{ExtraFormSpec, form as extra_form};
-use crate::html_ui::{HtmlCommand, HtmlPanel, HtmlPanelOptions};
 use crate::infomsg_ui::{COL_BLUE, COL_RED, InfoMsgOptions, InfoOverlay};
 use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages};
 use crate::packaging::{ModPackageRequest, package_mod};
@@ -364,8 +363,6 @@ pub struct ResearchApp {
     pic_icon_image: Option<image::RgbaImage>,
     /// Destination of the last successful `AUTOINSTALL` copy.
     last_install: Option<PathBuf>,
-    /// In-process native help panel (`INFOBOX` → `HtmlPanel`, F49).
-    html: Option<HtmlPanel>,
     quit: bool,
     next_editor: Option<EditorKind>,
     started: Instant,
@@ -907,7 +904,6 @@ impl ResearchApp {
             icon_painted: false,
             pic_icon_image: None,
             last_install: None,
-            html: None,
             quit: false,
             next_editor: None,
             started: Instant::now(),
@@ -923,7 +919,7 @@ impl ResearchApp {
             texts,
         };
         app.initialise_controls();
-        app.form.show();
+        crate::loading_screen::reveal(&app.form, false, app.lang, &app.resources);
         if !app.opts.no_load {
             app.open_research(true);
         }
@@ -1546,48 +1542,7 @@ impl ResearchApp {
             self.dispatch_choice(event);
             return;
         }
-        if self.dispatch_html(event) {
-            return;
-        }
         self.dispatch_main(event);
-    }
-
-    /// Route events for the in-process help panel (`INFOBOX` → `HtmlPanel`):
-    /// panel button clicks/close go through `HtmlPanel::handle_event`; `Esc`
-    /// while the panel is visible closes it; the panel is dropped when hidden.
-    /// Returns `true` when the event was consumed by the panel.
-    fn dispatch_html(&mut self, event: UiEvent) -> bool {
-        let Some(panel) = self.html.as_mut() else {
-            return false;
-        };
-        let panel_hwnd = panel.hwnd() as isize;
-        let belongs = matches!(
-            event,
-            UiEvent::Command { window, .. }
-                | UiEvent::Close { window }
-                | UiEvent::Destroyed { window }
-                if window == panel_hwnd
-        );
-        if belongs {
-            let command = panel.handle_event(event);
-            let website = matches!(command, Some(HtmlCommand::Website));
-            let hide = matches!(command, Some(HtmlCommand::Hide))
-                || matches!(event, UiEvent::Destroyed { .. });
-            if website {
-                let _ = panel.open_website();
-            }
-            if hide && let Some(panel) = self.html.take() {
-                panel.close();
-            }
-            return true;
-        }
-        if panel.is_visible() && matches!(event, UiEvent::Key { vk, .. } if vk == 0x1B) {
-            if let Some(panel) = self.html.take() {
-                panel.close();
-            }
-            return true;
-        }
-        false
     }
 
     fn dispatch_prompt(&mut self, event: UiEvent) {
@@ -1954,7 +1909,7 @@ impl ResearchApp {
             }
             "$M_DEFFERTILITY" => self.tools().open_fertility_dialog(),
             "$M_DEFGLOBAL" => self.tools().open_global_settings_dialog(),
-            "$M_DEFWORLDMAPPER" => self.request_editor(EditorKind::WorldMap),
+            "$M_DEFWORLDMAPPER" => crate::worldmap_app::open(self.form.hwnd, &self.opts),
             "$M_DEFGUIDMGR" => self.tools().open_guid_manager_dialog(),
             "$M_DEFEMERGENCY" => self.tools().open_emergency_dialog(),
             "$M_IGNOREMODS" => drop(self.tools().open_ignore_mods()),
@@ -2287,33 +2242,9 @@ impl ResearchApp {
         self.quit = true;
     }
 
-    /// `INFOBOX($TAG, $_X, $_Y)` (68268–68274): in-process native `HtmlPanel`
-    /// (F49 `html_ui`), opened lazily and reused for later anchors. The panel
-    /// renders the shipped `html/<lang>/modtool.htm` (German fallback) as
-    /// plain text and keeps its own honest fallback message when the file is
-    /// missing; no external browser is launched.
-    fn open_help(&mut self, anchor: &str) {
-        if self.html.is_none() {
-            let options = HtmlPanelOptions {
-                lang: self.lang,
-                ..HtmlPanelOptions::default()
-            };
-            match HtmlPanel::open(options, &self.resources) {
-                Ok(panel) => self.html = Some(panel),
-                Err(error) => {
-                    message_box(
-                        self.form.hwnd,
-                        &format!("Could not open the help viewer (INFOBOX): {error}"),
-                        APP_TITLE,
-                        0x30,
-                    );
-                    return;
-                }
-            }
-        }
-        if let Some(panel) = self.html.as_mut() {
-            panel.info_box(anchor);
-        }
+    /// `INFOBOX` (68268)
+    fn open_help(&self, chapter: &str) {
+        crate::help::show(chapter, self.lang, &self.resources);
     }
 
     /// Catalog entries for `GLOBALFINDER`: the Research list rows (Godlike
@@ -3335,9 +3266,6 @@ impl ResearchApp {
         if let Some(choice) = self.choice.take() {
             drop(choice);
         }
-        if let Some(panel) = self.html.take() {
-            panel.close();
-        }
         self.hide_info();
         self.write_report();
         self.next_editor
@@ -3350,12 +3278,6 @@ impl ResearchApp {
     /// Test/evidence instrumentation: the live native form.
     pub fn test_form(&self) -> &NativeForm {
         &self.form
-    }
-
-    /// Test/evidence instrumentation: the in-process help panel, if open.
-    #[doc(hidden)]
-    pub fn test_help_panel(&self) -> Option<&HtmlPanel> {
-        self.html.as_ref()
     }
 
     /// Test/evidence instrumentation: dispatch one UI event through the app.

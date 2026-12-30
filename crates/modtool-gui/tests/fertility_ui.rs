@@ -454,31 +454,6 @@ fn fertility_dialog_creates_real_win32_controls() {
 }
 
 #[test]
-fn fertility_help_missing_file_is_honest_notice() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let texts_dir = dir.path().join("texts");
-    write_texts(&texts_dir);
-    let mut res = resources(&texts_dir);
-    res.modtool_dir = Some(dir.path().join("missing_modtool"));
-    let parent = parent_window(&res);
-    let layout = layout(dir.path());
-    let mut dialog =
-        FertilityDialog::open(&res, options(parent.hwnd, Lang::English, layout)).expect("dialog");
-    assert!(!send_command(&mut dialog, "$BTHELPFERT"));
-    assert!(dialog.help_panel().is_none());
-    assert!(
-        dialog
-            .last_notice
-            .as_deref()
-            .is_some_and(|notice| notice.contains("#fertilities") && notice.contains("not found")),
-        "{:?}",
-        dialog.last_notice
-    );
-    assert!(send_command(&mut dialog, "$BTCANCELFRT"));
-    assert!(dialog.done);
-}
-
-#[test]
 fn fertility_dialog_edits_restore_save_and_import_round_trip() {
     let dir = tempfile::tempdir().expect("tempdir");
     let texts_dir = dir.path().join("texts");
@@ -502,20 +477,8 @@ fn fertility_dialog_edits_restore_save_and_import_round_trip() {
     assert_eq!(dialog.last_notice.as_deref(), Some("No mods found."));
     assert!(!dialog.done);
 
-    // Help button: INFOBOX("#fertilities") opens the native F49 HtmlPanel at
-    // #fertilities; Esc closes the help panel only, the dialog stays open.
-    let notice_before_help = dialog.last_notice.clone();
     assert!(!send_command(&mut dialog, "$BTHELPFERT"));
-    let help = dialog.help_panel().expect("native help panel");
-    assert!(help.is_visible());
-    assert_eq!(help.current_tag(), "#fertilities");
-    assert_eq!(dialog.last_notice, notice_before_help);
-    assert!(!dialog.handle_event(UiEvent::Key {
-        vk: 0x1B,
-        ctrl: false,
-        window: 0,
-    }));
-    assert!(dialog.help_panel().is_none());
+    assert!(modtool_gui::help::window().is_some());
     assert!(!dialog.done);
 
     // Edits: remove potato from Old World, add it to New World, add 114236 to

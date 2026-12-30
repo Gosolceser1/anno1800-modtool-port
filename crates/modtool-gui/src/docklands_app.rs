@@ -244,7 +244,6 @@ use crate::app::{APP_TITLE, EditorKind, LaunchOptions, Prompt, build_prompt};
 use crate::choice::{QuickChoice, QuickChoiceParams};
 use crate::form::{Kind, Lang, translate};
 use crate::form_data_extra;
-use crate::html_ui::{HtmlCommand, HtmlPanel, HtmlPanelOptions};
 use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages};
 use crate::quickload::{QuickLoad, QuickLoadEnv};
 use crate::resources::Resources;
@@ -388,8 +387,6 @@ pub struct DocklandsApp {
     quickchoice_action: Option<DockAction>,
     /// Test/automation seam: canned result for the next import picker call.
     import_pick: Option<String>,
-    /// In-process native help panel (`INFOBOX` → `HtmlPanel`, F49).
-    html: Option<HtmlPanel>,
     quit: bool,
     next_editor: Option<EditorKind>,
     started: Instant,
@@ -451,7 +448,6 @@ impl DocklandsApp {
             quickchoice: None,
             quickchoice_action: None,
             import_pick: None,
-            html: None,
             quit: false,
             next_editor: None,
             started: Instant::now(),
@@ -459,7 +455,7 @@ impl DocklandsApp {
         };
         app.initialise_controls();
         app.sync_form_from_state();
-        app.form.show();
+        crate::loading_screen::reveal(&app.form, false, app.lang, &app.resources);
         if !app.opts.no_load {
             app.open_workspace();
         }
@@ -593,9 +589,6 @@ impl DocklandsApp {
         }
         if let Some(choice) = self.quickchoice.take() {
             drop(choice);
-        }
-        if let Some(panel) = self.html.take() {
-            panel.close();
         }
         self.write_report();
         self.next_editor
@@ -1118,48 +1111,7 @@ impl DocklandsApp {
             self.dispatch_quickchoice(event);
             return;
         }
-        if self.dispatch_html(event) {
-            return;
-        }
         self.dispatch_main(event);
-    }
-
-    /// Route events for the in-process help panel (`INFOBOX` → `HtmlPanel`):
-    /// panel button clicks/close go through `HtmlPanel::handle_event`; `Esc`
-    /// while the panel is visible closes it; the panel is dropped when hidden.
-    /// Returns `true` when the event was consumed by the panel.
-    fn dispatch_html(&mut self, event: UiEvent) -> bool {
-        let Some(panel) = self.html.as_mut() else {
-            return false;
-        };
-        let panel_hwnd = panel.hwnd() as isize;
-        let belongs = matches!(
-            event,
-            UiEvent::Command { window, .. }
-                | UiEvent::Close { window }
-                | UiEvent::Destroyed { window }
-                if window == panel_hwnd
-        );
-        if belongs {
-            let command = panel.handle_event(event);
-            let website = matches!(command, Some(HtmlCommand::Website));
-            let hide = matches!(command, Some(HtmlCommand::Hide))
-                || matches!(event, UiEvent::Destroyed { .. });
-            if website {
-                let _ = panel.open_website();
-            }
-            if hide && let Some(panel) = self.html.take() {
-                panel.close();
-            }
-            return true;
-        }
-        if panel.is_visible() && matches!(event, UiEvent::Key { vk, .. } if vk == 0x1B) {
-            if let Some(panel) = self.html.take() {
-                panel.close();
-            }
-            return true;
-        }
-        false
     }
 
     fn dispatch_main(&mut self, event: UiEvent) {
@@ -1484,31 +1436,9 @@ impl DocklandsApp {
         self.quit = true;
     }
 
-    /// `INFOBOX($TAG)` (68268–68274): in-process native `HtmlPanel` (F49
-    /// `html_ui`), opened lazily and reused for later anchors. The panel
-    /// renders the shipped `html/<lang>/modtool.htm` (German fallback) as
-    /// plain text and keeps its own honest fallback message when the file is
-    /// missing; no external browser is launched.
-    fn open_help(&mut self, anchor: &str) {
-        if self.html.is_none() {
-            let options = HtmlPanelOptions {
-                lang: self.lang,
-                ..HtmlPanelOptions::default()
-            };
-            match HtmlPanel::open(options, &self.resources) {
-                Ok(panel) => self.html = Some(panel),
-                Err(error) => {
-                    self.show_message_box(
-                        &format!("Could not open the help viewer (INFOBOX): {error}"),
-                        0x30,
-                    );
-                    return;
-                }
-            }
-        }
-        if let Some(panel) = self.html.as_mut() {
-            panel.info_box(anchor);
-        }
+    /// `INFOBOX` (68268)
+    fn open_help(&self, chapter: &str) {
+        crate::help::show(chapter, self.lang, &self.resources);
     }
 
     /// Tools menu `$DEFXMLSEARCH` / F8: native `FILTERXML` (F54, 70818–71286).
@@ -2815,12 +2745,6 @@ impl DocklandsApp {
     #[doc(hidden)]
     pub fn test_form(&self) -> &NativeForm {
         &self.form
-    }
-
-    /// Test/evidence instrumentation: the in-process help panel, if open.
-    #[doc(hidden)]
-    pub fn test_help_panel(&self) -> Option<&HtmlPanel> {
-        self.html.as_ref()
     }
 
     /// Test/evidence instrumentation: canned result for the next import

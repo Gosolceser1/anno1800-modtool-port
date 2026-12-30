@@ -113,7 +113,6 @@ use crate::form_data_buildings::{
     FARM_WINDOW,
 };
 use crate::history_side::HistoryHost;
-use crate::html_ui::{HtmlCommand, HtmlPanel, HtmlPanelOptions};
 use crate::loader::{CatalogLoader, LoadTarget, LoadedCatalog, LoaderEvent, load_object};
 use crate::menu_panel::{self, MenuPanel, PanelHost, PanelObject, menu_use, set_rows_mode};
 use crate::model_viewer::{
@@ -181,8 +180,6 @@ pub struct BuildingApp {
     prompt_action: Option<PromptAction>,
     choice: Option<crate::choice::QuickChoice>,
     choice_action: Option<ChoiceAction>,
-    /// In-process native help panel (`INFOBOX` → `HtmlPanel`, F49).
-    help_panel: Option<HtmlPanel>,
     /// In-process model viewer (`$BTMODELVIEW` toggle).
     model_viewer: Option<ModelViewer>,
     /// One-shot test seam for the modal picker helpers.
@@ -339,7 +336,6 @@ impl BuildingApp {
             prompt_action: None,
             choice: None,
             choice_action: None,
-            help_panel: None,
             model_viewer: None,
             picker_seam: PickerSeam::default(),
             quick_root_override: None,
@@ -358,13 +354,10 @@ impl BuildingApp {
             allocator,
         };
         app.initialise_controls();
-        app.form.show();
-        if app.opts.welcome_help
-            && let Some(anchor) = crate::app::welcome_anchor_if_due(&app.resources, app.lang)
-        {
-            app.open_help(&anchor);
-        }
         app.start_loading();
+        if !app.loader.is_loading() {
+            app.reveal();
+        }
         Ok(app)
     }
 
@@ -477,15 +470,18 @@ impl BuildingApp {
         if let Some(prompt) = self.prompt.take() {
             drop(prompt);
         }
-        if let Some(panel) = self.help_panel.take() {
-            panel.close();
-        }
         if let Some(mut viewer) = self.model_viewer.take() {
             viewer.close();
         }
         self.write_report();
         crate::app::remember_editor_session(self.form.hwnd, self.lang);
         self.next_editor
+    }
+
+    /// Shows the editor once it has its object (`HIDEEMPTYGUI` 66000).
+    fn reveal(&mut self) {
+        let welcome = std::mem::take(&mut self.opts.welcome_help);
+        crate::loading_screen::reveal(&self.form, welcome, self.lang, &self.resources);
     }
 
     fn poll_loader(&mut self) {
@@ -502,9 +498,11 @@ impl BuildingApp {
                         self.texts = self.resources.load_texts(self.lang).unwrap_or_default();
                         self.bind_default();
                         self.form.set_text("$LBAPPTITLE", "");
+                        self.reveal();
                     }
                     Err(error) => {
                         self.form.set_text("$LBAPPTITLE", "");
+                        self.reveal();
                         if !self.load_error_reported {
                             self.load_error_reported = true;
                             message_box(
@@ -975,9 +973,6 @@ impl BuildingApp {
         if self.dispatch_model_viewer(event) {
             return;
         }
-        if self.dispatch_help(event) {
-            return;
-        }
         self.dispatch_main(event);
     }
 
@@ -1000,44 +995,6 @@ impl BuildingApp {
                     &self.resources,
                     model_viewer_button_image(false),
                 );
-            }
-            return true;
-        }
-        false
-    }
-
-    /// Route events for the in-process help panel (`INFOBOX` → `HtmlPanel`):
-    /// panel button clicks/close go through `HtmlPanel::handle_event`; `Esc`
-    /// while the panel is visible closes it; the panel is dropped when hidden.
-    /// Returns `true` when the event was consumed by the panel.
-    fn dispatch_help(&mut self, event: UiEvent) -> bool {
-        let Some(panel) = self.help_panel.as_mut() else {
-            return false;
-        };
-        let panel_hwnd = panel.hwnd() as isize;
-        let belongs = matches!(
-            event,
-            UiEvent::Command { window, .. }
-                | UiEvent::Close { window }
-                | UiEvent::Destroyed { window }
-                if window == panel_hwnd
-        );
-        if belongs {
-            let command = panel.handle_event(event);
-            let website = matches!(command, Some(HtmlCommand::Website));
-            let hide = matches!(command, Some(HtmlCommand::Hide))
-                || matches!(event, UiEvent::Destroyed { .. });
-            if website {
-                let _ = panel.open_website();
-            }
-            if hide && let Some(panel) = self.help_panel.take() {
-                panel.close();
-            }
-            return true;
-        }
-        if panel.is_visible() && matches!(event, UiEvent::Key { vk, .. } if vk == 0x1B) {
-            if let Some(panel) = self.help_panel.take() {
-                panel.close();
             }
             return true;
         }
@@ -2376,7 +2333,7 @@ impl BuildingApp {
             }
             "$M_DEFFERTILITY" => self.tools().open_fertility_dialog(),
             "$M_DEFGLOBAL" => self.tools().open_global_settings_dialog(),
-            "$M_DEFWORLDMAPPER" => self.request_editor(EditorKind::WorldMap),
+            "$M_DEFWORLDMAPPER" => crate::worldmap_app::open(self.form.hwnd, &self.opts),
             "$M_DEFGUIDMGR" => self.tools().open_guid_manager_dialog(),
             "$M_DEFEMERGENCY" => self.tools().open_emergency_dialog(),
             "$M_IGNOREMODS" => self.open_ignore_mods_dialog(),
@@ -2528,7 +2485,7 @@ impl BuildingApp {
             "$BTHELPBUILDMENU" => self.open_help("#buildmenu"),
             "$BTINFOREGION" => self.open_help("#Region"),
             "$BTONLINEHELPBUILDMENU" => {
-                let _ = crate::html_ui::show_video(ONLINE_BUILD_MENU_URL);
+                crate::shell::open(ONLINE_BUILD_MENU_URL);
             }
             "$BTFINDER" => {
                 if let Err(error) =
@@ -2839,33 +2796,9 @@ impl BuildingApp {
         self.quit = true;
     }
 
-    /// `INFOBOX($TAG, $_X, $_Y)` (68268–68274): in-process native `HtmlPanel`
-    /// (F49 `html_ui`), opened lazily and reused for later anchors. The panel
-    /// renders the shipped `html/<lang>/modtool.htm` (German fallback) as plain
-    /// text and keeps its own honest fallback message when the file is missing;
-    /// no external browser is launched.
-    fn open_help(&mut self, anchor: &str) {
-        if self.help_panel.is_none() {
-            let options = HtmlPanelOptions {
-                lang: self.lang,
-                ..HtmlPanelOptions::default()
-            };
-            match HtmlPanel::open(options, &self.resources) {
-                Ok(panel) => self.help_panel = Some(panel),
-                Err(error) => {
-                    message_box(
-                        self.form.hwnd,
-                        &format!("Could not open the help viewer (INFOBOX): {error}"),
-                        APP_TITLE,
-                        0x30,
-                    );
-                    return;
-                }
-            }
-        }
-        if let Some(panel) = self.help_panel.as_mut() {
-            panel.info_box(anchor);
-        }
+    /// `INFOBOX` (68268)
+    fn open_help(&self, chapter: &str) {
+        crate::help::show(chapter, self.lang, &self.resources);
     }
 
     fn open_clone_prompt(&mut self) {
@@ -3556,12 +3489,6 @@ impl BuildingApp {
     #[doc(hidden)]
     pub fn test_form(&self) -> &NativeForm {
         &self.form
-    }
-
-    /// Test/evidence instrumentation: the in-process help panel, if open.
-    #[doc(hidden)]
-    pub fn test_help_panel(&self) -> Option<&HtmlPanel> {
-        self.help_panel.as_ref()
     }
 
     /// Test/evidence instrumentation: the `GLOBALFINDER` catalog built from

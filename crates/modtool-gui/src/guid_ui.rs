@@ -13,7 +13,6 @@ use crate::app::APP_TITLE;
 use crate::dialogs::{GetUserGuidOptions, get_user_guid};
 use crate::form::{COL_BACKCOLOR, Lang, translate};
 use crate::guids;
-use crate::html_ui::{HtmlPanel, close_info_box, dispatch_info_box, show_info_box};
 use crate::messages::Messages;
 use crate::native::{NativeForm, UiEvent, message_box};
 use crate::resources::Resources;
@@ -34,7 +33,6 @@ pub struct GuidManagerDialog {
     shown: String,
     resources: Resources,
     lang: Lang,
-    help: Option<HtmlPanel>,
 }
 
 impl GuidManagerDialog {
@@ -72,7 +70,6 @@ impl GuidManagerDialog {
             shown: String::new(),
             resources: resources.clone(),
             lang,
-            help: None,
         };
         dialog.show_guids();
         dialog.show_doubles();
@@ -189,21 +186,11 @@ impl GuidManagerDialog {
     fn click(&mut self, var: &str) -> bool {
         match var {
             "$BTHELPMODMAN" | "$BTHELPMODMAN2" => {
-                let hwnd = self.form.hwnd;
-                if let Err(error) = show_info_box(
-                    &mut self.help,
-                    &self.resources,
-                    self.lang,
-                    "#guidmanager",
-                    hwnd,
-                ) {
-                    self.messages.error(hwnd, &error);
-                }
+                crate::help::show("#guidmanager", self.lang, &self.resources);
             }
             "$BTCHANGEGUID" => self.ask_new_guid(),
             "$BTFIXMODS" => self.fix_doubles(),
             "$BTCLOSEMODMAN" => {
-                close_info_box(&mut self.help);
                 return true;
             }
             _ => {}
@@ -218,7 +205,7 @@ impl ToolDialog for GuidManagerDialog {
     }
 
     fn handle_event(&mut self, event: UiEvent) -> bool {
-        if dispatch_info_box(&mut self.help, event) || event.window() != self.form.hwnd as isize {
+        if event.window() != self.form.hwnd as isize {
             return false;
         }
         match event {

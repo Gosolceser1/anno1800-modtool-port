@@ -10,7 +10,6 @@ use windows_sys::Win32::Foundation::HWND;
 
 use crate::app::APP_TITLE;
 use crate::form::{COL_RED, Lang};
-use crate::html_ui::{HtmlPanel, close_info_box, dispatch_info_box, show_info_box};
 use crate::messages::Messages;
 use crate::native::{NativeForm, UiEvent, message_box};
 use crate::resources::Resources;
@@ -51,7 +50,6 @@ pub struct IgnoreModsDialog {
     cache: PathBuf,
     resources: Resources,
     lang: Lang,
-    help: Option<HtmlPanel>,
 }
 
 impl IgnoreModsDialog {
@@ -77,7 +75,6 @@ impl IgnoreModsDialog {
             cache,
             resources: resources.clone(),
             lang,
-            help: None,
         };
         dialog.fill(&ignored);
         Ok(dialog)
@@ -147,15 +144,7 @@ impl IgnoreModsDialog {
         let hwnd = self.form.hwnd;
         match var {
             "$BTIGNOREHELP" => {
-                if let Err(error) = show_info_box(
-                    &mut self.help,
-                    &self.resources,
-                    self.lang,
-                    "#ignorelist",
-                    hwnd,
-                ) {
-                    self.messages.error(hwnd, &error);
-                }
+                crate::help::show("#ignorelist", self.lang, &self.resources);
             }
             "$BTIGNOREDISABLE" => self.switch_selected(false),
             "$BTIGNOREENABLE" => self.switch_selected(true),
@@ -166,11 +155,9 @@ impl IgnoreModsDialog {
                     self.messages.error(hwnd, &error);
                 }
                 self.accepted = true;
-                close_info_box(&mut self.help);
                 return true;
             }
             "$BTCANCEL" => {
-                close_info_box(&mut self.help);
                 return true;
             }
             _ => {}
@@ -185,7 +172,7 @@ impl ToolDialog for IgnoreModsDialog {
     }
 
     fn handle_event(&mut self, event: UiEvent) -> bool {
-        if dispatch_info_box(&mut self.help, event) || event.window() != self.form.hwnd as isize {
+        if event.window() != self.form.hwnd as isize {
             return false;
         }
         match event {

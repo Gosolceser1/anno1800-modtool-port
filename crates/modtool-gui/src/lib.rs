@@ -34,6 +34,7 @@
 //!   catalog slice.
 
 pub mod app;
+pub mod browser;
 pub mod building;
 pub mod building_app;
 pub mod building_export;
@@ -64,7 +65,7 @@ pub mod guid_ui;
 pub mod guids;
 pub mod history_side;
 pub mod history_ui;
-pub mod html_ui;
+pub mod help;
 pub mod icon_ui;
 pub mod ignore_ui;
 pub mod infomsg_ui;
@@ -102,6 +103,7 @@ pub mod resources;
 pub(crate) mod save_tools;
 pub mod search_ui;
 pub mod settings_ui;
+pub mod shell;
 pub mod splash;
 pub mod split_ui;
 pub mod startup;

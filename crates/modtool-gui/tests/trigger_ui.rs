@@ -851,9 +851,9 @@ fn chooser_closure_with_resolve_triggers_and_adapter() {
     ));
     let state = report.state.expect("resolved state");
     assert_eq!(state.mode, TriggerMode::Population);
-    // Unlock B (amount 100) imported with mode 0 binds both halves to 100,
-    // then the single Unhide Def (amount 250) overrides the unhide half.
-    assert_eq!(state.unhide_population, target(15_000_002, Some(250)));
+    // With several unlock triggers the chosen one, Unlock B, counts for both
+    // conditions (63456).
+    assert_eq!(state.unhide_population, target(15_000_002, Some(100)));
     assert_eq!(state.unlock_population, target(15_000_002, Some(100)));
     assert!(unsafe { IsWindowEnabled(parent.hwnd) != 0 });
     assert_eq!(owned_dialogs(parent.hwnd).len(), 0);
