@@ -1,4 +1,4 @@
-//! Real Win32 tests for the shared runtime extras in `form.rs` / `native.rs`:
+//! Real Win32 tests for the shared runtime extras in `form.rs` / `native/mod.rs`:
 //!
 //! * explicit checkbox/radio button styles (`BS_AUTO3STATE` etc.) are
 //!   preserved by `form::native_style` (only `style & 0xF == 0` gets the

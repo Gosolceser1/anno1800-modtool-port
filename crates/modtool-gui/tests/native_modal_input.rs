@@ -1,4 +1,4 @@
-//! Real Win32 tests for the native modal/input additions in `native.rs`
+//! Real Win32 tests for the native modal/input additions in `native/mod.rs`
 //! (P2 #15 + planned AutoIt helpers):
 //!
 //! * modal input routing (`ModalScope`, `should_drop_pump_message`,
@@ -525,7 +525,7 @@ fn owned_dialog_cleanup_when_owner_destroyed() {
     let tooltip_hwnd = dialog.tooltip_hwnd();
     assert!(!tooltip_hwnd.is_null());
 
-    // Give the owned dialog every per-form resource tracked by native.rs:
+    // Give the owned dialog every per-form resource tracked by native/mod.rs:
     // ListView row colour + small icon image list, dynamic HBITMAP, tooltip.
     dialog.listview_add_row("$LV", &["Row 0".to_owned(), "0".to_owned()]);
     dialog.listview_set_row_color("$LV", 0, 0x11_22_33);

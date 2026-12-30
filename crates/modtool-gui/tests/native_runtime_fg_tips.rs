@@ -1,4 +1,4 @@
-//! Real Win32 tests for the two runtime capabilities in `native.rs`:
+//! Real Win32 tests for the two runtime capabilities in `native/mod.rs`:
 //!
 //! * dynamic control text foreground colour (`NativeForm::set_fg_color_var` /
 //!   `fg_color_var`): the form's `WM_CTLCOLORSTATIC` / `WM_CTLCOLOREDIT` /

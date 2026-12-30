@@ -1,5 +1,5 @@
 //! Real Win32 tests for per-row ListView icons in the shared native runtime
-//! (`native.rs`): small image list creation/attachment, icon scaling and
+//! (`native/mod.rs`): small image list creation/attachment, icon scaling and
 //! per-file index sharing, sorted/checked rows, clearing, auto-enable and
 //! cleanup on control/form destruction.
 
