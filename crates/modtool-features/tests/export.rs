@@ -1238,14 +1238,14 @@ fn export_templates_synthetic_comments_and_safety() {
     );
 
     let product = read_text(&report.templates_dir.join("Product.xml"));
-    assert!(product.trim_start().starts_with("<Template>\n"));
+    assert!(product.trim_start().starts_with("<Template>\r\n"));
     assert!(product.trim_end().ends_with("</Template>"));
     // ` />` collapsed to `/>` as in 68556.
     assert!(product.contains("<Empty/>"));
     // Localized comment after the line; XML-safe comment (no `--`).
     assert!(
         product.contains(
-            "          <Name>1400000001</Name>\n  <!-- Named Product - - with dash -->\n"
+            "          <Name>1400000001</Name>\r\n  <!-- Named Product - - with dash -->\r\n"
         )
     );
     assert!(!product.contains("-- with dash -->"));
