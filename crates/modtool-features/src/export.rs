@@ -349,6 +349,9 @@ pub struct ExportLayout {
     pub author: String,
     /// `$G_VERSION` written as `ModToolVersion` when non-empty.
     pub version: String,
+    /// Read-only folder `FIXMODEL` takes model files from; `None` uses the
+    /// layout's own `modgraphics`.
+    pub model_source_dir: Option<PathBuf>,
 }
 
 impl ExportLayout {
@@ -364,6 +367,7 @@ impl ExportLayout {
             new_mods_dir: app_dir.join("new_mods"),
             author: String::new(),
             version: String::new(),
+            model_source_dir: None,
         }
     }
 
@@ -2474,7 +2478,11 @@ pub fn fix_model(
             return Ok(report);
         }
     };
-    let source_cfg = layout.modgraphics_dir().join(source_relative.as_path());
+    let source_cfg = layout
+        .model_source_dir
+        .clone()
+        .unwrap_or_else(|| layout.modgraphics_dir())
+        .join(source_relative.as_path());
     report.cfg_destination = Some(destination_cfg.clone());
 
     // 1. Optional graphics-folder copy (GINSTALLFLAG = 2).

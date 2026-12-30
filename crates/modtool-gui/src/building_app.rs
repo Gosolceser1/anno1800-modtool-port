@@ -1441,7 +1441,21 @@ impl BuildingApp {
         self.form.set_text("$BTMODEL", &label);
         self.form.set_text("$IMODELGUID", &res);
         self.form.update_tip("$BTMODEL", &res);
+        let path = crate::app::model_path_for_guid(
+            self.loaded.as_ref(),
+            self.resources.editor_files.as_deref(),
+            &res,
+        );
+        if path.is_none() {
+            self.notice_status(
+                "This object has no model file, so the previous model stays in the export.",
+            );
+        }
         if let Some(model) = self.model.as_mut() {
+            // SAVEFARM/SAVEFACTORY7 write the picked model's file.
+            if let Some(path) = path {
+                model.model_filename = path;
+            }
             model.model_guid = res;
         }
     }
@@ -3774,6 +3788,12 @@ impl BuildingApp {
         }
         let mut request = crate::createmod_ui::CreateModRequest::new(export);
         crate::app::apply_create_mod_install_defaults(&mut request, &self.resources, &app_root);
+        crate::app::attach_export_model(
+            &mut request,
+            &self.resources,
+            &app_root,
+            model.terrain_index > 0,
+        );
         Ok(request)
     }
     // -----------------------------------------------------------------
@@ -4994,6 +5014,93 @@ mod tests {
             "1010268",
             "local Farm load is skipped on handoff"
         );
+    }
+
+    #[test]
+    fn factory_clone_export_writes_chain_pools_menu_and_model() {
+        let fixture = building_fixture();
+        let app_root = fixture._dir.path().join("app");
+        let model_dir = app_root.join("modgraphics/data/graphics/buildings/production/agriculture_01");
+        fs::create_dir_all(&model_dir).unwrap();
+        fs::write(model_dir.join("agriculture_01.cfg"), "<Config></Config>").unwrap();
+        fs::write(model_dir.join("agriculture_01.ifo"), "<Info>\n</Info>").unwrap();
+
+        let mut app = load_building_app(&fixture, BuildingKind::Factory, "1010304");
+        app.test_set_export_root(&app_root);
+        app.finish_clone("Test Mill".to_owned());
+        {
+            let model = app.model.as_mut().unwrap();
+            // Produced by TEST_FARM_ASSET (1010262).
+            model.inputs[0].guid = "1010192".to_owned();
+            model.inputs[1].guid.clear();
+            model.regions = [true, false, false, false];
+            model.description = "Grinds test grain.".to_owned();
+            model.effect_rows = vec![["Mills".to_owned(), "190001".to_owned()]];
+            model.build_menu_rows = vec![
+                ["Menu", "after", "Farm", "25000", "1010262", "1", "4"].map(str::to_owned),
+            ];
+            model.model_filename = crate::app::model_path_for_guid(
+                app.loaded.as_ref(),
+                None,
+                "1010262",
+            )
+            .expect("model file of the picked farm");
+        }
+        let request = app.build_create_mod_request().expect("request");
+        let model = app.test_model().unwrap().clone();
+        assert_eq!(model.guid, "1400000000");
+        let mut guids = vec![
+            model.guid.clone(),
+            model.chain_guid.clone(),
+            model.description_guid.clone(),
+        ];
+        guids.sort();
+        guids.dedup();
+        assert_eq!(guids.len(), 3, "object, chain and text GUIDs differ: {guids:?}");
+
+        let built = modtool_features::export::build_mod(&request.export).expect("build");
+        let xml = fs::read_to_string(
+            built
+                .mod_dir
+                .join("data/config/export/main/asset/assets.xml"),
+        )
+        .unwrap();
+        let chain = &model.chain_guid;
+        assert!(xml.contains("<Template>ProductionChain</Template>"), "{xml}");
+        assert!(xml.contains("<Building>1010262</Building>"), "{xml}");
+        assert!(xml.contains("/Values/ItemEffectTargetPool/EffectTargetGUIDs"), "{xml}");
+        // Original game menus receive the chain, not the building (54573).
+        assert!(xml.contains("addNextSibling\" GUID=\"25000\"") || xml.contains("GUID='25000'"), "{xml}");
+        assert!(xml.contains(&format!("<Building>{chain}</Building>")), "{xml}");
+        assert!(xml.contains(&format!("<ModToolMenu>next;25000;1010262;0</ModToolMenu>")), "{xml}");
+        assert!(
+            xml.contains("<ModToolTiers>1010262;0;0;0;0;0;0;0;0;0;0;0;0;0</ModToolTiers>"),
+            "{xml}"
+        );
+        assert!(
+            xml.contains(&format!("<ModToolProductionChain>{chain}</ModToolProductionChain>")),
+            "{xml}"
+        );
+        assert!(
+            xml.contains(&format!("<InfoDescription>{}</InfoDescription>", model.description_guid)),
+            "{xml}"
+        );
+        assert_eq!(xml.matches("<ModTool>").count(), 1);
+        for extension in ["cfg", "ifo"] {
+            assert!(
+                built
+                    .mod_dir
+                    .join("data/graphics/buildings/production/agriculture_01")
+                    .join(format!("agriculture_01.{extension}"))
+                    .is_file()
+            );
+        }
+
+        // Exporting again keeps every GUID.
+        app.build_create_mod_request().expect("second request");
+        let again = app.test_model().unwrap();
+        assert_eq!(again.chain_guid, model.chain_guid);
+        assert_eq!(again.description_guid, model.description_guid);
     }
 
     #[test]

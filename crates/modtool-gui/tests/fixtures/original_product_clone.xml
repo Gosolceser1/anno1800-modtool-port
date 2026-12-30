@@ -1,0 +1,300 @@
+<ModOps>
+  <ModOp GUID="114341" Type="addNextSibling">
+    <Asset>
+      <Values>
+        <Standard>
+          <Comments />
+          <Version>main</Version>
+          <GUID>1400000000</GUID>
+          <Name>Beweis Getreide</Name>
+          <IconFilename>data/modgraphics/icons/icon_beweis_getreide.png</IconFilename>
+          <InfoDescription>11727</InfoDescription>
+        </Standard>
+        <Text>
+          <LocaText>
+            <English>
+              <Text>Grain</Text>
+              <Status>Exported</Status>
+            </English>
+          </LocaText>
+          <Localize>1</Localize>
+          <TextOverride>0</TextOverride>
+          <LineID>3747</LineID>
+        </Text>
+        <Locked>
+          <DefaultLockedState>1</DefaultLockedState>
+          <DLCDependency>0</DLCDependency>
+          <Scope>Participant</Scope>
+        </Locked>
+        <Product>
+          <CanUseWorkforceTransfer>1</CanUseWorkforceTransfer>
+          <HappinessCategory>Needs</HappinessCategory>
+          <BasePrice>55</BasePrice>
+          <ProductCategory>11702</ProductCategory>
+          <CivLevel>2</CivLevel>
+          <AssociatedRegion>Moderate</AssociatedRegion>
+          <PathLayer>Street</PathLayer>
+          <StorageLevel>Building</StorageLevel>
+          <ProductionRegions>
+            <Item>
+              <RegionType>Moderate</RegionType>
+            </Item>
+          </ProductionRegions>
+        </Product>
+        <ExpeditionAttribute>
+          <BaseMorale>5</BaseMorale>
+          <ExpeditionAttributes />
+        </ExpeditionAttribute>
+      </Values>
+      <Template>Product</Template>
+      <ModTool>
+        <ModToolVersion>24.10.2022</ModToolVersion>
+        <ModToolTrigger>2;;;;;15000001;1;15000001;150</ModToolTrigger>
+        <ModToolRegions>Moderate</ModToolRegions>
+        <ModToolAuthor>Pogobuckel</ModToolAuthor>
+        <ModToolProductList>502037;;501959;;502004;;502023;;502233;;502018;</ModToolProductList>
+      </ModTool>
+    </Asset>
+  </ModOp>
+  <ModOp Type="addnextSibling" GUID="130248">
+    <Asset>
+      <Template>Trigger</Template>
+      <Values>
+        <Standard>
+          <GUID>1400000001</GUID>
+          <Name>MOD Trigger</Name>
+        </Standard>
+        <Trigger>
+          <TriggerCondition>
+            <Template>ConditionPlayerCounter</Template>
+            <Values>
+              <Condition />
+              <ConditionPlayerCounter>
+                <PlayerCounter>PopulationByLevel</PlayerCounter>
+                <Context>15000001</Context>
+                <CounterAmount>1</CounterAmount>
+              </ConditionPlayerCounter>
+            </Values>
+          </TriggerCondition>
+          <TriggerActions>
+            <Item>
+              <TriggerAction>
+                <Template>ActionUnlockAsset</Template>
+                <Values>
+                  <Action />
+                  <ActionUnlockAsset>
+                    <UnhideAssets>
+                      <Item>
+                        <Asset>1400000000</Asset>
+                        <!-- 1400000000 -->
+                      </Item>
+                    </UnhideAssets>
+                  </ActionUnlockAsset>
+                </Values>
+              </TriggerAction>
+            </Item>
+          </TriggerActions>
+        </Trigger>
+        <TriggerSetup />
+      </Values>
+    </Asset>
+  </ModOp>
+  <ModOp Type="addnextSibling" GUID="130248">
+    <Asset>
+      <Template>Trigger</Template>
+      <Values>
+        <Standard>
+          <GUID>1400000002</GUID>
+          <Name>MOD Trigger</Name>
+        </Standard>
+        <Trigger>
+          <TriggerCondition>
+            <Template>ConditionPlayerCounter</Template>
+            <Values>
+              <Condition />
+              <ConditionPlayerCounter>
+                <PlayerCounter>PopulationByLevel</PlayerCounter>
+                <Context>15000001</Context>
+                <CounterAmount>150</CounterAmount>
+              </ConditionPlayerCounter>
+            </Values>
+          </TriggerCondition>
+          <TriggerActions>
+            <Item>
+              <TriggerAction>
+                <Template>ActionUnlockAsset</Template>
+                <Values>
+                  <Action />
+                  <ActionUnlockAsset>
+                    <UnlockAssets>
+                      <Item>
+                        <Asset>1400000000</Asset>
+                        <!-- 1400000000 -->
+                      </Item>
+                    </UnlockAssets>
+                  </ActionUnlockAsset>
+                </Values>
+              </TriggerAction>
+            </Item>
+          </TriggerActions>
+        </Trigger>
+        <TriggerSetup />
+      </Values>
+    </Asset>
+  </ModOp>
+  <ModOp Type="add" GUID="502037" Path="/Values/ProductList/List">
+    <Item>
+      <Product>1400000000</Product>
+    </Item>
+  </ModOp>
+  <ModOp Type="remove" GUID="502037" Path="/Values/ProductList/List/Item[Product=1400000000]" />
+  <ModOp Type="add" GUID="502037" Path="/Values/ProductList/List">
+    <Item>
+      <Product>1400000000</Product>
+    </Item>
+  </ModOp>
+  <ModOp Type="add" GUID="501959" Path="/Values/ProductList/List">
+    <Item>
+      <Product>1400000000</Product>
+    </Item>
+  </ModOp>
+  <ModOp Type="remove" GUID="501959" Path="/Values/ProductList/List/Item[Product=1400000000]" />
+  <ModOp Type="add" GUID="501959" Path="/Values/ProductList/List">
+    <Item>
+      <Product>1400000000</Product>
+    </Item>
+  </ModOp>
+  <ModOp Type="add" GUID="502004" Path="/Values/ProductList/List">
+    <Item>
+      <Product>1400000000</Product>
+    </Item>
+  </ModOp>
+  <ModOp Type="remove" GUID="502004" Path="/Values/ProductList/List/Item[Product=1400000000]" />
+  <ModOp Type="add" GUID="502004" Path="/Values/ProductList/List">
+    <Item>
+      <Product>1400000000</Product>
+    </Item>
+  </ModOp>
+  <ModOp Type="add" GUID="502023" Path="/Values/ProductList/List">
+    <Item>
+      <Product>1400000000</Product>
+    </Item>
+  </ModOp>
+  <ModOp Type="remove" GUID="502023" Path="/Values/ProductList/List/Item[Product=1400000000]" />
+  <ModOp Type="add" GUID="502023" Path="/Values/ProductList/List">
+    <Item>
+      <Product>1400000000</Product>
+    </Item>
+  </ModOp>
+  <ModOp Type="add" GUID="502233" Path="/Values/ProductList/List">
+    <Item>
+      <Product>1400000000</Product>
+    </Item>
+  </ModOp>
+  <ModOp Type="remove" GUID="502233" Path="/Values/ProductList/List/Item[Product=1400000000]" />
+  <ModOp Type="add" GUID="502233" Path="/Values/ProductList/List">
+    <Item>
+      <Product>1400000000</Product>
+    </Item>
+  </ModOp>
+  <ModOp Type="add" GUID="502018" Path="/Values/ProductList/List">
+    <Item>
+      <Product>1400000000</Product>
+    </Item>
+  </ModOp>
+  <ModOp Type="remove" GUID="502018" Path="/Values/ProductList/List/Item[Product=1400000000]" />
+  <ModOp Type="add" GUID="502018" Path="/Values/ProductList/List">
+    <Item>
+      <Product>1400000000</Product>
+    </Item>
+  </ModOp>
+  <ModOp Type="add" GUID="120055" Path="/Values/ProductStorageList/ProductList">
+    <Item>
+      <Product>1400000000</Product>
+    </Item>
+  </ModOp>
+  <ModOp Type="remove" GUID="120055" Path="/Values/ProductStorageList/ProductList/Item[Product=1400000000]" />
+  <ModOp Type="add" GUID="120055" Path="/Values/ProductStorageList/ProductList">
+    <Item>
+      <Product>1400000000</Product>
+    </Item>
+  </ModOp>
+  <ModOp Type="add" GUID="15000000" Path="/Values/PopulationLevel7/PopulationInputs">
+    <Item>
+      <Product>1400000000</Product>
+    </Item>
+  </ModOp>
+  <ModOp Type="remove" GUID="15000000" Path="/Values/PopulationLevel7/PopulationInputs/Item[Product=1400000000]" />
+  <ModOp Type="add" GUID="15000001" Path="/Values/PopulationLevel7/PopulationInputs">
+    <Item>
+      <Product>1400000000</Product>
+    </Item>
+  </ModOp>
+  <ModOp Type="remove" GUID="15000001" Path="/Values/PopulationLevel7/PopulationInputs/Item[Product=1400000000]" />
+  <ModOp Type="add" GUID="15000002" Path="/Values/PopulationLevel7/PopulationInputs">
+    <Item>
+      <Product>1400000000</Product>
+    </Item>
+  </ModOp>
+  <ModOp Type="remove" GUID="15000002" Path="/Values/PopulationLevel7/PopulationInputs/Item[Product=1400000000]" />
+  <ModOp Type="add" GUID="15000003" Path="/Values/PopulationLevel7/PopulationInputs">
+    <Item>
+      <Product>1400000000</Product>
+    </Item>
+  </ModOp>
+  <ModOp Type="remove" GUID="15000003" Path="/Values/PopulationLevel7/PopulationInputs/Item[Product=1400000000]" />
+  <ModOp Type="add" GUID="15000004" Path="/Values/PopulationLevel7/PopulationInputs">
+    <Item>
+      <Product>1400000000</Product>
+    </Item>
+  </ModOp>
+  <ModOp Type="remove" GUID="15000004" Path="/Values/PopulationLevel7/PopulationInputs/Item[Product=1400000000]" />
+  <ModOp Type="add" GUID="118745" Path="/Values/PopulationLevel7/PopulationInputs">
+    <Item>
+      <Product>1400000000</Product>
+    </Item>
+  </ModOp>
+  <ModOp Type="remove" GUID="118745" Path="/Values/PopulationLevel7/PopulationInputs/Item[Product=1400000000]" />
+  <ModOp Type="add" GUID="601379" Path="/Values/PopulationLevel7/PopulationInputs">
+    <Item>
+      <Product>1400000000</Product>
+    </Item>
+  </ModOp>
+  <ModOp Type="remove" GUID="601379" Path="/Values/PopulationLevel7/PopulationInputs/Item[Product=1400000000]" />
+  <ModOp Type="add" GUID="15000005" Path="/Values/PopulationLevel7/PopulationInputs">
+    <Item>
+      <Product>1400000000</Product>
+    </Item>
+  </ModOp>
+  <ModOp Type="remove" GUID="15000005" Path="/Values/PopulationLevel7/PopulationInputs/Item[Product=1400000000]" />
+  <ModOp Type="add" GUID="15000006" Path="/Values/PopulationLevel7/PopulationInputs">
+    <Item>
+      <Product>1400000000</Product>
+    </Item>
+  </ModOp>
+  <ModOp Type="remove" GUID="15000006" Path="/Values/PopulationLevel7/PopulationInputs/Item[Product=1400000000]" />
+  <ModOp Type="add" GUID="112642" Path="/Values/PopulationLevel7/PopulationInputs">
+    <Item>
+      <Product>1400000000</Product>
+    </Item>
+  </ModOp>
+  <ModOp Type="remove" GUID="112642" Path="/Values/PopulationLevel7/PopulationInputs/Item[Product=1400000000]" />
+  <ModOp Type="add" GUID="112643" Path="/Values/PopulationLevel7/PopulationInputs">
+    <Item>
+      <Product>1400000000</Product>
+    </Item>
+  </ModOp>
+  <ModOp Type="remove" GUID="112643" Path="/Values/PopulationLevel7/PopulationInputs/Item[Product=1400000000]" />
+  <ModOp Type="add" GUID="114329" Path="/Values/PopulationLevel7/PopulationInputs">
+    <Item>
+      <Product>1400000000</Product>
+    </Item>
+  </ModOp>
+  <ModOp Type="remove" GUID="114329" Path="/Values/PopulationLevel7/PopulationInputs/Item[Product=1400000000]" />
+  <ModOp Type="add" GUID="114330" Path="/Values/PopulationLevel7/PopulationInputs">
+    <Item>
+      <Product>1400000000</Product>
+    </Item>
+  </ModOp>
+  <ModOp Type="remove" GUID="114330" Path="/Values/PopulationLevel7/PopulationInputs/Item[Product=1400000000]" />
+</ModOps>

@@ -1124,6 +1124,85 @@ pub(crate) fn apply_create_mod_install_defaults(
     request.install.mods_dir = Some(settings.game_path.join("mods"));
 }
 
+/// Model file of asset `guid` (`OUTPUTMODEL` / `XGETMODELSTRING`,
+/// 54613–54667): the loaded catalog first, then the `EditorFiles/_tAll` cache.
+pub(crate) fn model_path_for_guid(
+    loaded: Option<&crate::loader::LoadedCatalog>,
+    editor_files: Option<&Path>,
+    guid: &str,
+) -> Option<String> {
+    let guid = guid.trim();
+    if guid.is_empty() {
+        return None;
+    }
+    loaded
+        .and_then(|loaded| {
+            let (record_index, asset) = loaded
+                .catalog
+                .assets
+                .iter()
+                .enumerate()
+                .find(|(_, asset)| asset.guid == guid)?;
+            let node = loaded.index.node_for_record(record_index, asset)?;
+            loaded
+                .document
+                .path_text(node, &["Values", "Object", "Variations", "Item", "Filename"])
+                .map(|text| text.trim().to_owned())
+                .filter(|text| !text.is_empty())
+        })
+        .or_else(|| crate::vehicle::model_filename_for_guid(editor_files, guid))
+}
+
+/// Model file written in the exported asset (first ModOp of the save XML).
+fn exported_model_path(save: &modtool_features::export::SaveXml) -> Option<String> {
+    let modtool_features::export::SaveXml::Inline(xml) = save else {
+        return None;
+    };
+    let document = modtool_core::asset_xml::Document::parse(xml).ok()?;
+    let operation = document.child(document.root_element()?, "ModOp")?;
+    document
+        .path_text(
+            operation,
+            &["Asset", "Values", "Object", "Variations", "Item", "Filename"],
+        )
+        .map(|text| text.trim().to_owned())
+        .filter(|text| !text.is_empty())
+}
+
+/// `CREATEMOD` 53278 → `FIXMODEL`: package the exported object's model.
+///
+/// The files come from the ModTool `modgraphics` folder. An original game model
+/// that was never extracted there is left out: the game already has it. A
+/// custom model is always requested, so a missing file is reported.
+pub(crate) fn attach_export_model(
+    request: &mut crate::createmod_ui::CreateModRequest,
+    resources: &Resources,
+    app_root: &Path,
+    zero_terrain_height: bool,
+) {
+    let Some(model) = exported_model_path(&request.export.save) else {
+        return;
+    };
+    let normalized = model.replace('\\', "/");
+    let custom = normalized.contains("modgraphics");
+    let relative = normalized.replace("modgraphics", "graphics");
+    let source = [
+        Some(app_root.join("modgraphics")),
+        crate::icon_ui::resolve_modgraphics_dir(resources),
+    ]
+    .into_iter()
+    .flatten()
+    .find(|root| root.join(&relative).is_file());
+    if source.is_none() && !custom {
+        return;
+    }
+    request.export.layout.model_source_dir = source;
+    let mut fix = modtool_features::export::ModelRequest::new(normalized);
+    fix.zero_terrain_height = zero_terrain_height;
+    request.export.model = Some(fix);
+    request.install.model_is_original = !custom;
+}
+
 /// `$BTFINDER` (58596–58598): `Run($G_EDITOR & " ""Temp\export\current\assets.xml""")`.
 /// Opens the configured external editor (`AssetEditor.ini` `editor`, default
 /// `notepad.exe`) on the writable sandbox's current export XML via
@@ -6285,6 +6364,110 @@ mod tests {
         assert!(!take_in_process_restart(), "flag is consumed once");
         assert!(!app_dir.join("Temp/app_running").exists());
         assert!(app_dir.join("AssetEditor.ini").is_file());
+    }
+
+    /// `(type, list GUID, path, product)` of every ModOp on a product list.
+    fn product_list_operations(xml: &str) -> Vec<[String; 4]> {
+        let document = modtool_core::asset_xml::Document::parse(xml).expect("valid XML");
+        let root = document.root_element().expect("ModOps");
+        document
+            .children_named(root, "ModOp")
+            .filter_map(|node| {
+                let attribute = |name: &str| {
+                    document
+                        .attrs(node)
+                        .iter()
+                        .find(|attr| attr.name() == name)
+                        .map(|attr| attr.value().to_string())
+                        .unwrap_or_default()
+                };
+                let path = attribute("Path");
+                (path.starts_with("/Values/ProductList/")
+                    || path.starts_with("/Values/ProductStorageList/"))
+                .then(|| {
+                    [
+                        attribute("Type").to_lowercase(),
+                        attribute("GUID"),
+                        path,
+                        document
+                            .path_text(node, &["Item", "Product"])
+                            .map(|text| text.trim().to_owned())
+                            .unwrap_or_default(),
+                    ]
+                })
+            })
+            .collect()
+    }
+
+    /// The clone exported by the original ModTool 5.5 (`Beweis Getreide`)
+    /// compared with the same clone exported by the port.
+    #[test]
+    fn product_clone_export_matches_the_original_tool() {
+        let original = include_str!("../tests/fixtures/original_product_clone.xml");
+        let dir = tempfile::tempdir().expect("tempdir");
+        let assets = dir.path().join("assets.xml");
+        fs::write(&assets, PRODUCT_PICKER_ASSETS).unwrap();
+        let texts = dir.path().join("texts_english.xml");
+        fs::write(&texts, PRODUCT_PICKER_TEXTS).unwrap();
+        let mut app = App::new(LaunchOptions {
+            editor: EditorKind::Product,
+            assets: Some(assets),
+            texts: Some(texts),
+            guid: Some("1010253".to_owned()),
+            exit_after_bind: true,
+            auto_close_ms: Some(30_000),
+            ..Default::default()
+        })
+        .expect("App::new");
+        app.run_loop();
+        app.test_set_export_root(&dir.path().join("app"));
+        let icon = dir.path().join("my_custom.png");
+        fs::write(&icon, b"PNGDATA").unwrap();
+        app.current_icon = Some(icon.to_string_lossy().into_owned());
+        {
+            let model = app.model.as_mut().unwrap();
+            model.guid = "1400000000".to_owned();
+            model.name = "Beweis Getreide".to_owned();
+            model.description = "My new description".to_owned();
+            model.warehouse_rows = ["502037", "501959", "502004", "502023", "502233", "502018"]
+                .map(|id| crate::product::WarehouseRow {
+                    list: id.to_owned(),
+                    id: id.to_owned(),
+                    pos: String::new(),
+                })
+                .to_vec();
+        }
+        let request = app.build_create_mod_request().expect("request");
+        let built = modtool_features::export::build_mod(&request.export).expect("build");
+        let read = |path: &str| fs::read_to_string(built.mod_dir.join(path)).expect(path);
+        let exported = read("data/config/export/main/asset/assets.xml");
+
+        let expected = product_list_operations(original);
+        assert_eq!(expected.len(), 21);
+        assert_eq!(product_list_operations(&exported), expected);
+        let icon_line =
+            "<IconFilename>data/modgraphics/icons/icon_beweis_getreide.png</IconFilename>";
+        assert!(original.contains(icon_line));
+        assert!(exported.contains(icon_line), "{exported}");
+        assert!(
+            built
+                .mod_dir
+                .join("data/modgraphics/icons/icon_beweis_getreide.png")
+                .is_file()
+        );
+        assert_eq!(exported.matches("<ModTool>").count(), 1);
+
+        // The changed description has its own GUID and text.
+        let description = app.model.as_ref().unwrap().description_guid.clone();
+        assert!(description.parse::<u32>().unwrap() > 1_400_000_000);
+        assert!(exported.contains(&format!("<InfoDescription>{description}</InfoDescription>")));
+        let texts = read("data/config/gui/texts_english.xml");
+        assert!(texts.contains(&format!("<GUID>{description}</GUID>")), "{texts}");
+        assert!(texts.contains("My new description"), "{texts}");
+
+        // Exporting again keeps the GUID.
+        app.build_create_mod_request().expect("second request");
+        assert_eq!(app.model.as_ref().unwrap().description_guid, description);
     }
 
     #[test]

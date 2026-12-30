@@ -390,44 +390,6 @@ fn resolve_model_guid(editor_files: Option<&Path>, filename: &str) -> Option<Str
     None
 }
 
-/// `XGETMODELSTRING` (54613-54618 / SAVEPUBLIC 60758): first
-/// `Object/Variations/Item/Filename` in `EditorFiles/_tAll/<GUID> [*.xml`.
-fn model_filename_for_guid(editor_files: Option<&Path>, model_guid: &str) -> Option<String> {
-    let editor_files = editor_files?;
-    let dir = editor_files.join("_tAll");
-    let entries = fs::read_dir(&dir).ok()?;
-    let prefix = format!("{model_guid} [");
-    for entry in entries.flatten() {
-        let name = entry.file_name().to_string_lossy().to_string();
-        if !name.starts_with(&prefix) || !name.ends_with(".xml") {
-            continue;
-        }
-        let Ok(contents) = fs::read_to_string(entry.path()) else {
-            continue;
-        };
-        let mut inside_object = false;
-        for line in contents.lines() {
-            let trimmed = line.trim();
-            if trimmed.contains("<Object>") {
-                inside_object = true;
-                continue;
-            }
-            if inside_object {
-                if trimmed.contains("</Object>") {
-                    break;
-                }
-                if let Some(start) = trimmed.find("<Filename>") {
-                    let rest = &trimmed[start + "<Filename>".len()..];
-                    if let Some(end) = rest.find("</Filename>") {
-                        return Some(rest[..end].to_owned());
-                    }
-                }
-            }
-        }
-    }
-    None
-}
-
 /// Find the cached menu XML for `menu_guid` in the EditorFiles menu layers
 /// (`FILENAMEWILD` lookup of `MENUSUSING`).
 fn find_menu_xml(editor_files: &Path, menu_guid: &str) -> Option<String> {
@@ -5178,7 +5140,8 @@ impl PublicApp {
         let options = PublicSaveOptions {
             cursor_position: 1,
             base_guid_lowest: 1_400_000_000,
-            model_filename_for_guid: model_filename_for_guid(
+            model_filename_for_guid: crate::app::model_path_for_guid(
+                self.loaded.as_ref(),
                 self.resources.editor_files.as_deref(),
                 &state.model_guid,
             ),
@@ -5425,6 +5388,12 @@ impl PublicApp {
         let mut request = crate::createmod_ui::CreateModRequest::new(export);
         let _ = bundle.is_new;
         crate::app::apply_create_mod_install_defaults(&mut request, &self.resources, &app_root);
+        crate::app::attach_export_model(
+            &mut request,
+            &self.resources,
+            &app_root,
+            self.form.combo_selected("$CBTERRAINTYPE").unwrap_or(0) > 0,
+        );
         Ok(request)
     }
 

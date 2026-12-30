@@ -188,7 +188,7 @@ use crate::resources::Resources;
 use crate::texts::GameTexts;
 use crate::vehicle::{
     DEFAULT_VEHICLE_GUID, MOD_GUID_BASE, ProjectileEntry, VehicleState, is_mod_guid,
-    mesh_placement_index, mesh_placement_items, mesh_placement_value, model_filename_for_guid,
+    mesh_placement_index, mesh_placement_items, mesh_placement_value,
     modops_wrapper, path_planner_index, path_planner_items, path_planner_value, projectile_entries,
 };
 
@@ -504,7 +504,9 @@ fn build_export(
     let model_guid = state.editor.model.model_guid.clone().unwrap_or_default();
     let baseline_model_guid = state.editor.baseline.model_guid.clone().unwrap_or_default();
     if !model_guid.trim().is_empty() && model_guid != baseline_model_guid {
-        if let Some(filename) = model_filename_for_guid(editor_files, &model_guid) {
+        if let Some(filename) =
+            crate::app::model_path_for_guid(Some(loaded), editor_files, &model_guid)
+        {
             options.model_filename_for_guid = Some(filename);
         }
     }
@@ -3263,6 +3265,12 @@ impl VehicleApp {
         let mut request = crate::createmod_ui::CreateModRequest::new(export);
         let _ = bundle.is_new;
         crate::app::apply_create_mod_install_defaults(&mut request, &self.resources, &app_root);
+        crate::app::attach_export_model(
+            &mut request,
+            &self.resources,
+            &app_root,
+            false,
+        );
         Ok(request)
     }
 
