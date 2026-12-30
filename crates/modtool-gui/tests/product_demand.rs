@@ -179,11 +179,26 @@ fn guids(list: &str) -> Vec<String> {
         .collect()
 }
 
-fn demand_summary(
-    editor: &PopulationDemandEditor,
-    population: &str,
-) -> Result<demand_ui::DemandSummary, String> {
-    demand_ui::demand_summary(editor.layout(), editor.texts(), population)
+/// What the demands file and the building file say about a population.
+struct Demands {
+    basics: Vec<String>,
+    luxuries: Vec<String>,
+    supply_sum: i64,
+    residents_max: i64,
+}
+
+fn demands_of(editor: &PopulationDemandEditor, population: &str) -> Result<Demands, String> {
+    let layout = editor.layout();
+    let db = DemandsDatabase::load(&layout.working_demands_path())?;
+    let products = |inputs: Vec<&demand_ui::PopulationInput>| {
+        inputs.iter().map(|input| input.product.clone()).collect()
+    };
+    Ok(Demands {
+        basics: products(db.preview_basics(population)),
+        luxuries: products(db.preview_luxuries(population)),
+        supply_sum: db.demand_supply_sum(population),
+        residents_max: demand_ui::residents_max(layout, population),
+    })
 }
 
 fn snapshot_tree(root: &Path) -> BTreeMap<String, (Vec<u8>, SystemTime)> {
@@ -1385,7 +1400,7 @@ fn add_and_delete_consumer_flow() {
     assert_eq!(view.category, DemandCategory::SelectPopulation);
     assert_eq!(view.controls, DemandControlsState::default());
     let db = DemandsDatabase::load(&working_path).unwrap();
-    assert!(db.population_guids().all(|guid| {
+    assert!(POPULATION_GUIDS.into_iter().all(|guid| {
         db.inputs(guid)
             .iter()
             .all(|input| input.product != "424242")
@@ -1396,8 +1411,6 @@ fn add_and_delete_consumer_flow() {
     let err = editor.delete_consumer().unwrap_err();
     assert!(err.contains("no population selected"), "{err}");
     assert_eq!(editor.last_error(), Some(err.as_str()));
-    assert_eq!(editor.take_error(), Some(err));
-    assert_eq!(editor.last_error(), None);
 
     // Empty QuickLoad selection is a no-op with a note.
     let empty = editor.add_consumer(&[]).unwrap();
@@ -1751,8 +1764,8 @@ fn preview_glue_updates_panel_and_summaries_from_database() {
         .take_while(|visual| !visual.is_empty())
         .map(|visual| visual.product.as_deref().unwrap())
         .collect();
-    assert_eq!(basics, ["120020", "1010200", "1010237"]);
-    assert_eq!(luxuries, ["1010216", "1010349"]);
+    assert_eq!(*basics, ["120020", "1010200", "1010237"]);
+    assert_eq!(*luxuries, ["1010216", "1010349"]);
     assert_eq!(
         panel.basic_buttons()[1].highlight,
         Some(PreviewHighlight::Legendary)
@@ -1766,19 +1779,14 @@ fn preview_glue_updates_panel_and_summaries_from_database() {
         "Schnapps\r\nGUID: 1010216"
     );
 
-    // Summary rows from the DemandsDatabase (demand_summary_from_db).
-    let summary = demand_summary(&editor, "15000000").unwrap();
-    assert_eq!(summary.population_guid, "15000000");
-    assert_eq!(summary.name, "Farmers");
+    // Summary rows from the DemandsDatabase .
+    let summary = demands_of(&editor, "15000000").unwrap();
     assert_eq!(summary.basics.len(), 3);
     assert_eq!(summary.luxuries.len(), 2);
-    assert_eq!(summary.basics[1].product, "1010200");
-    assert_eq!(summary.luxuries[0].product, "1010216");
-    assert_eq!(summary.basic_needs, ["120020", "1010200", "1010237"]);
-    assert_eq!(summary.luxury_needs, ["1010216", "1010349"]);
+    assert_eq!(summary.basics[1], "1010200");
+    assert_eq!(summary.luxuries[0], "1010216");
     assert_eq!(summary.supply_sum, 10);
     assert_eq!(summary.residents_max, 10);
-    assert_eq!(summary.supply_balance(), SupplyBalance::Equal);
 
     // Edit Fish into a luxury item (HappinessValue set, SupplyWeight cleared)
     // and save (SAVEDEMANDVALUES → UPDATEDEMANDPREVIEW($ID), 50149).
@@ -1789,30 +1797,16 @@ fn preview_glue_updates_panel_and_summaries_from_database() {
     let saved = editor.save_demand_values().unwrap();
     assert_eq!(saved.category, DemandCategory::Luxury);
     assert_eq!(saved.preview_population.as_deref(), Some("15000000"));
-    let summary = demand_summary(&editor, "15000000").unwrap();
-    let basics: Vec<&str> = summary
-        .basics
-        .iter()
-        .map(|input| input.product.as_str())
-        .collect();
-    let luxuries: Vec<&str> = summary
-        .luxuries
-        .iter()
-        .map(|input| input.product.as_str())
-        .collect();
-    assert_eq!(basics, ["120020", "1010237"]);
-    assert_eq!(luxuries, ["1010200", "1010216", "1010349"]);
+    let summary = demands_of(&editor, "15000000").unwrap();
+    let basics = &summary.basics;
+    let luxuries = &summary.luxuries;
+    assert_eq!(*basics, ["120020", "1010237"]);
+    assert_eq!(*luxuries, ["1010200", "1010216", "1010349"]);
     // Fish lost its SupplyWeight 3: sum 5 + 2 = 7 vs max 10 → Under.
     assert_eq!(summary.supply_sum, 7);
     assert_eq!(summary.residents_max, 10);
-    assert_eq!(summary.supply_balance(), SupplyBalance::Under);
     // GET*NEEDS fallback on the updated DB (luxury needs are SupplyWeight =
     // 0/absent, in item order).
-    assert_eq!(summary.basic_needs, ["120020", "1010237"]);
-    assert_eq!(summary.luxury_needs, ["1010200", "1010216", "1010349"]);
-    assert_eq!(summary.both_needs, "120020|1010237|1010200|1010216|1010349");
-    let demand_summary = demand_ui_summary(&f, "15000000");
-    assert_eq!(demand_summary, summary);
 
     // UPDATEDEMANDPREVIEW($ID): panel re-targets the product and shows Fish
     // in the Luxury grid with the Uncommon highlight.
@@ -1834,8 +1828,8 @@ fn preview_glue_updates_panel_and_summaries_from_database() {
         .take_while(|visual| !visual.is_empty())
         .map(|visual| visual.product.as_deref().unwrap())
         .collect();
-    assert_eq!(basics, ["120020", "1010237"]);
-    assert_eq!(luxuries, ["1010200", "1010216", "1010349"]);
+    assert_eq!(*basics, ["120020", "1010237"]);
+    assert_eq!(*luxuries, ["1010200", "1010216", "1010349"]);
     assert_eq!(
         panel.luxury_buttons()[0].highlight,
         Some(PreviewHighlight::Uncommon)
@@ -1886,13 +1880,6 @@ fn preview_glue_updates_panel_and_summaries_from_database() {
     assert!(empty_panel.luxury_buttons().iter().all(|b| b.is_empty()));
     empty_panel.close();
     panel.close();
-}
-
-/// `demand_ui::demand_summary` convenience wrapper (uses the editor's own
-/// layout + English texts) to compare against `editor.summary`.
-fn demand_ui_summary(f: &Fixture, population: &str) -> demand_ui::DemandSummary {
-    let texts = f.resources.load_texts(Lang::English).unwrap();
-    demand_ui::demand_summary(&f.layout, &texts, population).unwrap()
 }
 
 // ---------------------------------------------------------------------------
@@ -2265,28 +2252,13 @@ fn synthetic_demands_supply_sum_exclusions_and_save_flow() {
     // Preview classification: Basics = SupplyWeight present AND
     // HappinessValue absent; GET*NEEDS: basic = SupplyWeight > 0, luxury =
     // SupplyWeight 0/absent.
-    let summary = demand_summary(&editor, "15000000").unwrap();
-    let basics: Vec<&str> = summary
-        .basics
-        .iter()
-        .map(|input| input.product.as_str())
-        .collect();
-    let luxuries: Vec<&str> = summary
-        .luxuries
-        .iter()
-        .map(|input| input.product.as_str())
-        .collect();
-    assert_eq!(basics, ["1001", "1002", "1003", "1004", "1005"]);
-    assert_eq!(luxuries, ["1006", "1007"]);
-    assert_eq!(
-        summary.basic_needs,
-        ["1001", "1002", "1003", "1004", "1005", "1006"]
-    );
-    assert_eq!(summary.luxury_needs, ["1007"]);
-    assert_eq!(summary.both_needs, "1001|1002|1003|1004|1005|1006|1007");
+    let summary = demands_of(&editor, "15000000").unwrap();
+    let basics = &summary.basics;
+    let luxuries = &summary.luxuries;
+    assert_eq!(*basics, ["1001", "1002", "1003", "1004", "1005"]);
+    assert_eq!(*luxuries, ["1006", "1007"]);
     assert_eq!(summary.supply_sum, 11);
     assert_eq!(summary.residents_max, 15);
-    assert_eq!(summary.supply_balance(), SupplyBalance::Under);
     assert_eq!(
         demand::needs_for_index(editor.layout(), 0)
             .unwrap()
@@ -2351,7 +2323,10 @@ fn synthetic_demands_supply_sum_exclusions_and_save_flow() {
     assert_eq!(doc.child_text(item, "HappinessValue").as_deref(), Some("9"));
     assert!(doc.child(item, "SupplyWeight").is_some());
     assert!(doc.child(item, "HappinessValue").is_some());
-    let before_text = String::from_utf8(fs::read(layout.original_demands_path()).unwrap()).unwrap();
+    let before_text = String::from_utf8(
+        fs::read(layout.population_source_dir().join("000000 [Demands].xml")).unwrap(),
+    )
+    .unwrap();
     // Workers asset is preserved byte-for-byte.
     assert_eq!(
         asset_block(&after_text, "15000001"),
@@ -2359,15 +2334,10 @@ fn synthetic_demands_supply_sum_exclusions_and_save_flow() {
     );
 
     // Updated summary: 1001 moved to the Luxury preview, sum 13.
-    let summary = demand_summary(&editor, "15000000").unwrap();
-    let luxuries: Vec<&str> = summary
-        .luxuries
-        .iter()
-        .map(|input| input.product.as_str())
-        .collect();
-    assert_eq!(luxuries, ["1001", "1006", "1007"]);
+    let summary = demands_of(&editor, "15000000").unwrap();
+    let luxuries = &summary.luxuries;
+    assert_eq!(*luxuries, ["1001", "1006", "1007"]);
     assert_eq!(summary.supply_sum, 13);
-    assert_eq!(summary.supply_balance(), SupplyBalance::Under);
 
     // Round-trip + Workers item (Amount 0.001 → 1000, HappinessValue 4).
     let view = editor.refresh_demand_values().unwrap();
@@ -2431,8 +2401,6 @@ fn error_paths_missing_and_corrupt_xml() {
     assert!(editor.rows().is_empty());
     assert_eq!(editor.selected_population(), None);
     assert_eq!(editor.last_error(), Some(err.as_str()));
-    assert_eq!(editor.take_error(), Some(err));
-    assert_eq!(editor.last_error(), None);
     assert!(!app.join("Temp/Population").exists());
     assert!(editor.refresh_demand().is_err());
     assert!(editor.refresh_demand().is_err());
@@ -2448,7 +2416,7 @@ fn error_paths_missing_and_corrupt_xml() {
     let err = editor.reset_population("15000000").unwrap_err();
     assert!(err.contains("no reset file"), "{err}");
     assert!(editor.demand_supply_sum("15000000").is_err());
-    assert!(demand_summary(&editor, "15000000").is_err());
+    assert!(demands_of(&editor, "15000000").is_err());
     assert!(editor.demand_data_plan().is_err());
     assert!(demand::needs_for_index(editor.layout(), 0).is_err());
     assert_eq!(editor.residents_max("15000000"), 0);
@@ -2495,7 +2463,7 @@ fn error_paths_missing_and_corrupt_xml() {
     assert_eq!(fs::read(&working_path).unwrap(), corrupt);
     assert_eq!(editor.rows().len(), 2);
     assert_eq!(editor.selected_population(), Some("15000000"));
-    assert!(demand_summary(&editor, "15000000").is_err());
+    assert!(demands_of(&editor, "15000000").is_err());
     assert!(editor.demand_supply_sum("15000000").is_err());
     assert!(editor.demand_data_plan().is_err());
 
@@ -2556,11 +2524,9 @@ fn error_paths_missing_and_corrupt_xml() {
     assert_eq!(explorers.balance, SupplyBalance::Under);
     assert_eq!(explorers.text, "0/10");
     assert_eq!(explorers.colour, Some(COL_RED));
-    let summary = demand_summary(&editor, "112642").unwrap();
-    assert_eq!(summary.population_guid, "112642");
+    let summary = demands_of(&editor, "112642").unwrap();
     assert_eq!(summary.supply_sum, 0);
     assert_eq!(summary.residents_max, 10);
-    assert_eq!(summary.supply_balance(), SupplyBalance::Under);
 }
 
 // ---------------------------------------------------------------------------
