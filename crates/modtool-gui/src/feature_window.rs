@@ -13,7 +13,7 @@ use modtool_features::triggers;
 
 use crate::app::{APP_TITLE, LaunchOptions, PickerSeam, pick_quick, remember_editor_session};
 use crate::editor_tools::{Tools, trigger_output_state_from_ui, trigger_state_from_output};
-use crate::form::{COL_BACKCOLOR, COL_BLUE, COL_GREEN, Lang};
+use crate::form::{COL_BACKCOLOR, COL_BLUE, COL_GREEN, Lang, translate};
 use crate::form_data_extra;
 use crate::loader::{CatalogLoader, LoadedCatalog, LoaderEvent};
 use crate::messages::Messages;
@@ -459,29 +459,7 @@ impl FeatureWindow {
 
     // Mods --------------------------------------------------------------------
 
-    /// `SORTER()` and the prefix of the editor.
-    fn mod_prefix(&self) -> String {
-        format!(
-            "{}{}",
-            sort_prefix(self.settings().modtool_first),
-            self.feature.prefix
-        )
-    }
-
-    /// `SEPMODLOAD` (58796): the folder of the mod to import.
     pub fn choose_mod(&mut self) -> Option<PathBuf> {
-        let folder = paths::new_mods_dir(&self.resources);
-        let prefix = self.mod_prefix();
-        let mods = list_mods(&folder, &prefix);
-        if mods.is_empty() {
-            self.messages
-                .info(self.form.hwnd, "No mods found.", 800, COL_BLUE);
-            return None;
-        }
-        let names: Vec<String> = mods
-            .iter()
-            .map(|name| name[prefix.len()..].to_owned())
-            .collect();
         let tools = Tools {
             hwnd: self.form.hwnd,
             lang: self.lang,
@@ -489,27 +467,28 @@ impl FeatureWindow {
             texts: &self.texts,
             loaded: self.loaded.as_ref(),
         };
-        let chosen = self
-            .messages
-            .choose(&tools, "Import", self.feature.name, &names)?;
-        let index = names.iter().position(|name| *name == chosen)?;
-        self.busy("loading...");
-        Some(folder.join(&mods[index]))
+        choose_mod(
+            &tools,
+            &mut self.messages,
+            self.feature.prefix,
+            self.feature.name,
+        )
     }
 
-    /// The folder for the exported mod (69221, 70224). `None` when cancelled.
     pub fn ask_export(&mut self) -> Option<PathBuf> {
-        let name =
-            self.messages
-                .prompt(self.form.hwnd, "New MOD Name", self.feature.name, false)?;
-        let name = export_mod_name(&name, self.feature.prefix)?;
-        let first = sort_prefix(self.settings().modtool_first);
-        let folder = paths::new_mods_dir(&self.resources).join(format!("{first}{name}"));
-        if folder.exists() && !self.ask("Mod exists. Overwrite?") {
-            return None;
-        }
-        self.busy("exporting...");
-        Some(folder)
+        let tools = Tools {
+            hwnd: self.form.hwnd,
+            lang: self.lang,
+            resources: &self.resources,
+            texts: &self.texts,
+            loaded: self.loaded.as_ref(),
+        };
+        ask_export(
+            &tools,
+            &mut self.messages,
+            self.feature.prefix,
+            self.feature.name,
+        )
     }
 
     /// The end of an export. Both windows always ask before they install (69239).
@@ -526,4 +505,49 @@ impl FeatureWindow {
             .install_mod(folder);
         }
     }
+}
+
+/// `SEPMODLOAD` (58796): the folder of the mod to import. `name` is the
+/// headline of the list.
+pub(crate) fn choose_mod(
+    tools: &Tools<'_>,
+    messages: &mut Messages,
+    prefix: &str,
+    name: &str,
+) -> Option<PathBuf> {
+    let folder = paths::new_mods_dir(tools.resources);
+    let prefix = format!("{}{prefix}", sort_prefix(tools.settings().modtool_first));
+    let mods = list_mods(&folder, &prefix);
+    if mods.is_empty() {
+        messages.info(tools.hwnd, "No mods found.", 800, COL_BLUE);
+        return None;
+    }
+    let names: Vec<String> = mods
+        .iter()
+        .map(|name| name[prefix.len()..].to_owned())
+        .collect();
+    let chosen = messages.choose(tools, "Import", name, &names)?;
+    let index = names.iter().position(|name| *name == chosen)?;
+    messages.busy(tools.hwnd, "loading...", COL_BLUE);
+    Some(folder.join(&mods[index]))
+}
+
+/// The folder for the exported mod (58044, 69221, 70224). `None` when
+/// cancelled.
+pub(crate) fn ask_export(
+    tools: &Tools<'_>,
+    messages: &mut Messages,
+    prefix: &str,
+    name: &str,
+) -> Option<PathBuf> {
+    let name = translate(tools.lang, name);
+    let name = messages.prompt(tools.hwnd, "New MOD Name", &name, false)?;
+    let name = export_mod_name(&name, prefix)?;
+    let first = sort_prefix(tools.settings().modtool_first);
+    let folder = paths::new_mods_dir(tools.resources).join(format!("{first}{name}"));
+    if folder.exists() && !messages.ask(tools.hwnd, "", "Mod exists. Overwrite?") {
+        return None;
+    }
+    messages.busy(tools.hwnd, "exporting...", COL_BLUE);
+    Some(folder)
 }
