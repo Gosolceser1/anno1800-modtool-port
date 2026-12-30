@@ -15,6 +15,7 @@ use modtool_anno::cache::EditorCache;
 use modtool_anno::catalog::asset_definition_nodes;
 use modtool_core::asset_xml::{Document, Encoding, EncodingPolicy, NodeId, ParseOptions, XmlError};
 use modtool_mods::{Guid, GuidError, GuidRegistry, ModOpsDocument};
+use modtool_tools::beautify::beautify_modops;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -1084,8 +1085,13 @@ pub struct TriggerFileOutcome {
     pub document: TriggerDocument,
 }
 
+/// `BEAUTIFYXML` at the end of `MODCREATETRIGGER` (54789).
+pub(crate) fn beautify_triggers(xml: &str) -> Result<String, TriggerError> {
+    beautify_modops(xml).map_err(|error| TriggerError::InvalidGeneratedXml(error.to_string()))
+}
+
 /// `MODCREATETRIGGER` (lines 54782–54790): create the trigger document and
-/// write it atomically (UTF-8, LF). Missing parent directories are created.
+/// write it in the layout of `BeautifyXML.exe`. Missing parent directories are created.
 pub fn create_trigger_file(
     path: &Path,
     registry: &mut GuidRegistry,
@@ -1094,7 +1100,8 @@ pub fn create_trigger_file(
     options: &TriggerCreateOptions,
     names: &TriggerNames,
 ) -> Result<TriggerFileOutcome, TriggerError> {
-    let document = create_trigger_document(registry, asset, state, options, names)?;
+    let mut document = create_trigger_document(registry, asset, state, options, names)?;
+    document.xml = beautify_triggers(&document.xml)?;
     write_atomic(path, document.xml.as_bytes())?;
     Ok(TriggerFileOutcome {
         path: path.to_path_buf(),
