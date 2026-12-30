@@ -104,7 +104,10 @@ mod tests {
         let items: Vec<usize> = (0..500).collect();
         let mut last = 0;
         let doubled = parallel(&items, |done| last = done, |item| item * 2);
-        assert_eq!(doubled, items.iter().map(|item| item * 2).collect::<Vec<_>>());
+        assert_eq!(
+            doubled,
+            items.iter().map(|item| item * 2).collect::<Vec<_>>()
+        );
         assert!(last <= items.len());
         assert!(parallel(&[] as &[usize], |_| {}, |item| *item).is_empty());
     }

@@ -4,6 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
+use modtool_anno::progress::parallel;
 use modtool_features::settings::{Settings, is_valid_game_folder};
 
 use crate::resources::Resources;
@@ -112,28 +113,18 @@ pub(crate) fn home_editor_files(resources: &Resources) -> Option<PathBuf> {
 
 /// First start: copy the shipped files that ModTool changes while it runs into
 /// the home folder. The marker is written last, so an interrupted copy is
-/// repeated. Existing files are never replaced.
-pub fn prepare_home(resources: &Resources) -> Result<(), String> {
-    let home = home(resources);
+/// repeated. Existing files are never replaced. `status` gets the percentage.
+pub(crate) fn prepare_home(
+    home: &Path,
+    resources: &Resources,
+    mut status: impl FnMut(usize),
+) -> Result<(), String> {
     let marker = home.join(HOME_READY);
     let Some(shipped) = resources.modtool_dir.as_ref().filter(|_| !marker.is_file()) else {
         return Ok(());
     };
-    let copy = |relative: &str| {
-        let source = shipped.join(relative);
-        let target = home.join(relative);
-        let result = if source.is_dir() {
-            copy_missing(&source, &target)
-        } else if source.is_file() && !target.exists() {
-            target
-                .parent()
-                .map_or(Ok(()), std::fs::create_dir_all)
-                .and_then(|()| std::fs::copy(&source, &target).map(drop))
-        } else {
-            Ok(())
-        };
-        result.map_err(|error| format!("cannot copy {relative} to {}: {error}", home.display()))
-    };
+    let failed = |path: &Path, error: std::io::Error| format!("{}: {error}", path.display());
+    let mut files = Vec::new();
     for relative in [
         "EditorFiles",
         "local",
@@ -142,26 +133,39 @@ pub fn prepare_home(resources: &Resources) -> Result<(), String> {
         "bin/assetsplit.Backup",
         "bin/used_templates.txt",
     ] {
-        copy(relative)?;
+        missing_files(&shipped.join(relative), &home.join(relative), &mut files)
+            .map_err(|error| failed(&shipped.join(relative), error))?;
     }
+    let copied = parallel(
+        &files,
+        |done| status(100 * done / files.len().max(1)),
+        |(source, target)| std::fs::copy(source, target).map_err(|error| failed(target, error)),
+    );
+    copied.into_iter().collect::<Result<Vec<_>, _>>()?;
     for folder in ["Temp", "new_mods", "new_mods_packages", "modgraphics"] {
-        std::fs::create_dir_all(home.join(folder))
-            .map_err(|error| format!("cannot create {folder}: {error}"))?;
+        let folder = home.join(folder);
+        std::fs::create_dir_all(&folder).map_err(|error| failed(&folder, error))?;
     }
-    std::fs::write(&marker, "").map_err(|error| format!("{}: {error}", marker.display()))
+    std::fs::write(&marker, "").map_err(|error| failed(&marker, error))
 }
 
-/// Recursive copy that keeps files which already exist in `target`.
-pub(crate) fn copy_missing(source: &Path, target: &Path) -> std::io::Result<()> {
-    std::fs::create_dir_all(target)?;
-    for entry in std::fs::read_dir(source)? {
-        let entry = entry?;
-        let to = target.join(entry.file_name());
-        if entry.file_type()?.is_dir() {
-            copy_missing(&entry.path(), &to)?;
-        } else if !to.exists() {
-            std::fs::copy(entry.path(), &to)?;
+/// Create the folders of `target` and list the files it does not have yet.
+fn missing_files(
+    source: &Path,
+    target: &Path,
+    files: &mut Vec<(PathBuf, PathBuf)>,
+) -> std::io::Result<()> {
+    if source.is_dir() {
+        std::fs::create_dir_all(target)?;
+        for entry in std::fs::read_dir(source)? {
+            let entry = entry?;
+            missing_files(&entry.path(), &target.join(entry.file_name()), files)?;
         }
+    } else if source.is_file() && !target.exists() {
+        if let Some(folder) = target.parent() {
+            std::fs::create_dir_all(folder)?;
+        }
+        files.push((source.to_owned(), target.to_owned()));
     }
     Ok(())
 }
@@ -199,7 +203,8 @@ pub fn replace_mod(source: &Path, target_dir: &Path, name: &str) -> Result<PathB
     Ok(target)
 }
 
-fn copy_tree(source: &Path, target: &Path) -> std::io::Result<()> {
+/// Copy a folder and replace the files that `target` already has.
+pub(crate) fn copy_tree(source: &Path, target: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(target)?;
     for entry in std::fs::read_dir(source)? {
         let entry = entry?;

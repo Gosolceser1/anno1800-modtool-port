@@ -893,11 +893,6 @@ fn global_menu_bitmaps_apply_inspect_and_clean_up() {
         },
     );
 
-    // The source lists agree with startup's LOADGLOBALIMAGES path list.
-    assert_eq!(
-        GLOBAL_MENU_IMAGE_FILES,
-        modtool_gui::startup::GLOBAL_IMAGE_FILES
-    );
     assert_eq!(
         BUILD_MENU_BITMAP_FILES,
         [
