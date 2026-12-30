@@ -212,8 +212,9 @@ fn vehicle_binds_schooner_and_dumps_report() {
         report_line(&report, "model_filename"),
         "Some(\"data/graphics/vehicle/schooner/schooner.cfg\")"
     );
-    assert_eq!(report_line(&report, "model_guid"), "");
-    assert_eq!(report_line(&report, "model_label"), "");
+    // GETMODELID: the first ship with this model file.
+    assert_eq!(report_line(&report, "model_guid"), "100438");
+    assert_eq!(report_line(&report, "model_label"), "Schooner");
     assert_eq!(report_line(&report, "fixed_cargo_label"), "All");
     assert_eq!(
         report_line(&report, "projectile"),
@@ -417,10 +418,6 @@ fn vehicle_edit_export_roundtrip_preserves_structure() {
     assert!(status.contains("export_ok: true"), "{status}");
     assert!(status.contains("export_is_new: false"), "{status}");
     assert!(status.contains("export_notes:"), "{status}");
-    assert!(
-        status.contains("description text/language files (SAVELANGUAGES) are not written"),
-        "{status}"
-    );
     let unchanged_xml = std::fs::read_to_string(&unchanged_path).expect("unchanged export");
     // 59572 SAVEMODTOOLDATA: <ModTool> block inside the first <Asset>.
     assert!(
@@ -436,8 +433,26 @@ fn vehicle_edit_export_roundtrip_preserves_structure() {
     assert_eq!(out.doc.attr(out.modop, "GUID").as_deref(), Some("100438"));
     assert_eq!(out.doc.attr(out.modop, "Type").as_deref(), Some("Replace"));
     assert_eq!(out.doc.attr(out.modop, "Path").as_deref(), Some("/"));
-    let modops: Vec<NodeId> = out.doc.children_named(out.root, "ModOp").collect();
-    assert_eq!(modops.len(), 1, "no companion ModOps without a shipyard");
+    // The ship, its place in the shipyard (XMLSAVESHIPYARDS) and its skins.
+    let operations: Vec<(Option<String>, Option<String>)> = out
+        .doc
+        .children_named(out.root, "ModOp")
+        .map(|modop| (out.doc.attr(modop, "Type"), out.doc.attr(modop, "GUID")))
+        .collect();
+    let expected = [
+        ("Replace", "100438"),
+        ("add", "1010520"),
+        ("remove", "1010520"),
+        ("addprevsibling", "1010520"),
+        ("Replace", "133393"),
+        ("Replace", "133404"),
+    ]
+    .map(|(kind, guid)| (Some(kind.to_owned()), Some(guid.to_owned())));
+    assert_eq!(operations, expected);
+    assert!(
+        unchanged_xml.contains("<ModToolMenu>1010520;100438;0;"),
+        "{unchanged_xml}"
+    );
     assert_eq!(
         text_of(&out.doc, out.asset, &["Template"]).as_deref(),
         Some("TradeShip")
@@ -604,9 +619,9 @@ fn vehicle_edit_export_roundtrip_preserves_structure() {
             &out.doc,
             out.asset,
             &["Values", "ExpeditionAttribute", "ItemDifficulties"]
-        ),
-        None,
-        "ItemDifficulties is only written when changed"
+        )
+        .as_deref(),
+        Some("Hard")
     );
 
     // (c) Description edit: fresh description GUID, InfoDescription patched.
@@ -644,12 +659,6 @@ fn vehicle_edit_export_roundtrip_preserves_structure() {
         Some("Schooner (Trade)")
     );
     let status = app.test_export_status().expect("status").to_owned();
-    assert!(
-        status.contains(
-            "description text/language files (SAVELANGUAGES) are not written by this XML export"
-        ),
-        "{status}"
-    );
     assert!(
         status.contains(&format!("export_description_guid: {new_desc}")),
         "{status}"
@@ -734,10 +743,7 @@ fn vehicle_airship_export_preserves_vector_elements_and_auto_cargo() {
             Some("1010224")
         );
         assert_eq!(state.editor.model.costs[3], CostItem::default());
-        assert_eq!(
-            state.model_guid, "",
-            "no _tAll model cache in the distribution"
-        );
+        assert!(!state.model_guid.is_empty());
         assert_eq!(
             state.editor.model.model_filename.as_deref(),
             Some("data/dlc03/graphics/vehicles/airships/airships.cfg")
@@ -956,7 +962,6 @@ fn vehicle_clone_uses_registered_creator_guid_range() {
             "companion description GUID skips the freshly allocated object GUID"
         );
         assert!(state.cloned);
-        assert!(state.editor.is_new);
     }
     assert_eq!(app.test_form().text("$IGUID"), "2000100000");
     assert_eq!(app.test_form().text("$IGUID_D"), "2000100001");
@@ -1475,7 +1480,6 @@ fn vehicle_clone_language_reset_buttons_and_clicks() {
     assert_eq!(app.test_form().listview_count("$LSKINS"), 2);
     {
         let state = app.test_state().expect("state");
-        assert!(!state.editor.is_new);
         assert!(!state.cloned);
         assert_eq!(state.editor.model.attacker.base_damage, None);
     }
@@ -1485,26 +1489,26 @@ fn vehicle_clone_language_reset_buttons_and_clicks() {
     {
         let state = app.test_state().expect("state");
         assert!(state.cloned);
-        assert!(state.editor.is_new);
         assert_eq!(state.guid(), "1400000000");
         assert_eq!(state.description_guid, "1400000001");
         assert_eq!(state.name, "My Clone");
-        assert_eq!(state.description, "");
-        assert_eq!(state.baseline_description, "");
+        assert_eq!(state.description, state.baseline_description);
+        assert!(state.description.starts_with("A small and agile"));
         assert_eq!(state.editor.model.guid, "1400000000");
         assert_eq!(
             state.editor.model.standard.name.as_deref(),
             Some("My Clone")
         );
-        assert_eq!(
-            state.editor.model.standard.info_description.as_deref(),
-            Some("1400000001")
-        );
     }
     assert_eq!(app.test_form().text("$IGUID"), "1400000000");
     assert_eq!(app.test_form().text("$IGUID_D"), "1400000001");
     assert_eq!(app.test_form().text("$INAME"), "My Clone");
-    assert_eq!(app.test_form().text("$IDESC"), "");
+    // Only the name and the GUIDs change (73821).
+    assert!(
+        app.test_form()
+            .text("$IDESC")
+            .starts_with("A small and agile")
+    );
     let clone_path = tmp.path().join("clone.xml");
     app.test_export_to(&clone_path).expect("clone export");
     let xml = std::fs::read_to_string(&clone_path).expect("clone file");
@@ -1513,7 +1517,6 @@ fn vehicle_clone_language_reset_buttons_and_clicks() {
         "{}",
         &xml[..xml.len().min(400)]
     );
-    assert!(!xml.contains("Type=\"Replace\""));
     let out = parse_export(&clone_path);
     assert_eq!(out.doc.attr(out.modop, "GUID").as_deref(), Some("114341"));
     assert_eq!(
@@ -1699,12 +1702,11 @@ fn vehicle_clone_language_reset_buttons_and_clicks() {
     let status = app.test_export_status().expect("status").to_owned();
     assert!(status.contains("export_ok: true"), "{status}");
     assert!(status.contains("export_is_new: true"), "{status}");
-    assert!(status.contains("MOD folder creation"), "{status}");
     // Reload after the clone goes back to the source catalog record.
     app.test_click("$BTRELOAD");
     assert_eq!(app.test_form().text("$IGUID"), "100438");
     assert_eq!(app.test_form().text("$INAME"), "Schooner");
-    assert!(!app.test_state().unwrap().editor.is_new);
+    assert!(!app.test_state().unwrap().cloned);
 
     // --- F10 / Ctrl+S export uses `--auto-save` without dialog or message box.
     app.test_edit_text("$INAME", "Auto Saved");

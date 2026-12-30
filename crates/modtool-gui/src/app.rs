@@ -113,7 +113,7 @@ use crate::finder_ui::{FinderCatalog, FinderOptions};
 use crate::form::{Condition, ControlSpec, FontSpec, Kind, Lang, Rect, WindowSpec, translate};
 use crate::form_data::{PRODUCT_CONTROLS, PRODUCT_MENUS, PRODUCT_WINDOW};
 use crate::html_ui::{HtmlCommand, HtmlPanel, HtmlPanelOptions};
-use crate::loader::{CatalogLoader, LoaderEvent};
+use crate::loader::{CatalogLoader, LoadTarget, LoaderEvent, load_object};
 use crate::history_side::HistoryHost;
 use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages};
 use crate::picker_support;
@@ -757,6 +757,7 @@ pub(crate) fn load_startup_quick(
     workspace: &crate::quicksave::QuickSaveWorkspace,
     kind: crate::quicksave::QuickSaveKind,
 ) -> Result<Option<crate::quicksave::ApplyQuickReport>, String> {
+    use crate::quicksave::QuickSaveKind;
     let Some(save) = crate::quicksave::consume_quick(workspace, kind)? else {
         return Ok(None);
     };
@@ -764,6 +765,9 @@ pub(crate) fn load_startup_quick(
         && !saved_guid.is_empty()
         && !live_guid.is_empty()
         && saved_guid != live_guid
+        // A clone that is not saved yet goes on with its source object.
+        && !(matches!(kind, QuickSaveKind::Vehicle | QuickSaveKind::Item)
+            && crate::vehicle::is_mod_guid(&saved_guid))
     {
         return Ok(None);
     }
@@ -1992,10 +1996,7 @@ impl App {
             .or_else(|| crate::save_tools::last_object(&self.resources, EditorKind::Product))
             .unwrap_or_else(|| DEFAULT_PRODUCT_GUID.to_owned());
         let record_index = loaded
-            .catalog
-            .assets
-            .iter()
-            .position(|asset| asset.guid == requested)
+            .find_object(&requested)
             .or_else(|| {
                 loaded.catalog.assets.iter().position(|asset| {
                     asset.template == "Product" || asset.effective_template == "Product"
@@ -2012,6 +2013,9 @@ impl App {
     }
 
     fn load_product_record(&mut self, record_index: usize, guid: &str, quiet_errors: bool) {
+        if let Some(loaded) = self.loaded.as_mut() {
+            loaded.restore_record(record_index);
+        }
         let Some(loaded) = self.loaded.as_ref() else {
             return;
         };
@@ -3326,47 +3330,19 @@ impl App {
         }
     }
 
-    /// `LOADOBJECT($RES)` for a chosen GUID (72105–72174): hand off to the
-    /// owning main editor when the template belongs elsewhere, otherwise clear
-    /// this editor's quick files and load the Product record.
+    /// `LOADOBJECT` (72105) for a chosen GUID.
     fn load_search_result_guid(&mut self, guid: &str) {
-        let guid = guid.trim();
-        if guid.is_empty() {
-            return;
-        }
-        if let Some(kind) = cross_editor_kind_for_guid(
-            self.loaded.as_ref(),
-            self.resources.editor_files.as_deref(),
+        let workspace = self.quick_workspace();
+        match load_object(
+            self.loaded.as_mut(),
+            &self.resources,
+            &workspace,
             guid,
             EditorKind::Product,
         ) {
-            let workspace = self.quick_workspace();
-            if let Some(quick_kind) = quick_kind_for_editor(kind) {
-                let _ = clear_quick_kind(&workspace, quick_kind);
-            }
-            request_load_guid(guid);
-            self.request_editor(kind);
-            return;
-        }
-        let workspace = self.quick_workspace();
-        let _ = clear_quick_kind(&workspace, crate::quicksave::QuickSaveKind::Product);
-        let index = self.loaded.as_ref().and_then(|loaded| {
-            loaded
-                .catalog
-                .assets
-                .iter()
-                .position(|asset| asset.guid == guid)
-        });
-        match index {
-            Some(index) => self.load_product_record(index, guid, false),
-            None => {
-                message_box(
-                    self.form.hwnd,
-                    &format!("FileNameFromID: {guid}"),
-                    "ERROR",
-                    0x40,
-                );
-            }
+            LoadTarget::Here(index) => self.load_product_record(index, guid.trim(), false),
+            LoadTarget::Editor(kind) => self.request_editor(kind),
+            LoadTarget::Nowhere => {}
         }
     }
 
@@ -4531,7 +4507,7 @@ impl App {
         // The original edits `Temp\\export\\current\\assets.xml`, a copy of the
         // loaded object with its template values (50405).
         let (mut document, node) =
-            match model.export_copy(loaded, self.resources.editor_files.as_deref()) {
+            match model.export_copy(loaded) {
                 Ok(copy) => copy,
                 Err(error) => {
                     message_box(self.form.hwnd, &error, "ERROR", 0x30);

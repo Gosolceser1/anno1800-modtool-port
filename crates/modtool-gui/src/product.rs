@@ -277,12 +277,7 @@ impl ProductModel {
             .index
             .node_for_record(record_index, record)
             .ok_or_else(|| format!("no <Asset> node found for record #{record_index}"))?;
-        let catalog_node = node;
-        let merged = crate::loader::merged_asset(editor_files, &record.guid);
-        let (document, node) = match &merged {
-            Some((document, node)) => (document, *node),
-            None => (&loaded.document, node),
-        };
+        let document = &loaded.document;
 
         let text_at = |path: &[&str]| -> String {
             document
@@ -434,7 +429,7 @@ impl ProductModel {
 
         Ok(Self {
             record_index,
-            node: catalog_node,
+            node,
             description_node,
             guid,
             name,
@@ -469,13 +464,7 @@ impl ProductModel {
     pub fn export_copy(
         &self,
         loaded: &LoadedCatalog,
-        editor_files: Option<&Path>,
     ) -> Result<(Document, NodeId), String> {
-        if let Some(record) = loaded.catalog.assets.get(self.record_index)
-            && let Some(copy) = crate::loader::merged_asset(editor_files, &record.guid)
-        {
-            return Ok(copy);
-        }
         let xml = modtool_anno::splitter::serialize_asset_xml(&loaded.document, self.node)
             .map_err(|error| error.to_string())?;
         let document = Document::parse(&xml).map_err(|error| error.to_string())?;

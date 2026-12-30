@@ -1010,6 +1010,7 @@ impl HistoryPanel {
             return false;
         };
         let guid = entry.guid.clone();
+        crate::quickload::prefer_mods();
         self.load_request = Some(guid.clone());
         self.accepted = true;
         self.done = true;

@@ -49,7 +49,6 @@ fn settings(app_root: &Path) -> Settings {
 pub(crate) fn start_session(resources: &Resources) {
     let home = crate::paths::home(resources);
     let settings = settings(&home);
-    crate::loader::set_mod_assets_dir(home.join("EditorFiles").join("_tAll"));
     if let Err(error) = underscore_mods(
         &crate::paths::game_dir(resources),
         &crate::paths::new_mods_dir(resources),
@@ -470,17 +469,8 @@ pub(crate) fn pick_up_mod(
     for warning in &report.warnings {
         eprintln!("warning: {warning}");
     }
-    let Some(loaded) = loaded else {
-        return;
-    };
-    for file in report.picked.iter().flat_map(|picked| &picked.editor_files) {
-        let in_all = file
-            .parent()
-            .and_then(Path::file_name)
-            .is_some_and(|name| name == "_tAll");
-        if in_all && let Err(error) = loaded.add_mod_file(file) {
-            eprintln!("warning: {error}");
-        }
+    if let Some(loaded) = loaded {
+        loaded.refresh_mods();
     }
 }
 

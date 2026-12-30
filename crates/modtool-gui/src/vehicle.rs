@@ -287,7 +287,7 @@ impl VehicleState {
         texts: &GameTexts,
         lang: Lang,
     ) -> Result<Self, String> {
-        let (document, node) = asset_copy(loaded, editor_files, guid)?;
+        let (document, node) = asset_copy(loaded, guid)?;
         let mut editor =
             VehicleEditor::load_node(&document, node).map_err(|error| error.to_string())?;
         if let Some(filename) = &editor.model.model_filename {

@@ -411,15 +411,15 @@ impl Tools<'_> {
 /// merged `EditorFiles\_tAll` file or, without it, the catalog entry.
 pub(crate) fn asset_copy(
     loaded: &LoadedCatalog,
-    editor_files: Option<&Path>,
     guid: &str,
 ) -> Result<(Document, NodeId), String> {
-    if let Some(copy) = crate::loader::merged_asset(editor_files, guid) {
-        return Ok(copy);
-    }
     let node = loaded
-        .index
-        .node_by_guid(guid)
+        .find_object(guid)
+        .and_then(|record| {
+            loaded
+                .index
+                .node_for_record(record, &loaded.catalog.assets[record])
+        })
         .ok_or_else(|| format!("FileNameFromID: {guid}"))?;
     let xml = serialize_asset_xml(&loaded.document, node).map_err(|error| error.to_string())?;
     let document = Document::parse(&xml).map_err(|error| error.to_string())?;
@@ -427,6 +427,23 @@ pub(crate) fn asset_copy(
         .root_element()
         .ok_or_else(|| "empty asset".to_owned())?;
     Ok((document, node))
+}
+
+/// `Temp\export\current\assets.xml`, the file `$BTFINDER` opens in the text
+/// editor.
+pub(crate) fn write_current_asset(resources: &Resources, guid: &str, asset_xml: &str) {
+    if !crate::paths::uses_home() {
+        return;
+    }
+    let folder = crate::paths::home(resources).join("Temp/export/current");
+    let xml = format!(
+        "<ModOps>\r\n<ModOp GUID='{guid}' Type=\"Replace\" Path=\"/\">\r\n{asset_xml}\r\n</ModOp>\r\n</ModOps>\r\n"
+    );
+    if let Err(error) = fs::create_dir_all(&folder)
+        .and_then(|()| fs::write(folder.join("assets.xml"), xml))
+    {
+        eprintln!("warning: {}: {error}", folder.display());
+    }
 }
 
 /// `GETMODELID` (47529): the first asset, in the order of the `_tAll` file

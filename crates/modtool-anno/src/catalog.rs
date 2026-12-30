@@ -16,7 +16,7 @@ pub enum CatalogError {
     Xml(#[from] XmlError),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AssetRecord {
     pub guid: String,
     /// Template declared directly on this asset (empty when inherited).
@@ -161,40 +161,17 @@ pub fn build_catalog(bytes: &[u8]) -> Result<AssetCatalog, CatalogError> {
 }
 
 pub fn build_catalog_from_document(document: &Document) -> AssetCatalog {
-    // Only asset definitions under an <Assets> container. The same element
-    // name is also used for scalar GUID references like <Asset>1010517</Asset>.
-    let asset_nodes = asset_definition_nodes(document);
-    let mut assets = Vec::with_capacity(asset_nodes.len());
+    let mut assets: Vec<AssetRecord> = asset_definition_nodes(document)
+        .into_iter()
+        .map(|node| asset_record(document, node))
+        .collect();
     let mut template_counts = BTreeMap::new();
     let mut guid_counts: BTreeMap<String, usize> = BTreeMap::new();
-    for node in asset_nodes {
-        let template = document
-            .child_text(node, "Template")
-            .map(|text| text.trim().to_owned())
-            .unwrap_or_default();
-        let guid = document
-            .path_text(node, &["Values", "Standard", "GUID"])
-            .map(|text| text.trim().to_owned())
-            .unwrap_or_default();
-        let name = document
-            .path_text(node, &["Values", "Standard", "Name"])
-            .map(|text| text.into_owned())
-            .unwrap_or_default();
-        let base_asset_guid = document
-            .child_text(node, "BaseAssetGUID")
-            .map(|text| text.trim().to_owned())
-            .filter(|text| !text.is_empty());
-        *template_counts.entry(template.clone()).or_insert(0) += 1;
-        if !guid.is_empty() {
-            *guid_counts.entry(guid.clone()).or_insert(0) += 1;
+    for asset in &assets {
+        *template_counts.entry(asset.template.clone()).or_insert(0) += 1;
+        if !asset.guid.is_empty() {
+            *guid_counts.entry(asset.guid.clone()).or_insert(0) += 1;
         }
-        assets.push(AssetRecord {
-            guid,
-            template,
-            effective_template: String::new(),
-            name,
-            base_asset_guid,
-        });
     }
 
     // Resolve inherited templates through BaseAssetGUID chains. The direct
@@ -264,9 +241,32 @@ pub fn build_catalog_from_document(document: &Document) -> AssetCatalog {
     }
 }
 
-/// Every `<Asset>` definition that is a direct child of an `<Assets>`
-/// container, in document order. Scalar GUID references such as
-/// `<Asset>1010517</Asset>` elsewhere are excluded.
+/// The fields of one asset definition; `effective_template` is the declared
+/// template (inheritance needs the whole document).
+pub fn asset_record(document: &Document, node: NodeId) -> AssetRecord {
+    let text = |path: &[&str]| {
+        document
+            .path_text(node, path)
+            .map(|text| text.trim().to_owned())
+            .unwrap_or_default()
+    };
+    let template = text(&["Template"]);
+    let base = text(&["BaseAssetGUID"]);
+    AssetRecord {
+        guid: text(&["Values", "Standard", "GUID"]),
+        effective_template: template.clone(),
+        template,
+        name: document
+            .path_text(node, &["Values", "Standard", "Name"])
+            .map(|text| text.into_owned())
+            .unwrap_or_default(),
+        base_asset_guid: (!base.is_empty()).then_some(base),
+    }
+}
+
+/// Every `<Asset>` definition in document order: children of an `<Assets>`
+/// container, or of a `<ModOp>` (mods and `collection.xml`). Scalar GUID
+/// references such as `<Asset>1010517</Asset>` elsewhere are excluded.
 pub fn asset_definition_nodes(document: &Document) -> Vec<NodeId> {
     let Some(root) = document.root_element() else {
         return Vec::new();
@@ -274,10 +274,9 @@ pub fn asset_definition_nodes(document: &Document) -> Vec<NodeId> {
     document
         .descendants_named(root, "Asset")
         .filter(|&node| {
-            document
-                .parent(node)
-                .and_then(|parent| document.name(parent))
-                == Some("Assets")
+            let parent = document.parent(node).and_then(|node| document.name(node));
+            parent == Some("Assets")
+                || parent == Some("ModOp") && document.child_elements(node).next().is_some()
         })
         .collect()
 }

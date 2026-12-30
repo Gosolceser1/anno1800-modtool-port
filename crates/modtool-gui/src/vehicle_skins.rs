@@ -34,12 +34,8 @@ pub struct Skin {
 }
 
 impl Skin {
-    pub fn read(
-        loaded: &LoadedCatalog,
-        editor_files: Option<&Path>,
-        guid: &str,
-    ) -> Result<Self, String> {
-        let (document, asset) = asset_copy(loaded, editor_files, guid)?;
+    pub fn read(loaded: &LoadedCatalog, guid: &str) -> Result<Self, String> {
+        let (document, asset) = asset_copy(loaded, guid)?;
         let mut skin = Self {
             guid: guid.to_owned(),
             document,
@@ -199,7 +195,7 @@ mod tests {
         std::fs::write(&file, ASSETS).unwrap();
         let loaded = crate::loader::load_assets_file(&file, &mut |_| {}).unwrap();
         assert_eq!(all_skins(&loaded), ["133344"]);
-        let mut skin = Skin::read(&loaded, None, "133344").unwrap();
+        let mut skin = Skin::read(&loaded, "133344").unwrap();
         assert_eq!(skin.description_guid().as_deref(), Some("5002"));
         assert!(skin.text_guids().is_empty());
         let xml = skin.modop_xml().unwrap();
@@ -244,6 +240,6 @@ mod tests {
         std::fs::write(dir.path().join("data/ui/skin.png"), b"x").unwrap();
         assert_eq!(skin.resources(dir.path()).len(), 2);
 
-        assert!(Skin::read(&loaded, None, "1").is_err());
+        assert!(Skin::read(&loaded, "1").is_err());
     }
 }
