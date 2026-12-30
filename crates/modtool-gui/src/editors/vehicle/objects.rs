@@ -82,6 +82,7 @@ impl VehicleApp {
                 size: (400, 300),
                 sort: true,
                 rows: Rows::Regions,
+                pressed: false,
             });
             chosen?.into_iter().next()
         });

@@ -39,6 +39,8 @@ pub struct Choice<'a> {
     pub size: (i32, i32),
     pub sort: bool,
     pub rows: Rows,
+    /// Opened by pressing a label: letting go of the button is the first click.
+    pub pressed: bool,
 }
 
 impl<'a> Choice<'a> {
@@ -52,6 +54,7 @@ impl<'a> Choice<'a> {
             size: (400, 300),
             sort: true,
             rows: Rows::Names,
+            pressed: false,
         }
     }
 }
@@ -170,7 +173,7 @@ impl ChoiceWindow {
             form,
             numsel: choice.numsel,
             checkboxes: choice.checkboxes,
-            clicked: matches!(choice.rows, Rows::Plain | Rows::Templates),
+            clicked: choice.pressed || matches!(choice.rows, Rows::Plain | Rows::Templates),
             only_shows: only_shows(choice),
             chosen: Vec::new(),
         })
@@ -303,6 +306,19 @@ mod tests {
 
     fn entries() -> Vec<String> {
         ["1", "2", "1400000001"].map(str::to_owned).to_vec()
+    }
+
+    #[test]
+    fn letting_go_of_a_pressed_label_enables_ok() {
+        let entries = entries();
+        let choice = Choice {
+            pressed: true,
+            ..Choice::new(&entries)
+        };
+        with_window(&choice, |window| {
+            window.idle();
+            assert!(window.form.is_enabled_var("$OK"));
+        });
     }
 
     #[test]

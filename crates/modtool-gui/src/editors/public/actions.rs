@@ -83,6 +83,7 @@ impl PublicApp {
                     size: (200, 500),
                     sort: false,
                     rows: Rows::Names,
+                    pressed: false,
                 })?
                 .into_iter()
                 .next()

@@ -13,7 +13,6 @@ original that would lose work or show something wrong. Numbers are lines of
 - The mod list in `custom_assets` checks every object by itself, not only the first of a file.
 - Names and translations are rebuilt after a change of the language (43323).
 - An effect list that contains itself no longer hangs the program.
-- Quick choice lists without boxes enable OK at once.
 
 ## Product, Farm, Factory, Public
 

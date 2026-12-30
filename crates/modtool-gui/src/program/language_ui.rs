@@ -27,6 +27,7 @@ pub(crate) fn choose_language(parent: HWND, lang: Lang, resources: &Resources) -
         title: &translate(lang, "Choose language"),
         size: (300, 400),
         sort: false,
+        pressed: true,
         ..Choice::new(&names)
     };
     let name = choose(parent, &context, &choice)?.pop()?;
