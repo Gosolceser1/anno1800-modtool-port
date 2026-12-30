@@ -627,66 +627,6 @@ pub(crate) enum FeaturesCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Scan EditorFiles/<folder> assets into icon dictionaries (SCANOBJECTIO).
-    IconsScan {
-        /// ModTool app folder (contains EditorFiles/ and modgraphics/).
-        #[arg(long)]
-        app_dir: Option<PathBuf>,
-        /// Explicit EditorFiles folder (overrides <app-dir>/EditorFiles).
-        #[arg(long)]
-        editor_files: Option<PathBuf>,
-        /// Explicit modgraphics folder (default <app-dir>/modgraphics).
-        #[arg(long)]
-        modgraphics: Option<PathBuf>,
-        /// EditorFiles folder name to scan (e.g. _tFactories, _pProducts); repeatable.
-        #[arg(long = "folder", value_name = "NAME")]
-        folders: Vec<String>,
-        /// res/unsupported.guid list (GUIDs excluded from input/output dictionaries).
-        #[arg(long)]
-        unsupported: Option<PathBuf>,
-        /// Also write the combined JSON report to this file.
-        #[arg(long)]
-        out: Option<PathBuf>,
-        #[arg(long)]
-        overwrite: bool,
-        #[arg(long)]
-        json: bool,
-    },
-    /// Generate a PNG icon library from icon dictionaries (GENICONLIB).
-    IconsLibrary {
-        /// ModTool app folder (Temp/*.cache, EditorFiles/_tAll, modgraphics/).
-        #[arg(long)]
-        app_dir: Option<PathBuf>,
-        /// Icon source mapping GUID=PATH (repeatable, added after caches/scans).
-        #[arg(long = "icon", value_name = "GUID=PATH")]
-        icons: Vec<String>,
-        /// EditorFiles/_tAll folder for MODGETTEMPLATE (default <app-dir>/EditorFiles/_tAll).
-        #[arg(long)]
-        t_all: Option<PathBuf>,
-        /// EditorFiles folder name to scan first with SCANOBJECTIO (repeatable; needs --app-dir).
-        #[arg(long = "scan-folder", value_name = "NAME")]
-        scan_folders: Vec<String>,
-        /// res/unsupported.guid list.
-        #[arg(long)]
-        unsupported: Option<PathBuf>,
-        /// Game texts_<language>.xml (TEXTFORID).
-        #[arg(long)]
-        texts: PathBuf,
-        /// local/trans_<lang>.xml GUI translations for category folder names (GT).
-        #[arg(long)]
-        gui_trans: Option<PathBuf>,
-        /// Destination folder for the icon library.
-        #[arg(long)]
-        out: PathBuf,
-        /// Allow writing into an existing non-empty output folder.
-        #[arg(long)]
-        overwrite: bool,
-        /// Validate inputs and list planned icons without writing.
-        #[arg(long)]
-        dry_run: bool,
-        #[arg(long)]
-        json: bool,
-    },
     /// List active/passive/source mod folders read-only (REFRESHMODMANLISTS / MODFIND).
     ModsList {
         /// Anno 1800 folder containing the game's `mods` directory.

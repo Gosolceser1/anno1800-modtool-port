@@ -129,32 +129,3 @@ pub fn input_field(input: &PopulationInput, index: usize) -> Option<&str> {
     }
 }
 
-/// File matching `FILENAMEWILD(org\<GUID> *)` (50196, 48414–48444): the first
-/// entry whose name does not contain `_MOD].xml`, otherwise the last entry.
-pub(super) fn find_reset_file(dir: &Path, guid: &str) -> Option<PathBuf> {
-    let prefix = format!("{guid} ");
-    let entries = fs::read_dir(dir).ok()?;
-    let mut candidates: Vec<PathBuf> = entries
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| {
-            path.is_file()
-                && path
-                    .file_name()
-                    .and_then(|name| name.to_str())
-                    .is_some_and(|name| {
-                        name.starts_with(&prefix) && name.to_ascii_lowercase().ends_with(".xml")
-                    })
-        })
-        .collect();
-    candidates.sort();
-    if let Some(non_mod) = candidates.iter().find(|path| {
-        !path
-            .file_name()
-            .map(|name| name.to_string_lossy().contains("_MOD].xml"))
-            .unwrap_or(false)
-    }) {
-        return Some(non_mod.clone());
-    }
-    candidates.pop()
-}

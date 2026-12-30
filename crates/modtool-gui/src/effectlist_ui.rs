@@ -4,6 +4,7 @@
 //! Fixed: "Close" is readable, a list that contains itself does not run
 //! forever, and a saved list can be chosen right away.
 
+use modtool_features::object_files::find_by_id;
 use std::fs;
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
@@ -33,21 +34,10 @@ const EFFECT_LISTS: &str = "#_lEffects";
 /// New lists are put behind this one (68075).
 const ANCHOR: &str = "6000018";
 
-/// `FILENAMEWILD(<folder>\<guid> )`
-pub(crate) fn find_guid_xml_in_dir(dir: &Path, guid: &str) -> Option<PathBuf> {
-    let start = format!("{} ", guid.trim());
-    let names = fs::read_dir(dir).ok()?.flatten();
-    let name = names
-        .filter_map(|entry| entry.file_name().into_string().ok())
-        .filter(|name| name.starts_with(&start) && name.to_lowercase().ends_with(".xml"))
-        .min()?;
-    Some(dir.join(name))
-}
-
 fn effect_list_file(editor_files: &Path, guid: &str) -> Option<PathBuf> {
     ["_lEffects", "_lEffectsMODs"]
         .iter()
-        .find_map(|folder| find_guid_xml_in_dir(&editor_files.join(folder), guid))
+        .find_map(|folder| find_by_id(&editor_files.join(folder), guid, false))
 }
 
 /// `//EffectTargetGUIDs/Item/GUID` of an effect list.

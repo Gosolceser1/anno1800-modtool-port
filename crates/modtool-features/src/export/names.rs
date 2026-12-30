@@ -202,7 +202,7 @@ pub fn asset_type(id: &str, t_all_dir: Option<&Path>) -> AssetType {
         return AssetType::ModAsset;
     }
     if let Some(t_all_dir) = t_all_dir
-        && let Ok(Some(wrapper)) = find_t_all_wrapper(t_all_dir, raw, true)
+        && let Some(wrapper) = find_t_all_wrapper(t_all_dir, raw, true)
         && wrapper.to_string_lossy().contains("_MOD].xml")
     {
         return AssetType::ModifiedOriginal;
@@ -210,69 +210,12 @@ pub fn asset_type(id: &str, t_all_dir: Option<&Path>) -> AssetType {
     AssetType::Original
 }
 
-/// `FILENAMEFROMID`/`FILENAMEWILD` subset (48385–48444): resolve the
-/// `EditorFiles/_tAll/<GUID> [*.xml` wrapper of an asset.
-///
-/// * An existing file path is returned unchanged (the original `FileExists`
-///   shortcut of `FILENAMEFROMID`).
-/// * Otherwise `_tAll` is scanned for files whose name starts with
-///   `<normalized GUID> [`.  Empty (zero-byte) files are ignored.
-/// * With `prefer_mod` the `_MOD].xml` wrapper wins over an original wrapper,
-///   matching `FILENAMEFROMID(..., True)` / `FILENAMEWILD`'s `_MOD` handling.
-/// * The candidates are sorted before selection so the result is
-///   deterministic (the original depended on directory order).
-///
-/// Returns `Ok(None)` when the directory or no matching wrapper exists.
-pub fn find_t_all_wrapper(
-    t_all_dir: &Path,
-    guid: &str,
-    prefer_mod: bool,
-) -> Result<Option<PathBuf>, ExportError> {
-    let raw = guid.trim();
-    if raw.is_empty() {
-        return Ok(None);
+/// `FILENAMEFROMID` (48385) in `EditorFiles\_tAll`; the path of an existing file
+/// is given back.
+pub fn find_t_all_wrapper(t_all_dir: &Path, guid: &str, prefer_mod: bool) -> Option<PathBuf> {
+    let guid = guid.trim();
+    if Path::new(guid).is_file() {
+        return Some(PathBuf::from(guid));
     }
-    let path = Path::new(raw);
-    if path.is_file() {
-        return Ok(Some(path.to_path_buf()));
-    }
-    let normalized = normalize_guid_text(raw);
-    if normalized.is_empty() {
-        return Ok(None);
-    }
-    let entries = match fs::read_dir(t_all_dir) {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(io_error(t_all_dir, error)),
-    };
-    let prefix = format!("{normalized} [");
-    let mut names: Vec<String> = Vec::new();
-    for entry in entries {
-        let entry = entry.map_err(|error| io_error(t_all_dir, error))?;
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if !name.starts_with(&prefix) {
-            continue;
-        }
-        let metadata = entry
-            .metadata()
-            .map_err(|error| io_error(&entry.path(), error))?;
-        if metadata.is_file() && metadata.len() > 0 {
-            names.push(name);
-        }
-    }
-    names.sort();
-    if names.is_empty() {
-        return Ok(None);
-    }
-    let chosen = if prefer_mod {
-        names
-            .iter()
-            .rev()
-            .find(|name| name.contains("_MOD].xml"))
-            .or_else(|| names.first())
-            .cloned()
-    } else {
-        names.first().cloned()
-    };
-    Ok(chosen.map(|name| t_all_dir.join(name)))
+    crate::object_files::find_by_id(t_all_dir, &normalize_guid_text(guid), prefer_mod)
 }

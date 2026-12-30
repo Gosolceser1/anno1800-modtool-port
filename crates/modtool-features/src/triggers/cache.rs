@@ -189,12 +189,6 @@ pub(super) fn trigger_id_from_path(path: &Path) -> Option<Guid> {
     parse_guid_text(prefix)
 }
 
-pub(super) fn is_nonempty_file(path: &Path) -> bool {
-    fs::metadata(path)
-        .map(|metadata| metadata.is_file() && metadata.len() > 0)
-        .unwrap_or(false)
-}
-
 pub(super) fn read_dir_optional(directory: &Path) -> Result<Vec<(String, PathBuf)>, TriggerError> {
     let entries = match fs::read_dir(directory) {
         Ok(entries) => entries,
@@ -446,16 +440,7 @@ impl TriggerCacheStore {
         Ok(Some(TriggerCacheRestore { state, warnings }))
     }
 
-    /// Resolve `FILENAMEWILD(@ScriptDir & "\\EditorFiles\\Trigger\\" & $GUID)`
-    /// (lines 63489–63490): find a trigger definition by numeric ID prefix.
-    ///
-    /// The lookup scans file names (no glob metacharacters are interpreted, so
-    /// a hostile ID cannot widen the match), skips `_MOD].xml` variants unless
-    /// only mod variants exist, searches `_tAll/<ID>*` when nothing in
-    /// `Trigger/` matches (the second `FileFindFirstFile` of `FILENAMEWILD`),
-    /// falls back to `_tAll/<name>` when the selected `Trigger/` file is
-    /// missing/empty, and applies `$G_PREFER_MODS` by preferring the
-    /// `_MOD].xml` sibling when it exists.
+    /// `FILENAMEWILD` (48414) in `Trigger`, then in `_tAll` (63489).
     pub fn find_trigger_definition_file(
         &self,
         trigger_id: &str,
@@ -463,53 +448,12 @@ impl TriggerCacheStore {
         if trigger_id.is_empty() || !trigger_id.bytes().all(|byte| byte.is_ascii_digit()) {
             return Err(TriggerError::InvalidTriggerId(trigger_id.to_owned()));
         }
-        let mut candidates: Vec<(String, PathBuf)> = read_dir_optional(&self.definitions_dir())?
-            .into_iter()
-            .filter(|(name, _)| name.starts_with(trigger_id))
-            .collect();
-        let mut from_all = false;
-        if candidates.is_empty() {
-            from_all = true;
-            candidates = read_dir_optional(&self.root.join("_tAll"))?
-                .into_iter()
-                .filter(|(name, _)| name.starts_with(trigger_id))
-                .collect();
-        }
-        candidates.sort_by(|a, b| a.0.cmp(&b.0));
-        let Some((file_name, mut chosen)) = candidates
-            .iter()
-            .find(|(name, _)| !name.contains("_MOD].xml"))
-            .or_else(|| candidates.last())
-            .cloned()
-        else {
-            return Ok(None);
-        };
-        if from_all {
-            chosen = self.root.join("_tAll").join(&file_name);
-            if !is_nonempty_file(&chosen) {
-                return Ok(None);
-            }
-        } else if !is_nonempty_file(&chosen) {
-            // Legacy: an empty/missing Trigger/<name> is retried at
-            // _tAll/<name> (FileGetSize = 0 / Not FileExists fallback).
-            let candidate = self.root.join("_tAll").join(&file_name);
-            if is_nonempty_file(&candidate) {
-                chosen = candidate;
-            } else {
-                return Ok(None);
-            }
-        }
-        if self.prefer_mods
-            && let Some(file_name) = chosen.file_name().and_then(|name| name.to_str())
-            && file_name.contains("].xml")
-        {
-            let mod_name = file_name.replace("].xml", "_MOD].xml");
-            let mod_path = chosen.with_file_name(mod_name);
-            if mod_path.is_file() {
-                chosen = mod_path;
-            }
-        }
-        Ok(Some(chosen))
+        Ok(crate::object_files::find_by_start(
+            &self.definitions_dir(),
+            trigger_id,
+            &self.root.join("_tAll"),
+            self.prefer_mods,
+        ))
     }
 
     /// `IMPORTTRIGGERS($GUID, $MODE)` (lines 63483–63519) by numeric ID:

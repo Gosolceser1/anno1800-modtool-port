@@ -41,25 +41,6 @@ pub struct ExportTemplatesReport {
     pub warnings: Vec<String>,
 }
 
-pub(super) fn sanitize_component(raw: &str, fallback: &str) -> String {
-    let mut out = String::with_capacity(raw.len());
-    for ch in raw.chars().take(96) {
-        if ch.is_control() || matches!(ch, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') {
-            out.push('_');
-        } else {
-            out.push(ch);
-        }
-    }
-    let trimmed = out.trim().trim_end_matches(['.', ' ']).to_owned();
-    if trimmed.is_empty() {
-        return sanitize_component(fallback, "template");
-    }
-    if SafeRelativePath::parse(&trimmed).is_err() {
-        return format!("_{trimmed}");
-    }
-    trimmed
-}
-
 /// `GETXMLVAL` (47416): the text between the first `>` and the next `<`.
 pub(super) fn line_element_text(line: &str) -> &str {
     let Some(open) = line.find('>') else {
@@ -168,7 +149,7 @@ pub fn export_templates(
             index = end + 1;
             continue;
         }
-        let safe_name = sanitize_component(&name, "template");
+        let safe_name = safe_file_name(&name, "template");
         if safe_name != name {
             warnings.push(format!(
                 "template name {name:?} sanitized to {safe_name:?} for the output file name"

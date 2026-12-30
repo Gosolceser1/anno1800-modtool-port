@@ -291,7 +291,7 @@ pub(super) fn add_effect_lists(
     let folder = layout.editor_files().join("_lEffectsMODs");
     let mut added = Vec::new();
     for guid in targets {
-        let Some(file) = find_t_all_wrapper(&folder, &guid, true)? else {
+        let Some(file) = find_t_all_wrapper(&folder, &guid, true) else {
             continue;
         };
         let patch = parse_document_bytes(&file, &read_bytes(&file)?)?;

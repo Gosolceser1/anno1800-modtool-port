@@ -2,30 +2,25 @@
 //! (Simple Icon Editor), F26 GUILAYERED, GETITEMIMAGE conversion/edit
 //! planning, the Icon Chooser grid and the GENICONLIB UI wiring.
 
-use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 
 use image::{Rgba, RgbaImage};
-use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT};
+use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetWindow, GetWindowLongPtrW,
-    GetWindowRect, IsWindow, SendMessageW,
+    GWL_EXSTYLE, GWL_STYLE, GetWindowLongPtrW, GetWindowRect, SendMessageW,
 };
 
 use modtool_features::icons::IconLibrary;
-use modtool_gui::form::{Lang, translate};
+use modtool_gui::form::Lang;
 use modtool_gui::icon_ui::{
-    GenIconOptions, GenIconStage, IMPORT_IMAGE_HEIGHT, IMPORT_IMAGE_WIDTH, IconChooserOptions,
-    ImportImageDialog, ImportImageOptions, ItemImageAction, apply_key_transparency,
-    generate_icon_library_with_options, get_item_image, import_image, import_image_specs,
-    import_image_static, plan_item_image,
+    IMPORT_IMAGE_HEIGHT, IMPORT_IMAGE_WIDTH, IconChooserOptions, ImportImageDialog,
+    ImportImageOptions, ItemImageAction, apply_key_transparency, create_icon_library,
+    get_item_image, import_image, import_image_specs, import_image_static, plan_item_image,
 };
 use modtool_gui::native::{CONTROL_ID_BASE, CreateOptions, NativeForm, UiEvent, inspect};
-use modtool_gui::popups::{ProgressKind, ProgressOverlay};
 use modtool_gui::resources::Resources;
 use modtool_gui::tables;
 
@@ -914,14 +909,12 @@ fn geniconlib_ui_wiring_with_resources() {
     );
 
     // GENICONLIB with German category names from the translation file.
-    let generate = |lang, folder: &Path| {
-        let options = GenIconOptions::default();
-        generate_icon_library_with_options(lang, &res, &library, folder, options)
-            .map(|outcome| outcome.report)
-    };
+    let parent = dummy_parent(&res);
+    let generate =
+        |lang, folder: &Path| create_icon_library(parent.hwnd, lang, &res, &library, folder);
     let destination = temp.path().join("out_icons");
     let report = generate(Lang::German, &destination).expect("GENICONLIB runs");
-    assert_eq!(report.copied.len(), 3, "{:?}", report.failed);
+    assert_eq!(report.written.len(), 3, "{:?}", report.failed);
     assert!(report.failed.is_empty());
     assert!(
         destination
@@ -939,7 +932,7 @@ fn geniconlib_ui_wiring_with_resources() {
     // English run uses the English translation keys as folder names.
     let destination_en = temp.path().join("out_icons_en");
     let report_en = generate(Lang::English, &destination_en).expect("GENICONLIB runs (en)");
-    assert_eq!(report_en.copied.len(), 3);
+    assert_eq!(report_en.written.len(), 3);
     assert!(
         destination_en
             .join("Products/5001 [Testprodukt].png")
@@ -951,24 +944,11 @@ fn geniconlib_ui_wiring_with_resources() {
             .join("Vehicles/5003 [Testschiff].png")
             .is_file()
     );
-}
 
-// ===========================================================================
-// GENICONLIB F38 progress overlay (`_PROGRESSON` / `_PROGRESSSET` / `_PROGRESSOFF`)
-// ===========================================================================
-
-fn shipped_res() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../ModTool_5.5/ModTool/res")
-}
-
-fn overlay_resources(modtool_dir: &Path, editor_files: &Path, texts_path: &Path) -> Resources {
-    Resources::discover(
-        None,
-        Some(&shipped_res()),
-        Some(editor_files),
-        Some(texts_path),
-        Some(modtool_dir),
-    )
+    // The progress window is gone, also after an error.
+    fs::write(temp.path().join("blocked"), b"a file").unwrap();
+    assert!(generate(Lang::English, &temp.path().join("blocked")).is_err());
+    assert_ne!(unsafe { IsWindowEnabled(parent.hwnd) }, 0);
 }
 
 fn dummy_parent(res: &Resources) -> NativeForm {
@@ -995,310 +975,4 @@ fn dummy_parent(res: &Resources) -> NativeForm {
         },
     )
     .expect("dummy parent window")
-}
-
-/// Top-level `ModToolNativeGui` windows owned by `parent` (hidden/owned test
-/// forms only).
-fn owned_native_windows(parent: HWND) -> Vec<HWND> {
-    struct Search {
-        parent: HWND,
-        found: Vec<HWND>,
-    }
-    unsafe extern "system" fn callback(hwnd: HWND, lparam: LPARAM) -> i32 {
-        let search = unsafe { &mut *(lparam as *mut Search) };
-        if unsafe { GetWindow(hwnd, GW_OWNER) } == search.parent {
-            let mut class = [0u16; 64];
-            let len = unsafe { GetClassNameW(hwnd, class.as_mut_ptr(), class.len() as i32) };
-            let name = String::from_utf16_lossy(&class[..len.max(0) as usize]);
-            if name == "ModToolNativeGui" {
-                search.found.push(hwnd);
-            }
-        }
-        1
-    }
-    let mut search = Search {
-        parent,
-        found: Vec::new(),
-    };
-    unsafe { EnumWindows(Some(callback), &mut search as *mut Search as LPARAM) };
-    search.found
-}
-
-struct GenIconFixture {
-    _temp: tempfile::TempDir,
-    editor_files: PathBuf,
-    texts_path: PathBuf,
-    modtool_dir: PathBuf,
-    library: IconLibrary,
-}
-
-impl GenIconFixture {
-    fn new(keys: usize) -> Self {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let modtool_dir = temp.path().join("ModTool");
-        let editor_files = modtool_dir.join("EditorFiles");
-        let t_all = editor_files.join("_tAll");
-        fs::create_dir_all(&t_all).unwrap();
-        let icon = temp.path().join("icon.png");
-        write_png(&icon, &RgbaImage::from_pixel(3, 3, Rgba([10, 20, 30, 255])));
-        let mut library = IconLibrary::new();
-        let mut text_entries = String::new();
-        for index in 0..keys {
-            let guid = format!("{:07}", 1_000_000 + index);
-            let template = match index % 3 {
-                0 => "Product",
-                1 => "FarmBuilding",
-                _ => "TradeShip",
-            };
-            fs::write(
-                t_all.join(format!("{guid} [{guid}].xml")),
-                format!(
-                    "<ModOps><ModOp GUID=\"1\" Type=\"Replace\" Path=\"/\"><Asset><Template>{template}</Template><Values><Standard><GUID>{guid}</GUID></Standard></Values></Asset></ModOp></ModOps>"
-                ),
-            )
-            .unwrap();
-            assert!(library.add_icon(&guid, &icon));
-            text_entries.push_str(&format!(
-                "<Text><GUID>{guid}</GUID><Text>Name {index}</Text></Text>"
-            ));
-        }
-        let texts_path = temp.path().join("texts_english.xml");
-        fs::write(
-            &texts_path,
-            format!("<TextExport><Texts>{text_entries}</Texts></TextExport>"),
-        )
-        .unwrap();
-        Self {
-            _temp: temp,
-            editor_files,
-            texts_path,
-            modtool_dir,
-            library,
-        }
-    }
-
-    fn resources(&self) -> Resources {
-        overlay_resources(&self.modtool_dir, &self.editor_files, &self.texts_path)
-    }
-}
-
-#[derive(Debug, Clone)]
-struct GenIconOverlayRecord {
-    stage: GenIconStage,
-    kind: ProgressKind,
-    percent: i32,
-    label_main: String,
-    label_sub: String,
-    hwnd: isize,
-    window_exists: bool,
-    visible: bool,
-    size: (i32, i32),
-    owned_by_parent: bool,
-    parent_enabled: bool,
-}
-
-/// Snapshots the live F38 `ProgressOverlay` at every `GenIconStage` (same
-/// pattern as the splitter overlay hook).
-fn overlay_recorder(
-    records: Rc<RefCell<Vec<GenIconOverlayRecord>>>,
-    parent: HWND,
-) -> impl FnMut(&ProgressOverlay, GenIconStage) + 'static {
-    let parent_raw = parent as isize;
-    move |overlay: &ProgressOverlay, stage: GenIconStage| {
-        let parent = parent_raw as HWND;
-        let hwnd = overlay.hwnd();
-        records.borrow_mut().push(GenIconOverlayRecord {
-            stage,
-            kind: overlay.kind,
-            percent: overlay.percent,
-            label_main: overlay.form.text("$PROGMAINTEXT"),
-            label_sub: overlay.form.text("$PROGSUBTEXT"),
-            hwnd: hwnd as isize,
-            window_exists: unsafe { IsWindow(hwnd) != 0 },
-            visible: overlay.form.is_visible(),
-            size: window_size(hwnd),
-            owned_by_parent: unsafe { GetWindow(hwnd, GW_OWNER) } == parent,
-            parent_enabled: unsafe { IsWindowEnabled(parent) != 0 },
-        });
-    }
-}
-
-#[test]
-fn geniconlib_progress_overlay_drives_updates_and_closes_on_success() {
-    let fixture = GenIconFixture::new(205);
-    let res = fixture.resources();
-    let parent = dummy_parent(&res);
-    let destination = fixture._temp.path().join("out_icons");
-    let records = Rc::new(RefCell::new(Vec::new()));
-    let options = GenIconOptions::new()
-        .with_parent(parent.hwnd)
-        .with_progress_hook(overlay_recorder(records.clone(), parent.hwnd));
-    let outcome = generate_icon_library_with_options(
-        Lang::English,
-        &res,
-        &fixture.library,
-        &destination,
-        options,
-    )
-    .expect("GENICONLIB runs");
-    assert!(outcome.progress_overlay_error.is_none());
-    assert_eq!(outcome.report.copied.len(), 205);
-    assert!(
-        outcome.report.failed.is_empty(),
-        "{:?}",
-        outcome.report.failed
-    );
-    assert!(destination.join("Products/1000000 [Name 0].png").is_file());
-    assert!(destination.join("Farms/1000001 [Name 1].png").is_file());
-    assert!(destination.join("Vehicles/1000002 [Name 2].png").is_file());
-
-    let recorded = records.borrow().clone();
-    assert_eq!(
-        recorded.iter().map(|r| r.stage).collect::<Vec<_>>(),
-        vec![
-            GenIconStage::Opened,
-            GenIconStage::Updated,
-            GenIconStage::Updated,
-            GenIconStage::Updated,
-            GenIconStage::Updated,
-        ]
-    );
-    // _PROGRESSON(GT("Creating icon library..."), "in .\Icons", -1, -1,
-    // $PARENT) (43152): F38 460x87, topmost, owned by the parent, parent
-    // disabled while open; no bar painted yet.
-    let opened = &recorded[0];
-    assert_eq!(opened.kind, ProgressKind::Main);
-    assert_eq!(opened.percent, 0);
-    assert_eq!(opened.label_main, "Creating icon library...");
-    assert_eq!(opened.label_sub, r"in .\Icons");
-    assert!(opened.window_exists && opened.visible);
-    assert!(!opened.parent_enabled);
-    assert_eq!(opened.size, (460, 87));
-    assert!(opened.owned_by_parent);
-    // Backend callbacks (0,100,200,205) -> _PROGRESSSET integer percents
-    // 0, 48, 97 and final 100 (43156, 43175).
-    assert_eq!(
-        recorded[1..5].iter().map(|r| r.percent).collect::<Vec<_>>(),
-        vec![0, 48, 97, 100]
-    );
-    for record in &recorded[1..5] {
-        assert_eq!(record.stage, GenIconStage::Updated);
-        assert_eq!(record.kind, ProgressKind::Main);
-        assert_eq!(record.label_main, "Creating icon library...");
-        assert_eq!(record.label_sub, r"in .\Icons");
-        assert!(record.window_exists && record.visible);
-        assert!(!record.parent_enabled);
-        assert_eq!(record.hwnd, opened.hwnd);
-        assert!(record.owned_by_parent);
-    }
-    let overlay_hwnd = opened.hwnd as HWND;
-    assert_eq!(
-        unsafe { IsWindow(overlay_hwnd) },
-        0,
-        "F38 overlay destroyed after GENICONLIB"
-    );
-    assert!(owned_native_windows(parent.hwnd).is_empty());
-    assert_ne!(unsafe { IsWindowEnabled(parent.hwnd) }, 0);
-}
-
-#[test]
-fn geniconlib_progress_overlay_error_headless_and_german() {
-    let fixture = GenIconFixture::new(3);
-    let res = fixture.resources();
-    let parent = dummy_parent(&res);
-    let records = Rc::new(RefCell::new(Vec::new()));
-
-    // Error path: destination exists as a file -> DirCreate fails (43153);
-    // the overlay still opens, closes and re-enables the parent, Err is returned.
-    let blocked = fixture._temp.path().join("blocked");
-    fs::write(&blocked, b"not a directory").unwrap();
-    let options = GenIconOptions::new()
-        .with_parent(parent.hwnd)
-        .with_progress_hook(overlay_recorder(records.clone(), parent.hwnd));
-    let error = generate_icon_library_with_options(
-        Lang::English,
-        &res,
-        &fixture.library,
-        &blocked,
-        options,
-    )
-    .expect_err("invalid destination is an error");
-    assert!(!error.is_empty());
-    let overlay_hwnd = {
-        let recorded = records.borrow();
-        assert_eq!(
-            recorded.iter().map(|r| r.stage).collect::<Vec<_>>(),
-            vec![GenIconStage::Opened],
-            "{recorded:?}"
-        );
-        let opened = &recorded[0];
-        assert!(opened.window_exists && opened.visible && !opened.parent_enabled);
-        opened.hwnd as HWND
-    };
-    assert_eq!(
-        unsafe { IsWindow(overlay_hwnd) },
-        0,
-        "overlay destroyed on error path"
-    );
-    assert!(owned_native_windows(parent.hwnd).is_empty());
-    assert_ne!(unsafe { IsWindowEnabled(parent.hwnd) }, 0);
-    records.borrow_mut().clear();
-
-    // Headless: show_progress=false creates no window and calls no hook.
-    let headless_dest = fixture._temp.path().join("out_headless");
-    let options = GenIconOptions::new()
-        .with_show_progress(false)
-        .with_parent(parent.hwnd)
-        .with_progress_hook(overlay_recorder(records.clone(), parent.hwnd));
-    let outcome = generate_icon_library_with_options(
-        Lang::English,
-        &res,
-        &fixture.library,
-        &headless_dest,
-        options,
-    )
-    .expect("headless GENICONLIB runs");
-    assert_eq!(outcome.report.copied.len(), 3);
-    assert!(outcome.progress_overlay_error.is_none());
-    assert!(records.borrow().is_empty(), "hook is not called headless");
-    assert!(owned_native_windows(parent.hwnd).is_empty());
-    assert_ne!(unsafe { IsWindowEnabled(parent.hwnd) }, 0);
-    assert!(
-        headless_dest
-            .join("Products/1000000 [Name 0].png")
-            .is_file()
-    );
-
-    // German run: main text is translate(Lang::German, "Creating icon
-    // library...") (no German entry in the shipped table -> source key), the
-    // sub text stays "in .\Icons"; same overlay lifecycle.
-    let de_dest = fixture._temp.path().join("out_de");
-    let options = GenIconOptions::new()
-        .with_parent(parent.hwnd)
-        .with_progress_hook(overlay_recorder(records.clone(), parent.hwnd));
-    let outcome =
-        generate_icon_library_with_options(Lang::German, &res, &fixture.library, &de_dest, options)
-            .expect("GENICONLIB runs in German");
-    assert_eq!(outcome.report.copied.len(), 3);
-    assert!(outcome.progress_overlay_error.is_none());
-    let expected_main = translate(Lang::German, "Creating icon library...");
-    assert_eq!(expected_main, "Creating icon library...");
-    let recorded = records.borrow().clone();
-    assert_eq!(
-        recorded.iter().map(|r| r.stage).collect::<Vec<_>>(),
-        vec![
-            GenIconStage::Opened,
-            GenIconStage::Updated,
-            GenIconStage::Updated,
-        ]
-    );
-    assert_eq!(recorded[0].label_main, expected_main);
-    assert_eq!(recorded[0].label_sub, r"in .\Icons");
-    assert_eq!(recorded[1].percent, 0);
-    assert_eq!(recorded[2].percent, 100);
-    let de_hwnd = recorded[0].hwnd as HWND;
-    drop(recorded);
-    assert_eq!(unsafe { IsWindow(de_hwnd) }, 0);
-    assert!(owned_native_windows(parent.hwnd).is_empty());
-    assert_ne!(unsafe { IsWindowEnabled(parent.hwnd) }, 0);
 }

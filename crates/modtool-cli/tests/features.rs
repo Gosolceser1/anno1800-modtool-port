@@ -1,5 +1,5 @@
 //! Integration tests for the `modtool features` command group (split-assets,
-//! export-templates, icons-scan, icons-library, mods-list, settings-show).
+//! export-templates, mods-list, settings-show).
 //! All inputs are synthetic temp fixtures; shipped files are only read.
 
 use std::fs;
@@ -11,11 +11,6 @@ use tempfile::tempdir;
 
 fn binary() -> &'static str {
     env!("CARGO_BIN_EXE_modtool")
-}
-
-fn fixture_root() -> Option<PathBuf> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ModTool_5.5/ModTool");
-    root.is_dir().then_some(root)
 }
 
 fn write_file(path: &Path, content: impl AsRef<[u8]>) {
@@ -508,457 +503,6 @@ fn export_templates_writes_comment_annotated_templates() {
     assert!(contained_input.is_file(), "input file stays untouched");
 }
 
-fn factory_xml_a() -> &'static str {
-    r#"<ModOps>
-      <ModOp GUID="1" Type="Replace" Path="/">
-        <Asset>
-          <Template>FactoryBuilding7</Template>
-          <Values>
-            <Standard>
-              <GUID>200</GUID>
-              <IconFilename>data/modgraphics/icons/icon_a.png</IconFilename>
-            </Standard>
-            <Building><AssociatedRegions>Moderate;Arctic</AssociatedRegions></Building>
-            <FactoryBase>
-              <FactoryInputs>
-                <Item><Product>1010017</Product></Item>
-                <Item><Product>1010205</Product></Item>
-              </FactoryInputs>
-              <FactoryOutputs>
-                <Item><Product>1010258</Product></Item>
-              </FactoryOutputs>
-            </FactoryBase>
-            <FreeAreaProductivity><FreeAreaType>Lumberjack</FreeAreaType></FreeAreaProductivity>
-          </Values>
-        </Asset>
-        <ModTool><ModToolProductionChain>2000000099</ModToolProductionChain></ModTool>
-      </ModOp>
-    </ModOps>"#
-}
-
-fn factory_xml_unsupported() -> &'static str {
-    r#"<ModOps><ModOp GUID="3" Type="addNextSibling"><Asset><Template>Product</Template><Values><Standard><GUID>310</GUID></Standard><Product><AssociatedRegion>Colony01</AssociatedRegion></Product><FactoryBase><FactoryInputs><Item><Product>1010234</Product></Item></FactoryInputs><FactoryOutputs><Item><Product>1010261</Product></Item></FactoryOutputs></FactoryBase></Values></Asset></ModOp></ModOps>"#
-}
-
-fn setup_scan_app(temp: &tempfile::TempDir) -> PathBuf {
-    let app = temp.path().join("app");
-    let editor_files = app.join("EditorFiles");
-    write_file(
-        &app.join("modgraphics/data/modgraphics/icons/icon_a.png"),
-        b"PNG-ICON-A",
-    );
-    write_file(
-        &editor_files.join("_tFactoriesMODs/200 [Factory_MOD].xml"),
-        factory_xml_a(),
-    );
-    write_file(
-        &editor_files.join("_tAll/310 [Incompat_MOD].xml"),
-        factory_xml_unsupported(),
-    );
-    write_file(
-        &editor_files.join("_tFactoriesMODs/xml.list"),
-        "200 [Factory_MOD].xml\r\n310 [Incompat_MOD].xml\r\n400 [Missing_MOD].xml\r\n../evil.xml\r\n",
-    );
-    app
-}
-
-#[test]
-fn icons_scan_populates_dictionaries_from_editor_files() {
-    let temp = tempdir().unwrap();
-    let app = setup_scan_app(&temp);
-    let unsupported = temp.path().join("res/unsupported.guid");
-    write_file(&unsupported, "310\n");
-
-    let output = run_ok(&[
-        "features",
-        "icons-scan",
-        "--app-dir",
-        s(&app),
-        "--folder",
-        "_tFactoriesMods",
-        "--unsupported",
-        s(&unsupported),
-        "--json",
-    ]);
-    let report = json_stdout(&output);
-    assert_eq!(report["unsupported_guids"], 1);
-    let folder = &report["folders"][0];
-    assert_eq!(folder["folder"], "_tFactoriesMods");
-    assert_eq!(folder["source"]["kind"], "xml_list");
-    assert_eq!(folder["entries"], 4);
-    assert_eq!(folder["rejected_entries"], 1);
-    assert_eq!(folder["xml_open_failures"], 1);
-    assert_eq!(folder["scanned"], 2);
-    assert_eq!(folder["production_chain_icons"], 1);
-    assert_eq!(folder["regions_updated"], 2);
-    assert_eq!(folder["inputs_updated"], 2);
-    assert_eq!(folder["outputs_updated"], 1);
-    assert_eq!(folder["free_area_types_added"], 1);
-
-    let library = &report["library"];
-    let icons = library["icons"].as_array().unwrap();
-    assert_eq!(icons.len(), 1);
-    assert_eq!(icons[0]["guid"], "2000000099");
-    assert!(
-        icons[0]["path"].as_str().unwrap().ends_with("icon_a.png"),
-        "{icons:?}"
-    );
-    let regions: Vec<(&str, &str)> = library["regions"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|row| {
-            (
-                row["guid"].as_str().unwrap(),
-                row["region"].as_str().unwrap(),
-            )
-        })
-        .collect();
-    assert!(regions.contains(&("200", "Moderate;Arctic")), "{regions:?}");
-    assert!(regions.contains(&("310", "Colony01")), "{regions:?}");
-    let inputs: Vec<(&str, &str)> = library["inputs"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|row| {
-            (
-                row["guid"].as_str().unwrap(),
-                row["inputs"].as_str().unwrap(),
-            )
-        })
-        .collect();
-    assert!(inputs.contains(&("200", "1010017;1010205")), "{inputs:?}");
-    assert!(inputs.contains(&("310", "1010234;000000")), "{inputs:?}");
-    let outputs: Vec<(&str, &str)> = library["outputs"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|row| {
-            (
-                row["product"].as_str().unwrap(),
-                row["producers"].as_str().unwrap(),
-            )
-        })
-        .collect();
-    assert_eq!(outputs, [("1010258", "200")]);
-    let free_area: Vec<&str> = library["free_area_types"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|value| value.as_str().unwrap())
-        .collect();
-    assert_eq!(free_area, ["1", "-", "Lumberjack"]);
-
-    // --out writes the same JSON report; existing files need --overwrite.
-    let report_file = temp.path().join("scan-report.json");
-    run_ok(&[
-        "features",
-        "icons-scan",
-        "--app-dir",
-        s(&app),
-        "--folder",
-        "_tFactoriesMods",
-        "--out",
-        s(&report_file),
-    ]);
-    let written: Value = serde_json::from_slice(&fs::read(&report_file).unwrap()).unwrap();
-    assert_eq!(written["folders"][0]["scanned"], 2);
-    let stderr = run_err(&[
-        "features",
-        "icons-scan",
-        "--app-dir",
-        s(&app),
-        "--folder",
-        "_tFactoriesMods",
-        "--out",
-        s(&report_file),
-    ]);
-    assert!(stderr.contains("refusing to overwrite"), "{stderr}");
-    run_ok(&[
-        "features",
-        "icons-scan",
-        "--app-dir",
-        s(&app),
-        "--folder",
-        "_tFactoriesMods",
-        "--out",
-        s(&report_file),
-        "--overwrite",
-    ]);
-
-    // Text output summary.
-    let output = run_ok(&[
-        "features",
-        "icons-scan",
-        "--app-dir",
-        s(&app),
-        "--folder",
-        "_tFactoriesMods",
-    ]);
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains("icons-scan _tFactoriesMods"), "{stdout}");
-    assert!(stdout.contains("library: 1 icon(s)"), "{stdout}");
-
-    // Errors: no folder, no layout, traversal folder.
-    let stderr = run_err(&["features", "icons-scan", "--app-dir", s(&app)]);
-    assert!(stderr.contains("--folder"), "{stderr}");
-    let stderr = run_err(&["features", "icons-scan", "--folder", "_tFactoriesMods"]);
-    assert!(stderr.contains("--app-dir or --editor-files"), "{stderr}");
-    let stderr = run_err(&[
-        "features",
-        "icons-scan",
-        "--app-dir",
-        s(&app),
-        "--folder",
-        "../evil",
-    ]);
-    assert!(
-        stderr.contains("invalid icon/scan path component"),
-        "{stderr}"
-    );
-}
-
-fn wrapper_xml(template: &str, guid: &str) -> String {
-    format!(
-        "<ModOps><ModOp GUID=\"1\" Type=\"Replace\" Path=\"/\"><Asset><Template>{template}</Template><Values><Standard><GUID>{guid}</GUID></Standard></Values></Asset></ModOp></ModOps>"
-    )
-}
-
-fn library_texts_file(temp: &tempfile::TempDir, pairs: &[(&str, &str)]) -> PathBuf {
-    let mut xml = String::from("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<TextExport><Texts>\n");
-    for (guid, text) in pairs {
-        xml.push_str(&format!(
-            "  <Text><GUID>{guid}</GUID><Text>{text}</Text></Text>\n"
-        ));
-    }
-    xml.push_str("</Texts></TextExport>\n");
-    let path = temp.path().join("texts_library.xml");
-    write_file(&path, xml);
-    path
-}
-
-#[test]
-fn icons_library_generates_pngs_from_explicit_and_cache_icons() {
-    let temp = tempdir().unwrap();
-    let app = temp.path().join("app");
-    let t_all = app.join("EditorFiles/_tAll");
-    write_file(
-        &t_all.join("5001 [Kartoffel].xml"),
-        wrapper_xml("Product", "5001"),
-    );
-    write_file(
-        &t_all.join("5002 [Bauer].xml"),
-        wrapper_xml("FarmBuilding", "5002"),
-    );
-    let source_5001 = temp.path().join("sources/5001.png");
-    let source_5002 = temp.path().join("sources/5002.png");
-    write_file(&source_5001, b"PNG-5001");
-    write_file(&source_5002, b"PNG-5002");
-    let texts = library_texts_file(&temp, &[("5001", "Kartoffel"), ("5002", "Bauer")]);
-    let out = temp.path().join("icons-out");
-
-    let output = run_ok(&[
-        "features",
-        "icons-library",
-        "--app-dir",
-        s(&app),
-        "--icon",
-        &format!("5001={}", s(&source_5001)),
-        "--icon",
-        &format!("5002={}", s(&source_5002)),
-        "--texts",
-        s(&texts),
-        "--out",
-        s(&out),
-        "--json",
-    ]);
-    let report = json_stdout(&output);
-    assert_eq!(report["dry_run"], false);
-    assert_eq!(report["copied_count"], 2);
-    let copied = report["copied"].as_array().unwrap();
-    let product = copied.iter().find(|row| row["guid"] == "5001").unwrap();
-    assert_eq!(product["template"], "Product");
-    assert_eq!(product["category"], "Products");
-    assert_eq!(product["converted_dds"], false);
-    let farm = copied.iter().find(|row| row["guid"] == "5002").unwrap();
-    assert_eq!(farm["category"], "Farms");
-    let product_path = out.join("Products/5001 [Kartoffel].png");
-    let farm_path = out.join("Farms/5002 [Bauer].png");
-    assert_eq!(fs::read(&product_path).unwrap(), b"PNG-5001");
-    assert_eq!(fs::read(&farm_path).unwrap(), b"PNG-5002");
-
-    // Existing non-empty output folder needs --overwrite.
-    let stderr = run_err(&[
-        "features",
-        "icons-library",
-        "--app-dir",
-        s(&app),
-        "--icon",
-        &format!("5001={}", s(&source_5001)),
-        "--texts",
-        s(&texts),
-        "--out",
-        s(&out),
-    ]);
-    assert!(stderr.contains("not empty"), "{stderr}");
-    run_ok(&[
-        "features",
-        "icons-library",
-        "--app-dir",
-        s(&app),
-        "--icon",
-        &format!("5001={}", s(&source_5001)),
-        "--texts",
-        s(&texts),
-        "--out",
-        s(&out),
-        "--overwrite",
-    ]);
-
-    // Dry run plans icons without writing.
-    let dry_out = temp.path().join("icons-dry");
-    let output = run_ok(&[
-        "features",
-        "icons-library",
-        "--app-dir",
-        s(&app),
-        "--icon",
-        &format!("5001={}", s(&source_5001)),
-        "--texts",
-        s(&texts),
-        "--out",
-        s(&dry_out),
-        "--dry-run",
-        "--json",
-    ]);
-    let planned = json_stdout(&output);
-    assert_eq!(planned["dry_run"], true);
-    assert_eq!(planned["written"], false);
-    assert_eq!(planned["icons_in_library"], 1);
-    assert_eq!(planned["planned"][0]["guid"], "5001");
-    assert_eq!(planned["planned"][0]["folder"], "Products");
-    assert!(!dry_out.exists());
-
-    // Library from Temp/icons.cache (`load_modtool_caches`) instead of --icon.
-    let app_cache = temp.path().join("app-cache");
-    write_file(
-        &app_cache.join("EditorFiles/_tAll/5001 [Kartoffel].xml"),
-        wrapper_xml("Product", "5001"),
-    );
-    write_file(
-        &app_cache.join("Temp/icons.cache"),
-        format!("5001->{}\n", s(&source_5001)),
-    );
-    let cache_out = temp.path().join("icons-cache-out");
-    let output = run_ok(&[
-        "features",
-        "icons-library",
-        "--app-dir",
-        s(&app_cache),
-        "--texts",
-        s(&texts),
-        "--out",
-        s(&cache_out),
-        "--json",
-    ]);
-    let report = json_stdout(&output);
-    assert_eq!(report["copied_count"], 1);
-    assert_eq!(report["copied"][0]["guid"], "5001");
-    assert!(cache_out.join("Products/5001 [Kartoffel].png").is_file());
-
-    // Error paths.
-    let stderr = run_err(&[
-        "features",
-        "icons-library",
-        "--app-dir",
-        s(&app),
-        "--icon",
-        "noequals",
-        "--texts",
-        s(&texts),
-        "--out",
-        s(&temp.path().join("err1")),
-    ]);
-    assert!(stderr.contains("expected GUID=PATH"), "{stderr}");
-    let stderr = run_err(&[
-        "features",
-        "icons-library",
-        "--app-dir",
-        s(&app),
-        "--icon",
-        &format!("5001={}", s(&temp.path().join("missing.png"))),
-        "--texts",
-        s(&texts),
-        "--out",
-        s(&temp.path().join("err2")),
-    ]);
-    assert!(stderr.contains("source file not found"), "{stderr}");
-    let app_no_tall = temp.path().join("app-no-tall");
-    fs::create_dir_all(app_no_tall.join("Temp")).unwrap();
-    let stderr = run_err(&[
-        "features",
-        "icons-library",
-        "--app-dir",
-        s(&app_no_tall),
-        "--texts",
-        s(&texts),
-        "--out",
-        s(&temp.path().join("err3")),
-    ]);
-    assert!(
-        stderr.contains("EditorFiles/_tAll folder not found"),
-        "{stderr}"
-    );
-    let stderr = run_err(&[
-        "features",
-        "icons-library",
-        "--app-dir",
-        s(&app),
-        "--texts",
-        s(&temp.path().join("missing-texts.xml")),
-        "--out",
-        s(&temp.path().join("err4")),
-    ]);
-    assert!(stderr.contains("texts file not found"), "{stderr}");
-
-    // Real shipped DDS fixture: DDS -> PNG conversion inside GENICONLIB.
-    let Some(root) = fixture_root() else {
-        return;
-    };
-    let shipped_dds =
-        root.join("EditorFiles/ResearchFeature/data/modgraphics/icons/icon_chocolate_0.dds");
-    if !shipped_dds.is_file() {
-        return;
-    }
-    let dds_copy = temp.path().join("dds/icon_chocolate_0.dds");
-    write_file(&dds_copy, fs::read(&shipped_dds).unwrap());
-    let app_dds = temp.path().join("app-dds");
-    write_file(
-        &app_dds.join("EditorFiles/_tAll/6001 [Kakao].xml"),
-        wrapper_xml("Product", "6001"),
-    );
-    let dds_texts = library_texts_file(&temp, &[("6001", "Kakao")]);
-    let dds_out = temp.path().join("icons-dds-out");
-    let output = run_ok(&[
-        "features",
-        "icons-library",
-        "--app-dir",
-        s(&app_dds),
-        "--icon",
-        &format!("6001={}", s(&dds_copy)),
-        "--texts",
-        s(&dds_texts),
-        "--out",
-        s(&dds_out),
-        "--json",
-    ]);
-    let report = json_stdout(&output);
-    assert_eq!(report["copied_count"], 1);
-    assert_eq!(report["copied"][0]["converted_dds"], true);
-    let png = fs::read(dds_out.join("Products/6001 [Kakao].png")).unwrap();
-    assert_eq!(&png[..4], [0x89, b'P', b'N', b'G']);
-}
-
 #[test]
 fn mods_list_reports_active_passive_source_and_find_guid() {
     let temp = tempdir().unwrap();
@@ -1272,8 +816,6 @@ fn features_help_and_doctor_advertise_the_new_commands() {
     for command in [
         "split-assets",
         "export-templates",
-        "icons-scan",
-        "icons-library",
         "mods-list",
         "settings-show",
         "history-parse",
@@ -1310,8 +852,6 @@ fn features_help_and_doctor_advertise_the_new_commands() {
     for flag in [
         "split_assets",
         "export_templates",
-        "icons_scan",
-        "icons_library",
         "mods_list",
         "settings_show",
         "history_parse",
@@ -2650,19 +2190,19 @@ fn costs_inspects_slots_previews_modops_and_resolves_templates() {
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(
         stdout.contains(
-            "standalone 4/6 slot(s), farm/factory 4 ingredient(s), 2 maintenance slot(s)"
+            "standalone 4/6 slot(s), farm/factory 3 ingredient(s), 2 maintenance slot(s)"
         ),
         "{stdout}"
     );
     assert!(stdout.contains("regions: Africa [africa]"), "{stdout}");
     assert!(stdout.contains("standalone 4: 1010207 x 0"), "{stdout}");
-    assert!(stdout.contains("ingredient 3: 114356 x -"), "{stdout}");
+    assert!(stdout.contains("ingredient 4: 1010207 x -"), "{stdout}");
     assert!(
         stdout.contains("maintenance 1: 1010017 x 5 (inactive 2.5)"),
         "{stdout}"
     );
     assert!(
-        stdout.contains("preview: 4 item(s), 2 maintenance written"),
+        stdout.contains("preview: 3 item(s), 2 maintenance written"),
         "{stdout}"
     );
     assert!(

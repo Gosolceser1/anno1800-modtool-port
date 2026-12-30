@@ -205,7 +205,7 @@ pub fn vehicle_skin_language_entries(
         if skin_guid.is_empty() {
             continue;
         }
-        let Some(wrapper) = find_t_all_wrapper(&layout.t_all_dir(), skin_guid, true)? else {
+        let Some(wrapper) = find_t_all_wrapper(&layout.t_all_dir(), skin_guid, true) else {
             continue;
         };
         let bytes = read_bytes(&wrapper)?;

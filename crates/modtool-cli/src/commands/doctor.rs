@@ -76,8 +76,6 @@ pub(crate) fn run(args: &DoctorArgs) -> Result<()> {
             "features_cli": {
                 "split_assets": true,
                 "export_templates": true,
-                "icons_scan": true,
-                "icons_library": true,
                 "mods_list": true,
                 "settings_show": true,
                 "history_parse": true,
@@ -117,7 +115,7 @@ pub(crate) fn run(args: &DoctorArgs) -> Result<()> {
             "  Features: editors (Farm/Factory/Item/Vehicle/Public/Docklands/Research/WorldMap), settings, costs, GUID, history, export, triggers, buildmenu, translation, icons, modmanager"
         );
         println!(
-            "  Features CLI: split-assets (SPLITASSETS), export-templates (EXPORTTEMPLATES), icons-scan (SCANOBJECTIO), icons-library (GENICONLIB), mods-list (REFRESHMODMANLISTS/MODFIND), settings-show (AssetEditor.ini read-only)"
+            "  Features CLI: split-assets (SPLITASSETS), export-templates (EXPORTTEMPLATES), mods-list (REFRESHMODMANLISTS/MODFIND), settings-show (AssetEditor.ini read-only)"
         );
         println!(
             "  Features CLI (extended): history-parse (workspace .wsp), assets-origin (ASSETTYPE), buildmenu-using (MENUSUSING/GETPRODCHAIN), buildmenu-prodchain (NEWPRODCHAIN_LOAD), translation-create/rows (CREATELANGXML/REFRESHTRANSLIST), translation-reset (GUITRANSLATOR Reset), guid-scan (SCANDOUBLEGUIDS), triggers-render (OUTPUTTRIGGERS preview), guid-check (GUIDCHECK/GETUSEDGUIDS/GuidCache), guid-release-preview (RELEASEUNUSEDGUIDS dry run), costs (XMLGETCOSTSFARMSFACTORIES/XML_GET_COSTS/COST_BT_RESTORE preview)"

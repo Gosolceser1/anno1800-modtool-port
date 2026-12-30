@@ -14,7 +14,6 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetWindowTextW, IsWindow, LWA_COLORKEY, SendMessageW,
 };
 
-use modtool_features::icons::IconLibrary;
 use modtool_gui::demand_ui::{
     ButtonVisual, DemandLayout, DemandPreviewPanel, DemandsDatabase, POPULATION_GUIDS,
     PREVIEW_HEIGHT, PREVIEW_OFFSET_X, PREVIEW_OFFSET_Y, PREVIEW_WIDTH, PopulationCopyReport,
@@ -25,7 +24,6 @@ use modtool_gui::form::{Kind, Lang, WindowSpec};
 use modtool_gui::native::{CreateOptions, NativeForm, UiEvent, inspect};
 use modtool_gui::resources::Resources;
 use modtool_gui::tables;
-use modtool_gui::texts::GameTexts;
 
 const BM_GETIMAGE: u32 = 0x00F6;
 const VK_ESCAPE: u32 = 0x1B;

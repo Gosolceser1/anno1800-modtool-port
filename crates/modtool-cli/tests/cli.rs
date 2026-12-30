@@ -429,7 +429,7 @@ fn mods_compile_install_backup_and_clone_work_end_to_end() {
     );
     assert_eq!(
         fs::read_to_string(mod_dir.join("modtool.tag")).unwrap(),
-        "[ModTool]\nProduct\n\nGUIDs used:\n10\n20\n"
+        "[ModTool]\r\nProduct\r\n\r\nGUIDs used:\r\n10\r\n20\r\n"
     );
     assert_eq!(
         fs::read_to_string(mod_dir.join("modtool.desc")).unwrap(),

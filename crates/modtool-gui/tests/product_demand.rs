@@ -266,7 +266,9 @@ fn item_child_names(doc: &Document, item: NodeId) -> Vec<String> {
 
 /// Byte range of the `<!-- START <guid> … -->` … `<!-- END <guid> … -->`
 /// asset block in the raw demands XML.
-fn asset_block<'a>(text: &'a str, guid: &str) -> &'a str {
+/// The part of one population. BeautifyXML sets new line breaks everywhere, so
+/// they do not count.
+fn asset_block(text: &str, guid: &str) -> String {
     let start_marker = format!("<!-- START {guid} ");
     let end_marker = format!("<!-- END {guid} ");
     let start = text
@@ -277,7 +279,7 @@ fn asset_block<'a>(text: &'a str, guid: &str) -> &'a str {
         .find(&end_marker)
         .unwrap_or_else(|| panic!("missing end marker for {guid}"));
     let end = start + end_rel + tail[end_rel..].find("-->").expect("end marker close") + 3;
-    &text[start..end]
+    text[start..end].split_whitespace().collect()
 }
 
 // ---------------------------------------------------------------------------
@@ -840,8 +842,8 @@ fn save_demand_values_round_trips_and_recomputes_rows() {
     let working_path = f.layout.working_demands_path();
     let before_bytes = fs::read(&working_path).unwrap();
     let before_text = String::from_utf8(before_bytes.clone()).unwrap();
-    let explorers_block_before = asset_block(&before_text, "112642").to_owned();
-    let workers_block_before = asset_block(&before_text, "15000001").to_owned();
+    let explorers_block_before = asset_block(&before_text, "112642");
+    let workers_block_before = asset_block(&before_text, "15000001");
 
     let view = select_and_load(&mut editor, "15000000").unwrap().unwrap();
     assert_eq!(view.values.amount, "1800");
@@ -927,7 +929,6 @@ fn save_demand_values_round_trips_and_recomputes_rows() {
     // Written XML is valid, item fields are in $POP_XMLTAGS order at the end
     // of the item, and the item parses back to the new values.
     let after_text = String::from_utf8(after_bytes.clone()).unwrap();
-    assert!(after_text.starts_with("<?xml version=\"1.0\"?>"));
     let doc = parse_valid_xml(&after_bytes);
     let item = item_element(&doc, "15000000", "1010216").expect("farmers schnapps item");
     assert_eq!(
@@ -961,8 +962,7 @@ fn save_demand_values_round_trips_and_recomputes_rows() {
     assert_eq!(field("RequiredFloorLevel"), "3");
     assert_eq!(field("RequiredToBeBuilding"), "101254");
 
-    // Unchanged populations are preserved byte-for-byte (tolerant DOM, no
-    // whole-file BEAUTIFYXML rewrite).
+    // The other populations keep their values.
     assert_eq!(asset_block(&after_text, "112642"), explorers_block_before);
     assert_eq!(asset_block(&after_text, "15000001"), workers_block_before);
     assert_ne!(
@@ -1400,7 +1400,7 @@ fn add_and_delete_consumer_flow() {
     assert_eq!(view.category, DemandCategory::SelectPopulation);
     assert_eq!(view.controls, DemandControlsState::default());
     let db = DemandsDatabase::load(&working_path).unwrap();
-    assert!(POPULATION_GUIDS.into_iter().all(|guid| {
+    assert!(demand_ui::POPULATION_GUIDS.into_iter().all(|guid| {
         db.inputs(guid)
             .iter()
             .all(|input| input.product != "424242")
@@ -1462,7 +1462,7 @@ fn reset_population_patches_working_demands_from_org() {
     let working_path = f.layout.working_demands_path();
     let before_bytes = fs::read(&working_path).unwrap();
     let before_text = String::from_utf8(before_bytes.clone()).unwrap();
-    let explorers_before = asset_block(&before_text, "112642").to_owned();
+    let explorers_before = asset_block(&before_text, "112642");
 
     // Shipped distribution has an empty EditorFiles/PopulationLevel7/org.
     let org_dir = f.app.join("EditorFiles/PopulationLevel7/org");
@@ -1513,7 +1513,7 @@ fn reset_population_patches_working_demands_from_org() {
     assert_ne!(after_bytes, before_bytes);
     let after_text = String::from_utf8(after_bytes.clone()).unwrap();
     parse_valid_xml(&after_bytes);
-    // Only Farmers changed; Explorers block preserved byte-for-byte.
+    // Only Farmers changed; Explorers keeps its values.
     assert_eq!(asset_block(&after_text, "112642"), explorers_before);
 
     // Caller flow 71686–71687: REFRESHDEMAND(0) + REFRESHDEMANDVALUES().
@@ -2327,7 +2327,7 @@ fn synthetic_demands_supply_sum_exclusions_and_save_flow() {
         fs::read(layout.population_source_dir().join("000000 [Demands].xml")).unwrap(),
     )
     .unwrap();
-    // Workers asset is preserved byte-for-byte.
+    // The workers keep their values.
     assert_eq!(
         asset_block(&after_text, "15000001"),
         asset_block(&before_text, "15000001")

@@ -28,7 +28,7 @@ use modtool_anno::legacy_split::{
     OverwritePolicy as SplitOverwritePolicy, TemplateList,
 };
 use modtool_core::asset_xml::{Document, NodeId, NodeKind, XmlError};
-use modtool_core::path::SafeRelativePath;
+use modtool_core::path::{SafeRelativePath, safe_file_name};
 use modtool_mods::compiler::LegacyEditor;
 use modtool_mods::guid::{Guid, GuidError, GuidRegistry};
 use modtool_mods::metadata::{MetadataError, ModMetadata};

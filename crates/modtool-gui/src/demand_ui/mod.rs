@@ -14,8 +14,7 @@ use std::path::{Path, PathBuf};
 use image::RgbaImage;
 use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetWindowRect, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SendMessageW,
-    SetWindowPos, WM_SETTEXT,
+    GetWindowRect, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos,
 };
 
 use modtool_core::asset_xml::{Document, NodeId};
@@ -23,7 +22,7 @@ use modtool_features::icons::IconLibrary;
 
 use crate::form::{ControlSpec, Lang, translate};
 use crate::icon_ui::decode_image;
-use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, pump_messages};
+use crate::native::{CreateOptions, NativeForm, UiEvent};
 use crate::object_icon::{alpha_blend_over, resize_bicubic};
 use crate::resources::Resources;
 use crate::tables;
