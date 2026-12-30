@@ -39,6 +39,12 @@ fn is_test_name(program: &Path) -> bool {
         })
 }
 
+/// Whether this run works in a home folder of its own: the installed program,
+/// or a test that sets `MODTOOL_APP_ROOT`.
+pub(crate) fn uses_home() -> bool {
+    !is_test_run() || std::env::var_os("MODTOOL_APP_ROOT").is_some()
+}
+
 /// `%LOCALAPPDATA%\\ModTool 5.5`.
 pub fn user_data_dir() -> Option<PathBuf> {
     std::env::var_os("LOCALAPPDATA")

@@ -1178,6 +1178,8 @@ pub(crate) fn attach_export_model(
     .into_iter()
     .flatten()
     .find(|root| root.join(&relative).is_file());
+    // 53150: `$ODICTCFG` holds the models of the game's own objects.
+    request.install.model_is_original = is_game_model(app_root, &normalized).unwrap_or(!custom);
     if source.is_none() && !custom {
         return;
     }
@@ -1185,7 +1187,20 @@ pub(crate) fn attach_export_model(
     let mut fix = modtool_features::export::ModelRequest::new(normalized);
     fix.zero_terrain_height = zero_terrain_height;
     request.export.model = Some(fix);
-    request.install.model_is_original = !custom;
+}
+
+/// Whether a game object uses this model (`Temp/modelsCFG.cache`, 44346);
+/// `None` without that file.
+fn is_game_model(app_root: &Path, model: &str) -> Option<bool> {
+    let cache = fs::read_to_string(app_root.join("Temp").join("modelsCFG.cache")).ok()?;
+    let mut entries = cache.lines().filter_map(|line| line.split_once("->"));
+    Some(entries.any(|(guid, path)| {
+        let game = guid
+            .trim()
+            .parse::<u32>()
+            .is_ok_and(|guid| guid < modtool_features::export::BASE_GUID_LOWEST);
+        game && path.trim().replace('\\', "/") == model
+    }))
 }
 
 /// `$BTFINDER` (58596–58598): `Run($G_EDITOR & " ""Temp\export\current\assets.xml""")`.
@@ -1508,6 +1523,8 @@ enum ChoiceAction {
 struct ProductExportBundle {
     model: ProductModel,
     output: String,
+    /// `$GGUIDCOLLECTOR` entries of the triggers.
+    collector: String,
     modtool_data: modtool_features::export::ModToolData,
     author: String,
     notes: Vec<String>,
@@ -1600,7 +1617,7 @@ pub fn run(options: LaunchOptions) -> Result<(), String> {
     let _history = crate::history_side::CloseOnExit;
     let mut exit_guard: Option<StartupExitGuard> = None;
     let mut first_editor = true;
-    if !crate::paths::is_test_run() || std::env::var_os("MODTOOL_APP_ROOT").is_some() {
+    if crate::paths::uses_home() {
         let resources = Resources::discover(
             options.assets.as_deref(),
             options.res.as_deref(),
@@ -1667,6 +1684,15 @@ pub fn run(options: LaunchOptions) -> Result<(), String> {
             if let Ok(load) = modtool_features::settings::Settings::load(&app_dir) {
                 options.lang = load.settings.language;
             }
+        }
+        if crate::paths::uses_home() {
+            crate::save_tools::start_session(&Resources::discover(
+                options.assets.as_deref(),
+                options.res.as_deref(),
+                options.editor_files.as_deref(),
+                options.texts.as_deref(),
+                options.modtool_dir.as_deref(),
+            ));
         }
         loop {
             let mut editor_options = options.clone();
@@ -1970,6 +1996,7 @@ impl App {
             .guid
             .clone()
             .or_else(|| std::env::var("MODTOOL_GUID").ok())
+            .or_else(|| crate::save_tools::last_object(&self.resources, EditorKind::Product))
             .unwrap_or_else(|| DEFAULT_PRODUCT_GUID.to_owned());
         let record_index = loaded
             .catalog
@@ -2003,21 +2030,61 @@ impl App {
             &self.texts,
             self.lang,
         ) {
-            Ok(model) => {
+            Ok(mut model) => {
                 self.current_icon = None;
                 self.add_to_history(&model.guid);
+                let home = crate::paths::uses_home();
+                if home && let Some(trigger) = crate::save_tools::find_triggers(
+                    self.form.hwnd,
+                    self.lang,
+                    &self.resources,
+                    &self.texts,
+                    &model.guid,
+                    &model.trigger,
+                    crate::trigger_output::AssetPoolScope::Default,
+                    false,
+                ) {
+                    model.trigger = trigger;
+                }
+                // LOADMODTOOLDATA (48852)
+                let block = crate::save_tools::load_modtool_block(
+                    editor_files.as_deref(),
+                    &model.guid,
+                );
+                if let Some(block) = &block {
+                    crate::save_tools::show_modtool_block(
+                        &self.form,
+                        self.lang,
+                        block,
+                    );
+                    if let Some(state) = &block.data.trigger_state {
+                        model.trigger = trigger_state_from_output(state, &self.texts);
+                    }
+                    if let Some(regions) = &block.data.regions {
+                        for (index, region) in REGION_NAMES.iter().enumerate() {
+                            model.regions[index] = regions.contains(region);
+                        }
+                    }
+                    model.apply_product_lists(&block.data.product_lists, &self.texts);
+                }
+                if home {
+                    crate::save_tools::remember_last_object(
+                        &crate::paths::home(&self.resources),
+                        EditorKind::Product,
+                        &model.guid,
+                    );
+                }
                 self.model = Some(model);
                 self.bound_once = true;
                 self.sync_form_from_model();
                 self.refresh_demand_panel();
-                let _ = guid;
             }
             Err(error) => {
                 if !quiet_errors {
                     message_box(
                         self.form.hwnd,
-                        &format!("Could not load asset {guid}: {error}"),
-                        APP_TITLE,
+                        &format!("FileNameFromID: {guid}\n{error}"),
+                        "ERROR",
                         0x30,
                     );
                 }
@@ -3302,8 +3369,8 @@ impl App {
             None => {
                 message_box(
                     self.form.hwnd,
-                    &format!("Asset {guid} is not in the loaded catalog."),
-                    APP_TITLE,
+                    &format!("FileNameFromID: {guid}"),
+                    "ERROR",
                     0x40,
                 );
             }
@@ -3393,6 +3460,9 @@ impl App {
         let icon = model.icon_filename.trim();
         if icon.is_empty() {
             return None;
+        }
+        if let Some(file) = crate::iteminfo_ui::resolve_icon_path(&self.resources, icon) {
+            return Some(file.to_string_lossy().into_owned());
         }
         let root = crate::icon_ui::resolve_modgraphics_dir(&self.resources)?;
         Some(
@@ -4170,81 +4240,34 @@ impl App {
             .unwrap_or(false);
         let mut converted = trigger_state_from_output(&output, &self.texts);
         converted.bind = bind;
-        let mode = converted.mode;
+        self.show_trigger_state(converted);
+    }
+
+    fn show_trigger_state(&mut self, state: crate::product::TriggerState) {
         if let Some(model) = self.model.as_mut() {
-            model.trigger = converted.clone();
+            model.trigger = state.clone();
         }
-        self.apply_trigger_mode(mode);
-        self.sync_trigger_values(&converted);
+        self.apply_trigger_mode(state.mode);
+        self.sync_trigger_values(&state);
     }
 
-    fn trigger_source(&self) -> crate::trigger_output::EditorTriggerSource {
-        crate::trigger_output::EditorTriggerSource::Product
-    }
-
-    fn trigger_pool_scope(&self) -> crate::trigger_output::AssetPoolScope {
-        crate::trigger_output::AssetPoolScope::Default
-    }
-
-    /// `$BTFINDTRIGGER`: `FINDTRIGGERS($IGUID, 1)` (52207–52208, 63313–63482).
+    /// `$BTFINDTRIGGER`: `FINDTRIGGERS($IGUID, 1)` (52207–52208).
     fn find_triggers(&mut self) {
-        let Some((guid, ui_state)) = self.trigger_current() else {
+        let Some((guid, current)) = self.trigger_current() else {
             return;
         };
-        let Some(root) = trigger_editor_files(&self.resources) else {
-            message_box(
-                self.form.hwnd,
-                "EditorFiles directory was not found.",
-                APP_TITLE,
-                0x30,
-            );
-            return;
-        };
-        let Some(target) = self
-            .trigger_source()
-            .find_target_guid(guid.trim().parse::<modtool_mods::Guid>().ok())
-        else {
-            message_box(
-                self.form.hwnd,
-                "The current object has no valid GUID.",
-                APP_TITLE,
-                0x40,
-            );
-            return;
-        };
-        let initial = trigger_output_state_from_ui(&ui_state);
-        let store = crate::trigger_output::TriggerCacheStore::new(&root)
-            .with_base_guid(modtool_features::export::BASE_GUID_LOWEST);
-        let scope = self.trigger_pool_scope();
-        let (pools, mut warnings) = trigger_asset_pools(&self.resources, scope);
-        let report = match crate::trigger_ui::resolve_triggers_with_picker(
+        let found = crate::save_tools::find_triggers(
             self.form.hwnd,
             self.lang,
             &self.resources,
-            &store,
-            &pools,
-            target,
-            &initial,
             &self.texts,
-        ) {
-            Ok(report) => report,
-            Err(error) => {
-                message_box(self.form.hwnd, &error, APP_TITLE, 0x30);
-                return;
-            }
-        };
-        warnings.extend(report.warnings.iter().cloned());
-        show_trigger_warnings(self.form.hwnd, &warnings);
-        match report.state {
-            Some(state) => self.apply_output_trigger_state(state),
-            None => {
-                message_box(
-                    self.form.hwnd,
-                    "No trigger definitions were found in EditorFiles/Trigger.",
-                    APP_TITLE,
-                    0x40,
-                );
-            }
+            &guid,
+            &current,
+            crate::trigger_output::AssetPoolScope::Default,
+            true,
+        );
+        if let Some(state) = found {
+            self.show_trigger_state(state);
         }
     }
 
@@ -4281,7 +4304,6 @@ impl App {
             )
         };
         if let Some(outcome) = outcome {
-            show_trigger_warnings(self.form.hwnd, &outcome.warnings);
             self.apply_output_trigger_state(outcome.state);
         }
     }
@@ -4394,30 +4416,15 @@ impl App {
         self.refresh_demand_panel();
     }
 
-    /// Export the edited product (`SAVEPRODUCT` 55985–56218 → `CREATEMOD`
-    /// 53064–53283).
-    ///
-    /// Builds the legacy `<ModOps>` XML (field writes, Replace vs
-    /// addNextSibling anchor 114341, triggers 56041, `SAVEDEMANDDATA` 56176,
-    /// `SAVEMODTOOLDATA` 56199), then opens the native F14 `MOD exportieren` /
-    /// `Export MOD` dialog (`createmod_ui::open_create_mod`) with a
-    /// `CreateModRequest` carrying the current name, GUIDs, region, icon and
-    /// `<ModTool>` data. The dialog derives the final folder name (including
-    /// the `_aw` region suffix, 53169–53174), asks `Mod exists. Overwrite?`
-    /// about that final name, runs `MODGETGUID` → `MODDELETE` wrapper cleanup
-    /// and writes the complete mod folder under `<settings-app-root>/new_mods`
-    /// (11 texts, `modtool.tag`, icon, optional install to the game `mods`
-    /// folder).
-    ///
-    /// **Legacy overwrite defect fixed:** AutoIt `SAVEPRODUCT` called
-    /// `ASKOVERWRITE($MODNAME)` at 56187 with the unsuffixed cleaned object
-    /// name, before `CREATEMOD` appended the region suffix; the F14 dialog's
-    /// own `plan_export`/`derive_export_names` path now checks the final
-    /// `_aw` folder (and `createmod_ui` performs the MODGETGUID/MODDELETE
-    /// cleanup at 61282–61286 / 44687–44723).
-    ///
-    /// `--auto-save` remains the evidence-only raw XML file output.
+    /// `SAVEPRODUCT` (55985–56218) with the `CREATEMOD` window.
     fn export_product(&mut self) {
+        // PERFORMSAVECHECKS (55991)
+        if let Some(mut state) = self.model.as_ref().map(|model| model.trigger.clone())
+            && crate::save_tools::fill_empty_triggers(&mut state, &self.texts)
+        {
+            self.show_trigger_state(state);
+        }
+        crate::native::status(&translate(self.lang, "Saving..."), 0);
         let Some(bundle) = self.prepare_product_export() else {
             return;
         };
@@ -4448,7 +4455,25 @@ impl App {
             &self.resources,
             &request,
         ) {
-            remember_auto_install_models(result.auto_install_models);
+            let app_root = request.export.layout.app_dir().to_path_buf();
+            let model = &bundle.model;
+            crate::save_tools::after_save(
+                self.lang,
+                &self.resources,
+                &app_root,
+                self.loaded.as_mut(),
+                &mut self.texts,
+                &result,
+                &crate::save_tools::SavedMod {
+                    kind: EditorKind::Product,
+                    guid: &model.guid,
+                    name: &model.name,
+                    description_guid: &model.description_guid,
+                    description: &model.description,
+                },
+            );
+        } else {
+            crate::native::status("", 0);
         }
     }
 
@@ -4487,7 +4512,7 @@ impl App {
             Some((guid, _)) if *guid == model.description_guid => guid.clone(),
             _ => {
                 let used: Vec<u32> = model.guid.parse().into_iter().collect();
-                free_text_guid(loaded, self.allocator.as_ref(), &used)
+                crate::product::free_guid_with_extra(loaded, self.allocator.as_ref(), &used)
             }
         };
         model.description_guid = guid.clone();
@@ -4508,9 +4533,22 @@ impl App {
             .current_icon_path()
             .filter(|path| Path::new(path).is_file())
             .map(|_| modtool_features::export::product_icon_filename(&model.name));
-        let loaded = self.loaded.as_mut()?;
+        let loaded = self.loaded.as_ref()?;
         let mut notes: Vec<String> = Vec::new();
-        // Apply all fields to the working DOM (SAVEPRODUCT field writes).
+        // The original edits `Temp\\export\\current\\assets.xml`, a copy of the
+        // loaded object with its template values (50405).
+        let (mut document, node) =
+            match model.export_copy(loaded, self.resources.editor_files.as_deref()) {
+                Ok(copy) => copy,
+                Err(error) => {
+                    message_box(self.form.hwnd, &error, "ERROR", 0x30);
+                    return None;
+                }
+            };
+        let copy = ProductModel {
+            node,
+            ..model.clone()
+        };
         for field in [
             ProductField::Guid,
             ProductField::Name,
@@ -4527,19 +4565,19 @@ impl App {
             ProductField::Morale,
             ProductField::Expedition,
         ] {
-            if let Err(error) = model.write_field(&mut loaded.document, field) {
+            if let Err(error) = copy.write_field(&mut document, field) {
                 notes.push(format!("field {field:?} not written: {error}"));
             }
         }
         // The description text itself goes to `texts_*.xml`; the asset only
         // stores its GUID (56063).
         if let Err(error) =
-            model.write_export_references(&mut loaded.document, exported_icon.as_deref())
+            copy.write_export_references(&mut document, exported_icon.as_deref())
         {
             notes.push(format!("icon/description reference not written: {error}"));
         }
         let asset_xml =
-            match modtool_anno::splitter::serialize_asset_xml(&loaded.document, model.node) {
+            match modtool_anno::splitter::serialize_asset_xml(&document, node) {
                 Ok(xml) => xml,
                 Err(error) => {
                     message_box(
@@ -4555,7 +4593,8 @@ impl App {
         let is_new = mod_guid >= MOD_GUID_BASE;
         let mut output = String::new();
         output.push_str("<?xml version=\"1.0\"?>\n");
-        output.push_str(&format!("<!-- Author: {DEFAULT_AUTHOR} -->\n"));
+        let author = modtool_author(&self.resources);
+        output.push_str(&format!("<!-- Author: {} -->\n", author.replace("--", "-")));
         output.push_str("<ModOps>\n");
         if is_new {
             output.push_str("<ModOp GUID='114341' Type=\"addNextSibling\">\n");
@@ -4568,20 +4607,24 @@ impl App {
         output.push_str(&asset_xml);
         output.push_str("\n</ModOp>\n</ModOps>\n");
         // 56041: OUTPUTTRIGGERS($OUTFILE, $GUID, "") for mod-range GUIDs.
-        match append_export_triggers(
+        let mut collector = String::new();
+        match crate::save_tools::append_export_triggers(
             &output,
-            &model.guid,
-            &[model.description_guid.as_str()],
-            &model.trigger,
+            &crate::save_tools::ExportTriggers {
+                guid: &model.guid,
+                extra_guids: &[model.description_guid.as_str()],
+                state: &model.trigger,
+                chain_guid: None,
+                reset: false,
+            },
             &self.texts,
             self.loaded.as_ref(),
+            &self.resources,
         ) {
-            Ok((xml, lint, collector)) => {
+            Ok((xml, lint, triggers)) => {
                 output = xml;
                 notes.extend(lint);
-                if !collector.is_empty() {
-                    notes.push(format!("trigger collector: {collector}"));
-                }
+                collector = triggers;
             }
             Err(error) => notes.push(format!("trigger output not written: {error}")),
         }
@@ -4615,7 +4658,6 @@ impl App {
             Err(error) => notes.push(format!("demand data not written: {error}")),
         }
         // 56199: SAVEMODTOOLDATA($OUTFILE, ""): insert the <ModTool> block.
-        let author = modtool_author(&self.resources);
         let modtool_data = modtool_features::export::ModToolData {
             product_lists: model
                 .warehouse_rows
@@ -4653,6 +4695,7 @@ impl App {
         Some(ProductExportBundle {
             model,
             output,
+            collector,
             modtool_data,
             author,
             notes,
@@ -4722,6 +4765,7 @@ impl App {
             export.icon_source = Some(icon);
         }
         let mut request = crate::createmod_ui::CreateModRequest::new(export);
+        request.collector = bundle.collector.clone();
         apply_create_mod_install_defaults(&mut request, &self.resources, &app_root);
         Ok(request)
     }
@@ -5324,29 +5368,6 @@ pub fn region_label(lang: Lang, index: usize) -> String {
         .unwrap_or_default()
 }
 
-/// First free GUID that is neither in the catalog nor in `used`.
-pub(crate) fn free_text_guid(
-    loaded: &crate::loader::LoadedCatalog,
-    allocator: Option<&GuidAllocator>,
-    used: &[u32],
-) -> String {
-    let guid = crate::product::free_guid_with_extra(loaded, allocator, used);
-    let Ok(mut value) = guid.parse::<u32>() else {
-        return guid;
-    };
-    // The legacy base allocation ignores `used`.
-    while used.contains(&value)
-        || loaded
-            .catalog
-            .assets
-            .iter()
-            .any(|a| a.guid == value.to_string())
-    {
-        value += 1;
-    }
-    value.to_string()
-}
-
 /// `SAVEPRODUCT` 56129–56175: put the product into every selected warehouse
 /// list and into the global storage list `120055`.
 ///
@@ -5395,57 +5416,6 @@ fn product_list_modops(
     }
     entry("120055", "/Values/ProductStorageList/ProductList", "");
     Ok(out)
-}
-
-/// `OUTPUTTRIGGERS($OUTFILE, $GUID, $CHAINGUID)` (53493, 54074, 56041, 56381,
-/// 59429, 60734): append the generated trigger ModOps to an editor-built
-/// `<ModOps>` document for mod-range GUIDs (`$GUID >= $G_BASEGUIDLOWEST`).
-/// The `GuidRegistry` is seeded with the loaded catalog and the exported
-/// companion GUIDs so allocated trigger GUIDs never collide. Returns the final
-/// XML, the lint findings and the `$GGUIDCOLLECTOR` segment; non-mod GUIDs
-/// return the input unchanged.
-fn append_export_triggers(
-    output: &str,
-    object_guid: &str,
-    extra_guids: &[&str],
-    ui_state: &crate::product::TriggerState,
-    texts: &GameTexts,
-    loaded: Option<&crate::loader::LoadedCatalog>,
-) -> Result<(String, Vec<String>, String), String> {
-    let Ok(number) = object_guid.trim().parse::<u32>() else {
-        return Ok((output.to_owned(), Vec::new(), String::new()));
-    };
-    let asset = modtool_mods::Guid::new(number);
-    if !crate::trigger_output::should_output_triggers(
-        asset,
-        modtool_features::export::BASE_GUID_LOWEST,
-    ) {
-        return Ok((output.to_owned(), Vec::new(), String::new()));
-    }
-    let state = trigger_output_state_from_ui(ui_state);
-    let options = crate::trigger_output::OutputTriggersOptions::new();
-    let names = crate::trigger_output::trigger_names_for(asset, &state, &options.output, texts);
-    let mut registry = modtool_mods::GuidRegistry::new();
-    if let Some(loaded) = loaded {
-        registry.collect_catalog(&loaded.catalog);
-    }
-    registry.insert(asset, "exported asset");
-    for extra in extra_guids {
-        if let Ok(value) = extra.trim().parse::<u32>() {
-            if value > 0 {
-                registry.insert(modtool_mods::Guid::new(value), "exported companion");
-            }
-        }
-    }
-    let report = crate::trigger_output::append_output_triggers(
-        output,
-        &mut registry,
-        asset,
-        &state,
-        &options,
-        &names,
-    )?;
-    Ok((report.xml, report.lint_findings, report.collector))
 }
 
 /// `SAVEDEMANDDATA($FNAME1, "")` fragment for the Product export (56238–56309):

@@ -340,6 +340,11 @@ pub(crate) fn resolve_icon_path(resources: &Resources, icon: &str) -> Option<Pat
         return Some(found);
     }
     if let Some(relative) = safe_icon_relative(raw) {
+        // Icons of own mods (53272).
+        let own = crate::paths::home(resources).join("modgraphics");
+        if let Some(found) = existing_icon_file(own.join(&relative)) {
+            return Some(found);
+        }
         if let Some(modtool_dir) = &resources.modtool_dir {
             for base in [modtool_dir.join("modgraphics"), modtool_dir.clone()] {
                 if let Some(found) = existing_icon_file(base.join(&relative)) {

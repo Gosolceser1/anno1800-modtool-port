@@ -805,6 +805,7 @@ fn empty_loaded_catalog() -> Arc<LoadedCatalog> {
         load_duration: std::time::Duration::ZERO,
         node_count: 0,
         root_name: "AssetList".to_owned(),
+        game_assets: 0,
     })
 }
 

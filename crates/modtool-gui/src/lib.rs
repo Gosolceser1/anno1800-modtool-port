@@ -93,6 +93,7 @@ pub mod quicksave;
 pub(crate) mod related;
 pub mod research_app;
 pub mod resources;
+pub(crate) mod save_tools;
 pub mod search_ui;
 pub mod settings_ui;
 pub mod split_ui;

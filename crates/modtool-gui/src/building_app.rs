@@ -3716,7 +3716,7 @@ impl BuildingApp {
                     .filter_map(|guid| number(guid))
                     .collect();
                 model.chain_guid =
-                    crate::app::free_text_guid(loaded, self.allocator.as_ref(), &used);
+                    crate::product::free_guid_with_extra(loaded, self.allocator.as_ref(), &used);
                 self.form.set_text("$LBFRESHPRODCHAIN", &model.chain_guid);
             }
         }
@@ -3726,7 +3726,7 @@ impl BuildingApp {
                 .filter_map(|guid| number(guid))
                 .collect();
             model.description_guid =
-                crate::app::free_text_guid(loaded, self.allocator.as_ref(), &used);
+                crate::product::free_guid_with_extra(loaded, self.allocator.as_ref(), &used);
             model.description_guid_allocated = true;
             // The old text node belongs to the source object; leave it alone.
             model.description_node = None;
@@ -3785,14 +3785,18 @@ impl BuildingApp {
             append_outputs(&mut output);
         }
         // 53493 (Factory) / 54074 (Farm): OUTPUTTRIGGERS($OUTFILE, $GUID, "").
-        match append_export_triggers(
+        match crate::save_tools::append_export_triggers(
             &output,
-            &model.guid,
-            &[model.description_guid.as_str(), model.chain_guid.as_str()],
-            &model.trigger,
+            &crate::save_tools::ExportTriggers {
+                guid: &model.guid,
+                extra_guids: &[model.description_guid.as_str(), model.chain_guid.as_str()],
+                state: &model.trigger,
+                chain_guid: outputs.chain_guid.as_deref(),
+                reset: true,
+            },
             &self.texts,
             self.loaded.as_ref(),
-            outputs.chain_guid.as_deref(),
+            &self.resources,
         ) {
             Ok((xml, lint, collector)) => {
                 output = xml;
@@ -4245,65 +4249,6 @@ impl BuildingApp {
     pub fn test_key(&mut self, vk: u32, ctrl: bool) {
         self.handle_key(vk, ctrl);
     }
-}
-
-/// `OUTPUTTRIGGERS($OUTFILE, $GUID, $CHAINGUID)` (53493, 54074, 56041, 56381,
-/// 59429, 60734): append the generated trigger ModOps to an editor-built
-/// `<ModOps>` document for mod-range GUIDs (`$GUID >= $G_BASEGUIDLOWEST`).
-/// The `GuidRegistry` is seeded with the loaded catalog and the exported
-/// companion GUIDs so allocated trigger GUIDs never collide. Returns the final
-/// XML, the lint findings and the `$GGUIDCOLLECTOR` segment; non-mod GUIDs
-/// return the input unchanged.
-fn append_export_triggers(
-    output: &str,
-    object_guid: &str,
-    extra_guids: &[&str],
-    ui_state: &crate::product::TriggerState,
-    texts: &GameTexts,
-    loaded: Option<&crate::loader::LoadedCatalog>,
-    chain_guid: Option<&str>,
-) -> Result<(String, Vec<String>, String), String> {
-    let Ok(number) = object_guid.trim().parse::<u32>() else {
-        return Ok((output.to_owned(), Vec::new(), String::new()));
-    };
-    let asset = modtool_mods::Guid::new(number);
-    let chain = chain_guid
-        .and_then(|guid| guid.trim().parse::<u32>().ok())
-        .map(modtool_mods::Guid::new);
-    // 53492: a new chain needs its triggers even when the building is original.
-    if ![Some(asset), chain].into_iter().flatten().any(|guid| {
-        crate::trigger_output::should_output_triggers(
-            guid,
-            modtool_features::export::BASE_GUID_LOWEST,
-        )
-    }) {
-        return Ok((output.to_owned(), Vec::new(), String::new()));
-    }
-    let state = trigger_output_state_from_ui(ui_state);
-    let mut options = crate::trigger_output::OutputTriggersOptions::new();
-    options.output.chain_guid = chain;
-    let names = crate::trigger_output::trigger_names_for(asset, &state, &options.output, texts);
-    let mut registry = modtool_mods::GuidRegistry::new();
-    if let Some(loaded) = loaded {
-        registry.collect_catalog(&loaded.catalog);
-    }
-    registry.insert(asset, "exported asset");
-    for extra in extra_guids {
-        if let Ok(value) = extra.trim().parse::<u32>() {
-            if value > 0 {
-                registry.insert(modtool_mods::Guid::new(value), "exported companion");
-            }
-        }
-    }
-    let report = crate::trigger_output::append_output_triggers(
-        output,
-        &mut registry,
-        asset,
-        &state,
-        &options,
-        &names,
-    )?;
-    Ok((report.xml, report.lint_findings, report.collector))
 }
 
 #[cfg(test)]

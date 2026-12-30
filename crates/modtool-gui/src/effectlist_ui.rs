@@ -669,7 +669,8 @@ fn quickload_result_guids(result: &str) -> Vec<String> {
 }
 
 fn legacy_free_guid() -> String {
-    let mut candidate = LEGACY_GUID_BASE.parse::<u64>().unwrap_or(1_400_000_000);
+    let mut candidate = crate::dialogs::guid_session_base()
+        .unwrap_or_else(|| LEGACY_GUID_BASE.parse().unwrap_or(1_400_000_000));
     let mut used = used_guids();
     while used.contains(&candidate) {
         candidate += 1;
