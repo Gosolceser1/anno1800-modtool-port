@@ -16,7 +16,7 @@ use modtool_features::buildmenu::{
 };
 use modtool_features::settings::Settings;
 
-use crate::custommenu_ui::{CustomWindowOptions, open_custom_window};
+use crate::buildmenu_ui::{CustomWindowOptions, open_custom_window};
 use crate::form::{Lang, translate};
 use crate::loader::LoadedCatalog;
 use crate::native::NativeForm;
@@ -113,10 +113,7 @@ pub(crate) fn is_mod(guid: &str) -> bool {
 pub(crate) fn template_of(icons: &IconContext<'_>, guid: &str) -> String {
     icons
         .loaded
-        .and_then(|loaded| {
-            let mut assets = loaded.catalog.assets.iter();
-            assets.find(|asset| asset.guid == guid)
-        })
+        .and_then(|loaded| Some(&loaded.catalog.assets[loaded.find_object(guid)?]))
         .map(|asset| asset.template.clone())
         .unwrap_or_default()
 }
@@ -227,8 +224,7 @@ pub(crate) fn custom_menus_changed(
 ) {
     let layout = menu_layout(resources);
     if let Some(loaded) = loaded {
-        loaded.add_mod_folder(&layout.menu_mods_dir());
-        loaded.add_mod_folder(&layout.chain_mods_dir());
+        loaded.refresh_mods();
     }
     add_custom_names(texts, &layout, lang);
     update_build_menus(lang, resources);
