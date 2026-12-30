@@ -23,21 +23,22 @@ use crate::app::{
     APP_TITLE, DEFAULT_PRODUCT_GUID, EditorKind, LaunchOptions, apply_about_outcome,
     open_external_xml_editor,
 };
-use crate::choice::{QuickChoice, QuickChoiceParams};
 use crate::editor_tools::*;
 use crate::form::{Lang, translate};
 use crate::form_data::{PRODUCT_CONTROLS, PRODUCT_MENUS, PRODUCT_WINDOW};
-use crate::history_side::HistoryHost;
+use crate::history::HistoryHost;
 use crate::loader::{CatalogLoader, LoadTarget, LoaderEvent, load_object};
 use crate::mod_export::*;
 use crate::native::{
     CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages, status,
 };
 use crate::object_picks::*;
+use crate::popups::Choice;
 use crate::quick_files::{quick_workspace, restore_quick, save_form_quick_compat};
 use crate::quickload::QuickRequest;
 use crate::related::Relation;
 use crate::resources::Resources;
+use crate::search::{FilterXmlResult, find_by_xml};
 use crate::session::remember_editor_session;
 use crate::texts::GameTexts;
 
@@ -79,14 +80,11 @@ pub struct ProductApp {
     allocator: Option<GuidAllocator>,
 }
 
-impl crate::history_side::HistoryHost for ProductApp {
-    fn history_context(&self) -> crate::history_side::HistoryContext<'_> {
-        crate::history_side::HistoryContext {
+impl crate::history::HistoryHost for ProductApp {
+    fn history_context(&self) -> crate::history::HistoryContext<'_> {
+        crate::history::HistoryContext {
             window: self.form.hwnd,
-            lang: self.lang,
-            resources: &self.resources,
-            loaded: self.loaded.as_ref(),
-            texts: &self.texts,
+            objects: self.icons(),
             guid: self
                 .model
                 .as_ref()
@@ -201,6 +199,12 @@ impl ProductApp {
             texts: &self.texts,
             lang: self.lang,
         }
+    }
+
+    /// An object that `SHOWRELATEDITEMS` and its like offer for `guid`.
+    pub(super) fn related_object(&mut self, guid: &str, relation: Relation) -> Option<String> {
+        let picked = self.picker_seam.picked.take();
+        picked.or_else(|| crate::related::choose(self.form.hwnd, &self.icons(), guid, relation))
     }
 
     /// `QUICKLOAD` with this editor's data.

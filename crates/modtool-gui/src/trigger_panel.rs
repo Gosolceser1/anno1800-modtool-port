@@ -4,8 +4,6 @@
 
 use std::cell::Cell;
 
-use windows_sys::Win32::Foundation::HWND;
-
 use crate::form::Lang;
 use crate::loader::LoadedCatalog;
 use crate::native::NativeForm;
@@ -13,11 +11,12 @@ use crate::object_picks::{PickerSeam, pick_quick};
 use crate::quickload::QuickRequest;
 use crate::resources::Resources;
 use crate::texts::GameTexts;
-use crate::trigger_output::{
-    AssetPoolScope, TriggerTargetKind, TriggerTargetVars, trigger_target_vars,
-};
+use crate::trigger_output::{AssetPoolScope, TriggerTargetKind, trigger_target_vars};
 use crate::trigger_state::{TriggerMode, TriggerState, TriggerTarget};
-use crate::trigger_ui::{self, TRIGGER_OBJECT_FILTER, TRIGGER_POPULATION_FILTER};
+
+const TRIGGER_POPULATION_FILTER: &str = "_lPopulation";
+/// 52263, 52281
+const TRIGGER_OBJECT_FILTER: &str = "_tFarmsAll;_tFactoriesAll;_tPublicAll;_bMonument;_sShipsAll;_tFarmsMods;_tFactoriesMods;_sShipsMods;_tPublicMods";
 
 thread_local! {
     /// `$G_BIND_TRIGGERS`: stays as chosen until the program ends.
@@ -274,22 +273,6 @@ impl TriggerPanel<'_> {
     }
 }
 
-/// `trigger_ui::pick_trigger_target` with the one-shot test seam.
-pub(crate) fn pick_trigger_target(
-    seam: &mut PickerSeam,
-    parent: HWND,
-    lang: Lang,
-    resources: &Resources,
-    texts: &GameTexts,
-    kind: TriggerTargetKind,
-    initial: &str,
-) -> Option<String> {
-    if let Some(guid) = seam.picked.take() {
-        return Some(guid);
-    }
-    trigger_ui::pick_trigger_target(parent, lang, resources, texts, kind, initial)
-}
-
 /// Trigger target row of one of the four AutoIt button variables
 /// (`$BTTRIGGERUNHIDEPOPULATION` … `$BTTRIGGERUNLOCKOBJECT`).
 pub(crate) fn trigger_target_kind_for_var(var: &str) -> Option<TriggerTargetKind> {
@@ -300,11 +283,6 @@ pub(crate) fn trigger_target_kind_for_var(var: &str) -> Option<TriggerTargetKind
         "$BTTRIGGERUNLOCKOBJECT" => Some(TriggerTargetKind::UnlockObject),
         _ => None,
     }
-}
-
-/// Variable names of one trigger target row (`button`, `amount`, `guid`).
-pub(crate) const fn trigger_target_var_names(kind: TriggerTargetKind) -> TriggerTargetVars {
-    trigger_target_vars(kind)
 }
 
 /// Apply a picked trigger target GUID to the editors' string-based trigger
@@ -322,7 +300,7 @@ pub(crate) fn apply_trigger_target_pick(
     if guid.is_empty() {
         return state.clone();
     }
-    let label = trigger_ui::trigger_target_label(texts, guid);
+    let label = texts.text_for_id(guid);
     let target = |label: String| TriggerTarget {
         label,
         amount: "1".to_owned(),

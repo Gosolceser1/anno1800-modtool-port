@@ -9,12 +9,12 @@ use modtool_features::translation::{GameTextDictionary, SaveLanguageInput};
 use windows_sys::Win32::Foundation::HWND;
 
 use crate::app::APP_TITLE;
-use crate::finder_ui::{FinderCatalog, FinderEntry};
-use crate::form::Lang;
+use crate::form::{COL_BLUE, COL_RED, Lang, translate};
 use crate::loader::LoadedCatalog;
 use crate::native::{NativeForm, message_box};
 use crate::object_icon::{DEFAULT_BACKDROP, IconContext};
 use crate::packaging::{ASSETS_XML_RELATIVE_PATH, LANGUAGE_TEXT_FILES, MODTOOL_TAG_FILE};
+use crate::popups::Choice;
 use crate::resources::Resources;
 use crate::texts::GameTexts;
 
@@ -25,20 +25,6 @@ pub(crate) struct Tools<'a> {
     pub resources: &'a Resources,
     pub texts: &'a GameTexts,
     pub loaded: Option<&'a LoadedCatalog>,
-}
-
-/// Arguments of [`Tools::choose`]; `title` and `subtitle` are translated.
-pub(crate) struct Choice<'a> {
-    pub title: &'a str,
-    pub subtitle: &'a str,
-    pub entries: &'a [String],
-    /// Rows to choose; 1000 and more: any number, 0 and less: only show.
-    pub numsel: i32,
-    pub checkboxes: i32,
-    pub width: i32,
-    pub height: i32,
-    pub sort: bool,
-    pub regions: bool,
 }
 
 impl Tools<'_> {
@@ -215,45 +201,6 @@ impl Tools<'_> {
         }
     }
 
-    /// Catalog entries for `GLOBALFINDER` seeded from the loaded catalog
-    /// (guid, translated/asset name, effective template); falls back to the
-    /// `EditorFiles` `xml.list` catalog when no catalog is loaded.
-    pub(crate) fn finder_catalog(&self) -> FinderCatalog {
-        let mut entries: Vec<FinderEntry> = Vec::new();
-        if let Some(loaded) = &self.loaded {
-            for asset in &loaded.catalog.assets {
-                let guid = asset.guid.trim();
-                if guid.is_empty() {
-                    continue;
-                }
-                let translated = self.texts.text_for_id(guid);
-                let text = if translated != guid {
-                    translated
-                } else if !asset.name.trim().is_empty() {
-                    asset.name.trim().to_owned()
-                } else {
-                    guid.to_owned()
-                };
-                let template = if !asset.effective_template.trim().is_empty() {
-                    Some(asset.effective_template.trim().to_owned())
-                } else if !asset.template.trim().is_empty() {
-                    Some(asset.template.trim().to_owned())
-                } else {
-                    None
-                };
-                entries.push(FinderEntry {
-                    guid: guid.to_owned(),
-                    text,
-                    template,
-                });
-            }
-        }
-        if entries.is_empty() {
-            return FinderCatalog::from_resources(self.resources, self.lang, true);
-        }
-        FinderCatalog::from_entries(entries, true)
-    }
-
     /// `QREFRESHLIST` (46973) for a list of an editor: the objects in some
     /// `EditorFiles` folders as `Name|GUID` rows.
     pub(crate) fn show_folders(&self, form: &NativeForm, list: &str, folders: &[&str]) {
@@ -269,7 +216,7 @@ impl Tools<'_> {
             .map(|row| form.listview_cell(list, row, 1))
             .collect();
         let _wait = WaitCursor::new();
-        let hide = crate::quickload::hide_unsupported_setting(self.resources);
+        let hide = crate::quickload::hide_unsupported(self.resources);
         let compatible = crate::modman_ui::icon_compatibility(self.resources);
         let mut rows: Vec<[String; 2]> = Vec::new();
         for folder in folders {
@@ -323,28 +270,26 @@ impl Tools<'_> {
     /// `SHOWINFOMSG("", $TEXT, $CLOSE, $COLOR)` (55416): closes by itself
     /// after `close_ms`; 0 waits for OK.
     pub(crate) fn info(&self, text: &str, close_ms: u32, color: u32) {
-        let options = crate::infomsg_ui::InfoMsgOptions {
+        let options = crate::popups::InfoMsgOptions {
             text: text.to_owned(),
             close_ms,
             color,
             parent: Some(self.hwnd),
             ..Default::default()
         };
-        crate::dialogs::run_info_msg(self.hwnd, &options, self.resources);
+        crate::popups::run_info_msg(self.hwnd, &options, self.resources);
     }
 
     /// `SHOWINFOMSG` with `$FORGET = 1`, e.g. "Saving...": stays until the
     /// returned value is dropped.
-    pub(crate) fn busy(&self, text: &str) -> Option<crate::infomsg_ui::InfoMsg> {
-        let options = crate::infomsg_ui::InfoMsgOptions {
+    pub(crate) fn busy(&self, text: &str) -> Option<crate::popups::InfoMsg> {
+        let options = crate::popups::InfoMsgOptions {
             text: text.to_owned(),
             forget: true,
             parent: Some(self.hwnd),
             ..Default::default()
         };
-        let message = crate::infomsg_ui::show_info_msg(&options, self.resources)
-            .ok()
-            .flatten()?;
+        let message = crate::popups::InfoMsg::open(&options, self.resources).ok()?;
         unsafe {
             windows_sys::Win32::Graphics::Gdi::UpdateWindow(message.hwnd());
         }
@@ -394,7 +339,7 @@ impl Tools<'_> {
             Ok(_) => {
                 let text = crate::form::translate(self.lang, "MOD installed.");
                 crate::native::status(&text, 2000);
-                self.info(&text, 1000, crate::infomsg_ui::COL_BLUE);
+                self.info(&text, 1000, COL_BLUE);
             }
             Err(error) => {
                 eprintln!("warning: {error}");
@@ -403,42 +348,48 @@ impl Tools<'_> {
                     2000,
                 );
                 let text = crate::form::translate(self.lang, "Error installing MOD!");
-                self.info(&text, 1600, crate::infomsg_ui::COL_RED);
+                self.info(&text, 1600, COL_RED);
             }
         }
     }
 
     /// `QUICKCHOICE` (45681): the chosen GUIDs, `None` when cancelled.
     pub(crate) fn choose(&self, choice: &Choice<'_>) -> Option<Vec<String>> {
-        let region_of = |guid: &str| {
-            crate::effectlist_ui::object_region(self.lang, self.loaded, guid).replace(", ", ";")
+        crate::popups::choose(self.hwnd, &self.icons(), choice)
+    }
+
+    /// `QUICKCHOICE` with the lines of an id file: `Temp\freeAreaTypes.cache`
+    /// or one of `res\cache`.
+    pub(crate) fn choose_from_cache(&self, title: &str, file: &str) -> Option<String> {
+        let home = crate::paths::home(self.resources);
+        let shipped = self.resources.res_dir.as_ref();
+        let text = [
+            Some(home.join("Temp")),
+            Some(home.join("res").join("cache")),
+            shipped.map(|folder| folder.join("cache")),
+        ]
+        .into_iter()
+        .flatten()
+        .find_map(|folder| modtool_core::autoit::read_text(folder.join(file)).ok())?;
+        let lines: Vec<String> = text
+            .lines()
+            .filter(|line| !line.is_empty())
+            .map(str::to_owned)
+            .collect();
+        let choice = Choice {
+            title: &translate(self.lang, title),
+            subtitle: &translate(self.lang, "Choose"),
+            ..Choice::new(&lines)
         };
-        let choice = crate::choice::QuickChoice::open(
-            crate::choice::QuickChoiceParams {
-                parent: self.hwnd,
-                lang: self.lang,
-                title0: choice.title,
-                title1: choice.subtitle,
-                choices: choice.entries,
-                numsel: choice.numsel,
-                checkboxes: choice.checkboxes,
-                width: choice.width,
-                height: choice.height,
-                sort: choice.sort,
-                single: 0,
-                show_regions: choice.regions,
-                region_of: choice.regions.then_some(&region_of),
-                texts: self.texts,
-            },
-            self.resources,
-        );
-        match choice {
-            Ok(choice) => crate::effectlist_ui::run_choice_until_done(choice, self.hwnd)
-                .map(|result| result.split('|').map(str::to_owned).collect()),
-            Err(error) => {
-                eprintln!("warning: QUICKCHOICE: {error}");
-                None
-            }
+        self.choose(&choice)?.pop()
+    }
+
+    pub(crate) fn icons(&self) -> IconContext<'_> {
+        IconContext {
+            loaded: self.loaded,
+            resources: self.resources,
+            texts: self.texts,
+            lang: self.lang,
         }
     }
 }
@@ -589,7 +540,7 @@ fn is_mod_guid(guid: &str) -> bool {
 
 /// The object files of an `EditorFiles` folder: its `xml.List`, else what is
 /// in the folder.
-fn listed_files(folder: &std::path::Path) -> Vec<String> {
+pub(crate) fn listed_files(folder: &std::path::Path) -> Vec<String> {
     if let Ok(list) = modtool_core::autoit::read_text(folder.join("xml.List")) {
         return list
             .lines()
@@ -616,21 +567,10 @@ pub(crate) fn ask_value(
     default: &str,
     centred: bool,
 ) -> Option<String> {
-    use crate::dialogs::{GetUserValueOptions, get_user_value};
-    if let Some(value) = seam.picked.take() {
-        return Some(value).filter(|value| !value.is_empty());
+    match seam.picked.take() {
+        Some(value) => Some(value).filter(|value| !value.is_empty()),
+        None => crate::popups::ask_value(parent, lang, resources, info, default, false, centred),
     }
-    let options = GetUserValueOptions {
-        info,
-        default,
-        clean: false,
-        style: if centred { 1 } else { -1 },
-        ..Default::default()
-    };
-    get_user_value(parent, lang, resources, &options)?
-        .single()
-        .filter(|value| !value.is_empty())
-        .map(str::to_owned)
 }
 
 /// What `SETEXPEDITION` (49320) puts into an expedition slot.
@@ -880,22 +820,6 @@ pub(crate) fn trigger_asset_pools(
         }
         Err(error) => (Default::default(), vec![error]),
     }
-}
-
-pub(crate) fn show_trigger_warnings(parent: HWND, warnings: &[String]) {
-    if warnings.is_empty() {
-        return;
-    }
-    let mut lines: Vec<String> = warnings.iter().take(6).cloned().collect();
-    if warnings.len() > 6 {
-        lines.push(format!("... and {} more warning(s)", warnings.len() - 6));
-    }
-    message_box(
-        parent,
-        &format!("Trigger warnings:\n{}", lines.join("\n")),
-        APP_TITLE,
-        0x30,
-    );
 }
 
 /// Convert a `trigger_output` / `trigger_ui` state back into the editors'

@@ -255,7 +255,7 @@ impl LoadedCatalog {
 
     /// [`Self::record_of`] with the current `$G_PREFER_MODS`.
     pub fn find_object(&self, guid: &str) -> Option<usize> {
-        self.record_of(guid, crate::quickload::quickload_memory().prefer_mods)
+        self.record_of(guid, crate::quickload::memory().prefer_mods)
     }
 
     /// Whether `record` comes from a `_MOD].xml` file.

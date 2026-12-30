@@ -303,13 +303,14 @@ fn unchanged_items_keep_their_values() {
     let Some(mut app) = open(DEFAULT_ITEM_GUID, None) else {
         return;
     };
-    let items: Vec<String> = app
-        .test_finder_catalog()
-        .search("item")
+    let assets = std::env::var_os("MODTOOL_ASSETS_XML").expect("MODTOOL_ASSETS_XML");
+    let loaded = modtool_gui::loader::load_assets_file(assets.as_ref(), &mut |_| {}).expect("game");
+    let assets = &loaded.catalog.assets;
+    let items: Vec<String> = assets
         .iter()
-        .filter(|entry| entry.template_text().ends_with("Item"))
+        .filter(|asset| asset.template.ends_with("Item"))
         .step_by(100)
-        .map(|entry| entry.guid.clone())
+        .map(|asset| asset.guid.clone())
         .collect();
     assert!(!items.is_empty());
     for guid in items {
@@ -663,7 +664,7 @@ fn triggers_quick_files_and_other_editors() {
     check_xml(&xml, &["<Name>quick_item</Name>", &text], &[]);
 
     let _ = take_pending_load_guid();
-    app.test_set_import_result(Some("Writing Machine->110936"));
+    app.test_set_picker_result("110936");
     app.test_key(0x78, false);
     check_texts(&app, &[("$IGUID", "110936"), ("$INAME", "Writing Machine")]);
     app.test_load_finder_result("1010262");

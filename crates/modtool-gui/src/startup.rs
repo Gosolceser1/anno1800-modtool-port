@@ -25,12 +25,15 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::GetWindowRect;
 
-use crate::dialogs::{YesNoOptions, run_info_msg, yes_no};
 use crate::extract::{self, Step};
+use crate::form::COL_RED;
 use crate::form::{Lang, translate};
-use crate::infomsg_ui::{COL_RED, InfoMsgOptions, ProgressOptions, ProgressOverlay};
 use crate::native::{editor_origin, set_editor_origin};
 use crate::paths::copy_tree;
+use crate::popups::{
+    InfoMsgOptions, ProgressOptions, ProgressOverlay, YesNoOptions, YesNoResult, run_info_msg,
+    yes_no,
+};
 use crate::resources::Resources;
 use crate::settings_ui::{IniLoadOptions, IniLoadOutcome, open_ini_load};
 use crate::splash::{TITLE, TITLE_EXTRACTING, TitleSplash, WaitSplash};
@@ -192,7 +195,7 @@ pub fn run_startup<'a>(
 /// `CACHEFILES` (61324) at the end of the program. The other caches only
 /// change when an object is saved.
 pub(crate) fn write_exit_caches(home: &Path) {
-    let guids: String = crate::dialogs::used_guids()
+    let guids: String = crate::guids::used_guids()
         .iter()
         .map(|guid| format!("{guid}\r\n"))
         .collect();
@@ -264,7 +267,7 @@ impl<'a> Stage<'a> {
             text,
             ..YesNoOptions::default()
         };
-        yes_no(self.title_window(), self.lang, self.resources, &options).is_yes()
+        yes_no(self.title_window(), self.lang, self.resources, &options) == YesNoResult::Yes
     }
 
     /// `_PROGRESSON` (63160) and `_PROGRESSSET` (63217).
@@ -299,7 +302,7 @@ impl<'a> Stage<'a> {
         let options = ProgressOptions {
             parent: owner.or(Some(title)),
             position: Some((x + 583, y + 692 - 260)),
-            ..ProgressOptions::start("", "")
+            ..ProgressOptions::start()
         };
         self.bar = warn(ProgressOverlay::open(&options, self.resources));
     }
@@ -315,7 +318,7 @@ impl<'a> Stage<'a> {
             wait.set_texts(&self.text(middle), &self.text(left), right);
         }
         if let Some(bar) = &mut self.bar {
-            bar.set_progress_start(percent as i32);
+            bar.set_percent(percent as i32);
         }
     }
 

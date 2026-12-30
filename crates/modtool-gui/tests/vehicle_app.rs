@@ -218,7 +218,7 @@ fn vehicle_binds_schooner_and_dumps_report() {
     assert_eq!(report_line(&report, "fixed_cargo_label"), "All");
     assert_eq!(
         report_line(&report, "projectile"),
-        "asset=None selected=None"
+        "asset=None selected=Some(0)"
     );
     assert_eq!(report_line(&report, "selectable"), "None checkbox=false");
     assert_eq!(
@@ -1683,7 +1683,7 @@ fn vehicle_clone_language_reset_buttons_and_clicks() {
     assert!(status.contains("export_is_new: true"), "{status}");
     // Reload after the clone: the editor opens again with the ship of the game.
     app.test_click("$BTRELOAD");
-    let mut app = load_vehicle("100438", None, None);
+    let mut app = load_vehicle("100438", None, Some(&auto_path));
     assert_eq!(app.test_form().text("$IGUID"), "100438");
     assert_eq!(app.test_form().text("$INAME"), "Schooner");
     assert!(!app.test_state().unwrap().cloned);

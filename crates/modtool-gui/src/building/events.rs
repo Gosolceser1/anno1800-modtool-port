@@ -188,7 +188,10 @@ impl BuildingApp {
     /// The trigger panel (`CHECKTRIGGERRADIO` 52262).
     pub(super) fn trigger_command(&mut self, var: &str, code: u16) -> bool {
         let guid = self.form.text("$IGUID");
-        let state = crate::trigger_panel::read(&self.form);
+        let state = match &self.model {
+            Some(model) => model.trigger.clone(),
+            None => crate::trigger_panel::read(&self.form),
+        };
         let new = crate::trigger_panel::TriggerPanel {
             form: &self.form,
             lang: self.lang,
@@ -330,15 +333,8 @@ impl BuildingApp {
             "$BTFREEAREATYPE" => self.pick_from_cache(var, "Type", "freeAreaTypes.cache"),
             "$BTCHOOSEINFLUENCECOSTTYPE" => self.pick_influence_cost_type(),
             "$BTMODEL" => {
-                let picked = pick_model(
-                    &mut self.picker_seam,
-                    self.form.hwnd,
-                    self.lang,
-                    &self.resources,
-                    self.loaded.as_ref(),
-                    &self.texts,
-                );
-                if let Some(guid) = picked {
+                let picked = self.quick_load(&QuickRequest::models());
+                if let Some(guid) = picked.into_iter().next() {
                     self.form.set_text("$BTMODEL", &self.text_for(&guid));
                     self.form.set_text("$IMODELGUID", &guid);
                     self.form.update_tip("$BTMODEL", &guid);

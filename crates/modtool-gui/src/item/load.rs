@@ -174,7 +174,7 @@ impl ItemApp {
                 new
             }
         };
-        self.close_preview();
+        self.preview = None;
         self.current_icon = None;
         self.residents = Residents::default();
         form::show(
@@ -258,46 +258,19 @@ impl ItemApp {
         }
     }
 
-    /// `IMPORTOBJECT()` (49386–49394): blocking native `QUICKLOAD("", "*", 2,
-    /// 0, $PARENT)` → `LOADOBJECT($RES)`.
+    /// `IMPORTOBJECT` (49386)
     pub(super) fn import_object(&mut self) {
-        let outcome = pick_import_object_seam(
-            &mut self.picker_seam,
-            self.form.hwnd,
-            self.lang,
-            &self.resources,
-            self.loaded.as_ref(),
-            &self.texts,
-            1,
-        );
-        match outcome {
-            Ok(Some(text)) => {
-                if let Some(guid) = parse_import_guid(&text) {
-                    self.load_search_result_guid(&guid);
-                }
-            }
-            Ok(None) => {}
-            Err(error) => {
-                message_box(
-                    self.form.hwnd,
-                    &format!("Import object (IMPORTOBJECT) failed: {error}"),
-                    APP_TITLE,
-                    0x30,
-                );
-            }
+        let request = QuickRequest::import(4);
+        if let Some(guid) = self.quick_load(&request).pop() {
+            self.load_search_result_guid(&guid);
         }
     }
 
-    /// `$BTRELOAD` (72197): forget the quick files and load the object again.
-    pub(super) fn reload_current(&mut self) {
+    /// `$BTRELOAD` (72197): open the editor again without the saved input.
+    pub(super) fn reload(&mut self) {
         clear_quick_sandbox(&self.resources);
-        let record = self
-            .item
-            .as_ref()
-            .and_then(|item| self.loaded.as_ref()?.find_object(&item.source_guid));
-        if let Some(record) = record {
-            self.load_record(record);
-        }
+        self.next_editor = Some(EditorKind::Item);
+        self.quit = true;
     }
 
     /// `DEFSAVE` (72056)

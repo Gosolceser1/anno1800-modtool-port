@@ -36,7 +36,6 @@
 //! | F44 maintenance buttons | 65624–65731 | `$BTREEXTRACT` → [`MaintenanceAction::ReextractData`]; `$BTPURGECACHE` → [`MaintenanceAction::ClearCache`]; `$BTPURGECACHE2` → [`MaintenanceAction::ClearCacheAndModels`]; `$BTRELEASEGUIDS` → [`execute_release_unused_guids`]; `$CMODTOOLFIRST` → [`execute_underscore_mods`]. `CREATEABOUTGUI` has no `FIXMODTAGS`/`FIXBUILDMENUS`/`RESTOREGLOBALMENUS`/`CREATETEMPMENU`/`CLEANUP` buttons (`FIXMODTAGS` 43360 and `FIXBUILDMENUS` 54502 have no call site; `CLEANUP` 43318 runs from `_STARTUP` 42994). |
 //! | `RELEASEUNUSEDGUIDS` / `RELEASEUNUSEDGUIDS_XMLGET` | 47921–47996 | [`execute_release_unused_guids`], [`ReleaseUnusedGuidsOutcome`] (uses `crate::guid::release_unused_guids` + `Temp\guids.cache`) |
 //! | `UNDERSCOREMODS` / `_UNDERSCOREMODS` | 47997–48064 | [`execute_underscore_mods`], [`UnderscoreModsOutcome`] (uses `crate::modmanager::underscore_mods`) |
-//! | `CREATETEMPMENU` / `UPDATEBUILDMENUS` / `UPDATEMENUPREVIEW` | 67457–67471 / 74393–74476 / 67215–67414 | [`create_temp_menu`], [`TempMenuOutcome`] (uses `crate::buildmenu::update_build_menus` + [`BuildMenuEditor`]) |
 //! | `RELOADAPP` | 65744–65749 | [`prepare_restart`], [`RestartPlan`] |
 //! | `INFOBOX` | 68268–68274 | [`HelpViewer::inbox`], [`resolve_help_file`] |
 //! | `HIDEHTML`, `CHECKHTML`, `SHOWVIDEO`, `INITHTML`, `SHOWHTML`, `CHECKERROR` | 68275–68443 | [`HelpViewer`], [`HelpAnchor`], [`HelpControl`], [`HelpCommand`], [`HelpTarget`], [`check_error`] |
@@ -280,7 +279,6 @@
 //!     same rescan. The function never edits ModOps files or deletes mods:
 //!     the AutoIt function has no such side effect.
 //! 25. **`CREATETEMPMENU` orchestration** (67457–67471):
-//!     [`create_temp_menu`] refreshes the working build-menu and population
 //!     databases (`UPDATEBUILDMENUS` via `crate::buildmenu::update_build_menus`)
 //!     and, when a `menu_id` is given, loads that menu into the 15-slot
 //!     preview (`UPDATEMENUPREVIEW` data part via [`BuildMenuEditor`]).
@@ -318,7 +316,6 @@
 //!   restart plans.
 //! * `RELEASEUNUSEDGUIDS` / `UNDERSCOREMODS` / `CREATETEMPMENU` orchestration
 //!   lives here ([`execute_release_unused_guids`], [`execute_underscore_mods`],
-//!   [`create_temp_menu`]); the GUI wires the F44 buttons in
 //!   `modtool-gui::settings_ui`, and `AboutAction::ReleaseUnusedGuids` keeps
 //!   `AboutExecution::Delegated` because the rescan itself is implemented by
 //!   `crate::guid`.
@@ -351,7 +348,6 @@
 //!   (the F44 dialog does this in `modtool-gui::settings_ui`).
 //! * `CREATETEMPMENU`'s GUI preview painting, its progress overlay and the
 //!   "This takes a long time... Disable problem mods from scanning?" prompt
-//!   (74393–74476) are not part of [`create_temp_menu`].
 //! * A single cargo amount requiring more than [`GLOBAL_MAX_CARGO_CHUNKS`]
 //!   `MAXSLOT` chunks is skipped with a warning. This is a safety bound added
 //!   on top of the original unbounded split loop; real item stacks are far
@@ -367,10 +363,6 @@ use modtool_core::asset_xml::{Document, NodeId};
 use modtool_mods::guid::GuidRegistry;
 use thiserror::Error;
 
-use crate::buildmenu::{
-    BuildMenuEditor, BuildMenuLayout, IconTable, MenuPreview, UpdateBuildMenusOptions,
-    UpdateBuildMenusReport, update_build_menus,
-};
 use crate::guid::{
     CACHE_FILE_NAME as GUID_CACHE_FILE_NAME, GuidCache, ReleaseRoots, load_used_guids,
     release_unused_guids,
@@ -1853,18 +1845,17 @@ impl Settings {
     }
 
     /// `$BTBASEGUIDINC`/`$BTBASEGUIDDEC` (65653–65660): move by `steps`
-    /// thousand-GUID steps, clamping to `1400000000..=2100000000`.
-    ///
-    /// The original increment capped at `HIGHEST - 1000` and could move
-    /// *down* from values above it; the port clamps to `HIGHEST`.
+    /// thousand-GUID steps; the last thousand is left free for new objects.
     pub fn adjust_base_guid(&mut self, steps: i32) -> u32 {
         let current = if (BASE_GUID_LOWEST..=BASE_GUID_HIGHEST).contains(&self.base_guid) {
             i64::from(self.base_guid)
         } else {
             i64::from(DEFAULT_BASE_GUID)
         };
-        let target = (current + i64::from(steps) * 1000)
-            .clamp(i64::from(BASE_GUID_LOWEST), i64::from(BASE_GUID_HIGHEST));
+        let target = (current + i64::from(steps) * 1000).clamp(
+            i64::from(BASE_GUID_LOWEST),
+            i64::from(BASE_GUID_HIGHEST) - 1000,
+        );
         self.base_guid = target as u32;
         self.normalize_users();
         self.base_guid
@@ -6395,61 +6386,5 @@ pub fn execute_release_unused_guids(
         cache_path,
         cache_entries,
         registry: report.registry,
-    })
-}
-
-/// Result of [`create_temp_menu`] (`CREATETEMPMENU`, 67457–67471).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TempMenuOutcome {
-    /// `UPDATEBUILDMENUS()` report (working build-menu and population
-    /// databases).
-    pub update: UpdateBuildMenusReport,
-    /// Menu loaded for the preview (`None` when `menu_id` was not supplied).
-    pub menu_id: Option<String>,
-    /// Loaded menu entries (icon-filtered) from the refreshed database.
-    pub loaded_menu: Vec<String>,
-    /// Composed 15-slot preview page when a menu id was supplied.
-    pub preview: Option<MenuPreview>,
-}
-
-/// `CREATETEMPMENU()` (67457–67471): refresh the temporary/working build-menu
-/// database (`UPDATEBUILDMENUS`, 74393–74476) and, when `menu_id` is given,
-/// load that menu into the 15-slot preview (`UPDATEMENUPREVIEW`,
-/// 67215–67414) through [`BuildMenuEditor::load_menu`].
-///
-/// `use_global_menu` mirrors `$G_USE_GLOBAL_MENU`: `true` scans
-/// `<game>\mods`, `false` scans `<app>\new_mods`. The GUI-side painting of
-/// the preview buttons and the progress / "This takes a long time" prompt are
-/// not part of this pure helper. `app_dir` inside the read-only shipped
-/// distribution is refused with [`SettingsError::ShippedTree`].
-pub fn create_temp_menu(
-    app_dir: &Path,
-    game_dir: &Path,
-    modtool_first: bool,
-    use_global_menu: bool,
-    menu_id: Option<&str>,
-    icons: &IconTable,
-) -> Result<TempMenuOutcome, SettingsError> {
-    refuse_shipped_roots(app_dir, None)?;
-    let layout =
-        BuildMenuLayout::new(app_dir, game_dir.join("mods")).with_modtool_first(modtool_first);
-    let options = UpdateBuildMenusOptions {
-        use_global_menu,
-        ..UpdateBuildMenusOptions::default()
-    };
-    let update = update_build_menus(&layout, &options)?;
-    let (menu_id, loaded_menu, preview) = match menu_id.map(str::trim).filter(|id| !id.is_empty()) {
-        Some(id) => {
-            let mut editor = BuildMenuEditor::new();
-            let preview = editor.load_menu(&update.menu_file, id, icons)?;
-            (Some(id.to_owned()), editor.loaded_menu, Some(preview))
-        }
-        None => (None, Vec::new(), None),
-    };
-    Ok(TempMenuOutcome {
-        update,
-        menu_id,
-        loaded_menu,
-        preview,
     })
 }

@@ -34,7 +34,7 @@ use crate::native::{
     pump_messages,
 };
 use crate::packaging::{zip_pack, zip_unpack};
-use crate::pickers::{FileDlgOptions, SessionNameOptions, file_dlg, get_session_name};
+use crate::popups::{ask_new_session, choose_file};
 use crate::resources::Resources;
 use crate::{guids, paths};
 
@@ -519,16 +519,9 @@ impl WorldMapApp {
             .flat_map(|editor| editor.sessions())
             .map(|row| row.display_name.clone())
             .collect();
-        let options = SessionNameOptions {
-            info: "New session name:",
-            default_region: region,
-            existing_names: &names,
-            layout: Some(&self.layout),
-            ..SessionNameOptions::default()
-        };
-        if let Some(selection) =
-            get_session_name(self.form.hwnd, self.lang, &self.resources, &options)
-        {
+        let (owner, layout) = (self.form.hwnd, &self.layout);
+        let selection = ask_new_session(owner, self.lang, &self.resources, layout, region, &names);
+        if let Some(selection) = selection {
             self.create_session(self.add_at, &selection);
         }
     }
@@ -834,19 +827,10 @@ impl WorldMapApp {
     fn load_set(&mut self) {
         let folder = paths::home(&self.resources).join("Sessions");
         let _ = std::fs::create_dir_all(&folder);
-        let package = file_dlg(
-            self.form.hwnd,
-            self.lang,
-            &self.resources,
-            &FileDlgOptions {
-                title: "Available session sets",
-                folder: &folder.to_string_lossy(),
-                filter: "*.7z",
-                must_exist: true,
-            },
-        );
-        if let Some(package) = package.filter(|package| Path::new(package).is_file()) {
-            self.install_set(Path::new(&package));
+        let (owner, title) = (self.form.hwnd, "Available session sets");
+        let package = choose_file(owner, self.lang, &self.resources, title, &folder, "7z");
+        if let Some(package) = package.filter(|package| package.is_file()) {
+            self.install_set(&package);
         }
     }
 

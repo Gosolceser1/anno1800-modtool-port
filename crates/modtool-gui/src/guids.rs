@@ -1,12 +1,51 @@
-//! GUIDs in use (`$G_USEDGUIDS`): one list for all editors and tools. The list
-//! itself is kept in [`crate::dialogs`].
+//! GUIDs in use (`$G_USEDGUIDS`): one list for all editors and tools.
+
+use std::cell::{Cell, RefCell};
 
 use modtool_features::settings::{Settings, execute_release_unused_guids};
 use modtool_mods::{Guid, GuidRegistry};
 
-use crate::dialogs;
 use crate::paths;
 use crate::resources::Resources;
+
+thread_local! {
+    static USED: RefCell<Vec<u64>> = const { RefCell::new(Vec::new()) };
+    static BASE: Cell<Option<u64>> = const { Cell::new(None) };
+}
+
+/// `$G_BASEGUID` and `$G_USEDGUIDS` of the running program. Without this call
+/// (tests) the editors only look at their own catalog.
+pub fn start_guid_session(base: u64, guids: &[u64]) {
+    set_used_guids(guids);
+    BASE.set(Some(base));
+}
+
+/// `$G_BASEGUID` once [`start_guid_session`] ran.
+pub fn guid_session_base() -> Option<u64> {
+    BASE.get()
+}
+
+pub fn set_used_guids(guids: &[u64]) {
+    USED.set(guids.to_vec());
+}
+
+pub fn used_guids() -> Vec<u64> {
+    USED.with_borrow(Clone::clone)
+}
+
+/// `ADDUSEDGUID` (57412)
+pub fn add_used_guid(guid: u64) {
+    USED.with_borrow_mut(|used| {
+        if guid >= u64::from(modtool_features::guid::GUID_MIN) && !used.contains(&guid) {
+            used.push(guid);
+        }
+    });
+}
+
+/// The user did not take the last GUID (`_ARRAYPOP`, 55924).
+pub(crate) fn release_last_guid() {
+    USED.with_borrow_mut(|used| used.pop());
+}
 
 /// `RELEASEUNUSEDGUIDS` (47948): collect the GUIDs of the exported and the
 /// installed mods again. Returns how many GUIDs are free again.
@@ -28,7 +67,7 @@ pub fn refresh(resources: &Resources) -> Result<usize, String> {
 
 /// From now on the GUIDs of `used` are the ones in use.
 pub(crate) fn start_session(used: &GuidRegistry, base_guid: u32) {
-    dialogs::start_guid_session(u64::from(base_guid), &values(used));
+    start_guid_session(u64::from(base_guid), &values(used));
 }
 
 fn values(registry: &GuidRegistry) -> Vec<u64> {
@@ -41,24 +80,24 @@ fn values(registry: &GuidRegistry) -> Vec<u64> {
 /// Work on the list; it is read from the mods when it is used first. New GUIDs
 /// start at the base GUID of the user (`$G_BASEGUID`).
 pub fn with_registry<T>(resources: &Resources, action: impl FnOnce(&mut GuidRegistry) -> T) -> T {
-    if dialogs::guid_session_base().is_none()
+    if guid_session_base().is_none()
         && let Err(error) = refresh(resources)
     {
         eprintln!("warning: could not read the used GUIDs: {error}");
         let reserved = GuidRegistry::with_legacy_reservations();
-        dialogs::start_guid_session(u64::from(reserved.base()), &values(&reserved));
+        start_guid_session(u64::from(reserved.base()), &values(&reserved));
     }
-    let base = dialogs::guid_session_base()
+    let base = guid_session_base()
         .and_then(|base| u32::try_from(base).ok())
         .unwrap_or(modtool_features::guid::GUID_MIN);
     let mut registry = GuidRegistry::with_range(base, modtool_features::guid::GUID_MAX);
-    for guid in dialogs::used_guids() {
+    for guid in used_guids() {
         if let Ok(guid) = u32::try_from(guid) {
             registry.insert(Guid::new(guid), "used");
         }
     }
     let result = action(&mut registry);
-    dialogs::set_used_guids(&values(&registry));
+    set_used_guids(&values(&registry));
     result
 }
 

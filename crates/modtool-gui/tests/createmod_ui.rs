@@ -12,9 +12,8 @@ use modtool_features::export::{
     ExportLayout, ExportRequest, ExtraResource, ModelDimensions, ModelRequest,
 };
 use modtool_gui::createmod_ui::{
-    COL_BLUE, COL_RED, COL_SHADE, CreateModDialog, CreateModRequest, NoticeLevel,
-    clean_mod_name, open_create_mod, target_folder_name,
-    target_mod_dir, validate_mod_name_input,
+    COL_BLUE, COL_RED, COL_SHADE, CreateModDialog, CreateModRequest, NoticeLevel, clean_mod_name,
+    open_create_mod, target_folder_name, target_mod_dir, validate_mod_name_input,
 };
 use modtool_gui::desaturate::{is_desaturated, set_test_setting};
 use modtool_gui::form::{Lang, WindowSpec};
@@ -1470,12 +1469,10 @@ fn showinfomsg_overlays_track_save_and_install_outcomes() {
     assert!(!history[1].forget && history[1].shown);
     let overlay = dialog.info_overlay().expect("MOD installed. overlay");
     assert!(overlay.is_visible());
-    assert_eq!(overlay.layout.text, "MOD installed.");
-    assert!(overlay.layout.header.is_none());
-    assert_eq!(overlay.color(), COL_BLUE);
+    assert_eq!(overlay.text, "MOD installed.");
+    assert_eq!(overlay.color, COL_BLUE);
     assert_eq!(overlay.close_ms, Some(1000));
     assert!(!overlay.is_modal());
-    assert!(overlay.layout.ok_rect.is_none());
     let overlay_hwnd = overlay.hwnd();
     assert_eq!(overlay_hwnd, history[1].hwnd.expect("installed hwnd"));
     assert_ne!(unsafe { IsWindowVisible(overlay_hwnd) }, 0);
@@ -1515,12 +1512,10 @@ fn showinfomsg_overlays_track_save_and_install_outcomes() {
     assert!(!history[1].forget && history[1].shown);
     let overlay = dialog.info_overlay().expect("error overlay");
     assert!(overlay.is_visible());
-    assert_eq!(overlay.layout.text, "Error installing MOD!");
-    assert!(overlay.layout.header.is_none());
-    assert_eq!(overlay.color(), COL_RED);
+    assert_eq!(overlay.text, "Error installing MOD!");
+    assert_eq!(overlay.color, COL_RED);
     assert_eq!(overlay.close_ms, Some(1600));
     assert!(!overlay.is_modal());
-    assert!(overlay.layout.ok_rect.is_none());
     let overlay_hwnd = overlay.hwnd();
     let opened = overlay.opened;
     let overlay_mut = dialog.info_overlay_mut().unwrap();
@@ -1550,7 +1545,7 @@ fn showinfomsg_overlays_track_save_and_install_outcomes() {
     assert_eq!(history[1].text, "Fehler: Mod NICHT installiert");
     assert_eq!(history[1].color, COL_RED);
     assert_eq!(
-        dialog.info_overlay().unwrap().layout.text,
+        dialog.info_overlay().unwrap().text,
         "Fehler: Mod NICHT installiert"
     );
     drop(dialog);

@@ -13,7 +13,6 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use modtool_core::asset_xml::Document;
-use modtool_features::buildmenu::IconTable;
 use modtool_features::guid::GuidCache;
 use modtool_features::settings::*;
 use modtool_features::translation::{GameLanguage, Language};
@@ -4010,12 +4009,8 @@ fn about_user_combo_spinner_and_close_commit_semantics() {
     assert_eq!(settings.adjust_base_guid(1), 1_400_001_000);
     assert_eq!(settings.users[0].base_guid, 1_400_001_000);
     settings.set_base_guid(2_099_999_000).unwrap();
-    assert_eq!(settings.adjust_base_guid(1), 2_100_000_000);
-    assert_eq!(
-        settings.adjust_base_guid(5),
-        2_100_000_000,
-        "the old cap was HIGHEST-1000 and could move down"
-    );
+    assert_eq!(settings.adjust_base_guid(1), 2_099_999_000);
+    assert_eq!(settings.adjust_base_guid(5), 2_099_999_000);
     settings.set_base_guid(1_400_000_000).unwrap();
     assert_eq!(settings.adjust_base_guid(-1), 1_400_000_000);
     assert_eq!(settings.adjust_base_guid(-100), 1_400_000_000);
@@ -4514,160 +4509,4 @@ fn release_unused_guids_helper_rewrites_cache_and_reports_released() {
         b"keep"
     );
     assert_eq!(GUID_RELEASED_SUFFIX, " GUIDs released.");
-}
-
-const TEMP_MENU_BASE: &str = r#"<ModOps>
-  <ModOp GUID="112790" Type="Replace" Path="/">
-    <Asset>
-      <Template>ConstructionCategory</Template>
-      <Values>
-        <Standard><GUID>112790</GUID><Name>Base Menu</Name></Standard>
-        <ConstructionCategory>
-          <BuildingList>
-            <Item><Building>1</Building></Item>
-            <Item><Building>2</Building></Item>
-          </BuildingList>
-        </ConstructionCategory>
-      </Values>
-    </Asset>
-  </ModOp>
-</ModOps>
-"#;
-
-const TEMP_MENU_DEMANDS: &str = r#"<ModOps>
-  <ModOp GUID="1010343" Type="Replace" Path="/">
-    <Asset>
-      <Template>PopulationLevel7</Template>
-      <Values>
-        <Standard>
-          <GUID>1010343</GUID>
-          <Name>Pop Original</Name>
-          <PopulationInputs><Item><Product>1</Product></Item></PopulationInputs>
-        </Standard>
-      </Values>
-    </Asset>
-  </ModOp>
-</ModOps>
-"#;
-
-fn temp_menu_mod_assets(building: &str) -> String {
-    format!(
-        r#"<ModOps>
-  <ModOp Type="addPrevSibling" GUID="112790" Path="/Values/ConstructionCategory/BuildingList/Item[Building=2 or (position()=2 and (not(../Item[Building='2'])))]">
-    <Item><Building>{building}</Building></Item>
-  </ModOp>
-  <ModOp Type="addnextsibling" GUID="112790">
-    <Asset>
-      <Template>ProductionChain</Template>
-      <Values>
-        <Standard><GUID>{building}</GUID><Name>new chain</Name></Standard>
-        <ProductionChain><Building>500</Building></ProductionChain>
-      </Values>
-    </Asset>
-  </ModOp>
-</ModOps>
-"#
-    )
-}
-
-#[test]
-fn create_temp_menu_helper_refreshes_databases_and_previews() {
-    let temp = scratch();
-    let app = temp.path().join("app");
-    let game = game_dir(temp.path());
-    write_file(
-        &app.join("EditorFiles/_lGlobalBuildMenu/org/000000 BuildMenus.xml"),
-        TEMP_MENU_BASE,
-    );
-    write_file(
-        &app.join("EditorFiles/Population/000000 [Demands].xml"),
-        TEMP_MENU_DEMANDS,
-    );
-    write_file(
-        &game.join("mods/_MyMod/data/config/export/main/asset/assets.xml"),
-        temp_menu_mod_assets("1400000001"),
-    );
-    let icons = IconTable::from_pairs([
-        ("1", "icon1.png"),
-        ("2", "icon2.png"),
-        ("112790", "menu.png"),
-        ("1400000001", "icon_mod.png"),
-        ("1400000002", "icon_mod2.png"),
-        ("1400000003", "icon_mod3.png"),
-    ]);
-
-    // UPDATEBUILDMENUS + UPDATEMENUPREVIEW for the region menu (112790).
-    let outcome = create_temp_menu(&app, &game, true, true, Some("112790"), &icons)
-        .expect("create temp menu");
-    assert_eq!(outcome.update.mods_scanned, 1);
-    assert_eq!(outcome.update.menu_patches_applied, 1);
-    assert_eq!(outcome.update.menu_ops_applied, 2);
-    let menu_file = app.join("EditorFiles/_lGlobalBuildMenu/000000 BuildMenus.xml");
-    assert_eq!(outcome.update.menu_file, menu_file);
-    let menu_text = fs::read_to_string(&menu_file).unwrap();
-    assert!(menu_text.contains("<Building>1400000001</Building>"));
-    assert!(menu_text.contains("<GUID>1400000001</GUID>"));
-    // The working population database was seeded from EditorFiles/Population.
-    assert!(outcome.update.demands_file.is_file());
-    assert_eq!(outcome.menu_id.as_deref(), Some("112790"));
-    assert_eq!(
-        outcome.loaded_menu,
-        vec!["1".to_owned(), "1400000001".to_owned(), "2".to_owned()]
-    );
-    let preview = outcome.preview.as_ref().expect("preview composed");
-    assert_eq!(preview.menu_id, "112790");
-    assert_eq!(preview.slots.len(), 15);
-    assert_eq!(preview.slots[0].guid, "1");
-    assert_eq!(preview.slots[1].guid, "1400000001");
-    assert_eq!(preview.slots[2].guid, "2");
-    assert_eq!(preview.loaded_len, 3);
-    assert!(preview.slots[3..].iter().all(|slot| slot.guid.is_empty()));
-
-    // No menu id: the databases are still refreshed, no preview is loaded.
-    let refreshed =
-        create_temp_menu(&app, &game, true, true, None, &IconTable::new()).expect("refresh only");
-    assert!(refreshed.preview.is_none());
-    assert!(refreshed.menu_id.is_none());
-    assert!(refreshed.loaded_menu.is_empty());
-    assert_eq!(refreshed.update.menu_patches_applied, 1);
-
-    // `use_global_menu = false` scans `<app>/new_mods` instead of the game.
-    write_file(
-        &app.join("new_mods/_TargetMod/data/config/export/main/asset/assets.xml"),
-        temp_menu_mod_assets("1400000003"),
-    );
-    let target =
-        create_temp_menu(&app, &game, true, false, Some("112790"), &icons).expect("target scan");
-    assert_eq!(target.update.mods_scanned, 1);
-    assert_eq!(
-        target.loaded_menu,
-        vec!["1".to_owned(), "1400000003".to_owned(), "2".to_owned()]
-    );
-
-    // No modtool_first: the target folder is `new_mods/TargetMod` (no `_`).
-    write_file(
-        &app.join("new_mods/PlainMod/data/config/export/main/asset/assets.xml"),
-        temp_menu_mod_assets("1400000002"),
-    );
-    let plain =
-        create_temp_menu(&app, &game, false, false, None, &icons).expect("plain target scan");
-    assert_eq!(plain.update.mods_scanned, 2);
-
-    // Missing original snapshot → structured build-menu error.
-    let temp_empty = scratch();
-    let empty_app = temp_empty.path().join("app");
-    let empty_game = game_dir(temp_empty.path());
-    let error =
-        create_temp_menu(&empty_app, &empty_game, true, true, None, &IconTable::new()).unwrap_err();
-    assert!(matches!(error, SettingsError::BuildMenu(_)), "{error}");
-
-    // The shipped distribution tree is refused.
-    let shipped = fake_shipped_tree(temp_empty.path());
-    let error =
-        create_temp_menu(&shipped, &empty_game, true, true, None, &IconTable::new()).unwrap_err();
-    assert!(matches!(error, SettingsError::ShippedTree(_)), "{error}");
-    assert_eq!(
-        fs::read(shipped.join("ModTool/res/marker.txt")).unwrap(),
-        b"keep"
-    );
 }

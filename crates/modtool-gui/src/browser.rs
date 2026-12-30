@@ -7,9 +7,7 @@ use std::ptr::{null, null_mut};
 
 use windows_sys::Win32::Foundation::{HWND, SysAllocString, SysFreeString, SysStringLen};
 use windows_sys::Win32::System::Ole::OleInitialize;
-use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, WS_CHILD, WS_VISIBLE,
-};
+use windows_sys::Win32::UI::WindowsAndMessaging::{CreateWindowExW, WS_CHILD, WS_VISIBLE};
 use windows_sys::core::{BSTR, GUID, HRESULT};
 use windows_sys::w;
 

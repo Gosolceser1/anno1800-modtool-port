@@ -190,42 +190,42 @@ fn product_picker_arms_update_object_id_and_load_related_assets() {
     assert_eq!(app.model.as_ref().expect("model").guid, "1010254");
 
     // Wave 7b: `IMPORTOBJECT()` (49386–49394) via F9 / Ctrl+O / `$DEFIMPORT`.
-    app.picker_seam.import = Some(Ok(Some("Cotton->1010253".to_owned())));
+    app.picker_seam.picked = Some("Cotton->1010253".to_owned());
     app.test_key(0x78, false); // F9
     assert_eq!(app.form.text("$IGUID"), "1010253");
     assert_eq!(app.model.as_ref().expect("model").guid, "1010253");
-    app.picker_seam.import = Some(Ok(None));
+    app.picker_seam.picked = Some(String::new());
     app.test_key(0x4F, true); // Ctrl+O cancel keeps the binding
     assert_eq!(app.model.as_ref().expect("model").guid, "1010253");
-    app.picker_seam.import = Some(Ok(Some("Clothes->1010254".to_owned())));
+    app.picker_seam.picked = Some("Clothes->1010254".to_owned());
     app.test_click("$DEFIMPORT");
     assert_eq!(app.model.as_ref().expect("model").guid, "1010254");
     // Persistent $G_HISTORY receives every locally loaded GUID.
     assert!(
-        crate::history_side::entries().contains(&"1010253".to_owned()),
+        crate::history::entries().contains(&"1010253".to_owned()),
         "initial bind recorded"
     );
     assert!(
-        crate::history_side::entries().contains(&"1010254".to_owned()),
+        crate::history::entries().contains(&"1010254".to_owned()),
         "import/load recorded"
     );
     // `$BTFINDERCUR` shows and hides the shared window; it stays open
     // while objects are loaded and lists them (58590, 52068).
     app.test_click("$BTFINDERCUR");
-    assert_eq!(crate::history_side::visible_rows(), Some(2));
-    app.picker_seam.import = Some(Ok(Some("Cotton->1010253".to_owned())));
+    assert_eq!(crate::history::visible_rows(), Some(2));
+    app.picker_seam.picked = Some("Cotton->1010253".to_owned());
     app.test_key(0x78, false);
-    app.picker_seam.import = Some(Ok(None));
-    assert_eq!(crate::history_side::visible_rows(), Some(2), "listed once");
+    app.picker_seam.picked = Some(String::new());
+    assert_eq!(crate::history::visible_rows(), Some(2), "listed once");
     app.clear_history();
-    assert_eq!(crate::history_side::entries(), ["1010253"]);
-    assert_eq!(crate::history_side::visible_rows(), Some(1));
+    assert_eq!(crate::history::entries(), ["1010253"]);
+    assert_eq!(crate::history::visible_rows(), Some(1));
     app.test_click("$BTFINDERCUR");
-    assert_eq!(crate::history_side::visible_rows(), None);
-    app.picker_seam.import = Some(Ok(Some("Clothes->1010254".to_owned())));
+    assert_eq!(crate::history::visible_rows(), None);
+    app.picker_seam.picked = Some("Clothes->1010254".to_owned());
     app.test_click("$DEFIMPORT");
-    app.picker_seam.import = Some(Ok(None));
-    crate::history_side::close();
+    app.picker_seam.picked = Some(String::new());
+    crate::history::close();
 
     // Cross-editor handoff: a FarmBuilding GUID queues the GUID and asks
     // the outer loop for the Farm editor instead of loading locally.

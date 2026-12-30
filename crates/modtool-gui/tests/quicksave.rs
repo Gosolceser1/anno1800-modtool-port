@@ -19,9 +19,9 @@ use modtool_gui::quicksave::{
     restore_editor_state, save_quick, sorted_mod_folder_name, write_modtool_data_file,
 };
 use modtool_gui::resources::Resources;
+use modtool_mods::ModOpsDocument;
 use modtool_mods::compiler::LegacyEditor;
 use modtool_mods::guid::Guid;
-use modtool_mods::ModOpsDocument;
 
 const ASSET_GUID: &str = "1400001000";
 

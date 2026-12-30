@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use modtool_gui::form::{Lang, WindowSpec};
 use modtool_gui::help;
 use modtool_gui::native::{
-    CreateOptions, ModalScope, NativeForm, drain_events, pump_messages, set_editor_origin,
+    CreateOptions, ModalScope, NativeForm, UiEvent, drain_events, pump_messages, set_editor_origin,
 };
 use modtool_gui::resources::Resources;
 use windows_sys::Win32::Foundation::{HWND, RECT};
@@ -31,7 +31,9 @@ fn run_until(what: &str, done: impl Fn() -> bool) {
             help::address()
         );
         pump_messages(10);
-        let events = drain_events();
+        // Windows of earlier steps may still report their end.
+        let mut events = drain_events();
+        events.retain(|event| !matches!(event, UiEvent::Destroyed { .. }));
         assert!(events.is_empty(), "the help keeps its events: {events:?}");
     }
 }

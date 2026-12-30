@@ -16,6 +16,7 @@ use crate::form::{COL_GREEN, Lang, translate};
 use crate::loader::LoadedCatalog;
 use crate::messages::Messages;
 use crate::native::{NativeForm, UiEvent, message_box};
+use crate::object_icon::IconContext;
 use crate::quickload::{QuickRequest, quick_load};
 use crate::resources::Resources;
 use crate::texts::GameTexts;
@@ -137,20 +138,18 @@ impl<'a> EmergencyDialog<'a> {
         }
     }
 
-    fn pick(&self, filter: &str, tag: i32, multi: i32) -> Vec<String> {
+    fn pick(&self, filter: &str, tag: i32, multi: bool) -> Vec<String> {
         let request = QuickRequest {
             multi,
             ..QuickRequest::new(filter, tag)
         };
-        let owner = self.form.hwnd;
-        quick_load(
-            owner,
-            self.lang,
-            &self.resources,
-            self.loaded,
-            self.texts,
-            &request,
-        )
+        let objects = IconContext {
+            loaded: self.loaded,
+            resources: &self.resources,
+            texts: self.texts,
+            lang: self.lang,
+        };
+        quick_load(self.form.hwnd, &objects, &request)
     }
 
     fn create_trigger(&mut self) {
@@ -198,13 +197,13 @@ impl<'a> EmergencyDialog<'a> {
                     self.form.set_text(INPUT, "");
                 }
             }
-            "$BTADDASSET" => self.add_objects(&self.pick(OBJECTS, 1, 1)),
+            "$BTADDASSET" => self.add_objects(&self.pick(OBJECTS, 1, true)),
             "$BTADDMOD" => {
-                let guids = self.pick(MOD_OBJECTS, 1, 1);
+                let guids = self.pick(MOD_OBJECTS, 1, true);
                 self.add_objects(&guids);
                 self.add_ships(&guids);
             }
-            "$BTADDGROUP" => self.add_groups(&self.pick(GROUPS, 4, 0)),
+            "$BTADDGROUP" => self.add_groups(&self.pick(GROUPS, 4, false)),
             "$BTCLEARASSET" => self.form.listview_clear(LIST),
             "$BTDELETEASSET" => {
                 self.form.listview_delete_selected(LIST);

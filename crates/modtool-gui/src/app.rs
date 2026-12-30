@@ -10,29 +10,12 @@ use windows_sys::Win32::Foundation::HWND;
 
 use crate::form::Lang;
 use crate::native::{message_box, wide};
-use crate::quick_files::{clear_quick_kind, quick_kind_for_editor};
+use crate::quick_files::{clear_quick_kind, quick_kind_for_editor, quick_workspace};
 use crate::resources::Resources;
 use crate::session::{
     StartupExitGuard, app_mode_for_editor, editor_for_app_mode, take_auto_install_models,
     take_editor_session,
 };
-// The ship editor still looks for these here.
-pub(crate) use crate::guid_allocator::guid_allocator_from_options;
-pub(crate) use crate::mod_export::{
-    apply_create_mod_install_defaults, apply_export_modtool_block, attach_export_model,
-    base_modtool_data, create_mod_export_status, ensure_export_resources, export_app_root,
-    export_layout, model_path_for_guid, modtool_author,
-};
-pub(crate) use crate::object_picks::{
-    PickerSeam, parse_import_guid, pick_import_object_seam, pick_model, pick_quick,
-};
-pub(crate) use crate::quick_files::{load_startup_quick, quick_workspace, save_form_quick_compat};
-pub(crate) use crate::session::remember_editor_session;
-pub(crate) use crate::trigger_panel::{
-    apply_trigger_target_pick, pick_trigger_target, trigger_target_kind_for_var,
-    trigger_target_var_names,
-};
-pub(crate) use crate::value_prompt::{Prompt, build_prompt};
 
 /// Which editor window is active. The original destroys the current GUI and
 /// creates the selected editor (`DELETEGUIS`, `CREATEFARMGUI`, ...), so the
@@ -335,7 +318,7 @@ pub fn run(options: LaunchOptions) -> Result<(), String> {
     let _ = take_editor_session();
     let _ = take_in_process_restart();
     let _ = take_auto_install_models();
-    let _history = crate::history_side::CloseOnExit;
+    let _history = crate::history::CloseOnExit;
     let mut exit_guard: Option<StartupExitGuard> = None;
     let mut first_editor = true;
     let mut old_editor: OldEditor = None;
@@ -378,7 +361,7 @@ pub fn run(options: LaunchOptions) -> Result<(), String> {
                 (options.x, options.y) = crate::startup::saved_origin(&started.settings).unzip();
             }
             options.welcome_help |= first_editor && started.welcome;
-            crate::history_side::restore(&home);
+            crate::history::restore(&home);
             // Start-up wrote Temp/app_running (42987): every exit path below
             // must save the settings and remove it.
             exit_guard = Some(StartupExitGuard::new(
@@ -446,7 +429,7 @@ pub fn run(options: LaunchOptions) -> Result<(), String> {
                 if let Some(mut guard) = exit_guard.take() {
                     guard.restart = true;
                 }
-                crate::history_side::close();
+                crate::history::close();
                 // It is in the old language (52970).
                 crate::help::close();
                 continue 'run;
@@ -548,7 +531,7 @@ mod tests {
     use crate::session::welcome_anchor_if_due_at;
 
     #[test]
-    fn template_editor_kind_and_import_text_parsing_follow_source_mapping() {
+    fn templates_open_their_editor() {
         assert_eq!(template_editor_kind("Product"), Some(EditorKind::Product));
         for template in ["FarmBuilding", "farmbuilding_arctic", "FreeAreaBuilding"] {
             assert_eq!(
@@ -625,16 +608,6 @@ mod tests {
         );
         assert_eq!(template_editor_kind("ProductList"), None);
         assert_eq!(template_editor_kind(""), None);
-        assert_eq!(
-            parse_import_guid("Cotton->1010253").as_deref(),
-            Some("1010253")
-        );
-        assert_eq!(parse_import_guid("1010253").as_deref(), Some("1010253"));
-        assert_eq!(
-            parse_import_guid("A->B;1010253").as_deref(),
-            Some("1010253")
-        );
-        assert_eq!(parse_import_guid("   "), None);
     }
 
     #[test]

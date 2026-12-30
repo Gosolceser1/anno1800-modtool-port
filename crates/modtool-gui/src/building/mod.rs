@@ -21,7 +21,6 @@ use crate::app::{APP_TITLE, EditorKind, LaunchOptions};
 use crate::createmod_ui::CreateModRequest;
 use crate::desaturate::ModalDesaturation;
 use crate::editor_tools::*;
-use crate::finder_ui::FinderCatalog;
 use crate::form::{COL_GREEN, Kind, Lang, translate};
 use crate::form_data_buildings::{
     FACTORY_CONTROLS, FACTORY_EXTRAS_CONTROLS, FACTORY_EXTRAS_WINDOW, FACTORY_MENUS,
@@ -29,20 +28,22 @@ use crate::form_data_buildings::{
     FARM_WINDOW,
 };
 use crate::guid_allocator::{GuidAllocator, free_guid_with_extra};
-use crate::history_side::HistoryHost;
+use crate::history::HistoryHost;
 use crate::load_helpers::{object_file, show_guid};
 use crate::loader::{CatalogLoader, LoadTarget, LoadedCatalog, LoaderEvent, load_object};
 use crate::menu_panel::{self, MenuPanel, PanelHost, PanelObject, menu_use, set_rows_mode};
 use crate::mod_export::{apply_export_modtool_block, base_modtool_data, modtool_author};
-use crate::model_viewer;
 use crate::native::{
     CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages, status,
 };
 use crate::object_icon::DEFAULT_BACKDROP;
-use crate::object_picks::{PickerSeam, pick_id_cache, pick_model, pick_quick};
+use crate::object_picks::{PickerSeam, pick_quick};
+use crate::popups::{Choice, Rows};
 use crate::quickload::QuickRequest;
+use crate::related::Relation;
 use crate::resources::Resources;
 use crate::save_tools::{self, ExportTriggers, SavedMod};
+use crate::search::{FilterXmlResult, find_by_xml};
 use crate::texts::GameTexts;
 use crate::trigger_output::AssetPoolScope;
 use crate::trigger_state::{TriggerMode, TriggerState, TriggerTarget};
@@ -244,13 +245,10 @@ fn ctrl_pressed() -> bool {
 }
 
 impl HistoryHost for BuildingApp {
-    fn history_context(&self) -> crate::history_side::HistoryContext<'_> {
-        crate::history_side::HistoryContext {
+    fn history_context(&self) -> crate::history::HistoryContext<'_> {
+        crate::history::HistoryContext {
             window: self.form.hwnd,
-            lang: self.lang,
-            resources: &self.resources,
-            loaded: self.loaded.as_ref(),
-            texts: &self.texts,
+            objects: self.icons(),
             guid: self
                 .model
                 .as_ref()
@@ -284,6 +282,12 @@ impl BuildingApp {
             texts: &self.texts,
             lang: self.lang,
         }
+    }
+
+    /// An object that `SHOWRELATEDITEMS` and its like offer for `guid`.
+    fn related_object(&mut self, guid: &str, relation: Relation) -> Option<String> {
+        let picked = self.picker_seam.picked.take();
+        picked.or_else(|| crate::related::choose(self.form.hwnd, &self.icons(), guid, relation))
     }
 
     /// `QUICKLOAD` with this editor's data.
@@ -428,7 +432,7 @@ impl BuildingApp {
 
     /// The lists and the state before the first object (71801-71829, 72304).
     fn initialise_controls(&mut self) {
-        model_viewer::bind_button(&self.form, "$BTMODELVIEW", &self.resources);
+        crate::model_viewer::bind_button(&self.form, "$BTMODELVIEW", &self.resources);
         self.fertility_items = fertility_combo_items(
             self.resources.editor_files.as_deref(),
             &self.texts,

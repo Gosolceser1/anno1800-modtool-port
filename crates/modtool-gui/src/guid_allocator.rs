@@ -16,8 +16,8 @@ pub fn free_guid(loaded: &LoadedCatalog) -> String {
 }
 
 fn free_guid_without(loaded: &LoadedCatalog, extra_used: &[u32]) -> String {
-    let session = crate::dialogs::guid_session_base();
-    let used: std::collections::HashSet<u64> = crate::dialogs::used_guids()
+    let session = crate::guids::guid_session_base();
+    let used: std::collections::HashSet<u64> = crate::guids::used_guids()
         .into_iter()
         .filter(|_| session.is_some())
         .chain(extra_used.iter().map(|&guid| u64::from(guid)))
@@ -33,7 +33,7 @@ fn free_guid_without(loaded: &LoadedCatalog, extra_used: &[u32]) -> String {
         .find(|guid| !used.contains(guid))
         .unwrap_or(MOD_GUID_BASE);
     if session.is_some() {
-        crate::dialogs::add_used_guid(guid);
+        crate::guids::add_used_guid(guid);
     }
     guid.to_string()
 }
@@ -109,8 +109,8 @@ pub fn free_guid_with_extra(
 ) -> String {
     if let Some(allocator) = allocator {
         let mut used = extra_used.to_vec();
-        if crate::dialogs::guid_session_base().is_some() {
-            let known = crate::dialogs::used_guids();
+        if crate::guids::guid_session_base().is_some() {
+            let known = crate::guids::used_guids();
             used.extend(
                 known
                     .into_iter()
@@ -119,7 +119,7 @@ pub fn free_guid_with_extra(
         }
         if let Some(guid) = allocator.allocate(loaded, &used) {
             if let Ok(value) = guid.parse() {
-                crate::dialogs::add_used_guid(value);
+                crate::guids::add_used_guid(value);
             }
             return guid;
         }

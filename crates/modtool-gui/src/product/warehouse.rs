@@ -145,17 +145,10 @@ impl ProductApp {
 
     /// `$BTADDPRODUCTLIST` (71729)
     pub(super) fn add_product_list(&mut self) {
-        let request = QuickRequest {
-            mode: 1,
-            ..QuickRequest::new(
-                "_lListModerate;_lListColony01;_lListArctic;_lListAfrica",
-                -1,
-            )
-        };
-        for picked in self.quick_load(&request) {
-            let (name, guid) = picked.split_once("->").unwrap_or((&picked, ""));
-            self.form
-                .listview_add_row("$LPRODUCTLISTS", &[name.to_owned(), guid.to_owned()]);
+        let lists = "_lListModerate;_lListColony01;_lListArctic;_lListAfrica";
+        for guid in self.quick_load(&QuickRequest::new(lists, -1)) {
+            let row = [self.texts.text_for_id(&guid), guid];
+            self.form.listview_add_row("$LPRODUCTLISTS", &row);
         }
         self.sync_warehouse_model_from_listview();
     }

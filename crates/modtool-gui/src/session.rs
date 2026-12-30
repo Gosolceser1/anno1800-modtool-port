@@ -204,15 +204,15 @@ impl StartupExitGuard {
 
     /// `CACHEFILES` (61324), called by `EXITAPP` after the editor is gone.
     fn write_caches(&self) {
-        let options = crate::infomsg_ui::InfoMsgOptions {
+        let options = crate::popups::InfoMsgOptions {
             text: translate(self.lang, "Writing cache..."),
-            color: crate::infomsg_ui::COL_BLUE,
+            color: crate::form::COL_BLUE,
             forget: true,
             ..Default::default()
         };
-        let _message = crate::infomsg_ui::show_info_msg(&options, &self.resources);
+        let _message = crate::popups::InfoMsg::open(&options, &self.resources);
         let _ = pump_messages(0);
-        crate::history_side::store(&self.app_dir);
+        crate::history::store(&self.app_dir);
         crate::startup::write_exit_caches(&self.app_dir);
     }
 }

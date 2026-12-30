@@ -127,13 +127,7 @@ impl ProductApp {
             0x73 /* F4 */ => self.request_editor(EditorKind::Item),
             0x74 /* F5 */ => self.request_editor(EditorKind::Vehicle),
             0x75 /* F6 */ => self.request_editor(EditorKind::Public),
-            0x76 /* F7 */ => crate::model_viewer::toggle(
-                self.lang,
-                &self.resources,
-                &self.texts,
-                &self.form.text("$IGUID"),
-                1,
-            ),
+            0x76 /* F7 */ => self.toggle_model_viewer(),
             0x77 /* F8 */ => self.open_xml_search_dialog(),
             0x78 /* F9 */ => self.import_object(),
             0x79 /* F10 */ => self.export_product(),
@@ -409,49 +403,28 @@ impl ProductApp {
         }
     }
 
-    /// Tools menu `$DEFXMLSEARCH` / F8: native `FILTERXML` (F54, 70818–71286).
-    /// Preset files are writable copies under `<settings-app-root>/filterxml/`
-    /// seeded from the shipped `res/filter_all.txt` / `filter_all.Backup`.
+    /// `TOGGLEMODELVIEWER` (76607)
+    fn toggle_model_viewer(&self) {
+        let guid = self.form.text("$IGUID");
+        crate::model_viewer::toggle(self.lang, &self.resources, &self.texts, &guid, 1);
+    }
+
+    /// `FILTERXML` (70818)
     pub(super) fn open_xml_search_dialog(&mut self) {
-        let dir = self.tools().tool_sandbox_root().join("filterxml");
-        let presets = dir.join("filter_all.txt");
-        let backup = dir.join("filter_all.Backup");
-        let result = {
-            let options = crate::search_ui::FilterXmlOptions::new(
-                &presets,
-                &backup,
-                self.loaded.as_ref(),
-                &self.texts,
-            );
-            crate::search_ui::filter_xml(self.form.hwnd, self.lang, &self.resources, &options)
-        };
-        match result {
-            crate::search_ui::FilterXmlResult::OpenAsset(guid) => {
-                self.load_search_result_guid(&guid);
-            }
-            crate::search_ui::FilterXmlResult::ImportObject => {
-                self.import_object();
-            }
-            crate::search_ui::FilterXmlResult::Cancelled => {}
+        match find_by_xml(self.form.hwnd, &self.icons()) {
+            FilterXmlResult::OpenAsset(guid) => self.load_search_result_guid(&guid),
+            FilterXmlResult::ImportObject => self.import_object(),
+            FilterXmlResult::Cancelled => {}
         }
     }
 
     /// `$BTOBJID` (PRODUCT_EDITOR 71689–71693): `QUICKCHOICE("ID",
     /// GT("Choose"), $ARRPRODUCTIDS, …)` over `res/cache/product_ids.cache`.
     pub(super) fn pick_object_id_cache(&mut self) {
-        let title1 = translate(self.lang, "Choose");
-        let Some(value) = pick_id_cache(
-            &mut self.picker_seam,
-            self.form.hwnd,
-            self.lang,
-            &self.resources,
-            &self.texts,
-            "ID",
-            &title1,
-            "product_ids.cache",
-            400,
-            300,
-        ) else {
+        let picked = self.picker_seam.picked.take();
+        let Some(value) =
+            picked.or_else(|| self.tools().choose_from_cache("ID", "product_ids.cache"))
+        else {
             return;
         };
         self.form.set_text("$BTOBJID", &value);
@@ -460,33 +433,17 @@ impl ProductApp {
         }
     }
 
-    /// 71694-71697
-    fn choose_storage_level(&mut self) {
-        let choices = ["Building", "Area"].map(str::to_owned);
-        let params = QuickChoiceParams {
-            parent: self.form.hwnd,
-            lang: self.lang,
-            title0: "Set",
-            title1: "Storage",
-            choices: &choices,
-            numsel: 1,
-            checkboxes: 0,
-            width: 400,
-            height: 300,
-            sort: true,
-            single: 0,
-            show_regions: false,
-            region_of: None,
-            texts: &self.texts,
+    /// `$ISTORAGELEVEL` (71694)
+    pub(super) fn choose_storage_level(&mut self) {
+        let levels = ["Building", "Area"].map(str::to_owned);
+        let choice = Choice {
+            title: "Set",
+            subtitle: "Storage",
+            ..Choice::new(&levels)
         };
-        let level = match QuickChoice::open(params, &self.resources) {
-            Ok(choice) => choice.run(self.form.hwnd).unwrap_or_default(),
-            Err(error) => {
-                eprintln!("warning: QUICKCHOICE: {error}");
-                return;
-            }
-        };
-        if !level.is_empty() {
+        let picked = self.picker_seam.picked.take();
+        let picked = picked.or_else(|| self.tools().choose(&choice)?.pop());
+        if let Some(level) = picked {
             self.form.set_text("$ISTORAGELEVEL", &level);
             if let Some(model) = self.model.as_mut() {
                 model.storage_level = level;
@@ -496,7 +453,7 @@ impl ProductApp {
 
     /// `$BTFINDPRODUCER` / `$BTFINDCONSUMER` (71667-71670).
     pub(super) fn find_product_relations(&mut self, producer: bool) {
-        let (Some(model), Some(loaded)) = (self.model.as_ref(), self.loaded.as_ref()) else {
+        let Some(model) = self.model.as_ref() else {
             return;
         };
         let relation = if producer {
@@ -506,16 +463,8 @@ impl ProductApp {
         } else {
             Relation::Consumers
         };
-        if let Some(chosen) = crate::related::choose(
-            &mut self.picker_seam,
-            self.form.hwnd,
-            self.lang,
-            &self.resources,
-            loaded,
-            &self.texts,
-            &model.guid,
-            relation,
-        ) {
+        let guid = model.guid.clone();
+        if let Some(chosen) = self.related_object(&guid, relation) {
             self.load_search_result_guid(&chosen);
         }
     }
@@ -532,7 +481,7 @@ impl ProductApp {
         if icon.is_empty() {
             return None;
         }
-        if let Some(file) = crate::iteminfo_ui::resolve_icon_path(&self.resources, icon) {
+        if let Some(file) = crate::object_icon::resolve_icon_path(&self.resources, icon) {
             return Some(file.to_string_lossy().into_owned());
         }
         let root = crate::icon_ui::resolve_modgraphics_dir(&self.resources)?;
@@ -595,33 +544,11 @@ impl ProductApp {
         crate::help::show(chapter, self.lang, &self.resources);
     }
 
-    /// `IMPORTOBJECT()` (49386–49394): blocking native `QUICKLOAD("", "*", 2,
-    /// 0, $PARENT)` → `LOADOBJECT($RES)`.
+    /// `IMPORTOBJECT` (49386)
     pub(super) fn import_object(&mut self) {
-        let outcome = pick_import_object_seam(
-            &mut self.picker_seam,
-            self.form.hwnd,
-            self.lang,
-            &self.resources,
-            self.loaded.as_ref(),
-            &self.texts,
-            1,
-        );
-        match outcome {
-            Ok(Some(text)) => {
-                if let Some(guid) = parse_import_guid(&text) {
-                    self.load_search_result_guid(&guid);
-                }
-            }
-            Ok(None) => {}
-            Err(error) => {
-                message_box(
-                    self.form.hwnd,
-                    &format!("Import object (IMPORTOBJECT) failed: {error}"),
-                    APP_TITLE,
-                    0x30,
-                );
-            }
+        let request = QuickRequest::import(1);
+        if let Some(guid) = self.quick_load(&request).pop() {
+            self.load_search_result_guid(&guid);
         }
     }
 
