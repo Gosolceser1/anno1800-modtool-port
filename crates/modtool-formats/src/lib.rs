@@ -9,4 +9,5 @@ pub mod filedb;
 pub mod filedb_interp;
 pub mod filedb_xml;
 pub mod game;
+pub mod model;
 pub mod rda;
