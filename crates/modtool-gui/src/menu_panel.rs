@@ -12,18 +12,16 @@ use std::time::{Duration, Instant};
 
 use modtool_core::asset_xml::Document;
 use modtool_features::buildmenu::{
-    self, AssetFiles, BuildMenuLayout, CustomAssetKind, InsertMode, UpdateBuildMenusOptions,
+    self, BuildMenuLayout, CustomAssetKind, InsertMode, UpdateBuildMenusOptions,
 };
 use modtool_features::settings::Settings;
-use windows_sys::Win32::Foundation::HWND;
 
-use crate::building::BuildingKind;
-use crate::buildmenu_ui::{BuildMenuContext, NewMenuOptions, NewProdChainOptions};
+use crate::custommenu_ui::{CustomWindowOptions, open_custom_window};
 use crate::form::{Lang, translate};
 use crate::loader::LoadedCatalog;
 use crate::native::NativeForm;
 use crate::object_icon::{DEFAULT_BACKDROP, IconContext, MOD_BACKDROP};
-use crate::product::MOD_GUID_BASE;
+use crate::product::{GuidAllocator, MOD_GUID_BASE, TriggerState};
 use crate::resources::Resources;
 use crate::texts::GameTexts;
 
@@ -88,7 +86,7 @@ fn database_entries(editor_files: Option<&Path>, guid: &str) -> Vec<String> {
 
 /// `LOADMENU` (66902–66915): the objects of menu `guid`; like the original,
 /// objects without an icon are left out.
-fn menu_entries(icons: &IconContext<'_>, files: &AssetFiles, guid: &str) -> Vec<String> {
+pub(crate) fn menu_entries(icons: &IconContext<'_>, guid: &str) -> Vec<String> {
     let guid = guid.trim();
     if guid.is_empty() {
         return Vec::new();
@@ -102,33 +100,17 @@ fn menu_entries(icons: &IconContext<'_>, files: &AssetFiles, guid: &str) -> Vec<
             .unwrap_or_default();
     }
     if icons.loaded.is_some() {
-        entries.retain(|entry| icon_of(icons, files, entry).is_some());
+        entries.retain(|entry| icons.icon_name(entry).is_some());
     }
     entries
 }
 
-fn is_mod(guid: &str) -> bool {
+pub(crate) fn is_mod(guid: &str) -> bool {
     guid.parse::<u64>().is_ok_and(|value| value >= MOD_GUID_BASE)
 }
 
-/// Object files of menus and chains the user made; the loaded catalog does
-/// not have them until the next start.
-fn custom_files(layout: &BuildMenuLayout) -> AssetFiles {
-    AssetFiles::new([layout.menu_mods_dir(), layout.chain_mods_dir(), layout.t_all_dir()])
-        .with_prefer_mods(true)
-}
-
-/// `ICONFORID`: icon name of a game object or of a custom menu.
-fn icon_of(icons: &IconContext<'_>, files: &AssetFiles, guid: &str) -> Option<String> {
-    icons.icon_name(guid).or_else(|| {
-        is_mod(guid)
-            .then(|| files.icon_filename(guid).ok().flatten())
-            .flatten()
-    })
-}
-
 /// `MODGETTEMPLATE` (66930).
-pub fn template_of(icons: &IconContext<'_>, files: &AssetFiles, guid: &str) -> String {
+pub(crate) fn template_of(icons: &IconContext<'_>, guid: &str) -> String {
     icons
         .loaded
         .and_then(|loaded| {
@@ -136,17 +118,18 @@ pub fn template_of(icons: &IconContext<'_>, files: &AssetFiles, guid: &str) -> S
             assets.find(|asset| asset.guid == guid)
         })
         .map(|asset| asset.template.clone())
-        .or_else(|| {
-            is_mod(guid)
-                .then(|| files.template(guid).ok().flatten())
-                .flatten()
-        })
         .unwrap_or_default()
+}
+
+/// `GETTIP` (67202): name, template and GUID of a menu object.
+pub(crate) fn object_tip(name: &str, template: &str, guid: &str) -> String {
+    let origin = if is_mod(guid) { "Mod" } else { "Original" };
+    format!("{name}\r\n{template}\r\n{guid} ({origin})")
 }
 
 /// The user's folders for build menus: home folder, game mods and the mod
 /// folder prefix (`SORTER`, 67472).
-pub fn menu_layout(resources: &Resources) -> BuildMenuLayout {
+pub(crate) fn menu_layout(resources: &Resources) -> BuildMenuLayout {
     let home = crate::paths::home(resources);
     let first = Settings::load(&home).map_or(true, |load| load.settings.modtool_first);
     BuildMenuLayout::new(home, crate::paths::game_mods_dir(resources)).with_modtool_first(first)
@@ -154,9 +137,10 @@ pub fn menu_layout(resources: &Resources) -> BuildMenuLayout {
 
 /// `UPDATEBUILDMENUS` (74393): rebuild the merged menu database from the
 /// original menus and the installed mods.
-pub fn update_build_menus(parent: HWND, lang: Lang, resources: &Resources) {
+pub(crate) fn update_build_menus(lang: Lang, resources: &Resources) {
     use crate::dialogs::{YesNoOptions, YesNoResult, yes_no};
     use crate::infomsg_ui::{ProgressOptions, ProgressOverlay};
+    let parent = crate::native::editor_window();
     let layout = menu_layout(resources);
     if !layout.build_menu_original_path().is_file() {
         return;
@@ -222,20 +206,32 @@ pub fn update_build_menus(parent: HWND, lang: Lang, resources: &Resources) {
 }
 
 /// Names of the user's own menus and chains for `TEXTFORID`.
-pub fn add_custom_names(texts: &mut GameTexts, resources: &Resources, lang: Lang) {
-    let file = match lang {
-        Lang::English => "texts_english.xml",
-        Lang::German => "texts_german.xml",
-    };
-    let layout = menu_layout(resources);
-    for kind in [CustomAssetKind::Menu, CustomAssetKind::Chain] {
-        let path = layout.custom_text_dir(kind).join(file);
-        if let Ok(names) = crate::buildmenu_ui::load_name_pairs(&path) {
-            for (guid, name) in names {
-                texts.insert(guid, name);
-            }
+pub(crate) fn add_custom_names(texts: &mut GameTexts, layout: &BuildMenuLayout, lang: Lang) {
+    for kind in CustomAssetKind::ALL {
+        let path = layout.custom_text_dir(kind).join(lang.text_file_name());
+        if path.is_file()
+            && let Err(error) = texts.overlay(&path)
+        {
+            eprintln!("warning: {error}");
         }
     }
+}
+
+/// Make the user's own menus and chains known to a running editor after they
+/// were changed, and build the menus again (67583).
+pub(crate) fn custom_menus_changed(
+    lang: Lang,
+    resources: &Resources,
+    loaded: Option<&mut LoadedCatalog>,
+    texts: &mut GameTexts,
+) {
+    let layout = menu_layout(resources);
+    if let Some(loaded) = loaded {
+        loaded.add_mod_folder(&layout.menu_mods_dir());
+        loaded.add_mod_folder(&layout.chain_mods_dir());
+    }
+    add_custom_names(texts, &layout, lang);
+    update_build_menus(lang, resources);
 }
 
 /// Production chains that end in building `guid` (`GETPRODCHAIN`).
@@ -271,12 +267,13 @@ pub struct MenuUse {
 
 /// `MENUSUSING` + `GETPRODCHAIN`: "replace" rows for every menu that shows
 /// the object's production chains, or the object itself when it has none
-/// (47594–47600, 51014–51033, 51600–51612).
+/// (47594–47600). Only the Factory editor refers to the chain (51014–51033);
+/// Farm (51602) and Public (60321) always refer to the object.
 pub fn menu_use(
     loaded: &LoadedCatalog,
     editor_files: Option<&Path>,
     guid: &str,
-    kind: BuildingKind,
+    by_chain: bool,
     texts: &GameTexts,
     lang: Lang,
 ) -> MenuUse {
@@ -289,21 +286,22 @@ pub fn menu_use(
     if wanted.is_empty() {
         wanted.push(guid.to_owned());
     }
+    let mut menus: Vec<(&str, Vec<String>)> = catalog_menus(loaded).collect();
     let listed = construction_menus(editor_files);
-    for (menu, entries) in catalog_menus(loaded) {
-        if !listed.is_empty() && !listed.iter().any(|entry| entry == menu) {
-            continue;
-        }
+    if !listed.is_empty() {
+        let position = |menu: &str| listed.iter().position(|entry| entry == menu);
+        menus.retain(|(menu, _)| position(menu).is_some());
+        menus.sort_by_key(|(menu, _)| position(menu));
+    }
+    for (menu, entries) in menus {
         let Some(chain) = wanted.iter().find(|wanted| entries.contains(wanted)) else {
             continue;
         };
-        // The Farm editor always refers to the farm itself (51608).
-        let position = match kind {
-            BuildingKind::Factory => {
-                found.chain = Some(chain.clone());
-                chain
-            }
-            BuildingKind::Farm => guid,
+        let position = if by_chain {
+            found.chain = Some(chain.clone());
+            chain
+        } else {
+            guid
         };
         found
             .rows
@@ -312,7 +310,7 @@ pub fn menu_use(
     found
 }
 
-/// Menu GUIDs in `_lMenuAll\\xml.List`.
+/// Menu GUIDs in `_lMenuAll\xml.List`.
 fn construction_menus(editor_files: Option<&Path>) -> Vec<String> {
     editor_files
         .and_then(|dir| std::fs::read_to_string(dir.join("_lMenuAll").join("xml.List")).ok())
@@ -323,7 +321,7 @@ fn construction_menus(editor_files: Option<&Path>) -> Vec<String> {
         .collect()
 }
 
-fn mode_label(mode: InsertMode, lang: Lang) -> String {
+pub(crate) fn mode_label(mode: InsertMode, lang: Lang) -> String {
     translate(
         lang,
         match mode {
@@ -332,6 +330,15 @@ fn mode_label(mode: InsertMode, lang: Lang) -> String {
             InsertMode::Replace => "replace",
         },
     )
+}
+
+/// Picture of the before/after/replace button.
+pub(crate) fn mode_picture(mode: InsertMode) -> &'static str {
+    match mode {
+        InsertMode::Before => "bt_menu_prev.bmp",
+        InsertMode::After => "bt_menu_next.bmp",
+        InsertMode::Replace => "bt_menu_replace.bmp",
+    }
 }
 
 fn row(
@@ -417,7 +424,7 @@ impl MenuPanel {
     /// Show `menu`, selecting `search` when the menu contains it.
     pub fn load(&mut self, icons: &IconContext<'_>, menu: &str, search: Option<&str>) {
         self.menu = menu.trim().to_owned();
-        self.entries = menu_entries(icons, &custom_files(&menu_layout(icons.resources)), &self.menu);
+        self.entries = menu_entries(icons, &self.menu);
         self.selected =
             search.and_then(|guid| self.entries.iter().position(|entry| entry == guid));
         self.show_selected();
@@ -442,11 +449,7 @@ impl MenuPanel {
 
     /// Before → after → replace (`$PICMENUMODE`, 67652–67666).
     pub fn next_mode(&mut self) {
-        self.mode = match self.mode {
-            InsertMode::Before => InsertMode::After,
-            InsertMode::After => InsertMode::Replace,
-            InsertMode::Replace => InsertMode::Before,
-        };
+        self.mode = self.mode.next();
     }
 
     pub fn set_show_object(&mut self, show: bool) {
@@ -534,14 +537,13 @@ impl MenuPanel {
         icons: &IconContext<'_>,
         current: &CurrentObject<'_>,
     ) {
-        let files = custom_files(&menu_layout(icons.resources));
         let (page, _) = self.page(current.guid);
         for (slot, guid) in page.iter().enumerate() {
             let number = slot + 1;
             for marker in ["PRODCHAINMARKERARR", "CONSTRUCTIONMARKERARR", "MENUMARKERARR"] {
                 form.set_visible_var(&format!("${marker}[{number}]"), false);
             }
-            self.draw_button(form, icons, &files, number, guid.as_deref(), current);
+            self.draw_button(form, icons, number, guid.as_deref(), current);
         }
     }
 
@@ -549,7 +551,6 @@ impl MenuPanel {
         &self,
         form: &NativeForm,
         icons: &IconContext<'_>,
-        files: &AssetFiles,
         number: usize,
         guid: Option<&str>,
         current: &CurrentObject<'_>,
@@ -565,7 +566,7 @@ impl MenuPanel {
             }
             Some(guid) => {
                 let backdrop = if is_mod(guid) { MOD_BACKDROP } else { DEFAULT_BACKDROP };
-                let icon = icon_of(icons, files, guid).unwrap_or_default();
+                let icon = icons.icon_name(guid).unwrap_or_default();
                 icons.set_icon_file(form, &button, &icon, backdrop);
             }
         }
@@ -581,26 +582,17 @@ impl MenuPanel {
             ..
         } = *icons;
         icons.control_set_image(form, "$MOUSEPIC", "mb_right.png");
-        let files = custom_files(&menu_layout(resources));
         let (page, marker) = self.page(current.guid);
         for (slot, guid) in page.iter().enumerate() {
             let number = slot + 1;
-            self.draw_button(form, icons, &files, number, guid.as_deref(), current);
-            let guid = guid.as_deref().unwrap_or("");
-            let template = if guid.is_empty() {
-                String::new()
-            } else {
-                template_of(icons, &files, guid)
-            };
-            // GETTIP (67202)
-            let tip = if guid.is_empty() {
-                String::new()
-            } else {
-                format!(
-                    "{}\r\n{template}\r\n{guid} ({})",
-                    texts.text_for_id(guid),
-                    if is_mod(guid) { "Mod" } else { "Original" }
-                )
+            self.draw_button(form, icons, number, guid.as_deref(), current);
+            let (template, tip) = match guid.as_deref() {
+                Some(guid) => {
+                    let template = template_of(icons, guid);
+                    let tip = object_tip(&texts.text_for_id(guid), &template, guid);
+                    (template, tip)
+                }
+                None => Default::default(),
             };
             form.update_tip(&format!("$MENUARR[{number}]"), &tip);
             form.set_visible_var(
@@ -631,15 +623,7 @@ impl MenuPanel {
                 "bt_arr_right_d.bmp"
             },
         );
-        icons.set_res_png(
-            form,
-            "$PICMENUMODE",
-            match self.mode {
-                InsertMode::Before => "bt_menu_prev.bmp",
-                InsertMode::After => "bt_menu_next.bmp",
-                InsertMode::Replace => "bt_menu_replace.bmp",
-            },
-        );
+        icons.set_res_png(form, "$PICMENUMODE", mode_picture(self.mode));
         form.set_enabled_var("$BTADDBUILDMENU", self.can_add());
         form.set_text("$CMENUPOSITION", &mode_label(self.mode, lang));
         form.set_check_state("$CMENUPOSITION", self.mode.flag() as u8);
@@ -655,8 +639,8 @@ impl MenuPanel {
 /// second, then faster and faster.
 #[derive(Debug, Default)]
 pub struct HoldScroll {
+    /// Direction, start and last step.
     pressed: Option<(isize, Instant, Instant)>,
-    used: bool,
 }
 
 /// What [`HoldScroll::poll`] asks the window to do.
@@ -668,35 +652,29 @@ pub enum HoldStep {
 }
 
 impl HoldScroll {
-    /// Call this in the window's message loop. A pressed button has the mouse
-    /// captured.
-    pub fn poll(&mut self, form: &NativeForm, left: &str, right: &str) -> HoldStep {
-        let captured = unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::GetCapture() };
-        let held = |var| !captured.is_null() && form.hwnd_by_var(var) == Some(captured);
-        let direction = if held(left) {
-            Some(-1)
-        } else if held(right) {
-            Some(1)
-        } else {
-            None
-        };
-        self.step(direction, Instant::now())
+    /// Call this when an arrow is clicked and has scrolled one step; the click
+    /// on a picture arrives while the button is still down. Returns whether
+    /// it is held, so that quick drawing is enough until it is released.
+    pub fn press(&mut self, direction: isize) -> bool {
+        let now = Instant::now();
+        self.pressed = left_button_down().then_some((direction, now, now));
+        self.pressed.is_some()
     }
 
-    fn step(&mut self, direction: Option<isize>, now: Instant) -> HoldStep {
-        let Some(direction) = direction else {
-            return match self.pressed.take() {
-                Some(_) => HoldStep::Released,
-                None => HoldStep::Idle,
-            };
+    /// Call this in the window's message loop.
+    pub fn poll(&mut self) -> HoldStep {
+        self.step(left_button_down(), Instant::now())
+    }
+
+    fn step(&mut self, down: bool, now: Instant) -> HoldStep {
+        let Some((direction, start, last)) = self.pressed.as_mut() else {
+            return HoldStep::Idle;
         };
-        let Some((_, start, last)) = self.pressed.as_mut() else {
-            self.pressed = Some((direction, now, now));
-            self.used = true;
-            return HoldStep::Scroll(direction);
-        };
-        let held = now - *start;
-        let pause = match held.as_millis() {
+        if !down {
+            self.pressed = None;
+            return HoldStep::Released;
+        }
+        let pause = match (now - *start).as_millis() {
             0..500 => return HoldStep::Idle,
             500..1000 => 100,
             1000..2000 => 10,
@@ -706,13 +684,18 @@ impl HoldScroll {
             return HoldStep::Idle;
         }
         *last = now;
-        HoldStep::Scroll(direction)
+        HoldStep::Scroll(*direction)
     }
+}
 
-    /// The button's click arrives after the release: `true` when holding it
-    /// has already scrolled.
-    pub fn take_used(&mut self) -> bool {
-        std::mem::take(&mut self.used)
+fn left_button_down() -> bool {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_SWAPBUTTON};
+    unsafe {
+        let swapped = GetSystemMetrics(SM_SWAPBUTTON) != 0;
+        GetAsyncKeyState(i32::from(if swapped { VK_RBUTTON } else { VK_LBUTTON })) < 0
     }
 }
 
@@ -720,6 +703,7 @@ impl HoldScroll {
 pub struct MenuCommandHost<'a> {
     pub form: &'a NativeForm,
     pub icons: IconContext<'a>,
+    pub allocator: Option<&'a GuidAllocator>,
     pub panel: &'a MenuPanel,
     pub guid: &'a str,
     pub name: &'a str,
@@ -727,6 +711,8 @@ pub struct MenuCommandHost<'a> {
     pub icon: &'a str,
     /// `$LBFRESHPRODCHAIN` in the Factory editor.
     pub chain: Option<&'a str>,
+    /// A new chain is unlocked like the edited object (54791).
+    pub triggers: &'a TriggerState,
 }
 
 impl MenuCommandHost<'_> {
@@ -740,10 +726,9 @@ impl MenuCommandHost<'_> {
             ..
         } = self.icons;
         let layout = menu_layout(resources);
-        let files = custom_files(&layout);
         let selected = self.panel.selected_guid().unwrap_or("");
         let selected_name = texts.text_for_id(selected);
-        let template = template_of(&self.icons, &files, selected);
+        let template = template_of(&self.icons, selected);
         let is_menu = matches!(template.as_str(), "ProductionChain" | "ConstructionCategory");
         let gt = |text: &str| translate(lang, text);
         let set = |var: &str, text: &str, enabled: bool| {
@@ -760,8 +745,9 @@ impl MenuCommandHost<'_> {
         if is_menu {
             let text = format!("{}\"{selected_name}\"", gt("Clone and edit menu object "));
             set("$M_BM_EDITMENU", &text, true);
-            let icon = icon_of(&self.icons, &files, selected)
-                .and_then(|icon| crate::iteminfo_ui::resolve_icon_path(resources, &icon))
+            let icon = self
+                .icons
+                .icon_file(selected)
                 .and_then(|path| crate::native::scale_file_to_hbitmap(&path, 32, 32));
             if let (Some(icon), Some(id)) = (icon, self.form.menu_items.get("$M_BM_EDITMENU")) {
                 pictures.push((*id, icon));
@@ -814,78 +800,41 @@ impl MenuCommandHost<'_> {
             .show_menu_var_with_bitmaps("$MBUILDMENUCONTEXT", true, &pictures)
     }
 
-    /// `CHECKCUSTOMMENU` (71764–71795): run a command of that menu. Returns
-    /// whether the menus have to be read again.
+    /// `CHECKCUSTOMMENU` (71764–71795): run a command of that menu. After
+    /// `true` the editor calls [`custom_menus_changed`].
     pub fn run(&self, command: &str) -> bool {
-        let resources = self.icons.resources;
-        let context = || {
-            BuildMenuContext::from_resources(resources, self.icons.lang)
-                .with_objects(&self.icons)
-        };
-        let layout = menu_layout(resources);
-        let selected = self.panel.selected_guid().unwrap_or("").to_owned();
-        let menu_window = |force: Option<&str>, new: bool| {
-            crate::buildmenu_ui::create_new_menu(
-                resources,
-                self.icons.lang,
-                context(),
-                NewMenuOptions {
-                    parent: Some(self.form.hwnd),
-                    host_menu: self.panel.menu.clone(),
-                    host_item: selected.clone(),
-                    force_guid: force.map(str::to_owned),
-                    exclusive: false,
-                    new,
-                    current_guid: self.guid.to_owned(),
-                    current_name: self.name.to_owned(),
-                    current_icon: Some(self.icon.to_owned()),
-                    fallback_position: self.panel.selected_position() as i64,
-                    insert_mode: self.panel.mode,
-                },
-            )
-            .needs_refresh()
-        };
-        let chain_window = |force: Option<&str>, new: bool| {
-            crate::buildmenu_ui::create_new_prod_chain(
-                resources,
-                self.icons.lang,
-                context(),
-                NewProdChainOptions {
-                    parent: Some(self.form.hwnd),
-                    host_menu: self.panel.menu.clone(),
-                    host_item: selected.clone(),
-                    force_guid: force.map(str::to_owned),
-                    exclusive: false,
-                    new,
-                    current_guid: self.guid.to_owned(),
-                    current_name: self.name.to_owned(),
-                    current_icon: Some(self.icon.to_owned()),
-                    rchain: self.chain.unwrap_or("").to_owned(),
-                    fallback_position: self.panel.selected_position() as i64,
-                    insert_mode: self.panel.mode,
-                    app_mode_factory: self.chain.is_some(),
-                },
-            )
-            .needs_refresh()
+        use CustomAssetKind::{Chain, Menu};
+        let layout = menu_layout(self.icons.resources);
+        let selected = self.panel.selected_guid().unwrap_or("");
+        let open = |kind, force: Option<&str>| {
+            let options = CustomWindowOptions {
+                kind,
+                host_menu: self.panel.menu.clone(),
+                host_item: selected.to_owned(),
+                force_guid: force.map(str::to_owned),
+                new: force.is_none() && custom_count(&layout, kind) == 0,
+                current_guid: self.guid.to_owned(),
+                current_name: self.name.to_owned(),
+                current_icon: self.icon.to_owned(),
+                chain: self.chain.map(str::to_owned),
+                fallback_position: self.panel.selected_position(),
+                insert_mode: self.panel.mode,
+                triggers: self.triggers.clone(),
+            };
+            open_custom_window(self.icons, self.allocator, self.form.hwnd, options)
         };
         match command {
-            "$M_BM_ADDSUBMENU" => menu_window(Some(self.guid), false),
-            "$M_BM_ADDPRODCHAIN" => chain_window(Some(self.guid), false),
-            "$M_BM_EDITMENU" => {
-                match template_of(&self.icons, &custom_files(&layout), &selected).as_str() {
-                    "ProductionChain" => chain_window(Some(&selected), false),
-                    "ConstructionCategory" => menu_window(Some(&selected), false),
-                    _ => false,
-                }
-            }
-            "$M_BM_SUBMENUS" => {
-                menu_window(None, custom_count(&layout, CustomAssetKind::Menu) == 0)
-            }
-            "$M_BM_PRODCHAINS" => {
-                chain_window(None, custom_count(&layout, CustomAssetKind::Chain) == 0)
-            }
+            "$M_BM_ADDSUBMENU" => open(Menu, Some(self.guid)),
+            "$M_BM_ADDPRODCHAIN" => open(Chain, Some(self.guid)),
+            "$M_BM_EDITMENU" => match template_of(&self.icons, selected).as_str() {
+                "ProductionChain" => open(Chain, Some(selected)),
+                "ConstructionCategory" => open(Menu, Some(selected)),
+                _ => false,
+            },
+            "$M_BM_SUBMENUS" => open(Menu, None),
+            "$M_BM_PRODCHAINS" => open(Chain, None),
             "$M_BM_DELCUSTOMMENU" => {
-                buildmenu::delete_custom_menu(&layout, &self.panel.menu, &selected)
+                buildmenu::delete_custom_menu(&layout, &self.panel.menu, selected)
                     .is_ok_and(|report| report.chains_updated || report.menus_updated)
             }
             _ => false,
@@ -895,9 +844,7 @@ impl MenuCommandHost<'_> {
 
 /// Number of the user's own menus or chains.
 fn custom_count(layout: &BuildMenuLayout, kind: CustomAssetKind) -> usize {
-    let names = buildmenu::NameTable::new();
-    buildmenu::get_custom_mods(layout, kind, kind.template_filter(), &names, None, true)
-        .map_or(0, |list| list.count())
+    buildmenu::custom_assets(layout, kind).map_or(0, |list| list.len())
 }
 
 #[cfg(test)]
@@ -955,17 +902,16 @@ mod tests {
         let mut hold = HoldScroll::default();
         let start = Instant::now();
         let at = |ms| start + Duration::from_millis(ms);
-        assert_eq!(hold.step(Some(1), at(0)), HoldStep::Scroll(1));
-        assert_eq!(hold.step(Some(1), at(400)), HoldStep::Idle);
-        assert_eq!(hold.step(Some(1), at(500)), HoldStep::Scroll(1));
-        assert_eq!(hold.step(Some(1), at(550)), HoldStep::Idle);
-        assert_eq!(hold.step(Some(1), at(600)), HoldStep::Scroll(1));
-        assert_eq!(hold.step(Some(1), at(1010)), HoldStep::Scroll(1));
-        assert_eq!(hold.step(Some(1), at(1020)), HoldStep::Scroll(1));
-        assert_eq!(hold.step(None, at(1030)), HoldStep::Released);
-        assert_eq!(hold.step(None, at(1040)), HoldStep::Idle);
-        assert!(hold.take_used());
-        assert!(!hold.take_used());
+        assert_eq!(hold.step(true, at(0)), HoldStep::Idle);
+        hold.pressed = Some((1, start, start));
+        assert_eq!(hold.step(true, at(400)), HoldStep::Idle);
+        assert_eq!(hold.step(true, at(500)), HoldStep::Scroll(1));
+        assert_eq!(hold.step(true, at(550)), HoldStep::Idle);
+        assert_eq!(hold.step(true, at(600)), HoldStep::Scroll(1));
+        assert_eq!(hold.step(true, at(1010)), HoldStep::Scroll(1));
+        assert_eq!(hold.step(true, at(1020)), HoldStep::Scroll(1));
+        assert_eq!(hold.step(false, at(1030)), HoldStep::Released);
+        assert_eq!(hold.step(false, at(1040)), HoldStep::Idle);
     }
 
     #[test]

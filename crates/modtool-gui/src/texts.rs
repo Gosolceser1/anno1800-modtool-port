@@ -14,7 +14,7 @@ use quick_xml::Reader;
 use quick_xml::events::Event;
 
 /// `GUID -> localized text` dictionary (TEXTFORID).
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct GameTexts {
     map: HashMap<String, String>,
 }
@@ -165,18 +165,6 @@ impl GameTexts {
             None if id == "0" => String::new(),
             None => id.to_owned(),
         }
-    }
-
-    /// Add or replace the text of an object made in this program.
-    pub fn insert(&mut self, guid: impl Into<String>, text: impl Into<String>) {
-        self.map.insert(guid.into(), text.into());
-    }
-
-    /// All `(GUID, text)` entries.
-    pub fn iter(&self) -> impl Iterator<Item = (&str, &str)> {
-        self.map
-            .iter()
-            .map(|(guid, text)| (guid.as_str(), text.as_str()))
     }
 
     /// Whether an explicit text exists for this GUID.

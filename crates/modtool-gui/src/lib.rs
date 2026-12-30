@@ -44,6 +44,7 @@ pub mod clonefarmfield_ui;
 pub mod collectguids_ui;
 pub mod createmod_ui;
 pub mod cropsession_ui;
+pub mod custommenu_ui;
 pub mod demand_ui;
 pub mod dialogs;
 pub mod docklands_app;

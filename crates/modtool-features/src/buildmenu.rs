@@ -946,7 +946,7 @@ pub fn strip_modgraphics_prefix(layout: &BuildMenuLayout, raw: &str) -> String {
 pub struct AssetFiles {
     dirs: Vec<PathBuf>,
     prefer_mods: bool,
-    /// `<Asset>` text by GUID, used before the folders.
+    /// `<Asset>` text by GUID, for objects without a file.
     objects: std::collections::HashMap<String, String>,
 }
 
@@ -984,18 +984,21 @@ impl AssetFiles {
         &self.dirs
     }
 
-    /// Serve object `guid` from memory (`asset` is its `<Asset>` element), for
-    /// callers that already have the game's `assets.xml` loaded.
+    /// Serve object `guid` from memory when there is no file (`asset` is its
+    /// `<Asset>` element), for callers that have the game's `assets.xml`.
     pub fn insert_object(&mut self, guid: &str, asset: impl Into<String>) {
         self.objects.insert(normalize_guid(guid), asset.into());
     }
 
     /// The parsed file (or in-memory object) of `guid`.
     fn document(&self, guid: &str) -> Result<Option<Document>, BuildMenuError> {
-        if let Some(asset) = self.objects.get(&normalize_guid(guid)) {
-            return parse_text(&format!("<ModOps><ModOp>{asset}</ModOp></ModOps>")).map(Some);
+        if let Some(path) = self.resolve(guid) {
+            return parse_document(&path).map(Some);
         }
-        self.resolve(guid).as_deref().map(parse_document).transpose()
+        self.objects
+            .get(&normalize_guid(guid))
+            .map(|asset| parse_text(&format!("<ModOps><ModOp>{asset}</ModOp></ModOps>")))
+            .transpose()
     }
 
     /// Resolve a GUID to an existing asset wrapper file.
@@ -1721,21 +1724,23 @@ fn modop_item_assets(doc: &Document, modop: NodeId) -> Vec<String> {
     values
 }
 
-/// `MENUINUSE($MENUXML, $MOD)` (75657–75665): true when the menu XML
-/// contains a `ModOp` with an `Item/Building` equal to `guid`.
-///
-/// A missing file yields `false` (the original `_XMLFILEOPEN` failure path).
-pub fn menu_in_use(menu_xml: &Path, guid: &str) -> Result<bool, BuildMenuError> {
-    let guid = guid.trim();
-    if guid.is_empty() || !menu_xml.exists() {
-        return Ok(false);
+/// The menus into which the custom menu or chain `guid` is inserted
+/// (`UNHOOKMENU` 75602–75611, `MENUINUSE` 75657); none without a file.
+pub fn host_menus(menu_xml: &Path, guid: &str) -> Result<Vec<String>, BuildMenuError> {
+    if !menu_xml.exists() {
+        return Ok(Vec::new());
     }
     let doc = parse_document(menu_xml)?;
-    Ok(doc.descendants_named(doc.root(), "ModOp").any(|modop| {
-        modop_item_buildings(&doc, modop)
-            .iter()
-            .any(|building| building == guid)
-    }))
+    let mut hosts: Vec<String> = Vec::new();
+    for modop in doc.descendants_named(doc.root(), "ModOp") {
+        if modop_item_buildings(&doc, modop).iter().any(|item| item == guid)
+            && let Some(host) = doc.attr(modop, "GUID").map(|host| host.trim().to_owned())
+            && !hosts.contains(&host)
+        {
+            hosts.push(host);
+        }
+    }
+    Ok(hosts)
 }
 
 /// Report of [`unhook_menu`].
@@ -1844,6 +1849,71 @@ fn modop_trigger_references(doc: &Document, modop: NodeId, guid: &str) -> bool {
     false
 }
 
+/// Whether `modop` belongs to the custom menu or chain `guid`: its
+/// definition, the places it is inserted at and its triggers.
+fn modop_belongs_to(doc: &Document, modop: NodeId, guid: &str) -> bool {
+    let mentions = |items: Vec<String>| items.iter().any(|item| item == guid);
+    modop_defines_asset(doc, modop, guid)
+        || mentions(modop_item_buildings(doc, modop))
+        || mentions(modop_item_assets(doc, modop))
+        || modop_trigger_references(doc, modop, guid)
+}
+
+/// `$BTMENUSAVE` (75891–75916 / 76358–76384): add the ModOps of the chosen
+/// menus or chains to the mod `<sorter><name>`, like WatchDog's
+/// `AddModToPck`, in the game's mod folder and in `new_mods`. Older versions
+/// of the same objects are replaced.
+pub fn export_custom_assets(
+    layout: &BuildMenuLayout,
+    kind: CustomAssetKind,
+    guids: &[String],
+    name: &str,
+) -> Result<PathBuf, BuildMenuError> {
+    let name = clean_string(name);
+    if name.is_empty() {
+        return Err(BuildMenuError::Invalid("no mod name".to_owned()));
+    }
+    let folder = format!("{}{name}", layout.sorter_prefix);
+    let mod_dir = layout.mods_root.join(&folder);
+    let target_path = mod_dir.join(ASSET_RELATIVE_PATH);
+    let source = parse_document(&layout.custom_assets_path(kind))?;
+    let mut target = if target_path.exists() {
+        parse_document(&target_path)?
+    } else {
+        document_from_modops()?
+    };
+    let root = root_modops(&target)?;
+    let of = |doc: &Document| -> Vec<NodeId> {
+        doc.descendants_named(doc.root(), "ModOp")
+            .filter(|modop| {
+                guids
+                    .iter()
+                    .any(|guid| modop_belongs_to(doc, *modop, guid))
+            })
+            .collect()
+    };
+    for modop in of(&target) {
+        target.remove(modop)?;
+    }
+    for modop in of(&source) {
+        let copy = import_subtree(&source, modop, &mut target)?;
+        target.append_child(root, copy)?;
+    }
+    write_document(&target_path, &target)?;
+    let tag = match kind {
+        CustomAssetKind::Menu => "CustMenu",
+        CustomAssetKind::Chain => "ProdChain",
+    };
+    write_text_file(
+        &mod_dir.join("modtool.tag"),
+        &format!("[ModTool]\r\n{tag}\r\n"),
+    )?;
+    let copy = layout.target_dir().join(&folder);
+    crate::modmanager::copy_dir_merge(&mod_dir, &copy)
+        .map_err(|error| BuildMenuError::Invalid(error.to_string()))?;
+    Ok(mod_dir)
+}
+
 /// Report of [`delete_custom_asset`].
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct DeleteCustomAssetReport {
@@ -1877,20 +1947,10 @@ pub fn delete_custom_asset(
     let path = layout.custom_assets_path(kind);
     if path.exists() {
         let mut doc = parse_document(&path)?;
-        let mut removals = Vec::new();
-        for modop in doc.descendants_named(doc.root(), "ModOp") {
-            let defines = modop_defines_asset(&doc, modop, guid);
-            let item_building = modop_item_buildings(&doc, modop)
-                .iter()
-                .any(|building| building == guid);
-            let item_asset = modop_item_assets(&doc, modop)
-                .iter()
-                .any(|asset| asset == guid);
-            let trigger = modop_trigger_references(&doc, modop, guid);
-            if defines || item_building || item_asset || trigger {
-                removals.push(modop);
-            }
-        }
+        let removals: Vec<NodeId> = doc
+            .descendants_named(doc.root(), "ModOp")
+            .filter(|modop| modop_belongs_to(&doc, *modop, guid))
+            .collect();
         report.modops_removed = removals.len();
         for modop in removals {
             doc.remove(modop)?;
@@ -3379,155 +3439,59 @@ pub fn new_prodchain_load(
 // Custom-asset list (NEWMENU_GETMODS / NEWPRODCHAINS_GETMODS)
 // ---------------------------------------------------------------------------
 
-/// One entry of the "Custom menus" list view in the new-menu and new-chain
-/// dialogs.
+/// `CREATEMODROOT` (55975): the empty mod for the user's own menus or chains,
+/// unless it exists already.
+pub fn create_custom_mod(
+    layout: &BuildMenuLayout,
+    kind: CustomAssetKind,
+) -> Result<(), BuildMenuError> {
+    let path = layout.custom_assets_path(kind);
+    if path.exists() {
+        return Ok(());
+    }
+    write_document(&path, &document_from_modops()?)?;
+    let tag = layout.custom_mod_dir(kind).join("modtool.tag");
+    write_text_file(&tag, "[ModTool]\r\n\r\n\r\n")
+}
+
+/// One of the user's own menus or chains.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CustomAssetEntry {
-    /// `Values/Standard/GUID` of the asset.
     pub guid: String,
-    /// `TEXTFORID(guid)` (display name; GUID when no dictionary entry).
-    pub name: String,
-    /// `"0Menus"` or `"0Chains"` (the third list-view column).
-    pub folder: &'static str,
-    /// True when a `ModOp[Item/Building=<guid>]` exists, i.e. the custom
-    /// asset is currently inserted into a menu (`COLORCTRL` in the original).
+    /// Whether a menu contains it (`//ModOp[Item/Building=<guid>]`).
     pub used: bool,
 }
 
-/// Result of [`get_custom_mods`].
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-pub struct CustomModsList {
-    /// Custom assets whose template matches the filter, in aggregate file
-    /// order.
-    pub entries: Vec<CustomAssetEntry>,
-    /// `TEXTFORID(guid) | guid | folder` list-view rows.
-    pub row_texts: Vec<String>,
-}
-
-impl CustomModsList {
-    /// Number of matching custom assets (`$COUNT_ONLY` return value).
-    pub fn count(&self) -> usize {
-        self.entries.len()
-    }
-}
-
-fn modop_building_guids(doc: &Document) -> HashSet<String> {
-    let mut used = HashSet::new();
-    for modop in doc.descendants_named(doc.root(), "ModOp") {
-        used.extend(modop_item_buildings(doc, modop));
-    }
-    used
-}
-
-fn count_assets_with_template(doc: &Document, template_filter: &str) -> usize {
-    doc.descendants_named(doc.root(), "Asset")
-        .filter(|asset| {
-            child_text(doc, *asset, "Template").as_deref() == Some(template_filter)
-                && asset_standard_guid(doc, *asset).is_some()
-        })
-        .count()
-}
-
-fn custom_mod_count(
+/// `NEWMENU_GETMODS` (76548–76571) / `NEWPRODCHAINS_GETMODS` (76644–76665):
+/// the objects in `mods/<sorter>0Menus` or `0Chains`.
+///
+/// The original compares two flat lists and finds nothing when one object has
+/// no template; here every object is looked at by itself.
+pub fn custom_assets(
     layout: &BuildMenuLayout,
     kind: CustomAssetKind,
-) -> Result<usize, BuildMenuError> {
+) -> Result<Vec<CustomAssetEntry>, BuildMenuError> {
     let path = layout.custom_assets_path(kind);
     if !path.exists() {
-        return Ok(0);
+        return Ok(Vec::new());
     }
     let doc = parse_document(&path)?;
-    Ok(count_assets_with_template(&doc, kind.template_filter()))
-}
-
-/// `NEWMENU_GETMODS` (76548–76571) / `NEWPRODCHAINS_GETMODS` (76644–76665).
-///
-/// Reads `mods/<sorter><folder>/data/config/export/main/asset/assets.xml`
-/// (or `mod_root` when given), inspects every `<Asset>` individually and
-/// returns those whose `<Template>` equals `template_filter`, in document
-/// order.  `used` mirrors `//ModOp[Item/Building="<guid>"]` (colouring the
-/// list row); `row_texts` mirrors the `TEXTFORID(guid)|guid|folder` rows.
-///
-/// Fixed defect: the original fetched `//Asset/Values/Standard/GUID` and
-/// `//Asset/Template` as two flat lists and returned an empty result when
-/// their lengths differed (for example when one asset lacked `<Template>`).
-/// The port pairs template and GUID on the same `<Asset>`.
-pub fn get_custom_mods(
-    layout: &BuildMenuLayout,
-    kind: CustomAssetKind,
-    template_filter: &str,
-    names: &NameTable,
-    mod_root: Option<&Path>,
-    count_only: bool,
-) -> Result<CustomModsList, BuildMenuError> {
-    let root = mod_root.unwrap_or(&layout.mods_root);
-    let path = root
-        .join(format!("{}{}", layout.sorter_prefix, kind.folder()))
-        .join(ASSET_RELATIVE_PATH);
-    let mut list = CustomModsList::default();
-    if !path.exists() {
-        return Ok(list);
-    }
-    let doc = parse_document(&path)?;
-    let used = modop_building_guids(&doc);
-    for asset in doc.descendants_named(doc.root(), "Asset") {
-        if child_text(&doc, asset, "Template").as_deref() != Some(template_filter) {
-            continue;
-        }
-        let Some(guid) = asset_standard_guid(&doc, asset) else {
-            continue;
-        };
-        if guid.is_empty() {
-            continue;
-        }
-        let name = names.text_for_id(&guid);
-        let entry = CustomAssetEntry {
-            name: name.clone(),
+    let used: HashSet<String> = doc
+        .descendants_named(doc.root(), "ModOp")
+        .flat_map(|modop| modop_item_buildings(&doc, modop))
+        .collect();
+    Ok(doc
+        .descendants_named(doc.root(), "Asset")
+        .filter(|asset| {
+            child_text(&doc, *asset, "Template").as_deref() == Some(kind.template_filter())
+        })
+        .filter_map(|asset| asset_standard_guid(&doc, asset))
+        .filter(|guid| !guid.is_empty())
+        .map(|guid| CustomAssetEntry {
             used: used.contains(&guid),
-            folder: kind.folder(),
-            guid: guid.clone(),
-        };
-        if !count_only {
-            list.row_texts
-                .push(format!("{name}|{guid}|{}", kind.folder()));
-        }
-        list.entries.push(entry);
-    }
-    Ok(list)
-}
-
-/// `NEWMENU_GETMODS` with its default `"ConstructionCategory"` filter.
-pub fn new_menu_get_mods(
-    layout: &BuildMenuLayout,
-    names: &NameTable,
-    mod_root: Option<&Path>,
-    count_only: bool,
-) -> Result<CustomModsList, BuildMenuError> {
-    get_custom_mods(
-        layout,
-        CustomAssetKind::Menu,
-        CustomAssetKind::Menu.template_filter(),
-        names,
-        mod_root,
-        count_only,
-    )
-}
-
-/// `NEWPRODCHAINS_GETMODS` with its default `"ProductionChain"` filter.
-pub fn new_prodchains_get_mods(
-    layout: &BuildMenuLayout,
-    names: &NameTable,
-    mod_root: Option<&Path>,
-    count_only: bool,
-) -> Result<CustomModsList, BuildMenuError> {
-    get_custom_mods(
-        layout,
-        CustomAssetKind::Chain,
-        CustomAssetKind::Chain.template_filter(),
-        names,
-        mod_root,
-        count_only,
-    )
+            guid,
+        })
+        .collect())
 }
 
 // ---------------------------------------------------------------------------
@@ -4078,31 +4042,6 @@ pub fn new_menu_write_file(
     })
 }
 
-/// `BTINSERT` flow of `CREATENEWMENU` (76011–76039): unhook the previous
-/// insertion of `id` from the host menu, then write/insert the menu.
-///
-/// The dialog re-allocates a GUID when the user changed the name before
-/// inserting; that mapping step is GUI-side (and can be done with
-/// `GuidRegistry`/the caller's allocator).
-pub fn insert_new_menu(
-    layout: &BuildMenuLayout,
-    write: &NewMenuWrite<'_>,
-    icons: &IconTable,
-) -> Result<NewMenuWriteReport, BuildMenuError> {
-    if let Some(host) = write
-        .insert_menu
-        .map(str::trim)
-        .filter(|host| !host.is_empty() && *host != "0")
-    {
-        unhook_menu(
-            &layout.custom_assets_path(CustomAssetKind::Menu),
-            write.id,
-            Some(host),
-        )?;
-    }
-    new_menu_write_file(layout, write, icons)
-}
-
 /// Report of [`new_prodchain_write_file`].
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct NewProdChainWriteReport {
@@ -4253,26 +4192,6 @@ pub fn new_prodchain_write_file(
         trigger_modops_removed: stale_triggers,
         trigger_modops_merged,
     })
-}
-
-/// `BTINSERT` flow of `CREATENEWPRODCHAIN` (76468–76491): unhook then write.
-pub fn insert_new_prodchain(
-    layout: &BuildMenuLayout,
-    write: &NewProdChainWrite<'_>,
-    icons: &IconTable,
-) -> Result<NewProdChainWriteReport, BuildMenuError> {
-    if let Some(host) = write
-        .insert_menu
-        .map(str::trim)
-        .filter(|host| !host.is_empty() && *host != "0")
-    {
-        unhook_menu(
-            &layout.custom_assets_path(CustomAssetKind::Chain),
-            write.id,
-            Some(host),
-        )?;
-    }
-    new_prodchain_write_file(layout, write, icons)
 }
 
 // ---------------------------------------------------------------------------
@@ -5816,175 +5735,4 @@ pub fn output_production_chain(
         t_all_file,
         template: template_name,
     })
-}
-
-// ---------------------------------------------------------------------------
-// CHECKCUSTOMMENU (context-menu command dispatch)
-// ---------------------------------------------------------------------------
-
-/// Context-menu commands handled by `CHECKCUSTOMMENU` (71764–71795).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
-pub enum CustomMenuCommand {
-    /// `M_BM_DELCUSTOMMENU`: delete the clicked custom object from host menus.
-    DeleteCustomMenu,
-    /// `M_BM_ADDSUBMENU`: open the new-menu dialog for a new submenu that
-    /// contains the current editor object.
-    AddSubMenu,
-    /// `M_BM_ADDPRODCHAIN`: open the new-chain dialog for a new chain that
-    /// contains the current editor object.
-    AddProdChain,
-    /// `M_BM_EDITMENU`: edit the clicked custom object (submenu or chain).
-    EditMenu,
-    /// `M_BM_SUBMENUS`: open the new-menu dialog with an empty menu (or the
-    /// current object when custom menus exist).
-    SubMenus,
-    /// `M_BM_PRODCHAINS`: open the new-chain dialog with an empty chain (or the
-    /// current object when custom chains exist).
-    ProdChains,
-}
-
-/// Dialog intent produced by [`check_custom_menu_command`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct CustomMenuPlan {
-    /// Which dialog to open (`CREATENEWMENU` / `CREATENEWPRODCHAIN`).
-    pub kind: CustomAssetKind,
-    /// `$HOSTMENU`: the menu currently open in the preview (`IBUILDMENUGUID`).
-    pub host_menu: String,
-    /// `$HOSTITEM`: the clicked preview button (`$MENUARR[$LASTBUTTONPRESSED]`).
-    pub host_item: String,
-    /// `$FORCEGUID`: object whose `BuildingList`/tier data is loaded into the
-    /// dialog; `None` means `0` (load `$IGUID`).
-    pub force_guid: Option<String>,
-    /// `$NEW`: true → start with an empty object; false → load the object.
-    pub new: bool,
-    /// `$EXCLUSIVE`: true → use `$G_ME_MENUMODE`/`ME_*` state (exclusive mode).
-    pub exclusive: bool,
-    /// Template filter for the custom-menus list.
-    pub template_filter: &'static str,
-    /// `$IGUID`: the current editor object.
-    pub current_object: String,
-}
-
-/// Outcome of [`check_custom_menu_command`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub enum CustomMenuOutcome {
-    /// `DELCUSTOMMENU` ran; refresh the build menus when either aggregate was
-    /// updated (the original returned `$N_UPDATE_BUILDMENU`).
-    Deleted(DeleteCustomMenuReport),
-    /// Open the new-menu/new-chain dialog described by the plan.
-    Plan(CustomMenuPlan),
-    /// Nothing to do (unknown template for `EditMenu`, empty selection, ...).
-    Nothing,
-}
-
-impl CustomMenuOutcome {
-    /// True when the caller should refresh the build-menu database and
-    /// preview (`CHECKBUILDMENU` 67587–67590 checks
-    /// `CHECKCUSTOMMENU($NMSG) = $N_UPDATE_BUILDMENU`).
-    pub fn needs_refresh(&self) -> bool {
-        matches!(
-            self,
-            CustomMenuOutcome::Deleted(report) if report.chains_updated || report.menus_updated
-        )
-    }
-}
-
-/// `CHECKCUSTOMMENU($NMSG)` (71764–71795).
-///
-/// The context-menu click itself belongs to the GUI; this function maps the
-/// chosen [`CustomMenuCommand`] to real data changes or a [`CustomMenuPlan`]
-/// for the modal dialog:
-///
-/// * `DeleteCustomMenu` → runs [`delete_custom_menu`] with `host_menu` and
-///   `selected_object` (`$MENUARR[$LASTBUTTONPRESSED]`).
-/// * `AddSubMenu` / `AddProdChain` → plan with `host_item = selected_object`,
-///   `force_guid = Some(current_object)` and `new =` no custom asset of that
-///   kind exists yet (the original calls `NEWMENU_GETMODS(..., 1) > 0` to
-///   choose `$NEW = 0` or `1`).
-/// * `EditMenu` → resolves `MODGETTEMPLATE(selected_object)`: a
-///   `ProductionChain` opens the chain dialog, a `ConstructionCategory` opens
-///   the menu dialog; both load the clicked object (`force_guid`).
-/// * `SubMenus` / `ProdChains` → plan with `force_guid = None` (`$FORCEGUID = 0`)
-///   and `new =` no custom asset exists yet.
-///
-/// An empty `selected_object` yields `Nothing` (the GUI would not have shown
-/// a context menu without a clicked button).
-pub fn check_custom_menu_command(
-    layout: &BuildMenuLayout,
-    assets: &AssetFiles,
-    command: CustomMenuCommand,
-    host_menu: &str,
-    selected_object: &str,
-    current_object: &str,
-) -> Result<CustomMenuOutcome, BuildMenuError> {
-    let host_menu = host_menu.trim();
-    let selected = selected_object.trim();
-    let current = current_object.trim();
-    if selected.is_empty()
-        && !matches!(
-            command,
-            CustomMenuCommand::SubMenus | CustomMenuCommand::ProdChains
-        )
-    {
-        return Ok(CustomMenuOutcome::Nothing);
-    }
-    let plan = |kind: CustomAssetKind,
-                force_guid: Option<&str>,
-                new: bool,
-                exclusive: bool|
-     -> CustomMenuOutcome {
-        CustomMenuOutcome::Plan(CustomMenuPlan {
-            kind,
-            host_menu: host_menu.to_owned(),
-            host_item: selected.to_owned(),
-            force_guid: force_guid.map(str::to_owned),
-            new,
-            exclusive,
-            template_filter: kind.template_filter(),
-            current_object: current.to_owned(),
-        })
-    };
-    match command {
-        CustomMenuCommand::DeleteCustomMenu => Ok(CustomMenuOutcome::Deleted(delete_custom_menu(
-            layout, host_menu, selected,
-        )?)),
-        CustomMenuCommand::AddSubMenu => {
-            let new = custom_mod_count(layout, CustomAssetKind::Menu)? == 0;
-            Ok(plan(
-                CustomAssetKind::Menu,
-                Some(current).filter(|value| !value.is_empty()),
-                new,
-                false,
-            ))
-        }
-        CustomMenuCommand::AddProdChain => {
-            let new = custom_mod_count(layout, CustomAssetKind::Chain)? == 0;
-            Ok(plan(
-                CustomAssetKind::Chain,
-                Some(current).filter(|value| !value.is_empty()),
-                new,
-                false,
-            ))
-        }
-        CustomMenuCommand::EditMenu => {
-            let template = assets.template(selected)?;
-            match template.as_deref() {
-                Some("ProductionChain") => {
-                    Ok(plan(CustomAssetKind::Chain, Some(selected), false, false))
-                }
-                Some("ConstructionCategory") => {
-                    Ok(plan(CustomAssetKind::Menu, Some(selected), false, false))
-                }
-                _ => Ok(CustomMenuOutcome::Nothing),
-            }
-        }
-        CustomMenuCommand::SubMenus => {
-            let new = custom_mod_count(layout, CustomAssetKind::Menu)? == 0;
-            Ok(plan(CustomAssetKind::Menu, None, new, false))
-        }
-        CustomMenuCommand::ProdChains => {
-            let new = custom_mod_count(layout, CustomAssetKind::Chain)? == 0;
-            Ok(plan(CustomAssetKind::Chain, None, new, false))
-        }
-    }
 }

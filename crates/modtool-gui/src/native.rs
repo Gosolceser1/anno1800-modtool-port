@@ -4954,17 +4954,20 @@ pub fn with_wide<T>(text: &str, f: impl FnOnce(*const u16) -> T) -> T {
     f(buffer.as_ptr())
 }
 
+/// The open 1600x692 editor window, null without one.
+pub(crate) fn editor_window() -> HWND {
+    let hwnd = EDITOR_WINDOW.with(Cell::get) as HWND;
+    if unsafe { IsWindow(hwnd) } == 0 {
+        return std::ptr::null_mut();
+    }
+    hwnd
+}
+
 /// `$G_GUI_X` / `$G_GUI_Y`: position of the visible 1600x692 editor window,
 /// on which the original centres its dialogs.
 pub fn editor_origin() -> Option<(i32, i32)> {
-    let hwnd = EDITOR_WINDOW.with(Cell::get) as HWND;
-    unsafe {
-        if hwnd.is_null() || IsWindow(hwnd) == 0 {
-            return None;
-        }
-        let mut rect: RECT = std::mem::zeroed();
-        (GetWindowRect(hwnd, &mut rect) != 0).then_some((rect.left, rect.top))
-    }
+    let mut rect: RECT = unsafe { std::mem::zeroed() };
+    (unsafe { GetWindowRect(editor_window(), &mut rect) } != 0).then_some((rect.left, rect.top))
 }
 
 /// Timer id of [`status`] on `$LBAPPTITLE`.
@@ -4998,7 +5001,7 @@ pub fn status(text: &str, clear_ms: u32) {
 
 /// Close every message by itself after this many milliseconds, so tests that
 /// run on screen do not wait for a click (`MODTOOL_TEST_POPUP_MS`).
-fn test_popup_ms() -> Option<u32> {
+pub(crate) fn test_popup_ms() -> Option<u32> {
     std::env::var("MODTOOL_TEST_POPUP_MS").ok()?.parse().ok()
 }
 
