@@ -20,8 +20,9 @@ use modtool_features::buildmenu::{
 use windows_sys::Win32::Foundation::{HWND, POINT};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetCapture;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, HWND_BOTTOM, PostQuitMessage, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SetForegroundWindow, SetWindowPos, WindowFromPoint,
+    GWL_STYLE, GetCursorPos, GetWindowLongPtrW, HWND_BOTTOM, PostQuitMessage, SWP_NOACTIVATE,
+    SWP_NOMOVE, SWP_NOSIZE, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, WS_CLIPSIBLINGS,
+    WindowFromPoint,
 };
 
 use crate::data::guid_allocator::{GuidAllocator, free_guid_with_extra};
@@ -274,10 +275,15 @@ impl<'a> CustomWindow<'a> {
         objects.control_set_image(&self.form, "$P2", "mb_right.png");
         self.form.listview_set_column_width(LIST, 0, 200);
         self.form.listview_set_column_width(LIST, 1, 100);
-        // The picture of the tree is behind its buttons.
+        // The picture of the tree is behind its buttons and the arrow, and does
+        // not paint over them.
         if let Some(back) = self.form.hwnd_by_var("$BMPBACK") {
             let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
-            unsafe { SetWindowPos(back, HWND_BOTTOM, 0, 0, 0, 0, flags) };
+            unsafe {
+                let style = GetWindowLongPtrW(back, GWL_STYLE) | WS_CLIPSIBLINGS as isize;
+                SetWindowLongPtrW(back, GWL_STYLE, style);
+                SetWindowPos(back, HWND_BOTTOM, 0, 0, 0, 0, flags);
+            }
         }
     }
 
