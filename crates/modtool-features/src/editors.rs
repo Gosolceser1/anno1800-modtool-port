@@ -663,13 +663,13 @@ pub fn parse_list_ids(text: &str) -> Vec<String> {
 
 // -- XML helpers ------------------------------------------------------------
 
-fn path_text(doc: &Document, from: NodeId, path: &[&str]) -> Option<String> {
+pub(crate) fn path_text(doc: &Document, from: NodeId, path: &[&str]) -> Option<String> {
     doc.find_path(from, path)
         .and_then(|node| doc.text_content(node))
         .map(|text| text.trim().to_owned())
 }
 
-fn path_node(doc: &Document, from: NodeId, path: &[&str]) -> Option<NodeId> {
+pub(crate) fn path_node(doc: &Document, from: NodeId, path: &[&str]) -> Option<NodeId> {
     doc.find_path(from, path)
 }
 
@@ -682,7 +682,11 @@ fn ensure_child(doc: &mut Document, parent: NodeId, name: &str) -> Result<NodeId
     Ok(node)
 }
 
-fn ensure_path(doc: &mut Document, from: NodeId, path: &[&str]) -> Result<NodeId, EditorError> {
+pub(crate) fn ensure_path(
+    doc: &mut Document,
+    from: NodeId,
+    path: &[&str],
+) -> Result<NodeId, EditorError> {
     let mut current = from;
     for name in path {
         current = ensure_child(doc, current, name)?;
@@ -690,7 +694,7 @@ fn ensure_path(doc: &mut Document, from: NodeId, path: &[&str]) -> Result<NodeId
     Ok(current)
 }
 
-fn remove_children_named(
+pub(crate) fn remove_children_named(
     doc: &mut Document,
     parent: NodeId,
     name: &str,
@@ -703,7 +707,7 @@ fn remove_children_named(
     Ok(had)
 }
 
-fn set_child_text(
+pub(crate) fn set_child_text(
     doc: &mut Document,
     parent: NodeId,
     name: &str,

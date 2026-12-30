@@ -2496,7 +2496,15 @@ impl App {
     }
 
     fn dispatch_main(&mut self, event: UiEvent) {
-        if self.history_event(&event) || event.window() != self.form.hwnd as isize {
+        if self.history_event(&event) {
+            return;
+        }
+        // A key press may name the control that has the focus.
+        if let UiEvent::Key { vk, ctrl, .. } = event {
+            self.handle_key(vk, ctrl);
+            return;
+        }
+        if event.window() != self.form.hwnd as isize {
             return;
         }
         match event {
@@ -2519,7 +2527,7 @@ impl App {
             }
             UiEvent::Command { id, code, .. } => self.handle_command(id, code),
             UiEvent::Notify { id, code, .. } => self.handle_notify(id, code),
-            UiEvent::Key { vk, ctrl, .. } => self.handle_key(vk, ctrl),
+            UiEvent::Key { .. } => {}
         }
     }
 
@@ -3571,6 +3579,7 @@ impl App {
         }
         crate::native::status(&translate(self.lang, "Saving..."), 0);
         let Some(bundle) = self.prepare_product_export() else {
+            crate::native::status("", 0);
             return;
         };
         let request = match self.create_mod_request_from_bundle(&bundle) {
@@ -3579,6 +3588,7 @@ impl App {
                 request
             }
             Err(error) => {
+                crate::native::status("", 0);
                 if self.opts.auto_save.is_none() {
                     message_box(
                         self.form.hwnd,
@@ -3591,6 +3601,7 @@ impl App {
             }
         };
         if let Some(path) = self.opts.auto_save.clone() {
+            crate::native::status("", 0);
             self.write_product_xml_file(&path, &bundle);
             return;
         }
