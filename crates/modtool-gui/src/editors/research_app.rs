@@ -338,8 +338,9 @@ impl ResearchApp {
             .change_settings(|settings| settings.research_bonus = bonus);
         let changed = self.editor.toggle_bonus_mods(bonus);
         self.check(changed);
-        self.show_objects();
         self.show_all();
+        // The new list has no selected row (70167).
+        self.show_objects();
     }
 
     fn pick_population(&mut self, crafting: bool) {
