@@ -522,19 +522,18 @@ fn pick_editor_file(owner: HWND, lang: Lang, current: &str) -> Option<PathBuf> {
 
 /// Right-click on `$BTFINDER` (52395-52400): choose the program that opens the
 /// XML of the current object.
-pub(crate) fn choose_text_editor(
-    owner: HWND,
-    lang: Lang,
-    resources: &Resources,
-) -> Result<(), SettingsError> {
+pub(crate) fn choose_text_editor(owner: HWND, lang: Lang, resources: &Resources) {
     let root = settings_app_root(resources);
-    let mut settings = Settings::load(&root)?.settings;
+    let mut settings = match Settings::load(&root) {
+        Ok(load) => load.settings,
+        Err(error) => return eprintln!("warning: {error}"),
+    };
     if let Some(path) = pick_editor_file(owner, lang, &settings.editor)
         && settings.set_editor_if_exists(&path)
+        && let Err(error) = settings.save(&root)
     {
-        settings.save(&root)?;
+        eprintln!("warning: {error}");
     }
-    Ok(())
 }
 
 fn open_file_dialog(owner: HWND, title: &str, filter: &str, initial: &str) -> Option<PathBuf> {

@@ -1,12 +1,21 @@
 //! Tool windows and folder helpers used by every editor.
 
+use std::fs;
+use std::path::Path;
+
+use modtool_anno::splitter::serialize_asset_xml;
+use modtool_core::asset_xml::{Document, NodeId};
+use modtool_features::translation::{GameTextDictionary, SaveLanguageInput};
+use modtool_mods::{Guid, ModMetadata};
 use windows_sys::Win32::Foundation::HWND;
 
 use crate::app::APP_TITLE;
 use crate::finder_ui::{FinderCatalog, FinderEntry};
 use crate::form::Lang;
 use crate::loader::LoadedCatalog;
-use crate::native::message_box;
+use crate::native::{NativeForm, message_box};
+use crate::object_icon::{DEFAULT_BACKDROP, IconContext};
+use crate::packaging::{ASSETS_XML_RELATIVE_PATH, LANGUAGE_TEXT_FILES, MODTOOL_TAG_FILE};
 use crate::resources::Resources;
 use crate::texts::GameTexts;
 
@@ -80,7 +89,7 @@ impl Tools<'_> {
         let mut unpacked = Vec::new();
         let mut show_manager = start_manager;
         loop {
-            let manager = mod_tools_manager(self.resources, self.lang);
+            let manager = mod_tools_manager(self.resources);
             let go_on = if show_manager {
                 crate::modman_ui::mod_manager(self.hwnd, self.lang, self.resources, manager)
             } else {
@@ -260,6 +269,58 @@ impl Tools<'_> {
         FinderCatalog::from_entries(entries, true)
     }
 
+    /// `QREFRESHLIST` (46973) for a list of an editor: the objects in some
+    /// `EditorFiles` folders as `Name|GUID` rows.
+    pub(crate) fn show_folders(&self, form: &NativeForm, list: &str, folders: &[&str]) {
+        let _wait = WaitCursor::new();
+        let hide = crate::quickload::hide_unsupported_setting(self.resources);
+        let compatible = crate::modman_ui::icon_compatibility(self.resources);
+        let mut rows: Vec<[String; 2]> = Vec::new();
+        for folder in folders {
+            let Some(folder) = self
+                .resources
+                .editor_files
+                .as_ref()
+                .map(|root| root.join(folder))
+            else {
+                continue;
+            };
+            for file in listed_files(&folder) {
+                let Some((guid, name)) = crate::product::parse_list_file_name(&file) else {
+                    continue;
+                };
+                if hide && !compatible.is_compatible(&guid) || rows.iter().any(|row| row[1] == guid)
+                {
+                    continue;
+                }
+                let mut text = if self.texts.contains(&guid) {
+                    self.texts.text_for_id(&guid)
+                } else {
+                    name
+                };
+                if is_mod_guid(&guid) {
+                    text.push_str(" (MOD)");
+                }
+                rows.push([text, guid]);
+            }
+        }
+        rows.sort_by_key(|row| row[0].to_lowercase());
+        form.listview_clear(list);
+        form.listview_clear_row_colors(list);
+        for row in &rows {
+            form.listview_add_row(list, row);
+        }
+        // UPDATELVICONS (43104)
+        for index in 0..form.listview_count(list) {
+            let guid = form.listview_cell(list, index, 1);
+            if !compatible.is_compatible(&guid) {
+                form.listview_set_row_color(list, index, 14_721_184);
+            } else if is_mod_guid(&guid) {
+                form.listview_set_row_color(list, index, 13_693_136);
+            }
+        }
+    }
+
     /// `SHOWINFOMSG("", $TEXT, $CLOSE, $COLOR)` (55416): closes by itself
     /// after `close_ms`; 0 waits for OK.
     pub(crate) fn info(&self, text: &str, close_ms: u32, color: u32) {
@@ -370,64 +431,260 @@ impl Tools<'_> {
             }
         }
     }
+}
 
-    /// `FINDTRIGGERS($GUID, $FORCE)` (63313) into the trigger panel state.
-    /// Without `force` a saved `_tTriggers` file is used; the search over all
-    /// asset pools and triggers shows "Searching...". `None`: keep the panel.
-    pub(crate) fn find_triggers(
-        &self,
-        guid: &str,
-        force: bool,
-        scope: crate::trigger_output::AssetPoolScope,
-        current: &crate::product::TriggerState,
-    ) -> Option<crate::product::TriggerState> {
-        let target = guid.trim().parse::<modtool_mods::Guid>().ok()?;
-        let root = trigger_editor_files(self.resources)?;
-        let store = crate::trigger_output::TriggerCacheStore::new(&root)
-            .with_base_guid(modtool_features::export::BASE_GUID_LOWEST);
-        let cached = !force && store.cache_path(target).is_file();
-        let mut progress = None;
-        let mut pools = Default::default();
-        if !cached {
-            let mut options = crate::infomsg_ui::ProgressOptions::main(
-                crate::form::translate(self.lang, "Searching..."),
-                "",
-            );
-            options.parent = Some(self.hwnd);
-            progress = crate::infomsg_ui::ProgressOverlay::open(&options, self.resources).ok();
-            if let Some(progress) = progress.as_mut() {
-                progress.set_percent(10);
-            }
-            pools = trigger_asset_pools(self.resources, scope).0;
-            if let Some(progress) = progress.as_mut() {
-                progress.set_percent(50);
-            }
+/// A separate copy of an asset to edit (`Temp\export\current\assets.xml`): the
+/// merged `EditorFiles\_tAll` file or, without it, the catalog entry.
+pub(crate) fn asset_copy(
+    loaded: &LoadedCatalog,
+    guid: &str,
+) -> Result<(Document, NodeId), String> {
+    let node = loaded
+        .find_object(guid)
+        .and_then(|record| {
+            loaded
+                .index
+                .node_for_record(record, &loaded.catalog.assets[record])
+        })
+        .ok_or_else(|| format!("FileNameFromID: {guid}"))?;
+    let xml = serialize_asset_xml(&loaded.document, node).map_err(|error| error.to_string())?;
+    let document = Document::parse(&xml).map_err(|error| error.to_string())?;
+    let node = document
+        .root_element()
+        .ok_or_else(|| "empty asset".to_owned())?;
+    Ok((document, node))
+}
+
+/// `Temp\export\current\assets.xml`, the file `$BTFINDER` opens in the text
+/// editor.
+pub(crate) fn write_current_asset(resources: &Resources, guid: &str, asset_xml: &str) {
+    if !crate::paths::uses_home() {
+        return;
+    }
+    let folder = crate::paths::home(resources).join("Temp/export/current");
+    let xml = format!(
+        "<ModOps>\r\n<ModOp GUID='{guid}' Type=\"Replace\" Path=\"/\">\r\n{asset_xml}\r\n</ModOp>\r\n</ModOps>\r\n"
+    );
+    if let Err(error) = fs::create_dir_all(&folder)
+        .and_then(|()| fs::write(folder.join("assets.xml"), xml))
+    {
+        eprintln!("warning: {}: {error}", folder.display());
+    }
+}
+
+/// `GETMODELID` (47529): the first asset, in the order of the `_tAll` file
+/// names, that uses this model file.
+pub(crate) fn model_guid_for_file(
+    loaded: &LoadedCatalog,
+    editor_files: Option<&Path>,
+    filename: &str,
+) -> Option<String> {
+    let document = &loaded.document;
+    let filename = filename.trim();
+    let mut guids: Vec<String> = document
+        .descendants_named(document.root_element()?, "Filename")
+        .filter(|&node| {
+            document
+                .text_content(node)
+                .is_some_and(|text| text.trim().eq_ignore_ascii_case(filename))
+        })
+        .filter_map(|node| {
+            let asset = document
+                .ancestors(node)
+                .find(|&parent| document.name(parent) == Some("Asset"))?;
+            document
+                .path_text(asset, &["Values", "Standard", "GUID"])
+                .map(|guid| guid.trim().to_owned())
+        })
+        .collect();
+    guids.sort_by_key(|guid| format!("{guid} ["));
+    guids
+        .iter()
+        .find(|guid| {
+            editor_files.is_some_and(|files| {
+                crate::clonefarmfield_ui::find_field_wrapper(files, guid, false).is_some()
+            })
+        })
+        .or(guids.first())
+        .cloned()
+}
+
+/// A mod with one cloned object (`MODCLONE` 57907): the folders of
+/// `CREATEMODROOT` (69417), `assets.xml`, `modtool.tag` and the language files
+/// with its name and `texts`. An older mod of that name is replaced. Returns
+/// the files written.
+pub(crate) fn write_object_mod(
+    mod_dir: &Path,
+    mod_type: &str,
+    xml: &[u8],
+    guid: &str,
+    name: &str,
+    texts: &[(&str, &str)],
+) -> Result<Vec<String>, String> {
+    let failed =
+        |path: &Path, error: std::io::Error| format!("cannot write {}: {error}", path.display());
+    if mod_dir.is_dir() {
+        fs::remove_dir_all(mod_dir).map_err(|error| failed(mod_dir, error))?;
+    } else if mod_dir.exists() {
+        fs::remove_file(mod_dir).map_err(|error| failed(mod_dir, error))?;
+    }
+    for folder in [
+        "data/config/export/main/asset",
+        "data/config/gui",
+        "data/modgraphics/icons",
+        "data/modgraphics/models",
+    ] {
+        let folder = mod_dir.join(folder);
+        fs::create_dir_all(&folder).map_err(|error| failed(&folder, error))?;
+    }
+    let id = Guid::parse(guid).map_err(|_| format!("invalid GUID {guid:?}"))?;
+    let tag = ModMetadata::new(mod_type).tag_contents(&[id]);
+    let mut files = vec![
+        ASSETS_XML_RELATIVE_PATH.to_owned(),
+        MODTOOL_TAG_FILE.to_owned(),
+    ];
+    for (file, bytes) in files.iter().zip([xml, tag.as_bytes()]) {
+        let path = mod_dir.join(file);
+        fs::write(&path, bytes).map_err(|error| failed(&path, error))?;
+    }
+    // SAVELANGUAGES (53899)
+    let input = SaveLanguageInput {
+        extra_entries: texts,
+        ..SaveLanguageInput::new("", name, "0", "0", guid, "0")
+    };
+    GameTextDictionary::new()
+        .save_languages_in_dir(&mod_dir.join("data/config/gui"), &input)
+        .map_err(|error| error.to_string())?;
+    files.extend(LANGUAGE_TEXT_FILES.map(|file| format!("data/config/gui/{file}")));
+    files.sort();
+    Ok(files)
+}
+
+fn is_mod_guid(guid: &str) -> bool {
+    modtool_features::editors::autoit_int(guid)
+        >= i64::from(modtool_features::export::BASE_GUID_LOWEST)
+}
+
+/// The object files of an `EditorFiles` folder: its `xml.List`, else what is
+/// in the folder.
+fn listed_files(folder: &std::path::Path) -> Vec<String> {
+    if let Ok(list) = std::fs::read_to_string(folder.join("xml.List")) {
+        return list
+            .lines()
+            .map(|line| line.trim().to_owned())
+            .filter(|line| !line.is_empty())
+            .collect();
+    }
+    std::fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter(|name| name.to_ascii_lowercase().ends_with(".xml"))
+        .collect()
+}
+
+/// `GETUSERVALUE` (70586) for one text; `None` when cancelled.
+pub(crate) fn ask_value(
+    seam: &mut crate::app::PickerSeam,
+    parent: HWND,
+    lang: Lang,
+    resources: &Resources,
+    info: &str,
+    default: &str,
+    centred: bool,
+) -> Option<String> {
+    use crate::dialogs::{GetUserValueOptions, get_user_value};
+    if let Some(value) = seam.picked.take() {
+        return Some(value).filter(|value| !value.is_empty());
+    }
+    let options = GetUserValueOptions {
+        info,
+        default,
+        clean: false,
+        style: if centred { 1 } else { -1 },
+        ..Default::default()
+    };
+    get_user_value(parent, lang, resources, &options)?
+        .single()
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
+}
+
+/// `CURSORWAIT` (69833): busy cursor until this value is dropped.
+pub(crate) struct WaitCursor(windows_sys::Win32::UI::WindowsAndMessaging::HCURSOR);
+
+impl WaitCursor {
+    pub(crate) fn new() -> Self {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{IDC_WAIT, LoadCursorW, SetCursor};
+        Self(unsafe { SetCursor(LoadCursorW(std::ptr::null_mut(), IDC_WAIT)) })
+    }
+}
+
+impl Drop for WaitCursor {
+    fn drop(&mut self) {
+        unsafe {
+            windows_sys::Win32::UI::WindowsAndMessaging::SetCursor(self.0);
         }
-        let found = crate::trigger_ui::find_triggers_with_picker(
-            self.hwnd,
-            self.lang,
-            self.resources,
-            &store,
-            &pools,
-            target,
-            force,
-            &trigger_output_state_from_ui(current),
-            self.texts,
-        );
-        if let Some(progress) = progress.as_mut() {
-            progress.close();
-        }
-        match found {
-            Ok(report) => report.state.map(|state| {
-                let mut state = trigger_state_from_output(&state, self.texts);
-                state.bind = current.bind;
-                state
-            }),
-            Err(error) => {
-                message_box(self.hwnd, &error, APP_TITLE, 0x30);
-                None
-            }
-        }
+    }
+}
+
+/// Right click on a control (`GUIHANDLERCLICK` 52394), except the build-menu
+/// buttons. Returns the controls that were cleared; the editor reads them back.
+pub(crate) fn right_click(
+    form: &NativeForm,
+    icons: &IconContext<'_>,
+    appmode: i32,
+    target: isize,
+) -> Vec<&'static str> {
+    let Some(var) = form.var_by_hwnd(target as HWND) else {
+        return Vec::new();
+    };
+    if var == "$BTFINDER" {
+        crate::settings_ui::choose_text_editor(form.hwnd, icons.lang, icons.resources);
+        return Vec::new();
+    }
+    let cleared = crate::mouse::cleared_by_right_click(appmode, var, shift_pressed());
+    for (control, text) in &cleared {
+        form.set_text(control, text);
+    }
+    if !cleared.is_empty()
+        && (var.starts_with("$BTINGREDIENT")
+            || var.starts_with("$BTMAINTENANCE")
+            || var == "$BTOUTPUT")
+    {
+        icons.set_res_png(form, var, DEFAULT_BACKDROP);
+        form.update_tip(var, "");
+    }
+    cleared.into_iter().map(|(control, _)| control).collect()
+}
+
+/// Alt+click on a button (`LOADOBJECTFROMBUTTON` 72090): the object to open.
+pub(crate) fn alt_click(
+    form: &NativeForm,
+    loaded: Option<&LoadedCatalog>,
+    target: isize,
+) -> Option<String> {
+    let var = form.var_by_hwnd(target as HWND)?;
+    crate::mouse::object_behind_button(loaded, &form.text(var))
+}
+
+/// `ISPRESSED(10)`
+pub(crate) fn shift_pressed() -> bool {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_SHIFT};
+    unsafe { GetKeyState(i32::from(VK_SHIFT)) < 0 }
+}
+
+/// Whether the left mouse button is held on the control `var`.
+pub(crate) fn button_held(form: &NativeForm, var: &str) -> bool {
+    use windows_sys::Win32::Foundation::POINT;
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetCursorPos, WindowFromPoint};
+    let mut point = POINT { x: 0, y: 0 };
+    unsafe {
+        GetAsyncKeyState(VK_LBUTTON.into()) < 0
+            && GetCursorPos(&mut point) != 0
+            && form.hwnd_by_var(var) == Some(WindowFromPoint(point))
     }
 }
 

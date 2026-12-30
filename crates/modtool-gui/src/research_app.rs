@@ -229,7 +229,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 use modtool_features::buildmenu::{IconTable, NameTable};
 use modtool_features::research::{
-    BONUS_ONLY_GODLIKE, GODLIKE_GUIDS, GodlikeChecks, GodlikeForm, GodlikeListRow, GodlikeTarget,
+    BONUS_ONLY_GODLIKE, GODLIKE_GUIDS, GodlikeChecks, GodlikeListRow, GodlikeTarget,
     RESEARCH_CENTER_GUID, RESEARCH_POPULATION_GUID, RESEARCH_TRIGGER_UNHIDE_AMOUNT,
     RESEARCH_TRIGGER_UNLOCK_AMOUNT, ResearchEditor, ResearchLayout, SaveReport,
     list_research_packages, research_export_name, resolve_research_file,
@@ -3321,81 +3321,15 @@ impl ResearchApp {
     // Language switch
     // -----------------------------------------------------------------
 
-    /// Rebuild the F52 form in the other language; the working state,
-    /// pending field values and checkbox states are preserved.
+    /// `$BTSWITCHLANG` (72187): ModTool starts again in the chosen language.
     fn switch_language(&mut self) {
-        // The help panel holds translated chrome/content; close it so the
-        // next `INFOBOX` reopens it in the new language (source SETLANG).
-        if let Some(panel) = self.html.take() {
-            panel.close();
+        let chosen =
+            crate::language_ui::choose_language(self.form.hwnd, self.lang, &self.resources);
+        if let Some(lang) = chosen {
+            self.lang = lang;
+            self.next_editor = None;
+            self.quit = true;
         }
-        // The F17 overlay is owned by the old form: close it before the form
-        // is rebuilt in the other language.
-        self.hide_info();
-        let new_lang = match self.lang {
-            Lang::English => Lang::German,
-            _ => Lang::English,
-        };
-        let new_texts = self.resources.load_texts(new_lang).unwrap_or_default();
-        let Some(spec) = extra_form(FORM_ID) else {
-            return;
-        };
-        let new_form = match Self::create_form(spec, &self.resources, new_lang, &self.opts) {
-            Ok(form) => form,
-            Err(error) => {
-                message_box(
-                    self.form.hwnd,
-                    &format!("Language switch failed: {error}"),
-                    APP_TITLE,
-                    0x30,
-                );
-                return;
-            }
-        };
-        let old_form = std::mem::replace(&mut self.form, new_form);
-        drop(old_form);
-        self.lang = new_lang;
-        self.texts = new_texts;
-        self.form.show();
-        // Pending edits and selection survive the rebuild.
-        let pending_form: Option<GodlikeForm> = self.editor.as_ref().map(|e| e.form.clone());
-        let pending_checks = self
-            .editor
-            .as_ref()
-            .map(|e| e.checks)
-            .unwrap_or(GodlikeChecks::ALL);
-        let pending_target = self.editor.as_ref().and_then(|e| e.selected.clone());
-        self.initialise_controls();
-        let layout = self.layout.clone();
-        let names = self.build_names(&layout);
-        let trigger_names = self.build_trigger_names();
-        let icon_table = research_icon_table(&self.resources);
-        if let Some(editor) = self.editor.as_mut() {
-            editor.names = names;
-            editor.trigger_names = trigger_names;
-            editor.icons = icon_table;
-            editor.autosave = self.autosave;
-            editor.auto_save_selected = self.auto_save_selected;
-            editor.checks = pending_checks;
-        }
-        self.refresh_godlikes_ui();
-        let row = pending_target
-            .as_ref()
-            .and_then(|target| self.row_index_for(target))
-            .unwrap_or(0);
-        self.select_row(row);
-        // `select_row` reloads `editor.form` from the model; re-apply the
-        // pending (unsaved) field values.
-        if let (Some(form), Some(editor)) = (pending_form, self.editor.as_mut()) {
-            editor.form = form;
-            let values = editor.form.clone();
-            self.form.set_text("$IMINWORKFORCE", &values.min_workforce);
-            self.form.set_text("$IMINWORKFORCETIME", &values.min_time);
-            self.form.set_text("$IMAXWORKFORCE", &values.max_workforce);
-            self.form.set_text("$IMAXWORKFORCETIME", &values.max_time);
-            self.form.set_text("$IMAXPOINTS", &values.max_points_cost);
-        }
-        self.sync_all_from_editor();
     }
 
     pub fn run_loop(&mut self) -> Option<EditorKind> {
@@ -3719,11 +3653,6 @@ impl ResearchApp {
     /// Test/evidence instrumentation: `$COST_BT_RESTORE`.
     pub fn test_cost_restore(&mut self) -> Result<(), String> {
         self.cost_restore_action()
-    }
-
-    /// Test/evidence instrumentation: rebuild the form in the other language.
-    pub fn test_switch_language(&mut self) {
-        self.switch_language();
     }
 
     // -----------------------------------------------------------------

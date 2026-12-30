@@ -1909,6 +1909,10 @@ impl BuildingApp {
         let Some(hwnd) = self.form.var_by_hwnd(target as HWND) else {
             return;
         };
+        if hwnd == "$BTFINDER" {
+            crate::settings_ui::choose_text_editor(self.form.hwnd, self.lang, &self.resources);
+            return;
+        }
         let command = if hwnd == "$BTFINDERCUR" {
             self.form.show_menu_at("$BTFINDERCUR", true)
         } else if hwnd == "$DEFTOOLS" {
@@ -3475,113 +3479,14 @@ impl BuildingApp {
     // Language switch
     // -----------------------------------------------------------------
 
+    /// `$BTSWITCHLANG` (72187): ModTool starts again in the chosen language.
     fn switch_language(&mut self) {
-        // The help panel holds translated chrome/content; close it so the
-        // next `INFOBOX` reopens it in the new language (source SETLANG).
-        if let Some(panel) = self.help_panel.take() {
-            panel.close();
-        }
-        // GUISWITCHLANG: the original saves the quick state, rebuilds the GUI in
-        // the other language and reloads. Edits are preserved in the model.
-        let new_lang = match self.lang {
-            Lang::English => Lang::German,
-            _ => Lang::English,
-        };
-        let new_texts = self.resources.load_texts(new_lang).unwrap_or_default();
-        let (main_window, main_controls, menus, extras_window, extras_controls) = tables(self.kind);
-        let mut window = *main_window;
-        window.title = APP_TITLE;
-        let extras_visible = self.extras.is_visible();
-        let new_form = match NativeForm::create(
-            &window,
-            main_controls,
-            menus,
-            &self.resources,
-            new_lang,
-            CreateOptions {
-                position: match (self.opts.x, self.opts.y) {
-                    (Some(x), Some(y)) => Some((x, y)),
-                    _ => None,
-                },
-                owner: None,
-                manual_guid: self.opts.manual_guid,
-                hidden: true,
-                initial_text: &[],
-                owner_offset: None,
-            },
-        ) {
-            Ok(form) => form,
-            Err(error) => {
-                self.notice_status(&format!("Language switch failed: {error}"));
-                return;
-            }
-        };
-        let new_extras = match NativeForm::create(
-            extras_window,
-            extras_controls,
-            &[],
-            &self.resources,
-            new_lang,
-            CreateOptions {
-                position: None,
-                owner: Some(new_form.hwnd),
-                manual_guid: false,
-                hidden: true,
-                initial_text: &[],
-                owner_offset: Some(((1600 - 362) / 2, (692 - 372) / 2)),
-            },
-        ) {
-            Ok(form) => form,
-            Err(error) => {
-                drop(new_form);
-                self.notice_status(&format!("Language switch failed: {error}"));
-                return;
-            }
-        };
-        let old_extras = std::mem::replace(&mut self.extras, new_extras);
-        drop(old_extras);
-        let old_form = std::mem::replace(&mut self.form, new_form);
-        drop(old_form);
-        self.lang = new_lang;
-        self.texts = new_texts;
-        if let Some(viewer) = self.model_viewer.as_mut() {
-            if let Err(error) = viewer.set_language(&self.resources, new_lang) {
-                if let Some(mut viewer) = self.model_viewer.take() {
-                    viewer.close();
-                }
-                self.form.set_image(
-                    "$BTMODELVIEW",
-                    &self.resources,
-                    model_viewer_button_image(false),
-                );
-                message_box(
-                    self.form.hwnd,
-                    &format!("Could not update the model viewer language: {error}"),
-                    APP_TITLE,
-                    0x30,
-                );
-            }
-        }
-        self.form.show();
-        self.initialise_controls();
-        if self.model_viewer.is_some() {
-            self.form.set_image(
-                "$BTMODELVIEW",
-                &self.resources,
-                model_viewer_button_image(true),
-            );
-        }
-        if let Some(model) = self.model.as_mut() {
-            // Refresh the localized derived labels shown on buttons.
-            model.output_name = if model.output.guid.is_empty() {
-                String::new()
-            } else {
-                self.texts.text_for_id(&model.output.guid)
-            };
-        }
-        self.sync_form_from_model();
-        if extras_visible {
-            self.extras.show();
+        let chosen =
+            crate::language_ui::choose_language(self.form.hwnd, self.lang, &self.resources);
+        if let Some(lang) = chosen {
+            self.lang = lang;
+            self.next_editor = None;
+            self.quit = true;
         }
     }
 

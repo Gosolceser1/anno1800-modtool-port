@@ -174,7 +174,7 @@ use modtool_core::asset_xml::NodeId;
 use modtool_features::editors_objects::{
     ALLOCATIONS, AdditionalOutput, CraftableCost, ExpeditionAttribute, GoodConsumption,
     ITEM_ANCHOR_GUID, ITEM_TEMPLATES, InputAmount, InputBenefit, ItemEditor, ItemModel,
-    ItemSaveOptions, ModOpRequest, NeedProvideNeed, OriginRow, PassiveTradeGen,
+    ItemSaveOptions, KnownOrigins, ModOpRequest, NeedProvideNeed, OriginRow, PassiveTradeGen,
     REWARD_POOL_ANCHOR_GUID, ReplaceInput, RewardPoolItem, autoit_int, item_handle_calc,
     item_origin_modops, read_reward_pool_items, reward_pool_xml,
 };
@@ -916,6 +916,10 @@ impl ItemApp {
                 }
                 LoaderEvent::Finished(result) => match *result {
                     Ok(loaded) => {
+                        let pools = loaded.catalog.assets.iter();
+                        let pools = pools.filter(|asset| asset.template == "RewardItemPool");
+                        let pools = pools.map(|asset| asset.guid.clone()).collect();
+                        self.form.listview_strong_rows("$LORIGINSLIST", 1, pools);
                         self.loaded = Some(loaded);
                         self.texts = self.resources.load_texts(self.lang).unwrap_or_default();
                         self.bind_default();
@@ -2359,6 +2363,10 @@ impl ItemApp {
         let Some(hwnd) = self.form.var_by_hwnd(target as HWND) else {
             return;
         };
+        if hwnd == "$BTFINDER" {
+            crate::settings_ui::choose_text_editor(self.form.hwnd, self.lang, &self.resources);
+            return;
+        }
         let command = if hwnd == "$BTFINDERCUR" {
             self.form.show_menu_at("$BTFINDERCUR", true)
         } else if hwnd == "$DEFTOOLS" {
@@ -4141,83 +4149,14 @@ impl ItemApp {
         self.notice_status("Object reloaded from assets.xml (unsaved edits discarded).");
     }
 
-    /// `CHECKDEFBUTTONS` `$BTSWITCHLANG`: rebuild the native form in the other
-    /// language and re-sync the model (edits are preserved).
+    /// `$BTSWITCHLANG` (72187): ModTool starts again in the chosen language.
     fn switch_language(&mut self) {
-        self.close_item_preview();
-        // The help panel holds translated chrome/content; close it so the
-        // next `INFOBOX` reopens it in the new language (source SETLANG).
-        if let Some(panel) = self.help_panel.take() {
-            panel.close();
-        }
-        let new_lang = match self.lang {
-            Lang::English => Lang::German,
-            _ => Lang::English,
-        };
-        let new_texts = self.resources.load_texts(new_lang).unwrap_or_default();
-        let mut window = ITEM_WINDOW;
-        window.title = APP_TITLE;
-        let new_form = match NativeForm::create(
-            &window,
-            ITEM_CONTROLS,
-            ITEM_MENUS,
-            &self.resources,
-            new_lang,
-            CreateOptions {
-                position: match (self.opts.x, self.opts.y) {
-                    (Some(x), Some(y)) => Some((x, y)),
-                    _ => None,
-                },
-                owner: None,
-                manual_guid: self.opts.manual_guid,
-                hidden: true,
-                initial_text: &[],
-                owner_offset: None,
-            },
-        ) {
-            Ok(form) => form,
-            Err(error) => {
-                self.notice_status(&format!("Language switch failed: {error}"));
-                return;
-            }
-        };
-        let old_form = std::mem::replace(&mut self.form, new_form);
-        drop(old_form);
-        self.lang = new_lang;
-        self.texts = new_texts;
-        self.form.show();
-        self.initialise_controls();
-        if self.editor.is_some() {
-            // Refresh localized trigger labels from their GUIDs.
-            let guids = [
-                self.trigger.unhide_population.guid.clone(),
-                self.trigger.unlock_population.guid.clone(),
-                self.trigger.unhide_object.guid.clone(),
-                self.trigger.unlock_object.guid.clone(),
-            ];
-            let labels: Vec<String> = guids
-                .iter()
-                .map(|guid| {
-                    if guid.is_empty() {
-                        String::new()
-                    } else {
-                        self.text_for(guid)
-                    }
-                })
-                .collect();
-            if !guids[0].is_empty() {
-                self.trigger.unhide_population.label = labels[0].clone();
-            }
-            if !guids[1].is_empty() {
-                self.trigger.unlock_population.label = labels[1].clone();
-            }
-            if !guids[2].is_empty() {
-                self.trigger.unhide_object.label = labels[2].clone();
-            }
-            if !guids[3].is_empty() {
-                self.trigger.unlock_object.label = labels[3].clone();
-            }
-            self.sync_form_from_model();
+        let chosen =
+            crate::language_ui::choose_language(self.form.hwnd, self.lang, &self.resources);
+        if let Some(lang) = chosen {
+            self.lang = lang;
+            self.next_editor = None;
+            self.quit = true;
         }
     }
 
@@ -4272,7 +4211,7 @@ impl ItemApp {
         if !model.origins.is_empty()
             || (model.is_craftable() && (model.nate_trelawney || model.nate_arctic))
         {
-            requests.extend(item_origin_modops(model));
+            requests.extend(item_origin_modops(model, &KnownOrigins::default()));
         }
         requests
     }
@@ -4289,6 +4228,11 @@ impl ItemApp {
             // SAVEITEM 56333–56335: silently refuses to save without a template.
             return Err("The item has no template.".to_owned());
         }
+        let known = KnownOrigins {
+            rows: editor_check.baseline.origins.clone(),
+            trelawney: editor_check.baseline.nate_trelawney,
+            arctic: editor_check.baseline.nate_arctic,
+        };
         let notes = self.prepare_description();
         let (guid, is_new, description_guid) = {
             let editor = self.editor.as_ref().expect("checked above");
@@ -4306,6 +4250,7 @@ impl ItemApp {
         );
         let options = ItemSaveOptions {
             new_pool_guid: Some(pool_guid),
+            known,
         };
         let (asset_xml, companions, warnings, changed) = if is_new {
             let rendered = {
@@ -4909,12 +4854,6 @@ impl ItemApp {
     #[doc(hidden)]
     pub fn test_sync(&mut self) {
         self.sync_form_from_model();
-    }
-
-    /// Rebuild the form in the other language (same path as F7 / `$BTSWITCHLANG`).
-    #[doc(hidden)]
-    pub fn test_switch_language(&mut self) {
-        self.switch_language();
     }
 
     /// The GUI-only helper state `(craft_amount, base_residents, need_amount)`.

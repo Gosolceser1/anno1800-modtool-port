@@ -73,13 +73,19 @@ pub(crate) fn row_at(list: HWND, position: usize) -> usize {
     })
 }
 
-/// A row was added at the end of the list.
-pub(crate) fn appended(list: HWND) {
+/// A new row, shown at `position` (Windows puts it in the middle of a list
+/// with `LVS_SORTASCENDING`); in a sorted list it gets the next free number.
+/// Returns `false` for a list without own numbers: there the later rows move
+/// down.
+pub(crate) fn added(list: HWND, position: usize) -> bool {
     SHOWN.with(|shown| {
-        if let Some(rows) = shown.borrow_mut().get_mut(&(list as isize)) {
-            rows.push(rows.len());
-        }
-    });
+        let mut shown = shown.borrow_mut();
+        let Some(rows) = shown.get_mut(&(list as isize)) else {
+            return false;
+        };
+        rows.insert(position.min(rows.len()), rows.len());
+        true
+    })
 }
 
 /// The rows with these numbers were deleted; the ones after them move up.
@@ -130,7 +136,8 @@ unsafe extern "system" fn by_target(first: LPARAM, second: LPARAM, _: LPARAM) ->
     first.cmp(&second) as i32
 }
 
-fn text(list: HWND, position: usize, column: usize) -> String {
+/// Text of a cell, by the position the row is shown at.
+pub(crate) fn text(list: HWND, position: usize, column: usize) -> String {
     let mut buffer = [0u16; 4096];
     let mut item: LVITEMW = unsafe { std::mem::zeroed() };
     item.iSubItem = column as i32;
@@ -254,8 +261,9 @@ mod tests {
             [row_at(list, 0), row_at(list, 1), row_at(list, 2)],
             [1, 2, 0]
         );
-        appended(list);
-        assert_eq!(position(list, 3), 3);
+        added(list, 1);
+        assert_eq!(position(list, 3), 1);
+        assert_eq!(row_at(list, 2), 2);
         reset(list);
         assert_eq!(position(list, 2), 2);
     }

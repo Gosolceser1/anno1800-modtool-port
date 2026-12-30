@@ -123,9 +123,9 @@ use windows_sys::Win32::Foundation::{
 use windows_sys::Win32::Graphics::Gdi::{
     BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CreateCompatibleDC, CreateDIBSection,
     CreateFontW, CreateSolidBrush, DIB_RGB_COLORS, DIBSECTION, DeleteDC, DeleteObject, FillRect,
-    GetDC, GetDeviceCaps, GetObjectW, GetStockObject, GetSysColorBrush, GetTextFaceW, HBITMAP,
-    HBRUSH, HDC, HFONT, HGDIOBJ, InvalidateRect, LOGPIXELSY, NULL_BRUSH, ReleaseDC, SRCCOPY,
-    SelectObject, SetBkColor, SetBkMode, SetTextColor, UpdateWindow,
+    GetDC, GetDeviceCaps, GetObjectW, GetStockObject, GetSysColorBrush, HBITMAP, HBRUSH, HDC,
+    HFONT, HGDIOBJ, InvalidateRect, LOGPIXELSY, NULL_BRUSH, ReleaseDC, SRCCOPY, SelectObject,
+    SetBkColor, SetBkMode, SetTextColor, UpdateWindow,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Controls::{
@@ -169,6 +169,7 @@ use crate::form::{
 };
 use crate::list_order;
 use crate::resources::Resources;
+use crate::strong_rows;
 
 /// `WM_CTLCOLOR*` background state. The foreground colour lives in
 /// [`PaintInfo::fg`] and can be changed at runtime with
@@ -669,7 +670,7 @@ unsafe fn handle_listview_custom_draw(lparam: LPARAM) -> LRESULT {
             .get(&key)
             .is_some_and(|state| !state.rows.is_empty())
     });
-    if !has_colors {
+    if !has_colors && !strong_rows::has(draw.nmcd.hdr.hwndFrom) {
         return CDRF_DODEFAULT as LRESULT;
     }
     match draw.nmcd.dwDrawStage {
@@ -682,12 +683,13 @@ unsafe fn handle_listview_custom_draw(lparam: LPARAM) -> LRESULT {
                     .get(&key)
                     .and_then(|state| state.rows.get(&row).copied())
             });
-            match rgb {
-                Some(color) => {
-                    draw.clrTextBk = rgb_to_colorref(color);
-                    CDRF_NEWFONT as LRESULT
-                }
-                None => CDRF_DODEFAULT as LRESULT,
+            if let Some(color) = rgb {
+                draw.clrTextBk = rgb_to_colorref(color);
+            }
+            if strong_rows::prepare(draw) || rgb.is_some() {
+                CDRF_NEWFONT as LRESULT
+            } else {
+                CDRF_DODEFAULT as LRESULT
             }
         }
         _ => CDRF_DODEFAULT as LRESULT,
@@ -979,6 +981,7 @@ unsafe extern "system" fn listview_proc(
             colors.borrow_mut().remove(&(hwnd as isize));
         });
         list_order::unregister(hwnd);
+        strong_rows::remove(hwnd);
         let icon_state = LISTVIEW_ICONS.with(|icons| icons.borrow_mut().remove(&(hwnd as isize)));
         let result = if let Some(proc_addr) = original.filter(|addr| *addr != 0) {
             let proc: unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT =
@@ -2537,6 +2540,15 @@ impl NativeForm {
         }
     }
 
+    /// Draw a changed control now, before the next message is handled.
+    pub fn repaint(&self, var: &str) {
+        if let Some(hwnd) = self.hwnd_by_var(var) {
+            unsafe {
+                windows_sys::Win32::Graphics::Gdi::UpdateWindow(hwnd);
+            }
+        }
+    }
+
     pub fn text(&self, var: &str) -> String {
         match self.hwnd_by_var(var) {
             Some(hwnd) => unsafe { window_text(hwnd) },
@@ -2600,6 +2612,16 @@ impl NativeForm {
         let Some(hwnd) = self.hwnd_by_var(var) else {
             return;
         };
+        let new = rgb.map_or(PaintBg::Default, PaintBg::Solid);
+        let same = PAINT.with(|paint| {
+            paint
+                .borrow()
+                .get(&(hwnd as isize))
+                .is_some_and(|info| info.bg == new)
+        });
+        if same {
+            return;
+        }
         let (bg, brush) = match rgb {
             Some(color) => {
                 let brush = unsafe { CreateSolidBrush(rgb_to_colorref(color)) as isize };
@@ -3090,7 +3112,9 @@ impl NativeForm {
             if row < 0 {
                 return;
             }
-            list_order::appended(hwnd);
+            if !list_order::added(hwnd, row as usize) {
+                insert_listview_row(hwnd, row as usize);
+            }
             for (column, cell) in cells.iter().enumerate().skip(1) {
                 let mut text = wide(cell);
                 let mut sub: LVITEMW = std::mem::zeroed();
@@ -3383,6 +3407,16 @@ impl NativeForm {
         });
         unsafe {
             InvalidateRect(hwnd, std::ptr::null(), 0);
+        }
+    }
+
+    /// Draw the rows with one of `values` in `column` bold and dark blue.
+    pub fn listview_strong_rows(&self, var: &str, column: usize, values: HashSet<String>) {
+        if let Some(list) = self.hwnd_by_var(var) {
+            strong_rows::set(list, column, values);
+            unsafe {
+                InvalidateRect(list, std::ptr::null(), 0);
+            }
         }
     }
 
@@ -4192,6 +4226,19 @@ fn remove_listview_rows(hwnd: HWND, removed: &[usize]) {
     });
 }
 
+/// Row colours stay with their rows when a list that sorts itself puts a new
+/// row between them.
+fn insert_listview_row(hwnd: HWND, row: usize) {
+    LISTVIEW_COLORS.with(|colors| {
+        if let Some(state) = colors.borrow_mut().get_mut(&(hwnd as isize)) {
+            state.rows = std::mem::take(&mut state.rows)
+                .into_iter()
+                .map(|(index, rgb)| (index + usize::from(index >= row), rgb))
+                .collect();
+        }
+    });
+}
+
 impl Drop for NativeForm {
     fn drop(&mut self) {
         // Release any thread-local bookkeeping owned by this form/its controls
@@ -4888,32 +4935,19 @@ pub mod inspect {
         dib_pixel(handle as HBITMAP, x, y)
     }
 
-    /// Read the control's GDI font face and point height for evidence/tests.
+    /// Name and height of the font a control was given. Windows draws with a
+    /// substitute if there is no font of that name.
     pub fn font_face(hwnd: HWND) -> Option<(String, i32)> {
-        let font = unsafe {
-            SendMessageW(hwnd, 0x0031 /* WM_GETFONT */, 0, 0)
-        } as HFONT;
-        if font.is_null() {
-            return None;
-        }
+        use windows_sys::Win32::Graphics::Gdi::LOGFONTW;
         unsafe {
-            let dc = GetDC(hwnd);
-            let old = SelectObject(dc, font as HGDIOBJ);
-            let mut face = [0u16; 128];
-            let len = GetTextFaceW(dc, face.len() as i32, face.as_mut_ptr());
-            let end = len.max(0) as usize;
-            let face = String::from_utf16_lossy(&face[..end.min(face.len())]);
-            let face = face.trim_end_matches('\0').to_owned();
-            let mut logfont: windows_sys::Win32::Graphics::Gdi::LOGFONTW = std::mem::zeroed();
-            let got = windows_sys::Win32::Graphics::Gdi::GetObjectW(
-                font as HGDIOBJ,
-                std::mem::size_of::<windows_sys::Win32::Graphics::Gdi::LOGFONTW>() as i32,
-                &mut logfont as *mut _ as *mut c_void,
-            );
-            let height = if got > 0 { logfont.lfHeight } else { 0 };
-            SelectObject(dc, old);
-            ReleaseDC(hwnd, dc);
-            Some((face, height))
+            let font = SendMessageW(hwnd, 0x0031 /* WM_GETFONT */, 0, 0) as HGDIOBJ;
+            let mut logfont: LOGFONTW = std::mem::zeroed();
+            let size = size_of::<LOGFONTW>() as i32;
+            if GetObjectW(font, size, (&raw mut logfont).cast()) == 0 {
+                return None;
+            }
+            let name = String::from_utf16_lossy(&logfont.lfFaceName);
+            Some((name.trim_end_matches('\0').to_owned(), logfont.lfHeight))
         }
     }
 }

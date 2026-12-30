@@ -1,162 +1,157 @@
-//! Ship skins created in the Vehicle editor (`$BTCLONESKIN`, `MODCLONE`, and
-//! the asset and file part of `SAVESKINS` 59635–59689).
-//!
-//! The original wrote each cloned skin to a mod of its own and then copied it
-//! into the ship's mod as well. Here the clone lives in the ship's mod only,
-//! with its own text GUIDs, so the original skin keeps its name in the game.
+//! Ship skins in the Vehicle editor: `$BTCLONESKIN` (`MODCLONE`, 57907) and the
+//! skins packed into the ship's mod (`SAVESKINS`, 59635).
 
 use std::path::Path;
 
+use modtool_anno::splitter::serialize_asset_xml;
 use modtool_core::asset_xml::{Document, NodeId};
 use modtool_features::export::ExtraResource;
 
+use crate::editor_tools::asset_copy;
 use crate::loader::LoadedCatalog;
+use crate::vehicle::is_mod_guid;
 
-/// Anchor asset of new skins (`MODCLONE`: `//ModOp[1]/@GUID`).
+/// Anchor asset of new skins (57928).
 const SKIN_ANCHOR: &str = "130248";
 
-/// A skin cloned in this session.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct NewSkin {
-    pub guid: String,
-    pub name_guid: String,
-    pub description_guid: String,
-    pub name: String,
-    pub description: String,
-    /// The complete `<Asset>`.
-    asset_xml: String,
-}
-
-fn skin_node(loaded: &LoadedCatalog, guid: &str) -> Option<NodeId> {
-    let (record, asset) = loaded
-        .catalog
-        .assets
-        .iter()
-        .enumerate()
-        .find(|(_, asset)| asset.guid == guid && asset.template == "Skin")?;
-    loaded.index.node_for_record(record, asset)
-}
-
-/// GUIDs of every skin in the game, for `$BTADDSKIN`.
+/// GUIDs of every skin, for `$BTADDSKIN` (73653: templates with "Skin").
 pub fn all_skins(loaded: &LoadedCatalog) -> Vec<String> {
     loaded
         .catalog
         .assets
         .iter()
-        .filter(|asset| asset.template == "Skin" && !asset.guid.is_empty())
+        .filter(|asset| !asset.guid.is_empty() && asset.template.to_lowercase().contains("skin"))
         .map(|asset| asset.guid.clone())
         .collect()
 }
 
-/// Text GUID of the skin's description.
-pub fn description_guid(loaded: &LoadedCatalog, guid: &str) -> Option<String> {
-    let node = skin_node(loaded, guid)?;
-    loaded
-        .document
-        .path_text(node, &["Values", "Skin", "SkinDescription"])
-        .map(|text| text.trim().to_owned())
-        .filter(|text| !text.is_empty())
+/// A skin as it is written into a mod: without its `ID` and unlocked
+/// (57930, 59686).
+pub struct Skin {
+    pub guid: String,
+    document: Document,
+    asset: NodeId,
 }
 
-/// Set `parent/name` to `text`, creating the element when it is missing.
-fn set_leaf(document: &mut Document, parent: NodeId, name: &str, text: &str) -> Result<(), String> {
-    let error = |error| format!("could not write <{name}>: {error}");
-    let node = match document.child(parent, name) {
-        Some(node) => node,
-        None => {
-            let node = document.new_element(name).map_err(error)?;
-            document.append_child(parent, node).map_err(error)?;
-            node
-        }
-    };
-    document.set_text_content(node, text).map_err(error)
-}
-
-impl NewSkin {
-    /// Copy skin `source` under new GUIDs, unlocked by default.
-    pub fn clone_from(
-        loaded: &LoadedCatalog,
-        source: &str,
-        [guid, name_guid, description_guid]: [String; 3],
-        name: &str,
-        description: &str,
-    ) -> Result<Self, String> {
-        let node = skin_node(loaded, source)
-            .ok_or_else(|| format!("{source} is not a skin of the game"))?;
-        let xml = modtool_anno::splitter::serialize_asset_xml(&loaded.document, node)
-            .map_err(|error| format!("could not copy skin {source}: {error}"))?;
-        let mut document = Document::parse(&xml)
-            .map_err(|error| format!("could not copy skin {source}: {error}"))?;
-        let missing = || format!("skin {source} has an unexpected structure");
-        let asset = document.root_element().ok_or_else(missing)?;
-        let values = document.child(asset, "Values").ok_or_else(missing)?;
-        let standard = document.child(values, "Standard").ok_or_else(missing)?;
-        let skin = document.child(values, "Skin").ok_or_else(missing)?;
-        for (parent, name) in [(standard, "ID"), (values, "Locked")] {
-            let old: Vec<NodeId> = document.children_named(parent, name).collect();
-            for node in old {
-                document
-                    .remove(node)
-                    .map_err(|error| format!("could not edit skin {source}: {error}"))?;
+impl Skin {
+    pub fn read(loaded: &LoadedCatalog, guid: &str) -> Result<Self, String> {
+        let (document, asset) = asset_copy(loaded, guid)?;
+        let mut skin = Self {
+            guid: guid.to_owned(),
+            document,
+            asset,
+        };
+        if let Some(standard) = skin.section("Standard") {
+            let ids: Vec<NodeId> = skin.document.children_named(standard, "ID").collect();
+            for id in ids {
+                skin.document.remove(id).map_err(|e| e.to_string())?;
             }
         }
-        set_leaf(&mut document, standard, "GUID", &guid)?;
-        set_leaf(&mut document, standard, "Name", name)?;
-        set_leaf(&mut document, skin, "SkinName", &name_guid)?;
-        set_leaf(&mut document, skin, "SkinDescription", &description_guid)?;
-        let locked = document
-            .new_element("Locked")
-            .and_then(|locked| document.append_child(values, locked).map(|_| locked))
-            .map_err(|error| format!("could not edit skin {source}: {error}"))?;
-        set_leaf(&mut document, locked, "DefaultLockedState", "0")?;
-        Ok(Self {
-            guid,
-            name_guid,
-            description_guid,
-            name: name.to_owned(),
-            description: description.to_owned(),
-            asset_xml: document.to_string(),
-        })
+        skin.set("Locked", "DefaultLockedState", "0")?;
+        Ok(skin)
     }
 
-    /// The ModOp that adds the skin to the game.
-    pub fn modop_xml(&self) -> String {
-        format!(
-            "<ModOp Type=\"addNextSibling\" GUID=\"{SKIN_ANCHOR}\">\n{}\n</ModOp>\n",
-            self.asset_xml.trim()
-        )
+    /// `MODCLONE`: a new skin after its source. It gets texts of its own; the
+    /// original writes the new name over the text of the game's skin.
+    pub fn make_clone(
+        &mut self,
+        [guid, name_guid, description_guid]: [String; 3],
+        name: &str,
+    ) -> Result<(), String> {
+        self.set("Standard", "GUID", &guid)?;
+        self.set("Standard", "Name", name)?;
+        self.set("Skin", "SkinName", &name_guid)?;
+        self.set("Skin", "SkinDescription", &description_guid)?;
+        self.guid = guid;
+        Ok(())
     }
 
-    /// `(text GUID, text)` entries for the language files.
-    pub fn texts(&self) -> [(String, String); 3] {
+    fn section(&self, name: &str) -> Option<NodeId> {
+        let values = self.document.child(self.asset, "Values")?;
+        self.document.child(values, name)
+    }
+
+    /// Set `Values/<section>/<name>`, creating what is missing.
+    fn set(&mut self, section: &str, name: &str, text: &str) -> Result<(), String> {
+        let values = self
+            .document
+            .child(self.asset, "Values")
+            .ok_or_else(|| format!("skin {} has no <Values>", self.guid))?;
+        let mut node = values;
+        for tag in [section, name] {
+            node = match self.document.child(node, tag) {
+                Some(child) => child,
+                None => {
+                    let child = self.document.new_element(tag).map_err(|e| e.to_string())?;
+                    self.document
+                        .append_child(node, child)
+                        .map_err(|e| e.to_string())?;
+                    child
+                }
+            };
+        }
+        self.document
+            .set_text_content(node, text)
+            .map_err(|e| e.to_string())
+    }
+
+    fn value(&self, section: &str, name: &str) -> Option<String> {
+        self.document
+            .path_text(self.asset, &["Values", section, name])
+            .map(|text| text.trim().to_owned())
+            .filter(|text| !text.is_empty())
+    }
+
+    /// Text GUID of the description.
+    pub fn description_guid(&self) -> Option<String> {
+        self.value("Skin", "SkinDescription")
+    }
+
+    /// Name texts of a mod's skin, which the ship's mod needs as well. The
+    /// game has the texts of its own skins.
+    pub fn text_guids(&self) -> Vec<String> {
         [
-            (self.guid.clone(), self.name.clone()),
-            (self.name_guid.clone(), self.name.clone()),
-            (self.description_guid.clone(), self.description.clone()),
+            Some(self.guid.clone()),
+            self.value("Skin", "SkinName"),
+            self.description_guid(),
         ]
+        .into_iter()
+        .flatten()
+        .filter(|guid| is_mod_guid(guid))
+        .collect()
+    }
+
+    /// The ModOp that adds or replaces the skin.
+    pub fn modop_xml(&self) -> Result<String, String> {
+        let asset =
+            serialize_asset_xml(&self.document, self.asset).map_err(|error| error.to_string())?;
+        let operation = if is_mod_guid(&self.guid) {
+            format!("<ModOp GUID='{SKIN_ANCHOR}' Type=\"addNextSibling\">")
+        } else {
+            format!("<ModOp GUID='{}' Type=\"Replace\" Path=\"/\">", self.guid)
+        };
+        Ok(format!("{operation}\n{}\n</ModOp>\n", asset.trim()))
     }
 
     /// Icon and model folders of the skin that exist under `graphics_root`
     /// (`$APPGFX`). Files of the game itself are not there and not needed.
     pub fn resources(&self, graphics_root: &Path) -> Vec<ExtraResource> {
-        let Ok(document) = Document::parse(&self.asset_xml) else {
-            return Vec::new();
-        };
-        let Some(asset) = document.root_element() else {
-            return Vec::new();
-        };
         let mut resources = Vec::new();
-        if let Some(icon) = document
-            .path_text(asset, &["Values", "Standard", "IconFilename"])
+        if let Some(icon) = self
+            .value("Standard", "IconFilename")
             .and_then(|path| safe_path(&path))
             && graphics_root.join(&icon).is_file()
         {
             resources.push(ExtraResource::file(graphics_root.join(&icon), icon));
         }
         let mut folders = Vec::new();
-        for list in document.descendants_named(asset, "SkinVariations") {
-            for item in document.children_named(list, "Item") {
-                let folder = document
+        for list in self
+            .document
+            .descendants_named(self.asset, "SkinVariations")
+        {
+            for item in self.document.children_named(list, "Item") {
+                let folder = self
+                    .document
                     .child_text(item, "FileName")
                     .and_then(|path| safe_path(&path))
                     .and_then(|path| path.rsplit_once('/').map(|(folder, _)| folder.to_owned()));
@@ -200,11 +195,18 @@ mod tests {
         std::fs::write(&file, ASSETS).unwrap();
         let loaded = crate::loader::load_assets_file(&file, &mut |_| {}).unwrap();
         assert_eq!(all_skins(&loaded), ["133344"]);
-        assert_eq!(description_guid(&loaded, "133344").as_deref(), Some("5002"));
+        let mut skin = Skin::read(&loaded, "133344").unwrap();
+        assert_eq!(skin.description_guid().as_deref(), Some("5002"));
+        assert!(skin.text_guids().is_empty());
+        let xml = skin.modop_xml().unwrap();
+        assert!(xml.starts_with("<ModOp GUID='133344' Type=\"Replace\" Path=\"/\">"));
+        assert!(xml.contains("<DefaultLockedState>0</DefaultLockedState>"));
 
         let ids = ["1400000001", "1400000002", "1400000003"].map(str::to_owned);
-        let skin = NewSkin::clone_from(&loaded, "133344", ids, "Red & Gold", "Nice").unwrap();
-        let xml = skin.modop_xml();
+        skin.make_clone(ids.clone(), "Red & Gold").unwrap();
+        assert_eq!(skin.text_guids(), ids);
+        let xml = skin.modop_xml().unwrap();
+        assert!(xml.starts_with("<ModOp GUID='130248' Type=\"addNextSibling\">"));
         let document = Document::parse(&format!("<ModOps>{xml}</ModOps>")).unwrap();
         let asset = document
             .descendants_named(document.root(), "Asset")
@@ -238,6 +240,6 @@ mod tests {
         std::fs::write(dir.path().join("data/ui/skin.png"), b"x").unwrap();
         assert_eq!(skin.resources(dir.path()).len(), 2);
 
-        assert!(NewSkin::clone_from(&loaded, "1", Default::default(), "a", "b").is_err());
+        assert!(Skin::read(&loaded, "1").is_err());
     }
 }

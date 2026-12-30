@@ -248,7 +248,15 @@ pub(crate) fn find_triggers(
     let (pools, warnings) = if !force && store.cache_path(target).is_file() {
         Default::default()
     } else {
-        trigger_asset_pools(resources, scope)
+        // FINDINASSETPOOL (63131) shows a progress window.
+        let mut options = ProgressOptions::main(translate(lang, "Searching..."), "");
+        options.parent = Some(parent);
+        let progress = ProgressOverlay::open(&options, resources).ok();
+        let pools = trigger_asset_pools(resources, scope);
+        if let Some(mut progress) = progress {
+            progress.close();
+        }
+        pools
     };
     for warning in warnings {
         eprintln!("warning: {warning}");
@@ -389,6 +397,26 @@ pub(crate) fn load_modtool_block(editor_files: Option<&Path>, guid: &str) -> Opt
         .flatten()
 }
 
+/// `$_XMLWORKINGFILE` (50405): a copy of the loaded object for `$BTFINDER`,
+/// which opens it in the user's text editor.
+pub(crate) fn keep_working_copy(resources: &Resources, guid: &str) {
+    if !crate::paths::uses_home() {
+        return;
+    }
+    let prefer_mods = crate::quickload::quickload_memory().prefer_mods;
+    let Some(file) = resources.editor_files.as_deref().and_then(|dir| {
+        crate::clonefarmfield_ui::find_field_wrapper(dir, guid.trim(), prefer_mods)
+    }) else {
+        return;
+    };
+    let folder = crate::paths::home(resources).join("Temp/export/current");
+    let copied = std::fs::create_dir_all(&folder)
+        .and_then(|()| std::fs::copy(&file, folder.join("assets.xml")));
+    if let Err(error) = copied {
+        eprintln!("warning: {}: {error}", folder.display());
+    }
+}
+
 /// The author in the title bar (48865) and the hint about an old version
 /// (48887).
 pub(crate) fn show_modtool_block(form: &NativeForm, lang: Lang, block: &ModToolBlock) {
@@ -452,9 +480,13 @@ pub(crate) fn after_save(
     if !saved.description_guid.trim().is_empty() {
         texts.insert(saved.description_guid, saved.description);
     }
-    let mut names = GameTextDictionary::new();
-    names.add_text(saved.guid, saved.name);
-    pick_up(app_root, &result.folder_name, &names, loaded);
+    pick_up_mod(
+        app_root,
+        loaded,
+        &result.folder_name,
+        saved.guid,
+        saved.name,
+    );
     remember_last_object(app_root, saved.kind, saved.guid);
     // ANNOUNCESUCCESS (53731)
     if matches!(
@@ -465,6 +497,19 @@ pub(crate) fn after_save(
         refresh_build_menus(resources, app_root);
     }
     status(&translate(lang, "Success."), 2000);
+}
+
+/// `PICKUPMODS` (47788) for one saved mod.
+pub(crate) fn pick_up_mod(
+    app_root: &Path,
+    loaded: Option<&mut LoadedCatalog>,
+    folder_name: &str,
+    guid: &str,
+    name: &str,
+) {
+    let mut names = GameTextDictionary::new();
+    names.add_text(guid, name);
+    pick_up(app_root, folder_name, &names, loaded);
 }
 
 /// `PICKUPMODS` (47788) and `SCANOBJECTIO` for the folder `name` of `new_mods`:
