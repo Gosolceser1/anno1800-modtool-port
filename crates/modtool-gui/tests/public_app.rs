@@ -120,7 +120,8 @@ fn loads_changes_and_saves_buildings() {
         xml.contains("<ModToolRegions>Moderate</ModToolRegions>"),
         "{xml}"
     );
-    assert!(xml.contains("<ModToolMenu>"), "{xml}");
+    // Replacing itself in the menu is no change (54588).
+    assert!(!xml.contains("<ModToolMenu>"), "{xml}");
 
     // Changes in the controls reach the file.
     let form = app.test_form();
@@ -197,6 +198,8 @@ fn loads_changes_and_saves_buildings() {
     );
     let xml = export(&mut app, &file);
     assert!(xml.contains("GUID='114341' Type=\"addNextSibling\""));
+    assert!(xml.contains("<ModToolMenu>prev;"), "{xml}");
+    assert!(xml.contains("addPrevSibling"), "{xml}");
     assert_eq!(
         app.test_model().unwrap().description_guid,
         model.description_guid
