@@ -707,6 +707,7 @@ impl<'a> CustomWindow<'a> {
             state: &self.options.triggers,
             chain_guid: None,
             reset: false,
+            for_game_objects: false,
         };
         match append_export_triggers("<ModOps></ModOps>", &triggers, &texts, loaded, resources) {
             Ok((modops, ..)) => Some(modops),

@@ -26,6 +26,8 @@ pub enum TriggerMode {
     Population,
     Objects,
     Unlock,
+    /// No radio button is checked, see `triggers::TriggerMode::Unset`.
+    Unset,
 }
 
 /// Trigger mode for the four radio buttons (`HANDLETRIGGERRADIO`, 57322-57390).

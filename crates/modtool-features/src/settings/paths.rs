@@ -149,7 +149,7 @@ impl AppPaths {
 ///
 /// `modtool-features` does not depend on `windows-sys`; the GUI (which
 /// already links `windows-sys`) supplies a reader backed by
-/// `RegOpenKeyExW`/`RegQueryValueExW`, or the CLI can use [`NoRegistry`].
+/// `RegOpenKeyExW`/`RegQueryValueExW`, or a closure that finds nothing.
 /// Closures `Fn(&str, &str) -> Option<String>` implement this trait
 /// automatically: `key` is the full key path (for example
 /// [`ANNO_REGISTRY_KEY`]) and `value_name` is [`ANNO_REGISTRY_VALUE`].

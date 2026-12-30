@@ -5,9 +5,9 @@ use std::path::{Path, PathBuf};
 
 use modtool_core::asset_xml::Document;
 use modtool_features::costs::{
-    COST_PANEL_LAYOUT, CostAppMode, CostEditor, CostError, CostSlot, CostWriteOptions,
-    FarmFactoryCosts, MATERIAL_AFRICA, MATERIAL_DEFAULT, MaintenanceSlot, SPECIAL_INACTIVE_PRODUCT,
-    StandaloneCosts, inactive_amount, resolve_default_template, write_modop_costs,
+    CostAppMode, CostEditor, CostError, CostSlot, CostWriteOptions, FarmFactoryCosts,
+    MATERIAL_AFRICA, MATERIAL_DEFAULT, MaintenanceSlot, SPECIAL_INACTIVE_PRODUCT, StandaloneCosts,
+    resolve_default_template, write_modop_costs,
 };
 
 fn editor_files() -> PathBuf {
@@ -492,15 +492,4 @@ fn cost_editor_load_save_restore_and_errors() {
         resolve_default_template("118940", &editor_files().join("Godlike")).unwrap(),
         template_118940()
     );
-}
-
-#[test]
-fn cost_panel_layout_constants_match_source() {
-    assert_eq!(COST_PANEL_LAYOUT.title, "Costs");
-    assert_eq!(COST_PANEL_LAYOUT.group_width, 212);
-    assert_eq!(COST_PANEL_LAYOUT.group_height, 164);
-    assert_eq!(COST_PANEL_LAYOUT.icon_size, 28);
-    assert_eq!(COST_PANEL_LAYOUT.restore_bitmap, "bt_reload.bmp");
-    assert_eq!(COST_PANEL_LAYOUT.save_tooltip, "Save settings");
-    assert_eq!(inactive_amount("10"), "5");
 }

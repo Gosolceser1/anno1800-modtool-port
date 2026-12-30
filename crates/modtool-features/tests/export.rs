@@ -2585,7 +2585,7 @@ fn build_mod_overwrite_policy_atomicity_and_self_save() {
     // the old folder is swapped out, so the input cannot be lost.
     write_file(
         &target.join("data/config/export/main/asset/assets.xml"),
-        format!("<!-- original save marker -->\n{}", factory_save()),
+        factory_save().replace("<ModOps>\n", "<ModOps>\n<!-- original save marker -->\n"),
     );
     let mut self_save = request.clone();
     self_save.overwrite = OverwritePolicy::Replace;

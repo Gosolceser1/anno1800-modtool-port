@@ -1559,7 +1559,7 @@ fn load_state_restores_all_fields_and_reports_corruption() {
         state.unlock_object = target(Some(1_010_115), Some(3));
         state.unhide_population = target(Some(15_000_002), Some(50));
         state.unlock_population = target(Some(15_000_002), Some(750));
-        let guid = g(1_500_000_000 + mode.cache_type() as u32);
+        let guid = g(1_500_000_000 + mode.cache_type().parse::<u32>().unwrap());
         store.save_state(guid, &state, false).expect("save");
         let restore = store.load_state(guid).expect("load").expect("some");
         // Only the values of the chosen type come back.

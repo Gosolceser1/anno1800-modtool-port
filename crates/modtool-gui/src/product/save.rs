@@ -143,11 +143,7 @@ impl ProductApp {
                 return None;
             }
         };
-        let copy = ProductModel {
-            node,
-            ..model.clone()
-        };
-        if let Err(error) = copy.write_export(&mut document, icon.as_deref()) {
+        if let Err(error) = model.write_export(&mut document, icon.as_deref()) {
             notes.push(format!("asset not complete: {error}"));
         }
         let asset_xml = match modtool_anno::splitter::serialize_asset_xml(&document, node) {
@@ -188,6 +184,7 @@ impl ProductApp {
                 state: &model.trigger,
                 chain_guid: None,
                 reset: false,
+                for_game_objects: false,
             },
             &self.texts,
             self.loaded.as_ref(),

@@ -143,6 +143,7 @@ impl VehicleApp {
                 state: &self.trigger,
                 chain_guid: None,
                 reset: true,
+                for_game_objects: false,
             },
             &self.texts,
             Some(catalog),

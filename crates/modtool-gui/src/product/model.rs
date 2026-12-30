@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use modtool_core::asset_xml::{Document, NodeId};
+use modtool_core::asset_xml::{Document, NodeId, XmlError};
 use modtool_core::autoit::autoit_int;
 
 use super::warehouse_grid::{WarehouseRow, collect_warehouse_rows, parse_list_file_name};
@@ -39,26 +39,6 @@ pub struct ExpeditionSlot {
     pub amount: String,
 }
 
-/// Fields whose edits are written into the DOM.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ProductField {
-    Guid,
-    Name,
-    Description,
-    Price,
-    Category,
-    CivLevel,
-    StorageLevel,
-    Regions,
-    ProductionRegions,
-    Rail,
-    Street,
-    Strategic,
-    Abstract,
-    Morale,
-    Expedition,
-}
-
 /// Everything the Product editor displays for one bound asset.
 #[derive(Debug, Clone)]
 pub struct ProductModel {
@@ -66,9 +46,6 @@ pub struct ProductModel {
     pub record_index: usize,
     /// `<Asset>` definition node in the loaded DOM.
     pub node: NodeId,
-    /// `<Text>` element of the description text asset referenced by
-    /// `Values/Standard/InfoDescription`, when resolvable.
-    pub description_node: Option<NodeId>,
 
     pub guid: String,
     pub name: String,
@@ -273,7 +250,6 @@ impl ProductModel {
         Ok(Self {
             record_index,
             node,
-            description_node,
             guid,
             name,
             baseline_description: description.clone(),
@@ -380,268 +356,82 @@ impl ProductModel {
         }
     }
 
-    /// Write the current value of `field` into the bound DOM, touching only the
-    /// nodes belonging to that field.
-    pub fn write_field(&self, document: &mut Document, field: ProductField) -> Result<(), String> {
-        match field {
-            ProductField::Guid => set_path_text(
-                document,
-                self.node,
-                &["Values", "Standard", "GUID"],
-                &self.guid,
-            ),
-            ProductField::Name => set_path_text(
-                document,
-                self.node,
-                &["Values", "Standard", "Name"],
-                &self.name,
-            ),
-            ProductField::Description => {
-                if let Some(text_node) = self.description_node {
-                    document
-                        .set_text_content(text_node, &self.description)
-                        .map_err(|error| error.to_string())
-                } else {
-                    // Saving writes the text to the language files.
-                    Err("description text asset is not present".to_owned())
-                }
-            }
-            ProductField::Price => set_path_text(
-                document,
-                self.node,
-                &["Values", "Product", "BasePrice"],
-                &self.price,
-            ),
-            ProductField::Category => set_path_text(
-                document,
-                self.node,
-                &["Values", "Product", "ProductCategory"],
-                &self.category_guid,
-            ),
-            ProductField::CivLevel => set_path_text(
-                document,
-                self.node,
-                &["Values", "Product", "CivLevel"],
-                &self.civ_level,
-            ),
-            ProductField::StorageLevel => {
-                if self.storage_level.trim().is_empty() {
-                    remove_path(document, self.node, &["Values", "Product", "StorageLevel"])
-                } else {
-                    set_path_text(
-                        document,
-                        self.node,
-                        &["Values", "Product", "StorageLevel"],
-                        &self.storage_level,
-                    )
-                }
-            }
-            ProductField::Regions => set_path_text(
-                document,
-                self.node,
-                &["Values", "Product", "AssociatedRegion"],
-                &self.region_string(),
-            ),
-            ProductField::ProductionRegions => {
-                let product = ensure_path(document, self.node, &["Values", "Product"])?;
-                remove_path(document, product, &["ProductionRegions"])?;
-                if self.production_regions.iter().any(|checked| *checked) {
-                    let regions = new_element(document, "ProductionRegions")?;
-                    document
-                        .append_child(product, regions)
-                        .map_err(|error| error.to_string())?;
-                    for (index, region) in REGION_NAMES.iter().enumerate() {
-                        if !self.production_regions[index] {
-                            continue;
-                        }
-                        let item = new_element(document, "Item")?;
-                        document
-                            .append_child(regions, item)
-                            .map_err(|error| error.to_string())?;
-                        let region_type = new_element(document, "RegionType")?;
-                        document
-                            .append_child(item, region_type)
-                            .map_err(|error| error.to_string())?;
-                        document
-                            .set_text_content(region_type, region)
-                            .map_err(|error| error.to_string())?;
-                    }
-                }
-                Ok(())
-            }
-            ProductField::Rail | ProductField::Street => {
-                let product = ensure_path(document, self.node, &["Values", "Product"])?;
-                remove_path(document, product, &["PathLayer"])?;
-                if let Some(layer) = self.path_layer() {
-                    let element = new_element(document, "PathLayer")?;
-                    document
-                        .append_child(product, element)
-                        .map_err(|error| error.to_string())?;
-                    document
-                        .set_text_content(element, layer)
-                        .map_err(|error| error.to_string())?;
-                }
-                Ok(())
-            }
-            ProductField::Strategic => {
-                set_flag(document, self.node, "IsStrategicResource", self.strategic)
-            }
-            ProductField::Abstract => {
-                set_flag(document, self.node, "IsAbstract", self.abstract_good)
-            }
-            ProductField::Morale => {
-                let attribute =
-                    ensure_path(document, self.node, &["Values", "ExpeditionAttribute"])?;
-                let morale = ensure_child(document, attribute, "BaseMorale")?;
-                document
-                    .set_text_content(morale, &self.morale)
-                    .map_err(|error| error.to_string())
-            }
-            ProductField::Expedition => {
-                let values = ensure_path(document, self.node, &["Values"])?;
-                remove_path(document, values, &["ExpeditionAttribute"])?;
-                let attribute = ensure_child(document, values, "ExpeditionAttribute")?;
-                replace_text(document, attribute, "BaseMorale", &self.morale)?;
-                let attributes = new_element(document, "ExpeditionAttributes")?;
-                document
-                    .append_child(attribute, attributes)
-                    .map_err(|error| error.to_string())?;
-                for slot in &self.expedition {
-                    // 56077: only effects with an amount.
-                    if slot.attribute.trim().is_empty() || autoit_int(&slot.amount) == 0 {
-                        continue;
-                    }
-                    let item = new_element(document, "Item")?;
-                    document
-                        .append_child(attributes, item)
-                        .map_err(|error| error.to_string())?;
-                    let attribute_node = new_element(document, "Attribute")?;
-                    document
-                        .append_child(item, attribute_node)
-                        .map_err(|error| error.to_string())?;
-                    document
-                        .set_text_content(attribute_node, slot.attribute.trim())
-                        .map_err(|error| error.to_string())?;
-                    let amount_node = new_element(document, "Amount")?;
-                    document
-                        .append_child(item, amount_node)
-                        .map_err(|error| error.to_string())?;
-                    document
-                        .set_text_content(amount_node, slot.amount.trim())
-                        .map_err(|error| error.to_string())?;
-                }
-                Ok(())
-            }
-        }
-    }
-
-    /// `SAVEPRODUCT` (56058-56134): all fields in the order of the original,
-    /// which decides where they stand in the file. `icon` is the packaged one.
-    pub fn write_export(&self, document: &mut Document, icon: Option<&str>) -> Result<(), String> {
-        replace_text(document, self.node, "Template", "Product")?;
-        self.write_field(document, ProductField::Guid)?;
-        self.write_field(document, ProductField::Name)?;
-        let standard = ensure_path(document, self.node, &["Values", "Standard"])?;
+    /// `SAVEPRODUCT` (56054-56128): write the fields into the `Asset` of
+    /// `document`. `icon` is the packaged one.
+    pub fn write_export(
+        &self,
+        document: &mut Document,
+        icon: Option<&str>,
+    ) -> Result<(), XmlError> {
+        document.replace_node("Asset", "Template", "Product")?;
+        let standard = "Asset/Values/Standard";
+        document.replace_node(standard, "GUID", &self.guid)?;
+        document.replace_node(standard, "Name", &self.name)?;
         if let Some(icon) = icon {
-            replace_text(document, standard, "IconFilename", icon)?;
+            document.replace_node(standard, "IconFilename", icon)?;
         }
-        replace_text(
-            document,
-            standard,
-            "InfoDescription",
-            &self.description_guid,
-        )?;
+        document.replace_node(standard, "InfoDescription", &self.description_guid)?;
         // 56064: "-" stands for no ID.
         match self.object_id.trim() {
-            "" | "-" => remove_path(document, standard, &["ID"])?,
-            id => replace_text(document, standard, "ID", id)?,
+            "" | "-" => document.delete_node("Asset/Values/Standard/ID")?,
+            id => document.replace_node(standard, "ID", id)?,
         }
-        for field in [
-            ProductField::Price,
-            ProductField::Category,
-            ProductField::CivLevel,
-            ProductField::Regions,
-            ProductField::Expedition,
-            ProductField::Abstract,
-            ProductField::Strategic,
-            ProductField::Street,
-            ProductField::StorageLevel,
-            ProductField::ProductionRegions,
+
+        let product = "Asset/Values/Product";
+        for (name, text) in [
+            ("BasePrice", &self.price),
+            ("ProductCategory", &self.category_guid),
+            ("CivLevel", &self.civ_level),
+            ("AssociatedRegion", &self.region_string()),
         ] {
-            self.write_field(document, field)?;
+            document.replace_node(product, name, text)?;
+        }
+
+        document.replace_node("Asset/Values", "ExpeditionAttribute", "")?;
+        let expedition = "Asset/Values/ExpeditionAttribute";
+        document.create_child_node(expedition, "BaseMorale", &self.morale)?;
+        document.create_child_node(expedition, "ExpeditionAttributes", "")?;
+        for slot in &self.expedition {
+            // 56077: only effects with an amount.
+            if slot.attribute.trim().is_empty() || autoit_int(&slot.amount) == 0 {
+                continue;
+            }
+            let list = format!("{expedition}/ExpeditionAttributes");
+            document.create_child_node(&list, "Item", "")?;
+            let item = list + "/Item[last()]";
+            document.create_child_node(&item, "Attribute", slot.attribute.trim())?;
+            document.create_child_node(&item, "Amount", slot.amount.trim())?;
+        }
+
+        let flag = |on: bool| if on { "1" } else { "" };
+        for (name, text) in [
+            ("IsAbstract", flag(self.abstract_good)),
+            ("IsStrategicResource", flag(self.strategic)),
+            ("PathLayer", self.path_layer().unwrap_or_default()),
+            ("StorageLevel", self.storage_level.trim()),
+        ] {
+            document.delete_node(&format!("{product}/{name}"))?;
+            if !text.is_empty() {
+                document.create_child_node(product, name, text)?;
+            }
+        }
+
+        document.delete_node("Asset/Values/Product/ProductionRegions")?;
+        if self.production_regions.contains(&true) {
+            document.create_child_node(product, "ProductionRegions", "")?;
+        }
+        let list = "Asset/Values/Product/ProductionRegions";
+        for (region, on) in REGION_NAMES.iter().zip(self.production_regions) {
+            if on {
+                document.create_child_node(list, "Item", "")?;
+                document.create_child_node(
+                    &format!("{list}/Item[last()]"),
+                    "RegionType",
+                    region,
+                )?;
+            }
         }
         Ok(())
-    }
-}
-
-fn new_element(document: &mut Document, name: &str) -> Result<NodeId, String> {
-    document
-        .new_element(name)
-        .map_err(|error| error.to_string())
-}
-
-fn ensure_child(document: &mut Document, parent: NodeId, name: &str) -> Result<NodeId, String> {
-    if let Some(existing) = document.child(parent, name) {
-        return Ok(existing);
-    }
-    let child = new_element(document, name)?;
-    document
-        .append_child(parent, child)
-        .map_err(|error| error.to_string())?;
-    Ok(child)
-}
-
-fn ensure_path(document: &mut Document, parent: NodeId, path: &[&str]) -> Result<NodeId, String> {
-    let mut current = parent;
-    for name in path {
-        current = ensure_child(document, current, name)?;
-    }
-    Ok(current)
-}
-
-fn set_path_text(
-    document: &mut Document,
-    parent: NodeId,
-    path: &[&str],
-    value: &str,
-) -> Result<(), String> {
-    let (name, parents) = path.split_last().expect("path");
-    let parent = ensure_path(document, parent, parents)?;
-    replace_text(document, parent, name, value)
-}
-
-/// `_XMLREPLACE` (54366): the new element stands last in its parent.
-fn replace_text(
-    document: &mut Document,
-    parent: NodeId,
-    name: &str,
-    value: &str,
-) -> Result<(), String> {
-    remove_path(document, parent, &[name])?;
-    let element = ensure_child(document, parent, name)?;
-    document
-        .set_text_content(element, value)
-        .map_err(|error| error.to_string())
-}
-
-fn remove_path(document: &mut Document, parent: NodeId, path: &[&str]) -> Result<(), String> {
-    if let Some(target) = document.find_path(parent, path) {
-        document.remove(target).map_err(|error| error.to_string())?;
-    }
-    Ok(())
-}
-
-fn set_flag(
-    document: &mut Document,
-    asset: NodeId,
-    name: &str,
-    enabled: bool,
-) -> Result<(), String> {
-    let product = ensure_path(document, asset, &["Values", "Product"])?;
-    if enabled {
-        replace_text(document, product, name, "1")
-    } else {
-        remove_path(document, product, &[name])
     }
 }
 

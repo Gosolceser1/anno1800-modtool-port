@@ -254,7 +254,8 @@ impl CreateModRequest {
         }
     }
 
-    /// `$GGUIDCOLLECTOR` with one GUID per line (53176).
+    /// `$GGUIDCOLLECTOR` with one GUID per line (53176); every entry ends with
+    /// a line break.
     fn guids_text(&self) -> String {
         let export = &self.export;
         let mut lines = vec![format!("{} (object name)", export.object_guid)];
@@ -263,7 +264,7 @@ impl CreateModRequest {
         }
         let extra = self.collector.split(';').map(str::trim);
         lines.extend(extra.filter(|entry| !entry.is_empty()).map(str::to_owned));
-        lines.join("\r\n")
+        lines.join("\r\n") + "\r\n"
     }
 }
 

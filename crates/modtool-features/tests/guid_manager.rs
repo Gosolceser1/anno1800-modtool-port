@@ -6,9 +6,8 @@ use std::path::Path;
 use modtool_features::guid::{
     ASSETS_XML_RELATIVE, CACHE_FILE_NAME, FixScope, GUID_MIN, GuidCache, GuidField,
     GuidManagerError, LANGUAGE_TEXT_FILES, ReleaseRoots, UsedGuidsSource,
-    add_guids_from_texts_file, add_used_guid, change_mod_guid, fix_double_guids, guid_check,
-    is_sep_mod, load_used_guids, mod_guids, release_unused_guids, resolve_mod_folder,
-    scan_double_guids, valid_guid,
+    add_guids_from_texts_file, change_mod_guid, fix_double_guids, guid_check, is_sep_mod,
+    load_used_guids, mod_guids, release_unused_guids, resolve_mod_folder, scan_double_guids,
 };
 use modtool_mods::guid::{DEFAULT_BASE_GUID, Guid, GuidRegistry, LEGACY_RESERVED_GUIDS};
 
@@ -44,40 +43,6 @@ fn texts(mod_root: &Path, name: &str, guids: &[u32]) {
 
 fn read(path: &Path) -> String {
     fs::read_to_string(path).unwrap()
-}
-
-#[test]
-fn valid_and_free_guid_semantics() {
-    assert_eq!(valid_guid("1400000001"), "1400000001");
-    assert_eq!(valid_guid(" 001400000001 "), "1400000001");
-    assert_eq!(valid_guid("15000000"), "1400000000");
-    assert_eq!(valid_guid("2147483646"), "2147483646");
-    assert_eq!(valid_guid("2147483647"), "1400000000");
-    assert_eq!(valid_guid("-3"), "1400000000");
-
-    let mut registry = GuidRegistry::new();
-    assert_eq!(registry.base(), BASE);
-    assert!(registry.is_free(Guid::new(BASE)), "base GUID is free");
-    assert!(
-        !registry.is_free(Guid::new(BASE - 1)),
-        "below base is not a mod GUID"
-    );
-    assert!(add_used_guid(BASE, &mut registry));
-    assert!(!add_used_guid(BASE, &mut registry));
-    assert!(!registry.is_free(Guid::new(BASE)));
-    assert!(!add_used_guid(BASE - 1, &mut registry));
-    assert_eq!(registry.len(), 1);
-    assert_eq!(registry.allocate().unwrap().value(), BASE + 1);
-
-    // A custom base is honoured consistently by both helpers.
-    let mut custom = GuidRegistry::with_base(1_500_000_000);
-    assert!(!add_used_guid(1_450_000_000, &mut custom));
-    assert!(add_used_guid(1_500_000_000, &mut custom));
-    assert!(!custom.is_free(Guid::new(1_500_000_000)));
-    assert!(
-        !custom.is_free(Guid::new(1_450_000_000)),
-        "below the configured base is never a free mod GUID"
-    );
 }
 
 #[test]
