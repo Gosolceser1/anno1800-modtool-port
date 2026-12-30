@@ -91,7 +91,7 @@ impl WorldMapApp {
         if !self.prepare_menu(x, y) {
             return;
         }
-        let command = self.form.show_menu_var("$MSESSIONCONTEXT", true);
+        let command = self.form.show_menu_var("$MSESSIONCONTEXT", None);
         if let Some(var) = command.and_then(|id| self.form.menu_var_by_id(id)) {
             self.click(var);
         }

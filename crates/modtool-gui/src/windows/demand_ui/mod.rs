@@ -21,7 +21,7 @@ use modtool_core::asset_xml::{Document, NodeId};
 use modtool_features::icons::IconLibrary;
 
 use crate::data::texts::GameTexts;
-use crate::editors::object_icon::{alpha_blend_over, resize_bicubic};
+use crate::editors::object_icon::{alpha_blend_over, premultiplied, resize_bicubic};
 use crate::program::resources::Resources;
 use crate::tables;
 use crate::ui::form::{ControlSpec, Lang, translate};

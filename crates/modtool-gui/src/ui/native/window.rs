@@ -119,6 +119,7 @@ pub(super) unsafe extern "system" fn wnd_proc(
                 let form = hwnd as isize;
                 BACKGROUNDS.with_borrow_mut(|colors| colors.remove(&form));
                 HANDLERS.with_borrow_mut(|handlers| handlers.remove(&form));
+                LAST_FOCUS.with_borrow_mut(|focus| focus.remove(&form));
                 LISTVIEW_COLORS.with(|colors| {
                     colors.borrow_mut().retain(|_, state| state.form != form);
                 });
@@ -177,11 +178,73 @@ pub(super) unsafe extern "system" fn wnd_proc(
                 SetCursor(LoadCursorW(std::ptr::null_mut(), IDC_WAIT));
                 1
             }
+            WM_ACTIVATE => {
+                if wparam & 0xFFFF == 0 {
+                    remember_focus(hwnd);
+                }
+                DefWindowProcW(hwnd, msg, wparam, lparam)
+            }
+            WM_SETFOCUS => {
+                // Afterwards: a click or SetFocus that made the window active
+                // still gives the keyboard to its own control.
+                PostMessageW(hwnd, FOCUS_CONTROL, 0, 0);
+                0
+            }
+            FOCUS_CONTROL => {
+                if GetFocus() == hwnd {
+                    focus_control(hwnd);
+                }
+                0
+            }
             WM_ERASEBKGND => erase_background(hwnd, wparam as HDC),
             WM_CTLCOLORSTATIC | WM_CTLCOLORBTN | WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX => {
                 handle_ctlcolor(msg, wparam, lparam)
             }
             _ => DefWindowProcW(hwnd, msg, wparam, lparam),
+        }
+    }
+}
+
+const FOCUS_CONTROL: u32 = 0x8001; // WM_APP + 1
+
+thread_local! {
+    /// The control that had the keyboard when the window was left, by window.
+    static LAST_FOCUS: RefCell<HashMap<isize, isize>> = RefCell::default();
+}
+
+unsafe fn remember_focus(form: HWND) {
+    let control = unsafe { GetFocus() };
+    if !control.is_null() && unsafe { IsChild(form, control) } != 0 {
+        keep_focus(form, control);
+    }
+}
+
+/// `control` gets the keyboard when the window becomes active.
+pub(super) fn keep_focus(form: HWND, control: HWND) {
+    LAST_FOCUS.with_borrow_mut(|focus| focus.insert(form as isize, control as isize));
+}
+
+/// A window of the original always has a control with the keyboard: the one it
+/// had before, or the first that Tab can reach.
+unsafe fn focus_control(form: HWND) {
+    let last = LAST_FOCUS.with_borrow(|focus| focus.get(&(form as isize)).copied());
+    let last = last
+        .map(|control| control as HWND)
+        .filter(|&control| unsafe {
+            IsChild(form, control) != 0
+                && IsWindowVisible(control) != 0
+                && IsWindowEnabled(control) != 0
+        });
+    unsafe {
+        let control = last.unwrap_or_else(|| GetNextDlgTabItem(form, std::ptr::null_mut(), 0));
+        if control.is_null() {
+            return;
+        }
+        SetFocus(control);
+        // Like the dialog manager: a plain button with the keyboard gets the
+        // frame of the default button.
+        if SendMessageW(control, WM_GETDLGCODE, 0, 0) as u32 & DLGC_UNDEFPUSHBUTTON != 0 {
+            SendMessageW(control, BM_SETSTYLE, 1 /* BS_DEFPUSHBUTTON */, 1);
         }
     }
 }

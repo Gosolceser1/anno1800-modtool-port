@@ -8,9 +8,11 @@ use modtool_gui::data::loader::LoadedCatalog;
 use modtool_gui::data::texts::GameTexts;
 use modtool_gui::program::resources::Resources;
 use modtool_gui::ui::form::Lang;
-use modtool_gui::ui::native::UiEvent;
+use modtool_gui::ui::native::{UiEvent, inspect};
 use modtool_gui::ui::tool_dialog::ToolDialog;
 use modtool_gui::windows::emergency_ui::{EmergencyDialog, write_trigger_mod};
+use windows_sys::Win32::UI::Controls::LVM_GETCOLUMNWIDTH;
+use windows_sys::Win32::UI::WindowsAndMessaging::SendMessageW;
 
 const LIST: &str = "$LASSETLIST";
 const ASSETS: &str = "data/config/export/main/asset/assets.xml";
@@ -83,6 +85,16 @@ fn collects_objects_and_writes_the_trigger_mod() {
         true,
     )
     .unwrap();
+
+    // The title is not covered by the empty author label.
+    let title = dialog.form.hwnd_by_var("$LBTOP").unwrap();
+    let title = inspect::drawn(title).unwrap();
+    let gold = |x| (0..36).any(|y| title.get_pixel(x, y).0[0] > 0xE0);
+    assert!((0..60).any(gold), "start of the title");
+
+    let list_window = dialog.form.hwnd_by_var(LIST).unwrap();
+    let width = |column| unsafe { SendMessageW(list_window, LVM_GETCOLUMNWIDTH, column, 0) };
+    assert_eq!([0, 1, 2].map(width), [160, 70, 150]);
 
     click(&mut dialog, "$BTCREATEEMERGENCYTRIGGER");
     assert_eq!(dialog.messages.last(), Some("List is empty!"));

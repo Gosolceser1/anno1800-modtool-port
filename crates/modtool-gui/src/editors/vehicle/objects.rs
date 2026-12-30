@@ -201,7 +201,7 @@ impl VehicleApp {
         );
         self.add_skin(&guid);
         let last = self.form.listview_count("$LSKINS") - 1;
-        self.form.listview_select("$LSKINS", last);
+        self.form.listview_click("$LSKINS", last);
         Ok(())
     }
 }

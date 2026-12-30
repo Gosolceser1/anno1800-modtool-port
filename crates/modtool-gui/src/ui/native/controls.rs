@@ -134,9 +134,24 @@ impl NativeForm {
 
     pub fn set_focus_var(&self, var: &str) {
         if let Some(hwnd) = self.hwnd_by_var(var) {
-            unsafe {
-                SetFocus(hwnd);
-            }
+            unsafe { SetFocus(hwnd) };
+            // Also when the window is not active yet.
+            keep_focus(self.hwnd, hwnd);
+        }
+    }
+
+    /// `_GUICTRLLISTVIEW_CLICKITEM`: a click selects the row and gives the list
+    /// the keyboard.
+    pub fn listview_click(&self, var: &str, row: usize) {
+        self.set_focus_var(var);
+        self.listview_select(var, row);
+    }
+
+    /// `GUICtrlSetState($GUI_FOCUS)` of an input: its text gets selected.
+    pub fn focus_and_select(&self, var: &str) {
+        self.set_focus_var(var);
+        if let Some(hwnd) = self.hwnd_by_var(var) {
+            unsafe { SendMessageW(hwnd, EM_SETSEL, 0, -1) };
         }
     }
 

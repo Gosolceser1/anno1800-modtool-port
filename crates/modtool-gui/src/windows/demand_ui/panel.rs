@@ -79,7 +79,7 @@ pub fn compose_button_image(background: &RgbaImage, front: &RgbaImage) -> RgbaIm
     let mut composed = at_button_size(background);
     let resized_front = at_button_size(front);
     alpha_blend_over(&mut composed, &resized_front);
-    composed
+    premultiplied(composed)
 }
 
 /// Control table of `CREATEDEMANDPREVIEW` (F57): the 61 inventory rows of

@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 use image::{Rgba, RgbaImage};
 use windows_sys::Win32::Foundation::{HWND, POINT};
-use windows_sys::Win32::Graphics::Gdi::ScreenToClient;
+use windows_sys::Win32::Graphics::Gdi::{CLR_INVALID, GetDC, GetPixel, ReleaseDC, ScreenToClient};
 use windows_sys::Win32::UI::Controls::UDM_SETRANGE32;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, GetAsyncKeyState, VK_RBUTTON};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -307,6 +307,10 @@ impl IconEditor {
             self.end_stroke();
         }
         let Some((x, y)) = self.cursor_pixel else {
+            // The sample shows what is under the mouse everywhere (43500).
+            if let Some(color) = screen_pixel() {
+                self.show_sample(color);
+            }
             return;
         };
         let [r, g, b, _] = self.preview.get_pixel(x, y).0;
@@ -384,5 +388,20 @@ fn clear_range(image: &mut RgbaImage, min: [u8; 3], max: [u8; 3]) {
         if (0..3).all(|part| (min[part]..=max[part]).contains(&pixel.0[part])) {
             *pixel = Rgba([0; 4]);
         }
+    }
+}
+
+/// The colour under the mouse on the screen.
+fn screen_pixel() -> Option<[u8; 3]> {
+    let mut point = POINT { x: 0, y: 0 };
+    unsafe {
+        if GetCursorPos(&mut point) == 0 {
+            return None;
+        }
+        let screen = GetDC(std::ptr::null_mut());
+        let color = GetPixel(screen, point.x, point.y);
+        ReleaseDC(std::ptr::null_mut(), screen);
+        let [r, g, b, _] = color.to_le_bytes();
+        (color != CLR_INVALID).then_some([r, g, b])
     }
 }

@@ -12,6 +12,7 @@ use modtool_tools::watchdog::compose_package;
 use windows_sys::Win32::Foundation::HWND;
 
 use crate::data::packaging::{zip_pack, zip_unpack};
+use crate::editors::object_icon::show_res_picture;
 use crate::program::app::APP_TITLE;
 use crate::program::paths::replace_mod;
 use crate::program::resources::Resources;
@@ -75,6 +76,7 @@ impl ComposerDialog {
             form.listview_set_column_width(list, 0, width);
             form.listview_set_column_width(list, 1, 120);
         }
+        show_res_picture(resources, &form, "$BTTOGGLEARCHIVE", "lv_mod.bmp");
         let settings = Settings::load(&manager.app_dir)
             .map(|load| load.settings)
             .unwrap_or_default();
@@ -98,8 +100,8 @@ impl ComposerDialog {
         dialog.fill_mods();
         dialog.close_package();
         let (row, package) = LAST_ROWS.get();
-        dialog.form.listview_select(MODS, row);
-        dialog.form.listview_select(PACKAGES, package);
+        dialog.form.listview_click(MODS, row);
+        dialog.form.listview_click(PACKAGES, package);
         dialog.selection_changed();
         Ok(dialog)
     }

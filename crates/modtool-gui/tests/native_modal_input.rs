@@ -32,7 +32,7 @@ use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::Graphics::Gdi::{BITMAP, GetObjectW, HGDIOBJ};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetFocus, SetFocus, VK_RETURN, VK_TAB};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    IsWindow, PostMessageW, SendMessageW, WM_CHAR, WM_COMMAND, WM_KEYDOWN, WM_PAINT,
+    IsWindow, PostMessageW, SendMessageW, WM_ACTIVATE, WM_CHAR, WM_COMMAND, WM_KEYDOWN, WM_PAINT,
 };
 
 const OWNER_WINDOW: WindowSpec = WindowSpec {
@@ -676,6 +676,40 @@ const TEST_MENUS: &[MenuSpec] = &[MenuSpec {
     ],
 }];
 
+/// Like in the original a window gives the keyboard to its first control and
+/// later to the one that had it before.
+#[test]
+fn a_window_hands_the_keyboard_to_a_control() {
+    let button = |instance, var, x| {
+        let rect = Rect::new(x, 8, 80, 24);
+        control(instance, Kind::Button, var, "Button", -1, -1, rect)
+    };
+    let form = create_form(
+        &OWNER_WINDOW,
+        vec![button("I0001", "$FIRST", 8), button("I0002", "$SECOND", 98)],
+        &[],
+        CreateOptions::default(),
+    );
+    let (first, second) = (
+        form.hwnd_by_var("$FIRST").unwrap(),
+        form.hwnd_by_var("$SECOND").unwrap(),
+    );
+    let enter = || unsafe {
+        SetFocus(form.hwnd);
+        pump_messages(20);
+        GetFocus()
+    };
+    form.set_enabled_var("$FIRST", false);
+    assert_eq!(enter(), second);
+    form.set_enabled_var("$FIRST", true);
+    form.set_focus_var("$FIRST");
+    unsafe { SendMessageW(form.hwnd, WM_ACTIVATE, 0, 0) };
+    assert_eq!(enter(), first);
+    form.set_focus_var("$SECOND");
+    unsafe { SendMessageW(form.hwnd, WM_ACTIVATE, 0, 0) };
+    assert_eq!(enter(), second);
+}
+
 #[test]
 fn menu_items_show_their_picture() {
     let form = create_form(
@@ -701,6 +735,8 @@ fn menu_items_show_their_picture() {
     form.set_menu_picture("$M_BM_ADDCOLONY", Some(&file));
     form.set_menu_picture("$M_BM_ADDCOLONY", None);
     let flag = shown("$M_BM_ADDMODERATE").unwrap();
+    form.set_menu_item("$MSESSIONCONTEXT", "$M_BM_ADDMODERATE", "Other text", false);
+    assert_eq!(shown("$M_BM_ADDMODERATE"), Some(flag));
     assert_eq!(inspect::bitmap_dimensions(flag), Some((32, 32)));
     assert_eq!(shown("$M_BM_ADDCOLONY"), None);
     assert_eq!(shown("$M_BM_DELETE"), None);

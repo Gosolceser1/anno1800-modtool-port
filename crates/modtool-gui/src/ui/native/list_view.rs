@@ -666,7 +666,7 @@ impl NativeForm {
 
     /// Enable the `LVSIL_SMALL` image list used for per-row ListView icons.
     ///
-    /// Creates `ImageList_Create(size, size, ILC_COLOR32 | ILC_MASK, 0, 4)`
+    /// Creates an image list of `size`
     /// and attaches it with `LVM_SETIMAGELIST`. `size` is clamped to `8..=64`;
     /// when [`Self::listview_set_item_icon`] auto-enables icons it uses **16**
     /// (the size of the shipped `lv_mod.bmp`/`lv_package.bmp` list icons).
@@ -696,8 +696,14 @@ impl NativeForm {
         if same {
             return true;
         }
-        let image_list =
-            unsafe { ImageList_Create(size as i32, size as i32, ILC_COLOR32 | ILC_MASK, 0, 4) };
+        // Object lists share a list of 24 bits (43258), AutoIt makes its own
+        // one of 32 bits for `GUICtrlSetImage`: selected rows look different.
+        let kind = if size == 32 {
+            ILC_COLOR24
+        } else {
+            ILC_COLOR32 | ILC_MASK
+        };
+        let image_list = unsafe { ImageList_Create(size as i32, size as i32, kind, 0, 4) };
         if image_list == 0 {
             return false;
         }
@@ -887,9 +893,10 @@ impl NativeForm {
                 let Some(path) = resources.res_file(name) else {
                     return false;
                 };
-                let Ok(image) = crate::windows::icon_ui::decode_image(&path) else {
+                let Ok(mut image) = crate::windows::icon_ui::decode_image(&path) else {
                     return false;
                 };
+                pictures::apply_bitmap_alpha(&path, &mut image);
                 let index = LISTVIEW_ICONS.with(|icons| {
                     let mut icons = icons.borrow_mut();
                     let state = icons.get_mut(&key)?;

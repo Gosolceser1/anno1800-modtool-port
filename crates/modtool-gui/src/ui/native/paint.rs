@@ -23,8 +23,9 @@ pub(super) unsafe fn color_brush(hdc: HDC, color: u32) -> LRESULT {
 pub(super) unsafe fn handle_ctlcolor(msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     let hwnd = lparam as HWND;
     let hdc = wparam as HDC;
-    let info = PAINT.with(|paint| paint.borrow().get(&(hwnd as isize)).copied());
-    let Some(info) = info else {
+    let info = |hwnd: HWND| PAINT.with(|paint| paint.borrow().get(&(hwnd as isize)).copied());
+    // The field of a combo box has the colours of the combo box.
+    let Some(info) = info(hwnd).or_else(|| info(unsafe { GetParent(hwnd) })) else {
         return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
     };
     if let Some(fg) = info.fg {
@@ -79,13 +80,16 @@ pub(super) unsafe fn paint_pictures_behind(hwnd: HWND, hdc: HDC) -> bool {
         let mut sibling = GetWindow(parent, GW_CHILD);
         while !sibling.is_null() {
             let sibling_id = GetDlgCtrlID(sibling);
-            let is_picture = PAINT.with(|paint| {
-                paint
-                    .borrow()
-                    .get(&(sibling as isize))
-                    .is_some_and(|info| info.kind == Kind::Pic)
+            let info = PAINT.with(|paint| paint.borrow().get(&(sibling as isize)).copied());
+            let is_picture = info.is_some_and(|info| info.kind == Kind::Pic);
+            // The empty author label lies over short titles (67779): only its
+            // colour is seen.
+            let plain = info.and_then(|info| match info.bg {
+                PaintBg::Solid(color) if info.kind == Kind::Label => Some(color),
+                _ => None,
             });
-            if is_picture && IsWindowVisible(sibling) != 0 {
+            let plain = plain.filter(|_| GetWindowTextLengthW(sibling) == 0);
+            if (is_picture || plain.is_some()) && IsWindowVisible(sibling) != 0 {
                 let id = GetDlgCtrlID(sibling);
                 let mut rect: RECT = std::mem::zeroed();
                 GetWindowRect(sibling, &mut rect);
@@ -93,17 +97,21 @@ pub(super) unsafe fn paint_pictures_behind(hwnd: HWND, hdc: HDC) -> bool {
                     && own.left < rect.right
                     && rect.top < own.bottom
                     && own.top < rect.bottom;
-                let bitmap = SendMessageW(sibling, STM_GETIMAGE, 0, 0) as HBITMAP;
-                if id < own_id && overlaps && !bitmap.is_null() {
-                    pictures.push((id, rect, bitmap));
+                let bitmap = match plain {
+                    Some(_) => std::ptr::null_mut(),
+                    None => SendMessageW(sibling, STM_GETIMAGE, 0, 0) as HBITMAP,
+                };
+                if id < own_id && overlaps && (plain.is_some() || !bitmap.is_null()) {
+                    pictures.push((id, rect, bitmap, plain));
                 }
             }
-            if !is_picture && IsWindowVisible(sibling) != 0 && sibling_id < own_id {
+            let above = !is_picture && plain.is_none();
+            if above && IsWindowVisible(sibling) != 0 && sibling_id < own_id {
                 covered.push(sibling);
             }
             sibling = GetWindow(sibling, GW_HWNDNEXT);
         }
-        if pictures.is_empty() {
+        if pictures.iter().all(|(.., plain)| plain.is_some()) {
             return false;
         }
         pictures.sort_by_key(|(id, ..)| *id);
@@ -124,7 +132,19 @@ pub(super) unsafe fn paint_pictures_behind(hwnd: HWND, hdc: HDC) -> bool {
         }
         FillRect(hdc, &client, background_brush(hdc, hwnd));
         let memory = CreateCompatibleDC(hdc);
-        for (_, rect, bitmap) in pictures {
+        for (_, rect, bitmap, plain) in pictures {
+            if let Some(color) = plain {
+                let area = RECT {
+                    left: rect.left - origin.x,
+                    top: rect.top - origin.y,
+                    right: rect.right - origin.x,
+                    bottom: rect.bottom - origin.y,
+                };
+                let brush = CreateSolidBrush(rgb_to_colorref(color));
+                FillRect(hdc, &area, brush);
+                DeleteObject(brush as HGDIOBJ);
+                continue;
+            }
             let mut info: BITMAP = std::mem::zeroed();
             GetObjectW(
                 bitmap as HGDIOBJ,

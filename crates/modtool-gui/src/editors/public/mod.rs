@@ -463,7 +463,7 @@ impl PublicApp {
             _ => match var.and_then(yard_cell) {
                 Some(cell) => {
                     self.select_ship(cell);
-                    self.form.show_menu_var("$MPUBLICYARDCONTEXT", true)
+                    self.form.show_menu_var("$MPUBLICYARDCONTEXT", var)
                 }
                 None => {
                     right_click(

@@ -90,6 +90,23 @@ pub fn bitmap_pixel(handle: isize, x: u32, y: u32) -> Option<[u8; 4]> {
     image.get_pixel_checked(x, y).map(|pixel| pixel.0)
 }
 
+/// What a control draws, on black.
+pub fn drawn(control: HWND) -> Option<image::RgbaImage> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{PRF_CLIENT, WM_PRINTCLIENT};
+    let mut rect: WRECT = unsafe { std::mem::zeroed() };
+    unsafe { GetClientRect(control, &mut rect) };
+    let empty = image::RgbaImage::new(rect.right as u32, rect.bottom as u32);
+    let picture = Picture::new(&empty)?;
+    unsafe {
+        let hdc = CreateCompatibleDC(std::ptr::null_mut());
+        let old = SelectObject(hdc, picture.handle() as HGDIOBJ);
+        SendMessageW(control, WM_PRINTCLIENT, hdc as usize, PRF_CLIENT as isize);
+        SelectObject(hdc, old);
+        DeleteDC(hdc);
+    }
+    pictures::pixels(picture.handle())
+}
+
 /// Name and height of the font a control was given. Windows draws with a
 /// substitute if there is no font of that name.
 pub fn font_face(hwnd: HWND) -> Option<(String, i32)> {

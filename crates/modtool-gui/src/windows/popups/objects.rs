@@ -44,7 +44,7 @@ pub fn ask_object_percent(
         table.text(Kind::Label, "", "%", Rect::new(250, 48, 24, 24), font);
     }
     let window = ObjectWindow::open(parent, context, filter, table, SIZE, &[object])?;
-    window.form.set_focus_var(PERCENT);
+    window.form.focus_and_select(PERCENT);
     let window = window.run(parent);
     let percent = window.form.text(PERCENT);
     let [object, _] = window.guids;

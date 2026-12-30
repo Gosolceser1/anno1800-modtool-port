@@ -210,7 +210,6 @@ impl<'a> ExportWindow<'a> {
             }
         }
         status("", 0);
-        form.set_focus_var(NAME);
         let window = Self {
             form,
             parent,

@@ -16,6 +16,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     STM_GETIMAGE, STM_SETIMAGE, SendMessageW,
 };
 
+use crate::editors::object_icon::{premultiplied, resize_bicubic};
 use crate::ui::form::Kind;
 
 /// Largest width and height of a picture.
@@ -54,7 +55,8 @@ impl Picture {
             return None;
         }
         let image = crate::windows::icon_ui::decode_image(path).ok()?;
-        Self::new(&resized(&image, width, height))
+        let image = resize_bicubic(&image, width, height);
+        Self::new(&premultiplied(image))
     }
 
     pub fn handle(&self) -> HBITMAP {
@@ -106,6 +108,30 @@ pub fn resized(image: &RgbaImage, width: u32, height: u32) -> RgbaImage {
         return image.clone();
     }
     imageops::resize(image, width, height, FilterType::Triangle)
+}
+
+/// The transparency of a 32-bit bitmap file (`res\\lv_*.bmp`). Lists show it,
+/// GDI+ and the picture library leave it out.
+pub fn apply_bitmap_alpha(path: &Path, image: &mut RgbaImage) {
+    let Ok(file) = std::fs::read(path) else {
+        return;
+    };
+    let number = |at: usize| Some(i32::from_le_bytes(file.get(at..at + 4)?.try_into().ok()?));
+    let (Some(start), Some(rows)) = (number(10), number(22)) else {
+        return;
+    };
+    let (width, height) = image.dimensions();
+    let pixels = file.get(start as usize..).unwrap_or_default();
+    let known = file.starts_with(b"BM") && file.get(28..30) == Some(&[32, 0]);
+    let alpha: Vec<u8> = pixels.chunks_exact(4).map(|pixel| pixel[3]).collect();
+    let size = (width * height) as usize;
+    if !known || alpha.len() < size || alpha[..size].iter().all(|&alpha| alpha == 0) {
+        return;
+    }
+    for (x, y, pixel) in image.enumerate_pixels_mut() {
+        let row = if rows > 0 { height - 1 - y } else { y };
+        pixel.0[3] = alpha[(row * width + x) as usize];
+    }
 }
 
 /// Width and height of a bitmap.
@@ -187,4 +213,26 @@ fn bitmap_info(width: i32, height: i32) -> BITMAPINFO {
     info.bmiHeader.biPlanes = 1;
     info.bmiHeader.biBitCount = 32;
     info
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_bitmap_file_keeps_its_transparency() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("icon.bmp");
+        let mut file = vec![0; 54];
+        file[..2].copy_from_slice(b"BM");
+        for (at, value) in [(10, 54), (14, 40), (18, 1), (22, 2), (26, 32 << 16 | 1)] {
+            file[at..at + 4].copy_from_slice(&i32::to_le_bytes(value));
+        }
+        file.extend([1, 2, 3, 40, 4, 5, 6, 0]); // from the lowest row up
+        std::fs::write(&path, file).unwrap();
+        let mut image = crate::windows::icon_ui::decode_image(&path).unwrap();
+        apply_bitmap_alpha(&path, &mut image);
+        assert_eq!(image.get_pixel(0, 0).0, [6, 5, 4, 0]);
+        assert_eq!(image.get_pixel(0, 1).0, [3, 2, 1, 40]);
+    }
 }
