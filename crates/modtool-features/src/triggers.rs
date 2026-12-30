@@ -445,12 +445,6 @@ pub fn get_triggers_line(mode: Option<TriggerMode>) -> &'static str {
     mode.map_or("0", TriggerMode::radio_line)
 }
 
-/// `SETTRIGGERS` (lines 47624–47634, dead in 5.5): map a line value to the
-/// radio mode that `HANDLETRIGGERRADIO` would select.
-pub fn set_triggers_line(line: &str) -> Option<TriggerMode> {
-    TriggerMode::from_radio_line(line)
-}
-
 /// `TEXTFORID` (lines 44854–44868) name dictionary used for XML comments and
 /// participant rows.
 ///
@@ -664,13 +658,6 @@ fn header(trigger_guid: Guid) -> String {
     format!(
         "<Asset>\n<Template>Trigger</Template>\n<Values>\n<Standard>\n<GUID>{trigger_guid}</GUID>\n<Name>{TRIGGER_ASSET_NAME}</Name>\n</Standard>\n<Trigger>\n<TriggerCondition>\n"
     )
-}
-
-/// `OUTPUTTRIGGERHEADER` (lines 54717–54729): header text for an explicit
-/// trigger GUID. `OUTPUTTRIGGER*` allocates the GUID with `GETFREEGUID`
-/// before calling this; [`generate_triggers`] does that allocation.
-pub fn trigger_header_xml(trigger_guid: Guid) -> String {
-    header(trigger_guid)
 }
 
 /// `OUTPUTTRIGGERFOOTER` (lines 54705–54716): closing tags emitted after the
@@ -1227,34 +1214,6 @@ pub fn append_trigger_reset_xml(
     append_trigger_reset_document(&document, registry)
 }
 
-/// `XML_OUTPUTTRIGGERRESET` (lines 54668–54704) on an existing file.
-///
-/// * `enabled` mirrors `$G_CREATE_RESET_TRIGGER != 0`; when `false` the file
-///   is not even opened (line 54669).
-/// * Whole-file rewriting only happens when a trigger was actually appended
-///   (the content is written atomically as UTF-8; a non-UTF-8 declaration is
-///   normalized).
-pub fn append_trigger_reset_to_file(
-    path: &Path,
-    enabled: bool,
-    registry: &mut GuidRegistry,
-) -> Result<TriggerResetOutcome, TriggerError> {
-    if !enabled {
-        return Ok(TriggerResetOutcome::Disabled);
-    }
-    let bytes = fs::read(path).map_err(|source| TriggerError::Read {
-        path: path.to_path_buf(),
-        source,
-    })?;
-    let source = path.display().to_string();
-    let document = parse_well_formed_bytes(&bytes, &source)?;
-    let outcome = append_trigger_reset_document(&document, registry)?;
-    if let TriggerResetOutcome::Appended { xml, .. } = &outcome {
-        write_atomic(path, xml.as_bytes())?;
-    }
-    Ok(outcome)
-}
-
 fn append_trigger_reset_document(
     document: &Document,
     registry: &mut GuidRegistry,
@@ -1498,93 +1457,6 @@ pub fn handle_trigger_radio(mode: TriggerMode) -> TriggerRadioLayout {
     TriggerRadioLayout {
         checked: mode,
         updates,
-    }
-}
-
-/// Result of a `CHECKTRIGGERRADIO` asset selection applied by
-/// [`select_trigger_object`] / [`select_trigger_population`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TriggerSelectionEffect {
-    /// Role whose button was clicked.
-    pub role: TriggerRole,
-    /// GUID selected in the `QUICKLOAD` dialog.
-    pub asset: Guid,
-    /// `true` when the other half was set to the same target as well.
-    pub bound_other: bool,
-}
-
-/// Apply the `$BTTRIGGERUNHIDEOBJECT` / `$BTTRIGGERUNLOCKOBJECT` selection
-/// logic (`CHECKTRIGGERRADIO`, lines 52262–52297).
-///
-/// The selected object is stored with amount `1`. The other half is set to
-/// the same target when it was empty *or* `bind_triggers` (`$G_BIND_TRIGGERS`)
-/// is set. `QUICKLOAD` itself is GUI-only; pass its result here.
-pub fn select_trigger_object(
-    state: &mut TriggerState,
-    role: TriggerRole,
-    asset: Guid,
-    bind_triggers: bool,
-) -> TriggerSelectionEffect {
-    let selected = TriggerTarget::with_amount(asset, 1);
-    let bound_other = match role {
-        TriggerRole::Unhide => {
-            let other_blank = state.unlock_object.guid.is_none();
-            state.unhide_object = selected;
-            let bound = other_blank || bind_triggers;
-            if bound {
-                state.unlock_object = selected;
-            }
-            bound
-        }
-        TriggerRole::Unlock => {
-            let other_blank = state.unhide_object.guid.is_none();
-            state.unlock_object = selected;
-            let bound = other_blank || bind_triggers;
-            if bound {
-                state.unhide_object = selected;
-            }
-            bound
-        }
-    };
-    TriggerSelectionEffect {
-        role,
-        asset,
-        bound_other,
-    }
-}
-
-/// Apply the `$BTTRIGGERUNHIDEPOPULATION` / `$BTTRIGGERUNLOCKPOPULATION`
-/// selection logic (`CHECKTRIGGERRADIO`, lines 52298–52321).
-///
-/// The selected population is stored with amount `1`. The other half is set
-/// to the same target only when `bind_triggers` is set; unlike object
-/// selection, population selection does not auto-bind just because the other
-/// field is empty. That asymmetry is intentional in 5.5 and preserved.
-pub fn select_trigger_population(
-    state: &mut TriggerState,
-    role: TriggerRole,
-    asset: Guid,
-    bind_triggers: bool,
-) -> TriggerSelectionEffect {
-    let selected = TriggerTarget::with_amount(asset, 1);
-    match role {
-        TriggerRole::Unhide => {
-            state.unhide_population = selected;
-            if bind_triggers {
-                state.unlock_population = selected;
-            }
-        }
-        TriggerRole::Unlock => {
-            state.unlock_population = selected;
-            if bind_triggers {
-                state.unhide_population = selected;
-            }
-        }
-    }
-    TriggerSelectionEffect {
-        role,
-        asset,
-        bound_other: bind_triggers,
     }
 }
 
@@ -1832,133 +1704,6 @@ pub fn participant_for_key(name: &str) -> Option<&'static Participant> {
     PARTICIPANTS
         .iter()
         .find(|participant| participant.key.eq_ignore_ascii_case(name))
-}
-
-/// The build-menu listview row created by `UPDATEPARTICIPANT` (line 48288):
-/// `TEXTFORID($MARR[$C]) | GT("before") | TEXTFORID($PARR[$C]) | $MARR[$C] |
-/// $PARR[$C] | 0 | 1`.
-///
-/// `position` holds the English source key `"before"`; a native GUI can
-/// replace it with its translated string.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ParticipantBuildMenuRow {
-    /// `TEXTFORID($MARR[$C])`.
-    pub maintenance_name: String,
-    /// `GT("before")` (English default).
-    pub position: String,
-    /// `TEXTFORID($PARR[$C])`.
-    pub product_name: String,
-    /// `$MARR[$C]` (build-menu GUID).
-    pub maintenance_guid: Option<Guid>,
-    /// `$PARR[$C]` (product GUID).
-    pub product_guid: Option<Guid>,
-    /// Listview flag column (always `0`).
-    pub flag: u8,
-    /// Listview default-position column (always `1`).
-    pub default_pos: u8,
-}
-
-impl ParticipantBuildMenuRow {
-    /// The seven listview columns in legacy order.
-    pub fn columns(&self) -> [String; 7] {
-        [
-            self.maintenance_name.clone(),
-            self.position.clone(),
-            self.product_name.clone(),
-            self.maintenance_guid
-                .map(|guid| guid.to_string())
-                .unwrap_or_default(),
-            self.product_guid
-                .map(|guid| guid.to_string())
-                .unwrap_or_default(),
-            self.flag.to_string(),
-            self.default_pos.to_string(),
-        ]
-    }
-
-    /// The seven columns joined with `|` (the `GUICtrlCreateListViewItem`
-    /// string).
-    pub fn pipe_line(&self) -> String {
-        self.columns().join("|")
-    }
-}
-
-/// Non-GUI result of `UPDATEPARTICIPANT` with `$CPARTICIPANTSQUICK` checked
-/// (lines 48266–48302).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct ParticipantQuickUpdate {
-    /// Matched participant; `None` for the sentinel index 12 (unknown name).
-    pub participant: Option<Participant>,
-    /// Radio set by the quick path (always [`TriggerMode::Population`]).
-    pub mode: TriggerMode,
-    /// State update: population radio, and when matched both population
-    /// targets set to the resident GUID with amount `1`.
-    pub update: TriggerStateUpdate,
-    /// Maintenance GUID (`$ARRPARTICIPANTSWORKFORCE`) for the maintenance
-    /// picture/field.
-    pub maintenance_guid: Option<Guid>,
-    /// Build-menu row created in `$LBUILDMENULIST` (always created, blank for
-    /// an unknown participant).
-    pub build_menu: ParticipantBuildMenuRow,
-    /// Region radio for a matched participant.
-    pub region: Option<ParticipantRegion>,
-}
-
-impl ParticipantQuickUpdate {
-    /// Apply the trigger-state part onto the current state.
-    pub fn apply_to(&self, state: &mut TriggerState) {
-        self.update.apply_to(state);
-    }
-}
-
-/// `UPDATEPARTICIPANT` (lines 48264–48304) quick-select path: given the
-/// selected `$LINE` participant key and a name dictionary, compute the radio,
-/// trigger targets, maintenance GUID and build-menu row.
-///
-/// GUI-only parts of the legacy function (participant image, maintenance
-/// bitmap, listview insertion, `GUICtrlSetData`) are left to the native GUI.
-pub fn participant_quick_update(name: &str, names: &TriggerNames) -> ParticipantQuickUpdate {
-    let participant = participant_for_key(name).copied();
-    let mut update = TriggerStateUpdate {
-        mode: Some(TriggerMode::Population),
-        ..TriggerStateUpdate::default()
-    };
-    if let Some(participant) = participant {
-        let target = TriggerTargetUpdate {
-            guid: Some(participant.residents),
-            amount: Some(1),
-        };
-        update.unhide_population = target;
-        update.unlock_population = target;
-    }
-    let build_menu = match participant {
-        Some(participant) => ParticipantBuildMenuRow {
-            maintenance_name: names.text_for(participant.quick_build_menu),
-            position: "before".to_owned(),
-            product_name: names.text_for(participant.quick_product),
-            maintenance_guid: Some(participant.quick_build_menu),
-            product_guid: Some(participant.quick_product),
-            flag: 0,
-            default_pos: 1,
-        },
-        None => ParticipantBuildMenuRow {
-            maintenance_name: String::new(),
-            position: "before".to_owned(),
-            product_name: String::new(),
-            maintenance_guid: None,
-            product_guid: None,
-            flag: 0,
-            default_pos: 1,
-        },
-    };
-    ParticipantQuickUpdate {
-        participant,
-        mode: TriggerMode::Population,
-        update,
-        maintenance_guid: participant.map(|participant| participant.workforce),
-        build_menu,
-        region: participant.map(|participant| participant.quick_region),
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -2658,27 +2403,6 @@ fn read_trigger_state_document(document: &Document) -> Result<TriggerFileRead, T
     };
     read.update = update;
     Ok(read)
-}
-
-/// `MODTRIGGERFROMFILE` (lines 44010–44071) on in-memory XML.
-///
-/// Reads the first `TriggerCondition` to choose the mode and the first two
-/// conditions for the unhide/unlock pair:
-///
-/// * `ConditionAlwaysTrue` → [`TriggerMode::AlwaysTrue`].
-/// * `ConditionEvent` → [`TriggerMode::Objects`], `ContextAsset`/`EventCount`
-///   of conditions 1 and 2 → unhide/unlock object targets.
-/// * `ConditionUnlocked` → [`TriggerMode::Unlock`], `UnlockNeeded` of
-///   conditions 1 and 2 → unhide/unlock object targets (fixed path).
-/// * `ConditionPlayerCounter` → [`TriggerMode::Population`],
-///   `Context`/`CounterAmount` → unhide/unlock population targets.
-///
-/// Anything else (or a file without any `TriggerCondition`) yields
-/// `update: None` and leaves the caller's state untouched, like the legacy
-/// no-op switch branch. Malformed XML and non-numeric values are errors.
-pub fn read_trigger_state(xml: &str) -> Result<TriggerFileRead, TriggerError> {
-    let document = parse_utf8_document(xml, "<trigger state>")?;
-    read_trigger_state_document(&document)
 }
 
 /// `MODTRIGGERFROMFILE` (lines 44010–44071) reading a file. Encoding is
@@ -4116,7 +3840,5 @@ mod tests {
             );
         }
         assert_eq!(get_triggers_line(None), "0");
-        assert_eq!(set_triggers_line("0"), None);
-        assert_eq!(set_triggers_line("9"), None);
     }
 }
