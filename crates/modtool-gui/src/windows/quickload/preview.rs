@@ -1,6 +1,8 @@
 //! The item preview to the left of the list (`QUICKPREVIEW_INTERNAL` 46135).
 
-use windows_sys::Win32::UI::WindowsAndMessaging::{SendMessageW, WM_SETFONT};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    GWL_STYLE, GetWindowLongPtrW, SendMessageW, SetWindowLongPtrW, WM_SETFONT,
+};
 
 use super::lists::Lists;
 use crate::editors::object_icon::DEFAULT_BACKDROP;
@@ -8,7 +10,7 @@ use crate::ui::control_table::{Table, bookman};
 use crate::ui::form::{FontSpec, Kind, Rect, translate};
 use crate::ui::native::NativeForm;
 use crate::windows::item_preview::{
-    Place, Property, build, document_of, load_properties, object_file, read_document,
+    LEFT, Place, Property, build, document_of, load_properties, object_file, read_document,
 };
 
 /// Width of the strip.
@@ -120,7 +122,13 @@ impl Strip {
             if let Some(hwnd) = form.hwnd_by_var(&var) {
                 let FontSpec { pt, weight, face } = label.font;
                 let font = crate::ui::native::font(pt, weight, face);
-                unsafe { SendMessageW(hwnd, WM_SETFONT, font as usize, 1) };
+                // The values stand at the right edge: SS_RIGHT.
+                let right = if label.rect.x > LEFT { 2 } else { 0 };
+                unsafe {
+                    let style = GetWindowLongPtrW(hwnd, GWL_STYLE) & !3;
+                    SetWindowLongPtrW(hwnd, GWL_STYLE, style | right);
+                    SendMessageW(hwnd, WM_SETFONT, font as usize, 1);
+                }
             }
             form.set_text(&var, &label.text);
             form.set_visible_var(&var, true);

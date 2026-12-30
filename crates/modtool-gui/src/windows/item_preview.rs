@@ -103,6 +103,9 @@ pub enum Place {
 const PLAIN: FontSpec = FontSpec::new(11.0, 200, ARIAL);
 const BOLD: FontSpec = FontSpec::new(11.0, 800, ARIAL);
 
+/// Where the lines beside the list start.
+pub const LEFT: i32 = 20;
+
 /// The place beside the list has no more room.
 struct Full;
 
@@ -343,7 +346,7 @@ pub fn build(
         } else {
             PLAIN // 45919
         },
-        x: if place == Place::Strip { 20 } else { 8 },
+        x: if place == Place::Strip { LEFT } else { 8 },
         y: if place == Place::Strip { 138 } else { 128 },
     };
     // `Err` only means that there is no room for more.
