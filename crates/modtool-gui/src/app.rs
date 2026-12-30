@@ -3800,18 +3800,6 @@ fn category_index_from_label(model: &ProductModel, texts: &GameTexts) -> Option<
         .position(|option| option.label == model.category_guid)
 }
 
-pub(crate) fn sanitize_file_name(name: &str) -> String {
-    name.chars()
-        .map(|c| {
-            if matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') {
-                '_'
-            } else {
-                c
-            }
-        })
-        .collect()
-}
-
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(std::iter::once(0)).collect()
 }

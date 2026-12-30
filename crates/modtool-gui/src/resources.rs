@@ -300,8 +300,8 @@ impl Resources {
         texts.overlay_mods(&crate::paths::game_mods_dir(self), file);
         texts.overlay_mods(&crate::paths::new_mods_dir(self), file);
         // 44326-44349: lists and origins without a text of their own.
-        for list in ["_lListAll", "_sGameplayOrigins"] {
-            for files in &self.editor_files {
+        if let Some(files) = &self.editor_files {
+            for list in ["_lListAll", "_sGameplayOrigins"] {
                 for (guid, name) in crate::load_helpers::list_entries(files, list) {
                     texts.insert_missing(&guid, &name);
                 }

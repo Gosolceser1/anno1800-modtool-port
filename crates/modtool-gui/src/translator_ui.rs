@@ -32,7 +32,6 @@ pub const TRANSLATOR_HEIGHT: i32 = 692;
 /// `$G_GUI_W` of the main shell used for `$GX = $G_GUI_X + $G_GUI_W` (74597).
 const MAIN_W: i32 = 1600;
 const VK_ESCAPE: u32 = 0x1B;
-const VK_RETURN: u32 = 0x0D;
 /// `NM_DBLCLK` (`commctrl.h`: `NM_FIRST - 3`).
 const NM_DBLCLK: i32 = -3;
 

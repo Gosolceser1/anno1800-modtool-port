@@ -823,22 +823,6 @@ pub(crate) fn trigger_asset_pools(
     }
 }
 
-pub(crate) fn show_trigger_warnings(parent: HWND, warnings: &[String]) {
-    if warnings.is_empty() {
-        return;
-    }
-    let mut lines: Vec<String> = warnings.iter().take(6).cloned().collect();
-    if warnings.len() > 6 {
-        lines.push(format!("... and {} more warning(s)", warnings.len() - 6));
-    }
-    message_box(
-        parent,
-        &format!("Trigger warnings:\n{}", lines.join("\n")),
-        APP_TITLE,
-        0x30,
-    );
-}
-
 /// Convert a `trigger_output` / `trigger_ui` state back into the editors'
 /// string-based trigger panel state (labels from `TEXTFORID`).
 pub(crate) fn trigger_state_from_output(
