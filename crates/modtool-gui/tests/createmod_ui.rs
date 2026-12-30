@@ -1008,7 +1008,7 @@ fn overwrite_confirmation_yes_no_and_safe_default() {
         result
             .warnings
             .iter()
-            .any(|warning| warning.contains("not configured")),
+            .any(|warning| warning.contains("not installed")),
         "Install checked with no mods_dir reports honestly: {:?}",
         result.warnings
     );
@@ -1393,13 +1393,10 @@ fn help_and_invalid_save_xml_are_reported_honestly() {
     let mut dialog =
         CreateModDialog::open(std::ptr::null_mut(), Lang::English, &resources, &request)
             .expect("dialog opens");
-    // `$BTHELPSAVE` without bundled HTML: honest Info notice, no browser.
+    // The shared help window (INFOBOX "#savemod") leaves the dialog open.
     assert!(!dialog.test_click("$BTHELPSAVE"));
-    let notices = dialog.take_notices();
-    assert_eq!(notices.len(), 1, "{notices:?}");
-    assert_eq!(notices[0].level, NoticeLevel::Info);
-    assert!(notices[0].text.contains("INFOBOX #savemod"), "{notices:?}");
-    assert!(notices[0].text.contains("not found"), "{notices:?}");
+    assert!(!dialog.done);
+    assert!(dialog.take_notices().is_empty());
 
     // Invalid save XML fails the preflight instead of opening a broken form.
     let export = ExportRequest::new(

@@ -1083,9 +1083,7 @@ impl CreateModDialog {
         }
     }
 
-    /// `$BTHELPSAVE` (53216–53217): `INFOBOX("#savemod")` opens the bundled
-    /// HTML help in the in-process native F49 `HtmlPanel`; missing help
-    /// produces an honest notice (no external browser is launched).
+    /// `$BTHELPSAVE` (53216): `INFOBOX("#savemod")`.
     fn open_help(&mut self) {
         crate::help::show("#savemod", self.lang, &self.resources);
     }

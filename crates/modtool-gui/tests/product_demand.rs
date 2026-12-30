@@ -1610,10 +1610,10 @@ fn reset_population_patches_working_demands_from_org() {
     assert_eq!(fs::read(&working_path).unwrap(), good_after);
 
     // Patch with an XPath predicate the in-process patcher does not support
-    // (Product=…) is reported instead of failing silently; no change.
+    // (contains) is reported instead of failing silently; no change.
     fs::write(
         &patch_path,
-        "<ModOps><ModOp Type=\"remove\" GUID=\"15000000\" Path=\"/Values/PopulationLevel7/PopulationInputs/Item[Product=123]\"/></ModOps>",
+        "<ModOps><ModOp Type=\"remove\" GUID=\"15000000\" Path=\"/Values/PopulationLevel7/PopulationInputs/Item[contains(Product,123)]\"/></ModOps>",
     )
     .unwrap();
     let report = editor.reset_population("15000000").unwrap();
@@ -2125,11 +2125,11 @@ fn demand_data_plan_matches_savedemanddata_and_is_valid_xml() {
         full_doc.descendants_named(full_doc.root(), "ModOp").count(),
         36
     );
-    assert!(full.contains("<!-- Schnapps -->"));
+    assert!(full.contains("<!--Schnapps-->"));
     assert!(full.contains(
         "<ModOp Type=\"replace\" GUID=\"15000000\" Path=\"/Values/PopulationLevel7/PopulationInputs/Item[Product=999999999]\">"
     ));
-    assert!(full.contains("<Item>\n<!-- Schnapps -->\n<Product>1010216</Product>"));
+    assert!(full.contains("<Item>\n<!--Schnapps-->\n<Product>1010216</Product>"));
     assert!(full.contains("<RequiredToBeBuilding>24792</RequiredToBeBuilding>"));
     // The first replace path with "[last()]" is escaped only where needed.
     assert!(full.contains("Item[Product=1010216 or (not(../Item/Product=1010216))][last()]"));
