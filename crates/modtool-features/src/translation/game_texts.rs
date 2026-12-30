@@ -1,7 +1,7 @@
 //! The texts of the game and of mods.
 
-use modtool_core::autoit::reaches_own_guids;
 use super::*;
+use modtool_core::autoit::reaches_own_guids;
 
 /// Result of [`GameTextDictionary::load_game_texts_xml`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

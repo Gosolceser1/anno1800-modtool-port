@@ -9,12 +9,11 @@ use std::path::{Path, PathBuf};
 
 use windows_sys::Win32::Foundation::HWND;
 
-use crate::catalog_query::{
-    find_related_items, related_item_filename, show_consumers, show_producer,
-};
+use crate::catalog_query::{find_related_items, related_item_filename};
 use crate::loader::LoadedCatalog;
 use crate::object_icon::IconContext;
 use crate::quickload::{QuickRequest, quick_load};
+use crate::search::query::find_assets_by_xml;
 use crate::texts::GameTexts;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,11 +74,23 @@ fn write_lists(
             write_list(editor_files, "_gTargetMODs", &all, texts)?;
             return Ok("#_gTarget");
         }
-        Relation::Producers { abstract_good } => show_producer(loaded, guid, abstract_good),
-        Relation::Consumers => show_consumers(loaded, guid),
+        Relation::Producers {
+            abstract_good: true,
+        } => objects_by_xml(loaded, "PublicServiceOutputs", guid)?,
+        Relation::Producers {
+            abstract_good: false,
+        } => objects_by_xml(loaded, "FactoryOutputs/*/Product", guid)?,
+        Relation::Consumers => objects_by_xml(loaded, "FactoryInputs/*/Product", guid)?,
     };
     write_list(editor_files, "_lTemp", &guids, texts)?;
     Ok("_lTemp")
+}
+
+/// `SHOWOBJECTSBYXML` (43780): looks at the templates that the editors know,
+/// so restaurants and multifactories are not found.
+fn objects_by_xml(loaded: &LoadedCatalog, xpath: &str, guid: &str) -> Result<Vec<String>, String> {
+    let xpath = format!("Values//{xpath}");
+    find_assets_by_xml(&loaded.document, "*", &xpath, guid, "is equal to")
 }
 
 /// `<folder>\xml.LIST`: one `GUID [name].xml` per line.
@@ -116,6 +127,8 @@ mod tests {
 <ItemEffect><EffectTargets><Item><GUID>10</GUID></Item></EffectTargets></ItemEffect></Values></Asset>
 <Asset><Template>GuildhouseItem</Template><Values><Standard><GUID>32</GUID></Standard>
 <ItemEffect><EffectTargets><Item><GUID>20</GUID></Item></EffectTargets></ItemEffect></Values></Asset>
+<Asset><Template>Multifactory</Template><Values><Standard><GUID>40</GUID></Standard>
+<FactoryBase><FactoryOutputs><Item><Product>2</Product></Item></FactoryOutputs></FactoryBase></Values></Asset>
 </Assets></AssetList>"#;
 
     #[test]

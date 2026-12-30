@@ -5,14 +5,9 @@
 //!
 //! The legacy tool wrote `bin/WD.cmd`, ran the external WatchDog helper and
 //! read `WD.result*` back through `QUICKLOAD("_lTemp")` / `QUICKLOAD("#_gTarget")`.
-//! The same queries are plain DOM searches over the loaded catalog, so they
-//! run in-process here:
+//! Producers and consumers come from the query of the search window
+//! (`crate::related`), related items are looked up here:
 //!
-//! * `SHOWPRODUCER` — non-abstract: assets whose `Values//FactoryOutputs/*/Product`
-//!   equals the current GUID; abstract (`$CISABSTRACT`): assets whose
-//!   `Values//PublicServiceOutputs` subtree contains the GUID.
-//! * `SHOWCOSUMENTS` — assets whose `Values//FactoryInputs/*/Product` equals
-//!   the current GUID.
 //! * `SHOWRELATEDITEMS` / `$BTSHOWMYITEMS` — [`find_related_items`]:
 //!   effect lists (`ItemEffectTargetPool`) whose `EffectTargetGUIDs/Item/GUID`
 //!   contains the target, plus item assets (templates in [`ITEM_TEMPLATES`])
@@ -28,151 +23,6 @@ use modtool_core::asset_xml::{Document, NodeId};
 
 use crate::loader::LoadedCatalog;
 use crate::texts::GameTexts;
-
-fn child_matches(document: &Document, node: NodeId, segments: &[&str], expected: &str) -> bool {
-    let Some((first, rest)) = segments.split_first() else {
-        return document
-            .text_content(node)
-            .is_some_and(|text| text.trim() == expected);
-    };
-    for child in document.child_elements(node) {
-        let Some(name) = document.name(child) else {
-            continue;
-        };
-        if (*first == "*" || name == *first) && child_matches(document, child, rest, expected) {
-            return true;
-        }
-    }
-    false
-}
-
-fn descendant_matches(
-    document: &Document,
-    node: NodeId,
-    name: &str,
-    rest: &[&str],
-    expected: &str,
-) -> bool {
-    for child in document.child_elements(node) {
-        let Some(child_name) = document.name(child) else {
-            continue;
-        };
-        if child_name == name && child_matches(document, child, rest, expected) {
-            return true;
-        }
-        if descendant_matches(document, child, name, rest, expected) {
-            return true;
-        }
-    }
-    false
-}
-
-fn subtree_contains(document: &Document, node: NodeId, expected: &str) -> bool {
-    if document
-        .text_content(node)
-        .is_some_and(|text| text.trim() == expected)
-    {
-        return true;
-    }
-    document
-        .child_elements(node)
-        .any(|child| subtree_contains(document, child, expected))
-}
-
-fn find_descendant_subtrees(document: &Document, node: NodeId, name: &str, expected: &str) -> bool {
-    for child in document.child_elements(node) {
-        let Some(child_name) = document.name(child) else {
-            continue;
-        };
-        if child_name == name && subtree_contains(document, child, expected) {
-            return true;
-        }
-        if find_descendant_subtrees(document, child, name, expected) {
-            return true;
-        }
-    }
-    false
-}
-
-/// Collect asset GUIDs (catalog order, de-duplicated) for which
-/// `predicate(document, asset_node)` is true.
-fn collect_assets<F>(loaded: &LoadedCatalog, mut predicate: F) -> Vec<String>
-where
-    F: FnMut(&Document, NodeId) -> bool,
-{
-    let document = &loaded.document;
-    let mut out: Vec<String> = Vec::new();
-    for (index, asset) in loaded.catalog.assets.iter().enumerate() {
-        let Some(root) = loaded.index.node_for_record(index, asset) else {
-            continue;
-        };
-        if predicate(document, root) && !out.iter().any(|guid| guid == &asset.guid) {
-            out.push(asset.guid.clone());
-        }
-    }
-    out
-}
-
-/// Assets with a node named `first` anywhere below the `<Asset>` root whose
-/// relative child path `rest` (`*` = any element) ends in text `expected`.
-pub fn assets_with_descendant_path(
-    loaded: &LoadedCatalog,
-    first: &str,
-    rest: &[&str],
-    expected: &str,
-) -> Vec<String> {
-    let expected = expected.trim();
-    if expected.is_empty() || first.is_empty() {
-        return Vec::new();
-    }
-    collect_assets(loaded, |document, root| {
-        descendant_matches(document, root, first, rest, expected)
-    })
-}
-
-/// Assets with a descendant element named `name` whose subtree contains the
-/// text `expected`.
-pub fn assets_with_descendant_value(
-    loaded: &LoadedCatalog,
-    name: &str,
-    expected: &str,
-) -> Vec<String> {
-    let expected = expected.trim();
-    if expected.is_empty() || name.is_empty() {
-        return Vec::new();
-    }
-    collect_assets(loaded, |document, root| {
-        find_descendant_subtrees(document, root, name, expected)
-    })
-}
-
-/// `SHOWPRODUCER` (43794–43802): producers of `asset_guid`.
-///
-/// Non-abstract products: assets with `FactoryOutputs/*/Product = guid`
-/// (anywhere under `<Asset>`; the legacy query is `Values//FactoryOutputs/*/Product`).
-/// Abstract products (`$CISABSTRACT` checked): assets whose
-/// `PublicServiceOutputs` subtree contains the GUID.
-pub fn show_producer(loaded: &LoadedCatalog, asset_guid: &str, is_abstract: bool) -> Vec<String> {
-    let guid = asset_guid.trim();
-    if guid.is_empty() {
-        return Vec::new();
-    }
-    if is_abstract {
-        assets_with_descendant_value(loaded, "PublicServiceOutputs", guid)
-    } else {
-        assets_with_descendant_path(loaded, "FactoryOutputs", &["*", "Product"], guid)
-    }
-}
-
-/// `SHOWCOSUMENTS` (43803–43807): consumers of `asset_guid` — assets with
-/// `FactoryInputs/*/Product = guid`.
-pub fn show_consumers(loaded: &LoadedCatalog, asset_guid: &str) -> Vec<String> {
-    let guid = asset_guid.trim();
-    if guid.is_empty() {
-        return Vec::new();
-    }
-    assets_with_descendant_path(loaded, "FactoryInputs", &["*", "Product"], guid)
-}
 
 // ---------------------------------------------------------------------------
 // SHOWRELATEDITEMS / $BTSHOWMYITEMS (43757–43779, 52051–52052)

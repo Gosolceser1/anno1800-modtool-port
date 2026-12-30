@@ -15,8 +15,7 @@ use modtool_anno::legacy_split::{
     TemplateList, builtin_used_templates, bundled_used_templates, find_all_nodes, fix_file,
     format_document, make_file_name, modtool_folders_for_template, parse_legacy_args,
     plan_local_source, read_property_names, read_translator, run_legacy_split,
-    sanitize_comment_text, 
-    serialize_legacy_document, validate_output_root,
+    sanitize_comment_text, serialize_legacy_document, validate_output_root,
 };
 use modtool_core::asset_xml::{Document, NodeId, NodeKind};
 use tempfile::tempdir;

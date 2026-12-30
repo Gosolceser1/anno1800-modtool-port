@@ -353,7 +353,6 @@ fn output_triggers_modes_fragments_and_validation() {
     assert!(report_true.xml.contains("<Asset>1500000888</Asset>"));
     assert!(report_true.xml.contains("<!-- Production Chain -->"));
     assert_valid_modops(&report_true.xml);
-
 }
 
 #[test]

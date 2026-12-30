@@ -108,6 +108,9 @@ impl IconContext<'_> {
     /// `GETRARITY_INTERNAL` (47274): the rarity, or the template.
     pub fn rarity_of(&self, guid: &str) -> String {
         let rarity = self.read(guid, &["Values", "Item", "Rarity"]);
-        translate(self.lang, &rarity.unwrap_or_else(|| self.shown_template(guid)))
+        translate(
+            self.lang,
+            &rarity.unwrap_or_else(|| self.shown_template(guid)),
+        )
     }
 }
