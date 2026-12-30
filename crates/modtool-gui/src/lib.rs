@@ -71,6 +71,7 @@ pub mod ignore_ui;
 pub mod infomsg_ui;
 pub mod item_app;
 mod item_booster;
+mod item_form;
 mod item_lists;
 pub mod iteminfo_ui;
 pub mod itempreview_ui;

@@ -279,11 +279,7 @@ fn choices(model: &mut ItemModel) -> [Choice<'_>; 6] {
         ("$CBALLOCATION", &ALLOCATIONS, &mut item.allocation),
         ("$CBRARITY", &RARITIES, &mut item.rarity),
         ("$CBITEMTYPE", &ITEM_TYPES, &mut item.item_type),
-        (
-            "$IACTIONITEMACTION",
-            &ACTION_COMBO,
-            &mut action.item_action,
-        ),
+        ("$IACTIONITEMACTION", &ACTION_COMBO, &mut action.item_action),
         ("$IACTIONTARGET", &TARGET_COMBO, &mut action.action_target),
         ("$IACTIONSCOPE", &SCOPE_COMBO, &mut action.action_scope),
     ]
@@ -424,10 +420,7 @@ fn single_entries(model: &ItemModel) -> Vec<(&'static str, Option<&str>)> {
             "$IHAPPINESS",
             benefit.and_then(|e| e.additional_happiness.as_deref()),
         ),
-        (
-            "$ITAX",
-            benefit.and_then(|e| e.additional_money.as_deref()),
-        ),
+        ("$ITAX", benefit.and_then(|e| e.additional_money.as_deref())),
         (
             "$IRESEARCH",
             benefit.and_then(|e| e.additional_research.as_deref()),

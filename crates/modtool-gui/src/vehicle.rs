@@ -217,6 +217,17 @@ pub fn modops_wrapper(
     asset_xml: &str,
     companion: &[ModOpRequest],
 ) -> String {
+    modops_wrapper_after(VEHICLE_ANCHOR_GUID, author, guid, asset_xml, companion)
+}
+
+/// [`modops_wrapper`] that puts own objects behind `anchor`.
+pub(crate) fn modops_wrapper_after(
+    anchor: &str,
+    author: &str,
+    guid: &str,
+    asset_xml: &str,
+    companion: &[ModOpRequest],
+) -> String {
     let mut output = String::new();
     output.push_str("<?xml version=\"1.0\"?>\n");
     // "--" is not allowed in an XML comment.
@@ -225,7 +236,7 @@ pub fn modops_wrapper(
     output.push_str("<ModOps>\n");
     if is_mod_guid(guid) {
         output.push_str(&format!(
-            "<ModOp GUID='{VEHICLE_ANCHOR_GUID}' Type=\"addNextSibling\">\n"
+            "<ModOp GUID='{anchor}' Type=\"addNextSibling\">\n"
         ));
     } else {
         output.push_str(&format!(

@@ -332,7 +332,7 @@ impl<'a> EffectListOptions<'a> {
 
 /// `FILENAMEWILD(dir & "\<guid> ")`: first sorted file whose name starts with
 /// `"<guid> "` and ends with `.xml`.
-fn find_guid_xml_in_dir(dir: &Path, guid: &str) -> Option<PathBuf> {
+pub(crate) fn find_guid_xml_in_dir(dir: &Path, guid: &str) -> Option<PathBuf> {
     let guid = guid.trim();
     if guid.is_empty() {
         return None;
