@@ -11,9 +11,17 @@
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
+
+use modtool_features::icons::IconLibrary;
+use modtool_features::modmanager::CompatibilityList;
+use modtool_features::translation::GameLanguage;
 
 use crate::form::Lang;
 use crate::texts::GameTexts;
+
+/// The texts of this run per language.
+static TEXTS: Mutex<Vec<(Lang, GameTexts)>> = Mutex::new(Vec::new());
 
 /// Default live retail extraction (96,102 assets, 289 MB).
 pub const RETAIL_CURRENT_REL: &str =
@@ -141,7 +149,7 @@ impl Resources {
 
     /// Prefer the working copies in the home folder, so every editor sees what
     /// start-up and the other editors wrote there.
-    fn use_home(&mut self, editor_files: bool, assets: bool) {
+    pub(crate) fn use_home(&mut self, editor_files: bool, assets: bool) {
         if editor_files && let Some(dir) = crate::paths::home_editor_files(self) {
             self.editor_files = Some(dir);
         }
@@ -277,25 +285,69 @@ impl Resources {
         None
     }
 
-    /// Load the `TEXTFORID` dictionary for the UI language, English when its
-    /// text file was not extracted.
+    /// The `TEXTFORID` dictionary for the UI language, English when its text
+    /// file was not extracted. The running program has one per language.
     pub fn load_texts(&self, lang: Lang) -> Option<GameTexts> {
-        let path = self
-            .texts_path(lang)
-            .or_else(|| self.texts_path(Lang::English))?;
-        match GameTexts::load(&path) {
-            Ok(mut texts) => {
-                if crate::paths::uses_home() {
-                    let file = lang.text_file_name();
-                    texts.overlay_mods(&crate::paths::game_mods_dir(self), file);
-                    texts.overlay_mods(&crate::paths::new_mods_dir(self), file);
-                }
-                Some(texts)
+        if !crate::paths::uses_home() {
+            return self.read_texts(lang);
+        }
+        let mut loaded = TEXTS.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, texts)) = loaded.iter().find(|(known, _)| *known == lang) {
+            return Some(texts.clone());
+        }
+        let texts = self.read_texts(lang)?;
+        let file = lang.text_file_name();
+        texts.overlay_mods(&crate::paths::game_mods_dir(self), file);
+        texts.overlay_mods(&crate::paths::new_mods_dir(self), file);
+        // 44326-44349: lists and origins without a text of their own.
+        for list in ["_lListAll", "_sGameplayOrigins"] {
+            for entry in crate::picker_support::list_cache_entries(self, list) {
+                texts.insert_missing(&entry.guid, &entry.name);
             }
-            Err(error) => {
-                eprintln!("warning: {error}");
-                None
+        }
+        texts.insert_missing("12263", &crate::form::translate(lang, "Airship"));
+        loaded.push((lang, texts.clone()));
+        Some(texts)
+    }
+
+    fn read_texts(&self, lang: Lang) -> Option<GameTexts> {
+        [lang, Lang::English].into_iter().find_map(|lang| {
+            let table = crate::paths::uses_home().then(|| {
+                let name = GameLanguage::from_language(lang).cache_file_name();
+                crate::paths::home(self).join("Temp").join(name)
+            });
+            if let Some(texts) = table.and_then(|path| GameTexts::load_table(&path).ok()) {
+                return Some(texts);
             }
+            GameTexts::load(&self.texts_path(lang)?)
+                .map_err(|error| eprintln!("warning: {error}"))
+                .ok()
+        })
+    }
+
+    /// Read the texts from the files again (start-up).
+    pub(crate) fn forget_texts() {
+        TEXTS.lock().unwrap_or_else(PoisonError::into_inner).clear();
+    }
+
+    /// `$ODICTCOMPAT`: objects of old game versions (44367).
+    pub fn compatibility(&self) -> CompatibilityList {
+        self.res_file("unsupported.guid")
+            .and_then(|path| CompatibilityList::load(&path).ok())
+            .unwrap_or_default()
+    }
+
+    /// Icons, regions, inputs and outputs of all objects (`$ODICTICONS`, …),
+    /// from the caches in `Temp`.
+    pub fn icon_library(&self) -> IconLibrary {
+        IconLibrary::load_modtool_caches(&self.cache_dir(), &self.compatibility())
+    }
+
+    /// The folder with the caches (`Temp`) and `modgraphics`.
+    pub fn cache_dir(&self) -> PathBuf {
+        match &self.modtool_dir {
+            Some(shipped) if !crate::paths::uses_home() => shipped.clone(),
+            _ => crate::paths::home(self),
         }
     }
 

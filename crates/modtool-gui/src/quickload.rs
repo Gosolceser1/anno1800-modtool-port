@@ -685,8 +685,6 @@ pub struct QuickLoad {
     /// `$ODICTICONS` loaded from `<app_dir>/Temp/icons.cache` +
     /// `modgraphics` placeholders (44486-44501, `ICONFORID`/`ADDTOIMAGELIST`).
     icon_library: IconLibrary,
-    /// `$ODICTRARITYGUID` from `<app_dir>/Temp/rarity.cache` (44516-44528).
-    rarity_cache: HashMap<String, String>,
     /// `EditorFiles/_tAll` GUID -> wrapper path index (lazy).
     t_all_index: Option<HashMap<String, PathBuf>>,
     /// GUID -> `<Asset><Template>` from the `_tAll` wrapper (`MODGETTEMPLATE`).
@@ -1572,29 +1570,6 @@ fn xml_tag_text(xml: &str, tag: &str) -> Option<String> {
     (!text.is_empty()).then(|| text.to_owned())
 }
 
-/// Load `$ODICTRARITYGUID` from `<app_dir>/Temp/rarity.cache` (44516-44528):
-/// lines `GUID->Rarity` whose key satisfies `Int(StringLeft($LINE, 2)) > 0`
-/// and with a non-empty value.
-fn load_rarity_cache(app_dir: &Path) -> HashMap<String, String> {
-    let mut map = HashMap::new();
-    let Ok(bytes) = fs::read(app_dir.join("Temp").join("rarity.cache")) else {
-        return map;
-    };
-    let text = String::from_utf8_lossy(&bytes);
-    for line in text.lines() {
-        let line = line.trim_start_matches('\u{feff}').trim();
-        let Some((key, value)) = line.split_once("->") else {
-            continue;
-        };
-        let key = key.trim();
-        let value = value.trim();
-        if autoit_int(key) > 0 && !value.is_empty() {
-            map.insert(key.to_owned(), value.to_owned());
-        }
-    }
-    map
-}
-
 /// `INITVALIDASSETS` (44265-44282) fallback for global search without a loaded
 /// catalog: `$ODICTVALIDASSETS` = GUIDs from every `EditorFiles/*/xml.list`
 /// plus `_tAll/*_MOD].xml` wrapper names, first occurrence kept.
@@ -1822,22 +1797,10 @@ impl QuickLoad {
         let hide_unsupported = hide_unsupported_setting(resources);
         let form = Self::create_form(resources, lang, parent, topmenu, show_preview, None)?;
         // `MODCHECKCOMPATIBILITY` dictionary (44367-44371).
-        let compatibility = resources
-            .res_file("unsupported.guid")
-            .and_then(|path| CompatibilityList::load(&path).ok())
-            .unwrap_or_default();
+        let compatibility = resources.compatibility();
         // `$ODICTICONS` (`ICONFORID`/`ADDTOIMAGELIST`): Temp/icons.cache +
         // modgraphics placeholders; missing cache leaves the dictionary empty.
-        let icon_library = resources
-            .modtool_dir
-            .as_deref()
-            .map(|app_dir| IconLibrary::load_modtool_caches(app_dir, &compatibility))
-            .unwrap_or_default();
-        let rarity_cache = resources
-            .modtool_dir
-            .as_deref()
-            .map(load_rarity_cache)
-            .unwrap_or_default();
+        let icon_library = resources.icon_library();
         let mut state = Self {
             form,
             lang,
@@ -1893,7 +1856,6 @@ impl QuickLoad {
             global_filter_error: None,
             compatibility,
             icon_library,
-            rarity_cache,
             t_all_index: None,
             template_cache: HashMap::new(),
             row_icon_indices: HashMap::new(),
@@ -2471,12 +2433,8 @@ impl QuickLoad {
         // `GETRARITY_INTERNAL($guid, ...)` (47274-47289): cached item rarity
         // when `$ODICTRARITYGUID` has the GUID, otherwise
         // `GT(MODGETTEMPLATE($guid))` (e.g. "Product"/"Produkt").
-        let rarity = match self
-            .rarity_cache
-            .get(guid)
-            .filter(|value| !value.trim().is_empty())
-        {
-            Some(rarity) => translate(self.lang, rarity.trim()),
+        let rarity = match self.icon_library.rarity(guid) {
+            Some(rarity) => translate(self.lang, rarity),
             None => self
                 .template_for(guid, loaded)
                 .map(|template| translate(self.lang, &template))

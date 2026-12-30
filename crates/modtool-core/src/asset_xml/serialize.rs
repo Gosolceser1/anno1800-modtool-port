@@ -7,13 +7,13 @@ use quick_xml::escape::escape as xml_escape;
 
 use super::config::Encoding;
 use super::encoding::cp1252_encode_char;
-use super::model::{Attribute, Document, Form, NONE, NodeKind};
+use super::model::{Attribute, Document, Form, NONE, NodeId, NodeKind};
 
 impl fmt::Display for Document {
     /// Writes the document as UTF-8 text (no BOM), preserving the original
     /// lexical forms of every unedited node.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.serialize_into(|piece| f.write_str(piece))
+        self.serialize_from(0, |piece| f.write_str(piece))
     }
 }
 
@@ -22,7 +22,17 @@ impl Document {
 
     /// Write the document as UTF-8 text (no BOM) into a [`fmt::Write`] sink.
     pub fn write_to<W: fmt::Write>(&self, out: &mut W) -> fmt::Result {
-        self.serialize_into(|piece| out.write_str(piece))
+        self.serialize_from(0, |piece| out.write_str(piece))
+    }
+
+    /// The text of `node` with everything in it.
+    pub fn subtree_to_string(&self, node: NodeId) -> String {
+        let mut out = String::new();
+        let _ = self.serialize_from(node.0, |piece| {
+            out.push_str(piece);
+            Ok::<(), std::convert::Infallible>(())
+        });
+        out
     }
 
     /// Serialize to bytes in the document's original encoding, including the
@@ -30,19 +40,23 @@ impl Document {
     /// elements are rendered canonically.
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut sink = ByteSink::new(self.encoding);
-        let _ = self.serialize_into(|piece| {
+        let _ = self.serialize_from(0, |piece| {
             sink.write(piece);
             Ok::<(), std::convert::Infallible>(())
         });
         sink.buf
     }
 
-    fn serialize_into<E>(&self, mut write: impl FnMut(&str) -> Result<(), E>) -> Result<(), E> {
+    fn serialize_from<E>(
+        &self,
+        root: u32,
+        mut write: impl FnMut(&str) -> Result<(), E>,
+    ) -> Result<(), E> {
         enum Step {
             Enter(u32),
             Leave(u32),
         }
-        let mut stack = vec![Step::Enter(0)];
+        let mut stack = vec![Step::Enter(root)];
         while let Some(step) = stack.pop() {
             match step {
                 Step::Leave(index) => {

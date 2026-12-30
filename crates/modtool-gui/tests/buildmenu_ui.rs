@@ -53,7 +53,7 @@ struct Fixture {
 
 impl Fixture {
     fn new(lang: Lang) -> Self {
-        let mut texts = GameTexts::default();
+        let texts = GameTexts::default();
         texts.insert(FARM, "Farm");
         texts.insert(FACTORY, "Factory");
         Self {

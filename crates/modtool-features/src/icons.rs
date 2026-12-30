@@ -161,11 +161,14 @@
 //!   `crates/modtool-gui/src/icon_ui.rs`) and `SHOWINFOMSG` feedback.
 
 use modtool_core::autoit::autoit_int;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::SystemTime;
 
+use modtool_anno::progress::parallel;
 use modtool_core::asset_xml::{Document, NodeId};
 use modtool_core::path::SafeRelativePath;
 use modtool_formats::dds::{DdsError, decode_dds_png};
@@ -583,10 +586,12 @@ enum IconAddOutcome {
 /// removes then adds). Iteration order is deterministic.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IconLibrary {
-    icons: OrderedMap<PathBuf>,
-    regions: OrderedMap<String>,
-    inputs: OrderedMap<String>,
-    outputs: OrderedMap<String>,
+    // Shared, so that every window can hold a copy.
+    icons: Arc<OrderedMap<PathBuf>>,
+    regions: Arc<OrderedMap<String>>,
+    inputs: Arc<OrderedMap<String>>,
+    outputs: Arc<OrderedMap<String>>,
+    rarities: Arc<OrderedMap<String>>,
     free_area_types: Vec<String>,
 }
 
@@ -601,10 +606,11 @@ impl IconLibrary {
     /// (38884) before the cache bootstrap.
     pub fn new() -> Self {
         Self {
-            icons: OrderedMap::default(),
-            regions: OrderedMap::default(),
-            inputs: OrderedMap::default(),
-            outputs: OrderedMap::default(),
+            icons: Arc::default(),
+            regions: Arc::default(),
+            inputs: Arc::default(),
+            outputs: Arc::default(),
+            rarities: Arc::default(),
             free_area_types: vec!["1".to_owned(), "-".to_owned()],
         }
     }
@@ -622,13 +628,14 @@ impl IconLibrary {
     }
 
     fn add_icon_option(&mut self, id: &str, icon: Option<&Path>) -> IconAddOutcome {
-        let had_entry = self.icons.remove(id).is_some();
+        let icons = Arc::make_mut(&mut self.icons);
+        let had_entry = icons.remove(id).is_some();
         let exists = icon
             .filter(|path| !path.as_os_str().is_empty())
             .is_some_and(Path::exists);
         if exists {
             let path = icon.expect("checked above").to_path_buf();
-            self.icons.replace(id, path);
+            icons.replace(id, path);
             IconAddOutcome::Added
         } else if had_entry {
             IconAddOutcome::Removed
@@ -639,7 +646,7 @@ impl IconLibrary {
 
     /// Direct `$ODICTICONS.Remove($ID)`.
     pub fn remove_icon(&mut self, id: &str) -> Option<PathBuf> {
-        self.icons.remove(id)
+        Arc::make_mut(&mut self.icons).remove(id)
     }
 
     // -- ICONFORID ---------------------------------------------------------
@@ -688,7 +695,7 @@ impl IconLibrary {
 
     /// `DICTREPLACE($ODICTREGIONS, $ID, $REGION)`.
     pub fn replace_region(&mut self, guid: &str, region: &str) {
-        self.regions.replace(guid, region.to_owned());
+        Arc::make_mut(&mut self.regions).replace(guid, region.to_owned());
     }
 
     /// `DICTITEM($ODICTREGIONS, $GUID)`.
@@ -705,7 +712,7 @@ impl IconLibrary {
 
     /// `DICTREPLACE($ODICTINPUTS, $ID, $INPUTS)` — e.g. `"1010017;000000"`.
     pub fn replace_inputs(&mut self, guid: &str, inputs: &str) {
-        self.inputs.replace(guid, inputs.to_owned());
+        Arc::make_mut(&mut self.inputs).replace(guid, inputs.to_owned());
     }
 
     /// `DICTITEM($ODICTINPUTS, $GUID)`.
@@ -725,15 +732,42 @@ impl IconLibrary {
     /// the end like `Remove` + `Add`. Fix: whole-token comparison instead of
     /// `StringInStr` (deviation 9).
     pub fn append_output(&mut self, product: &str, producer: &str) {
-        if let Some(existing) = self.outputs.get(product).cloned() {
+        let outputs = Arc::make_mut(&mut self.outputs);
+        if let Some(existing) = outputs.get(product).cloned() {
             if existing.split(';').any(|token| token == producer) {
                 return;
             }
             let combined = format!("{existing};{producer}");
-            self.outputs.replace(product, combined);
+            outputs.replace(product, combined);
         } else {
-            self.outputs.replace(product, producer.to_owned());
+            outputs.replace(product, producer.to_owned());
         }
+    }
+
+    /// Forget what a building makes and needs, before its new version is read:
+    /// `DICTDELETEITEM($ODICTOUTPUTS, $GUID)` (38211, whole GUIDs only) and
+    /// `DICTREMOVE($ODICTINPUTS, $GUID)` (53679).
+    pub fn remove_producer(&mut self, guid: &str) {
+        let made: Vec<(String, String)> = self
+            .outputs_iter()
+            .filter(|(_, producers)| producers.split(';').any(|producer| producer == guid))
+            .map(|(product, producers)| {
+                let rest: Vec<&str> = producers
+                    .split(';')
+                    .filter(|entry| *entry != guid)
+                    .collect();
+                (product.to_owned(), rest.join(";"))
+            })
+            .collect();
+        let outputs = Arc::make_mut(&mut self.outputs);
+        for (product, rest) in made {
+            if rest.is_empty() {
+                outputs.remove(&product);
+            } else {
+                outputs.replace(&product, rest);
+            }
+        }
+        Arc::make_mut(&mut self.inputs).remove(guid);
     }
 
     /// `DICTITEM($ODICTOUTPUTS, $PRODUCT)`.
@@ -746,6 +780,16 @@ impl IconLibrary {
         self.outputs
             .iter()
             .map(|(key, value)| (key, value.as_str()))
+    }
+
+    /// Rarity of an item (`$ODICTRARITYGUID`).
+    pub fn rarity(&self, guid: &str) -> Option<&str> {
+        self.rarities.get(guid).map(String::as_str)
+    }
+
+    /// `DICTREPLACE($ODICTRARITYGUID, $GUID, $RARITY)`.
+    pub fn replace_rarity(&mut self, guid: &str, rarity: &str) {
+        Arc::make_mut(&mut self.rarities).replace(guid, rarity.to_owned());
     }
 
     // -- free area types ---------------------------------------------------
@@ -794,86 +838,191 @@ impl IconLibrary {
     ///   `2000006000`, `2000006010` and `2000006004`.
     ///
     /// Missing cache files are not errors: the original looped over an empty
-    /// array.
+    /// array. The program's windows share one copy; the files are read again
+    /// only when they changed.
     pub fn load_modtool_caches(app_dir: &Path, compatibility: &CompatibilityList) -> Self {
         let temp = app_dir.join("Temp");
-        let mut library = Self::new();
-
-        for line in read_cache_lines(&temp.join("regions.cache")) {
-            if let Some((key, value)) = split_arrow(&line) {
-                library.regions.insert_if_absent(key, value.to_owned());
-            }
+        let stamps = cache_stamps(&temp);
+        let mut shared = SHARED.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(known) = shared.as_ref()
+            && known.app_dir == app_dir
+            && known.stamps == stamps
+            && known.compatibility == *compatibility
+        {
+            return known.library.clone();
         }
-
-        for line in read_cache_lines(&temp.join("inputs.cache")) {
-            if let Some((key, value)) = split_arrow(&line) {
-                let compatible_key = compatibility.is_compatible(key);
-                let compatible_values = value
-                    .split(';')
-                    .all(|token| compatibility.is_compatible(token));
-                if compatible_key && compatible_values {
-                    library.inputs.insert_if_absent(key, value.to_owned());
-                }
-            }
-        }
-
-        for line in read_cache_lines(&temp.join("outputs.cache")) {
-            if let Some((key, value)) = split_arrow(&line) {
-                let compatible_key = compatibility.is_compatible(key);
-                let compatible_values = value
-                    .split(';')
-                    .all(|token| compatibility.is_compatible(token));
-                if compatible_key && compatible_values {
-                    library.outputs.insert_if_absent(key, value.to_owned());
-                }
-            }
-        }
-
-        let free_area = read_cache_lines(&temp.join("freeAreaTypes.cache"));
-        if !free_area.is_empty() {
-            library.free_area_types = free_area;
-        }
-
-        for line in read_cache_lines(&temp.join("icons.cache")) {
-            if let Some((key, value)) = split_arrow(&line)
-                && autoit_int(key) > 0
-            {
-                library.add_icon(key, Path::new(value));
-            }
-        }
-
-        let modgraphics = app_dir.join("modgraphics");
-        library.add_icon(
-            "2000006000",
-            &modgraphics
-                .join("data")
-                .join("ui")
-                .join("2kimages")
-                .join("main")
-                .join("3dicons")
-                .join("icon_chocolate.png"),
-        );
-        library.add_icon(
-            "2000006010",
-            &modgraphics
-                .join("data")
-                .join("ui")
-                .join("2kimages")
-                .join("main")
-                .join("3dicons")
-                .join("icon_chocolate.png"),
-        );
-        library.add_icon(
-            "2000006004",
-            &modgraphics
-                .join("data")
-                .join("modgraphics")
-                .join("icons")
-                .join("icon_chocolate.png"),
-        );
-
+        let library = Self::read_modtool_caches(app_dir, compatibility);
+        *shared = Some(SharedCaches {
+            app_dir: app_dir.to_path_buf(),
+            stamps,
+            compatibility: compatibility.clone(),
+            library: library.clone(),
+        });
         library
     }
+
+    /// Change the dictionaries of the running program and the cache files
+    /// (`CACHEFILES` 61324 writes them when the program ends).
+    pub fn change_modtool_caches(
+        app_dir: &Path,
+        compatibility: &CompatibilityList,
+        change: impl FnOnce(&mut Self),
+    ) -> io::Result<()> {
+        let mut library = Self::load_modtool_caches(app_dir, compatibility);
+        let old = library.clone();
+        change(&mut library);
+        let temp = app_dir.join("Temp");
+        fs::create_dir_all(&temp)?;
+        let write = |name: &str, lines: String| fs::write(temp.join(name), lines);
+        if library.regions != old.regions {
+            write("regions.cache", cache_text(library.regions()))?;
+        }
+        if library.inputs != old.inputs {
+            write("inputs.cache", cache_text(library.inputs_iter()))?;
+        }
+        if library.outputs != old.outputs {
+            write("outputs.cache", cache_text(library.outputs_iter()))?;
+        }
+        if library.rarities != old.rarities {
+            let rarities = library.rarities.iter();
+            write(
+                "rarity.cache",
+                cache_text(rarities.map(|(id, rarity)| (id, rarity.as_str()))),
+            )?;
+        }
+        if library.free_area_types != old.free_area_types {
+            let lines = library.free_area_types.iter();
+            write(
+                "freeAreaTypes.cache",
+                lines.map(|line| format!("{line}\r\n")).collect(),
+            )?;
+        }
+        if library.icons != old.icons {
+            let icons = library.icons();
+            let icons: Vec<_> = icons
+                .map(|(id, path)| (id, path.to_string_lossy()))
+                .collect();
+            write(
+                "icons.cache",
+                cache_text(icons.iter().map(|(id, path)| (*id, path.as_ref()))),
+            )?;
+        }
+        *SHARED.lock().unwrap_or_else(PoisonError::into_inner) = Some(SharedCaches {
+            app_dir: app_dir.to_path_buf(),
+            stamps: cache_stamps(&temp),
+            compatibility: compatibility.clone(),
+            library,
+        });
+        Ok(())
+    }
+
+    fn read_modtool_caches(app_dir: &Path, compatibility: &CompatibilityList) -> Self {
+        let temp = app_dir.join("Temp");
+        let compatible = |key: &str, values: &str| {
+            compatibility.is_compatible(key)
+                && values
+                    .split(';')
+                    .all(|token| compatibility.is_compatible(token))
+        };
+        let read = |name: &str, accept: &dyn Fn(&str, &str) -> bool| {
+            let mut map = OrderedMap::default();
+            for line in read_cache_lines(&temp.join(name)) {
+                if let Some((key, value)) = split_arrow(&line)
+                    && accept(key, value)
+                {
+                    map.insert_if_absent(key, value.to_owned());
+                }
+            }
+            Arc::new(map)
+        };
+        let mut library = Self {
+            icons: Arc::default(),
+            regions: read("regions.cache", &|_, _| true),
+            inputs: read("inputs.cache", &compatible),
+            outputs: read("outputs.cache", &compatible),
+            // 44517-44528
+            rarities: read("rarity.cache", &|key, rarity| {
+                autoit_int(key) > 0 && !rarity.is_empty()
+            }),
+            free_area_types: read_cache_lines(&temp.join("freeAreaTypes.cache")),
+        };
+        if library.free_area_types.is_empty() {
+            library.free_area_types = Self::new().free_area_types;
+        }
+
+        // ADDICON (60678) looks at every picture; thousands of them.
+        let graphics = |name: &str| app_dir.join("modgraphics").join("data").join(name);
+        let chocolate = graphics("ui/2kimages/main/3dicons/icon_chocolate.png");
+        let mut entries: Vec<(String, PathBuf)> = read_cache_lines(&temp.join("icons.cache"))
+            .iter()
+            .filter_map(|line| split_arrow(line))
+            .filter(|(key, _)| autoit_int(key) > 0)
+            .map(|(key, value)| (key.to_owned(), PathBuf::from(value)))
+            .collect();
+        // 44499-44501
+        entries.push(("2000006000".to_owned(), chocolate.clone()));
+        entries.push(("2000006010".to_owned(), chocolate));
+        entries.push((
+            "2000006004".to_owned(),
+            graphics("modgraphics/icons/icon_chocolate.png"),
+        ));
+        let files: Vec<&PathBuf> = {
+            let mut files: Vec<&PathBuf> = entries.iter().map(|(_, file)| file).collect();
+            files.sort();
+            files.dedup();
+            files
+        };
+        let exists = parallel(&files, |_| {}, |file| file.exists());
+        let known: HashSet<&PathBuf> = files
+            .into_iter()
+            .zip(exists)
+            .filter_map(|(file, exists)| exists.then_some(file))
+            .collect();
+        let mut icons = OrderedMap::default();
+        for (id, file) in &entries {
+            icons.remove(id);
+            if known.contains(file) {
+                icons.replace(id, file.clone());
+            }
+        }
+        library.icons = Arc::new(icons);
+        library
+    }
+}
+
+/// The dictionaries as last read from or written to the cache files.
+struct SharedCaches {
+    app_dir: PathBuf,
+    stamps: Vec<Option<(u64, SystemTime)>>,
+    compatibility: CompatibilityList,
+    library: IconLibrary,
+}
+
+static SHARED: Mutex<Option<SharedCaches>> = Mutex::new(None);
+
+/// Size and time of the cache files below `temp`.
+fn cache_stamps(temp: &Path) -> Vec<Option<(u64, SystemTime)>> {
+    [
+        "regions.cache",
+        "inputs.cache",
+        "outputs.cache",
+        "freeAreaTypes.cache",
+        "icons.cache",
+        "rarity.cache",
+    ]
+    .iter()
+    .map(|name| {
+        let data = fs::metadata(temp.join(name)).ok()?;
+        Some((data.len(), data.modified().ok()?))
+    })
+    .collect()
+}
+
+/// `DICTTOFILE` (43178)
+fn cache_text<'a>(entries: impl Iterator<Item = (&'a str, &'a str)>) -> String {
+    entries
+        .map(|(key, value)| format!("{key}->{value}\r\n"))
+        .collect()
 }
 
 fn read_cache_lines(path: &Path) -> Vec<String> {
@@ -1178,77 +1327,130 @@ pub fn scan_object_io(
         } else {
             fallback
         };
-        let Some(doc) = parse_xml_file(&fname) else {
-            report.xml_open_failures += 1;
-            continue;
-        };
-
-        let icon_path: Option<PathBuf> = query_icon_filename(&doc).and_then(|raw| {
-            let relative = SafeRelativePath::parse(&raw).ok()?;
-            Some(layout.modgraphics.join(relative.as_path()))
-        });
-
-        if query_modop_asset_path(&doc, &["Template"]).is_none() {
-            report.skipped_without_template += 1;
-            continue;
-        }
-
-        let id = query_first_standard_guid(&doc).unwrap_or_default();
-        if autoit_int(&id) == 0 {
-            report.skipped_without_guid += 1;
-            continue;
-        }
-        report.scanned += 1;
-
-        if let Some(chain) = query_production_chain(&doc)
-            && autoit_int(&chain) > 0
-            && library.add_icon_option(&chain, icon_path.as_deref()) == IconAddOutcome::Added
-        {
-            report.production_chain_icons += 1;
-        }
-
-        if let Some(free_area_type) = query_free_area_type(&doc)
-            && library.add_free_area_type(&free_area_type)
-        {
-            report.free_area_types_added += 1;
-        }
-
-        if let Some(regions) = query_values_path(&doc, &["Building", "AssociatedRegions"]) {
-            library.replace_region(&id, &regions);
-            report.regions_updated += 1;
-        }
-        if let Some(region) = query_values_path(&doc, &["Product", "AssociatedRegion"]) {
-            library.replace_region(&id, &region);
-            report.regions_updated += 1;
-        }
-
-        let products = query_factory_inputs(&doc);
-        let inputs = if products.len() == 1 && compatibility.is_compatible(&products[0]) {
-            Some(format!("{};000000", products[0]))
-        } else if products.len() >= 2
-            && compatibility.is_compatible(&products[0])
-            && compatibility.is_compatible(&products[1])
-        {
-            Some(format!("{};{}", products[0], products[1]))
-        } else {
-            None
-        };
-        if let Some(inputs) = inputs {
-            library.replace_inputs(&id, &inputs);
-            report.inputs_updated += 1;
-        }
-
-        if let Some(product) = query_factory_output(&doc) {
-            let numeric_id = autoit_int(&id);
-            let excluded = [124739, 124737, 124738].contains(&numeric_id);
-            if !excluded && compatibility.is_compatible(&id) && !product.is_empty() {
-                library.append_output(&product, &id);
-                report.outputs_updated += 1;
-            }
+        match parse_xml_file(&fname) {
+            Some(doc) => scan_object(
+                library,
+                &layout.modgraphics,
+                &doc,
+                compatibility,
+                &mut report,
+            ),
+            None => report.xml_open_failures += 1,
         }
     }
 
     Ok(report)
+}
+
+/// A saved object (53677-53726, 56207-56214): its new picture, region, inputs
+/// and outputs replace the old ones. `file` is its file in `EditorFiles`.
+pub fn object_saved(
+    library: &mut IconLibrary,
+    modgraphics: &Path,
+    file: &Path,
+    compatibility: &CompatibilityList,
+) {
+    let Some(doc) = parse_xml_file(file) else {
+        return;
+    };
+    let guid = query_first_standard_guid(&doc).unwrap_or_default();
+    if autoit_int(&guid) == 0 {
+        return;
+    }
+    library.remove_producer(&guid);
+    let template = query_modop_asset_path(&doc, &["Template"]).unwrap_or_default();
+    if icon_category(&template) == Some(IconCategory::Items) {
+        let rarity = query_values_path(&doc, &["Item", "Rarity"]);
+        let rarity = rarity.filter(|rarity| !rarity.is_empty());
+        library.replace_rarity(&guid, rarity.as_deref().unwrap_or("Common"));
+    }
+    scan_object(
+        library,
+        modgraphics,
+        &doc,
+        compatibility,
+        &mut IconScanReport::default(),
+    );
+    // ADDTOIMAGELIST (43185)
+    if let Some(icon) = query_icon_filename(&doc)
+        .and_then(|raw| SafeRelativePath::parse(&raw).ok())
+        .map(|relative| modgraphics.join(relative.as_path()))
+    {
+        library.add_icon(&guid, &icon);
+    }
+}
+
+/// One object of [`scan_object_io`].
+fn scan_object(
+    library: &mut IconLibrary,
+    modgraphics: &Path,
+    doc: &Document,
+    compatibility: &CompatibilityList,
+    report: &mut IconScanReport,
+) {
+    let icon_path: Option<PathBuf> = query_icon_filename(doc).and_then(|raw| {
+        let relative = SafeRelativePath::parse(&raw).ok()?;
+        Some(modgraphics.join(relative.as_path()))
+    });
+
+    if query_modop_asset_path(doc, &["Template"]).is_none() {
+        report.skipped_without_template += 1;
+        return;
+    }
+
+    let id = query_first_standard_guid(doc).unwrap_or_default();
+    if autoit_int(&id) == 0 {
+        report.skipped_without_guid += 1;
+        return;
+    }
+    report.scanned += 1;
+
+    if let Some(chain) = query_production_chain(doc)
+        && autoit_int(&chain) > 0
+        && library.add_icon_option(&chain, icon_path.as_deref()) == IconAddOutcome::Added
+    {
+        report.production_chain_icons += 1;
+    }
+
+    if let Some(free_area_type) = query_free_area_type(doc)
+        && library.add_free_area_type(&free_area_type)
+    {
+        report.free_area_types_added += 1;
+    }
+
+    if let Some(regions) = query_values_path(doc, &["Building", "AssociatedRegions"]) {
+        library.replace_region(&id, &regions);
+        report.regions_updated += 1;
+    }
+    if let Some(region) = query_values_path(doc, &["Product", "AssociatedRegion"]) {
+        library.replace_region(&id, &region);
+        report.regions_updated += 1;
+    }
+
+    let products = query_factory_inputs(doc);
+    let inputs = if products.len() == 1 && compatibility.is_compatible(&products[0]) {
+        Some(format!("{};000000", products[0]))
+    } else if products.len() >= 2
+        && compatibility.is_compatible(&products[0])
+        && compatibility.is_compatible(&products[1])
+    {
+        Some(format!("{};{}", products[0], products[1]))
+    } else {
+        None
+    };
+    if let Some(inputs) = inputs {
+        library.replace_inputs(&id, &inputs);
+        report.inputs_updated += 1;
+    }
+
+    if let Some(product) = query_factory_output(doc) {
+        let numeric_id = autoit_int(&id);
+        let excluded = [124739, 124737, 124738].contains(&numeric_id);
+        if !excluded && compatibility.is_compatible(&id) && !product.is_empty() {
+            library.append_output(&product, &id);
+            report.outputs_updated += 1;
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------

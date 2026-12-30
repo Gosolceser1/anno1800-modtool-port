@@ -99,7 +99,7 @@ fn tier_data(tiers: &[String; 14]) -> FactoryTierData {
     }
 }
 
-fn build_menu_list(rows: &[[String; 7]]) -> BuildMenuList {
+pub(crate) fn build_menu_list(rows: &[[String; 7]]) -> BuildMenuList {
     BuildMenuList {
         rows: rows
             .iter()

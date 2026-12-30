@@ -6,15 +6,13 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::SystemTime;
 
-use modtool_anno::cache::{
-    CacheBuilder, CacheLayout, CacheMode, CacheOptions, editor_cache_file_names,
-};
+use modtool_anno::cache::{CacheBuilder, CacheLayout, CacheMode, CacheOptions};
 use modtool_anno::legacy_split::{
     LegacySplitOptions, LocalSource, ModToolTargets, OverwritePolicy, run_legacy_split,
 };
 use modtool_anno::progress::{self, Progress};
 use modtool_features::docklands::{DocklandsConfig, DocklandsController};
-use modtool_features::modmanager::sorter;
+
 use modtool_features::research::{ResearchLayout, restore_research};
 use modtool_features::settings::{
     AppPaths, Settings, TextureQuality, app_running_marker_present, apply_intro_setting,
@@ -148,18 +146,16 @@ pub fn run_startup<'a>(
     mark_app_running(home).map_err(|error| error.to_string())?;
 
     stage.show_wait();
-    let intact = !split && cache_intact(home);
-    if intact
-        && home
-            .join("Temp")
-            .join(texts_cache(home, &settings))
-            .is_file()
-    {
-        stage.refresh_collection(home, &settings)?;
+    let text_table = settings.effective_game_language(home).cache_file_name();
+    if !split && cache_intact(home) {
+        if temp.join(text_table).is_file() {
+            stage.refresh_collection(home, &settings)?;
+        } else {
+            // The language was changed: the original shows numbers then.
+            stage.create_cache(home, &settings)?;
+        }
     } else {
         stage.create_cache(home, &settings)?;
-    }
-    if !intact {
         // 43025-43030
         for (last, guid) in [
             (&mut settings.last_public, "1010362"),
@@ -184,11 +180,6 @@ pub fn run_startup<'a>(
         warn(apply_intro_setting(&settings, source, &game));
     }
     settings.save(home).map_err(|error| error.to_string())?;
-    // The mods all exports share are changed in `new_mods` (43072-43075).
-    for name in ["0Global", "0GlobalStart", "0Chains", "0Menus"] {
-        let name = format!("{}{name}", sorter(settings.modtool_first));
-        copy_folder(&mods.join(&name), &paths.new_mods_dir().join(&name));
-    }
     let build_menus = paths.editor_files_dir().join("_lGlobalBuildMenu");
     copy_folder(&build_menus.join("org"), &build_menus);
     Ok(Some(Started {
@@ -522,10 +513,19 @@ impl<'a> Stage<'a> {
     /// Read what every editor needs (`CREATEDICTIONARIES` 44283).
     fn load_dictionaries(&mut self, home: &Path) -> Result<(), String> {
         self.wait_status("", "Getting ready...", "", 100);
+        Resources::forget_texts();
         let collection = home.join("bin").join(crate::loader::COLLECTION_FILE);
+        // The working copies in the home folder.
+        let mut resources = self.resources.clone();
+        resources.use_home(true, true);
+        let lang = self.lang;
         self.run(
             |_: mpsc::Sender<()>| {
-                crate::loader::load_assets_file(&collection, &mut |_| {}).map(drop)
+                std::thread::scope(|scope| {
+                    scope.spawn(|| resources.load_texts(lang));
+                    scope.spawn(|| resources.icon_library());
+                    crate::loader::load_assets_file(&collection, &mut |_| {}).map(drop)
+                })
             },
             |_, ()| {},
         )
@@ -534,7 +534,7 @@ impl<'a> Stage<'a> {
 }
 
 /// The saved place of the editor window, if it is still on a screen.
-fn saved_origin(settings: &Settings) -> Option<(i32, i32)> {
+pub(crate) fn saved_origin(settings: &Settings) -> Option<(i32, i32)> {
     let (x, y) = (settings.window_x, settings.window_y);
     // A point in the title bar.
     let title = POINT {
@@ -552,19 +552,24 @@ fn saved_origin(settings: &Settings) -> Option<(i32, i32)> {
 /// Written last by `MAKEASSETS`.
 const SPLIT_DONE: &str = "_done";
 
-/// `CACHEINTACT` (43323).
+/// `CACHEINTACT` (43323). The icon cache holds full paths, so it is also
+/// useless after the program folder was moved.
 fn cache_intact(home: &Path) -> bool {
+    let cache = |name: &str| home.join(format!("Temp/{name}.cache"));
+    let moved = || {
+        fs::read_to_string(cache("icons")).is_ok_and(|icons| {
+            icons
+                .lines()
+                .filter_map(|line| line.split_once("->"))
+                .find(|(_, file)| file.ends_with("\\noicon.png"))
+                .is_some_and(|(_, file)| !Path::new(file).is_file())
+        })
+    };
     !first_run_due(home)
         && ["guids", "icons", "inputs", "regions", "outputs"]
             .iter()
-            .all(|name| home.join(format!("Temp/{name}.cache")).is_file())
-}
-
-/// The texts of the current language. They are missing after the user has
-/// changed it; the original then shows numbers instead of names.
-fn texts_cache(home: &Path, settings: &Settings) -> String {
-    let language = settings.effective_game_language(home);
-    editor_cache_file_names(language.as_str()).swap_remove(0)
+            .all(|name| cache(name).is_file())
+        && !moved()
 }
 
 /// Whether nothing in `_tAll` is newer than the collection made of it.
