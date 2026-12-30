@@ -481,9 +481,13 @@ impl StandaloneCosts {
     /// Slots missing from the file are empty (the original left stale UI
     /// values).
     pub fn from_document(doc: &Document) -> Self {
+        Self::from_node(doc, doc.root())
+    }
+
+    /// The costs of one asset of a document.
+    pub fn from_node(doc: &Document, asset: NodeId) -> Self {
         let mut costs = Self::default();
-        let root = doc.root();
-        let Some(costs_node) = doc.descendants_named(root, "Costs").next() else {
+        let Some(costs_node) = doc.descendants_named(asset, "Costs").next() else {
             return costs;
         };
         let items: Vec<NodeId> = doc

@@ -50,6 +50,7 @@ pub(crate) mod editor_tools;
 pub mod effectlist_ui;
 pub mod emergency_ui;
 mod extract;
+pub(crate) mod feature_window;
 pub mod fertility_ui;
 pub mod finder_ui;
 pub mod form;
