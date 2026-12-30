@@ -2880,6 +2880,26 @@ impl NativeForm {
         rows
     }
 
+    /// The row under the mouse pointer (`_GUICtrlListView_HitTest`).
+    pub(crate) fn listview_row_at_mouse(&self, var: &str) -> Option<usize> {
+        use windows_sys::Win32::Foundation::POINT;
+        use windows_sys::Win32::Graphics::Gdi::ScreenToClient;
+        use windows_sys::Win32::UI::Controls::{LVHITTESTINFO, LVM_HITTEST};
+        use windows_sys::Win32::UI::WindowsAndMessaging::{GetCursorPos, WindowFromPoint};
+        let hwnd = self.hwnd_by_var(var)?;
+        let mut hit: LVHITTESTINFO = unsafe { std::mem::zeroed() };
+        let mut point = POINT { x: 0, y: 0 };
+        let row = unsafe {
+            if GetCursorPos(&mut point) == 0 || WindowFromPoint(point) != hwnd {
+                return None;
+            }
+            ScreenToClient(hwnd, &mut point);
+            hit.pt = point;
+            SendMessageW(hwnd, LVM_HITTEST, 0, &mut hit as *mut LVHITTESTINFO as isize)
+        };
+        (row >= 0).then(|| list_order::row_at(hwnd, row as usize))
+    }
+
     /// `_GUICtrlListView_SetColumnWidth($lv, $column, $width)`.
     pub fn listview_set_column_width(&self, var: &str, column: usize, width: i32) {
         if let Some(hwnd) = self.hwnd_by_var(var) {

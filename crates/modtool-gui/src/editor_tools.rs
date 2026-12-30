@@ -272,6 +272,17 @@ impl Tools<'_> {
     /// `QREFRESHLIST` (46973) for a list of an editor: the objects in some
     /// `EditorFiles` folders as `Name|GUID` rows.
     pub(crate) fn show_folders(&self, form: &NativeForm, list: &str, folders: &[&str]) {
+        form.listview_clear(list);
+        self.add_folders(form, list, folders, "");
+    }
+
+    /// `QREFRESHLIST` with `$RESET = 0`: objects that are already listed are
+    /// skipped; `only` limits them to rows that contain this text.
+    pub(crate) fn add_folders(&self, form: &NativeForm, list: &str, folders: &[&str], only: &str) {
+        let only = only.to_lowercase();
+        let known: Vec<String> = (0..form.listview_count(list))
+            .map(|row| form.listview_cell(list, row, 1))
+            .collect();
         let _wait = WaitCursor::new();
         let hide = crate::quickload::hide_unsupported_setting(self.resources);
         let compatible = crate::modman_ui::icon_compatibility(self.resources);
@@ -289,7 +300,9 @@ impl Tools<'_> {
                 let Some((guid, name)) = crate::product::parse_list_file_name(&file) else {
                     continue;
                 };
-                if hide && !compatible.is_compatible(&guid) || rows.iter().any(|row| row[1] == guid)
+                if hide && !compatible.is_compatible(&guid)
+                    || known.contains(&guid)
+                    || rows.iter().any(|row| row[1] == guid)
                 {
                     continue;
                 }
@@ -301,11 +314,12 @@ impl Tools<'_> {
                 if is_mod_guid(&guid) {
                     text.push_str(" (MOD)");
                 }
-                rows.push([text, guid]);
+                if format!("{text}->{guid}").to_lowercase().contains(&only) {
+                    rows.push([text, guid]);
+                }
             }
         }
         rows.sort_by_key(|row| row[0].to_lowercase());
-        form.listview_clear(list);
         form.listview_clear_row_colors(list);
         for row in &rows {
             form.listview_add_row(list, row);
@@ -609,6 +623,55 @@ pub(crate) fn ask_value(
         .single()
         .filter(|value| !value.is_empty())
         .map(str::to_owned)
+}
+
+/// What `SETEXPEDITION` (49320) puts into an expedition slot.
+pub(crate) struct ExpeditionPick {
+    pub label: String,
+    /// `None` for a text the game has no attribute for.
+    pub attribute: Option<String>,
+    pub amount: &'static str,
+}
+
+pub(crate) fn pick_expedition(
+    seam: &mut crate::app::PickerSeam,
+    tools: &Tools<'_>,
+) -> Option<ExpeditionPick> {
+    let request = crate::quickload::QuickRequest::new("#_lExpedition", 0);
+    let guid = crate::app::pick_quick(
+        seam,
+        tools.hwnd,
+        tools.lang,
+        tools.resources,
+        tools.loaded,
+        tools.texts,
+        &request,
+    )
+    .into_iter()
+    .next()?;
+    let editor_files = tools.resources.editor_files.as_deref();
+    let attribute = crate::product::expedition_attribute_for_guid(editor_files, &guid);
+    let perk = attribute
+        .as_ref()
+        .is_some_and(|name| name.to_ascii_lowercase().contains("perk"));
+    Some(ExpeditionPick {
+        label: tools.texts.text_for_id(&guid),
+        attribute,
+        amount: if perk { "1" } else { "15" },
+    })
+}
+
+/// The folders with the needs of the residents; the shipped files are copied
+/// once.
+pub(crate) fn demand_layout(resources: &Resources) -> crate::demand_ui::DemandLayout {
+    let root = crate::paths::home(resources);
+    if let Some(shipped) = resources.editor_files.as_ref() {
+        let _ = copy_sandbox_tree(
+            &shipped.join("Population"),
+            &root.join("EditorFiles").join("Population"),
+        );
+    }
+    crate::demand_ui::DemandLayout::new(root)
 }
 
 /// `CURSORWAIT` (69833): busy cursor until this value is dropped.

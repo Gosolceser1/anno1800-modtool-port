@@ -69,6 +69,8 @@ pub mod icon_ui;
 pub mod ignore_ui;
 pub mod infomsg_ui;
 pub mod item_app;
+mod item_booster;
+mod item_lists;
 pub mod iteminfo_ui;
 pub mod itempreview_ui;
 mod language_ui;
