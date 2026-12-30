@@ -678,6 +678,16 @@ fn option_field<'a>(model: &'a mut ItemModel, var: &str) -> Option<&'a mut Optio
 }
 
 impl ItemApp {
+    /// Icon drawing with this editor's data.
+    fn icons(&self) -> crate::object_icon::IconContext<'_> {
+        crate::object_icon::IconContext {
+            loaded: self.loaded.as_ref(),
+            resources: &self.resources,
+            texts: &self.texts,
+            lang: self.lang,
+        }
+    }
+
     pub fn new(opts: LaunchOptions) -> Result<Self, String> {
         let resources = Resources::discover(
             opts.assets.as_deref(),
@@ -1181,7 +1191,6 @@ impl ItemApp {
         if self.resources.res_file(&file).is_none() {
             file = "back_factory.bmp".to_owned();
         }
-        self.form.set_image("$BTICON", &self.resources, &file);
         let icon = self
             .current_icon
             .clone()
@@ -1191,7 +1200,7 @@ impl ItemApp {
                     .and_then(|editor| editor.model.standard.icon_filename.clone())
             })
             .unwrap_or_default();
-        self.form.update_tip("$BTICON", &icon);
+        self.icons().update_icon(&self.form, &icon, &file);
     }
 
     /// `HANDLENATECONTROL` (72697–72711).
@@ -2246,6 +2255,7 @@ impl ItemApp {
                 | UiEvent::MenuCommand { window, .. }
                 | UiEvent::Notify { window, .. }
                 | UiEvent::ContextMenu { window, .. }
+                | UiEvent::Wheel { window, .. }
                 | UiEvent::Key { window, .. } => *window == hwnd,
             };
             if targets_preview || escape {
@@ -2305,6 +2315,9 @@ impl ItemApp {
 
     /// `CHECKKEYBOARD` (52123–52187) + `CHECKDEFBUTTONS`.
     fn handle_key(&mut self, vk: u32, ctrl: bool) {
+        if !crate::settings_ui::shortcut_allowed(&self.resources, vk, ctrl) {
+            return;
+        }
         match vk {
             0x70 /* F1 */ => self.request_editor(EditorKind::Product),
             0x71 /* F2 */ => self.request_editor(EditorKind::Farm),
@@ -2312,7 +2325,7 @@ impl ItemApp {
             0x73 /* F4 */ => {} // current editor
             0x74 /* F5 */ => self.request_editor(EditorKind::Vehicle),
             0x75 /* F6 */ => self.request_editor(EditorKind::Public),
-            0x76 /* F7 */ => self.switch_language(),
+            0x76 /* F7 */ => {} // TOGGLEMODELVIEWER: this editor has no viewer in the port yet
             0x77 /* F8 */ => self.open_xml_search_dialog(),
             0x78 /* F9 */ => self.import_object(),
             0x79 /* F10 */ => self.export(),
@@ -2792,7 +2805,7 @@ impl ItemApp {
         if let Some(path) = chosen {
             let icon = path.replace('/', "\\");
             self.current_icon = Some(icon.clone());
-            self.form.update_tip("$BTICON", &icon);
+            self.update_icon();
         }
     }
 

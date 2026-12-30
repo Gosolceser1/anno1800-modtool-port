@@ -262,7 +262,7 @@ fn attach_updown_buddies(form: &NativeForm) {
             {
                 unsafe {
                     SendMessageW(updown, UDM_SETBUDDY, buddy as usize, 0);
-                    SendMessageW(updown, UDM_SETRANGE32, 0, 0);
+                    SendMessageW(updown, UDM_SETRANGE32, -32767i32 as usize, 32767);
                 }
             }
         }
@@ -366,6 +366,8 @@ pub struct DocklandsApp {
     open_error: Option<String>,
     autosave: bool,
     trigger_bind: bool,
+    /// `$ODICTICONS` (`ICONFORID`).
+    icon_table: modtool_features::icons::IconLibrary,
     trade_route: TradeRouteSettings,
     /// `opts.auto_save` was given: `$BTEXPORT` writes `dock_docklands` to the
     /// override `mods_root` without prompts.
@@ -419,6 +421,7 @@ impl DocklandsApp {
             config.mods_root = dir.clone();
         }
         let names = load_names(&resources, lang);
+        let icon_table = crate::research_app::icon_library_from_resources(&resources);
         let controller = DocklandsController::with_names(config, names);
         let form = create_form(&resources, lang, &opts)?;
         attach_updown_buddies(&form);
@@ -433,6 +436,7 @@ impl DocklandsApp {
             open_error: None,
             autosave: false,
             trigger_bind: false,
+            icon_table,
             trade_route: TradeRouteSettings::default(),
             auto_export,
             auto_confirm: Cell::new(false),
@@ -513,7 +517,6 @@ impl DocklandsApp {
         self.form.set_checked("$CBAUTOSAVE", self.autosave);
         self.form
             .set_image("$BTTRIGGERBIND", &self.resources, "bt_trigger_bind_d.bmp");
-        self.apply_trigger_button_state();
         let trigger = self.controller.state().trigger_state;
         let bind = self.trigger_bind;
         self.sync_trigger_panel(&trigger, bind);
@@ -747,6 +750,21 @@ impl DocklandsApp {
         );
     }
 
+    /// `GUICTRLSETPNG($CONTROL, ICONFORID($ID), $BACKFILE)`.
+    fn set_icon(&self, var: &str, guid: &str, backdrop: &str) {
+        self.set_icon_file(var, &self.icon_table.icon_for_id(guid), backdrop);
+    }
+
+    fn set_icon_file(&self, var: &str, icon: &str, backdrop: &str) {
+        crate::object_icon::IconContext {
+            loaded: None,
+            resources: &self.resources,
+            texts: &self.texts,
+            lang: self.lang,
+        }
+        .set_icon_file(&self.form, var, icon, backdrop);
+    }
+
     fn update_cost_button(&self, slot: usize) {
         let ingredient = self
             .controller
@@ -758,8 +776,8 @@ impl DocklandsApp {
         let var = format!("$COST_INGREDIENTS[{slot}]");
         match ingredient {
             Some(guid) => {
-                self.form
-                    .set_image(&var, &self.resources, DEFAULT_BACK_BUTTON_IMAGE);
+                // XML_GETCOSTS 68869.
+                self.set_icon(&var, &guid.to_string(), DEFAULT_BACK_BUTTON_IMAGE);
                 self.form
                     .update_tip(&var, &self.text_for(&guid.to_string()));
             }
@@ -840,7 +858,11 @@ impl DocklandsApp {
         self.form.set_text("$ICOUNTERAMOUNT", &editor.amount);
         self.form.set_text("$ICONTEXT", &editor.context);
         self.form.set_text("$ICONTEXTTEXT", &editor.context_text);
-        self.apply_trigger_button_state();
+        // UPDATETRIGGERBUTTONS only runs when a trigger is chosen (69641) or
+        // the type changes (69198), so everything is enabled at first.
+        if state.selected_trigger.is_some() {
+            self.apply_trigger_button_state();
+        }
 
         // ---- Trader header -------------------------------------------
         let (trader_name, trader_tip) = match &state.trader_display {
@@ -855,6 +877,14 @@ impl DocklandsApp {
         };
         self.form.set_text("$LBTRADER", &trader_name);
         self.form.update_tip("$PICTRADER", &trader_tip);
+        // SELECTTRADER: the picture only changes when the trader has one.
+        if let Some(icon) = state
+            .trader_display
+            .as_ref()
+            .and_then(|display| display.icon.as_deref())
+        {
+            self.set_icon_file("$PICTRADER", icon, "backbig_factory.bmp");
+        }
         self.form.set_visible_var("$SHADERTRADE", false);
 
         // ---- Goods grid (4 x 5) --------------------------------------
@@ -868,7 +898,7 @@ impl DocklandsApp {
                     if self.resources.res_file(&backdrop).is_none() {
                         backdrop = DEFAULT_BACK_BUTTON_IMAGE.to_owned();
                     }
-                    self.form.set_image(&button_var, &self.resources, &backdrop);
+                    self.set_icon(&button_var, &entry.good.to_string(), &backdrop);
                     let good_name = self.text_for(&entry.good.to_string());
                     let tip = format!(
                         "{good_name}\r\n{}\r\n{}",
@@ -1279,6 +1309,9 @@ impl DocklandsApp {
 
     /// `CHECKKEYBOARD` (52123–52187) + `CHECKDEFBUTTONS` (port convention).
     fn handle_key(&mut self, vk: u32, ctrl: bool) {
+        if !crate::settings_ui::shortcut_allowed(&self.resources, vk, ctrl) {
+            return;
+        }
         match vk {
             0x70 /* F1 */ => self.request_editor(EditorKind::Product),
             0x71 /* F2 */ => self.request_editor(EditorKind::Farm),
@@ -1286,7 +1319,7 @@ impl DocklandsApp {
             0x73 /* F4 */ => self.request_editor(EditorKind::Item),
             0x74 /* F5 */ => self.request_editor(EditorKind::Vehicle),
             0x75 /* F6 */ => self.request_editor(EditorKind::Public),
-            0x76 /* F7 */ => self.switch_language(),
+            0x76 /* F7 */ => {} // TOGGLEMODELVIEWER: this editor has no viewer in the port yet
             0x77 /* F8 */ => self.open_xml_search_dialog(),
             0x78 /* F9 */ => self.import_object_action(),
             0x79 /* F10 */ => self.start_export(),

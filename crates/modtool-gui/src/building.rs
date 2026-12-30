@@ -400,7 +400,11 @@ impl BuildingModel {
             .index
             .node_for_record(record_index, record)
             .ok_or_else(|| format!("no <Asset> node found for record #{record_index}"))?;
-        let document = &loaded.document;
+        let merged = crate::loader::merged_asset(editor_files, &record.guid);
+        let (document, node) = match &merged {
+            Some((document, node)) => (document, *node),
+            None => (&loaded.document, node),
+        };
         let text_at = |path: &[&str]| -> String {
             document
                 .path_text(node, path)
@@ -699,6 +703,7 @@ impl BuildingModel {
             ]);
         }
         let trigger = load_trigger_state(editor_files, &guid, texts);
+        let add_to_productivity = is_productivity_boosted(editor_files, &guid);
 
         Ok(Self {
             kind,
@@ -734,7 +739,7 @@ impl BuildingModel {
             main_factory,
             irrigation,
             irrigation_profit,
-            add_to_productivity: false,
+            add_to_productivity,
             rail,
             output,
             inputs,
@@ -1761,4 +1766,14 @@ mod tests {
         assert_eq!(clean_icon_name("Grain Farm!"), "grain_farm");
         assert_eq!(clean_icon_name("agriculture_01"), "agriculture_01");
     }
+}
+
+/// `ISPRODBOOSTENABLED` (66052): the workforce menu lists the factory.
+fn is_productivity_boosted(editor_files: Option<&Path>, guid: &str) -> bool {
+    editor_files
+        .map(|dir| dir.join("WorkforceMenu/25000087 [WorkforceMenu].xml"))
+        .and_then(|file| std::fs::read(file).ok())
+        .is_some_and(|bytes| {
+            String::from_utf8_lossy(&bytes).contains(&format!("<Factory>{guid}</Factory>"))
+        })
 }

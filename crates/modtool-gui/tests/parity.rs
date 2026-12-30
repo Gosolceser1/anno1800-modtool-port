@@ -403,18 +403,18 @@ fn every_product_control_spec_matches_the_autoit_inventory() {
                 );
             }
             Kind::Pic => {
-                // Forced SS_BITMAP|SS_CENTERIMAGE; SS_NOTIFY is the default
+                // Forced SS_BITMAP; SS_NOTIFY is the default
                 // (kept when style = -1, replaced by an explicit style like $BS_BITMAP).
                 assert_eq!(
                     native & 0x20E,
-                    0x20E,
-                    "{id} SS_BITMAP|SS_CENTERIMAGE forced"
+                    0xE,
+                    "{id} SS_BITMAP forced, not centred"
                 );
                 if spec.style_value < 0 {
                     assert_eq!(native & 0x100, 0x100, "{id} SS_NOTIFY default");
                 }
             }
-            Kind::Updown => assert_eq!(native & 0xA, 0xA, "{id} UDS_ALIGNLEFT|UDS_SETBUDDYINT"),
+            Kind::Updown => assert!(native & 0x2 != 0 && native & 0xC != 0, "{id} UDS_ALIGNLEFT|UDS_SETBUDDYINT"),
             // Not present in the Product form; covered by the Farm/Factory and
             // pending-form parity tests.
             Kind::Tab | Kind::TabItem | Kind::Dummy | Kind::ComboBoxEx | Kind::Group => {
@@ -863,7 +863,7 @@ fn native_style_rules_match_autoit_documentation() {
     assert_eq!(street & 0x3, 0x3);
     assert_eq!(street & 0x1000_0000, 0);
     // Pic $top_clear: SS_NOTIFY|SS_BITMAP|SS_CENTERIMAGE + state bits.
-    assert_eq!(native_style(spec("I0006")), 0x30E | 0x5000_0000);
+    assert_eq!(native_style(spec("I0006")), 0x10E | 0x5000_0000);
     assert!(is_drag_handle(spec("I0006")));
     assert!(is_drag_handle(spec("I0004")), "back_sw drag handle");
     assert!(

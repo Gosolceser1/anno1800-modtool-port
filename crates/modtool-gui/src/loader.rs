@@ -296,6 +296,11 @@ impl AssetIndex {
             self.by_guid.get(&record.guid).copied()
         }
     }
+
+    /// Definition node of `guid`.
+    pub fn node_by_guid(&self, guid: &str) -> Option<NodeId> {
+        self.by_guid.get(guid).copied()
+    }
 }
 
 /// All `<Asset>` definition nodes: descendants named `Asset` whose parent is
@@ -340,6 +345,19 @@ pub fn find_asset_node(document: &Document, guid: &str) -> Option<NodeId> {
         .descendants_named(root, "Asset")
         .filter(|&node| is_asset_definition(document, node))
         .find(|&node| asset_guid(document, node) == guid)
+}
+
+/// The asset as the original's loaders read it: `EditorFiles/_tAll/<guid> *.xml`
+/// (`FILENAMEFROMID`, 48385) holds the asset merged with its template values,
+/// which the raw game `assets.xml` leaves out.
+pub fn merged_asset(editor_files: Option<&Path>, guid: &str) -> Option<(Document, NodeId)> {
+    let path = crate::clonefarmfield_ui::find_field_wrapper(editor_files?, guid, false)?;
+    let document = Document::parse_bytes(&fs::read(path).ok()?).ok()?;
+    let root = document.root_element()?;
+    let node = document
+        .descendants_named(root, "Asset")
+        .find(|&node| asset_guid(&document, node) == guid)?;
+    Some((document, node))
 }
 
 /// Everything the GUI needs after a successful load.

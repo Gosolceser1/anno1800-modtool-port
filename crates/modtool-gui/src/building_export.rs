@@ -43,7 +43,7 @@ pub fn needs_production_chain(kind: BuildingKind, model: &BuildingModel) -> bool
 }
 
 /// Region and participant selection used by `GETOUTPUT`.
-fn chain_selection(model: &BuildingModel) -> ChainSelection {
+pub(crate) fn chain_selection(model: &BuildingModel) -> ChainSelection {
     ChainSelection {
         regions: RegionSet {
             moderate: model.regions[0],

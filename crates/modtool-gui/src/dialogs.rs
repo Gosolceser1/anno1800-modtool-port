@@ -350,14 +350,14 @@
 
 use std::cell::{Cell, RefCell};
 use std::path::Path;
-use std::sync::{Mutex, Once};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use modtool_features::translation::{CleanStringMode, clean_string};
 use windows_sys::Win32::Foundation::{HWND, RECT, SIZE};
 use windows_sys::Win32::Graphics::Gdi::{
-    AddFontResourceExW, CreateFontW, DeleteObject, GetDC, GetDeviceCaps, GetTextExtentPoint32W,
-    HDC, HGDIOBJ, LOGPIXELSY, ReleaseDC, SelectObject,
+    CreateFontW, DeleteObject, GetDC, GetDeviceCaps, GetTextExtentPoint32W, HDC, HGDIOBJ,
+    LOGPIXELSY, ReleaseDC, SelectObject,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, GetKeyState, VK_CONTROL};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -780,21 +780,6 @@ fn text_pair(key: &str) -> (&'static str, &'static str) {
     let english = leak(key.to_owned());
     let german = translation_de(key).unwrap_or(english);
     (english, german)
-}
-
-/// Make sure the bundled Bookman Old Style TTF is available to GDI before
-/// `_STRINGSIZE`-style measurements run (the same `FR_PRIVATE | FR_NOT_ENUM`
-/// load that `NativeForm::create` performs).
-fn ensure_bookman_font(resources: &Resources) {
-    static LOADED: Once = Once::new();
-    LOADED.call_once(|| {
-        if let Some(font_file) = resources.font_file() {
-            let path = wide(&font_file.to_string_lossy());
-            unsafe {
-                AddFontResourceExW(path.as_ptr(), 0x10 | 0x20, std::ptr::null());
-            }
-        }
-    });
 }
 
 /// Template for a runtime `ControlSpec` (neutral defaults; every builder
@@ -1283,7 +1268,6 @@ impl Get2Val {
         resources: &Resources,
         options: &Get2ValOptions<'_>,
     ) -> Result<Self, String> {
-        ensure_bookman_font(resources);
         let val1 = leak(options.val1);
         let val2 = leak(options.val2);
         let specs: &'static [ControlSpec] = Box::leak(get2val_specs(val1, val2).into_boxed_slice());
@@ -1732,7 +1716,6 @@ impl YesNo {
         resources: &Resources,
         options: &YesNoOptions<'_>,
     ) -> Result<Self, String> {
-        ensure_bookman_font(resources);
         let text_len = options.text.chars().count();
         let text = if options.text.is_empty() {
             "This is a question" // 55536 (raw literal, not translated)
@@ -1895,6 +1878,35 @@ impl YesNo {
         end_modal(parent, parent_alive);
         result
     }
+}
+
+/// Blocking `SHOWINFOMSG` (55501-55520): waits for OK, Esc or a right click,
+/// or until `close_ms` is over.
+pub fn run_info_msg(
+    parent: HWND,
+    options: &crate::infomsg_ui::InfoMsgOptions,
+    resources: &Resources,
+) {
+    let mut message = match crate::infomsg_ui::show_info_msg(options, resources) {
+        Ok(Some(message)) => message,
+        Ok(None) => return,
+        Err(error) => {
+            eprintln!("warning: SHOWINFOMSG window could not be created: {error}");
+            return;
+        }
+    };
+    let parent_alive = begin_modal(message.form(), parent);
+    while !message.tick() {
+        let (quit, events) = pump_dialog(&[VK_ESCAPE], 10);
+        if quit {
+            break;
+        }
+        for event in events {
+            message.handle_event(event);
+        }
+    }
+    drop(message);
+    end_modal(parent, parent_alive);
 }
 
 /// Blocking `YESNO` (55523–55645): returns [`YesNoResult::Yes`] (1),
@@ -2100,7 +2112,6 @@ impl GetUserValues {
         resources: &Resources,
         options: &GetUserValuesOptions<'_>,
     ) -> Result<Self, String> {
-        ensure_bookman_font(resources);
         let width = options.width.max(MIN_USERVALUES_WIDTH);
         let default_name = if options.default_name.is_empty() {
             last_user_input() // 55809–55811
@@ -2438,7 +2449,6 @@ impl GetUserGuid {
         resources: &Resources,
         options: &GetUserGuidOptions<'_>,
     ) -> Result<Self, String> {
-        ensure_bookman_font(resources);
         let resolved_text = translate(lang, options.text);
         let heading = leak_both(resolved_text.clone());
         let invalid_text = translate(lang, "invalid");
@@ -2953,7 +2963,6 @@ impl GetUserValue {
         resources: &Resources,
         options: &GetUserValueOptions<'_>,
     ) -> Result<Self, String> {
-        ensure_bookman_font(resources);
         let width = options.width.max(MIN_USERVALUE_WIDTH);
         let count = options.values.max(1);
         let info_parts = split_pipe_parts(options.info);

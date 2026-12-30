@@ -415,7 +415,7 @@ const ICON_BUTTON_FONT: FontSpec = FontSpec::new(8.25, 400, "MS Shell Dlg");
 /// `$__TEMPLATES_*` (38229-38234): template lists accepted by
 /// `EDITORFROMTEMPLATE` (47306-47338) for the six editor families, in
 /// `$APPMODE` order (Products=1 .. Public=6).
-const EDITOR_TEMPLATES: [&[&str]; 6] = [
+pub(crate) const EDITOR_TEMPLATES: [&[&str]; 6] = [
     &["Product"],
     &[
         "FarmBuilding",
@@ -3927,6 +3927,7 @@ fn event_window(event: &UiEvent) -> Option<isize> {
         | UiEvent::ContextMenu { window, .. }
         | UiEvent::Close { window }
         | UiEvent::Destroyed { window }
+        | UiEvent::Wheel { window, .. }
         | UiEvent::Key { window, .. } => Some(*window),
     }
 }

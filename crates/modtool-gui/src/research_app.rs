@@ -484,7 +484,7 @@ fn has_picker_lists(editor_files: &Path) -> bool {
 /// ModTool `Temp` caches and `modgraphics` placeholder paths from the
 /// discovered app directory, falling back to its parent (`EditorFiles`/`res`)
 /// or `IconLibrary::new` when no app directory is known.
-fn icon_library_from_resources(resources: &Resources) -> modtool_features::icons::IconLibrary {
+pub(crate) fn icon_library_from_resources(resources: &Resources) -> modtool_features::icons::IconLibrary {
     let compatibility = modtool_features::modmanager::CompatibilityList::default();
     let app_dir = resources
         .modtool_dir
@@ -1691,6 +1691,9 @@ impl ResearchApp {
     /// F8/F9/Ctrl+O notices, F10/Ctrl+S Export MOD, Enter = "Save to
     /// selected" (70121–70123).
     fn handle_key(&mut self, vk: u32, ctrl: bool) {
+        if !crate::settings_ui::shortcut_allowed(&self.resources, vk, ctrl) {
+            return;
+        }
         match vk {
             0x70 /* F1 */ => self.request_editor(EditorKind::Product),
             0x71 /* F2 */ => self.request_editor(EditorKind::Farm),
@@ -1698,7 +1701,7 @@ impl ResearchApp {
             0x73 /* F4 */ => self.request_editor(EditorKind::Item),
             0x74 /* F5 */ => self.request_editor(EditorKind::Vehicle),
             0x75 /* F6 */ => self.request_editor(EditorKind::Public),
-            0x76 /* F7 */ => self.switch_language(),
+            0x76 /* F7 */ => {} // TOGGLEMODELVIEWER: this editor has no viewer in the port yet
             0x77 /* F8 */ => self.open_xml_search_dialog(),
             0x78 /* F9 */ => self.import_object_action(),
             0x79 /* F10 */ => self.open_export_prompt(),

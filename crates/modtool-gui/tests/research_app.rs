@@ -675,7 +675,7 @@ fn research_binds_real_editor_data_edits_and_language_switch() {
     assert_eq!(app.test_form().text("$IMINWORKFORCE"), "1000");
     assert_eq!(app.test_form().text("$IMAXPOINTS"), "250000");
     app.test_edit_text("$IMAXPOINTS", "777");
-    app.test_key(0x76, false); // F7
+    app.test_click("$BTSWITCHLANG");
     {
         let form = app.test_form();
         assert_eq!(form.text("$SELGODLIKE"), "Move Clay Deposit");

@@ -274,19 +274,11 @@ fn docklands_keyboard_and_sidebar_request_editors() {
     assert_eq!(app.test_next_editor(), None);
     assert_eq!(app.run_loop(), None);
 
-    // F7 toggles the language (port convention) and rebuilds the form.
+    // The flag toggles the language and rebuilds the form.
     let mut app = make();
-    app.test_dispatch(UiEvent::Key {
-        vk: 0x76,
-        ctrl: false,
-        window: 0,
-    });
+    app.test_click("$BTSWITCHLANG");
     assert_eq!(app.test_form().text("$LABEL21"), "Händler");
-    app.test_dispatch(UiEvent::Key {
-        vk: 0x76,
-        ctrl: false,
-        window: 0,
-    });
+    app.test_click("$BTSWITCHLANG");
     assert_eq!(app.test_form().text("$LABEL21"), "Traders");
     assert_eq!(app.run_loop(), None);
 

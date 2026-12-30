@@ -168,6 +168,9 @@ const PROGRESS_FILL_ARGB: u32 = -9_202_600i32 as u32;
 
 /// Centred 1600×692 editor origin on the primary monitor (`$G_GUI_X/Y`).
 pub fn centered_editor_origin() -> (i32, i32) {
+    if let Some(origin) = crate::native::editor_origin() {
+        return origin;
+    }
     let screen_w = unsafe { GetSystemMetrics(SM_CXSCREEN) };
     let screen_h = unsafe { GetSystemMetrics(SM_CYSCREEN) };
     ((screen_w - G_GUI_W) / 2, (screen_h - G_GUI_H) / 2)
@@ -763,6 +766,10 @@ impl InfoMsg {
             parent: parent.unwrap_or(std::ptr::null_mut()),
             closed: false,
         }))
+    }
+
+    pub(crate) fn form(&self) -> &NativeForm {
+        &self.form
     }
 
     /// Window handle.

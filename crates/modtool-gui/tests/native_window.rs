@@ -121,7 +121,8 @@ fn product_form_creates_real_win32_controls() {
     );
     let (x, y, w, h, style, _) = rel("I0176");
     assert_eq!((x, y, w, h), (500, 450, 24, 24), "rate-down pic geometry");
-    assert_eq!(style & 0x30E, 0x30E, "SS_NOTIFY|SS_BITMAP|SS_CENTERIMAGE");
+    // Measured on the running original: 0x5000010E.
+    assert_eq!(style & 0x30E, 0x10E, "SS_NOTIFY|SS_BITMAP");
     let (x, y, w, h, style, _) = rel("I0051");
     assert_eq!(
         (x, y, w, h),

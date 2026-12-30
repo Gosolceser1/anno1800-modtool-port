@@ -738,6 +738,43 @@ impl RegistryLookup for Win32Registry {
     }
 }
 
+/// `CHECKKEYBOARD` (52123-52125): F1-F10, Ctrl+O and Ctrl+S only work when
+/// `use_f_keys=1` is set in the INI (default 0). Other keys always pass.
+pub fn shortcut_allowed(resources: &Resources, vk: u32, ctrl: bool) -> bool {
+    // Tests drive the shortcuts directly; the gate has its own test.
+    crate::paths::is_test_run() || shortcut_allowed_in(&settings_app_root(resources), vk, ctrl)
+}
+
+fn shortcut_allowed_in(app_dir: &Path, vk: u32, ctrl: bool) -> bool {
+    let shortcut = (0x70..=0x79).contains(&vk) || (ctrl && matches!(vk, 0x4F | 0x53));
+    !shortcut
+        || modtool_features::settings::Settings::load(app_dir)
+            .is_ok_and(|load| load.settings.use_f_keys)
+}
+
+#[cfg(test)]
+mod shortcut_tests {
+    use super::shortcut_allowed_in;
+
+    #[test]
+    fn function_keys_need_the_ini_setting() {
+        let dir = std::env::temp_dir().join(format!("modtool-fkeys-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let ini = dir.join("AssetEditor.ini");
+        for (value, expected) in [("0", false), ("1", true)] {
+            std::fs::write(&ini, format!("[ModTool]\r\nuse_f_keys={value}\r\n")).unwrap();
+            assert_eq!(shortcut_allowed_in(&dir, 0x70, false), expected);
+            assert_eq!(shortcut_allowed_in(&dir, 0x53, true), expected);
+            assert!(
+                shortcut_allowed_in(&dir, 0x53, false),
+                "plain S is no shortcut"
+            );
+            assert!(shortcut_allowed_in(&dir, 0x0D, false), "Enter always works");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}
+
 /// Writable application root for the settings dialogs (`@ScriptDir`
 /// equivalent): `MODTOOL_APP_ROOT`, else `%LOCALAPPDATA%\\ModTool 5.5`.
 ///

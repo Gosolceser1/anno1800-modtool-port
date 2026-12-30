@@ -196,6 +196,9 @@ const BN_CLICKED: u16 = 0;
 const NM_DBLCLK: i32 = -3;
 
 fn centered_editor_origin() -> (i32, i32) {
+    if let Some(origin) = crate::native::editor_origin() {
+        return origin;
+    }
     let screen_w = unsafe { GetSystemMetrics(0) };
     let screen_h = unsafe { GetSystemMetrics(1) };
     ((screen_w - G_GUI_W) / 2, (screen_h - G_GUI_H) / 2)

@@ -331,7 +331,7 @@ fn existing_icon_file(path: PathBuf) -> Option<PathBuf> {
 /// (the `$APPGFX` layout, `.png` → `.dds` fallback), `<modtool_dir>/<icon>`,
 /// `<editor_files>/<icon>`, `<res_dir>/<icon>`, then `Resources::res_file`
 /// for bare `res/` names.
-fn resolve_icon_path(resources: &Resources, icon: &str) -> Option<PathBuf> {
+pub(crate) fn resolve_icon_path(resources: &Resources, icon: &str) -> Option<PathBuf> {
     let raw = icon.trim();
     if raw.is_empty() {
         return None;
@@ -366,7 +366,7 @@ fn resolve_icon_path(resources: &Resources, icon: &str) -> Option<PathBuf> {
 
 /// High-quality bicubic resize (`_GDIPlus_ImageResize` default
 /// `$GDIP_INTERPOLATIONMODE_HIGHQUALITYBICUBIC`, 43667–43673).
-fn resize_bicubic(image: &RgbaImage, width: u32, height: u32) -> RgbaImage {
+pub(crate) fn resize_bicubic(image: &RgbaImage, width: u32, height: u32) -> RgbaImage {
     if image.width() == width && image.height() == height {
         return image.clone();
     }
@@ -380,7 +380,7 @@ fn resize_bicubic(image: &RgbaImage, width: u32, height: u32) -> RgbaImage {
 
 /// GDI+ `DrawImageRect` SourceOver composite of `src` over `dst` in place
 /// (43675); opaque backdrops yield an opaque result.
-fn alpha_blend_over(dst: &mut RgbaImage, src: &RgbaImage) {
+pub(crate) fn alpha_blend_over(dst: &mut RgbaImage, src: &RgbaImage) {
     let (width, height) = dst.dimensions();
     for y in 0..height.min(src.height()) {
         for x in 0..width.min(src.width()) {

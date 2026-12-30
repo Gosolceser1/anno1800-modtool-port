@@ -1459,8 +1459,8 @@ fn vehicle_clone_language_reset_buttons_and_clicks() {
         Some("3.5")
     );
     assert_eq!(app.test_state().unwrap().name, "Mein Schiff");
-    // F7 switches back to English.
-    app.test_key(0x76, false);
+    // The flag switches back to English.
+    app.test_click("$BTSWITCHLANG");
     assert_eq!(app.test_form().text("$LBTOP"), "Vehicle Editor");
     assert_eq!(app.test_form().text("$INAME"), "Mein Schiff");
     assert_eq!(app.test_state().unwrap().editor.model.skins.len(), 0);

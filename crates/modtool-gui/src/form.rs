@@ -406,7 +406,7 @@ pub const fn default_style(kind: Kind) -> u32 {
         Kind::Combo => 0x200042, // WS_VSCROLL|CBS_AUTOHSCROLL|CBS_DROPDOWN
         Kind::ListView => 0xC,  // LVS_SHOWSELALWAYS|LVS_SINGLESEL
         Kind::Pic => 0x100,     // SS_NOTIFY
-        Kind::Updown => 0x8,    // UDS_ALIGNLEFT
+        Kind::Updown => 0x4,    // UDS_ALIGNRIGHT (Docklands 69017, seen on screen)
         Kind::Tab => 0x0,       // $GUI_SS_DEFAULT_TAB = $TCS_TABS | $TCS_SINGLELINE
         Kind::TabItem => 0x0,   // not a window
         Kind::Dummy => 0x0,     // not a window
@@ -429,8 +429,8 @@ pub const fn forced_style(kind: Kind) -> u32 {
         Kind::Edit => 0x4 | WS_TABSTOP, // ES_MULTILINE | WS_TABSTOP
         Kind::Combo => WS_TABSTOP,
         Kind::ListView => LVS_REPORT,
-        Kind::Pic => 0xE | 0x200, // SS_BITMAP | SS_CENTERIMAGE
-        Kind::Updown => 0x2,      // UDS_SETBUDDYINT
+        Kind::Pic => 0xE,    // SS_BITMAP; the image is stretched to the control
+        Kind::Updown => 0x2, // UDS_SETBUDDYINT
         // GUICtrlCreateTab docs: forced $TCS_TOOLTIPS, $WS_TABSTOP, $WS_CLIPSIBLINGS.
         Kind::Tab => TCS_TOOLTIPS | WS_TABSTOP | WS_CLIPSIBLINGS,
         Kind::TabItem => 0,

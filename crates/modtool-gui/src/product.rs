@@ -277,7 +277,11 @@ impl ProductModel {
             .index
             .node_for_record(record_index, record)
             .ok_or_else(|| format!("no <Asset> node found for record #{record_index}"))?;
-        let document = &loaded.document;
+        let merged = crate::loader::merged_asset(editor_files, &record.guid);
+        let (document, node) = match &merged {
+            Some((document, node)) => (document, *node),
+            None => (&loaded.document, node),
+        };
 
         let text_at = |path: &[&str]| -> String {
             document
@@ -1687,6 +1691,55 @@ pub fn check_warehouse_click(
 // ---------------------------------------------------------------------------
 // Trigger cache (FINDTRIGGERS 63313-63482, EditorFiles/_tTriggers/<GUID>.xml)
 // ---------------------------------------------------------------------------
+
+/// `HANDLETRIGGERRADIO` (57322-57390): show and enable the target fields of
+/// the selected trigger mode.
+pub fn show_trigger_mode(form: &crate::native::NativeForm, mode: TriggerMode) {
+    let labels = ["$LBLTRIG1", "$LBLTRIG2"];
+    let population = [
+        "$BTTRIGGERUNHIDEPOPULATION",
+        "$BTTRIGGERUNLOCKPOPULATION",
+        "$ITRIGGERUNHIDEPOPULATION",
+        "$ITRIGGERUNLOCKPOPULATION",
+    ];
+    let buttons = ["$BTTRIGGERUNHIDEOBJECT", "$BTTRIGGERUNLOCKOBJECT"];
+    let amounts = ["$ITRIGGERUNHIDEOBJECT", "$ITRIGGERUNLOCKOBJECT"];
+    for (var, radio) in [
+        ("$CTRIGGERTRUE", TriggerMode::Always),
+        ("$CTRIGGERPOPULATION", TriggerMode::Population),
+        ("$CTRIGGEROBJECT", TriggerMode::Objects),
+        ("$CTRIGGERUNLOCK", TriggerMode::Unlock),
+    ] {
+        form.set_checked(var, radio == mode);
+    }
+    let enable = |vars: &[&str], enabled: bool| {
+        for var in vars {
+            form.set_enabled_var(var, enabled);
+        }
+    };
+    let show = |vars: &[&str], visible: bool| {
+        for var in vars {
+            form.set_visible_var(var, visible);
+        }
+    };
+    if mode == TriggerMode::Always {
+        for vars in [&labels[..], &population, &buttons, &amounts] {
+            enable(vars, false);
+        }
+        return;
+    }
+    enable(&labels, true);
+    let objects = mode != TriggerMode::Population;
+    if objects {
+        enable(&buttons, true);
+        enable(&amounts, true);
+    } else {
+        enable(&population, true);
+    }
+    show(&buttons, objects);
+    show(&amounts, mode == TriggerMode::Objects);
+    show(&population, !objects);
+}
 
 /// Read the original trigger cache for `guid` (written by SAVETRIGGERS). The
 /// file is 12 lines: unhide-population (mode, ?, amount, population GUID),

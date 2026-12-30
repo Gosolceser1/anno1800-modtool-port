@@ -1018,6 +1018,7 @@ impl PublicApp {
         let terrain = terrain_items(self.lang);
         self.form
             .combo_set_items("$CBTERRAINTYPE", &terrain, Some(0));
+        self.form.fit_amount_fonts();
         self.form.set_text("$LBAPPTITLE", "");
         // `GUICtrlSetData($CMENUPOSITION, GUI_TRANSLATE("after"))` +
         // `GUICtrlSetState($CMENUPOSITION, $GUI_CHECKED)` (73892-73893).
@@ -1529,17 +1530,12 @@ impl PublicApp {
             let n = index + 1;
             form.set_text(&format!("$IINGREDIENTGUID{n}"), &display_guid);
             form.set_text(&format!("$IAMOUNT{n}"), &amount);
-            form.set_image(
+            self.icons().set_png(
+                form,
                 &format!("$BTINGREDIENT{n}"),
-                &self.resources,
+                if amount.is_empty() { "" } else { &display_guid },
                 "back_factory.bmp",
             );
-            let tip = if display_guid.is_empty() {
-                String::new()
-            } else {
-                self.text_fallback(&display_guid)
-            };
-            form.update_tip(&format!("$BTINGREDIENT{n}"), &tip);
         }
         for index in 0..2 {
             let item = model.maintenances.get(index).cloned().unwrap_or_default();
@@ -1550,26 +1546,31 @@ impl PublicApp {
                 &format!("$IMAINTENANCEAMOUNT{n}"),
                 item.amount.as_deref().unwrap_or(""),
             );
-            form.set_image(
+            self.icons().set_png(
+                form,
                 &format!("$BTMAINTENANCE{n}"),
-                &self.resources,
+                &product,
                 "back_factory.bmp",
             );
-            let tip = if product.trim().is_empty() {
-                String::new()
-            } else {
-                self.text_fallback(&product)
-            };
-            form.update_tip(&format!("$BTMAINTENANCE{n}"), &tip);
         }
         form.set_text(
             "$BTCHOOSEINFLUENCECOSTTYPE",
-            model.influence_cost_type.as_deref().unwrap_or(""),
+            model.influence_cost_type.as_deref().unwrap_or("None"),
         );
         form.set_text(
             "$IINFLUENCECOSTPOINTS",
-            model.influence_cost_points.as_deref().unwrap_or(""),
+            model.influence_cost_points.as_deref().unwrap_or("1"),
         );
+    }
+
+    /// Icon drawing with this editor's data.
+    fn icons(&self) -> crate::object_icon::IconContext<'_> {
+        crate::object_icon::IconContext {
+            loaded: self.loaded.as_ref(),
+            resources: &self.resources,
+            texts: &self.texts,
+            lang: self.lang,
+        }
     }
 
     fn text_fallback(&self, guid: &str) -> String {
@@ -1601,33 +1602,31 @@ impl PublicApp {
                 String::new()
             };
             let n = index + 1;
-            form.set_image(
+            self.icons().set_png(
+                form,
                 &format!("$BTINGREDIENT{n}"),
-                &self.resources,
+                if item
+                    .amount
+                    .as_deref()
+                    .is_none_or(|value| autoit_int(value) == 0)
+                {
+                    ""
+                } else {
+                    &display_guid
+                },
                 "back_factory.bmp",
             );
-            let tip = if display_guid.is_empty() {
-                String::new()
-            } else {
-                self.text_fallback(&display_guid)
-            };
-            form.update_tip(&format!("$BTINGREDIENT{n}"), &tip);
         }
         for index in 0..2 {
             let item = model.maintenances.get(index).cloned().unwrap_or_default();
             let product = item.product.clone().unwrap_or_default();
             let n = index + 1;
-            form.set_image(
+            self.icons().set_png(
+                form,
                 &format!("$BTMAINTENANCE{n}"),
-                &self.resources,
+                &product,
                 "back_factory.bmp",
             );
-            let tip = if product.trim().is_empty() {
-                String::new()
-            } else {
-                self.text_fallback(&product)
-            };
-            form.update_tip(&format!("$BTMAINTENANCE{n}"), &tip);
         }
     }
 
@@ -1831,9 +1830,10 @@ impl PublicApp {
             let var = format!("$SHIPYARD[{offset}]");
             if let Some(guid) = vehicles.get(state.ship_start + offset) {
                 let is_mod = is_mod_guid(guid);
-                self.form.set_image(
+                self.icons().set_pure_png(
+                    &self.form,
                     &var,
-                    &self.resources,
+                    guid,
                     if is_mod {
                         "back_uncommon.bmp"
                     } else {
@@ -1863,8 +1863,9 @@ impl PublicApp {
             MenuMode::Replace => 2,
         };
         set_check_state(&self.form, "$CMENUPOSITION", state);
-        self.form
-            .set_image("$PICMENUMODE", &self.resources, mode.icon());
+        self.form.set_text("$PICMENUMODE", "");
+        self.icons()
+            .set_res_png(&self.form, "$PICMENUMODE", mode.icon());
     }
 
     fn set_build_mode(&mut self, mode: MenuMode) {
@@ -1963,9 +1964,10 @@ impl PublicApp {
             match slots.get(index).cloned().flatten() {
                 Some(guid) => {
                     let is_mod = is_mod_guid(&guid);
-                    form.set_image(
+                    self.icons().set_pure_png(
+                        form,
                         &button,
-                        &self.resources,
+                        &guid,
                         if is_mod {
                             "back_uncommon.bmp"
                         } else {
@@ -2011,7 +2013,10 @@ impl PublicApp {
                 "bt_arr_right_d.bmp"
             },
         );
-        form.set_image("$PICMENUMODE", &self.resources, build_mode.icon());
+        self.icons()
+            .set_res_png(form, "$PICMENUMODE", build_mode.icon());
+        self.icons()
+            .control_set_image(form, "$MOUSEPIC", "mb_right.png");
         let can_add = has_state
             && selected.is_some()
             && marker_button.is_some()
@@ -2066,7 +2071,8 @@ impl PublicApp {
             form.set_text("$BTSOUND", &self.text_fallback(&state.sound_guid));
             form.set_text("$ISOUNDGUID", &state.sound_guid);
             if !state.icon_filename.trim().is_empty() {
-                form.set_image("$BTICON", &self.resources, "back_factory.bmp");
+                self.icons()
+                    .update_icon(form, &state.icon_filename, "back_factory.bmp");
             }
             form.set_text("$IMODELGUID", &state.model_guid);
             form.set_text("$BTMODEL", &state.model_label);
@@ -2143,7 +2149,12 @@ impl PublicApp {
                 "$BTSTORAGE1",
                 model.factory_input_storage.as_deref().unwrap_or(""),
             );
-            form.set_image("$BTOUTPUT", &self.resources, "back_factory.bmp");
+            self.icons().set_png(
+                form,
+                "$BTOUTPUT",
+                output_guid.unwrap_or(""),
+                "back_factory.bmp",
+            );
             let (power_guid, power_text1, power_text2) =
                 if profile.family == PublicFamily::Powerplant {
                     match model
@@ -2164,7 +2175,8 @@ impl PublicApp {
             form.set_text("$IOUTPUTPOWERGUID", power_guid);
             form.set_text("$LBLOUTPUTPOWER_TEXT1", &power_text1);
             form.set_text("$LBLOUTPUTPOWER_TEXT2", &power_text2);
-            form.set_image("$BTOUTPUTPOWER", &self.resources, "back_factory.bmp");
+            self.icons()
+                .set_png(form, "$BTOUTPUTPOWER", power_guid, "back_factory.bmp");
 
             // ---- City institution resolver + services ---------------
             form.set_text(
@@ -2245,6 +2257,7 @@ impl PublicApp {
             | UiEvent::MenuCommand { window, .. }
             | UiEvent::Notify { window, .. }
             | UiEvent::ContextMenu { window, .. }
+            | UiEvent::Wheel { window, .. }
             | UiEvent::Key { window, .. } => *window == hwnd,
         };
         let escape = matches!(event, UiEvent::Key { vk: 0x1B, .. });
@@ -2377,6 +2390,9 @@ impl PublicApp {
 
     fn handle_key(&mut self, vk: u32, ctrl: bool) {
         // CHECKKEYBOARD 52123-52187.
+        if !crate::settings_ui::shortcut_allowed(&self.resources, vk, ctrl) {
+            return;
+        }
         match vk {
             0x70 /* F1 */ => self.request_editor(EditorKind::Product),
             0x71 /* F2 */ => self.request_editor(EditorKind::Farm),
@@ -2384,7 +2400,7 @@ impl PublicApp {
             0x73 /* F4 */ => self.request_editor(EditorKind::Item),
             0x74 /* F5 */ => self.request_editor(EditorKind::Vehicle),
             0x75 /* F6 */ => self.request_editor(EditorKind::Public),
-            0x76 /* F7 */ => self.switch_language(),
+            0x76 /* F7 */ => {} // TOGGLEMODELVIEWER: this editor has no viewer in the port yet
             0x77 /* F8 */ => self.open_xml_search_dialog(),
             0x78 /* F9 */ => self.import_object(),
             0x79 /* F10 */ => self.export(),
@@ -3527,7 +3543,8 @@ impl PublicApp {
         if let Some(path) = chosen {
             let icon = path.replace('/', "\\");
             self.current_icon = Some(icon.clone());
-            self.form.update_tip("$BTICON", &icon);
+            self.icons()
+                .update_icon(&self.form, &icon, "back_factory.bmp");
         }
     }
 

@@ -176,6 +176,8 @@ pub struct BuildingApp {
     texts: GameTexts,
     model: Option<BuildingModel>,
     current_icon: Option<String>,
+    /// `$ODICTINPUTS` / `$ODICTOUTPUTS` of the loaded catalog.
+    chain_index: Option<modtool_features::editors::FactoryIndex>,
     prompt: Option<Prompt>,
     prompt_action: Option<PromptAction>,
     choice: Option<crate::choice::QuickChoice>,
@@ -303,6 +305,7 @@ impl BuildingApp {
             texts,
             model: None,
             current_icon: None,
+            chain_index: None,
             prompt: None,
             prompt_action: None,
             choice: None,
@@ -335,6 +338,16 @@ impl BuildingApp {
         }
         app.start_loading();
         Ok(app)
+    }
+
+    /// Icon drawing with this editor's data.
+    fn icons(&self) -> crate::object_icon::IconContext<'_> {
+        crate::object_icon::IconContext {
+            loaded: self.loaded.as_ref(),
+            resources: &self.resources,
+            texts: &self.texts,
+            lang: self.lang,
+        }
     }
 
     fn text_for(&self, guid: &str) -> String {
@@ -370,6 +383,15 @@ impl BuildingApp {
             let work = work_area_combo_items(self.lang);
             self.form.combo_set_items("$CBWORKAREAS", &work, Some(0));
         }
+        self.form.fit_amount_fonts();
+        // FARMCREATECOSTS 66280-66285: ModTool sets the check box itself.
+        let automatic = self
+            .resources
+            .modtool_dir
+            .as_deref()
+            .and_then(|dir| modtool_features::settings::Settings::load(dir).ok())
+            .is_none_or(|load| load.settings.auto_handle_main_factory);
+        self.form.set_enabled_var("$MAINFACTORYCHECK", !automatic);
         self.form.set_text("$LBAPPTITLE", "");
         // Creation state: trigger mode "Always" (`$CTRIGGERTRUE` checked).
         self.form.set_checked("$CTRIGGERTRUE", true);
@@ -591,14 +613,31 @@ impl BuildingApp {
         {
             let form = &self.form;
             form.set_text("$IGUID", &model.guid);
-            if model.is_mod_guid() {
-                form.set_bk_color_var("$IGUID", Some(15_843_084));
-            }
+            // UPDATEGUIDLABEL: yellow for own objects.
+            let color = if model.is_mod_guid() {
+                15_843_084
+            } else {
+                0xDA_CF_A7
+            };
+            form.set_bk_color_var("$IGUID", Some(color));
             form.set_text("$IGUID_D", &model.description_guid);
             form.set_text("$INAME", &model.name);
             form.set_text("$IDESC", &model.description);
-            form.set_text("$BTOBJID", &model.object_id);
+            // The Factory loader starts from "-" (50623), the Farm loader from "".
+            form.set_text(
+                "$BTOBJID",
+                if model.object_id.is_empty() && self.kind == BuildingKind::Factory {
+                    "-"
+                } else {
+                    &model.object_id
+                },
+            );
             form.set_text("$BTTEMPLATE", &model.template);
+            let icon = self
+                .current_icon
+                .clone()
+                .unwrap_or_else(|| model.icon_filename.clone());
+            self.icons().update_icon(form, &icon, "back_factory.bmp");
             form.set_text("$BTSOUND", &model.name);
             form.set_text("$ISOUNDGUID", &model.sound_guid);
             form.set_text("$BTMODEL", &image_model);
@@ -616,7 +655,7 @@ impl BuildingApp {
                 form.combo_select("$CBPARTICIPANTS", index);
                 let picture = participant_image(index);
                 if !picture.is_empty() {
-                    form.set_image("$BTPARTIMG", &self.resources, picture);
+                    self.icons().set_res_png(form, "$BTPARTIMG", picture);
                 }
             }
             // Regions (SETREGIONSTRING 47650-47671).
@@ -627,11 +666,16 @@ impl BuildingApp {
                 form.set_checked(var, model.regions[index]);
             }
             form.set_checked("$CADDDECAL", model.add_decal);
+            form.set_enabled_var("$CADDDECAL", model.terrain_index > 0);
             form.combo_select("$CBTERRAINTYPE", model.terrain_index.min(3));
             let fertility_selection = model
                 .fertility_index
                 .min(self.fertility_items.len().saturating_sub(1));
-            form.combo_select("$CBFERTILITY", fertility_selection);
+            if fertility_selection == 0 {
+                form.combo_clear_selection("$CBFERTILITY");
+            } else {
+                form.combo_select("$CBFERTILITY", fertility_selection);
+            }
             form.set_text("$IFERTILITYGUID", &model.fertility_guid);
 
             // Costs.
@@ -644,9 +688,16 @@ impl BuildingApp {
                     &format!("$IAMOUNT{}", index + 1),
                     &model.ingredients[index].amount,
                 );
-                form.update_tip(
+                self.icons().set_png(
+                    form,
                     &format!("$BTINGREDIENT{}", index + 1),
-                    &self.text_for(&model.ingredients[index].guid),
+                    // 51239-51244: a slot without an amount shows the blank tile.
+                    if model.ingredients[index].amount.is_empty() {
+                        ""
+                    } else {
+                        &model.ingredients[index].guid
+                    },
+                    "back_factory.bmp",
                 );
             }
             for index in 0..2 {
@@ -658,13 +709,30 @@ impl BuildingApp {
                     &format!("$IMAINTENANCEAMOUNT{}", index + 1),
                     &model.maintenance[index].amount,
                 );
-                form.update_tip(
+                self.icons().set_png(
+                    form,
                     &format!("$BTMAINTENANCE{}", index + 1),
-                    &self.text_for(&model.maintenance[index].guid),
+                    &model.maintenance[index].guid,
+                    "back_factory.bmp",
                 );
             }
-            form.set_text("$BTCHOOSEINFLUENCECOSTTYPE", &model.influence_cost_type);
-            form.set_text("$IINFLUENCECOSTPOINTS", &model.influence_cost_points);
+            // An asset without these values has the template's defaults.
+            let or = |text: &str, default: &str| {
+                if text.trim().is_empty() {
+                    default
+                } else {
+                    text
+                }
+                .to_owned()
+            };
+            form.set_text(
+                "$BTCHOOSEINFLUENCECOSTTYPE",
+                &or(&model.influence_cost_type, "None"),
+            );
+            form.set_text(
+                "$IINFLUENCECOSTPOINTS",
+                &or(&model.influence_cost_points, "1"),
+            );
 
             // Checkboxes.
             form.set_checked("$MAINFACTORYCHECK", model.main_factory);
@@ -687,11 +755,6 @@ impl BuildingApp {
             form.set_text("$IINPUTAMOUNT2", &model.inputs[1].amount);
             form.set_text("$IINPUTMAX1", &model.inputs[0].storage);
             form.set_text("$IINPUTMAX2", &model.inputs[1].storage);
-            form.update_tip("$BTTIER0", &model.output_name);
-            if self.kind == BuildingKind::Factory {
-                form.update_tip("$BTTIER1_1", &self.text_for(&model.inputs[0].guid));
-                form.update_tip("$BTTIER1_2", &self.text_for(&model.inputs[1].guid));
-            }
 
             // Farm production-type panel and free-area/module fields.
             form.set_text("$IRADIUS", &model.influence_radius);
@@ -722,6 +785,18 @@ impl BuildingApp {
                 );
             }
             form.set_text("$LBFRESHPRODCHAIN", &model.chain_guid);
+            // GUICTRLSETDATACOL
+            let color = if model.chain_guid.trim().parse::<u64>().unwrap_or(0) >= 1_400_000_000 {
+                8_450_176
+            } else {
+                15_790_208
+            };
+            form.set_bk_color_var("$LBFRESHPRODCHAIN", Some(color));
+            // CHECKSLOTOPTIONS (66748-66753)
+            form.set_enabled_var(
+                "$CBWORKAREAS",
+                model.template.contains("SlotFactoryBuilding7"),
+            );
 
             // Effect lists and build menu entries.
             form.listview_clear("$LTARGETLIST");
@@ -732,9 +807,6 @@ impl BuildingApp {
             for row in &model.build_menu_rows {
                 form.listview_add_row("$LBUILDMENULIST", row);
             }
-            if !model.build_menu_rows.is_empty() {
-                form.listview_select("$LBUILDMENULIST", 0);
-            }
 
             // Incident tab inputs (19).
             for (index, field) in INCIDENT_FIELDS.iter().enumerate() {
@@ -743,6 +815,7 @@ impl BuildingApp {
 
             self.sync_trigger_values(&model.trigger);
         }
+        self.show_chain_icons();
         self.show_menu_row(0);
         if self.kind == BuildingKind::Farm {
             self.apply_farm_area_radio();
@@ -853,14 +926,7 @@ impl BuildingApp {
             self.form.set_text(amount, &target.amount);
             self.form.set_text(guid, &target.guid);
         }
-        let (radio, var) = match trigger.mode {
-            TriggerMode::Always => ("$CTRIGGERTRUE", "$CTRIGGERTRUE"),
-            TriggerMode::Population => ("$CTRIGGERPOPULATION", "$CTRIGGERPOPULATION"),
-            TriggerMode::Objects => ("$CTRIGGEROBJECT", "$CTRIGGEROBJECT"),
-            TriggerMode::Unlock => ("$CTRIGGERUNLOCK", "$CTRIGGERUNLOCK"),
-        };
-        let _ = var;
-        self.form.set_checked(radio, true);
+        crate::product::show_trigger_mode(&self.form, trigger.mode);
     }
 
     // -----------------------------------------------------------------
@@ -900,6 +966,7 @@ impl BuildingApp {
             | UiEvent::MenuCommand { window, .. }
             | UiEvent::Notify { window, .. }
             | UiEvent::ContextMenu { window, .. }
+            | UiEvent::Wheel { window, .. }
             | UiEvent::Key { window, .. } => *window == hwnd,
         };
         let escape = matches!(event, UiEvent::Key { vk: 0x1B, .. });
@@ -1358,7 +1425,6 @@ impl BuildingApp {
         if default_storage {
             self.form.set_text("$IOUTPUTMAX", "5");
         }
-        self.form.update_tip("$BTTIER0", &label);
         // FIXMAINFACTORY (49303–49319): when the output product is known to
         // ODICTOUTPUTS the checkbox is ticked only if this factory produces it;
         // unknown outputs stay ticked.
@@ -1416,8 +1482,6 @@ impl BuildingApp {
         if default_storage {
             self.form.set_text(&max_var, "5");
         }
-        let label = self.text_for(&res);
-        self.form.update_tip(var, &label);
         if let Some(model) = self.model.as_mut() {
             model.inputs[index].guid = res;
             if default_amount {
@@ -1425,6 +1489,81 @@ impl BuildingApp {
             }
             if default_storage {
                 model.inputs[index].storage = "5".to_owned();
+            }
+        }
+        self.show_chain_icons();
+    }
+
+    /// Output button and, for factories, the production chain (`CREATETIERS`,
+    /// 49040-49199): each button shows the building that makes the input.
+    fn show_chain_icons(&mut self) {
+        const TIERS: [[&str; 7]; 2] = [
+            [
+                "$BTTIER1_1",
+                "$BTTIER2_1_1",
+                "$BTTIER3_1_1_1",
+                "$BTTIER3_1_1_2",
+                "$BTTIER2_1_2",
+                "$BTTIER3_1_2_1",
+                "$BTTIER3_1_2_2",
+            ],
+            [
+                "$BTTIER1_2",
+                "$BTTIER2_2_1",
+                "$BTTIER3_2_1_1",
+                "$BTTIER3_2_1_2",
+                "$BTTIER2_2_2",
+                "$BTTIER3_2_2_1",
+                "$BTTIER3_2_2_2",
+            ],
+        ];
+        let Some(model) = self.model.clone() else {
+            return;
+        };
+        self.icons().set_png(
+            &self.form,
+            "$BTTIER0",
+            &model.output.guid,
+            "back_factory.bmp",
+        );
+        if self.kind != BuildingKind::Factory {
+            return;
+        }
+        if self.chain_index.is_none() {
+            self.chain_index = self.loaded.as_ref().map(|loaded| {
+                modtool_features::editors::FactoryIndex::from_document(&loaded.document)
+            });
+        }
+        let Some(index) = self.chain_index.as_ref() else {
+            return;
+        };
+        let selection = crate::building_export::chain_selection(&model);
+        for (input, vars) in model.inputs.iter().zip(TIERS) {
+            // Buttons in `vars` order: tier 1, then two groups of tier 2 + 3.
+            let mut buildings = [const { String::new() }; 7];
+            let tiers =
+                modtool_features::editors::create_tiers(index, input.guid.trim(), "", &selection);
+            if let Some(first) = tiers.recipe.branches.first() {
+                buildings[0].clone_from(&first.building);
+                for (group, second) in first.tier2.iter().take(2).enumerate() {
+                    let start = 1 + group * 3;
+                    buildings[start].clone_from(&second.building);
+                    for (offset, third) in second.tier3.iter().take(2).enumerate() {
+                        buildings[start + 1 + offset].clone_from(third);
+                    }
+                }
+            }
+            for (position, (var, building)) in vars.iter().zip(&buildings).enumerate() {
+                let backdrop = match (position, building.is_empty()) {
+                    (0, true) => "back_factory.bmp",
+                    (0, false) => "back_uncommon.bmp",
+                    (1 | 4, false) => "back_factory.bmp",
+                    _ => "back_factory_d.bmp",
+                };
+                self.icons().set_png(&self.form, var, building, backdrop);
+                if building.is_empty() {
+                    self.form.update_tip(var, "");
+                }
             }
         }
     }
@@ -1735,6 +1874,9 @@ impl BuildingApp {
 
     fn handle_key(&mut self, vk: u32, ctrl: bool) {
         // CHECKKEYBOARD 52123-52187.
+        if !crate::settings_ui::shortcut_allowed(&self.resources, vk, ctrl) {
+            return;
+        }
         match vk {
             0x70 /* F1 */ => self.request_editor(EditorKind::Product),
             0x71 /* F2 */ => self.request_editor(EditorKind::Farm),
@@ -1742,7 +1884,7 @@ impl BuildingApp {
             0x73 /* F4 */ => self.request_editor(EditorKind::Item),
             0x74 /* F5 */ => self.request_editor(EditorKind::Vehicle),
             0x75 /* F6 */ => self.request_editor(EditorKind::Public),
-            0x76 /* F7 */ => self.switch_language(),
+            0x76 /* F7 */ => self.toggle_model_viewer(),
             0x77 /* F8 */ => self.open_xml_search_dialog(),
             0x78 /* F9 */ => self.import_object(),
             0x79 /* F10 */ => self.export(),
@@ -2474,7 +2616,8 @@ impl BuildingApp {
         if let Some(path) = chosen {
             let icon = path.replace('/', "\\");
             self.current_icon = Some(icon.clone());
-            self.form.update_tip("$BTICON", &icon);
+            self.icons()
+                .update_icon(&self.form, &icon, "back_factory.bmp");
         }
     }
 
@@ -2895,15 +3038,19 @@ impl BuildingApp {
         match var {
             "$CBPARTICIPANTS" => {
                 let select = self.form.combo_selected("$CBPARTICIPANTS");
+                let mut show_picture = None;
                 if let (Some(model), Some(select)) = (self.model.as_mut(), select) {
                     if let Some(archetype) = PARTICIPANT_ARCHETYPES.get(select) {
                         model.participant = (*archetype).to_owned();
                         model.participant_index = Some(select);
                         let picture = participant_image(select);
                         if !picture.is_empty() {
-                            self.form.set_image("$BTPARTIMG", &self.resources, picture);
+                            show_picture = Some(picture);
                         }
                     }
+                }
+                if let Some(picture) = show_picture {
+                    self.icons().set_res_png(&self.form, "$BTPARTIMG", picture);
                 }
                 if let Some(select) = select
                     && self.form.is_checked("$CPARTICIPANTSQUICK")
@@ -2926,6 +3073,7 @@ impl BuildingApp {
             }
             "$CBTERRAINTYPE" => {
                 let select = self.form.combo_selected("$CBTERRAINTYPE").unwrap_or(0);
+                self.form.set_enabled_var("$CADDDECAL", select > 0);
                 if let Some(model) = self.model.as_mut() {
                     model.terrain_index = select.min(3);
                 }
@@ -3069,6 +3217,7 @@ impl BuildingApp {
                         "$CTRIGGERUNLOCK" => TriggerMode::Unlock,
                         _ => TriggerMode::Always,
                     };
+                    crate::product::show_trigger_mode(&self.form, mode);
                     if let Some(model) = self.model.as_mut() {
                         model.trigger.mode = mode;
                     }
@@ -3438,13 +3587,18 @@ impl BuildingApp {
         let (guid, template) = self.model.as_ref().map_or(("", ""), |model| {
             (model.guid.as_str(), model.template.as_str())
         });
+        let icon = self.current_icon_path().unwrap_or_default();
         self.menu_panel.render(
             &self.form,
             &self.resources,
             &self.texts,
             self.lang,
             self.loaded.as_ref(),
-            CurrentObject { guid, template },
+            CurrentObject {
+                guid,
+                template,
+                icon: &icon,
+            },
         );
     }
 

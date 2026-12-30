@@ -374,6 +374,9 @@ fn leak_str(text: &str) -> &'static str {
 /// Primary-monitor origin of a centred 1600×692 editor — the port's default
 /// for `$G_GUI_X, $G_GUI_Y` when the INI has no explicit position.
 pub fn centered_editor_origin() -> (i32, i32) {
+    if let Some(origin) = crate::native::editor_origin() {
+        return origin;
+    }
     let screen_w = unsafe { GetSystemMetrics(SM_CXSCREEN) };
     let screen_h = unsafe { GetSystemMetrics(SM_CYSCREEN) };
     ((screen_w - G_GUI_W) / 2, (screen_h - G_GUI_H) / 2)

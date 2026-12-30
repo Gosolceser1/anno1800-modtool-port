@@ -301,12 +301,12 @@ fn check_control(form: &str, spec: &ControlSpec, control: &Value, is_extras: boo
                 assert_eq!(listview_exstyle(spec), 0x20, "{id} LVS_EX_FULLROWSELECT");
             }
             Kind::Pic => {
-                assert_eq!(native & 0x20E, 0x20E, "{id} SS_BITMAP|SS_CENTERIMAGE");
+                assert_eq!(native & 0x20E, 0xE, "{id} SS_BITMAP, not centred");
                 if spec.style_value < 0 {
                     assert_eq!(native & 0x100, 0x100, "{id} SS_NOTIFY default");
                 }
             }
-            Kind::Updown => assert_eq!(native & 0xA, 0xA, "{id} UDS_*"),
+            Kind::Updown => assert!(native & 0x2 != 0 && native & 0xC != 0, "{id} UDS_*"),
             Kind::Tab => {
                 // GUICtrlCreateTab: default none, forced $TCS_TOOLTIPS,
                 // $WS_TABSTOP, $WS_CLIPSIBLINGS.

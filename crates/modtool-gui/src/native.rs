@@ -121,10 +121,11 @@ use windows_sys::Win32::Foundation::{
     COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM,
 };
 use windows_sys::Win32::Graphics::Gdi::{
-    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateDIBSection, CreateFontW, CreateSolidBrush,
-    DIB_RGB_COLORS, DIBSECTION, DeleteObject, FillRect, GetDC, GetDeviceCaps, GetObjectW,
-    GetSysColorBrush, GetTextFaceW, HBITMAP, HBRUSH, HDC, HFONT, HGDIOBJ, InvalidateRect,
-    LOGPIXELSY, ReleaseDC, SelectObject, SetBkColor, SetBkMode, SetTextColor, UpdateWindow,
+    BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CreateCompatibleDC, CreateDIBSection,
+    CreateFontW, CreateSolidBrush, DIB_RGB_COLORS, DIBSECTION, DeleteDC, DeleteObject, FillRect,
+    GetDC, GetDeviceCaps, GetObjectW, GetStockObject, GetSysColorBrush, GetTextFaceW, HBITMAP,
+    HBRUSH, HDC, HFONT, HGDIOBJ, InvalidateRect, LOGPIXELSY, NULL_BRUSH, ReleaseDC, SRCCOPY,
+    SelectObject, SetBkColor, SetBkMode, SetTextColor, UpdateWindow,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Controls::{
@@ -136,7 +137,7 @@ use windows_sys::Win32::UI::Controls::{
     LVM_ENSUREVISIBLE, LVM_GETITEMCOUNT, LVM_GETITEMW, LVM_GETNEXTITEM, LVM_INSERTCOLUMNW,
     LVM_INSERTITEMW, LVM_SETBKCOLOR, LVM_SETCOLUMNWIDTH, LVM_SETEXTENDEDLISTVIEWSTYLE,
     LVM_SETIMAGELIST, LVM_SETITEMSTATE, LVM_SETITEMTEXTW, LVM_SETITEMW, LVM_SETTEXTBKCOLOR,
-    LVNI_SELECTED, LVSIL_SMALL, NM_CUSTOMDRAW, NMHDR, NMLVCUSTOMDRAW, SetWindowTheme, TCIF_TEXT,
+    LVNI_SELECTED, LVSIL_SMALL, NM_CUSTOMDRAW, NMCUSTOMDRAW, NMHDR, NMLVCUSTOMDRAW, TCIF_TEXT,
     TCITEMW, TCM_GETCURSEL, TCM_GETITEMRECT, TCM_INSERTITEMW, TTF_IDISHWND, TTF_SUBCLASS,
     TTM_ADDTOOLW, TTM_GETTOOLINFOW, TTM_SETMAXTIPWIDTH, TTM_UPDATETIPTEXTW, TTS_ALWAYSTIP,
     TTS_NOPREFIX, TTTOOLINFOW, UDM_SETBUDDY, UDM_SETRANGE32,
@@ -158,8 +159,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     SetMenuItemInfoW, SetWindowLongPtrW, SetWindowPos, ShowWindow, TPM_RETURNCMD, TPM_RIGHTBUTTON,
     TrackPopupMenu, TranslateMessage, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_CTLCOLORBTN,
     WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_DESTROY, WM_ERASEBKGND, WM_KEYDOWN,
-    WM_NCDESTROY, WM_NCLBUTTONDOWN, WM_NOTIFY, WM_QUIT, WM_SETFONT, WM_SETTEXT, WNDCLASSEXW,
-    WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
+    WM_MOUSEWHEEL, WM_NCDESTROY, WM_NCLBUTTONDOWN, WM_NOTIFY, WM_QUIT, WM_SETFONT, WM_SETTEXT,
+    WNDCLASSEXW, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
 };
 
 use crate::form::{
@@ -269,6 +270,14 @@ pub enum UiEvent {
     Destroyed { window: isize },
     /// A key-down intercepted by the message pump (F1-F10, Enter, Escape, ...).
     Key { vk: u32, ctrl: bool, window: isize },
+    /// `WM_MOUSEWHEEL` not used by a control: `steps` > 0 is up, `x`/`y` are
+    /// client coordinates of the form.
+    Wheel {
+        window: isize,
+        steps: i32,
+        x: i32,
+        y: i32,
+    },
 }
 
 thread_local! {
@@ -277,6 +286,13 @@ thread_local! {
     /// thread plus runtime-created tracked bitmaps (`SCALEFILETOHBITMAP` /
     /// menu-item bitmaps), exposed by `inspect::dynamic_image_count`.
     static DYNAMIC_IMAGE_COUNT: Cell<usize> = const { Cell::new(0) };
+    /// Amount inputs whose font follows the length of the number.
+    static AMOUNT_INPUTS: RefCell<HashSet<isize>> = RefCell::new(HashSet::new());
+    static AMOUNT_FONTS: RefCell<[isize; 3]> = const { RefCell::new([0; 3]) };
+    /// The last created 1600x692 editor window.
+    static EDITOR_WINDOW: Cell<isize> = const { Cell::new(0) };
+    /// Resources and language of the last created form, for `message_box`.
+    static MESSAGE_CONTEXT: RefCell<Option<(Resources, Lang)>> = const { RefCell::new(None) };
     /// Runtime-created HBITMAP handles that are not owned by one control's
     /// `dynamic_bitmaps` map (`scale_file_to_hbitmap`, menu bitmaps). They are
     /// counted in `DYNAMIC_IMAGE_COUNT` until `delete_tracked_bitmap`.
@@ -400,7 +416,6 @@ pub fn edit_selection(hwnd: HWND) -> Option<(u16, u16)> {
 const CLASS_NAME: &str = "ModToolNativeGui";
 static REGISTER_CLASS: Once = Once::new();
 static INIT_COMMON: Once = Once::new();
-static FONT_LOADED: Once = Once::new();
 
 fn hinstance() -> HINSTANCE {
     unsafe { GetModuleHandleW(std::ptr::null()) }
@@ -473,6 +488,9 @@ unsafe fn handle_ctlcolor(msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
                 unsafe {
                     SetBkMode(hdc, 1 /* TRANSPARENT */)
                 };
+                if unsafe { paint_pictures_behind(hwnd, hdc) } {
+                    return unsafe { GetStockObject(NULL_BRUSH) } as LRESULT;
+                }
                 globals.window_bg as LRESULT
             }
         },
@@ -506,6 +524,95 @@ unsafe fn handle_ctlcolor(msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
         },
         _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
     }
+}
+
+/// Draw the part of the form that lies behind a transparent label (window
+/// colour plus the `Pic` controls created before it) into the label's DC, so
+/// titles show the title bar picture instead of a box in the window colour.
+/// Returns `false` when no picture is behind the control.
+unsafe fn paint_pictures_behind(hwnd: HWND, hdc: HDC) -> bool {
+    use windows_sys::Win32::Foundation::POINT;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GW_CHILD, GW_HWNDNEXT, GetDlgCtrlID};
+    unsafe {
+        let parent = GetParent(hwnd);
+        let own_id = GetDlgCtrlID(hwnd);
+        let mut own: RECT = std::mem::zeroed();
+        GetWindowRect(hwnd, &mut own);
+        let mut pictures = Vec::new();
+        // Earlier controls (title bar buttons) stay visible through the label.
+        let mut covered = Vec::new();
+        let mut sibling = GetWindow(parent, GW_CHILD);
+        while !sibling.is_null() {
+            let sibling_id = GetDlgCtrlID(sibling);
+            let is_picture = PAINT.with(|paint| {
+                paint
+                    .borrow()
+                    .get(&(sibling as isize))
+                    .is_some_and(|info| info.kind == Kind::Pic)
+            });
+            if is_picture && IsWindowVisible(sibling) != 0 {
+                let id = GetDlgCtrlID(sibling);
+                let mut rect: RECT = std::mem::zeroed();
+                GetWindowRect(sibling, &mut rect);
+                let overlaps = rect.left < own.right
+                    && own.left < rect.right
+                    && rect.top < own.bottom
+                    && own.top < rect.bottom;
+                let bitmap = SendMessageW(sibling, STM_GETIMAGE, 0, 0) as HBITMAP;
+                if id < own_id && overlaps && !bitmap.is_null() {
+                    pictures.push((id, rect, bitmap));
+                }
+            }
+            if !is_picture && IsWindowVisible(sibling) != 0 && sibling_id < own_id {
+                covered.push(sibling);
+            }
+            sibling = GetWindow(sibling, GW_HWNDNEXT);
+        }
+        if pictures.is_empty() {
+            return false;
+        }
+        pictures.sort_by_key(|(id, ..)| *id);
+        let mut client: RECT = std::mem::zeroed();
+        GetClientRect(hwnd, &mut client);
+        let mut origin = POINT { x: 0, y: 0 };
+        windows_sys::Win32::Graphics::Gdi::ClientToScreen(hwnd, &mut origin);
+        for control in covered {
+            let mut rect: RECT = std::mem::zeroed();
+            GetWindowRect(control, &mut rect);
+            windows_sys::Win32::Graphics::Gdi::ExcludeClipRect(
+                hdc,
+                rect.left - origin.x,
+                rect.top - origin.y,
+                rect.right - origin.x,
+                rect.bottom - origin.y,
+            );
+        }
+        FillRect(hdc, &client, paint_globals().window_bg as HBRUSH);
+        let memory = CreateCompatibleDC(hdc);
+        for (_, rect, bitmap) in pictures {
+            let mut info: BITMAP = std::mem::zeroed();
+            GetObjectW(
+                bitmap as HGDIOBJ,
+                std::mem::size_of::<BITMAP>() as i32,
+                (&raw mut info).cast(),
+            );
+            let old = SelectObject(memory, bitmap as HGDIOBJ);
+            BitBlt(
+                hdc,
+                rect.left - origin.x,
+                rect.top - origin.y,
+                info.bmWidth.min(rect.right - rect.left),
+                info.bmHeight.abs().min(rect.bottom - rect.top),
+                memory,
+                0,
+                0,
+                SRCCOPY,
+            );
+            SelectObject(memory, old);
+        }
+        DeleteDC(memory);
+    }
+    true
 }
 
 /// Background erase for top-level windows created by this crate.
@@ -564,6 +671,96 @@ unsafe fn handle_listview_custom_draw(lparam: LPARAM) -> LRESULT {
     }
 }
 
+/// Border colour AutoIt draws around a push button that has a background
+/// colour (`GUICtrlSetBkColor`).
+const COLOR_BUTTON_BORDER: u32 = 0x00_3C_74;
+
+/// Paint a push button with an explicit background colour the way AutoIt does:
+/// a rounded dark blue frame filled with the colour. Bitmap buttons and
+/// buttons without a colour keep the themed drawing (`None`).
+unsafe fn handle_button_custom_draw(lparam: LPARAM) -> Option<LRESULT> {
+    use windows_sys::Win32::Graphics::Gdi::{
+        CreatePen, DT_CENTER, DT_SINGLELINE, DT_VCENTER, DrawFocusRect, DrawTextW, PS_SOLID,
+        RoundRect,
+    };
+    use windows_sys::Win32::UI::Controls::{
+        CDDS_PREERASE, CDIS_DISABLED, CDIS_FOCUS, CDIS_SELECTED, CDRF_SKIPDEFAULT,
+    };
+    let draw = unsafe { &*(lparam as *const NMCUSTOMDRAW) };
+    let hwnd = draw.hdr.hwndFrom;
+    let info = PAINT.with(|paint| paint.borrow().get(&(hwnd as isize)).copied())?;
+    let PaintBg::Solid(color) = info.bg else {
+        return None;
+    };
+    if info.kind != Kind::Button || unsafe { SendMessageW(hwnd, BM_GETIMAGE, 0, 0) } != 0 {
+        return None;
+    }
+    if draw.dwDrawStage != CDDS_PREERASE && draw.dwDrawStage != CDDS_PREPAINT {
+        return Some(CDRF_DODEFAULT as LRESULT);
+    }
+    let hdc = draw.hdc;
+    let mut rect = draw.rc;
+    unsafe {
+        FillRect(hdc, &rect, paint_globals().window_bg as HBRUSH);
+        let pen = CreatePen(PS_SOLID, 1, rgb_to_colorref(COLOR_BUTTON_BORDER));
+        let brush = CreateSolidBrush(rgb_to_colorref(color));
+        let old_pen = SelectObject(hdc, pen as HGDIOBJ);
+        let old_brush = SelectObject(hdc, brush as HGDIOBJ);
+        RoundRect(
+            hdc,
+            rect.left + 1,
+            rect.top + 1,
+            rect.right - 1,
+            rect.bottom - 1,
+            6,
+            6,
+        );
+        SelectObject(hdc, old_pen);
+        SelectObject(hdc, old_brush);
+        DeleteObject(pen as HGDIOBJ);
+        DeleteObject(brush as HGDIOBJ);
+
+        let length = GetWindowTextLengthW(hwnd);
+        let mut text = vec![0u16; length as usize + 1];
+        let length = GetWindowTextW(hwnd, text.as_mut_ptr(), text.len() as i32);
+        let font = SendMessageW(hwnd, 0x0031 /* WM_GETFONT */, 0, 0) as HGDIOBJ;
+        let old_font = SelectObject(hdc, font);
+        SetBkMode(hdc, 1 /* TRANSPARENT */);
+        let disabled = draw.uItemState & CDIS_DISABLED != 0;
+        SetTextColor(
+            hdc,
+            if disabled {
+                windows_sys::Win32::Graphics::Gdi::GetSysColor(17 /* COLOR_GRAYTEXT */)
+            } else {
+                info.fg.unwrap_or(0)
+            },
+        );
+        if draw.uItemState & CDIS_SELECTED != 0 {
+            rect.left += 1;
+            rect.top += 1;
+            rect.right += 1;
+            rect.bottom += 1;
+        }
+        DrawTextW(
+            hdc,
+            text.as_ptr(),
+            length,
+            &mut rect,
+            DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+        );
+        SelectObject(hdc, old_font);
+        if draw.uItemState & CDIS_FOCUS != 0 {
+            let mut focus = draw.rc;
+            focus.left += 3;
+            focus.top += 3;
+            focus.right -= 3;
+            focus.bottom -= 3;
+            DrawFocusRect(hdc, &focus);
+        }
+    }
+    Some(CDRF_SKIPDEFAULT as LRESULT)
+}
+
 unsafe extern "system" fn wnd_proc(
     hwnd: HWND,
     msg: u32,
@@ -581,6 +778,10 @@ unsafe extern "system" fn wnd_proc(
                         id,
                     });
                 } else {
+                    if code == 0x0400 {
+                        // EN_UPDATE
+                        fit_amount_font(lparam as HWND);
+                    }
                     push_event(UiEvent::Command {
                         window: hwnd as isize,
                         id,
@@ -600,6 +801,9 @@ unsafe extern "system" fn wnd_proc(
                     // parent window and are never queued as application
                     // events (ListViews without row colours return
                     // CDRF_DODEFAULT, i.e. the previous return value 0).
+                    if let Some(result) = handle_button_custom_draw(lparam) {
+                        return result;
+                    }
                     return handle_listview_custom_draw(lparam);
                 }
                 push_event(UiEvent::Notify {
@@ -646,6 +850,21 @@ unsafe extern "system" fn wnd_proc(
                 // loop owns shutdown and closes when the main window is gone.
                 push_event(UiEvent::Destroyed {
                     window: hwnd as isize,
+                });
+                0
+            }
+            WM_MOUSEWHEEL => {
+                let mut point = POINT {
+                    x: (lparam & 0xFFFF) as i16 as i32,
+                    y: ((lparam >> 16) & 0xFFFF) as i16 as i32,
+                };
+                windows_sys::Win32::Graphics::Gdi::ScreenToClient(hwnd, &mut point);
+                let delta = i32::from((wparam >> 16) as i16);
+                push_event(UiEvent::Wheel {
+                    window: hwnd as isize,
+                    steps: if delta > 0 { 1 } else { -1 },
+                    x: point.x,
+                    y: point.y,
                 });
                 0
             }
@@ -835,6 +1054,24 @@ fn rgba_to_hbitmap(image: &image::RgbaImage, background: Option<[u8; 3]>) -> Opt
 
 /// Load any BMP/JPEG/PNG as a 32-bit top-down DIB section for a STATIC
 /// `SS_BITMAP` or BUTTON `BS_BITMAP`.
+/// Image of a picture control. The original shows the button-face grey of
+/// these images (only `back_chain*.bmp` has it) in the window colour.
+fn load_picture(path: &Path) -> Option<HBITMAP> {
+    let mut image = image::ImageReader::open(path)
+        .ok()?
+        .with_guessed_format()
+        .ok()?
+        .decode()
+        .ok()?
+        .to_rgba8();
+    for pixel in image.pixels_mut() {
+        if pixel.0[..3] == [240, 240, 240] {
+            pixel.0 = [0xDA, 0xCF, 0xA7, 255];
+        }
+    }
+    rgba_to_hbitmap(&image, None)
+}
+
 fn load_hbitmap(path: &Path) -> Option<HBITMAP> {
     let decoded = image::ImageReader::open(path)
         .ok()?
@@ -1247,18 +1484,8 @@ impl NativeForm {
     ) -> Result<Self, String> {
         ensure_common_controls();
         ensure_class_registered();
-        // Load the bundled Bookman Old Style with FR_PRIVATE | FR_NOT_ENUM so
-        // GDI resolves the real TTF without installing it machine-wide.
-        if let Some(font_file) = resources.font_file() {
-            FONT_LOADED.call_once(|| unsafe {
-                let path = wide(&font_file.to_string_lossy());
-                windows_sys::Win32::Graphics::Gdi::AddFontResourceExW(
-                    path.as_ptr(),
-                    0x10 | 0x20,
-                    std::ptr::null(),
-                );
-            });
-        }
+        // The original only names "Bookman Old Style"; it never loads the TTF in
+        // `res`, so GDI picks the installed font or its own substitute.
         let _ = paint_globals();
         let hinstance = hinstance();
         let class_name = class_name_wide(CLASS_NAME);
@@ -1295,6 +1522,16 @@ impl NativeForm {
         if hwnd.is_null() {
             return Err("CreateWindowExW failed for the top-level form window".to_owned());
         }
+        let editor = (window.width, window.height) == (1600, 692);
+        if editor {
+            EDITOR_WINDOW.with(|cell| cell.set(hwnd as isize));
+        }
+        MESSAGE_CONTEXT.with(|context| {
+            let mut context = context.borrow_mut();
+            if editor || context.is_none() {
+                *context = Some((resources.clone(), lang));
+            }
+        });
         // Main forms: `_WinAPI_SetLayeredWindowAttributes($GUI, 16711935)` ->
         // magenta colour key. `$FACTORYEXGUI` is created with WS_EX_LAYERED but
         // the source never sets attributes; Windows will not show a layered
@@ -1410,7 +1647,8 @@ impl NativeForm {
             if let Some(buddy) = buddy {
                 unsafe {
                     SendMessageW(updown, UDM_SETBUDDY, buddy as usize, 0);
-                    SendMessageW(updown, UDM_SETRANGE32, 0, 0);
+                    // AutoIt's default range, read from the running original.
+                    SendMessageW(updown, UDM_SETRANGE32, -32767i32 as usize, 32767);
                 }
             }
         }
@@ -1499,15 +1737,6 @@ impl NativeForm {
         unsafe {
             SetWindowLongPtrW(control, GWLP_USERDATA, index as isize);
         }
-        // AutoIt buttons are painted by WM_CTLCOLORBTN in Windows Classic style.
-        if matches!(
-            spec.kind,
-            Kind::Button | Kind::Checkbox | Kind::Radio | Kind::Group
-        ) {
-            unsafe {
-                let _ = SetWindowTheme(control, wide("").as_ptr(), wide("").as_ptr());
-            }
-        }
         let font = self.font_for(spec, fonts);
         unsafe {
             SendMessageW(control, WM_SETFONT, font as usize, 1);
@@ -1528,7 +1757,21 @@ impl NativeForm {
         if spec.kind == Kind::Pic {
             let image = spec.image_for(lang);
             if !image.is_empty() {
-                if let Some(bitmap) = load_image_cached(bitmaps, resources, image) {
+                let name = format!("{image}|picture");
+                let loaded = *bitmaps.entry(name).or_insert_with(|| {
+                    resources
+                        .res_file(image)
+                        .and_then(|path| load_picture(&path))
+                });
+                if let Some(bitmap) = loaded {
+                    let bitmap = match unsafe { stretched_copy(control, bitmap) } {
+                        Some(copy) => {
+                            let name = format!("{image}|{}", control as isize);
+                            bitmaps.insert(name, Some(copy));
+                            copy
+                        }
+                        None => bitmap,
+                    };
                     unsafe {
                         SendMessageW(
                             control,
@@ -1579,38 +1822,17 @@ impl NativeForm {
         }) {
             return *font;
         }
-        // AutoIt GUICtrlSetFont: logical height from points at the screen DPI.
-        let dpi = unsafe {
-            let screen = GetDC(std::ptr::null_mut());
-            let dpi = GetDeviceCaps(screen, LOGPIXELSY as i32);
-            ReleaseDC(std::ptr::null_mut(), screen);
-            if dpi <= 0 { 96 } else { dpi }
-        };
-        let height = -(((spec.font.pt * dpi as f32) / 72.0).round() as i32);
-        let face_wide = wide(&face);
-        let font = unsafe {
-            CreateFontW(
-                height,
-                0,
-                0,
-                0,
-                spec.font.weight as i32,
-                0,
-                0,
-                0,
-                1, // DEFAULT_CHARSET
-                0, // OUT_DEFAULT_PRECIS
-                0, // CLIP_DEFAULT_PRECIS
-                0, // DEFAULT_QUALITY
-                0, // DEFAULT_PITCH | FF_DONTCARE
-                face_wide.as_ptr(),
-            )
-        };
+        let font = unsafe { create_font(spec.font.pt, spec.font.weight.into(), &face) };
         fonts.push((key_pt, spec.font.weight, face, font));
         font
     }
 
     fn install_paint(&self, spec: &ControlSpec, control: HWND) {
+        if spec.kind == Kind::ListView && spec.fg >= 0 {
+            // LVM_SETTEXTCOLOR
+            let color = rgb_to_colorref(spec.fg as u32);
+            unsafe { SendMessageW(control, 0x1024, 0, color as isize) };
+        }
         let fg = if spec.fg >= 0 {
             Some(rgb_to_colorref(spec.fg as u32))
         } else {
@@ -1672,8 +1894,22 @@ impl NativeForm {
             //   BUILDMENUCOLUMNCORRECT 62948-62954:
             //                                $LBUILDMENULIST  = 120,62,132,84,70,0,80
             let widths: &[i32] = match spec.var {
-                "$LPRODUCTLISTS" => &[320],
-                "$LTARGETLIST" => &[290],
+                // CREATEITEMGUI 61938-62133, 62587-62598.
+                "$LREPLACE" => &[138, 138, 60, 60],
+                "$LGUILDHOUSEACTIONS" => &[148, 48, 48],
+                "$LCRAFTITEMS" => &[144, 56],
+                "$LPASSIVELIST" => &[120, 80],
+                "$LRESIDENTBONUS" => &[160, 48, 48],
+                "$LNEEDBONUS" => &[230, 80, 100],
+                "$LTARGETLIST" if spec.function == "CREATEITEMGUI" => &[262],
+                "$LORIGINSLIST" => &[262],
+                "$LSKINS" => &[180],              // 61786
+                "$LTRADERLIST" => &[300, 84, 84], // 69035-69037
+                "$LTRIGGERLIST" => &[260, 84],    // 69043-69044
+                "$CONNECTS" => &[150, 0, 150, 0], // 76735-76738
+                "$LNEWMENUS" => &[200, 100],      // 75781, 76246
+                "$LPRODUCTLISTS" => &[320, 50, 44],
+                "$LTARGETLIST" => &[290, 50],
                 "$LBUILDMENULIST" => &[120, 62, 132, 84, 70, 0, 80],
                 _ => &[],
             };
@@ -2257,6 +2493,11 @@ impl NativeForm {
 
     pub fn set_text(&self, var: &str, text: &str) {
         if let Some(hwnd) = self.hwnd_by_var(var) {
+            // Rewriting the same text would raise EN_CHANGE again, and the
+            // change handlers write their values back: an endless loop.
+            if unsafe { window_text(hwnd) } == text {
+                return;
+            }
             let buffer = wide(text);
             unsafe {
                 SendMessageW(hwnd, WM_SETTEXT, 0, buffer.as_ptr() as isize);
@@ -2420,6 +2661,15 @@ impl NativeForm {
 
     /// Active control of `var` plus its spec (skips inactive conditional
     /// duplicates, like [`Self::hwnd_by_var`]).
+    /// Pixel size of a control (`ControlGetPos`).
+    pub fn control_size(&self, var: &str) -> Option<(u32, u32)> {
+        let (_, hwnd) = self.active_control(var)?;
+        let mut rect: RECT = unsafe { std::mem::zeroed() };
+        unsafe { GetWindowRect(hwnd, &mut rect) };
+        let size = (rect.right - rect.left, rect.bottom - rect.top);
+        (size.0 > 0 && size.1 > 0).then_some((size.0 as u32, size.1 as u32))
+    }
+
     fn active_control(&self, var: &str) -> Option<(&ControlSpec, HWND)> {
         for (index, spec) in self.specs.iter().enumerate() {
             if spec.var == var
@@ -2445,6 +2695,13 @@ impl NativeForm {
                 let _ = DeleteObject(bitmap);
             }
             return false;
+        }
+        let mut bitmap = bitmap;
+        if message == STM_SETIMAGE
+            && let Some(copy) = unsafe { stretched_copy(hwnd, bitmap) }
+        {
+            unsafe { DeleteObject(bitmap) };
+            bitmap = copy;
         }
         let key = hwnd as isize;
         let previous = self.dynamic_bitmaps.borrow_mut().remove(&key);
@@ -2604,6 +2861,24 @@ impl NativeForm {
             None
         } else {
             Some(index as usize)
+        }
+    }
+
+    /// Show no combo item (`CB_SETCURSEL` with -1).
+    pub fn combo_clear_selection(&self, var: &str) {
+        self.combo_select(var, usize::MAX);
+    }
+
+    /// Cost and maintenance amounts of the building editors: the font follows
+    /// the length of the number (45268-45282).
+    pub fn fit_amount_fonts(&self) {
+        let inputs = (1..=6)
+            .map(|index| format!("$IAMOUNT{index}"))
+            .chain((1..=2).map(|index| format!("$IMAINTENANCEAMOUNT{index}")));
+        for var in inputs {
+            if let Some(hwnd) = self.hwnd_by_var(&var) {
+                AMOUNT_INPUTS.with(|inputs| inputs.borrow_mut().insert(hwnd as isize));
+            }
         }
     }
 
@@ -2793,6 +3068,19 @@ impl NativeForm {
                     row as usize,
                     &sub as *const LVITEMW as isize,
                 );
+                // GUICtrlCreateListViewItem widens a column to its text; these
+                // two lists keep that width for their hidden-looking ID columns.
+                if matches!(var, "$LTARGETLIST" | "$LPRODUCTLISTS") {
+                    let needed = SendMessageW(
+                        hwnd,
+                        0x1057, /* LVM_GETSTRINGWIDTHW */
+                        0,
+                        text.as_ptr() as isize,
+                    ) + 12;
+                    if needed > SendMessageW(hwnd, 0x101D /* LVM_GETCOLUMNWIDTH */, column, 0) {
+                        SendMessageW(hwnd, LVM_SETCOLUMNWIDTH, column, needed);
+                    }
+                }
             }
         }
     }
@@ -3905,6 +4193,82 @@ impl Drop for NativeForm {
     }
 }
 
+/// `GUICtrlSetFont`: height in pixels at the screen DPI, rounded down as in
+/// AutoIt (20 pt is 26 px, 11 pt is 14 px at 96 DPI).
+unsafe fn create_font(pt: f32, weight: i32, face: &str) -> HFONT {
+    unsafe {
+        let screen = GetDC(std::ptr::null_mut());
+        let dpi = GetDeviceCaps(screen, LOGPIXELSY as i32);
+        ReleaseDC(std::ptr::null_mut(), screen);
+        let dpi = if dpi <= 0 { 96 } else { dpi };
+        let face = wide(face);
+        // DEFAULT_CHARSET (1); precision, quality and pitch are the defaults.
+        CreateFontW(
+            -((pt * dpi as f32 / 72.0) as i32),
+            0,
+            0,
+            0,
+            weight,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            face.as_ptr(),
+        )
+    }
+}
+
+/// `EN_UPDATE` of a cost or maintenance amount (45268-45282): long numbers
+/// get a smaller font.
+unsafe fn fit_amount_font(input: HWND) {
+    if !AMOUNT_INPUTS.with(|inputs| inputs.borrow().contains(&(input as isize))) {
+        return;
+    }
+    let length =
+        unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetWindowTextLengthW(input) };
+    let slot = match length {
+        0..=4 => 2,
+        5 => 1,
+        _ => 0,
+    };
+    let font = AMOUNT_FONTS.with(|fonts| {
+        let mut fonts = fonts.borrow_mut();
+        if fonts[slot] == 0 {
+            let pt = [8.0, 10.0, 12.0][slot];
+            fonts[slot] = unsafe { create_font(pt, 800, "Bookman Old Style") } as isize;
+        }
+        fonts[slot]
+    });
+    unsafe { SendMessageW(input, WM_SETFONT, font as usize, 1) };
+}
+
+/// AutoIt stretches the image of a picture control to the control's size.
+/// Returns a resized copy, or `None` when the size already fits (or the
+/// control has none, in which case it takes the image's size).
+unsafe fn stretched_copy(control: HWND, bitmap: HBITMAP) -> Option<HBITMAP> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{CopyImage, LR_CREATEDIBSECTION};
+    unsafe {
+        let mut rect: RECT = std::mem::zeroed();
+        GetWindowRect(control, &mut rect);
+        let (width, height) = (rect.right - rect.left, rect.bottom - rect.top);
+        let mut info: BITMAP = std::mem::zeroed();
+        GetObjectW(
+            bitmap as HGDIOBJ,
+            std::mem::size_of::<BITMAP>() as i32,
+            (&raw mut info).cast(),
+        );
+        if width <= 0 || height <= 0 || (info.bmWidth, info.bmHeight.abs()) == (width, height) {
+            return None;
+        }
+        let copy = CopyImage(bitmap as _, 0, width, height, LR_CREATEDIBSECTION) as HBITMAP;
+        (!copy.is_null()).then_some(copy)
+    }
+}
+
 fn load_image_cached(
     cache: &mut HashMap<String, Option<HBITMAP>>,
     resources: &Resources,
@@ -4129,12 +4493,6 @@ impl Drop for ModalParentGuard {
     }
 }
 
-fn is_text_input_window(hwnd: HWND) -> bool {
-    hwnd_class_equals(hwnd, "Edit")
-        || hwnd_class_equals(hwnd, "ComboBox")
-        || hwnd_class_equals(hwnd, "ComboBoxEx32")
-}
-
 /// Pump messages for up to `timeout_ms`; intercepts key-down messages into
 /// [`UiEvent::Key`]. Returns `false` once `WM_QUIT` was received.
 ///
@@ -4161,7 +4519,9 @@ pub fn pump_messages(timeout_ms: u32) -> bool {
             if should_drop_pump_message(active, message.hwnd, message.message) {
                 continue;
             }
-            if message.message == WM_KEYDOWN {
+            // F10 arrives as WM_SYSKEYDOWN.
+            let f10 = message.message == 0x0104 && message.wParam == 0x79;
+            if message.message == WM_KEYDOWN || f10 {
                 let vk = message.wParam as u32;
                 let ctrl = GetKeyState(VK_CONTROL as i32) < 0;
                 push_event(UiEvent::Key {
@@ -4169,7 +4529,16 @@ pub fn pump_messages(timeout_ms: u32) -> bool {
                     ctrl,
                     window: message.hwnd as isize,
                 });
-                if is_text_input_window(message.hwnd) {
+                if f10 {
+                    continue;
+                }
+                // Like AutoIt's message loop: Tab and arrow keys move between
+                // controls, everything else goes to the focused control.
+                let window = windows_sys::Win32::UI::WindowsAndMessaging::GetAncestor(
+                    message.hwnd,
+                    2, /* GA_ROOT */
+                );
+                if window.is_null() || IsDialogMessageW(window, &message) == 0 {
                     TranslateMessage(&message);
                     DispatchMessageW(&message);
                 }
@@ -4421,11 +4790,63 @@ pub fn with_wide<T>(text: &str, f: impl FnOnce(*const u16) -> T) -> T {
     f(buffer.as_ptr())
 }
 
-/// Show a native message box (used for honest not-ported notices and errors).
+/// `$G_GUI_X` / `$G_GUI_Y`: position of the visible 1600x692 editor window,
+/// on which the original centres its dialogs.
+pub fn editor_origin() -> Option<(i32, i32)> {
+    let hwnd = EDITOR_WINDOW.with(Cell::get) as HWND;
+    unsafe {
+        if hwnd.is_null() || IsWindow(hwnd) == 0 {
+            return None;
+        }
+        let mut rect: RECT = std::mem::zeroed();
+        (GetWindowRect(hwnd, &mut rect) != 0).then_some((rect.left, rect.top))
+    }
+}
+
+/// Close every message by itself after this many milliseconds, so tests that
+/// run on screen do not wait for a click (`MODTOOL_TEST_POPUP_MS`).
+fn test_popup_ms() -> Option<u32> {
+    std::env::var("MODTOOL_TEST_POPUP_MS").ok()?.parse().ok()
+}
+
+/// Show a message in the original's own style: `YESNO` (55523) for `MB_YESNO`
+/// / `MB_YESNOCANCEL`, otherwise `SHOWINFOMSG` (55416) with its OK button.
+/// `title` is only shown when it says more than the program name.
 pub fn message_box(owner: HWND, text: &str, title: &str, flags: u32) -> i32 {
-    let text = wide(text);
-    let title = wide(title);
-    unsafe { MessageBoxW(owner, text.as_ptr(), title.as_ptr(), flags) }
+    let Some((resources, lang)) = MESSAGE_CONTEXT.with(|context| context.borrow().clone()) else {
+        let text = wide(text);
+        let title = wide(title);
+        return unsafe { MessageBoxW(owner, text.as_ptr(), title.as_ptr(), flags) };
+    };
+    let header = if title.starts_with("ModTool") || title.starts_with("Anno 1800 ModTool") {
+        ""
+    } else {
+        title
+    };
+    let close = test_popup_ms();
+    if matches!(flags & 0xF, 3 | 4) {
+        let options = crate::dialogs::YesNoOptions {
+            header,
+            text,
+            mode: i32::from(flags & 0xF == 4),
+            close: close.unwrap_or(0) as i32,
+            ..Default::default()
+        };
+        return match crate::dialogs::yes_no(owner, lang, &resources, &options) {
+            crate::dialogs::YesNoResult::Yes => 6,
+            crate::dialogs::YesNoResult::No => 7,
+            crate::dialogs::YesNoResult::Cancel => 2,
+        };
+    }
+    let options = crate::infomsg_ui::InfoMsgOptions {
+        header: header.to_owned(),
+        text: text.to_owned(),
+        close_ms: close.unwrap_or(0),
+        parent: Some(owner),
+        ..Default::default()
+    };
+    crate::dialogs::run_info_msg(owner, &options, &resources);
+    1
 }
 
 /// `OPENFILENAMEW`/GetOpenFileName not needed for the first ported forms.

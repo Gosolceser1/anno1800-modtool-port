@@ -15,6 +15,7 @@ use crate::building::BuildingKind;
 use crate::form::{Lang, translate};
 use crate::loader::LoadedCatalog;
 use crate::native::NativeForm;
+use crate::object_icon::{DEFAULT_BACKDROP, IconContext, MOD_BACKDROP};
 use crate::product::MOD_GUID_BASE;
 use crate::resources::Resources;
 use crate::texts::GameTexts;
@@ -210,6 +211,8 @@ pub fn set_rows_mode(rows: &mut [MenuRow], mode: InsertMode, lang: Lang) {
 pub struct CurrentObject<'a> {
     pub guid: &'a str,
     pub template: &'a str,
+    /// `$CURRENTICON`, drawn for the object itself.
+    pub icon: &'a str,
 }
 
 /// Preview state (`$IBUILDMENUGUID`, `$G_LOADEDMENU`, `$VMENUPOS`,
@@ -373,6 +376,13 @@ impl MenuPanel {
         loaded: Option<&LoadedCatalog>,
         current: CurrentObject<'_>,
     ) {
+        let icons = IconContext {
+            loaded,
+            resources,
+            texts,
+            lang,
+        };
+        icons.control_set_image(form, "$MOUSEPIC", "mb_right.png");
         let (page, marker) = self.page(current.guid);
         for (slot, guid) in page.iter().enumerate() {
             let number = slot + 1;
@@ -396,15 +406,19 @@ impl MenuPanel {
             let is_mod = guid
                 .parse::<u64>()
                 .is_ok_and(|value| value >= MOD_GUID_BASE);
-            form.set_image(
-                &button,
-                resources,
-                match (guid.is_empty(), is_mod) {
-                    (true, _) => "back_button48.bmp",
-                    (_, true) => "back_uncommon.bmp",
-                    _ => "back_factory.bmp",
-                },
-            );
+            // 67350-67364: GUICTRLPUREPNG; the object itself uses $CURRENTICON.
+            if guid.is_empty() {
+                form.set_image(&button, resources, "back_button48.bmp");
+            } else if guid == current.guid {
+                icons.set_icon_file(form, &button, current.icon, MOD_BACKDROP);
+            } else {
+                let backdrop = if is_mod {
+                    MOD_BACKDROP
+                } else {
+                    DEFAULT_BACKDROP
+                };
+                icons.set_pure_png(form, &button, guid, backdrop);
+            }
             form.set_text(&button, guid);
             let tip = if guid.is_empty() {
                 String::new()
@@ -444,9 +458,9 @@ impl MenuPanel {
                 "bt_arr_right_d.bmp"
             },
         );
-        form.set_image(
+        icons.set_res_png(
+            form,
             "$PICMENUMODE",
-            resources,
             match self.mode {
                 InsertMode::Before => "bt_menu_prev.bmp",
                 InsertMode::After => "bt_menu_next.bmp",

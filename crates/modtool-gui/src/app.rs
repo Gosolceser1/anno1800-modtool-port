@@ -895,57 +895,22 @@ fn template_from_tall(editor_files: Option<&Path>, guid: &str) -> Option<String>
     None
 }
 
-/// Map an AutoIt template name (`MODGETTEMPLATE` / catalog template) to one of
-/// the five main editors when it belongs there.
+/// `EDITORFROMTEMPLATE` (47306-47338): the editor whose `$__TEMPLATES_*` list
+/// holds this template. Any other template opens nowhere, as in the original.
 pub(crate) fn template_editor_kind(template: &str) -> Option<EditorKind> {
+    const KINDS: [EditorKind; 6] = [
+        EditorKind::Product,
+        EditorKind::Farm,
+        EditorKind::Factory,
+        EditorKind::Item,
+        EditorKind::Vehicle,
+        EditorKind::Public,
+    ];
     let template = template.trim();
-    if template.is_empty() {
-        return None;
-    }
-    if template == "Product" {
-        return Some(EditorKind::Product);
-    }
-    if template.starts_with("FarmBuilding") || template.starts_with("FreeAreaBuilding") {
-        return Some(EditorKind::Farm);
-    }
-    if template.starts_with("Factory")
-        || template.starts_with("SlotFactory")
-        || template.starts_with("Recipe")
-    {
-        return Some(EditorKind::Factory);
-    }
-    if modtool_features::editors_objects::ITEM_TEMPLATES.contains(&template)
-        || template.ends_with("Item")
-        || template == "ShipSpecialist"
-    {
-        return Some(EditorKind::Item);
-    }
-    if modtool_features::editors_objects::VEHICLE_TEMPLATES.contains(&template)
-        || template.ends_with("Ship")
-    {
-        return Some(EditorKind::Vehicle);
-    }
-    if modtool_features::editors_objects::PUBLIC_TEMPLATES.contains(&template)
-        || template.ends_with("Building")
-        || template.starts_with("PublicService")
-        || template.starts_with("CityInstitution")
-        || template.starts_with("Harbor")
-        || template.starts_with("Heater")
-        || template.starts_with("Monument")
-        || matches!(
-            template,
-            "Guildhouse"
-                | "Market"
-                | "Shipyard"
-                | "ResearchCenter"
-                | "Docklands"
-                | "WorkforceConnector"
-                | "IrrigationPropagationSource"
-        )
-    {
-        return Some(EditorKind::Public);
-    }
-    None
+    crate::quickload::EDITOR_TEMPLATES
+        .iter()
+        .position(|list| list.contains(&template))
+        .map(|index| KINDS[index])
 }
 
 /// If `guid` belongs to another one of the five main editors, return that
@@ -1551,6 +1516,11 @@ pub struct App {
     current_icon: Option<String>,
     /// `$PRODPOP*` population/demand editor state (`product_demand`).
     demand: Option<crate::product_demand::PopulationDemandEditor>,
+    /// `$MENUARR[0..19]` / `$PRODUCT_WAREHOUSEARR` and `$OFFSET`.
+    warehouse: crate::product::WarehouseGrid,
+    warehouse_offset: i32,
+    /// Row the grid was last drawn for.
+    warehouse_row: Option<(usize, String)>,
     /// `$DEFPOPULATION` non-modal Demand Preview panel (F57).
     demand_preview: Option<crate::demand_ui::DemandPreviewPanel>,
     quickload: Option<QuickLoad>,
@@ -1597,6 +1567,18 @@ pub fn guid_allocator_from_options(opts: &LaunchOptions) -> Result<Option<GuidAl
     }
 }
 
+/// Editor that opens when `closed` ends without choosing another one.
+///
+/// Docklands, Research and the world mapper never change `$APPMODE` (72244-72265,
+/// 73773), so closing them brings back the editor they were opened from.
+/// Closing a main editor ends the program.
+fn editor_after_close(closed: EditorKind, main: Option<EditorKind>) -> Option<EditorKind> {
+    match app_mode_for_editor(closed) {
+        Some(_) => None,
+        None => main,
+    }
+}
+
 /// Run the native application. Returns once the user closes the window.
 ///
 /// Selecting another editor in the sidebar (or F1/F2/F3) drops the current
@@ -1609,6 +1591,7 @@ pub fn run(options: LaunchOptions) -> Result<(), String> {
     let _ = take_auto_install_models();
     let mut exit_guard: Option<StartupExitGuard> = None;
     let mut first_editor = true;
+    let mut main_editor: Option<EditorKind> = None;
     'run: loop {
         if startup_due(&options) {
             let resources = Resources::discover(
@@ -1702,6 +1685,15 @@ pub fn run(options: LaunchOptions) -> Result<(), String> {
             if let Some(guard) = exit_guard.as_mut() {
                 guard.observe_session();
             }
+            let next = next.or_else(|| {
+                let test_launch = options.exit_after_bind || options.auto_close_ms.is_some();
+                (!test_launch)
+                    .then(|| editor_after_close(options.editor, main_editor))
+                    .flatten()
+            });
+            if app_mode_for_editor(options.editor).is_some() {
+                main_editor = Some(options.editor);
+            }
             match next {
                 Some(editor) => {
                     if let Some(guard) = exit_guard.as_mut() {
@@ -1729,6 +1721,16 @@ pub fn run(options: LaunchOptions) -> Result<(), String> {
 }
 
 impl App {
+    /// Icon drawing with this editor's data.
+    fn icons(&self) -> crate::object_icon::IconContext<'_> {
+        crate::object_icon::IconContext {
+            loaded: self.loaded.as_ref(),
+            resources: &self.resources,
+            texts: &self.texts,
+            lang: self.lang,
+        }
+    }
+
     fn new(opts: LaunchOptions) -> Result<Self, String> {
         let resources = Resources::discover(
             opts.assets.as_deref(),
@@ -1754,6 +1756,9 @@ impl App {
             model: None,
             current_icon: None,
             demand: None,
+            warehouse: Default::default(),
+            warehouse_offset: 0,
+            warehouse_row: None,
             demand_preview: None,
             quickload: None,
             quick_action: None,
@@ -1975,6 +1980,116 @@ impl App {
     // Model -> form synchronisation
     // -----------------------------------------------------------------
 
+    /// Selecting a list draws its products (71642: `UPDATEWAREHOUSE(-1)`).
+    fn select_warehouse_row(&mut self) {
+        let row = self.form.listview_selected("$LPRODUCTLISTS").map(|index| {
+            let cells = self.form.listview_cells("$LPRODUCTLISTS", index, 3);
+            (index, cells.get(1).cloned().unwrap_or_default())
+        });
+        if row.is_none() || row == self.warehouse_row {
+            return;
+        }
+        self.warehouse_row = row;
+        self.update_warehouse(-1);
+    }
+
+    /// `UPDATEWAREHOUSE($OFFSET)` (57565-57603).
+    fn update_warehouse(&mut self, offset: i32) {
+        let cells = self
+            .form
+            .listview_selected("$LPRODUCTLISTS")
+            .map(|index| self.form.listview_cells("$LPRODUCTLISTS", index, 3))
+            .unwrap_or_default();
+        let cell = |column: usize| cells.get(column).cloned().unwrap_or_default();
+        let Some(loaded) = self.loaded.as_ref() else {
+            return;
+        };
+        let payload = crate::product::warehouse_list_products_from_catalog(loaded, &cell(1));
+        // Icons, backdrops and tooltips are drawn below by `IconContext`.
+        let update = self.warehouse.update_warehouse(
+            &cell(1),
+            payload,
+            &self.form.text("$IGUID"),
+            &cell(2),
+            offset,
+            &|guid| self.texts.text_for_id(guid),
+            &|_| crate::product::WarehouseProductLookup::default(),
+        );
+        self.warehouse_offset = update.offset as i32;
+        self.draw_warehouse();
+    }
+
+    fn draw_warehouse(&self) {
+        let current = self.current_icon_path().unwrap_or_default();
+        let current_guid = self.form.text("$IGUID");
+        for (index, slot) in self.warehouse.slots.iter().enumerate() {
+            let var = format!("$MENUARR[{index}]");
+            match slot {
+                Some(slot) => {
+                    let icons = self.icons();
+                    icons.set_png(
+                        &self.form,
+                        &var,
+                        &slot.product_guid,
+                        crate::object_icon::DEFAULT_BACKDROP,
+                    );
+                    // `$DEFCURRENT = 1`: a new product shows `$CURRENTICON`.
+                    if slot.product_guid == current_guid
+                        && icons.icon_file(&slot.product_guid).is_none()
+                    {
+                        icons.set_icon_file(
+                            &self.form,
+                            &var,
+                            &current,
+                            crate::object_icon::DEFAULT_BACKDROP,
+                        );
+                    }
+                }
+                None => {
+                    self.icons()
+                        .set_res_png(&self.form, &var, "bt_empty_default.bmp");
+                    self.form.update_tip(&var, "");
+                }
+            }
+        }
+    }
+
+    /// `CHECKWAREHOUSE` (57552-57564): insert the product before the clicked
+    /// one (column `Pos`).
+    fn click_warehouse_slot(&mut self, slot: usize) {
+        let Some(row) = self.form.listview_selected("$LPRODUCTLISTS") else {
+            return;
+        };
+        let guid = self
+            .warehouse
+            .slot_button_data(slot)
+            .unwrap_or_default()
+            .to_owned();
+        self.form.listview_set_cell("$LPRODUCTLISTS", row, 2, &guid);
+        self.sync_warehouse_model_from_listview();
+        self.update_warehouse(self.warehouse_offset);
+    }
+
+    /// Mouse wheel over the grid scrolls by one row (71519-71541).
+    fn wheel(&mut self, steps: i32, x: i32, y: i32) {
+        if !(1137..1400).contains(&x) || !(125..360).contains(&y) {
+            return;
+        }
+        let count = self.warehouse.products.len() as i32;
+        let offset = if steps > 0 {
+            if self.warehouse_offset <= 0 {
+                return;
+            }
+            (self.warehouse_offset - 5).max(0)
+        } else {
+            if self.warehouse_offset + 5 >= count {
+                return;
+            }
+            self.warehouse_offset + 5
+        };
+        self.update_warehouse(offset);
+    }
+
     fn sync_form_from_model(&mut self) {
         let Some(model) = self.model.clone() else {
             return;
@@ -2021,10 +2136,8 @@ impl App {
         // UPDATEICON: background blend target is back_factory.bmp; the real
         // icon would come from modgraphics/<IconFilename> (not shipped in the
         // recovered distribution, like the original fallback).
-        let icon = model.icon_filename.replace('/', "\\");
-        self.form.update_tip("$BTICON", &icon);
-        self.form
-            .set_image("$BTICON", &self.resources, "back_factory.bmp");
+        self.icons()
+            .update_icon(&self.form, &model.icon_filename, "back_factory.bmp");
 
         // Regions / production / logistics checkboxes.
         let region_vars = ["$CMODERATE", "$CCOLONY01", "$CARCTIC", "$CAFRICA"];
@@ -2067,6 +2180,8 @@ impl App {
         if !model.warehouse_rows.is_empty() {
             self.form.listview_select("$LPRODUCTLISTS", 0);
         }
+        self.warehouse_row = None;
+        self.select_warehouse_row();
 
         // Trigger state + HANDLETRIGGERRADIO.
         self.apply_trigger_mode(model.trigger.mode);
@@ -2612,7 +2727,7 @@ impl App {
                 } else {
                     format!("<<{attribute}>>")
                 };
-                let amount = if attribute.contains("perk") {
+                let amount = if attribute.to_ascii_lowercase().contains("perk") {
                     "1"
                 } else {
                     "15"
@@ -2766,6 +2881,12 @@ impl App {
 
     fn dispatch_main(&mut self, event: UiEvent) {
         match event {
+            UiEvent::Wheel {
+                window,
+                steps,
+                x,
+                y,
+            } if window == self.form.hwnd as isize => self.wheel(steps, x, y),
             UiEvent::Close { window } if window == self.form.hwnd as isize => {
                 self.quit = true;
             }
@@ -2805,11 +2926,10 @@ impl App {
             return;
         };
         if var == "$LPRODUCTLISTS" {
-            let _ = code;
-            // Selecting a warehouse row is `IDDBLCLK = 912` in the original,
-            // where UPDATEWAREHOUSE loads the list's icons. Icon data is not
-            // available in the recovered distribution; Pos/List editing via
-            // the grid buttons is not ported.
+            // `$IDDBLCLK = 912` (71642): NM_CLICK or a selection change.
+            if matches!(code as i32, -2 | -101) {
+                self.select_warehouse_row();
+            }
         }
         if var == "$PRODPOP_LRESIDENTSLIST" {
             // Single click (`$IDDBLCLK = 81811`, 71643–71654): select the row
@@ -2839,6 +2959,9 @@ impl App {
 
     fn handle_key(&mut self, vk: u32, ctrl: bool) {
         // CHECKKEYBOARD 52123-52187.
+        if !crate::settings_ui::shortcut_allowed(&self.resources, vk, ctrl) {
+            return;
+        }
         match vk {
             0x70 /* F1 */ => { /* Product editor: already active */ }
             0x71 /* F2 */ => self.request_editor(EditorKind::Farm),
@@ -2846,7 +2969,7 @@ impl App {
             0x73 /* F4 */ => self.request_editor(EditorKind::Item),
             0x74 /* F5 */ => self.request_editor(EditorKind::Vehicle),
             0x75 /* F6 */ => self.request_editor(EditorKind::Public),
-            0x76 /* F7 */ => self.switch_language(),
+            0x76 /* F7 */ => {} // TOGGLEMODELVIEWER: this editor has no viewer in the port yet
             0x77 /* F8 */ => self.open_xml_search_dialog(),
             0x78 /* F9 */ => self.open_import_dialog(),
             0x79 /* F10 */ => self.export_product(),
@@ -3008,12 +3131,13 @@ impl App {
             "$BTREMOVEPRODUCTLIST" => self.warehouse_delete_selected(),
             "$BTCLEARPRODUCTLIST" => self.warehouse_clear(),
             other if other.starts_with("$MENUARR[") => {
-                // CHECKWAREHOUSE (57552-57564): clicking a grid icon sets the
-                // Pos column. The icon data comes from per-asset XML caches
-                // that are not shipped in the recovered distribution; without
-                // it the buttons carry no GUID, and the original itself would
-                // clear Pos on an empty read. Not ported.
-                self.not_ported("Warehouse icon grid (UPDATEWAREHOUSE icon cache)");
+                if let Some(slot) = other
+                    .strip_prefix("$MENUARR[")
+                    .and_then(|rest| rest.strip_suffix(']'))
+                    .and_then(|slot| slot.parse().ok())
+                {
+                    self.click_warehouse_slot(slot);
+                }
             }
             _ => {}
         }
@@ -3516,7 +3640,8 @@ impl App {
         if let Some(path) = chosen {
             let icon = path.replace('/', "\\");
             self.current_icon = Some(icon.clone());
-            self.form.update_tip("$BTICON", &icon);
+            self.icons()
+                .update_icon(&self.form, &icon, "back_factory.bmp");
         }
     }
 
@@ -6197,7 +6322,6 @@ mod tests {
             "Shipyard",
             "Heater_Arctic",
             "Market",
-            "UnknownBuilding",
         ] {
             assert_eq!(
                 template_editor_kind(template),
@@ -6206,6 +6330,15 @@ mod tests {
             );
         }
         assert_eq!(template_editor_kind("Text"), None);
+        assert_eq!(template_editor_kind("UnknownBuilding"), None);
+        assert_eq!(
+            template_editor_kind("HeavyFactoryBuilding"),
+            Some(EditorKind::Factory)
+        );
+        assert_eq!(
+            template_editor_kind("HeavyFreeAreaBuilding"),
+            Some(EditorKind::Farm)
+        );
         assert_eq!(template_editor_kind("ProductList"), None);
         assert_eq!(template_editor_kind(""), None);
         assert_eq!(
@@ -6250,6 +6383,21 @@ mod tests {
         );
         assert!(dir.path().join("no_welcome").is_file());
         assert_eq!(welcome_anchor_if_due_at(dir.path(), Lang::English), None);
+    }
+
+    #[test]
+    fn closing_a_side_window_returns_to_the_main_editor() {
+        for side in [EditorKind::Docklands, EditorKind::Research, EditorKind::WorldMap] {
+            assert_eq!(
+                editor_after_close(side, Some(EditorKind::Farm)),
+                Some(EditorKind::Farm)
+            );
+            assert_eq!(editor_after_close(side, None), None);
+        }
+        assert_eq!(
+            editor_after_close(EditorKind::Farm, Some(EditorKind::Farm)),
+            None
+        );
     }
 
     #[test]

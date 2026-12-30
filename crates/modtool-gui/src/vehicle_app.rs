@@ -637,6 +637,16 @@ impl VehicleApp {
         Ok(app)
     }
 
+    /// Icon drawing with this editor's data.
+    fn icons(&self) -> crate::object_icon::IconContext<'_> {
+        crate::object_icon::IconContext {
+            loaded: self.loaded.as_ref(),
+            resources: &self.resources,
+            texts: &self.texts,
+            lang: self.lang,
+        }
+    }
+
     fn text_for(&self, guid: &str) -> String {
         if guid.is_empty() {
             String::new()
@@ -918,6 +928,8 @@ impl VehicleApp {
             form.set_text("$INAME", &state.name);
             form.set_text("$IDESC", &state.description);
             form.set_text("$BTTEMPLATE", &model.template);
+            let icon = self.current_icon_path().unwrap_or_default();
+            self.icons().update_icon(form, &icon, "back_factory.bmp");
 
             // `$CPROJECTILE`: match `Attacker/ProjectileAsset` numerically
             // against the ComboBoxEx item params (index 0 is "---").
@@ -1030,12 +1042,12 @@ impl VehicleApp {
                     .get(index)
                     .and_then(|item| item.ingredient.as_deref())
                     .unwrap_or("");
-                let tip = if !ingredient.is_empty() && autoit_int(ingredient) > 0 {
-                    format!("{}\nGUID: {ingredient}", self.text_for(ingredient))
-                } else {
-                    translate(self.lang, "empty")
-                };
-                form.update_tip(&format!("$BTINGREDIENT{}", index + 1), &tip);
+                self.icons().set_png(
+                    form,
+                    &format!("$BTINGREDIENT{}", index + 1),
+                    ingredient,
+                    "back_factory.bmp",
+                );
             }
             // Hidden maintenance GUID inputs.
             for index in 0..2 {
@@ -1045,6 +1057,12 @@ impl VehicleApp {
                     .and_then(|item| item.product.as_deref())
                     .unwrap_or("");
                 form.set_text(&format!("$IMAINTENANCEGUID{}", index + 1), product);
+                self.icons().set_png(
+                    form,
+                    &format!("$BTMAINTENANCE{}", index + 1),
+                    product,
+                    "back_factory.bmp",
+                );
             }
 
             // Expedition (`XMLREADEXPEDITION`).
@@ -1247,6 +1265,7 @@ impl VehicleApp {
             | UiEvent::MenuCommand { window, .. }
             | UiEvent::Notify { window, .. }
             | UiEvent::ContextMenu { window, .. }
+            | UiEvent::Wheel { window, .. }
             | UiEvent::Key { window, .. } => *window == hwnd,
         };
         let escape = matches!(event, UiEvent::Key { vk: 0x1B, .. });
@@ -1345,6 +1364,9 @@ impl VehicleApp {
     /// `CHECKKEYBOARD` 52123–52187 (the port follows the task mapping: F7 is
     /// the language switch like the Product editor, F8/F9/Ctrl+O notices).
     fn handle_key(&mut self, vk: u32, ctrl: bool) {
+        if !crate::settings_ui::shortcut_allowed(&self.resources, vk, ctrl) {
+            return;
+        }
         match vk {
             0x70 /* F1 */ => self.request_editor(EditorKind::Product),
             0x71 /* F2 */ => self.request_editor(EditorKind::Farm),
@@ -1352,7 +1374,7 @@ impl VehicleApp {
             0x73 /* F4 */ => self.request_editor(EditorKind::Item),
             0x74 /* F5 */ => {} // already the active editor
             0x75 /* F6 */ => self.request_editor(EditorKind::Public),
-            0x76 /* F7 */ => self.switch_language(),
+            0x76 /* F7 */ => {} // TOGGLEMODELVIEWER: this editor has no viewer in the port yet
             0x77 /* F8 */ => self.open_xml_search_dialog(),
             0x78 /* F9 */ => self.import_object(),
             0x79 /* F10 */ => self.export(),
@@ -1772,10 +1794,7 @@ impl VehicleApp {
         if let Some(icon) = &self.current_icon {
             return Some(icon.clone());
         }
-        // `VehicleState` does not retain `<Standard><IconFilename>` (the
-        // vehicle loader ignores it), so Ctrl+click editing is available only
-        // after an icon was chosen in this session.
-        None
+        self.icons().icon_name(self.state.as_ref()?.guid())
     }
 
     /// `$BTICON`: `GETITEMIMAGE` + `UPDATEICON` (43645–43665, 43721–43740,
@@ -1804,7 +1823,8 @@ impl VehicleApp {
         if let Some(path) = chosen {
             let icon = path.replace('/', "\\");
             self.current_icon = Some(icon.clone());
-            self.form.update_tip("$BTICON", &icon);
+            self.icons()
+                .update_icon(&self.form, &icon, "back_factory.bmp");
         }
     }
 
