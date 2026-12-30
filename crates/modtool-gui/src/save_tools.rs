@@ -31,6 +31,7 @@ use crate::guids;
 use crate::loader::LoadedCatalog;
 use crate::messages::Messages;
 use crate::native::{NativeForm, pump_messages, status};
+use crate::object_icon::IconContext;
 use crate::popups::{
     Choice, ProgressOptions, ProgressOverlay, YesNoOptions, YesNoResult, choose, yes_no,
 };
@@ -270,7 +271,7 @@ pub(crate) fn find_triggers(
     for warning in warnings {
         eprintln!("warning: {warning}");
     }
-    let context = crate::object_icon::IconContext {
+    let context = IconContext {
         loaded: None,
         resources,
         texts,
@@ -533,7 +534,7 @@ pub(crate) fn after_save(
     lang: Lang,
     resources: &Resources,
     app_root: &Path,
-    loaded: Option<&mut LoadedCatalog>,
+    mut loaded: Option<&mut LoadedCatalog>,
     texts: &GameTexts,
     result: &CreateModResult,
     saved: &SavedMod<'_>,
@@ -555,11 +556,19 @@ pub(crate) fn after_save(
     pick_up_mod(
         resources,
         app_root,
-        loaded,
+        loaded.as_deref_mut(),
         &result.folder_name,
         saved.guid,
         saved.name,
     );
+    // SAVEMODTOOLDATA (48735)
+    let objects = IconContext {
+        loaded: loaded.as_deref(),
+        resources,
+        texts,
+        lang,
+    };
+    crate::history::add(saved.guid, &objects);
     remember_last_object(app_root, saved.kind, saved.guid);
     // ANNOUNCESUCCESS (53731)
     if matches!(

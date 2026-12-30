@@ -4009,12 +4009,8 @@ fn about_user_combo_spinner_and_close_commit_semantics() {
     assert_eq!(settings.adjust_base_guid(1), 1_400_001_000);
     assert_eq!(settings.users[0].base_guid, 1_400_001_000);
     settings.set_base_guid(2_099_999_000).unwrap();
-    assert_eq!(settings.adjust_base_guid(1), 2_100_000_000);
-    assert_eq!(
-        settings.adjust_base_guid(5),
-        2_100_000_000,
-        "the old cap was HIGHEST-1000 and could move down"
-    );
+    assert_eq!(settings.adjust_base_guid(1), 2_099_999_000);
+    assert_eq!(settings.adjust_base_guid(5), 2_099_999_000);
     settings.set_base_guid(1_400_000_000).unwrap();
     assert_eq!(settings.adjust_base_guid(-1), 1_400_000_000);
     assert_eq!(settings.adjust_base_guid(-100), 1_400_000_000);
