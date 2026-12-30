@@ -263,7 +263,10 @@ impl<'a> EffectListDialog<'a> {
         validate_export_modops(&modops)?;
         let settings = Settings::load(&crate::paths::home(resources));
         let first = settings.is_ok_and(|load| load.settings.modtool_first);
-        let folder = format!("{}lst_{clean}", modtool_features::export::sorter_prefix(first));
+        let folder = format!(
+            "{}lst_{clean}",
+            modtool_features::export::sorter_prefix(first)
+        );
         let folder = self.new_mods.join(folder);
         write_object_mod(&folder, "Effect list", modops.as_bytes(), &guid, name, &[])?;
         // 68115: no empty line at the end, unlike CREATEMODROOT.

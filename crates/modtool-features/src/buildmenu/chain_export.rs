@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use modtool_core::asset_xml::{Document, NodeId, NodeKind};
+use modtool_core::path::safe_file_name;
 use serde::Serialize;
 
 use super::*;
@@ -297,7 +298,7 @@ pub fn output_production_chain(
     }
     let modop_xml = template_doc.to_string();
     let label_source = names.text_for_id(&object_guid);
-    let label = sanitize_file_label(&label_source, &object_guid);
+    let label = safe_file_name(&label_source, &object_guid);
     let file_name = format!("{chain_guid} [ PC {label}_MOD].xml");
     let t_all_file = layout.t_all_dir().join(&file_name);
     let wrapped = format!("<ModOps>\n{modop_xml}\n</ModOps>\n");

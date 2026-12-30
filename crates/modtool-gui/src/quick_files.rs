@@ -93,8 +93,7 @@ pub(crate) fn save(form: &NativeForm, temp: &Path, editor: EditorKind, icon: Opt
     text.push_str("\r\n");
     files.push((temp.join(format!("{stem}.quick")), text));
     for (file, text) in files {
-        let written =
-            fs::create_dir_all(temp).and_then(|()| atomic_write(&file, text.as_bytes()));
+        let written = fs::create_dir_all(temp).and_then(|()| atomic_write(&file, text.as_bytes()));
         if let Err(error) = written {
             eprintln!("warning: {}: {error}", file.display());
         }
@@ -357,7 +356,11 @@ mod tests {
         for folder in ["EditorFiles/_tFarmsAll/deep", "Temp/export"] {
             fs::create_dir_all(path(folder)).unwrap();
         }
-        let kept = ["EditorFiles/_tFarmsAll/[1].xml", "Temp/export/a.cache", "Temp/x.ini"];
+        let kept = [
+            "EditorFiles/_tFarmsAll/[1].xml",
+            "Temp/export/a.cache",
+            "Temp/x.ini",
+        ];
         let gone = [
             "EditorFiles/[2_MOD].xml",
             "EditorFiles/_tFarmsAll/deep/[3_mod].XML",

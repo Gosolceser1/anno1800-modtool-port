@@ -42,9 +42,9 @@ use crate::history::HistoryHost;
 use crate::load_helpers::show_guid;
 use crate::loader::{CatalogLoader, LoadTarget, LoadedCatalog, LoaderEvent, load_object};
 use crate::mod_export::{
-    apply_create_mod_install_defaults, attach_export_model,
-    base_modtool_data, create_mod_export_status, ensure_export_resources, export_app_root,
-    export_layout, model_path_for_guid, modtool_author,
+    apply_create_mod_install_defaults, attach_export_model, base_modtool_data,
+    create_mod_export_status, ensure_export_resources, export_app_root, export_layout,
+    model_path_for_guid, modtool_author,
 };
 use crate::native::{
     CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages, status,
