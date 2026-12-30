@@ -787,8 +787,8 @@ fn chooser_closure_with_resolve_triggers_and_adapter() {
     )
     .unwrap();
     let state = report.state.unwrap();
-    // First unlock candidate (Unlock A, 750) binds both halves; unhide 250.
-    assert_eq!(state.unhide_population, target(15_000_002, Some(250)));
+    // The first unlock trigger (Unlock A, 750) counts for both conditions.
+    assert_eq!(state.unhide_population, target(15_000_002, Some(750)));
     assert_eq!(state.unlock_population, target(15_000_002, Some(750)));
 
     // --- Out-of-range closure result also falls back to candidate 0 ---

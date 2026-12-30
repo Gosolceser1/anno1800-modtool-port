@@ -179,7 +179,7 @@ use windows_sys::Win32::UI::Controls::Dialogs::{
 };
 use windows_sys::Win32::UI::Controls::UDM_SETRANGE32;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    EnableWindow, GetAsyncKeyState, VK_ESCAPE, VK_RBUTTON, VK_RETURN, VK_SHIFT,
+    EnableWindow, GetAsyncKeyState, VK_ESCAPE, VK_RBUTTON, VK_RETURN,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetCursorPos, GetWindowRect, PostMessageW, SendMessageW, SetForegroundWindow, WM_CLOSE,
@@ -192,6 +192,7 @@ use modtool_features::icons::{
 };
 use modtool_features::translation::GuiTranslations;
 
+use crate::editor_tools::shift_down;
 use crate::form::{Condition, ControlSpec, FontSpec, Kind, Lang, Rect, WindowSpec, translate};
 use crate::form_data_extra;
 use crate::infomsg_ui::{ProgressOptions, ProgressOverlay};
@@ -782,10 +783,6 @@ fn screen_cursor() -> Option<POINT> {
     let mut point: POINT = unsafe { std::mem::zeroed() };
     let ok = unsafe { GetCursorPos(&mut point) };
     (ok != 0).then_some(point)
-}
-
-fn shift_down() -> bool {
-    unsafe { GetAsyncKeyState(VK_SHIFT as i32) < 0 }
 }
 
 fn right_button_down() -> bool {

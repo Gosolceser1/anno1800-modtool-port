@@ -122,13 +122,17 @@ impl Tools<'_> {
         let game_dir = modtool_features::settings::Settings::load(&app_dir)
             .map(|load| load.settings.game_path)
             .unwrap_or_default();
-        let options = crate::settings_ui::GlobalSettingsOptions::new(
-            self.hwnd,
-            self.lang,
-            self.resources,
-            &app_dir,
-            &game_dir,
-        );
+        let options = crate::settings_ui::GlobalSettingsOptions {
+            texts: Some(self.texts),
+            loaded: self.loaded,
+            ..crate::settings_ui::GlobalSettingsOptions::new(
+                self.hwnd,
+                self.lang,
+                self.resources,
+                &app_dir,
+                &game_dir,
+            )
+        };
         if let Err(error) = crate::settings_ui::open_global_settings(options) {
             message_box(
                 self.hwnd,
@@ -624,6 +628,12 @@ pub(crate) fn ask_value(
         .single()
         .filter(|value| !value.is_empty())
         .map(str::to_owned)
+}
+
+/// `ISPRESSED(10)`: Shift is held down.
+pub(crate) fn shift_down() -> bool {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_SHIFT};
+    unsafe { GetAsyncKeyState(VK_SHIFT.into()) < 0 }
 }
 
 /// `CURSORWAIT` (69833): busy cursor until this value is dropped.

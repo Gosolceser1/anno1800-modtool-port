@@ -11,12 +11,13 @@ use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
     CreateSolidBrush, DeleteObject, FillRect, GetDC, HDC, ReleaseDC,
 };
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, GetAsyncKeyState, VK_SHIFT};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GWL_EXSTYLE, GetWindowLongPtrW, HWND_TOPMOST, IsWindow, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
     SendMessageW, SetForegroundWindow, SetWindowPos, WM_SETTEXT, WS_EX_TOPMOST,
 };
 
+use crate::editor_tools::shift_down;
 use crate::form::{ControlSpec, FontSpec, Lang, Rect, WindowSpec};
 use crate::form_data_extra::form as extra_form;
 use crate::native::{CreateOptions, NativeForm, UiEvent, editor_origin, wide};
@@ -82,10 +83,6 @@ fn set_topmost(hwnd: HWND, topmost: bool) {
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
         );
     }
-}
-
-fn shift_down() -> bool {
-    unsafe { GetAsyncKeyState(VK_SHIFT as i32) < 0 }
 }
 
 fn live_parent(parent: Option<HWND>) -> Option<HWND> {
