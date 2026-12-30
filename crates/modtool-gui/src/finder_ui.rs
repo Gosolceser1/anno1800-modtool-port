@@ -243,12 +243,8 @@ impl FinderCatalog {
     /// `_tAll\*_MOD].xml` filename GUID, `TEXTFORID` from
     /// `texts_<lang>.xml` and templates through `icons::mod_get_template`.
     pub fn from_resources(resources: &Resources, lang: Lang, global_search: bool) -> Self {
-        let mut dictionary = GameTextDictionary::new();
-        if let Some(path) = resources.texts_path(lang)
-            && let Ok(loaded) = GameTextDictionary::from_game_texts_xml(&path)
-        {
-            dictionary = loaded;
-        }
+        let texts = resources.load_texts(lang).unwrap_or_default();
+        let dictionary = texts.dictionary();
         let editor_files = resources.editor_files.clone().or_else(|| {
             resources
                 .modtool_dir

@@ -1089,7 +1089,7 @@ mod tests {
 
     #[test]
     fn a_new_row_keeps_position_and_mode() {
-        let mut texts = GameTexts::default();
+        let texts = GameTexts::default();
         texts.insert("25000", "Farmers");
         texts.insert("2", "Fishery");
         let row = panel(3, Some(1), InsertMode::Replace)

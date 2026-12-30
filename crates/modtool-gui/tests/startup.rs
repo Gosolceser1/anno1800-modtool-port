@@ -10,6 +10,7 @@ use modtool_features::translation::{GameLanguage, Language};
 use modtool_gui::form::Lang;
 use modtool_gui::resources::Resources;
 use modtool_gui::startup::{Started, StartupKeys, run_startup};
+use modtool_gui::texts::GameTexts;
 use windows_sys::Win32::Foundation::{HWND, LPARAM};
 use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
@@ -267,7 +268,6 @@ fn the_first_start_extracts_splits_and_builds_the_caches() {
         ("data/other/readme.txt", b"not needed"),
     ]);
     setup.write_archive("data1.rda", &files);
-    write(&setup.game().join("mods/_0Global/data/x.xml"), "global");
     setup.save_settings(|settings| settings.last_product = "7".to_owned());
 
     let started = setup.start(DEFAULTS).expect("no reason to stop");
@@ -293,7 +293,7 @@ fn the_first_start_extracts_splits_and_builds_the_caches() {
     assert!(read("bin/collection.xml").contains("<GUID>5010</GUID>"));
     assert!(read("Temp/texts_English.cache").contains("5010->Coffee"));
     assert!(read("Temp/icons.cache").contains("icon_test.png"));
-    // Standard data of the editors, shipped lists and shared mods.
+    // Standard data of the editors and shipped lists.
     assert!(home.join("Temp/product_ids.cache").is_file());
     assert!(home.join("Temp/Population/1010343 [House].xml").is_file());
     assert!(
@@ -305,7 +305,6 @@ fn the_first_start_extracts_splits_and_builds_the_caches() {
             .is_file()
     );
     assert_eq!(read("EditorFiles/_lGlobalBuildMenu/000000 Menu.xml"), "org");
-    assert_eq!(read("new_mods/_0Global/data/x.xml"), "global");
     assert!(home.join("Temp/app_running").is_file());
     assert_eq!(setup.settings().last_product, "1010192");
 }
@@ -339,18 +338,34 @@ fn a_later_start_only_adds_new_mods_to_the_collection() {
 }
 
 #[test]
-fn a_new_language_gets_its_own_texts() {
+fn a_new_language_or_a_moved_program_gets_new_caches() {
     let setup = Setup::new().finished();
     setup.save_settings(|settings| {
         settings.language = Language::French;
         settings.game_language = GameLanguage::from_language(Language::French);
         settings.last_product = "5010".to_owned();
     });
+    let table = setup.home().join("Temp/texts_french.cache");
+    assert!(!table.exists());
     let started = setup.start(DEFAULTS).unwrap();
     assert_eq!(started.settings.last_product, "5010");
     drop(started);
-    let texts = fs::read_to_string(setup.home().join("Temp/texts_French.cache")).unwrap();
-    assert!(texts.contains("5010->Coffee"));
+    let texts = GameTexts::load_table(&table).unwrap();
+    assert_eq!(texts.text_for_id("5010"), "Coffee");
+
+    // With its text table nothing is made again.
+    let cache = setup.home().join("Temp/icons.cache");
+    fs::remove_file(setup.home().join("Temp/app_running")).unwrap();
+    write(&cache, "5010->C:\\old.png\r\n");
+    assert!(setup.start(DEFAULTS).is_some());
+    let text = fs::read_to_string(&cache).unwrap();
+    assert_eq!(text, "5010->C:\\old.png\r\n");
+
+    fs::remove_file(setup.home().join("Temp/app_running")).unwrap();
+    write(&cache, "5010->C:\\gone\\res\\noicon.png\r\n");
+    assert!(setup.start(DEFAULTS).is_some());
+    let text = fs::read_to_string(&cache).unwrap();
+    assert!(!text.contains("gone"), "{text}");
 }
 
 #[test]

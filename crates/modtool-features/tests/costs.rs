@@ -65,8 +65,8 @@ fn farm_factory_costs_loads_slots_fallbacks_and_zero_clearing() {
     // Ingredient missing, Amount present -> region fallback material.
     assert_eq!(costs.ingredients[1], slot(MATERIAL_AFRICA[1], "15"));
     assert_eq!(MATERIAL_AFRICA[1], "114356");
-    // Ingredient-only template entry is retained (original dropped it on save).
-    assert_eq!(costs.ingredients[2], slot("1010205", ""));
+    // 51222: an entry without an amount leaves its slot empty.
+    assert_eq!(costs.ingredients[2], slot("", ""));
     // Zero amount is cleared in the UI; ingredient remains.
     assert_eq!(costs.ingredients[3], slot("1010218", ""));
     assert_eq!(costs.ingredients[4], slot("1010207", "30"));
@@ -122,7 +122,7 @@ fn real_templates_load_costs() {
     let doc = Document::parse_bytes(&bytes).unwrap();
     let panel = FarmFactoryCosts::from_document(&doc, 6, 2);
     assert_eq!(panel.ingredients[0], slot("1010017", "25000"));
-    assert_eq!(panel.ingredients[5], slot("1010202", ""));
+    assert_eq!(panel.ingredients[5], slot("", ""));
     assert!(panel.regions.is_empty(), "601470 has no AssociatedRegions");
     assert!(panel.maintenance[0].product.is_empty());
 }

@@ -4292,7 +4292,7 @@ impl TAllAssets {
         if self.prefer_mods {
             candidates
                 .iter()
-                .find(|(_, is_mod)| *is_mod)
+                .rfind(|(_, is_mod)| *is_mod)
                 .or_else(|| candidates.first())
                 .map(|(path, _)| path.clone())
         } else {

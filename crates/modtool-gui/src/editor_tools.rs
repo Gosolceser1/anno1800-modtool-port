@@ -196,23 +196,11 @@ impl Tools<'_> {
 
     /// Tools menu `$M_DEFICONLIB`: native `GENICONLIB` (52234-52237).
     pub(crate) fn open_icon_library_dialog(&self) {
-        let Some(app_dir) = self.resources.modtool_dir.clone() else {
-            message_box(
-                self.hwnd,
-                "ModTool directory was not found (GENICONLIB needs EditorFiles and modgraphics).",
-                APP_TITLE,
-                0x30,
-            );
-            return;
-        };
-        let compatibility = modtool_features::modmanager::CompatibilityList::default();
-        let library =
-            modtool_features::icons::IconLibrary::load_modtool_caches(&app_dir, &compatibility);
         if let Some(report) = crate::icon_ui::select_and_generate_icon_library(
             self.hwnd,
             self.lang,
             self.resources,
-            &library,
+            &self.resources.icon_library(),
         ) {
             let message = format!(
                 "Icon library written: {} icons copied ({} DDS converted); skipped: {} without text, {} without template, {} unclassified, {} missing source; {} failed.",

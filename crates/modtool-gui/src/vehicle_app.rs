@@ -2313,7 +2313,14 @@ impl VehicleApp {
         ] {
             self.texts.insert(id, text);
         }
-        save_tools::pick_up_mod(&app_root, self.loaded.as_mut(), &folder, guid, name);
+        save_tools::pick_up_mod(
+            &self.resources,
+            &app_root,
+            self.loaded.as_mut(),
+            &folder,
+            guid,
+            name,
+        );
         self.add_skin_row(guid);
         let last = self.form.listview_count("$LSKINS") - 1;
         self.form.listview_select("$LSKINS", last);

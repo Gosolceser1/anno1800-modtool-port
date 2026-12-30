@@ -486,76 +486,15 @@ pub type ProductionChainResolver<'a> = &'a dyn Fn(&str) -> Option<String>;
 /// One `(field name, target value)` pair of an incident factor group.
 type FactorField<'a> = (&'a str, Option<&'a str>);
 
-/// `CLEANSTRING($NAME, $LOW = 1)` (44131–44182).
-///
-/// `low = 0`: strip/replace characters only; `low = 1`: additionally space →
-/// `_`, umlaut/`é` transliteration, lower-case and ASCII sanitisation;
-/// `low = 2`: umlaut/`é` transliteration without lower-casing. The original
-/// replaces `.` with `_` before trying to remove `.xml`, so that removal never
-/// matches and a `.xml` suffix survives as `_xml` in every mode (`Icon.xml`
-/// → `icon_xml` for `low = 1`, `Icon_xml` for `low = 2`/`0`); the port keeps
-/// the same order.
+/// `CLEANSTRING($NAME, $LOW)` (44131).
 pub fn clean_string(name: &str, low: u8) -> String {
-    let mut value = name.to_owned();
-    for ch in [
-        '|', '?', '\\', '„', '“', '"', '*', '\'', '<', '=', '>', ':', ',',
-    ] {
-        value = value.replace(ch, "");
-    }
-    value = value
-        .chars()
-        .map(|ch| match ch {
-            '/' => '-',
-            '@' | '.' => '_',
-            _ => ch,
-        })
-        .collect();
-    if low == 1 {
-        value = value.replace(' ', "_");
-        value = value.replace(".xml", "");
-        for (from, to) in [
-            ("Ä", "Ae"),
-            ("Ü", "Ue"),
-            ("Ö", "Oe"),
-            ("ä", "ae"),
-            ("ü", "ue"),
-            ("ö", "oe"),
-            ("ß", "ss"),
-            ("é", "e"),
-        ] {
-            value = value.replace(from, to);
-        }
-        value = value.to_lowercase();
-        value = value
-            .chars()
-            .map(|ch| {
-                let code = ch as u32;
-                if !(48..=57).contains(&code)
-                    && !(65..=90).contains(&code)
-                    && !(97..=122).contains(&code)
-                {
-                    '_'
-                } else {
-                    ch
-                }
-            })
-            .collect();
-    } else if low == 2 {
-        value = value.replace(".xml", "");
-        for (from, to) in [
-            ("Ä", "Ae"),
-            ("Ü", "Ue"),
-            ("Ö", "Oe"),
-            ("ä", "ae"),
-            ("ü", "ue"),
-            ("ö", "oe"),
-            ("ß", "ss"),
-            ("é", "e"),
-        ] {
-            value = value.replace(from, to);
-        }
-    }
-    value
+    use crate::translation::CleanStringMode;
+    let mode = match low {
+        1 => CleanStringMode::Lower,
+        2 => CleanStringMode::KeepCase,
+        _ => CleanStringMode::Other,
+    };
+    crate::translation::clean_string(name, mode)
 }
 
 /// `TEXTFORID($ITEMID, $CLEAN = 0)` (44854–44868) for a borrowed name map.
@@ -627,13 +566,13 @@ pub fn parse_list_ids(text: &str) -> Vec<String> {
 
 // -- XML helpers ------------------------------------------------------------
 
-fn path_text(doc: &Document, from: NodeId, path: &[&str]) -> Option<String> {
+pub(crate) fn path_text(doc: &Document, from: NodeId, path: &[&str]) -> Option<String> {
     doc.find_path(from, path)
         .and_then(|node| doc.text_content(node))
         .map(|text| text.trim().to_owned())
 }
 
-fn path_node(doc: &Document, from: NodeId, path: &[&str]) -> Option<NodeId> {
+pub(crate) fn path_node(doc: &Document, from: NodeId, path: &[&str]) -> Option<NodeId> {
     doc.find_path(from, path)
 }
 
@@ -646,7 +585,11 @@ fn ensure_child(doc: &mut Document, parent: NodeId, name: &str) -> Result<NodeId
     Ok(node)
 }
 
-fn ensure_path(doc: &mut Document, from: NodeId, path: &[&str]) -> Result<NodeId, EditorError> {
+pub(crate) fn ensure_path(
+    doc: &mut Document,
+    from: NodeId,
+    path: &[&str],
+) -> Result<NodeId, EditorError> {
     let mut current = from;
     for name in path {
         current = ensure_child(doc, current, name)?;
@@ -654,7 +597,7 @@ fn ensure_path(doc: &mut Document, from: NodeId, path: &[&str]) -> Result<NodeId
     Ok(current)
 }
 
-fn remove_children_named(
+pub(crate) fn remove_children_named(
     doc: &mut Document,
     parent: NodeId,
     name: &str,
@@ -667,7 +610,7 @@ fn remove_children_named(
     Ok(had)
 }
 
-fn set_child_text(
+pub(crate) fn set_child_text(
     doc: &mut Document,
     parent: NodeId,
     name: &str,

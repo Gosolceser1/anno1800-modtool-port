@@ -1517,6 +1517,9 @@ pub fn run(options: LaunchOptions) -> Result<(), String> {
             if std::mem::take(&mut options.last_editor) {
                 options.editor = editor_for_app_mode(started.settings.app_mode);
             }
+            if options.x.is_none() || options.y.is_none() {
+                (options.x, options.y) = crate::startup::saved_origin(&started.settings).unzip();
+            }
             options.welcome_help |= first_editor && started.welcome;
             crate::history_side::restore(&home);
             // Start-up wrote Temp/app_running (42987): every exit path below
@@ -2206,7 +2209,7 @@ impl App {
             .combo_set_items("$CBCIVLEVEL", &model.civ_options, Some(civ_index));
 
         // Standard object.
-        self.show_guid(&model.guid);
+        crate::load_helpers::show_guid(&self.form, &model.guid);
         self.form.set_text("$IGUID_D", &model.description_guid);
         self.form.set_text("$INAME", &model.name);
         self.form.set_text("$IDESC", &model.description);
@@ -2362,7 +2365,7 @@ impl App {
         model.trigger = crate::trigger_panel::read(form);
         crate::trigger_panel::show(form, &self.resources, &model.trigger);
         let guid = model.guid.clone();
-        self.show_guid(&guid);
+        crate::load_helpers::show_guid(&self.form, &guid);
     }
 
     // -----------------------------------------------------------------
@@ -2472,7 +2475,7 @@ impl App {
         let source = std::mem::replace(&mut model.guid, guid.clone());
         self.form.set_text("$INAME", &name);
         model.name = name;
-        self.show_guid(&guid);
+        crate::load_helpers::show_guid(&self.form, &guid);
         // The original keeps the listed consumers, but exports them without
         // their values.
         if let Some(demand) = self.demand.as_ref()
@@ -2483,16 +2486,16 @@ impl App {
         self.refresh_demand_panel();
     }
 
-    /// `UPDATEGUIDLABEL` (50552)
-    fn show_guid(&self, guid: &str) {
-        self.form.set_text("$IGUID", guid);
-        let own = guid.trim().parse::<u64>().unwrap_or(0) >= MOD_GUID_BASE;
-        self.form
-            .set_bk_color_var("$IGUID", Some(if own { 15_843_084 } else { 14_340_007 }));
-    }
-
     fn dispatch_main(&mut self, event: UiEvent) {
-        if self.history_event(&event) || event.window() != self.form.hwnd as isize {
+        if self.history_event(&event) {
+            return;
+        }
+        // A key press may name the control that has the focus.
+        if let UiEvent::Key { vk, ctrl, .. } = event {
+            self.handle_key(vk, ctrl);
+            return;
+        }
+        if event.window() != self.form.hwnd as isize {
             return;
         }
         match event {
@@ -2515,7 +2518,7 @@ impl App {
             }
             UiEvent::Command { id, code, .. } => self.handle_command(id, code),
             UiEvent::Notify { id, code, .. } => self.handle_notify(id, code),
-            UiEvent::Key { vk, ctrl, .. } => self.handle_key(vk, ctrl),
+            UiEvent::Key { .. } => {}
         }
     }
 
@@ -3563,6 +3566,7 @@ impl App {
         }
         crate::native::status(&translate(self.lang, "Saving..."), 0);
         let Some(bundle) = self.prepare_product_export() else {
+            crate::native::status("", 0);
             return;
         };
         let request = match self.create_mod_request_from_bundle(&bundle) {
@@ -3571,6 +3575,7 @@ impl App {
                 request
             }
             Err(error) => {
+                crate::native::status("", 0);
                 if self.opts.auto_save.is_none() {
                     message_box(
                         self.form.hwnd,
@@ -3583,6 +3588,7 @@ impl App {
             }
         };
         if let Some(path) = self.opts.auto_save.clone() {
+            crate::native::status("", 0);
             self.write_product_xml_file(&path, &bundle);
             return;
         }
