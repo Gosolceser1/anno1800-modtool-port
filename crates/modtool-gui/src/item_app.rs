@@ -179,19 +179,19 @@ use modtool_features::editors_objects::{
     item_origin_modops, read_reward_pool_items, reward_pool_xml,
 };
 
-use crate::editor_tools::*;
 use crate::app::{
     APP_TITLE, EditorKind, LaunchOptions, PickerSeam, Prompt, apply_export_modtool_block,
     apply_trigger_target_pick, base_modtool_data, build_prompt, modtool_author, pick_filter,
     pick_object_percent, pick_object_replace, pick_trigger_target, sanitize_file_name,
     trigger_target_kind_for_var, trigger_target_var_names,
 };
+use crate::editor_tools::*;
 use crate::finder_ui::{FinderCatalog, FinderOptions};
 use crate::form::{Kind, Lang, translate};
 use crate::form_data_item::{ITEM_CONTROLS, ITEM_MENUS, ITEM_WINDOW};
+use crate::history_side::HistoryHost;
 use crate::html_ui::{HtmlCommand, HtmlPanel, HtmlPanelOptions};
 use crate::loader::{CatalogLoader, LoadedCatalog, LoaderEvent};
-use crate::history_side::HistoryHost;
 use crate::native::{
     CONTROL_ID_BASE, CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages,
 };
@@ -683,7 +683,11 @@ impl crate::history_side::HistoryHost for ItemApp {
             resources: &self.resources,
             loaded: self.loaded.as_ref(),
             texts: &self.texts,
-            guid: self.editor.as_ref().map(|m| m.model.guid.clone()).unwrap_or_default(),
+            guid: self
+                .editor
+                .as_ref()
+                .map(|m| m.model.guid.clone())
+                .unwrap_or_default(),
         }
     }
 

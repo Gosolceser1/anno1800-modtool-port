@@ -168,22 +168,22 @@ use modtool_features::editors_objects::{
     VehicleSaveOptions, asset_guid_value, autoit_int, find_asset,
 };
 
-use crate::editor_tools::*;
 use crate::app::{
     APP_TITLE, EditorKind, LaunchOptions, PickerSeam, Prompt, apply_export_modtool_block,
     apply_trigger_target_pick, base_modtool_data, build_prompt, modtool_author, pick_filter,
     pick_model, pick_trigger_target, sanitize_file_name, save_file_dialog,
     trigger_target_kind_for_var, trigger_target_var_names,
 };
+use crate::editor_tools::*;
 use crate::finder_ui::{FinderCatalog, FinderOptions};
 use crate::form::{Lang, translate};
 use crate::form_data_vehicle::{VEHICLE_CONTROLS, VEHICLE_MENUS, VEHICLE_WINDOW};
+use crate::history_side::HistoryHost;
 use crate::html_ui::{HtmlCommand, HtmlPanel, HtmlPanelOptions};
 use crate::loader::{CatalogLoader, LoadedCatalog, LoaderEvent};
 use crate::model_viewer::{
     ModelViewer, ModelViewerOptions, model_viewer_button_image, open_model_viewer,
 };
-use crate::history_side::HistoryHost;
 use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages};
 use crate::product::{GuidAllocator, TriggerMode, free_guid_with_extra};
 use crate::resources::Resources;
@@ -570,7 +570,11 @@ impl crate::history_side::HistoryHost for VehicleApp {
             resources: &self.resources,
             loaded: self.loaded.as_ref(),
             texts: &self.texts,
-            guid: self.state.as_ref().map(|m| m.guid().to_owned()).unwrap_or_default(),
+            guid: self
+                .state
+                .as_ref()
+                .map(|m| m.guid().to_owned())
+                .unwrap_or_default(),
         }
     }
 

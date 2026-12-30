@@ -233,7 +233,6 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use windows_sys::Win32::Foundation::HWND;
-use windows_sys::Win32::UI::Controls::LVM_DELETEITEM;
 use windows_sys::Win32::UI::WindowsAndMessaging::{IsWindow, SendMessageW};
 
 use modtool_core::path::SafeRelativePath;
@@ -1767,9 +1766,6 @@ impl CreateModDialog {
     /// configured `new_mods` root are removed; the installed copy in the game
     /// `mods` directory is left untouched and named in the notice.
     fn delete_checked_duplicates(&mut self) {
-        let Some(list_hwnd) = self.form.hwnd_by_var("$G_DBLLIST") else {
-            return;
-        };
         let count = self.form.listview_count("$G_DBLLIST");
         let mut checked: Vec<(usize, String)> = Vec::new();
         for row in 0..count {
@@ -1784,9 +1780,7 @@ impl CreateModDialog {
             return;
         }
         for (row, _) in checked.iter().rev() {
-            unsafe {
-                SendMessageW(list_hwnd, LVM_DELETEITEM, *row, 0);
-            }
+            self.form.listview_delete_row("$G_DBLLIST", *row);
         }
         let target_root = self.request.export.layout.new_mods_dir.clone();
         let editor_files = self.request.export.layout.editor_files();
@@ -1832,9 +1826,6 @@ impl CreateModDialog {
             self.duplicate_mods.retain(|existing| existing != name);
             self.removed_duplicates.push(safe_name);
         }
-        // Raw LVM_DELETEITEM bypasses `listview_delete_selected`'s re-index;
-        // rebuild the duplicate row colours so remaining rows stay shaded and
-        // stale/out-of-range colour entries are dropped.
         paint_duplicate_list_rows(&self.form);
         self.push_notice(
             NoticeLevel::Info,

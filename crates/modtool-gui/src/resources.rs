@@ -145,7 +145,9 @@ impl Resources {
         if editor_files && let Some(dir) = crate::paths::home_editor_files(self) {
             self.editor_files = Some(dir);
         }
-        let extracted = crate::paths::home(self).join("source_xml").join("assets.xml");
+        let extracted = crate::paths::home(self)
+            .join("source_xml")
+            .join("assets.xml");
         if assets && extracted.is_file() {
             self.assets = Some(extracted);
         }

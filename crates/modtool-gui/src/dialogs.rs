@@ -359,11 +359,9 @@ use windows_sys::Win32::Graphics::Gdi::{
     CreateFontW, DeleteObject, GetDC, GetDeviceCaps, GetTextExtentPoint32W, HDC, HGDIOBJ,
     LOGPIXELSY, ReleaseDC, SelectObject,
 };
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, GetKeyState, VK_CONTROL};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    AdjustWindowRectEx, DispatchMessageW, GetSystemMetrics, IsWindow, MSG,
-    MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW, QS_ALLINPUT, SendMessageW,
-    SetForegroundWindow, TranslateMessage, WM_KEYDOWN, WM_QUIT,
+    AdjustWindowRectEx, GetSystemMetrics, IsWindow, SendMessageW, SetForegroundWindow,
 };
 
 use crate::form::{
@@ -1006,44 +1004,8 @@ pub fn strings_size_height(
 }
 
 // ---------------------------------------------------------------------------
-// Modal message pump
+// Modal loop
 // ---------------------------------------------------------------------------
-
-/// Wait for input and pump all pending messages once. Only `WM_KEYDOWN` for
-/// the keys in `intercept` becomes a [`UiEvent::Key`] (dialog shortcuts);
-/// every other key is translated and dispatched normally so focused EDIT
-/// controls receive typed characters.
-fn pump_dialog(intercept: &[u32], timeout_ms: u32) -> (bool, Vec<UiEvent>) {
-    unsafe {
-        MsgWaitForMultipleObjects(0, std::ptr::null(), 0, timeout_ms, QS_ALLINPUT);
-    }
-    let mut keys = Vec::new();
-    let mut quit = false;
-    unsafe {
-        let mut message: MSG = std::mem::zeroed();
-        while PeekMessageW(&mut message, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
-            if message.message == WM_QUIT {
-                quit = true;
-                break;
-            }
-            let vk = message.wParam as u32;
-            if message.message == WM_KEYDOWN && intercept.contains(&vk) {
-                let ctrl = GetKeyState(VK_CONTROL as i32) < 0;
-                keys.push(UiEvent::Key {
-                    vk,
-                    ctrl,
-                    window: message.hwnd as isize,
-                });
-                continue;
-            }
-            TranslateMessage(&message);
-            DispatchMessageW(&message);
-        }
-    }
-    let mut events = drain_events();
-    events.extend(keys);
-    (quit, events)
-}
 
 /// Start a blocking modal loop: drop stale notifications, disable the parent
 /// (when alive), show/foreground the dialog. Returns whether the parent was
@@ -1364,7 +1326,7 @@ impl Get2Val {
         self.form.set_focus_var("$IMODELWIDTH");
         let mut quit = false;
         while !self.done {
-            let (q, events) = pump_dialog(&[VK_RETURN, VK_ESCAPE], 10);
+            let (q, events) = crate::native::pump_shortcuts(&[VK_RETURN, VK_ESCAPE], 10);
             if q {
                 quit = true;
                 break;
@@ -1851,13 +1813,13 @@ impl YesNo {
                 if self.done {
                     break;
                 }
-                let (q, _events) = pump_dialog(&[], 10);
+                let (q, _events) = crate::native::pump_shortcuts(&[], 10);
                 if q {
                     quit = true;
                     break;
                 }
             } else {
-                let (q, events) = pump_dialog(&YESNO_KEYS, 10);
+                let (q, events) = crate::native::pump_shortcuts(&YESNO_KEYS, 10);
                 if q {
                     quit = true;
                     break;
@@ -1897,7 +1859,7 @@ pub fn run_info_msg(
     };
     let parent_alive = begin_modal(message.form(), parent);
     while !message.tick() {
-        let (quit, events) = pump_dialog(&[VK_ESCAPE], 10);
+        let (quit, events) = crate::native::pump_shortcuts(&[VK_ESCAPE], 10);
         if quit {
             break;
         }
@@ -2232,7 +2194,7 @@ impl GetUserValues {
         self.form.set_focus_var("$DUSERINPUT");
         let mut quit = false;
         while !self.done {
-            let (q, events) = pump_dialog(&[VK_RETURN, VK_ESCAPE], 10);
+            let (q, events) = crate::native::pump_shortcuts(&[VK_RETURN, VK_ESCAPE], 10);
             if q {
                 quit = true;
                 break;
@@ -2609,7 +2571,7 @@ impl GetUserGuid {
                     .clamp(1, 10) as u32,
                 None => 10,
             };
-            let (q, events) = pump_dialog(&[VK_RETURN, VK_ESCAPE], timeout);
+            let (q, events) = crate::native::pump_shortcuts(&[VK_RETURN, VK_ESCAPE], timeout);
             if q {
                 quit = true;
                 break;
@@ -3124,7 +3086,7 @@ impl GetUserValue {
         self.form.set_focus_var(&user_value_input_var(0));
         let mut quit = false;
         while !self.done {
-            let (q, events) = pump_dialog(&[VK_RETURN, VK_ESCAPE], 10);
+            let (q, events) = crate::native::pump_shortcuts(&[VK_RETURN, VK_ESCAPE], 10);
             if q {
                 quit = true;
                 break;

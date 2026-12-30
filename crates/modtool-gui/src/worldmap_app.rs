@@ -2319,7 +2319,11 @@ impl WorldMapApp {
         if !guid.trim().is_empty() {
             history.add(guid.trim());
         }
-        let workspace = self.tools().tool_sandbox_root().join("history").join("Workspace");
+        let workspace = self
+            .tools()
+            .tool_sandbox_root()
+            .join("history")
+            .join("Workspace");
         let options = crate::history_ui::HistoryOptions::new()
             .with_workspace_dir(workspace)
             .with_current_guid(guid.clone())

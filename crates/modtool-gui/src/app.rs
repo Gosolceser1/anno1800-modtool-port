@@ -112,9 +112,9 @@ use crate::editor_tools::*;
 use crate::finder_ui::{FinderCatalog, FinderOptions};
 use crate::form::{Condition, ControlSpec, FontSpec, Kind, Lang, Rect, WindowSpec, translate};
 use crate::form_data::{PRODUCT_CONTROLS, PRODUCT_MENUS, PRODUCT_WINDOW};
+use crate::history_side::HistoryHost;
 use crate::html_ui::{HtmlCommand, HtmlPanel, HtmlPanelOptions};
 use crate::loader::{CatalogLoader, LoaderEvent};
-use crate::history_side::HistoryHost;
 use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages};
 use crate::picker_support;
 use crate::product::{
@@ -927,7 +927,10 @@ pub(crate) fn template_editor_kind(template: &str) -> Option<EditorKind> {
     let template = template.trim();
     crate::quickload::EDITOR_TEMPLATES
         .iter()
-        .position(|list| list.iter().any(|entry| entry.eq_ignore_ascii_case(template)))
+        .position(|list| {
+            list.iter()
+                .any(|entry| entry.eq_ignore_ascii_case(template))
+        })
         .map(|index| KINDS[index])
 }
 
@@ -1743,7 +1746,11 @@ impl crate::history_side::HistoryHost for App {
             resources: &self.resources,
             loaded: self.loaded.as_ref(),
             texts: &self.texts,
-            guid: self.model.as_ref().map(|m| m.guid.clone()).unwrap_or_default(),
+            guid: self
+                .model
+                .as_ref()
+                .map(|m| m.guid.clone())
+                .unwrap_or_default(),
         }
     }
 
@@ -5661,8 +5668,14 @@ mod tests {
         app.test_click("$DEFIMPORT");
         assert_eq!(app.model.as_ref().expect("model").guid, "1010254");
         // Persistent $G_HISTORY receives every locally loaded GUID.
-        assert!(crate::history_side::entries().contains(&"1010253".to_owned()), "initial bind recorded");
-        assert!(crate::history_side::entries().contains(&"1010254".to_owned()), "import/load recorded");
+        assert!(
+            crate::history_side::entries().contains(&"1010253".to_owned()),
+            "initial bind recorded"
+        );
+        assert!(
+            crate::history_side::entries().contains(&"1010254".to_owned()),
+            "import/load recorded"
+        );
         // `$BTFINDERCUR` shows and hides the shared window; it stays open
         // while objects are loaded and lists them (58590, 52068).
         app.test_click("$BTFINDERCUR");
@@ -5705,7 +5718,11 @@ mod tests {
                 "{template}"
             );
         }
-        for template in ["FactoryBuilding7", "SlotFactoryBuilding7", "PostBoxBuildingWithDepot"] {
+        for template in [
+            "FactoryBuilding7",
+            "SlotFactoryBuilding7",
+            "PostBoxBuildingWithDepot",
+        ] {
             assert_eq!(
                 template_editor_kind(template),
                 Some(EditorKind::Factory),
@@ -5815,7 +5832,11 @@ mod tests {
 
     #[test]
     fn closing_a_side_window_returns_to_the_main_editor() {
-        for side in [EditorKind::Docklands, EditorKind::Research, EditorKind::WorldMap] {
+        for side in [
+            EditorKind::Docklands,
+            EditorKind::Research,
+            EditorKind::WorldMap,
+        ] {
             assert_eq!(
                 editor_after_close(side, Some(EditorKind::Farm)),
                 Some(EditorKind::Farm)

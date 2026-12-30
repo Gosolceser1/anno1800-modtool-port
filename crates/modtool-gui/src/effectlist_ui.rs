@@ -187,11 +187,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use windows_sys::Win32::Foundation::HWND;
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, GetKeyState, VK_CONTROL};
-use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, IsWindow, MSG, MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW,
-    QS_ALLINPUT, SetForegroundWindow, TranslateMessage, WM_KEYDOWN, WM_QUIT,
-};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
+use windows_sys::Win32::UI::WindowsAndMessaging::{IsWindow, SetForegroundWindow};
 
 use modtool_core::asset_xml::Document;
 use modtool_features::editors_objects::effect_list_asset;
@@ -241,41 +238,6 @@ fn live_parent(parent: HWND) -> Option<HWND> {
     }
 }
 
-/// Local modal pump (same as `translator_ui`): shortcut keys in `intercept`
-/// become [`UiEvent::Key`]; every other key is translated/dispatched so
-/// focused EDIT controls stay typable.
-fn pump_ui(intercept: &[u32], timeout_ms: u32) -> (bool, Vec<UiEvent>) {
-    unsafe {
-        MsgWaitForMultipleObjects(0, std::ptr::null(), 0, timeout_ms, QS_ALLINPUT);
-    }
-    let mut keys = Vec::new();
-    let mut quit = false;
-    unsafe {
-        let mut message: MSG = std::mem::zeroed();
-        while PeekMessageW(&mut message, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
-            if message.message == WM_QUIT {
-                quit = true;
-                break;
-            }
-            let vk = message.wParam as u32;
-            if message.message == WM_KEYDOWN && intercept.contains(&vk) {
-                let ctrl = GetKeyState(VK_CONTROL as i32) < 0;
-                keys.push(UiEvent::Key {
-                    vk,
-                    ctrl,
-                    window: message.hwnd as isize,
-                });
-                continue;
-            }
-            TranslateMessage(&message);
-            DispatchMessageW(&message);
-        }
-    }
-    let mut events = drain_events();
-    events.extend(keys);
-    (quit, events)
-}
-
 /// `GETUSERVALUE("List Name", …, "", 0)` (68056) through the ported
 /// single-input prompt; the owner window is disabled while the prompt is up.
 fn ask_list_name(resources: &Resources, lang: Lang, owner: HWND) -> Option<String> {
@@ -289,7 +251,7 @@ fn ask_list_name(resources: &Resources, lang: Lang, owner: HWND) -> Option<Strin
     }
     let mut quit = false;
     while !prompt.done {
-        let (q, events) = pump_ui(&[VK_RETURN, VK_ESCAPE], 10);
+        let (q, events) = crate::native::pump_shortcuts(&[VK_RETURN, VK_ESCAPE], 10);
         if q {
             quit = true;
             break;
@@ -492,7 +454,7 @@ fn run_choice_until_done(mut choice: QuickChoice, owner: HWND) {
     }
     let mut quit = false;
     while !choice.done {
-        let (q, events) = pump_ui(&[VK_RETURN, VK_ESCAPE], 10);
+        let (q, events) = crate::native::pump_shortcuts(&[VK_RETURN, VK_ESCAPE], 10);
         if q {
             quit = true;
             break;
@@ -910,7 +872,7 @@ impl<'a> EffectListDialog<'a> {
         }
         let mut quit = false;
         while !quickload.done {
-            let (q, events) = pump_ui(&[VK_RETURN, VK_ESCAPE], 10);
+            let (q, events) = crate::native::pump_shortcuts(&[VK_RETURN, VK_ESCAPE], 10);
             if q {
                 quit = true;
                 break;
@@ -1185,7 +1147,7 @@ impl<'a> EffectListDialog<'a> {
         self.form.foreground();
         let mut quit = false;
         while !self.done {
-            let (q, events) = pump_ui(&[VK_ESCAPE], 10);
+            let (q, events) = crate::native::pump_shortcuts(&[VK_ESCAPE], 10);
             if q {
                 quit = true;
                 break;

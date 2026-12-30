@@ -93,7 +93,6 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     GWL_STYLE, GetClientRect, GetWindowLongPtrW, GetWindowRect,
 };
 
-use crate::editor_tools::*;
 use crate::app::{
     APP_TITLE, EditorKind, LaunchOptions, PickerSeam, Prompt, apply_export_modtool_block,
     apply_trigger_target_pick, base_modtool_data, build_prompt, modtool_author, pick_filter,
@@ -105,6 +104,7 @@ use crate::building::{
     fertility_combo_items, participant_combo_items, participant_image, terrain_combo_items,
     work_area_combo_items,
 };
+use crate::editor_tools::*;
 use crate::finder_ui::{FinderCatalog, FinderOptions};
 use crate::form::{Kind, Lang, translate};
 use crate::form_data_buildings::{
@@ -112,13 +112,13 @@ use crate::form_data_buildings::{
     FACTORY_WINDOW, FARM_CONTROLS, FARM_EXTRAS_CONTROLS, FARM_EXTRAS_WINDOW, FARM_MENUS,
     FARM_WINDOW,
 };
+use crate::history_side::HistoryHost;
 use crate::html_ui::{HtmlCommand, HtmlPanel, HtmlPanelOptions};
 use crate::loader::{CatalogLoader, LoadedCatalog, LoaderEvent};
 use crate::menu_panel::{CurrentObject, HOST_MENU_FILTER, MenuPanel, menu_use, set_rows_mode};
 use crate::model_viewer::{
     ModelViewer, ModelViewerOptions, model_viewer_button_image, open_model_viewer,
 };
-use crate::history_side::HistoryHost;
 use crate::native::{CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages};
 use crate::product::{GuidAllocator, TriggerMode, TriggerState, free_guid_with};
 use crate::resources::Resources;
@@ -251,7 +251,11 @@ impl crate::history_side::HistoryHost for BuildingApp {
             resources: &self.resources,
             loaded: self.loaded.as_ref(),
             texts: &self.texts,
-            guid: self.model.as_ref().map(|m| m.guid.clone()).unwrap_or_default(),
+            guid: self
+                .model
+                .as_ref()
+                .map(|m| m.guid.clone())
+                .unwrap_or_default(),
         }
     }
 
@@ -4762,8 +4766,14 @@ mod tests {
         assert_eq!(app.test_model().expect("model").name, "Second Farm");
 
         // Persistent $G_HISTORY recorded every loaded Farm GUID.
-        assert!(crate::history_side::entries().contains(&"1010262".to_owned()), "initial bind recorded");
-        assert!(crate::history_side::entries().contains(&"1010268".to_owned()), "import/load recorded");
+        assert!(
+            crate::history_side::entries().contains(&"1010262".to_owned()),
+            "initial bind recorded"
+        );
+        assert!(
+            crate::history_side::entries().contains(&"1010268".to_owned()),
+            "import/load recorded"
+        );
 
         // Cross-editor handoff: an Item GUID from the Farm editor queues the
         // GUID and requests the Item editor.
