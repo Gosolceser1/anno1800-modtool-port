@@ -38,9 +38,7 @@ use crate::infomsg_ui::COL_BACK;
 use crate::load_helpers::show_guid;
 use crate::loader::{CatalogLoader, LoadTarget, LoadedCatalog, LoaderEvent, load_object};
 use crate::menu_panel::{self, MenuPanel, PanelHost, PanelObject, menu_use, set_rows_mode};
-use crate::model_viewer::{
-    ModelViewer, ModelViewerOptions, model_viewer_button_image, open_model_viewer,
-};
+use crate::model_viewer;
 use crate::native::{
     CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages, status,
 };
@@ -124,7 +122,6 @@ pub struct PublicApp {
     yard_start: usize,
     yard_selected: Option<usize>,
     current_icon: Option<String>,
-    model_viewer: Option<ModelViewer>,
     menu_panel: MenuPanel,
     picker_seam: PickerSeam,
     quick_root_override: Option<PathBuf>,
@@ -202,7 +199,6 @@ impl PublicApp {
             yard_start: 0,
             yard_selected: None,
             current_icon: None,
-            model_viewer: None,
             menu_panel: MenuPanel::default(),
             picker_seam: PickerSeam::default(),
             quick_root_override: None,
@@ -238,11 +234,7 @@ impl PublicApp {
         self.form.listview_set_column_width("$LTARGETLIST", 0, 290);
         self.form.fit_amount_fonts();
         self.form.set_text("$LBAPPTITLE", "");
-        self.form.set_image(
-            "$BTMODELVIEW",
-            &self.resources,
-            model_viewer_button_image(false),
-        );
+        model_viewer::bind_button(&self.form, "$BTMODELVIEW", &self.resources);
         crate::trigger_panel::show(&self.form, &self.resources, &self.trigger);
         self.show_family("");
         self.with_panel(|panel, host| panel.reload(host));
@@ -338,9 +330,6 @@ impl PublicApp {
             }
         }
         self.quit = true;
-        if let Some(mut viewer) = self.model_viewer.take() {
-            viewer.close();
-        }
         self.write_report();
         crate::app::remember_editor_session(self.form.hwnd, self.lang);
         self.next_editor
@@ -385,9 +374,6 @@ impl PublicApp {
     }
 
     fn dispatch(&mut self, event: UiEvent) {
-        if self.dispatch_model_viewer(event) {
-            return;
-        }
         if self.history_event(&event) {
             return;
         }
@@ -429,31 +415,6 @@ impl PublicApp {
         }
     }
 
-    /// Route events for the in-process model viewer (`$BTMODELVIEW`): events
-    /// of the viewer window and `Esc` close it; closing drops the window and
-    /// resets the button image.
-    fn dispatch_model_viewer(&mut self, event: UiEvent) -> bool {
-        let Some(viewer) = self.model_viewer.as_mut() else {
-            return false;
-        };
-        let hwnd = viewer.hwnd() as isize;
-        let targets_viewer = event.window() == hwnd;
-        let escape = matches!(event, UiEvent::Key { vk: 0x1B, .. });
-        if targets_viewer || escape {
-            let closed = viewer.handle_event(event);
-            if closed || viewer.is_closed() {
-                self.model_viewer = None;
-                self.form.set_image(
-                    "$BTMODELVIEW",
-                    &self.resources,
-                    model_viewer_button_image(false),
-                );
-            }
-            return true;
-        }
-        false
-    }
-
     /// `CHECKKEYBOARD` (52123)
     fn handle_key(&mut self, vk: u32, ctrl: bool) {
         if !crate::settings_ui::shortcut_allowed(&self.resources, vk, ctrl) {
@@ -466,7 +427,7 @@ impl PublicApp {
             0x73 => self.request_editor(EditorKind::Item),
             0x74 => self.request_editor(EditorKind::Vehicle),
             0x75 /* F6 */ => {}
-            0x76 => self.toggle_model_viewer(),
+            0x76 => self.toggle_model_viewer("$IGUID"),
             0x77 => self.open_xml_search_dialog(),
             0x78 => self.import_object(),
             0x79 /* F10 */ => self.export(),
@@ -640,18 +601,18 @@ impl PublicApp {
             "$IPICKINGASSETLOAD" => self.load_named("$IPICKINGASSETGUID"),
             "$IWAREHOUSENEXT" => self.load_named("$IWAREHOUSEUPGRADEGUID"),
             "$BTMODEL" => {
-                let current = self.form.text("$IMODELGUID");
                 if let Some(guid) = pick_model(
                     &mut self.picker_seam,
                     self.form.hwnd,
                     self.lang,
                     &self.resources,
-                    Some(current.trim()).filter(|guid| !guid.is_empty()),
+                    self.loaded.as_ref(),
+                    &self.texts,
                 ) {
                     self.set_model_guid(&guid);
                 }
             }
-            "$BTMODELVIEW" => self.toggle_model_viewer(),
+            "$BTMODELVIEW" => self.toggle_model_viewer("$IMODELGUID"),
             "$BTMODELDEF" => {
                 if let Some(guid) = self.source_guid() {
                     self.set_model_guid(&guid);

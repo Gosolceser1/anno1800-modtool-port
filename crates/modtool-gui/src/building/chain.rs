@@ -144,15 +144,7 @@ impl BuildingApp {
     /// button does nothing in the original Farm editor, because an empty case
     /// stands before it (71889).
     pub(super) fn convert_region(&mut self) {
-        let workforce: Vec<String> = self
-            .resources
-            .editor_files
-            .as_deref()
-            .map(|files| crate::picker_support::list_cache_entries_in(files, "_lWorkforce"))
-            .unwrap_or_default()
-            .into_iter()
-            .map(|entry| entry.guid)
-            .collect();
+        let workforce = crate::picker_support::workforce(&self.resources);
         let Some(model) = self.model.as_mut() else {
             return;
         };
@@ -163,7 +155,7 @@ impl BuildingApp {
         let old = [0, 1].map(|slot: usize| model.maintenance[slot].guid.clone());
         let mut shown = None;
         for (slot, old) in old.iter().enumerate() {
-            let (guid, participant) = workforce_for_region(old, &region, &workforce);
+            let (guid, participant) = modtool_features::guid::workforce_for_region(old, &region, &workforce);
             if let Some(index) = participant {
                 self.quick_edit(index);
                 shown = Some(index);

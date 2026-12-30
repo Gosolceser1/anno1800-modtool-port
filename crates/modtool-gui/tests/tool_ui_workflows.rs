@@ -325,7 +325,7 @@ fn effect_list_creation_packaging_and_reopen_roundtrip() {
         "the composed GETUSERVALUES prompt was dropped"
     );
 
-    let folder = mods_root.join("lst_workflow_list");
+    let folder = mods_root.join("_lst_workflow_list");
     assert!(folder.is_dir(), "packaged mod folder {}", folder.display());
     let assets_path = folder.join("data/config/export/main/asset/assets.xml");
     let assets_xml = fs::read_to_string(&assets_path).unwrap();
@@ -363,27 +363,7 @@ fn effect_list_creation_packaging_and_reopen_roundtrip() {
     assert_eq!(targets, vec!["500", "200", "300"]);
     drop(dialog);
 
-    // Reopen round-trip: an editor would pick the packaged assets.xml up from
-    // the `_lEffects` cache (`EFFECTLISTTOARRAY` copies it there; the port
-    // leaves cache copies to the editor). Copy it under the saved GUID name,
-    // then load it through `$BTLOADLIST`.
-    fs::copy(
-        &assets_path,
-        editor_files
-            .join("_lEffects")
-            .join("1400000000 [Workflow List_MOD].xml"),
-    )
-    .unwrap();
-    assert_eq!(
-        read_effect_targets(
-            &editor_files
-                .join("_lEffects")
-                .join("1400000000 [Workflow List_MOD].xml")
-        )
-        .unwrap(),
-        vec!["500", "200", "300"]
-    );
-
+    // The saved list can be loaded right away.
     let mut reopened =
         EffectListDialog::open(parent.hwnd, Lang::English, &resources, &options).unwrap();
     owner_cell.set(reopened.form.hwnd as isize);

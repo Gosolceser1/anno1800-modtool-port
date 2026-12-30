@@ -9,7 +9,6 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Instant;
 
-pub use modtool_features::buildmenu::IconTable;
 use modtool_features::settings::{
     ABOUT_HELP_ANCHOR, APP_ROOT_ENV, APP_VERSION, AboutToggle, AnnoPathSelection, AppPaths,
     BaseGuidValidation, CargoEntry, FirstRunOutcome, FirstRunSetup, FirstRunValidation, FleetKind,
@@ -22,8 +21,8 @@ use modtool_features::settings::{
     show_first_run, update_global_lv, update_maintenance, validate_base_guid_input,
 };
 pub use modtool_features::settings::{
-    GUID_RELEASED_SUFFIX, ReleaseUnusedGuidsOutcome, TempMenuOutcome, UnderscoreModsOutcome,
-    create_temp_menu, execute_release_unused_guids, execute_underscore_mods,
+    GUID_RELEASED_SUFFIX, ReleaseUnusedGuidsOutcome, UnderscoreModsOutcome,
+    execute_release_unused_guids, execute_underscore_mods,
     path_in_shipped_distribution,
 };
 use modtool_features::translation::Language;
@@ -1194,26 +1193,6 @@ impl AboutOutcome {
     ) -> Result<Option<AboutRestartRequest>, SettingsError> {
         take_restart_request(self, app_dir)
     }
-}
-
-/// Convenience wrapper around [`create_temp_menu`] using the persisted
-/// [`Settings`] (`game_path`, `modtool_first`, `use_global_menu`), suitable
-/// for `_STARTUP` 43079 and for hosts that run the `CREATETEMPMENU` refresh
-/// after a restart. `menu_id`/`icons` compose the preview when supplied.
-pub fn create_temp_menu_for_settings(
-    app_dir: &Path,
-    settings: &Settings,
-    menu_id: Option<&str>,
-    icons: &IconTable,
-) -> Result<TempMenuOutcome, SettingsError> {
-    create_temp_menu(
-        app_dir,
-        &settings.game_path,
-        settings.modtool_first,
-        settings.use_global_menu,
-        menu_id,
-        icons,
-    )
 }
 
 /// Result of honoring a requested restart (`RELOADAPP`, 65744–65749).

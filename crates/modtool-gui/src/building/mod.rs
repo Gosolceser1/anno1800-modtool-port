@@ -35,9 +35,7 @@ use crate::history_side::HistoryHost;
 use crate::load_helpers::{object_file, show_guid};
 use crate::loader::{CatalogLoader, LoadTarget, LoadedCatalog, LoaderEvent, load_object};
 use crate::menu_panel::{self, MenuPanel, PanelHost, PanelObject, menu_use, set_rows_mode};
-use crate::model_viewer::{
-    ModelViewer, ModelViewerOptions, model_viewer_button_image, open_model_viewer,
-};
+use crate::model_viewer;
 use crate::native::{
     CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages, status,
 };
@@ -193,7 +191,6 @@ pub struct BuildingApp {
     current_icon: Option<String>,
     /// `$ODICTINPUTS` / `$ODICTOUTPUTS`
     chain_index: Option<FactoryIndex>,
-    model_viewer: Option<ModelViewer>,
     picker_seam: PickerSeam,
     quick_root_override: Option<PathBuf>,
     export_root_override: Option<PathBuf>,
@@ -407,7 +404,6 @@ impl BuildingApp {
             model: None,
             current_icon: None,
             chain_index: None,
-            model_viewer: None,
             picker_seam: PickerSeam::default(),
             quick_root_override: None,
             export_root_override: None,
@@ -434,6 +430,7 @@ impl BuildingApp {
 
     /// The lists and the state before the first object (71801-71829, 72304).
     fn initialise_controls(&mut self) {
+        model_viewer::bind_button(&self.form, "$BTMODELVIEW", &self.resources);
         self.fertility_items = fertility_combo_items(
             self.resources.editor_files.as_deref(),
             &self.texts,
@@ -509,9 +506,6 @@ impl BuildingApp {
                     break;
                 }
             }
-        }
-        if let Some(mut viewer) = self.model_viewer.take() {
-            viewer.close();
         }
         self.write_report();
         crate::app::remember_editor_session(self.form.hwnd, self.lang);

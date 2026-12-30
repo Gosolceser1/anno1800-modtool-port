@@ -1008,7 +1008,7 @@ fn overwrite_confirmation_yes_no_and_safe_default() {
         result
             .warnings
             .iter()
-            .any(|warning| warning.contains("not configured")),
+            .any(|warning| warning.contains("not installed")),
         "Install checked with no mods_dir reports honestly: {:?}",
         result.warnings
     );

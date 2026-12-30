@@ -397,16 +397,19 @@ impl BuildingModel {
                 .take(2)
                 .enumerate()
             {
-                maintenance[index] = CostSlot {
-                    guid: document
-                        .child_text(item, "Product")
+                let text = |name| {
+                    document
+                        .child_text(item, name)
                         .map(|text| text.trim().to_owned())
-                        .unwrap_or_default(),
-                    amount: document
-                        .child_text(item, "Amount")
-                        .map(|text| text.trim().to_owned())
-                        .unwrap_or_default(),
+                        .unwrap_or_default()
                 };
+                // 51249
+                if !text("Product").is_empty() {
+                    maintenance[index] = CostSlot {
+                        guid: text("Product"),
+                        amount: text("Amount"),
+                    };
+                }
             }
         }
         let influence_cost_type =
@@ -428,8 +431,10 @@ impl BuildingModel {
             .parse::<i64>()
             .unwrap_or(0)
             == 1;
-        let irrigation_enabled =
-            text_at(&["Values", "ModuleOwner", "EnableIrrigationFertilizer"]) == "1";
+        // 51485
+        let irrigation_enabled = text_at(&["Values", "ModuleOwner", "EnableIrrigationFertilizer"])
+            == "1"
+            && has(&["Values", "ModuleOwner", "IrrigationLevelsWorking"]);
         let irrigation = irrigation_enabled
             && !text_at(&["Values", "ModuleOwner", "IrrigationLevelsWorking"]).contains("NoWater");
         let irrigation_profit = irrigation_enabled
@@ -518,18 +523,11 @@ impl BuildingModel {
             .iter()
             .position(|(id, _)| !id.is_empty() && *id == work_area)
             .unwrap_or(0);
-        let chain_guid = {
-            let value = text_at(&["ModTool", "ModToolProductionChain"]);
-            if value.is_empty() {
-                if kind == BuildingKind::Factory {
-                    free_guid(loaded)
-                } else {
-                    guid.clone()
-                }
-            } else {
-                value
-            }
-        };
+        // Without one the editor asks the menus, then takes a free one (51034).
+        let mut chain_guid = text_at(&["ModTool", "ModToolProductionChain"]);
+        if chain_guid.is_empty() && kind == BuildingKind::Farm {
+            chain_guid.clone_from(&guid);
+        }
 
         let effect_rows = effect_rows_for(editor_files, &guid, texts, lang);
 

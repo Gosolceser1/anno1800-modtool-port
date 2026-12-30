@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use modtool_gui::form::{Lang, WindowSpec};
 use modtool_gui::native::{CreateOptions, NativeForm, UiEvent};
+use modtool_gui::model_viewer;
 use modtool_gui::quickload::{
     QuickLoad, QuickLoadEnv, pick_import_object_preview_with, pick_import_object_with,
     pick_quickload_preview_with, pick_quickload_with, quickload_filter_list_path, quickload_memory,
@@ -730,73 +731,24 @@ fn quickload_f_keys_categories_and_model_viewer_toggle() {
     assert_eq!(ql.tag, 2);
     assert_eq!(ql.items.len(), 1);
 
-    // F7 toggles the native in-process ModelViewer for the selected item.
-    // Reset the per-thread tag memory so the explicit tag 1 (Basics -> Fish)
-    // is not overridden by the remembered tag 2 recorded above.
+    // F7 and the button open or close the model viewer; the button shows it.
     reset_quickload_memory();
     let mut ql = open_with(dir.path(), "#_pProducts", 1, 0, &texts, &resources);
-    assert_eq!(ql.selected_guid.as_deref(), Some("1010200"));
-    let button = ql
-        .form
-        .hwnd_by_var("$Q_TOGGLE_MODEL")
-        .expect("model toggle button");
-    let off_image = unsafe { SendMessageW(button, BMP_GETIMAGE, 0, 0) };
-    assert_ne!(off_image, 0, "initial disabled bitmap is loaded");
-    assert_eq!(ql.toggle_model_button_image(), "bt_modelview_d.bmp");
-    assert!(!ql.model_viewer_active());
+    let button = ql.form.hwnd_by_var("$Q_TOGGLE_MODEL").unwrap();
+    let picture = || unsafe { SendMessageW(button, BMP_GETIMAGE, 0, 0) };
+    let off = picture();
+    assert_ne!(off, 0);
     assert!(!ql.handle_event(key_event(F7), &env));
-    assert!(!ql.done);
-    assert!(ql.model_viewer_active());
-    assert_eq!(ql.toggle_model_button_image(), "bt_modelview.bmp");
-    let viewer_hwnd = {
-        let viewer = ql.model_viewer.as_ref().expect("model viewer open");
-        assert!(viewer.is_visible());
-        assert_eq!(viewer.model_guid, "1010200");
-        assert_eq!(viewer.model_name, "Fish");
-        viewer.hwnd()
-    };
-    let on_image = unsafe { SendMessageW(button, BMP_GETIMAGE, 0, 0) };
-    assert_ne!(on_image, 0);
-    assert_ne!(on_image, off_image, "button bitmap switches to active");
-    // F7 again closes the viewer.
-    assert!(!ql.handle_event(key_event(F7), &env));
-    assert!(!ql.model_viewer_active());
-    assert!(ql.model_viewer.is_none());
-    assert_eq!(unsafe { IsWindow(viewer_hwnd) }, 0);
-    assert_eq!(ql.toggle_model_button_image(), "bt_modelview_d.bmp");
-    let off_again = unsafe { SendMessageW(button, BMP_GETIMAGE, 0, 0) };
-    assert_ne!(off_again, 0);
-    assert_ne!(off_again, on_image);
-
-    // $Q_TOGGLE_MODEL click opens; a Close event addressed to the viewer
-    // window is forwarded and does not finish QuickLoad.
+    assert!(model_viewer::is_open());
+    assert!(![0, off].contains(&picture()));
     assert!(!click(&mut ql, "$Q_TOGGLE_MODEL", &env));
-    assert!(ql.model_viewer_active());
-    let viewer_hwnd = ql.model_viewer.as_ref().expect("viewer").hwnd();
-    assert!(!ql.handle_event(
-        UiEvent::Close {
-            window: viewer_hwnd as isize,
-        },
-        &env
-    ));
-    assert!(ql.model_viewer.is_none());
-    assert!(!ql.done);
-    assert_eq!(ql.toggle_model_button_image(), "bt_modelview_d.bmp");
-
-    // Cancel closes an open viewer together with QuickLoad.
+    assert!(!model_viewer::is_open());
+    // It stays open without QuickLoad.
     assert!(!click(&mut ql, "$Q_TOGGLE_MODEL", &env));
-    let viewer_hwnd = ql.model_viewer.as_ref().expect("viewer").hwnd();
     assert!(click(&mut ql, "$CANCEL", &env));
-    assert!(ql.done && !ql.accepted);
-    assert!(ql.model_viewer.is_none());
-    assert_eq!(unsafe { IsWindow(viewer_hwnd) }, 0);
-
-    // Dropping QuickLoad closes a still-open viewer.
-    let mut ql = open_with(dir.path(), "#_pProducts", 1, 0, &texts, &resources);
-    assert!(!ql.handle_event(key_event(F7), &env));
-    let viewer_hwnd = ql.model_viewer.as_ref().expect("viewer").hwnd();
     drop(ql);
-    assert_eq!(unsafe { IsWindow(viewer_hwnd) }, 0);
+    assert!(model_viewer::is_open());
+    model_viewer::close();
 }
 
 #[test]
@@ -818,9 +770,6 @@ fn quickload_btsearch_opens_native_filterxml_and_returns_results() {
 
     // Cancel in F54 closes QuickLoad with no result (`FILTERXML()` 0 -> "").
     let mut ql = open_with(dir.path(), "#_pProducts", 1, 0, &texts, &resources);
-    // An open model viewer is closed before the search dialog opens.
-    assert!(!ql.handle_event(key_event(F7), &env));
-    let viewer_hwnd = ql.model_viewer.as_ref().expect("viewer").hwnd();
     let ql_hwnd = ql.form.hwnd;
     let ql_raw = ql_hwnd as isize;
     let driver = std::thread::spawn(move || {
@@ -837,8 +786,6 @@ fn quickload_btsearch_opens_native_filterxml_and_returns_results() {
     driver.join().unwrap();
     assert!(finished);
     assert!(ql.done && !ql.accepted && ql.result.is_none());
-    assert!(ql.model_viewer.is_none());
-    assert_eq!(unsafe { IsWindow(viewer_hwnd) }, 0);
     assert_eq!(unsafe { IsWindowEnabled(ql_hwnd) }, 1, "parent re-enabled");
     assert!(
         ql.notices

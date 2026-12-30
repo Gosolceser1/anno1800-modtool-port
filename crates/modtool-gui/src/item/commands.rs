@@ -78,6 +78,10 @@ impl ItemApp {
             0x72 => self.request_editor(EditorKind::Factory),
             0x74 => self.request_editor(EditorKind::Vehicle),
             0x75 /* F6 */ => self.request_editor(EditorKind::Public),
+            0x76 /* F7 */ => {
+                let guid = self.form.text("$IGUID");
+                crate::model_viewer::toggle(self.lang, &self.resources, &self.texts, &guid, 4);
+            }
             0x77 => self.open_xml_search_dialog(),
             0x78 => self.import_object(),
             0x79 /* F10 */ => self.export(),
