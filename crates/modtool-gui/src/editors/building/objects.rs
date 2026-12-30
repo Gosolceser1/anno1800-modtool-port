@@ -59,6 +59,14 @@ impl BuildingApp {
         crate::windows::effectlist_ui::show_contents(self.form.hwnd, &self.icons(), &rows);
     }
 
+    /// The editor buttons and F1 to F6: the open editor stays as it is
+    /// (`CHECKDEFBUTTONS` 72202-72251, `CHECKGLOBALSWITCH` 52058).
+    pub(super) fn switch_editor(&mut self, editor: EditorKind) {
+        if editor != self.editor_kind() {
+            self.request_editor(editor);
+        }
+    }
+
     /// Open another editor, or this one again.
     pub(super) fn request_editor(&mut self, editor: EditorKind) {
         self.save_quick_state();
