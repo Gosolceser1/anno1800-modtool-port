@@ -4,7 +4,7 @@ use super::*;
 
 /// A new language file (53860-53864).
 const EMPTY_TEXTS: &str = "<?xml version=\"1.0\"?><ModOps>\r\n\
-    <ModOp Type=\"add\" Path=\"/TextExport/Texts\">\r\n\r\n</ModOp>\r\n</ModOps>";
+    <ModOp Type=\"add\" Path=\"/TextExport/Texts\">\r\n</ModOp>\r\n</ModOps>";
 
 /// `ADDGUITEXT($MODNAME, $GUID, $TEXT, $ROOT)` (53852–53874).
 ///
