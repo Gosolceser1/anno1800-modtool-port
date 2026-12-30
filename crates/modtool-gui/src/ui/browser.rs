@@ -47,7 +47,7 @@ const LOCATION: usize = 30;
 
 /// The control itself goes away together with its window.
 #[derive(Debug)]
-pub struct Browser(*mut c_void);
+pub struct Browser(*mut c_void, HWND);
 
 impl Browser {
     pub fn open(parent: HWND, area: Rect) -> Option<Self> {
@@ -77,8 +77,13 @@ impl Browser {
             let query: QueryInterface = std::mem::transmute(method(control, QUERY_INTERFACE));
             let found = query(control, &WEB_BROWSER, &mut browser) == 0;
             method(control, RELEASE)(control);
-            found.then_some(Self(browser))
+            found.then_some(Self(browser, host))
         }
+    }
+
+    /// The window that holds the page.
+    pub fn window(&self) -> HWND {
+        self.1
     }
 
     /// Shows `chapter`, a mark in the file `page`.

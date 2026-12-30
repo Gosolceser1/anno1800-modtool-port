@@ -26,9 +26,9 @@ impl ItemApp {
         Some(model)
     }
 
-    /// The field gets or loses the focus.
-    pub fn test_focus(&mut self, var: &'static str, focus: bool) {
-        self.handle_command(var, if focus { 0x0100 } else { 0x0200 });
+    /// The field is left with another text.
+    pub fn test_leave(&mut self, var: &'static str) {
+        self.handle_command(var, 0x0200);
     }
 
     pub fn test_trigger(&self) -> &TriggerState {

@@ -63,11 +63,13 @@ pub(super) unsafe extern "system" fn wnd_proc(
                         // EN_UPDATE
                         fit_amount_font(lparam as HWND);
                     }
-                    push_event(UiEvent::Command {
-                        window: hwnd as isize,
-                        id,
-                        code,
-                    });
+                    if !is_focus_change(lparam as HWND, code) {
+                        push_event(UiEvent::Command {
+                            window: hwnd as isize,
+                            id,
+                            code,
+                        });
+                    }
                 }
                 0
             }
@@ -191,7 +193,9 @@ pub(super) unsafe extern "system" fn wnd_proc(
                 0
             }
             FOCUS_CONTROL => {
-                if GetFocus() == hwnd {
+                // Not a window that waits for a dialog.
+                let blocked = active_modal_window().is_some_and(|active| active != hwnd);
+                if GetFocus() == hwnd && !blocked {
                     focus_control(hwnd);
                 }
                 0
@@ -202,6 +206,30 @@ pub(super) unsafe extern "system" fn wnd_proc(
             }
             _ => DefWindowProcW(hwnd, msg, wparam, lparam),
         }
+    }
+}
+
+thread_local! {
+    /// The input with the keyboard and its text at that moment.
+    static FIELD_TEXT: RefCell<(isize, String)> = RefCell::default();
+}
+
+/// AutoIt reports nothing when a control gets or loses the keyboard, except an
+/// input that is left with another text (EN_KILLFOCUS here).
+fn is_focus_change(control: HWND, code: u16) -> bool {
+    match code {
+        0x0100 => {
+            let text = unsafe { window_text(control) };
+            FIELD_TEXT.set((control as isize, text));
+            true
+        }
+        0x0200 => {
+            let (field, before) = FIELD_TEXT.take();
+            field != control as isize || before == unsafe { window_text(control) }
+        }
+        // CBN_SETFOCUS, CBN_KILLFOCUS, BN_SETFOCUS, BN_KILLFOCUS
+        3 | 4 | 6 | 7 => true,
+        _ => false,
     }
 }
 
@@ -220,7 +248,7 @@ unsafe fn remember_focus(form: HWND) {
 }
 
 /// `control` gets the keyboard when the window becomes active.
-pub(super) fn keep_focus(form: HWND, control: HWND) {
+pub(crate) fn keep_focus(form: HWND, control: HWND) {
     LAST_FOCUS.with_borrow_mut(|focus| focus.insert(form as isize, control as isize));
 }
 
@@ -241,11 +269,6 @@ unsafe fn focus_control(form: HWND) {
             return;
         }
         SetFocus(control);
-        // Like the dialog manager: a plain button with the keyboard gets the
-        // frame of the default button.
-        if SendMessageW(control, WM_GETDLGCODE, 0, 0) as u32 & DLGC_UNDEFPUSHBUTTON != 0 {
-            SendMessageW(control, BM_SETSTYLE, 1 /* BS_DEFPUSHBUTTON */, 1);
-        }
     }
 }
 

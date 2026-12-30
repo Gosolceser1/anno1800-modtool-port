@@ -132,8 +132,6 @@ pub struct ItemApp {
     trigger: TriggerState,
     /// `$RESFIELD` of the target list.
     residents: Residents,
-    /// `$ISUPPLYAMOUNT` when it got the focus.
-    supply_before: String,
     /// List and row under the mouse.
     hovered: Option<(&'static str, usize)>,
     current_icon: Option<String>,
@@ -209,7 +207,6 @@ impl ItemApp {
                 ..TriggerState::default()
             },
             residents: Residents::default(),
-            supply_before: String::new(),
             hovered: None,
             current_icon: None,
             preview: None,

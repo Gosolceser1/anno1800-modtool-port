@@ -149,11 +149,8 @@ impl ItemApp {
                     self.form.set_text("$IPOWERDISTANCE", &distance);
                 }
             }
-            // EN_SETFOCUS, EN_KILLFOCUS: a changed supply calculates (72961).
-            (0x0100, "$ISUPPLYAMOUNT") => self.supply_before = self.form.text(var),
-            (0x0200, "$ISUPPLYAMOUNT") if self.form.text(var) != self.supply_before => {
-                self.calculate();
-            }
+            // The field was left with another number (72908).
+            (0x0200, "$ISUPPLYAMOUNT") => self.calculate(),
             _ => {}
         }
     }

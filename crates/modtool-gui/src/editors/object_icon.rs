@@ -235,9 +235,20 @@ fn blended(
 /// `GUICTRLSETPNG` with a `res` picture, for windows without game data.
 pub(crate) fn show_res_picture(resources: &Resources, form: &NativeForm, var: &str, file: &str) {
     let file = resources.res_file(file);
+    show_picture(resources, form, var, file.as_deref(), DEFAULT_BACKDROP);
+}
+
+/// Any picture file on a backdrop, in the size of the control.
+pub(crate) fn show_picture(
+    resources: &Resources,
+    form: &NativeForm,
+    var: &str,
+    file: Option<&Path>,
+    backdrop: &str,
+) {
     let image = form
         .control_size(var)
-        .and_then(|size| blended(resources, file.as_deref(), DEFAULT_BACKDROP, size));
+        .and_then(|size| blended(resources, file, backdrop, size));
     if let Some(image) = image {
         form.set_image_rgba(var, &image);
     }
