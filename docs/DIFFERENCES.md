@@ -14,6 +14,7 @@ original that would lose work or show something wrong. Numbers are lines of
 - Names and translations are rebuilt after a change of the language (43323).
 - An effect list that contains itself no longer hangs the program.
 - Cancelling the object picker of a trigger changes nothing.
+- Cancelling "Load" in the history window keeps the list. The original empties it (58530).
 - Save is disabled for names that cannot be a folder name.
 - The own mod is not reported as a second user of its own GUID.
 
@@ -51,6 +52,7 @@ original that would lose work or show something wrong. Numbers are lines of
 - The split of the game files keeps values that `AssetSplit.exe` loses: it replaces the first `<Item>` instead of the numbered one, for example the first accuracy of 62 ships.
 - `CreateCache.exe` compares numbers by "contains" and so drops some; the port compares them as a whole.
 - The translation window keeps its file readable. The original loses the line `<Translations>`.
+- The translation window also lists the four texts with `|`; the original leaves them out.
 - "Create icon library" shows nothing when it is done (52234), as the original does.
 
 ## Help
