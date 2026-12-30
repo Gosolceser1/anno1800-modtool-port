@@ -113,11 +113,11 @@ pub(super) fn build_blocker_block(dimensions: ModelDimensions, newline: &str) ->
         lines.push("    <Position>".to_owned());
         lines.push(format!(
             "      <xf>{}</xf>",
-            ModelDimensions::format_value(xf)
+            modtool_core::autoit::number_text(xf)
         ));
         lines.push(format!(
             "      <zf>{}</zf>",
-            ModelDimensions::format_value(zf)
+            modtool_core::autoit::number_text(zf)
         ));
         lines.push("    </Position>".to_owned());
     }

@@ -895,8 +895,12 @@ fn native_style_rules_match_autoit_documentation() {
     );
     // Updown: UDS_ALIGNLEFT|UDS_SETBUDDYINT.
     assert_eq!(native_style(spec("I0140")), 0xA | 0x5000_0000);
-    // ListView $LPRODUCTLISTS: LVS_REPORT|LVS_SHOWSELALWAYS|LVS_SORTASCENDING.
-    assert_eq!(native_style(spec("I0051")), 25 | 0x1 | 0x5000_0000);
+    // ListView $LPRODUCTLISTS: LVS_REPORT|LVS_SHOWSELALWAYS|LVS_SORTASCENDING. WS_TABSTOP is
+    // not in the documentation, but the running original has it.
+    assert_eq!(
+        native_style(spec("I0051")),
+        25 | 0x1 | 0x10000 | 0x5000_0000
+    );
     assert_eq!(listview_exstyle(spec("I0051")), 0x20);
     // Clone button: BS_PUSHBUTTON with WS_TABSTOP.
     assert_eq!(native_style(spec("I0165")), 0x5001_0000);

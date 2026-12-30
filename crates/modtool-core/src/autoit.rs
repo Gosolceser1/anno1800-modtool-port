@@ -1,25 +1,28 @@
 //! AutoIt's own rules for numbers and text files. The expected values in the tests come from the
 //! AutoIt interpreter of the original program.
 
-/// `Int(text)`: the whole number at the start of a text, 0 without one.
+/// `Int(text)`: the whole number at the start of a text, 0 without one. "0x1F" counts only if
+/// nothing else is there; up to eight hex digits are a signed 32-bit number.
 pub fn autoit_int(text: &str) -> i64 {
+    if let Some(hex) = text.strip_prefix("0x").or(text.strip_prefix("0X")) {
+        let bits = u64::from_str_radix(hex, 16).unwrap_or(0);
+        return match hex.len() {
+            0..=8 => i64::from(bits as u32 as i32),
+            _ => bits as i64,
+        };
+    }
     let text = text.trim_start();
-    let (negative, digits) = match text.as_bytes().first() {
-        Some(b'-') => (true, &text[1..]),
-        Some(b'+') => (false, &text[1..]),
-        _ => (false, text),
+    let (sign, digits) = match text.as_bytes().first() {
+        Some(b'-') => (-1, &text[1..]),
+        Some(b'+') => (1, &text[1..]),
+        _ => (1, text),
     };
-    let (radix, digits) = match digits.strip_prefix("0x") {
-        Some(hex) => (16, hex),
-        None => (10, digits),
-    };
-    let sign = if negative { -1 } else { 1 };
     digits
         .chars()
-        .map_while(|digit| digit.to_digit(radix))
+        .map_while(|digit| digit.to_digit(10))
         .fold(0_i64, |value, digit| {
             value
-                .saturating_mul(i64::from(radix))
+                .saturating_mul(10)
                 .saturating_add(sign * i64::from(digit))
         })
 }
@@ -35,16 +38,25 @@ pub fn autoit_round(value: f64) -> i64 {
     value.round() as i64
 }
 
-/// A number as text: whole numbers without a point.
+/// A decimal number as text, like C's `%.15g`: 0.1 + 0.2 is "0.3", 1e15 is "1e+015".
 pub fn number_text(value: f64) -> String {
-    if value.fract() == 0.0 && value.abs() < 9e15 {
-        return format!("{}", value as i64);
+    if !value.is_finite() {
+        let name = if value.is_nan() { "#IND" } else { "#INF" };
+        let sign = if value > 0.0 { "" } else { "-" };
+        return format!("{sign}1.{name}");
     }
-    let text = format!("{value}");
-    match text.contains(['e', 'E']) {
-        true => format!("{value:.6}"),
-        false => text,
+    let rounded = format!("{value:.14e}");
+    let (digits, exponent) = rounded.split_once('e').unwrap_or((&rounded, "0"));
+    let exponent: i32 = exponent.parse().unwrap_or(0);
+    let short = |text: &str| match text.contains('.') {
+        true => text.trim_end_matches('0').trim_end_matches('.').to_owned(),
+        false => text.to_owned(),
+    };
+    if (-4..15).contains(&exponent) {
+        return short(&format!("{value:.*}", (14 - exponent) as usize));
     }
+    let sign = if exponent < 0 { '-' } else { '+' };
+    format!("{}e{sign}{:03}", short(digits), exponent.abs())
 }
 
 /// [`decode_text`] of a file.
@@ -102,13 +114,66 @@ mod tests {
             (".5", 0),
             ("1e3", 1),
             ("0x1F", 31),
+            ("0X1F", 31),
+            ("-0x1F", 0),
+            (" 0x1F", 0),
+            ("0x1g", 0),
+            ("0xFFFFFFFF", -1),
+            ("0x1FFFFFFFFF", 137438953471),
             ("0x", 0),
+            ("\u{a0}7", 7),
             ("- 5", 0),
             ("--3", 0),
             ("99999999999999999999", i64::MAX),
             ("-99999999999999999999", i64::MIN),
         ] {
             assert_eq!(autoit_int(text), expected, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn numbers_have_fifteen_digits() {
+        for (value, expected) in [
+            (0.1, "0.1"),
+            (0.30000000000000004, "0.3"),
+            (1.1, "1.1"),
+            (2.675, "2.675"),
+            (0.00012345, "0.00012345"),
+            (0.000012345, "1.2345e-005"),
+            (123456.789, "123456.789"),
+            (1234567890123.45, "1234567890123.45"),
+            (66.6666666666666667, "66.6666666666667"),
+            (1e14, "100000000000000"),
+            (1e15, "1e+015"),
+            (123456789012345678.0, "1.23456789012346e+017"),
+            (1e16, "1e+016"),
+            (1.5e300, "1.5e+300"),
+            (-0.5, "-0.5"),
+            (-0.00001, "-1e-005"),
+            (0.0001, "0.0001"),
+            (0.1234567890123456, "0.123456789012346"),
+            (4.35, "4.35"),
+            (100000.5, "100000.5"),
+            (0.0009765625, "0.0009765625"),
+            (1e-10, "1e-010"),
+            (12345678901234.5, "12345678901234.5"),
+            (999999999999999.9, "1e+015"),
+            (9999999999999.995, "9999999999999.99"),
+            (0.1 + 0.2, "0.3"),
+            (1.0 - 0.9, "0.1"),
+            (1.1 * 3.0, "3.3"),
+            (100.0 * 1.1, "110"),
+            (0.07 * 100.0, "7"),
+            (1.0 / 49.0, "0.0204081632653061"),
+            (1.0 / 0.015, "66.6666666666667"),
+            (4.35 * 100.0, "435"),
+            (-0.0, "-0"),
+            (5.0 / 3.0 * 3.0, "5"),
+            (1.0 / 0.00125, "800"),
+            (115.0 / 100.0, "1.15"),
+            (f64::INFINITY, "1.#INF"),
+        ] {
+            assert_eq!(number_text(value), expected, "{value}");
         }
     }
 

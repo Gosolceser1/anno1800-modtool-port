@@ -63,16 +63,6 @@ impl ModelDimensions {
         let height = parse(height, DEFAULT_MODEL_HEIGHT, "height")?;
         Ok(Self { width, height })
     }
-
-    /// Format one dimension the way AutoIt converts the division result to a
-    /// string: `1.5`, `2`, `-1.5`, `-2`.
-    pub(super) fn format_value(value: f64) -> String {
-        if value == 0.0 {
-            "0".to_owned()
-        } else {
-            value.to_string()
-        }
-    }
 }
 
 /// Cleaned names computed by `CREATEMOD` (53164–53175): the icon name is
