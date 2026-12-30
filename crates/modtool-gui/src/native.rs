@@ -2375,6 +2375,21 @@ impl NativeForm {
         None
     }
 
+    /// `GUICtrlSetData` / `GUICtrlSetState` for a menu item.
+    pub fn set_menu_item(&self, menu_var: &str, item_var: &str, text: &str, enabled: bool) {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            MF_BYCOMMAND, MF_GRAYED, MF_STRING, ModifyMenuW,
+        };
+        let (Some(menu), Some(&id)) = (self.menu_for_var(menu_var), self.menu_items.get(item_var))
+        else {
+            return;
+        };
+        let state = if enabled { MF_STRING } else { MF_STRING | MF_GRAYED };
+        with_wide(text, |text| unsafe {
+            ModifyMenuW(menu, id, MF_BYCOMMAND | state, id as usize, text);
+        });
+    }
+
     /// Show a named popup menu at the cursor (or below its owner control) and
     /// return the chosen command id.
     pub fn show_menu_var(&self, menu_var: &str, at_cursor: bool) -> Option<u32> {
@@ -2703,7 +2718,11 @@ impl NativeForm {
                 return Some((spec, *hwnd));
             }
         }
-        None
+        // Buttons made in a loop have no variable of their own.
+        self.specs
+            .iter()
+            .position(|spec| spec.instance == var)
+            .and_then(|index| Some((&self.specs[index], (*self.controls.get(index)?)?)))
     }
 
     /// Install a freshly created HBITMAP on `hwnd` via `message`

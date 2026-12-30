@@ -126,6 +126,18 @@ impl GameTexts {
         }
     }
 
+    /// Add or replace the text of an object made in this program.
+    pub fn insert(&mut self, guid: impl Into<String>, text: impl Into<String>) {
+        self.map.insert(guid.into(), text.into());
+    }
+
+    /// All `(GUID, text)` entries.
+    pub fn iter(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.map
+            .iter()
+            .map(|(guid, text)| (guid.as_str(), text.as_str()))
+    }
+
     /// Whether an explicit text exists for this GUID.
     pub fn contains(&self, id: &str) -> bool {
         self.map.contains_key(id.trim())
