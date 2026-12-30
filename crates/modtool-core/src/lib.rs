@@ -11,6 +11,7 @@ pub mod files;
 pub mod hash;
 pub mod manifest;
 pub mod path;
+pub mod xml;
 
 pub use asset_xml::{
     Attribute, Diagnostic, DiagnosticKind, Document, DocumentStats, Encoding, EncodingPolicy,

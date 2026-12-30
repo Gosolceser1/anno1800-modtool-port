@@ -1,6 +1,7 @@
 //! The texts of the windows: CREATEGUITRANS, GUI_TRANSLATE, GT.
 
 use super::*;
+use modtool_core::xml::text_of;
 
 /// Backend of `CREATEGUITRANS` (44195–44214): the GUI translation dictionary
 /// plus the loaded document used by `REFRESHTRANSLIST` and the translator.

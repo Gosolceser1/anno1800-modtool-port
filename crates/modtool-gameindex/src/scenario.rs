@@ -41,6 +41,7 @@ use std::fmt;
 
 use modtool_anno::catalog::asset_definition_nodes;
 use modtool_core::asset_xml::{Document, NodeId};
+use modtool_core::xml::child_text_nonempty;
 use serde::{Serialize, Serializer};
 
 use crate::templates::TemplateCatalog;
@@ -399,22 +400,15 @@ struct ExtractedRecord {
     meta: Meta,
 }
 
-fn direct_nonempty(document: &Document, node: NodeId, name: &str) -> Option<String> {
-    document
-        .child_text(node, name)
-        .map(|text| text.trim().to_owned())
-        .filter(|text| !text.is_empty())
-}
-
 fn extract_record(document: &Document, node: NodeId) -> ExtractedRecord {
     let guid = document
         .path_text(node, &["Values", "Standard", "GUID"])
         .map(|text| text.trim().to_owned())
         .filter(|text| !text.is_empty());
-    let template = direct_nonempty(document, node, "Template");
-    let base = direct_nonempty(document, node, "BaseAssetGUID");
-    let scenario_base = direct_nonempty(document, node, "ScenarioBaseAssetGUID");
-    let deleted_base = direct_nonempty(document, node, "DeletedBaseAssetGUID");
+    let template = child_text_nonempty(document, node, "Template");
+    let base = child_text_nonempty(document, node, "BaseAssetGUID");
+    let scenario_base = child_text_nonempty(document, node, "ScenarioBaseAssetGUID");
+    let deleted_base = child_text_nonempty(document, node, "DeletedBaseAssetGUID");
     // Presence of the tag (even empty) matters for "empty number keeps the
     // inherited value"; an empty TextOverride is the same as absent.
     let name = document

@@ -2,6 +2,8 @@
 
 use super::*;
 
+use modtool_core::xml::text_of;
+
 /// Insertion-ordered string map with `DICTREPLACE` semantics: replacing an
 /// existing key removes it and appends the new value at the end, matching
 /// `Scripting.Dictionary.Remove` + `Add`.
@@ -133,14 +135,6 @@ pub(super) fn write_bytes(path: &Path, bytes: &[u8]) -> Result<(), TranslationEr
 
 pub(super) fn write_text(path: &Path, text: &str) -> Result<(), TranslationError> {
     write_bytes(path, text.as_bytes())
-}
-
-/// Text content of an element/node (entities decoded by the DOM).
-pub(super) fn text_of(document: &Document, node: NodeId) -> String {
-    document
-        .text_content(node)
-        .map(|text| text.into_owned())
-        .unwrap_or_default()
 }
 
 /// Owned content of a whitespace-only text node.

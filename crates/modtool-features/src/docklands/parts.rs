@@ -450,16 +450,6 @@ pub(super) fn remove_children_named(
     Ok(count)
 }
 
-pub(super) fn child_text_trimmed(
-    document: &Document,
-    parent: NodeId,
-    name: &str,
-) -> Option<String> {
-    document
-        .child_text(parent, name)
-        .map(|text| text.trim().to_owned())
-}
-
 fn sanitize_comment_text(raw: &str) -> String {
     let mut text: String = raw
         .chars()

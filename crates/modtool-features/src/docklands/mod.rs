@@ -35,6 +35,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use modtool_core::asset_xml::{Document, NodeId, NodeKind, XmlError};
+pub(crate) use modtool_core::xml::child_text_trimmed;
 use modtool_mods::{ASSETS_XML_RELATIVE_PATH, Guid, GuidError, GuidRegistry};
 use thiserror::Error;
 
