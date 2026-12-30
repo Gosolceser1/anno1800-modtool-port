@@ -656,7 +656,6 @@ impl MenuPanel {
             if let Some(loaded) = host.loaded.as_deref_mut() {
                 loaded.refresh_mods();
             }
-            add_custom_names(host.texts, &layout, host.lang);
             host.update_menus();
             self.reload(host);
         }

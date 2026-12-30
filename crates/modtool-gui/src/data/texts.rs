@@ -24,8 +24,7 @@ impl GameTexts {
         self.map.read().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Parse a `texts_<lang>.xml` file (`<TextExport><Texts><Text><GUID>..</GUID>
-    /// <Text>..</Text></Text>`).
+    /// Parse a `texts_<lang>.xml` file of the game or of a mod (44538-44544).
     pub fn load(path: &Path) -> Result<Self, String> {
         let file =
             File::open(path).map_err(|error| format!("cannot open {}: {error}", path.display()))?;
@@ -36,12 +35,16 @@ impl GameTexts {
         let mut stack: Vec<Vec<u8>> = Vec::new();
         let mut guid = String::new();
         let mut text = String::new();
-        let attr = |stack: &[Vec<u8>], suffix: &[&[u8]]| -> bool {
-            stack.len() >= suffix.len()
-                && stack[stack.len() - suffix.len()..]
-                    .iter()
-                    .zip(suffix)
-                    .all(|(a, b)| a.as_slice() == *b)
+        // `//Text[GUID]`: below `TextExport` in the game, below `ModOp` in mods.
+        let entry = |stack: &[Vec<u8>]| -> bool {
+            let mut open = stack.iter().rev();
+            open.next().is_some_and(|name| name == b"Text")
+                && open.next().is_none_or(|parent| parent != b"Text")
+        };
+        let inside = |stack: &[Vec<u8>], name: &[u8]| -> bool {
+            stack
+                .split_last()
+                .is_some_and(|(last, parents)| last == name && entry(parents))
         };
         loop {
             buffer.clear();
@@ -49,17 +52,13 @@ impl GameTexts {
                 Ok(Event::Start(element)) => {
                     let name = element.name().as_ref().to_vec();
                     stack.push(name);
-                    if attr(&stack, &[b"TextExport", b"Texts", b"Text"]) {
+                    if entry(&stack) {
                         guid.clear();
                         text.clear();
                     }
                 }
                 Ok(Event::End(element)) => {
-                    let name = element.name().as_ref().to_vec();
-                    if name == b"Text"
-                        && stack.len() == 3
-                        && attr(&stack, &[b"TextExport", b"Texts", b"Text"])
-                    {
+                    if element.name().as_ref() == b"Text" && entry(&stack) {
                         let g = guid.trim().to_owned();
                         if !g.is_empty() {
                             // First occurrence wins, like the original cache load
@@ -72,22 +71,18 @@ impl GameTexts {
                     stack.pop();
                 }
                 Ok(Event::Text(value)) => {
-                    if stack.last().is_some_and(|name| name == b"GUID")
-                        || attr(&stack, &[b"TextExport", b"Texts", b"Text", b"Text"])
-                    {
-                        let unescaped = value
-                            .unescape()
-                            .map(|cow| cow.into_owned())
-                            .unwrap_or_default();
-                        if stack.last().is_some_and(|name| name == b"GUID") {
-                            guid.push_str(&unescaped);
-                        } else {
-                            text.push_str(&unescaped);
-                        }
+                    let unescaped = value
+                        .unescape()
+                        .map(|cow| cow.into_owned())
+                        .unwrap_or_default();
+                    if inside(&stack, b"GUID") {
+                        guid.push_str(&unescaped);
+                    } else if inside(&stack, b"Text") {
+                        text.push_str(&unescaped);
                     }
                 }
                 Ok(Event::CData(value)) => {
-                    if attr(&stack, &[b"TextExport", b"Texts", b"Text", b"Text"]) {
+                    if inside(&stack, b"Text") {
                         text.push_str(&String::from_utf8_lossy(value.as_ref()));
                     }
                 }
@@ -241,6 +236,27 @@ mod tests {
         assert_eq!(texts.text_for_id("302"), "Goods & Production Buildings");
         assert_eq!(texts.text_for_id("999"), "ZeroWidth");
         assert_eq!(texts.text_for_id("1000"), "CData & Text");
+    }
+
+    /// A mod adds its texts below `ModOp`; a text without a number is a change
+    /// of a game text and has no object.
+    #[test]
+    fn texts_of_a_mod_replace_those_of_the_game() {
+        let (_temp, path) = write_texts(
+            "texts_english.xml",
+            "<?xml version=\"1.0\"?><ModOps>\r\n<ModOp Type=\"add\" Path=\"/TextExport/Texts\">\r\n\
+             <Text>\r\n<GUID>1400000003</GUID>\r\n<Text>My menu</Text>\r\n</Text>\r\n\
+             <Text><GUID>7</GUID><Text>[AssetData(1400000003) Text]</Text></Text>\r\n</ModOp>\r\n\
+             <ModOp Type=\"replace\" Path=\"/TextExport/Texts/Text[GUID='8']/Text\"><Text>x</Text></ModOp>\
+             </ModOps>",
+        );
+        let texts = GameTexts::default();
+        texts.insert("7", "Old");
+        texts.overlay(&path).unwrap();
+        texts.overlay(&path).unwrap();
+        assert_eq!(texts.text_for_id("1400000003"), "My menu");
+        assert_eq!(texts.text_for_id("7"), "My menu");
+        assert_eq!(texts.len(), 2);
     }
 
     #[test]

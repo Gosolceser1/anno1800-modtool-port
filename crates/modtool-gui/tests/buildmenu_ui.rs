@@ -184,6 +184,29 @@ fn a_new_menu_is_saved_exported_and_unhooked() {
     assert_eq!(window.form.listview_count(LIST), 0);
 }
 
+/// The icon is the one of the editor (43737), and the name of the new menu is
+/// known to the rest of the program at once.
+#[test]
+fn a_menu_of_the_open_factory_takes_its_icon_and_name() {
+    let fixture = Fixture::new(Lang::English);
+    let folder = fixture.layout().modgraphics_dir().join("data");
+    fs::create_dir_all(&folder).unwrap();
+    let icon = folder.join("icon_shown.png");
+    fs::write(&icon, b"png").unwrap();
+    let mut window = fixture
+        .open(CustomWindowOptions {
+            force_guid: Some(FACTORY.to_owned()),
+            current_icon: icon.to_string_lossy().into_owned(),
+            ..options(CustomAssetKind::Menu, false)
+        })
+        .unwrap();
+    let guid = window.guid().to_owned();
+    click_all(&mut window, &["Mill menu"], &["$IMENUNAME", "$BTINSERT"]);
+    let saved = fs::read_to_string(fixture.aggregate(CustomAssetKind::Menu)).unwrap();
+    assert!(saved.contains("<IconFilename>data/icon_shown.png</IconFilename>"));
+    assert_eq!(fixture.texts.text_for_id(&guid), "Mill menu");
+}
+
 #[test]
 fn tiles_can_be_filled_moved_and_emptied() {
     let fixture = Fixture::new(Lang::English);
