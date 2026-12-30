@@ -187,9 +187,10 @@ fn load(fixture: &Fixture) -> (LoadedCatalog, BuildingModel, BuildingModel) {
 /// Writes the model into a copy of its asset, which `loaded` holds afterwards.
 fn write_asset(loaded: &mut LoadedCatalog, model: &mut BuildingModel) {
     let xml = modtool_anno::splitter::serialize_asset_xml(&loaded.document, model.node).unwrap();
-    loaded.document = Document::parse(&xml).unwrap();
-    model.node = loaded.document.root_element().unwrap();
-    model.write_all(&mut loaded.document).unwrap();
+    let mut document = Document::parse(&xml).unwrap();
+    model.node = document.root_element().unwrap();
+    model.write_all(&mut document).unwrap();
+    loaded.document = document.into();
 }
 
 fn text_at(loaded: &LoadedCatalog, model: &BuildingModel, path: &[&str]) -> String {
