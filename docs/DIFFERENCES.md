@@ -9,6 +9,8 @@ original that would lose work or show something wrong. Numbers are lines of
 - "GUID is in use by" has a German text (its first translation in the original is empty).
 - A text with `|` or a line break is not kept for the next start. The original writes a file that it cannot read again (75151).
 - The trigger question at the start is asked once and is always visible.
+- An object whose trigger has another condition (for example `ConditionIsCreativeMode`) shows "Always active". The original shows and saves the trigger of the object that was open before.
+- The number of objects in the picker is the number of rows found; the original does not count the rows again after a local search.
 - A failed save keeps the window open; files are replaced only after the new one is complete.
 - The mod list in `custom_assets` checks every object by itself, not only the first of a file.
 - Names and translations are rebuilt after a change of the language (43323).
