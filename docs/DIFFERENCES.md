@@ -43,7 +43,9 @@ original that would lose work or show something wrong. Numbers are lines of
 - Construction menu preview: a right click on the tile that shows the building itself keeps the chosen entry. The original then names the building as the entry to replace, so it would replace itself (52415).
 - Clone farm field: no `Locked` inside actions (57932); `modtool.tag` names the type; the window stays open when nothing is selected.
 - Fertility: saving stops with a message when the file of a region is missing or broken. The original reports it and saves the rest (58058).
+- Construction menu preview: the menu of a loaded object is shown at once; the original shows it after the first click in the window (67527).
 - Farm: "Convert region" works (dead in the original, 71889).
+- Public: the ID button offers the known IDs; in the original it has no function (the other editors handle it in 71689, 72026 and 72473).
 - Factory: an empty participant changes nothing (the original adds a row without GUID); the tip of the chain buttons shows the region.
 
 ## Item and Ship

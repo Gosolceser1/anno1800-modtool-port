@@ -519,8 +519,10 @@ fn build_menu_buttons_edit_the_exported_rows() {
     assert_eq!(rows(&app), ["25000;500100;2;1"]);
     assert_eq!(app.test_model().unwrap().chain_guid, "500100");
     assert_eq!(app.test_form().text("$IBUILDMENUGUID"), "25000");
-    assert_eq!(app.test_form().text("$HLASTBUTTON"), "500100");
     assert_eq!(app.test_form().text("$MENUARR[2]"), "500100");
+    // Nothing is chosen in the preview yet.
+    assert_eq!(app.test_form().text("$HLASTBUTTON"), "");
+    assert!(!app.test_form().is_enabled_var("$BTADDBUILDMENU"));
 
     // A clone goes before the original instead of replacing it.
     app.test_set_picker_result("Test Mill");

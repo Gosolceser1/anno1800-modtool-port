@@ -161,14 +161,18 @@ impl Default for MenuPanel {
 
 impl MenuPanel {
     /// A new object with the menus it stands in (51014, 51602): the list shows
-    /// them, the preview the first one.
+    /// them, the preview the first one. Nothing is chosen in it yet: its
+    /// `UPDATEMENUPREVIEW` gets no object to search for (67538).
     pub(crate) fn object_loaded(&mut self, host: &PanelHost<'_>, rows: &[MenuRow]) {
         show_rows(host.form, rows);
         host.form
             .set_checked("$CBUILDMENUMODE", SHOW_OBJECT.with(Cell::get));
         if let Some(first) = rows.first() {
             host.form.listview_select(LIST, 0);
-            self.show_row(host, first);
+            self.marks_first = false;
+            self.mode = InsertMode::from_flag(first[5].trim().parse().unwrap_or(0));
+            self.load(&host.icons(), &first[3], None);
+            self.render(host);
         } else {
             self.reload(host);
         }
