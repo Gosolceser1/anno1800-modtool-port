@@ -133,6 +133,23 @@ fn save_to_selected_changes_ticked_rows_and_values_only() {
     assert!(setup.feature().contains("777"));
 }
 
+/// 70122: Enter saves wherever the focus is in the window.
+#[test]
+fn enter_in_a_field_saves_to_the_ticked_rows() {
+    let Some(setup) = Setup::new() else { return };
+    let mut app = setup.open();
+    settle(&mut app);
+    app.form().listview_set_checked(LIST, 0, true);
+    app.form().set_text("$IMINWORKFORCE", "777");
+    let field = app.form().hwnd_by_var("$IMINWORKFORCE").unwrap();
+    app.handle(UiEvent::Key {
+        vk: 0x0D,
+        ctrl: false,
+        window: field as isize,
+    });
+    assert_eq!(value(&app, 0), "777");
+}
+
 #[test]
 fn auto_saves_typing_but_not_a_new_selection() {
     let Some(setup) = Setup::new() else { return };

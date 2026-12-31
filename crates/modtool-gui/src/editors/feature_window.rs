@@ -114,7 +114,18 @@ pub(crate) fn run_loop(editor: &mut impl FeatureEditor) {
 
 pub(crate) fn dispatch(editor: &mut impl FeatureEditor, event: UiEvent) {
     let window = editor.window();
-    if event.window() != window.form.hwnd as isize {
+    // A key goes to the control that has the focus (70122: Enter counts
+    // wherever it is pressed in the window).
+    let sender = match event {
+        UiEvent::Key { window, .. } => unsafe {
+            windows_sys::Win32::UI::WindowsAndMessaging::GetAncestor(
+                window as _,
+                windows_sys::Win32::UI::WindowsAndMessaging::GA_ROOT,
+            ) as isize
+        },
+        _ => event.window(),
+    };
+    if sender != window.form.hwnd as isize {
         return;
     }
     match event {

@@ -188,6 +188,9 @@ impl<'a> FilterWindow<'a> {
                 self.old_value.clone_from(first);
                 self.form.set_text("$IVALUE", first);
                 self.form.ensure_tip("$IVALUELABEL", &value);
+            } else {
+                // 71067
+                self.form.ensure_tip("$IVALUE", &value);
             }
             if let [only] = self.found.as_slice() {
                 self.old_name = self.name(only);
