@@ -182,7 +182,7 @@ pub struct BuildingApp {
     form: NativeForm,
     /// `$FACTORYEXGUI`
     extras: NativeForm,
-    /// The editor is blocked while the extras are open.
+    /// Blocks the editor while the extras are open, if colours are taken out (74560).
     extras_block: Option<ModalDesaturation>,
     loader: CatalogLoader,
     loaded: Option<LoadedCatalog>,

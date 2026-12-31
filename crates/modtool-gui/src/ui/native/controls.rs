@@ -68,18 +68,34 @@ impl NativeForm {
         self.controls.get(index).copied().flatten()
     }
 
+    /// `GUICtrlSetData`: in an input the cursor goes behind the text (tried
+    /// with AutoIt), so what is typed next is added there and a long text shows
+    /// its end. Only the name goes back to its start (`INPUTPOS1` 74800).
     pub fn set_text(&self, var: &str, text: &str) {
-        if let Some(hwnd) = self.hwnd_by_var(var) {
-            // Rewriting the same text would raise EN_CHANGE again, and the
-            // change handlers write their values back: an endless loop.
-            if unsafe { window_text(hwnd) } == text {
-                return;
-            }
-            let buffer = wide(text);
-            unsafe {
-                SendMessageW(hwnd, WM_SETTEXT, 0, buffer.as_ptr() as isize);
-            }
+        if self.set_first_text(var, text)
+            && var != "$INAME"
+            && let Some(hwnd) = self.hwnd_by_var(var)
+            && hwnd_class_equals(hwnd, "Edit")
+        {
+            let end = text.encode_utf16().count();
+            unsafe { SendMessageW(hwnd, EM_SETSEL, end, end as isize) };
         }
+    }
+
+    /// The text that `GUICtrlCreateInput` gets: the cursor stays at the start.
+    /// Returns whether the text is new.
+    pub fn set_first_text(&self, var: &str, text: &str) -> bool {
+        let Some(hwnd) = self.hwnd_by_var(var) else {
+            return false;
+        };
+        // Rewriting the same text would raise EN_CHANGE again, and the
+        // change handlers write their values back: an endless loop.
+        if unsafe { window_text(hwnd) } == text {
+            return false;
+        }
+        let buffer = wide(text);
+        unsafe { SendMessageW(hwnd, WM_SETTEXT, 0, buffer.as_ptr() as isize) };
+        true
     }
 
     /// Draw a changed control now, before the next message is handled.

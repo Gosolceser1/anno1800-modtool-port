@@ -58,6 +58,12 @@ impl ModalDesaturation {
         Self::unconditional(parent, setting(resources), STEP)
     }
 
+    /// For a window without a loop of its own: with the setting 0 the editor
+    /// stays usable beside it (74560).
+    pub fn if_set(parent: HWND, resources: &Resources) -> Option<Self> {
+        (setting(resources) != 0).then(|| Self::on(parent, resources))
+    }
+
     /// A fixed amount, unless the setting is 0.
     pub fn fixed(parent: HWND, resources: &Resources, saturation: i32, step: i32) -> Self {
         let on = setting(resources) != 0;

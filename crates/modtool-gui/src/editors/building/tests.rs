@@ -1,6 +1,7 @@
 //! Tests of the running editor with a small game.
 
 use super::*;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
 
 const TEST_TEXTS: &str = r#"<TextExport><Texts>
   <Text><GUID>1010262</GUID><Text>Grain Farm</Text></Text>
@@ -929,6 +930,19 @@ fn incidents_are_shown_and_saved_from_the_extras_window() {
     );
     app.test_click("$BTEXTRAS");
     assert!(app.extras.is_visible());
+    // The editor can be used beside them (74560).
+    assert_ne!(unsafe { IsWindowEnabled(app.form.hwnd) }, 0);
+    app.extras.set_text(field, "0.5");
+    // The cursor stands behind a new text, but before the name (74800).
+    for (form, var, cursor) in [(&app.extras, field, 3), (&app.form, "$INAME", 0)] {
+        let hwnd = form.hwnd_by_var(var).unwrap();
+        assert_eq!(
+            crate::ui::native::edit_selection(hwnd),
+            Some((cursor, cursor))
+        );
+    }
+    app.read_form();
+    assert_eq!(app.test_model().unwrap().incident[0], "0.5");
     app.extras.set_text(field, "0.75");
     let id = app.extras.control_id_for_var(field).unwrap();
     app.handle_extras_event(UiEvent::Command {

@@ -123,7 +123,7 @@ impl<'a> Splitter<'a> {
         home: PathBuf,
     ) -> Result<Self, String> {
         let form = create_form("F50", parent, lang, resources)?;
-        form.set_text(TARGET, &desktop());
+        form.set_first_text(TARGET, &desktop());
         Ok(Self {
             form,
             home,
