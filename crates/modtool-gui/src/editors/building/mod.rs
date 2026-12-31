@@ -291,6 +291,11 @@ impl BuildingApp {
 
     /// `QUICKLOAD` with this editor's data.
     fn quick_load(&mut self, request: &QuickRequest<'_>) -> Vec<String> {
+        // `$APPMODE` of this editor: "Import" of the XML search offers its lists.
+        let request = &QuickRequest {
+            appmode: self.appmode(),
+            ..*request
+        };
         pick_quick(
             &mut self.picker_seam,
             self.form.hwnd,
