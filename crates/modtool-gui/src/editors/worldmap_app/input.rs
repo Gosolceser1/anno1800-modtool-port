@@ -167,18 +167,35 @@ impl WorldMapApp {
                     self.click_list(list);
                 }
             }
-            // The arrow keys choose a session too (45065).
+            // The arrow keys choose a session, a route or a point too (45065).
             UiEvent::Notify { window, id, code }
                 if window == main && code == crate::ui::tool_dialog::LVN_ITEMCHANGED =>
             {
-                let list = self.form.var_by_control_id(id);
-                if let Some(list @ ("$WMFLAGS1" | "$WMFLAGS2")) = list
-                    && let Some(guid) = self.selected_guid(list)
-                    && self.editor.as_ref().is_some_and(|editor| {
-                        editor.selected_session.as_deref() != Some(guid.as_str())
-                    })
-                {
-                    self.select_session(&guid);
+                match self.form.var_by_control_id(id) {
+                    Some(list @ ("$WMFLAGS1" | "$WMFLAGS2")) => {
+                        if let Some(guid) = self.selected_guid(list)
+                            && self.editor.as_ref().is_some_and(|editor| {
+                                editor.selected_session.as_deref() != Some(guid.as_str())
+                            })
+                        {
+                            self.select_session(&guid);
+                        }
+                    }
+                    Some("$CONNECTS") => {
+                        let row = self.form.listview_selected("$CONNECTS");
+                        let row = row.and_then(|row| self.connections.get(row));
+                        let shown = self.editor.as_ref().and_then(|editor| {
+                            let route = editor.selected_connection.as_ref()?;
+                            Some((route.from_guid.as_str(), route.to_guid.as_str()))
+                        });
+                        if let Some(row) = row
+                            && shown != Some((row.from_guid.as_str(), row.to_guid.as_str()))
+                        {
+                            self.select_route();
+                        }
+                    }
+                    Some("$WMLIST") => self.draw(),
+                    _ => {}
                 }
             }
             UiEvent::ContextMenu { window, .. } if window == main => self.show_menu(),

@@ -162,6 +162,15 @@ fn a_session_chosen_without_a_click_shows_its_routes() {
         app.dispatch(event);
     }
     assert_eq!(app.form().listview_count("$CONNECTS"), 4);
+    // A route chosen that way shows its points.
+    assert_eq!(app.form().listview_count("$WMLIST"), 0);
+    app.form().listview_select("$CONNECTS", 0);
+    modtool_gui::ui::native::pump_messages(5);
+    for event in modtool_gui::ui::native::drain_events() {
+        app.dispatch(event);
+    }
+    assert!(app.form().listview_count("$WMLIST") > 1);
+    assert!(app.form().is_enabled_var("$BTCLEAR"));
 }
 
 #[test]
