@@ -66,14 +66,18 @@ impl Resources {
                 paths.modtool_dir = Some(dir);
             }
         }
-        // The files that come with the program, in the folder "ModTool"
-        // beside it: pictures, lists, help. Nothing else is needed then.
+        // The files that come with the program lie beside it: the folders
+        // res, EditorFiles, local, html and bin (pictures, lists, help).
+        // Nothing else is needed then. A folder "ModTool" beside it with
+        // these folders does as well.
         if paths.modtool_dir.is_none()
             && let Ok(program) = std::env::current_exe()
-            && let Some(beside) = program.parent().map(|folder| folder.join("ModTool"))
-            && beside.join("res").is_dir()
+            && let Some(folder) = program.parent()
         {
-            paths.modtool_dir = Some(beside);
+            let found = [folder.to_path_buf(), folder.join("ModTool")]
+                .into_iter()
+                .find(|folder| folder.join("res").is_dir() && folder.join("EditorFiles").is_dir());
+            paths.modtool_dir = found;
         }
         if paths.modtool_dir.is_none() {
             for base in &bases {
