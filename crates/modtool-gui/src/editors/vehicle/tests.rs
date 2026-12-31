@@ -94,6 +94,25 @@ fn trade_settings_and_cloned_skins_reach_their_mods() {
     assert!(texts.contains("Blue &amp; White") && texts.contains("A new look"));
 }
 
+/// 59173: the shipyard list is written when it was changed, not with every
+/// save of a ship of the game.
+#[test]
+fn a_changed_shipyard_list_is_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = open(&dir.path().join("app"));
+    app.load_ship("100438");
+    let (xml, _) = exported(&mut app);
+    assert!(!xml.contains("AssemblyOptions"), "{xml}");
+    // The ship is moved to the first place of the list.
+    app.yard.as_mut().unwrap().ships.swap(0, 1);
+    let (xml, _) = exported(&mut app);
+    assert!(
+        xml.contains("AssemblyOptions/Item[Vehicle='100438']"),
+        "{xml}"
+    );
+    assert!(xml.contains("addprevsibling"), "{xml}");
+}
+
 #[test]
 fn a_clone_keeps_everything_of_its_source() {
     let dir = tempfile::tempdir().unwrap();
