@@ -144,8 +144,11 @@ fn run(
     println!("ModOps for other objects: {others:#?}");
     // An unchanged item or ship of the game is not added to the pools and crafters
     // that have it already, and gets no trigger that unlocks it from the start.
-    if name == "items" || name == "ships" {
-        let added = |key: &&String| key.starts_with("~ add ") || key.ends_with(" Trigger");
+    if name == "items" || name == "ships" || name == "public" {
+        // The range of the effects of a public building is written as it is.
+        let added = |key: &&String| {
+            key.starts_with("~ add ") && name != "public" || key.ends_with(" Trigger")
+        };
         let added: Vec<_> = others.keys().filter(added).collect();
         assert!(added.is_empty(), "{name}: {added:?}");
     }

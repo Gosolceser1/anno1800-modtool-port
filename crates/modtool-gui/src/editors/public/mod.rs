@@ -119,6 +119,8 @@ pub struct PublicApp {
     texts: GameTexts,
     building: Option<Building>,
     trigger: TriggerState,
+    /// The trigger the game has for the open object.
+    game_trigger: TriggerState,
     resolver: Option<Resolver>,
     /// First shown ship and the ship that the menu acts on.
     yard_start: usize,
@@ -195,6 +197,7 @@ impl PublicApp {
                 bind: crate::editors::trigger_panel::bound(),
                 ..TriggerState::default()
             },
+            game_trigger: TriggerState::default(),
             resolver: None,
             yard_start: 0,
             yard_selected: None,
