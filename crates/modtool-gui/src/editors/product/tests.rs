@@ -136,6 +136,76 @@ const PRODUCT_PICKER_TEXTS: &str = r#"<TextExport><Texts>
 </Texts></TextExport>
 "#;
 
+#[test]
+fn product_id_picker_lists_ids_of_the_loaded_game() {
+    use crate::test_drive::{ESCAPE, then, then_choose};
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let extra = r#"
+<Asset><Template>Product</Template><Values><Standard><GUID>840</GUID><Name>SA Gas</Name><ID>ProductSAGas</ID></Standard></Values></Asset>
+<Asset><Template>Product</Template><Values><Standard><GUID>536</GUID><Name>Region Mail</Name><ID>ProductDeliveredMail</ID></Standard></Values></Asset>
+<Asset><Template>Product</Template><Values><Standard><GUID>1010196</GUID><Name>timber</Name><ID>ProductTimber</ID></Standard></Values></Asset>
+<Asset><Template>Product</Template><Values><Standard><GUID>1010192</GUID><Name>empty id</Name><ID></ID></Standard></Values></Asset>
+<Asset><Template>UplayProduct</Template><Values><Standard><GUID>130000</GUID><Name>DLC</Name><ID>DLC_Christmas</ID></Standard></Values></Asset>
+"#;
+    let assets = dir.path().join("assets.xml");
+    fs::write(
+        &assets,
+        PRODUCT_PICKER_ASSETS.replace("</Assets>", &format!("{extra}</Assets>")),
+    )
+    .expect("write assets");
+    let texts = dir.path().join("texts_english.xml");
+    fs::write(&texts, PRODUCT_PICKER_TEXTS).expect("write texts");
+    let mut app = ProductApp::new(LaunchOptions {
+        editor: EditorKind::Product,
+        assets: Some(assets),
+        texts: Some(texts),
+        guid: Some("1010253".to_owned()),
+        exit_after_bind: true,
+        auto_close_ms: Some(30_000),
+        ..Default::default()
+    })
+    .expect("ProductApp::new");
+    assert_eq!(app.run_loop(), None);
+
+    let shown = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let captured = shown.clone();
+    then(move |form| {
+        *captured.borrow_mut() = (0..form.listview_count("$QPICKLIST2"))
+            .map(|row| form.listview_cell("$QPICKLIST2", row, 1))
+            .collect();
+        Some(crate::ui::native::UiEvent::Key {
+            window: form.hwnd as isize,
+            vk: ESCAPE,
+            ctrl: false,
+        })
+    });
+    app.test_click("$BTOBJID");
+    let shown = shown.borrow();
+    assert!(shown.iter().any(|id| id == "ProductSAGas"), "{shown:?}");
+    assert!(
+        shown.iter().any(|id| id == "ProductDeliveredMail"),
+        "{shown:?}"
+    );
+    assert!(shown.iter().any(|id| id == "-"), "{shown:?}");
+    assert!(shown.iter().any(|id| id == "ProductTimber"), "{shown:?}");
+    assert!(!shown.iter().any(|id| id.is_empty()), "{shown:?}");
+    assert!(
+        !shown.iter().any(|id| id == "DLC_Christmas"),
+        "{shown:?}"
+    );
+    let row = shown
+        .iter()
+        .position(|id| id == "ProductSAGas")
+        .expect("SA Gas row");
+    drop(shown);
+
+    then_choose("$QPICKLIST2", row);
+    app.test_click("$BTOBJID");
+    assert_eq!(app.form.text("$BTOBJID"), "ProductSAGas");
+    assert_eq!(app.model.as_ref().expect("model").object_id, "ProductSAGas");
+}
+
 /// Wave 7a Product picker arms: `$BTOBJID` over `product_ids.cache`
 /// (71689–71693) and `$BTFINDPRODUCER` / `$BTFINDCONSUMER`
 /// (71667–71670 → `SHOWPRODUCER` / `SHOWCOSUMENTS`, 43794–43807).
