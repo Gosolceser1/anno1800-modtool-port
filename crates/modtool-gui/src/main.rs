@@ -201,6 +201,7 @@ fn parse_args() -> Result<LaunchOptions, String> {
 }
 
 fn main() -> ExitCode {
+    modtool_gui::program::timing::mark("program started");
     // Started from a console, the program writes there.
     let console = unsafe { AttachConsole(ATTACH_PARENT_PROCESS) } != 0;
     let failed = |error: String, code| {

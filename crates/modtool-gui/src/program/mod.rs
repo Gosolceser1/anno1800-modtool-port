@@ -12,4 +12,5 @@ pub(crate) mod settings;
 pub mod shell;
 pub mod splash;
 pub mod startup;
+pub mod timing;
 pub mod translations_data;

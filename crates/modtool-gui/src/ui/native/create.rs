@@ -246,6 +246,11 @@ impl NativeForm {
         if let Some(label) = form.hwnd_by_var("$LBAPPTITLE") {
             STATUS_LABEL.with(|cell| cell.set(label as isize));
         }
+        crate::program::timing::mark(&format!(
+            "window made: {} controls, \"{}\"",
+            specs.len(),
+            window.title
+        ));
         Ok(form)
     }
 

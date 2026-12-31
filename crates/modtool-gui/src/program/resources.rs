@@ -54,6 +54,7 @@ impl Resources {
         texts_override: Option<&Path>,
         modtool_dir_override: Option<&Path>,
     ) -> Self {
+        crate::program::timing::mark("files of the program: search begins");
         let bases = candidate_bases();
         let mut paths = Resources::default();
 
@@ -297,6 +298,7 @@ impl Resources {
     /// The `TEXTFORID` dictionary for the UI language, English when its text
     /// file was not extracted. The running program has one per language.
     pub fn load_texts(&self, lang: Lang) -> Option<GameTexts> {
+        crate::program::timing::mark("texts: begin");
         if !crate::program::paths::uses_home() {
             return self.read_texts(lang);
         }

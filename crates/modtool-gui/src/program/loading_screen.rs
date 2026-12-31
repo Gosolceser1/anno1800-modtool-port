@@ -47,6 +47,7 @@ pub fn show(editor: EditorKind, old_editor: HWND, lang: Lang, resources: &Resour
     if window().is_some() || editor == EditorKind::WorldMap || off {
         return;
     }
+    crate::program::timing::mark("loading picture: begin");
     let old_editor = ModalDesaturation::fixed(old_editor, resources, -50, -25);
     let form = match open(editor, lang, resources) {
         Ok(form) => form,
@@ -57,6 +58,7 @@ pub fn show(editor: EditorKind, old_editor: HWND, lang: Lang, resources: &Resour
     let _cursor = WaitCursor::over(form.hwnd);
     // The program is busy from now on, so paint it here.
     pump_messages(0);
+    crate::program::timing::mark("loading picture: shown");
     let screen = LoadingScreen {
         _old_editor: old_editor,
         _cursor,
@@ -68,8 +70,11 @@ pub fn show(editor: EditorKind, old_editor: HWND, lang: Lang, resources: &Resour
 /// Shows an editor that has loaded its object and takes the loading window
 /// away. `welcome`: with the help after the first start.
 pub fn reveal(editor: &NativeForm, welcome: bool, lang: Lang, resources: &Resources) {
+    crate::program::timing::mark("editor: ready to be shown");
     editor.show();
     hide();
+    crate::program::timing::mark("editor: shown");
+    crate::program::timing::write(&crate::program::paths::home(resources));
     if welcome
         && let Some(chapter) = crate::program::session::welcome_anchor_if_due(resources, lang)
     {
