@@ -1212,8 +1212,14 @@ fn unchanged_factory_keeps_its_chain() {
     app.test_set_picker_result("1010196");
     app.test_click("$BTTIER1_1");
     let xml = exported_xml(&mut app);
-    assert!(xml.contains("<Template>ProductionChain</Template>"), "{xml}");
-    assert!(xml.contains("GUID=\"501254\"") || xml.contains("GUID='501254'"), "{xml}");
+    assert!(
+        xml.contains("<Template>ProductionChain</Template>"),
+        "{xml}"
+    );
+    assert!(
+        xml.contains("GUID=\"501254\"") || xml.contains("GUID='501254'"),
+        "{xml}"
+    );
 }
 
 #[test]

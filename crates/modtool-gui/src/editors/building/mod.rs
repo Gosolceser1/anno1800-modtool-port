@@ -65,9 +65,9 @@ mod testing;
 mod tests;
 mod write;
 
+use document::chain_selection;
 pub(crate) use document::{build_menu_list, is_own};
 pub use document::{building_asset, building_extras, building_outputs, chain_tiers};
-use document::chain_selection;
 pub use lists::*;
 pub use model::*;
 
