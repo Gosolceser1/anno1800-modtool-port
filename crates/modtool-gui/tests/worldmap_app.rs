@@ -149,6 +149,21 @@ fn every_session_has_its_flag_on_the_map() {
     assert!(!setup.layout.xml_path().exists());
 }
 
+/// 45065: a session chosen with the arrow keys shows its routes too.
+#[test]
+fn a_session_chosen_without_a_click_shows_its_routes() {
+    let Some(setup) = Setup::new() else { return };
+    let mut app = setup.open();
+    let row = row_of(&app, "$WMFLAGS1", "180023").unwrap();
+    modtool_gui::ui::native::drain_events();
+    app.form().listview_select("$WMFLAGS1", row);
+    modtool_gui::ui::native::pump_messages(5);
+    for event in modtool_gui::ui::native::drain_events() {
+        app.dispatch(event);
+    }
+    assert_eq!(app.form().listview_count("$CONNECTS"), 4);
+}
+
 #[test]
 fn routes_are_listed_drawn_and_saved() {
     let Some(setup) = Setup::new() else { return };

@@ -167,6 +167,20 @@ impl WorldMapApp {
                     self.click_list(list);
                 }
             }
+            // The arrow keys choose a session too (45065).
+            UiEvent::Notify { window, id, code }
+                if window == main && code == crate::ui::tool_dialog::LVN_ITEMCHANGED =>
+            {
+                let list = self.form.var_by_control_id(id);
+                if let Some(list @ ("$WMFLAGS1" | "$WMFLAGS2")) = list
+                    && let Some(guid) = self.selected_guid(list)
+                    && self.editor.as_ref().is_some_and(|editor| {
+                        editor.selected_session.as_deref() != Some(guid.as_str())
+                    })
+                {
+                    self.select_session(&guid);
+                }
+            }
             UiEvent::ContextMenu { window, .. } if window == main => self.show_menu(),
             _ => {}
         }
