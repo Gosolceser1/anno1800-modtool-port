@@ -166,6 +166,7 @@ original that would lose work or show something wrong. Numbers are lines of
 - The translation window also lists the four texts with `|`; the original leaves them out.
 - "Create icon library" says "Success." when it is done; the original says nothing (52234).
 - "Create icon library" also writes the icons of nine kinds of buildings that the editors open but the groups of the original leave out (38230, 38234): electrifiable farms, the two farms for build permits, the electric and the heated institutions, the cultural buildings of the New World, the Docklands main building and pier, the music pavilion.
+- Started without a console, the program writes its warnings to `warnings.log` in its data folder, new at every start. The original has no such file.
 
 ## Help
 
