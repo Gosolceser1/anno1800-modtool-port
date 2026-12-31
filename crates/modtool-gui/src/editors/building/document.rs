@@ -212,8 +212,30 @@ pub fn building_outputs(
     } else {
         None
     };
+    let menu_rows: Vec<[String; 7]> = if kind == BuildingKind::Factory
+        && !model.cloned
+        && let Some(base) = &model.menu_baseline
+        && model.guid == base.guid
+        && model.chain_guid == base.chain_guid
+    {
+        model
+            .build_menu_rows
+            .iter()
+            .filter(|row| {
+                !base.rows.iter().any(|known| {
+                    row[3..]
+                        .iter()
+                        .zip(&known[3..])
+                        .all(|(left, right)| left.trim() == right.trim())
+                })
+            })
+            .cloned()
+            .collect()
+    } else {
+        model.build_menu_rows.clone()
+    };
     let menu = output_build_menu(
-        &build_menu_list(&model.build_menu_rows),
+        &build_menu_list(&menu_rows),
         &model.guid,
         menu_chain,
         layout,

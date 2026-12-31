@@ -167,6 +167,7 @@ impl BuildingApp {
                     )
                 })
                 .collect();
+            model.menu_baseline = None;
         }
         if let Some(state) = &data.trigger_state {
             model.trigger = trigger_state_from_output(state, &self.texts);

@@ -1215,3 +1215,30 @@ fn unchanged_factory_keeps_its_chain() {
     assert!(xml.contains("<Template>ProductionChain</Template>"), "{xml}");
     assert!(xml.contains("GUID=\"501254\"") || xml.contains("GUID='501254'"), "{xml}");
 }
+
+#[test]
+fn unchanged_multi_chain_factory_keeps_its_menus() {
+    for guid in ["1010284", "101252"] {
+        let Some(mut app) = real_factory_app(guid) else {
+            eprintln!("SKIP: MODTOOL_ASSETS_XML is not set");
+            return;
+        };
+        let xml = exported_xml(&mut app);
+        assert!(
+            !xml.contains("ConstructionCategory/BuildingList"),
+            "{guid}: {xml}"
+        );
+        assert!(!xml.contains("<ModToolMenu>"), "{guid}: {xml}");
+    }
+    let Some(mut app) = real_factory_app("101252") else {
+        return;
+    };
+    let form = app.test_form();
+    assert!(form.listview_count("$LBUILDMENULIST") > 0);
+    form.listview_select("$LBUILDMENULIST", 0);
+    form.listview_set_cell("$LBUILDMENULIST", 0, 6, "7");
+    app.read_form();
+    let xml = exported_xml(&mut app);
+    assert!(xml.contains("ConstructionCategory/BuildingList"), "{xml}");
+    assert!(xml.contains("<ModToolMenu>"), "{xml}");
+}
