@@ -365,16 +365,11 @@ pub fn split_assets(options: &SplitAssetsOptions) -> Result<SplitAssetsReport, E
     };
     let summary = legacy_split::run_legacy_split(&legacy_options)?;
 
-    let mut warnings = Vec::new();
+    let warnings = Vec::new();
+    // 68741: `DirRemove` without the flag for its content, so a folder that
+    // holds something stays.
     let base_folder = assets_dir.join(legacy_split::BASE_ASSET_FOLDER);
-    if base_folder.exists()
-        && let Err(error) = fs::remove_dir_all(&base_folder)
-    {
-        warnings.push(format!(
-            "could not remove {}: {error}",
-            base_folder.display()
-        ));
-    }
+    let _ = fs::remove_dir(&base_folder);
     Ok(SplitAssetsReport {
         base_asset_folder_removed: !base_folder.exists(),
         assets_dir,

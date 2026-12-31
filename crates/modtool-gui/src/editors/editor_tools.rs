@@ -442,11 +442,26 @@ pub(crate) fn write_object_mod(
     name: &str,
     texts: &[(&str, &str)],
 ) -> Result<Vec<String>, String> {
+    if mod_dir.is_dir() {
+        fs::remove_dir_all(mod_dir)
+            .map_err(|error| format!("cannot write {}: {error}", mod_dir.display()))?;
+    }
+    write_into_object_mod(mod_dir, mod_type, xml, guid, name, texts)
+}
+
+/// Like [`write_object_mod`], but other files of an older mod of that name
+/// stay (`EFFECTLISTTOARRAY` 68065 only creates the folder).
+pub(crate) fn write_into_object_mod(
+    mod_dir: &Path,
+    mod_type: &str,
+    xml: &[u8],
+    guid: &str,
+    name: &str,
+    texts: &[(&str, &str)],
+) -> Result<Vec<String>, String> {
     let failed =
         |path: &Path, error: std::io::Error| format!("cannot write {}: {error}", path.display());
-    if mod_dir.is_dir() {
-        fs::remove_dir_all(mod_dir).map_err(|error| failed(mod_dir, error))?;
-    } else if mod_dir.exists() {
+    if mod_dir.is_file() {
         fs::remove_file(mod_dir).map_err(|error| failed(mod_dir, error))?;
     }
     for folder in [

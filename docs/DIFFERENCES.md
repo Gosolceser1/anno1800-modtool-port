@@ -142,6 +142,7 @@ original that would lose work or show something wrong. Numbers are lines of
 ## World Map, Docklands, Research
 
 - Research: Auto, automatic saving and the limit of points work; Bind works in Docklands and Research.
+- Research: "Restore all" keeps the working files when the shipped ones are missing. The original empties the folder first and then has nothing to copy (69929).
 - Research: a Godlike item now uses its own 17000090xx balancing copy with the values of its balancing asset in the game (125340 has 250/1000/2000 from 129525, not 126888's curve), and a limit edit changes only that copy, not the other nine or 126888/129525. The original forces the index-paired copy, whose shipped 1700009005 carries 126888's values (70296-70326).
 - Triggers keep their numbers when a file is saved again.
 - An import that fails keeps the work that is open.
