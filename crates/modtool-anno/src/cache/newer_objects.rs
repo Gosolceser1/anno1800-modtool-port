@@ -283,6 +283,90 @@ mod tests {
     }
 
     #[test]
+    fn model_lists_get_the_missing_models() {
+        let dir = tempfile::tempdir().unwrap();
+        let write = |file: &str, text: &[u8]| {
+            let path = dir.path().join(file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        };
+        let folders = [
+            "_lModelsFactory",
+            "_lModelsFarm",
+            "_lModelsHarbor",
+            "_lModelsMisc",
+            "_lModelsOrnamental",
+            "_lModelsPublic",
+            "_lModelsRailroad",
+            "_lModelsResidents",
+            "_lModelsShips",
+        ];
+        for folder in folders {
+            write(&format!("{folder}/xml.list"), b"1 [Old].xml\r\n");
+        }
+        let expected: [(&str, &[&str]); 7] = [
+            ("_lModelsFactory", &["1388", "5458", "6080"]),
+            ("_lModelsFarm", &["1345", "5457", "5463", "1010558"]),
+            ("_lModelsPublic", &["5164", "6353"]),
+            ("_lModelsOrnamental", &["5187", "20860"]),
+            ("_lModelsResidents", &["5405", "6086"]),
+            (
+                "_lModelsShips",
+                &["1054", "1060", "720", "7995", "102875", "15831", "15836"],
+            ),
+            (
+                "_lModelsMisc",
+                &[
+                    "538", "614", "618", "625", "635", "923", "1047", "1309", "1363", "2632",
+                    "5464", "6117", "6136", "10293", "11478",
+                ],
+            ),
+        ];
+        for (_, guids) in &expected {
+            for guid in *guids {
+                write(&format!("_tAll/{guid} [Model].xml"), b"");
+            }
+        }
+        let excluded = [
+            "126945", "10244", "10187", "14202", "24055", "5989", "2533", "2231", "4781",
+            "103542", "1954", "7413", "13991", "12712", "10284",
+        ];
+        for guid in excluded {
+            write(&format!("_tAll/{guid} [Quest].xml"), b"");
+        }
+        complete_lists(dir.path()).unwrap();
+        complete_lists(dir.path()).unwrap();
+        for (folder, guids) in &expected {
+            let list = fs::read_to_string(dir.path().join(folder).join("xml.list")).unwrap();
+            let lines: Vec<&str> = list.lines().collect();
+            assert_eq!(lines.len(), guids.len() + 1, "{folder}: {list}");
+            let unique: std::collections::HashSet<&str> = lines.iter().copied().collect();
+            assert_eq!(unique.len(), lines.len(), "{folder}: {list}");
+            for guid in *guids {
+                assert!(
+                    lines
+                        .iter()
+                        .any(|line| line.starts_with(&format!("{guid} "))),
+                    "{folder} misses {guid}: {list}"
+                );
+            }
+        }
+        for folder in ["_lModelsHarbor", "_lModelsRailroad"] {
+            let list = fs::read_to_string(dir.path().join(folder).join("xml.list")).unwrap();
+            assert_eq!(list, "1 [Old].xml\r\n", "{folder}");
+        }
+        for guid in excluded {
+            for folder in folders {
+                let list = fs::read_to_string(dir.path().join(folder).join("xml.list")).unwrap();
+                assert!(
+                    !list.contains(&format!("{guid} ")),
+                    "{folder} has {guid}: {list}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn the_table_names_folders_and_numbers() {
         for line in NEWER.lines().filter(|line| !line.starts_with('#')) {
             let (folder, guids) = line.split_once(": ").unwrap();
