@@ -85,10 +85,16 @@ fn get_output_region_participant_and_special_cases() {
             "124738".to_owned(),
             "124739".to_owned(),
             "2000006000".to_owned(),
+            "24652".to_owned(),
+            "24657".to_owned(),
+            "24658".to_owned(),
             "F1".to_owned(),
         ],
     );
     index.regions.insert("F1".to_owned(), "Arctic".to_owned());
+    for permit in ["24652", "24657", "24658"] {
+        index.regions.insert(permit.to_owned(), "Arctic".to_owned());
+    }
     index
         .outputs
         .insert("P3".to_owned(), vec!["1010304".to_owned()]);
