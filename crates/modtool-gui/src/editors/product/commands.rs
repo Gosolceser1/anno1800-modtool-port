@@ -2,6 +2,32 @@
 
 use super::*;
 
+/// The Product IDs `<Standard><ID>` of the loaded game, in document order,
+/// with "-" first (56064: no ID).
+pub(super) fn product_object_ids(loaded: &crate::data::loader::LoadedCatalog) -> Vec<String> {
+    let mut ids = vec!["-".to_owned()];
+    for (record_index, asset) in loaded.catalog.assets.iter().enumerate() {
+        if asset.template != "Product" && asset.effective_template != "Product" {
+            continue;
+        }
+        let Some(node) = loaded.index.node_for_record(record_index, asset) else {
+            continue;
+        };
+        let Some(id) = loaded
+            .document
+            .path_text(node, &["Values", "Standard", "ID"])
+            .map(|text| text.trim().to_owned())
+        else {
+            continue;
+        };
+        if id.is_empty() || ids.iter().any(|known| known == &id) {
+            continue;
+        }
+        ids.push(id);
+    }
+    ids
+}
+
 impl ProductApp {
     pub(super) fn dispatch(&mut self, event: UiEvent) {
         if let Some(panel) = self.demand_preview.as_mut() {
@@ -405,12 +431,24 @@ impl ProductApp {
     }
 
     /// `$BTOBJID` (PRODUCT_EDITOR 71689–71693): `QUICKCHOICE("ID",
-    /// GT("Choose"), $ARRPRODUCTIDS, …)` over `res/cache/product_ids.cache`.
+    /// GT("Choose"), $ARRPRODUCTIDS, …)` over the Product IDs of the loaded
+    /// game, or `res/cache/product_ids.cache` when no catalog is loaded.
     pub(super) fn pick_object_id_cache(&mut self) {
         let picked = self.picker_seam.picked.take();
-        let Some(value) =
-            picked.or_else(|| self.tools().choose_from_cache("ID", "product_ids.cache"))
-        else {
+        let value = picked.or_else(|| {
+            let ids = self.loaded.as_ref().map(product_object_ids);
+            if let Some(ids) = ids {
+                let choice = Choice {
+                    title: &translate(self.lang, "ID"),
+                    subtitle: &translate(self.lang, "Choose"),
+                    ..Choice::new(&ids)
+                };
+                self.tools().choose(&choice)?.pop()
+            } else {
+                self.tools().choose_from_cache("ID", "product_ids.cache")
+            }
+        });
+        let Some(value) = value else {
             return;
         };
         self.form.set_text("$BTOBJID", &value);
