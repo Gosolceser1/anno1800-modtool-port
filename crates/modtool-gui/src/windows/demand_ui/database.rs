@@ -49,7 +49,7 @@ impl PopulationInput {
 
     /// `DEMANDSUPPLYSUM` exclusion (50312–50322): excluded when
     /// `ExcludePopulationFromMoneyAndConsumptionCalculation = 1` or
-    /// the hacienda quarters `24792` or `24793` are required.
+    /// a hacienda quarter (`24792`, `24793`, or today's `6086`) is required.
     pub fn excluded_from_supply_sum(&self) -> bool {
         let exclude = self
             .exclude_population_from_money_and_consumption_calculation
@@ -63,7 +63,7 @@ impl PopulationInput {
         self.required_to_be_building
             .iter()
             .chain(&self.required_buildings)
-            .any(|building| matches!(building.trim(), "24792" | "24793"))
+            .any(|building| matches!(building.trim(), "24792" | "24793" | "6086"))
     }
 }
 

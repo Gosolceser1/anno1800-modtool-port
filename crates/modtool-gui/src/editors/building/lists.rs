@@ -14,7 +14,7 @@ use crate::ui::form::{Lang, translate};
 pub const REGION_NAMES: [&str; 4] = ["Moderate", "Colony01", "Arctic", "Africa"];
 
 /// `$QMININGAREASID` / `$QMININGAREASTEXT` (39095-39096). Index 0 = none.
-pub const WORK_AREAS: [(&str, &str); 14] = [
+pub const WORK_AREAS: [(&str, &str); 16] = [
     ("", "none"),
     ("100418", "clay"),
     ("1010542", "coal"),
@@ -29,6 +29,8 @@ pub const WORK_AREAS: [(&str, &str); 14] = [
     ("120274", "clay_harvester"),
     ("1354", "SAGas"),
     ("1309", "Bauxite"),
+    ("1389", "DLC12Ore1"),
+    ("1391", "DLC12Ore2"),
 ];
 
 /// `GUICtrlSetData($CBTERRAINTYPE, ...)` in FARM_EDITOR 71802-71805 and the
@@ -148,9 +150,23 @@ pub const INCIDENT_FIELDS: [IncidentField; 19] = [
 
 /// `$QMININGAREASTAGS`: Slot/SlotType for a work area index.
 pub fn work_area_tag(index: usize) -> &'static str {
-    const TAGS: [&str; 14] = [
-        "", "Clay", "Coal", "Iron", "Tin", "Copper", "Cement", "GoldOre", "GoldOre", "River",
-        "River", "River", "SAGas", "Bauxite",
+    const TAGS: [&str; 16] = [
+        "",
+        "Clay",
+        "Coal",
+        "Iron",
+        "Tin",
+        "Copper",
+        "Cement",
+        "GoldOre",
+        "GoldOre",
+        "River",
+        "River",
+        "River",
+        "SAGas",
+        "Bauxite",
+        "DLC12Ore1",
+        "DLC12Ore2",
     ];
     TAGS.get(index).copied().unwrap_or("")
 }
@@ -263,7 +279,11 @@ mod tests {
         assert_eq!(participant_combo_items(Lang::English)[0], "Farmer");
         assert_eq!(participant_combo_items(Lang::German)[0], "Bauer");
         assert_eq!(WORK_AREAS[1], ("100418", "clay"));
+        assert_eq!(WORK_AREAS[14], ("1389", "DLC12Ore1"));
+        assert_eq!(WORK_AREAS[15], ("1391", "DLC12Ore2"));
         assert_eq!(work_area_tag(9), "River");
+        assert_eq!(work_area_tag(14), "DLC12Ore1");
+        assert_eq!(work_area_tag(15), "DLC12Ore2");
         assert_eq!(TERRAIN_OPTIONS[3].1, "Water_Including_Coast");
         assert_eq!(INCIDENT_FIELDS.len(), 19);
         assert_eq!(INCIDENT_FIELDS[17].var, "$IILLNESSHAPPINESSMIN");

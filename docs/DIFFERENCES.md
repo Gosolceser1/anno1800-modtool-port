@@ -126,12 +126,15 @@ original that would lose work or show something wrong. Numbers are lines of
 - Rarity, allocation, action, category, level, placement or path planner that the lists do not have (for example 86 items with "Quest" or "Narrative" and 52 products): the port shows the real value as a row of its own and saves it. The original adds the row but keeps the selection of the object before, and saves that over the real value; the placement of a ship is even emptied (49652-49665, 50526-50538, 59503).
 - Expedition morale, price of a product and the incident values of the extras window: only numbers are written, "0,5" as 0.5. The original writes any text, and an empty `BaseMorale` for an empty field (56072, 56641, 59532).
 - Demand: after every refresh the values of the selected residents are shown. The original selects the first row but shows the amount of the last one, for Tourists also without the factor 20 (50347-50366); a save then writes it to the wrong residents.
+- Demand: Artista (5403) excludes demands requiring the third hacienda quarter 6086 from the supply sum, like 24792/24793; the original checks only 24792/24793 (50319-50320), so today's two 6086 items (20 each) raise 40/40 to 80/40.
+- Building editor: the mining-area list also has 1389/DLC12Ore1 and 1391/DLC12Ore2, so DLC12 ore mines load, can be chosen and save the right SlotType/WorkArea; the original fixed arrays end at 1309/Bauxite (39095-39097), and an unknown WorkArea is left untouched by saving.
 
 ## Files
 
 - A mod gets its texts in all 13 languages of the game. The original leaves out Brazilian and Portuguese, which came later (38954).
 - The search field of the load window starts 0.3 seconds after the last key, not one second (46751).
 - The first start unpacks only the game data and the icons before the program opens. The models (22 GB) follow in the background; a model that is needed earlier is unpacked at once. The list of the open ones is `modgraphics\not_unpacked.txt`. As in the original, a mod's model does not replace one of the game.
+- Production chains: a building lists each chain once, using the current file from `_tAll` rather than an old-named leftover in `ProductionChain`; the original appends every file found by `GETPRODCHAIN` (47567-47586), so the 23 leftovers list the same chain twice.
 - The split of the game files keeps values that `AssetSplit.exe` loses: it replaces the first `<Item>` instead of the numbered one, for example the first accuracy of 62 ships.
 - `CreateCache.exe` compares numbers by "contains" and so drops some; the port compares them as a whole.
 - The translation window keeps its file readable. The original loses the line `<Translations>`.
