@@ -78,7 +78,7 @@ impl BuildingModel {
             )?;
         }
         if self.kind == BuildingKind::Factory && self.work_area_index != before.work_area_index {
-            self.write_slot(document)?;
+            self.write_slot(document, &before)?;
         }
         if self.fertility_guid != before.fertility_guid {
             document.delete_node("Asset/Values/Factory7/NeededFertility")?;
@@ -181,14 +181,32 @@ impl BuildingModel {
         Ok(())
     }
 
-    /// Mine or river slot (53557-53576).
-    fn write_slot(&self, document: &mut Document) -> Written {
+    /// Mine or river slot (53557-53576). The original builds the slot anew
+    /// with each save and loses what its window does not show
+    /// (`SlotCategoryName`, `AutoChangeVariation`, `SnapsToSlot` of a mine).
+    fn write_slot(&self, document: &mut Document, before: &Self) -> Written {
         const SLOT: &str = "Asset/Values/Slot";
-        if !self.saved_template().contains("SlotFactoryBuilding7") {
+        const OWN: [&str; 4] = [
+            "SlotType",
+            "WorkArea",
+            "WorkAreaPathSnapDummy",
+            "WorkAreaSupportsLogistic",
+        ];
+        let index = self.work_area_index;
+        if !self.saved_template().contains("SlotFactoryBuilding7")
+            || index == before.work_area_index
+        {
             return Ok(());
         }
-        document.replace_node(VALUES, "Slot", "")?;
-        let index = self.work_area_index;
+        if document.select(SLOT).is_empty() {
+            document.create_child_node(VALUES, "Slot", "")?;
+        }
+        for name in OWN {
+            document.delete_node(&format!("{SLOT}/{name}"))?;
+        }
+        if before.work_area_index == 9 {
+            document.delete_node(&format!("{SLOT}/SnapsToSlot"))?;
+        }
         if index != 9 {
             let area = WORK_AREAS.get(index).map_or("", |(id, _)| *id);
             document.create_child_node(SLOT, "SlotType", work_area_tag(index))?;
@@ -201,7 +219,7 @@ impl BuildingModel {
             }
             9 => {
                 document.create_child_node(SLOT, "WorkAreaPathSnapDummy", "slot_station")?;
-                document.create_child_node(SLOT, "SnapsToSlot", "1")
+                document.replace_node(SLOT, "SnapsToSlot", "1")
             }
             _ => Ok(()),
         }

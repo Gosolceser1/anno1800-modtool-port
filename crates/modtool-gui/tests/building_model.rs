@@ -1253,6 +1253,25 @@ fn dlc12_work_areas_load_choose_and_unknown_value_survives_saving() {
         "1389"
     );
 
+    // What the window does not show stays when the work area is changed.
+    let (mut loaded, mut model) = load_with_slot(
+        "<Slot><SnapsToSlot>1</SnapsToSlot><SlotType>DLC12Ore2</SlotType><WorkArea>1391</WorkArea><SlotCategoryName>12718</SlotCategoryName><AutoChangeVariation>117744</AutoChangeVariation></Slot>",
+    );
+    model.work_area_index = 14;
+    write_asset(&mut loaded, &mut model);
+    for (name, text) in [
+        ("SnapsToSlot", "1"),
+        ("SlotCategoryName", "12718"),
+        ("AutoChangeVariation", "117744"),
+        ("WorkArea", "1389"),
+    ] {
+        assert_eq!(
+            text_at(&loaded, &model, &["Values", "Slot", name]),
+            text,
+            "{name}"
+        );
+    }
+
     // A WorkArea that the list does not know stays exactly as the game has it.
     let (mut loaded, mut model) =
         load_with_slot("<Slot><SlotType>MysteryOre</SlotType><WorkArea>999999</WorkArea></Slot>");
