@@ -263,7 +263,11 @@ pub(crate) fn show_rows(form: &NativeForm, rows: &[MenuRow]) {
     for row in rows {
         form.listview_add_row(LIST, row);
     }
-    // BUILDMENUCOLUMNCORRECT (62941)
+    column_correct(form);
+}
+
+/// `BUILDMENUCOLUMNCORRECT` (62941): the column of the mode stays hidden.
+pub(super) fn column_correct(form: &NativeForm) {
     for (column, width) in [120, 62, 132, 84, 70, 0, 80].into_iter().enumerate() {
         form.listview_set_column_width(LIST, column, width);
     }

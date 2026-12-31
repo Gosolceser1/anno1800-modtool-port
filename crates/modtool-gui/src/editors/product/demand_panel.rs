@@ -45,6 +45,10 @@ impl ProductApp {
                 form.listview_set_row_color("$PRODPOP_LRESIDENTSLIST", index, colour as u32);
             }
         }
+        // A new row widens its columns: the GUIDs stay hidden (50175).
+        for (column, width) in demand::RESIDENT_LIST_COLUMN_WIDTHS.into_iter().enumerate() {
+            form.listview_set_column_width("$PRODPOP_LRESIDENTSLIST", column, width);
+        }
     }
 
     /// `REFRESHDEMAND(0)` (50327–50369): rebuild `$PRODPOP_LRESIDENTSLIST`, select the first row
@@ -60,10 +64,6 @@ impl ProductApp {
         match result {
             Ok(report) => {
                 self.render_demand_rows(&report.rows);
-                for (column, width) in report.column_widths.iter().enumerate() {
-                    self.form
-                        .listview_set_column_width("$PRODPOP_LRESIDENTSLIST", column, *width);
-                }
                 let selected = self
                     .demand
                     .as_ref()

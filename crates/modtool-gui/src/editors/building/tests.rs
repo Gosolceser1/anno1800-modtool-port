@@ -666,6 +666,11 @@ fn build_menu_buttons_edit_the_exported_rows() {
     app.test_click("$PICMENUMODE");
     app.test_click("$BTADDBUILDMENU");
     assert_eq!(rows(&app), ["25000;500100;0;1", "25000189;1010268;1;2"]);
+    // The column of the mode stays hidden (62941).
+    assert_eq!(
+        app.test_form().listview_column_width("$LBUILDMENULIST", 5),
+        0
+    );
 
     // The same menu again replaces its row; the fallback can be edited.
     app.test_click("$MENUARR[1]");
