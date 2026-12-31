@@ -39,6 +39,7 @@ original that would lose work or show something wrong. Numbers are lines of
 - Product: an existing copy of the old demand table is renewed at startup even when the build-menu original is missing, so Artista and new demands show and saving does not change them unseen. The original copies the population table independently of the menu [74397-74400].
 - Building editor: the participant list now includes Tourist, spells Jornalero correctly in English and German, and handles both Tourist spellings of the game; an unchanged building keeps its spelling, choosing saves `Resident_Tourist_atWork`. The original has 12 rows, lacks Tourist and shows "Journalero" [39254-39258, 71813-71820].
 - Farm: a changed farm keeps its `SoundEmitter`.
+- Farm: a harvester module follows the region like the tractor and silo (269839 Moderate, 269849 Colony01, 119027 Africa), so a farm changed to another region no longer saves a module of the old region; the original converts only tractor, silo and fertilizer [57779-57813].
 - Factory: the own copy of a changed production chain keeps its steps (54461 writes them only into the mod).
 - Building editor: DLC12 ore mines show and can choose 1389/DLC12Ore1 and 1391/DLC12Ore2 and save the right SlotType/WorkArea; an unknown WorkArea stays as the game has it. The original list ends at 1309/Bauxite [39095-39097].
 - Product: the description is written to the language files; the icon path stays when there is no icon file; expedition amounts without an effect are left out.

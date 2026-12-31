@@ -184,7 +184,8 @@ impl BuildingModel {
         self.regions = REGION_NAMES.map(|name| regions.contains(name));
     }
 
-    /// `CONVERTREGION` 57775-57843: tractor, silo and fertilizer of the region.
+    /// `CONVERTREGION` 57775-57843: tractor, harvester, silo and fertilizer of
+    /// the region.
     pub fn convert_farm_buildings(&mut self, region: &str) {
         let Some(region) = ["Moderate", "Colony01", "Africa"]
             .iter()
@@ -201,6 +202,9 @@ impl BuildingModel {
             change
         };
         if convert(&mut self.booster_guid, ["269837", "269848", "119026"]) {
+            "Tractor".clone_into(&mut self.motorizable_type);
+        }
+        if convert(&mut self.booster_guid, ["269839", "269849", "119027"]) {
             "Tractor".clone_into(&mut self.motorizable_type);
         }
         if convert(&mut self.booster_guid, ["269957", "269958", "119025"]) {

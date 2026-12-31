@@ -270,6 +270,98 @@ fn farm_model_maps_autoit_fields() {
 }
 
 #[test]
+fn farm_region_change_converts_harvester_module() {
+    let fixture = fixture();
+    let (mut loaded, mut farm, _) = load(&fixture);
+    assert_eq!(farm.booster_guid, "269839");
+    assert_eq!(farm.obj_fert_guid, "25240");
+
+    // An unchanged farm is saved unchanged.
+    let xml = modtool_anno::splitter::serialize_asset_xml(&loaded.document, farm.node).unwrap();
+    let mut document = Document::parse(&xml).unwrap();
+    let before = sections(&document);
+    farm.write_all(&mut document).unwrap();
+    assert_eq!(sections(&document), before);
+
+    for (region, booster, fertilizer) in [
+        ("Colony01", "269849", "25241"),
+        ("Africa", "119027", "25242"),
+        ("Moderate", "269839", "25240"),
+    ] {
+        farm.set_regions(region);
+        let region = farm.region_string();
+        farm.convert_farm_buildings(&region);
+        assert_eq!(farm.booster_guid, booster, "{region}");
+        assert_eq!(farm.motorizable_type, "Tractor", "{region}");
+        assert_eq!(farm.obj_fert_guid, fertilizer, "{region}");
+    }
+
+    farm.set_regions("Africa");
+    let region = farm.region_string();
+    farm.convert_farm_buildings(&region);
+    write_asset(&mut loaded, &mut farm);
+    assert_eq!(
+        text_at(
+            &loaded,
+            &farm,
+            &["Values", "ModuleOwner", "AdditionalModule"]
+        ),
+        "119027"
+    );
+    assert_eq!(
+        text_at(
+            &loaded,
+            &farm,
+            &["Values", "ModuleOwner", "FertilizerModuleData", "Module"]
+        ),
+        "25242"
+    );
+    assert_eq!(
+        text_at(&loaded, &farm, &["Values", "Building", "AssociatedRegions"]),
+        "Africa"
+    );
+    assert_eq!(
+        text_at(
+            &loaded,
+            &farm,
+            &["Values", "Motorizable", "MotorizableType"]
+        ),
+        "Tractor"
+    );
+}
+
+#[test]
+fn harvester_conversion_leaves_other_farms_alone() {
+    let fixture = fixture();
+    let (_, mut farm, _) = load(&fixture);
+    farm.set_regions("Africa");
+    farm.booster_guid.clear();
+    farm.motorizable_type.clear();
+    farm.obj_fert_guid = "25240".to_owned();
+    farm.convert_farm_buildings("Africa");
+    assert_eq!(farm.booster_guid, "");
+    assert_eq!(farm.motorizable_type, "");
+    assert_eq!(farm.obj_fert_guid, "25242");
+
+    for (start, region, expected) in [
+        ("269837", "Colony01", "269848"),
+        ("269837", "Africa", "119026"),
+        ("269848", "Moderate", "269837"),
+        ("119026", "Moderate", "269837"),
+        ("269957", "Africa", "119025"),
+        ("269958", "Moderate", "269957"),
+        ("119025", "Colony01", "269958"),
+        ("270041", "Africa", "270041"),
+        ("25548", "Moderate", "25548"),
+        ("", "Africa", ""),
+    ] {
+        farm.booster_guid = start.to_owned();
+        farm.convert_farm_buildings(region);
+        assert_eq!(farm.booster_guid, expected, "{start} -> {region}");
+    }
+}
+
+#[test]
 fn farm_save_writes_mapped_fields_and_free_area_branch() {
     let fixture = fixture();
     let (mut loaded, mut model, _) = load(&fixture);
