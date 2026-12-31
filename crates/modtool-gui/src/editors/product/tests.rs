@@ -785,17 +785,6 @@ fn product_export_checks_final_aw_folder_overwrite_and_removes_old_guid_wrappers
       </ModTool>
     </Asset>
   </ModOp>
-  <ModOp Type="add" GUID="120055" Path="/Values/ProductStorageList/ProductList">
-    <Item>
-      <Product>1010253</Product>
-    </Item>
-  </ModOp>
-  <ModOp Type="remove" GUID="120055" Path="/Values/ProductStorageList/ProductList/Item[Product=1010253]" />
-  <ModOp Type="add" GUID="120055" Path="/Values/ProductStorageList/ProductList">
-    <Item>
-      <Product>1010253</Product>
-    </Item>
-  </ModOp>
 </ModOps>"#
     )
     .replace('\n', "\r\n");
