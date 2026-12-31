@@ -11,7 +11,6 @@ use crate::modops::ModOpRequest;
 /// `$SERVICETAGS` (60320)
 const SERVICE_TAGS: [&str; 5] = ["Illness", "Fire", "Riot", "Explosion", "ArcticIllness"];
 /// Workforce of the regions (60997)
-const WORKFORCE_COLONY01: [&str; 2] = ["1010366", "1010367"];
 const WORKFORCE_ARCTIC: [&str; 2] = ["112653", "112654"];
 const WORKFORCE_AFRICA: [&str; 2] = ["114340", "114341"];
 
@@ -674,11 +673,14 @@ impl PublicModel {
     /// The changes that a public building needs in other assets (60989-61048).
     pub fn companion_modops(&self) -> Vec<ModOpRequest> {
         if self.template.contains("WorkforceConnector") {
+            // The game has the lists of the Old and the New World itself.
             let regions = [
-                (self.regions.colony01, "Colony01", WORKFORCE_COLONY01),
                 (self.regions.arctic, "Arctic", WORKFORCE_ARCTIC),
                 (self.regions.africa, "Africa", WORKFORCE_AFRICA),
             ];
+            if !regions.iter().any(|(on, ..)| *on) {
+                return Vec::new();
+            }
             let mut payload = String::new();
             for (_, region, workforce) in regions.into_iter().filter(|(on, ..)| *on) {
                 let items: String = workforce
@@ -693,7 +695,7 @@ impl PublicModel {
         // The items that work around these buildings know their range.
         let items = match self.guid.as_str() {
             "112678" | "1010516" | "101284" | "117858" | "193990" => {
-                "249965,269198,269203,269204,269205,269492,269493,269494,269495,269496,269497,269498,269499,269500,269501,269701,269702,269703,269704,269705,269706,269707,269708,269709,269710,269711,269712,269713,269714,269715,279502"
+                "249965,269198,269203,269204,269205,269492,269493,269494,269495,269496,269497,269498,269499,269500,269501,269701,269702,269703,269704,269705,269706,269707,269708,269709,269710,269711,269712,269713,269714,269715,279502,280094,25647,25648,25649"
             }
             "100415" | "101285" | "117859" => "269127,269128,273695",
             "100586" | "101286" | "117860" => "269217,269218,269219,269220",

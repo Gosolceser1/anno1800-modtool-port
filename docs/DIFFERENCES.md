@@ -65,6 +65,8 @@ original that would lose work or show something wrong. Numbers are lines of
 - Factory: "Auto-handle IsMainFactory" leaves the mark of a factory alone that already produces the good. The original marks every factory that is saved (49310), so that a good with several factories gets a second main factory.
 - All buildings: the upkeep of a paused building keeps its share of the upkeep, in whole numbers. The original always writes half, in some editors as "25.5" (59886), and gives half to workforce too (53629), so that a paused building keeps half of its workers; the game does neither.
 - Public building, Docklands, Research: costs behind the sixth stay. 64 objects of the game have up to eleven (harbour defences, monuments, research centres); the window has six fields, and the original deletes the rest when it saves (59838, 68893).
+- Trade union: the radius also counts for the third decree. The list of effects in the original (61019) has only its old version and misses four of today's game, so that this decree keeps the old radius.
+- Commuter pier: the New World gets no second list of workforce. The game has one with the artistas by now; the original adds another one without them (60994).
 - Farm: without irrigation no empty `EnableIrrigationFertilizer` is added; a removed one is 0. The original means 0 but writes an empty value (54204).
 - All objects with a 3D model: the model is the one of the object that has it as its first model. The original takes the first object that names the file anywhere, and then saves the first model of that one (47529, 54613).
 - A decimal comma counts as a point ("5,5" is 5.5). The original stops at the comma and calculates with 5.

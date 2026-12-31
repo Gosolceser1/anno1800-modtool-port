@@ -1014,8 +1014,8 @@ fn retail_farm_and_factory_bind_to_retail_data() {
     assert!(!mine.rail, "Coal Mine has no Railway in PathLayers");
 }
 
-/// `_XMLREPLACE` puts a changed entry at the end, `_XMLCREATECHILDNODE` takes
-/// the number 0 for no text (54203).
+/// `_XMLREPLACE` puts a changed entry at the end. The 0 of 54203 is written; the original loses it,
+/// as `_XMLCREATECHILDNODE` takes the number for no text.
 #[test]
 fn farm_entries_have_the_order_of_the_original() {
     let fixture = fixture();
@@ -1047,7 +1047,7 @@ fn farm_entries_have_the_order_of_the_original() {
             &model,
             &["Values", "ModuleOwner", "EnableIrrigationFertilizer"]
         ),
-        ""
+        "0"
     );
 }
 

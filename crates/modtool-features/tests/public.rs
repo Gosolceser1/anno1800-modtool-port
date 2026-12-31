@@ -133,11 +133,13 @@ fn terrain_decals_and_regions() {
         "<LogisticNode></LogisticNode>"
     );
     // The commuter pier tells the window about its workforce.
+    // That of the New World is in the game.
     model.regions.colony01 = true;
-    let modops = model.companion_modops();
+    assert!(model.companion_modops().is_empty());
+    model.regions.arctic = true;
     assert_eq!(
-        modops[0].to_xml(),
-        r#"<ModOp Type="add" GUID="501065" Path="/Values/ObjectmenuCommuterHarbourScene/WorkforceToRegion"><Colony01><WorkforceList><Item><Workforce>1010366</Workforce></Item><Item><Workforce>1010367</Workforce></Item></WorkforceList></Colony01></ModOp>"#
+        model.companion_modops()[0].to_xml(),
+        r#"<ModOp Type="add" GUID="501065" Path="/Values/ObjectmenuCommuterHarbourScene/WorkforceToRegion"><Arctic><WorkforceList><Item><Workforce>112653</Workforce></Item><Item><Workforce>112654</Workforce></Item></WorkforceList></Arctic></ModOp>"#
     );
     // An arctic template without a region is arctic (63106).
     assert!(load(&document("Heater_Arctic", "")).regions.arctic);
