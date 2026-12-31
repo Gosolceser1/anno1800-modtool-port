@@ -65,6 +65,15 @@ impl Resources {
                 paths.modtool_dir = Some(dir);
             }
         }
+        // The files that come with the program, in the folder "ModTool"
+        // beside it: pictures, lists, help. Nothing else is needed then.
+        if paths.modtool_dir.is_none()
+            && let Ok(program) = std::env::current_exe()
+            && let Some(beside) = program.parent().map(|folder| folder.join("ModTool"))
+            && beside.join("res").is_dir()
+        {
+            paths.modtool_dir = Some(beside);
+        }
         if paths.modtool_dir.is_none() {
             for base in &bases {
                 let candidate = base.join("ModTool_5.5").join("ModTool");
@@ -380,10 +389,13 @@ fn candidate_bases() -> Vec<PathBuf> {
             push(ancestor.to_path_buf());
         }
     }
-    // Compile-time crate dir: <root>/crates/modtool-gui -> <root>
-    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
-    if let Some(root) = manifest.ancestors().nth(2) {
-        push(root.to_path_buf());
+    // The folder the program was built in, for the tests only: a finished
+    // program must not depend on a folder of the computer that built it.
+    if cfg!(debug_assertions) {
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+        if let Some(root) = manifest.ancestors().nth(2) {
+            push(root.to_path_buf());
+        }
     }
     bases
 }
