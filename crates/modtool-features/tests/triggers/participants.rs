@@ -21,7 +21,10 @@ fn participant_tourist_and_jornalero_labels() {
     assert_eq!(tourist.quick_region, ParticipantRegion::Moderate);
     assert_eq!(participant_num_for_name("Resident_Tourist"), Some(13));
     assert_eq!(participant_num_for_name("resident_tourist"), Some(13));
-    assert_eq!(participant_num_for_name("Resident_Tourist_atWork"), Some(13));
+    assert_eq!(
+        participant_num_for_name("Resident_Tourist_atWork"),
+        Some(13)
+    );
     assert_eq!(
         participant_for_key("Resident_Tourist_atWork").map(|p| p.key),
         Some("Resident_Tourist_atWork")

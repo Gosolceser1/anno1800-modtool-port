@@ -649,7 +649,31 @@ fn residents_and_automatic_calculation() {
 
 #[test]
 fn residents_picker_counts_all_game_houses_of_each_kind() {
-    let Some(mut app) = open(DEFAULT_ITEM_GUID, None) else {
+    // Lists of skyscrapers as today's game has them.
+    let folder = tempfile::tempdir().expect("temp folder");
+    let files = folder.path().join("EditorFiles");
+    fs::create_dir_all(files.join("_lEffects")).expect("folder");
+    let investors = ["601882", "601883", "601884", "601886", "601891"];
+    let engineers = ["601888", "601889", "601890"];
+    for (list, houses) in [
+        (
+            "194018",
+            [&engineers[..], &investors[..], &["406"]].concat(),
+        ),
+        ("194019", investors.to_vec()),
+        ("194020", engineers.to_vec()),
+    ] {
+        let houses: String = houses
+            .iter()
+            .map(|house| format!("<Item><GUID>{house}</GUID></Item>"))
+            .collect();
+        let text = format!(
+            "<ModOps><ModOp><Asset><EffectTargetGUIDs>{houses}</EffectTargetGUIDs></Asset></ModOp></ModOps>"
+        );
+        let path = files.join(format!("_lEffects/{list} [Skyscrapers].xml"));
+        fs::write(path, text).expect("list");
+    }
+    let Some(mut app) = open(DEFAULT_ITEM_GUID, Some(&files)) else {
         return;
     };
     app.test_open_page(2);

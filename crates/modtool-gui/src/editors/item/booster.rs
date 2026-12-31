@@ -13,16 +13,52 @@ const SCHOLAR: usize = 5;
 /// Extra houses of the game for a kind beside its main house:
 /// `(kind, house GUID, file below Temp/Population)`.
 const EXTRA_HOUSES: [(usize, &str, &str); 12] = [
-    (3, "601888", "601888 [Wolkenkratzer fuer Ingenieure Stufe 1].xml"),
-    (3, "601889", "601889 [Wolkenkratzer fuer Ingenieure Stufe 2].xml"),
-    (3, "601890", "601890 [Wolkenkratzer fuer Ingenieure Stufe 3].xml"),
+    (
+        3,
+        "601888",
+        "601888 [Wolkenkratzer fuer Ingenieure Stufe 1].xml",
+    ),
+    (
+        3,
+        "601889",
+        "601889 [Wolkenkratzer fuer Ingenieure Stufe 2].xml",
+    ),
+    (
+        3,
+        "601890",
+        "601890 [Wolkenkratzer fuer Ingenieure Stufe 3].xml",
+    ),
     (4, "406", "406 [Skyline Tower].xml"),
-    (4, "601882", "601882 [Wolkenkratzer fuer Investoren Stufe 1].xml"),
-    (4, "601883", "601883 [Wolkenkratzer fuer Investoren Stufe 2].xml"),
-    (4, "601884", "601884 [Wolkenkratzer fuer Investoren Stufe 3].xml"),
-    (4, "601886", "601886 [Wolkenkratzer fuer Investoren Stufe 4].xml"),
-    (4, "601891", "601891 [Wolkenkratzer fuer Investoren Stufe 5].xml"),
-    (6, "24792", "24792 [Hacienda-Unterkuenfte fuer Jornaleros].xml"),
+    (
+        4,
+        "601882",
+        "601882 [Wolkenkratzer fuer Investoren Stufe 1].xml",
+    ),
+    (
+        4,
+        "601883",
+        "601883 [Wolkenkratzer fuer Investoren Stufe 2].xml",
+    ),
+    (
+        4,
+        "601884",
+        "601884 [Wolkenkratzer fuer Investoren Stufe 3].xml",
+    ),
+    (
+        4,
+        "601886",
+        "601886 [Wolkenkratzer fuer Investoren Stufe 4].xml",
+    ),
+    (
+        4,
+        "601891",
+        "601891 [Wolkenkratzer fuer Investoren Stufe 5].xml",
+    ),
+    (
+        6,
+        "24792",
+        "24792 [Hacienda-Unterkuenfte fuer Jornaleros].xml",
+    ),
     (7, "24793", "24793 [Hacienda-Unterkuenfte fuer Obreras].xml"),
     (12, "6086", HACIENDA_ARTISTA_HOUSE_FILE),
 ];
@@ -157,15 +193,9 @@ mod tests {
             (1, 100, true)
         );
         let both = Residents::of(&guids(&["601882", "406", "601883"]), max);
-        assert_eq!(
-            (both.count(), both.base(), both.valid()),
-            (1, 75, true)
-        );
+        assert_eq!((both.count(), both.base(), both.valid()), (1, 75, true));
         let mixed = Residents::of(&guids(&["601888", "601882"]), max);
-        assert_eq!(
-            (mixed.count(), mixed.base(), mixed.valid()),
-            (2, 60, false)
-        );
+        assert_eq!((mixed.count(), mixed.base(), mixed.valid()), (2, 60, false));
         let artistas = Residents::of(&guids(&["5405", "6086"]), max);
         assert_eq!(
             (artistas.count(), artistas.base(), artistas.valid()),
