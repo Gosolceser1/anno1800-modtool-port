@@ -8,10 +8,12 @@
 //! this project); what the viewer has around
 //! them is replaced by the few lines in this file.
 
+pub mod applied;
 pub mod disk;
 pub mod inflate;
 pub mod inside;
 pub mod json;
+pub mod mods;
 pub mod patch;
 
 /// The two games the mod loader serves. The mod tool is for Anno 1800.
