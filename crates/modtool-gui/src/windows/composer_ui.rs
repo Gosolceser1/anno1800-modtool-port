@@ -537,9 +537,15 @@ impl ComposerDialog {
             self.open_manager = false;
             return false;
         }
+        // 63878, 63914: the row in the list of packages; leaving an open
+        // package fills that list anew and selects the package.
+        let chosen = match self.package {
+            None => self.form.listview_selected(PACKAGES),
+            Some(_) => None,
+        };
         self.close_package();
         let row = |list| self.form.listview_selected(list).unwrap_or(0);
-        LAST_ROWS.set((row(MODS), row(PACKAGES)));
+        LAST_ROWS.set((row(MODS), chosen.unwrap_or_else(|| row(PACKAGES))));
         true
     }
 
