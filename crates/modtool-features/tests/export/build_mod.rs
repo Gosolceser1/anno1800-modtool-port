@@ -497,7 +497,7 @@ fn build_mod_factory_full_pipeline_creates_complete_folder() {
     // --- MAKEJSON ---------------------------------------------------------
     let modinfo = result.modinfo.as_ref().expect("modinfo report");
     assert_eq!(modinfo.path, result.mod_dir.join("modinfo.Json"));
-    assert_eq!(modinfo.info.version, "1");
+    assert_eq!(modinfo.info.version, "1.0.0");
     assert_eq!(modinfo.info.mod_id, "modtool_1400001000_1400001001");
     // OBJTOLANGDICT maps the chain GUID to the object name, so the description
     // of a chain-carrying mod lists the object name twice (legacy behavior).

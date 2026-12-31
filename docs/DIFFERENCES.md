@@ -183,6 +183,8 @@ original that would lose work or show something wrong. Numbers are lines of
 - "Create icon library" also writes the icons of nine kinds of buildings that the editors open but the groups of the original leave out (38230, 38234): electrifiable farms, the two farms for build permits, the electric and the heated institutions, the cultural buildings of the New World, the Docklands main building and pier, the music pavilion.
 - Started without a console, the program writes its warnings to `warnings.log` in its data folder, new at every start. The original has no such file.
 
+- `modinfo.json` follows the mod loader of today (3.x): `"Version": "1.0.0"` instead of `"1"` (three numbers are asked for), `"IncompatibleIds": []` instead of `[null]` (a list with an entry that is no mod), and `"Anno": 7` in front. Original: `MAKEJSON` 68486-68536 wrote the 2022 form.
+
 ## Help
 
 - Help pages without an English version show the German one.

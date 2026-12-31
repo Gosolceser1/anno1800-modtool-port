@@ -55,7 +55,7 @@ fn make_json_writes_valid_escaped_metadata() {
         Some(expected_description)
     );
     assert_eq!(info.creator_name, "Author \"A\"");
-    assert_eq!(info.incompatible_ids, vec![None]);
+    assert!(info.incompatible_ids.is_empty());
     assert!(info.mod_dependencies.is_none());
     assert!(info.known_issues.is_none());
     assert!(info.dlc_dependencies.is_none());
@@ -92,7 +92,8 @@ fn make_json_writes_valid_escaped_metadata() {
     );
     assert_eq!(value["ModName"]["Chinese"], "my \"mod\"");
     assert_eq!(value["Description"]["Taiwanese"], expected_description);
-    assert_eq!(value["IncompatibleIds"][0], serde_json::Value::Null);
+    assert_eq!(value["IncompatibleIds"], serde_json::json!([]));
+    assert_eq!(value["Anno"], 7);
     assert_eq!(value["ModDependencies"], serde_json::Value::Null);
     assert_eq!(value["KnownIssues"], serde_json::Value::Null);
     assert_eq!(value["DLCDependencies"], serde_json::Value::Null);
