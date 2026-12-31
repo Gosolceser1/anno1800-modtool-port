@@ -62,8 +62,8 @@ pub const GODLIKE_GUIDS: [&str; 12] = [
 ];
 
 /// The reserved `CraftingCostBalancing` GUIDs (`$GODLIKEBALANCEGUIDS`, source
-/// 38625), used as default rows and for missing Godlike files. A copy keeps the
-/// `CraftingCostBalancing` that the Godlike asset of the game has.
+/// 38625). `SAVERESEARCH` forces these into the matching Godlike copies; the
+/// working copy carries the values of the balancing asset of the game object.
 pub const GODLIKE_BALANCE_GUIDS: [&str; 12] = [
     "1700009001",
     "1700009002",

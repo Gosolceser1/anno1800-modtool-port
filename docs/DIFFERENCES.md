@@ -33,9 +33,11 @@ original that would lose work or show something wrong. Numbers are lines of
 - Product: only demands that were changed are written, with all their values. The original replaces the whole entry by nine values (56288) and loses the rest in 270 of 311 demands: bonus need, research value, conditions on buildings and residents.
 - Product: the consumption of a demand stays exact until it is changed; the original saves the rounded number of its window (30 of 231 change). For Tourists 3610 stays 3610; the original rounds before it multiplies by 20 and shows 3620 (50256).
 - Product: goods for the hacienda quarters do not count in the sum of a population, as meant in 50320. The game has a new name for this condition, so the original shows "25/10(!)" for Jornaleros.
+- Product: Artista (5403) shows 40/40 instead of 80/40 because the two demands for the third hacienda quarter 6086 no longer count in the supply sum, like 24792/24793; the original checks only those two [50319-50320].
 - Product: a cloned product takes over the demand of every population with its amounts. The original writes them only for the population on screen; the others get an entry without an amount.
 - Farm: a changed farm keeps its `SoundEmitter`.
 - Factory: the own copy of a changed production chain keeps its steps (54461 writes them only into the mod).
+- Building editor: DLC12 ore mines show and can choose 1389/DLC12Ore1 and 1391/DLC12Ore2 and save the right SlotType/WorkArea; an unknown WorkArea stays as the game has it. The original list ends at 1309/Bauxite [39095-39097].
 - Product: the description is written to the language files; the icon path stays when there is no icon file; expedition amounts without an effect are left out.
 - A trigger that is reset has its `Template` inside its `Asset`.
 - Public: power plants write only the chosen output; harbour warehouses get no `PathLayers` or `TransporterCountMax`; "none" removes `SocketScopeRadiusOverlapCategory`; `modinfo.json` also goes to a mod folder that starts with `_`.
@@ -105,11 +107,11 @@ original that would lose work or show something wrong. Numbers are lines of
 
 ## World Map, Docklands, Research
 
-- Research: a saved Godlike copy keeps the `CraftingCostBalancing` of the game object (125340 keeps 129525 and its values), instead of forcing the index-paired 17000090xx file; the original overwrites it at `SAVERESEARCH` 70296-70300, which gives 125340 the 126888 curve of 1700009005 and writes its limit into the wrong asset.
 - Research: Auto, automatic saving and the limit of points work; Bind works in Docklands and Research.
 - Triggers keep their numbers when a file is saved again.
 - An import that fails keeps the work that is open.
 - World Map: the right flag and set are loaded.
+- Research: a Godlike item now uses its own 17000090xx balancing copy with the values of its balancing asset in the game (125340 has 250/1000/2000 from 129525, not 126888's curve), and a limit edit changes only that copy, not the other nine or 126888/129525. The original forces the index-paired copy, whose shipped 1700009005 carries 126888's values [70296-70326].
 - World Map: saving without a route does nothing (the original says "Success.", 77405); "Show other" keeps the chosen session (77064).
 - World Map: a route that is thinned keeps its first and last point; the original can lose them, so the route ends before its goal (77155).
 - World Map: a single other session mod is asked about too. The original counts one too few (76818) and leaves both world maps active.
@@ -123,12 +125,10 @@ original that would lose work or show something wrong. Numbers are lines of
 - Mod packages: asks before a file is replaced, refuses archives with unsafe paths, numbers used twice get new ones.
 - Rarity, allocation, action, category, level, placement or path planner that the lists do not have (for example 86 items with "Quest" or "Narrative" and 52 products): the port shows the real value as a row of its own and saves it. The original adds the row but keeps the selection of the object before, and saves that over the real value; the placement of a ship is even emptied (49652-49665, 50526-50538, 59503).
 - Demand: after every refresh the values of the selected residents are shown. The original selects the first row but shows the amount of the last one, for Tourists also without the factor 20 (50347-50366); a save then writes it to the wrong residents.
-- Demand: Artista (5403) excludes demands requiring the third hacienda quarter 6086 from the supply sum, like 24792/24793; the original checks only 24792/24793 (50319-50320), so today's two 6086 items (20 each) raise 40/40 to 80/40.
-- Building editor: the mining-area list also has 1389/DLC12Ore1 and 1391/DLC12Ore2, so DLC12 ore mines load, can be chosen and save the right SlotType/WorkArea; the original fixed arrays end at 1309/Bauxite (39095-39097), and an unknown WorkArea is left untouched by saving.
 
 ## Files
 
-- Production chains: a building lists each chain once, using the current file from `_tAll` rather than an old-named leftover in `ProductionChain`; the original appends every file found by `GETPRODCHAIN` (47567-47586), so the 23 leftovers list the same chain twice.
+- Production chains: a building lists each chain once and uses the current file from `_tAll` instead of an old-named leftover; the original appends every file found by `GETPRODCHAIN`, so 23 old leftovers list the same chain twice [47567-47586].
 - The split of the game files keeps values that `AssetSplit.exe` loses: it replaces the first `<Item>` instead of the numbered one, for example the first accuracy of 62 ships.
 - `CreateCache.exe` compares numbers by "contains" and so drops some; the port compares them as a whole.
 - The translation window keeps its file readable. The original loses the line `<Translations>`.

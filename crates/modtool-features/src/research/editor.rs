@@ -208,6 +208,7 @@ impl ResearchEditor {
                 }
             }
         }
+        prepare_godlike_balance_copies(&self.layout)?;
         let update = self.reload()?;
         report.warnings.extend(update.warnings);
         report.list_rows = self.refresh_godlikes().len();
