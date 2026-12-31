@@ -32,6 +32,24 @@ pub enum Language {
     Taiwanese,
 }
 
+/// The text files of the game that a mod adds to: `$G_LANGUAGE_TEXTFILES`
+/// (38954) with Brazilian and Portuguese, which the game got later.
+pub const GAME_TEXT_FILES: [&str; 13] = [
+    "texts_english.xml",
+    "texts_german.xml",
+    "texts_french.xml",
+    "texts_italian.xml",
+    "texts_chinese.xml",
+    "texts_japanese.xml",
+    "texts_korean.xml",
+    "texts_polish.xml",
+    "texts_russian.xml",
+    "texts_spanish.xml",
+    "texts_taiwanese.xml",
+    "texts_brazilian.xml",
+    "texts_portuguese.xml",
+];
+
 impl Language {
     /// All languages in `$G_LANG_*` order.
     pub const ALL: [Language; 11] = [

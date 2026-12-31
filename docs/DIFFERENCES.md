@@ -89,6 +89,7 @@ original that would lose work or show something wrong. Numbers are lines of
 
 ## Item and Ship
 
+- Item: the type "None" and the action "SONARPING" of the game can be chosen, too (62478, 72736).
 - Item: no trigger is written for objects of the game (56382).
 - Item: the chances of the trade goods of the game are kept (the original sets them all to 20); values without a field in the window are kept, too.
 - Item: "Old Nate" is not listed as an origin of the items he crafts; his two boxes show it. The original lists him by mistake (the list of 50059 is not emptied before 50069) and then saves an entry for a reward pool that he (117422) does not have.
@@ -128,6 +129,7 @@ original that would lose work or show something wrong. Numbers are lines of
 
 ## Files
 
+- A mod gets its texts in all 13 languages of the game. The original leaves out Brazilian and Portuguese, which came later (38954).
 - The search field of the load window starts 0.3 seconds after the last key, not one second (46751).
 - The first start unpacks only the game data and the icons before the program opens. The models (22 GB) follow in the background; a model that is needed earlier is unpacked at once. The list of the open ones is `modgraphics\not_unpacked.txt`. As in the original, a mod's model does not replace one of the game.
 - The split of the game files keeps values that `AssetSplit.exe` loses: it replaces the first `<Item>` instead of the numbered one, for example the first accuracy of 62 ships.

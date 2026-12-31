@@ -19,8 +19,8 @@ use crate::ui::native::NativeForm;
 
 /// `$ARRRARITIES` (39319).
 pub(crate) const RARITIES: [&str; 5] = ["Common", "Uncommon", "Rare", "Epic", "Legendary"];
-/// `$G_ITEM_TYPES` (72736).
-const ITEM_TYPES: [&str; 3] = ["Normal", "Specialist", "Animal"];
+/// `$G_ITEM_TYPES` (72736), with the type of the item 105522.
+const ITEM_TYPES: [&str; 4] = ["Normal", "Specialist", "Animal", "None"];
 /// `$ODICTITEMTARGETS` (44296–44314).
 const ITEM_TARGET_LABELS: [(&str, &str); 6] = [
     ("2001744", "Special Action"),
@@ -30,8 +30,8 @@ const ITEM_TARGET_LABELS: [(&str, &str); 6] = [
     ("2001748", "Repair"),
     ("500659", "Area Item"),
 ];
-/// `$ITEMACTIONS` (62478).
-const ACTION_COMBO: [&str; 10] = [
+/// `$ITEMACTIONS` (62478), with the action of the item 112551.
+const ACTION_COMBO: [&str; 11] = [
     " - ",
     "BUFF_OTHER",
     "PLACE_MINE",
@@ -42,6 +42,7 @@ const ACTION_COMBO: [&str; 10] = [
     "HEAL_INCIDENT",
     "REPAIR",
     "CHANNEL",
+    "SONARPING",
 ];
 /// `$ITEMSCOPES` (62484).
 const SCOPE_COMBO: [&str; 5] = [" - ", "SelfRadius", "Self", "TargetRadius", "Target"];

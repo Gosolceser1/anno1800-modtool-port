@@ -10,7 +10,7 @@ use modtool_features::translation::{GameTextDictionary, SaveLanguageInput};
 use windows_sys::Win32::Foundation::HWND;
 
 use crate::data::loader::LoadedCatalog;
-use crate::data::packaging::{ASSETS_XML_RELATIVE_PATH, LANGUAGE_TEXT_FILES, MODTOOL_TAG_FILE};
+use crate::data::packaging::{ASSETS_XML_RELATIVE_PATH, MODTOOL_TAG_FILE};
 use crate::data::texts::GameTexts;
 use crate::editors::object_icon::{DEFAULT_BACKDROP, IconContext};
 use crate::program::app::APP_TITLE;
@@ -474,7 +474,10 @@ pub(crate) fn write_object_mod(
     GameTextDictionary::new()
         .save_languages_in_dir(&mod_dir.join("data/config/gui"), &input)
         .map_err(|error| error.to_string())?;
-    files.extend(LANGUAGE_TEXT_FILES.map(|file| format!("data/config/gui/{file}")));
+    files.extend(
+        modtool_features::translation::GAME_TEXT_FILES
+            .map(|file| format!("data/config/gui/{file}")),
+    );
     files.sort();
     Ok(files)
 }

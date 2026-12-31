@@ -18,22 +18,6 @@ pub const MODTOOL_TAG_FILE: &str = "modtool.tag";
 /// `$G_BASEGUIDLOWEST` (38958).
 pub const MOD_GUID_BASE: u32 = 1_400_000_000;
 
-/// `$G_LANGUAGE_TEXTFILES` (38954): every language file written by
-/// `SAVELANGUAGES`.
-pub const LANGUAGE_TEXT_FILES: [&str; 11] = [
-    "texts_english.xml",
-    "texts_german.xml",
-    "texts_french.xml",
-    "texts_italian.xml",
-    "texts_chinese.xml",
-    "texts_japanese.xml",
-    "texts_korean.xml",
-    "texts_polish.xml",
-    "texts_russian.xml",
-    "texts_spanish.xml",
-    "texts_taiwanese.xml",
-];
-
 /// Validate a mod folder name (`$MODNAME` used as a single directory under the
 /// mods target). Mirrors the safety rules of the mod store / extension.
 pub fn sanitize_mod_folder_name(name: &str) -> Result<String, String> {

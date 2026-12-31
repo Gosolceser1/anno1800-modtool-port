@@ -5,9 +5,9 @@ use std::path::Path;
 
 use modtool_features::guid::{
     ASSETS_XML_RELATIVE, CACHE_FILE_NAME, FixScope, GUID_MIN, GuidCache, GuidField,
-    GuidManagerError, LANGUAGE_TEXT_FILES, ReleaseRoots, UsedGuidsSource,
-    add_guids_from_texts_file, change_mod_guid, fix_double_guids, guid_check, is_sep_mod,
-    load_used_guids, mod_guids, release_unused_guids, resolve_mod_folder, scan_double_guids,
+    GuidManagerError, ReleaseRoots, UsedGuidsSource, add_guids_from_texts_file, change_mod_guid,
+    fix_double_guids, guid_check, is_sep_mod, load_used_guids, mod_guids, release_unused_guids,
+    resolve_mod_folder, scan_double_guids,
 };
 use modtool_mods::guid::{DEFAULT_BASE_GUID, Guid, GuidRegistry, LEGACY_RESERVED_GUIDS};
 
@@ -510,7 +510,6 @@ fn prefix_resolution_and_separator_detection() {
     assert_eq!(is_sep_mod("_pub_global"), Some("Global"));
     assert_eq!(is_sep_mod("_0fert_farm"), Some("Fertility"));
     assert_eq!(is_sep_mod("_normal_mod"), None);
-    assert_eq!(LANGUAGE_TEXT_FILES.len(), 11);
     assert_eq!(GUID_MIN, 1_400_000_000);
 }
 

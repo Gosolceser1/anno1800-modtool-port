@@ -30,7 +30,7 @@ fn append_new_menu_xml_part_builds_legacy_structure() {
         items: &items,
     };
     let language_files = append_new_menu_xml_part(&layout, &mut doc, &part).unwrap();
-    assert_eq!(language_files, 11);
+    assert_eq!(language_files, 13);
     let ops = modops(&doc);
     assert_eq!(ops.len(), 2);
     let asset_op = ops[0];
@@ -162,7 +162,7 @@ fn append_new_prodchain_xml_part_maps_binary_and_ternary_slots() {
         slots: &slots,
     };
     let language_files = append_new_prodchain_xml_part(&layout, &mut doc, &part).unwrap();
-    assert_eq!(language_files, 11);
+    assert_eq!(language_files, 13);
     let ops = modops(&doc);
     assert_eq!(ops.len(), 2);
     let op = ops[0];
@@ -320,5 +320,5 @@ fn append_new_prodchain_xml_part_maps_binary_and_ternary_slots() {
         "Ternary Chain",
     )
     .unwrap();
-    assert_eq!(updated, 11);
+    assert_eq!(updated, 13);
 }

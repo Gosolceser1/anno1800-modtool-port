@@ -30,10 +30,10 @@ fn save_language_files_format_escaping_and_dictionary_update() {
         .save_languages_in_dir(&gui_dir, &input)
         .expect("save all languages");
     assert_eq!(report.entries_per_file, 3);
-    assert_eq!(report.files.len(), 11);
-    let expected_names: Vec<PathBuf> = Language::ALL
+    assert_eq!(report.files.len(), 13);
+    let expected_names: Vec<PathBuf> = GAME_TEXT_FILES
         .into_iter()
-        .map(|language| gui_dir.join(language.text_file_name()))
+        .map(|file| gui_dir.join(file))
         .collect();
     assert_eq!(report.files, expected_names);
     for path in &expected_names {
@@ -47,6 +47,8 @@ fn save_language_files_format_escaping_and_dictionary_update() {
 \x20\x20</ModOp>\r\n</ModOps>";
     assert_eq!(read_file(&gui_dir.join("texts_english.xml")), expected);
     assert_eq!(read_file(&gui_dir.join("texts_taiwanese.xml")), expected);
+    assert_eq!(read_file(&gui_dir.join("texts_brazilian.xml")), expected);
+    assert_eq!(read_file(&gui_dir.join("texts_portuguese.xml")), expected);
     assert_mod_entries(
         &gui_dir.join("texts_german.xml"),
         &[
@@ -79,7 +81,7 @@ fn save_language_files_format_escaping_and_dictionary_update() {
         .save_languages_in_dir(&gui_dir, &second)
         .expect("save second");
     assert_eq!(report.entries_per_file, 1);
-    assert_eq!(report.files.len(), 11);
+    assert_eq!(report.files.len(), 13);
     assert_eq!(
         read_file(&gui_dir.join("texts_french.xml")),
         "<ModOps>\r\n  <ModOp Type=\"add\" Path=\"/TextExport/Texts\">\r\n    <Text>\r\n      <GUID>1400000003</GUID>\r\n      <Text>Only name</Text>\r\n    </Text>\r\n  </ModOp>\r\n</ModOps>"
@@ -97,11 +99,8 @@ fn save_language_files_format_escaping_and_dictionary_update() {
     assert_eq!(report.entries_per_file, 0);
     let empty_expected =
         "<ModOps>\r\n  <ModOp Type=\"add\" Path=\"/TextExport/Texts\">\r\n  </ModOp>\r\n</ModOps>";
-    for language in Language::ALL {
-        assert_eq!(
-            read_file(&gui_dir.join(language.text_file_name())),
-            empty_expected
-        );
+    for file in GAME_TEXT_FILES {
+        assert_eq!(read_file(&gui_dir.join(file)), empty_expected);
     }
     // OBJTOLANGDICT maps guid/desc_guid even below the base threshold, and the
     // chain mapping only when Int(chain_guid) > 0.
@@ -213,14 +212,14 @@ fn add_and_remove_gui_text_helpers() {
     let report = add_gui_text(&low_root, "not-a-guid", "Ignored").unwrap();
     assert!(report.skipped_below_threshold);
 
-    // Fresh mod: all eleven files are created with declaration + entry.
+    // Fresh mod: all files are created with declaration + entry.
     let root = temp.path().join("mod");
     let report = add_gui_text(&root, "1400000101", "First & <text>").unwrap();
     assert!(!report.skipped_below_threshold);
     assert_eq!(report.replaced_entries, 0);
-    assert_eq!(report.written_files.len(), 11);
-    for language in Language::ALL {
-        let path = mod_gui_dir(&root).join(language.text_file_name());
+    assert_eq!(report.written_files.len(), 13);
+    for file in GAME_TEXT_FILES {
+        let path = mod_gui_dir(&root).join(file);
         assert!(path.is_file());
         let raw = read_file(&path);
         assert!(raw.starts_with("<?xml version=\"1.0\"?>"));
@@ -229,20 +228,17 @@ fn add_and_remove_gui_text_helpers() {
 
     // Same GUID again replaces the entry in every file, never duplicates it.
     let report = add_gui_text(&root, "1400000101", "Second").unwrap();
-    assert_eq!(report.replaced_entries, 11);
-    assert_eq!(report.written_files.len(), 11);
-    for language in Language::ALL {
-        assert_mod_entries(
-            &mod_gui_dir(&root).join(language.text_file_name()),
-            &[("1400000101", "Second")],
-        );
+    assert_eq!(report.replaced_entries, 13);
+    assert_eq!(report.written_files.len(), 13);
+    for file in GAME_TEXT_FILES {
+        assert_mod_entries(&mod_gui_dir(&root).join(file), &[("1400000101", "Second")]);
     }
 
     // A second GUID appends after the first.
     add_gui_text(&root, "1400000102", "Another").unwrap();
-    for language in Language::ALL {
+    for file in GAME_TEXT_FILES {
         assert_mod_entries(
-            &mod_gui_dir(&root).join(language.text_file_name()),
+            &mod_gui_dir(&root).join(file),
             &[("1400000101", "Second"), ("1400000102", "Another")],
         );
     }
@@ -279,7 +275,7 @@ fn add_and_remove_gui_text_helpers() {
     write_file(&gui_dir.join("texts_german.xml"), "<ModOps/>");
     let report = add_gui_text(&mixed, "1400000200", "New value").unwrap();
     assert_eq!(report.replaced_entries, 2);
-    assert_eq!(report.written_files.len(), 11);
+    assert_eq!(report.written_files.len(), 13);
     let english = read_file(&gui_dir.join("texts_english.xml"));
     assert!(english.contains("<!-- keep this comment -->"));
     assert!(english.contains("<Extra><value>keep</value></Extra>"));
@@ -328,12 +324,12 @@ fn add_and_remove_gui_text_helpers() {
     add_gui_text(&removal_root, "1400000400", "Remove me").unwrap();
     add_gui_text(&removal_root, "1400000401", "Keep me").unwrap();
     let report = remove_gui_text(&removal_root, "1400000400").unwrap();
-    assert_eq!(report.removed_entries, 11);
-    assert_eq!(report.changed_files.len(), 11);
+    assert_eq!(report.removed_entries, 13);
+    assert_eq!(report.changed_files.len(), 13);
     assert!(report.missing_files.is_empty());
-    for language in Language::ALL {
+    for file in GAME_TEXT_FILES {
         assert_mod_entries(
-            &mod_gui_dir(&removal_root).join(language.text_file_name()),
+            &mod_gui_dir(&removal_root).join(file),
             &[("1400000401", "Keep me")],
         );
     }
@@ -347,14 +343,14 @@ fn add_and_remove_gui_text_helpers() {
     // Missing language files are reported, not errors.
     fs::remove_file(mod_gui_dir(&removal_root).join("texts_german.xml")).unwrap();
     let report = remove_gui_text(&removal_root, "1400000401").unwrap();
-    assert_eq!(report.removed_entries, 10);
-    assert_eq!(report.changed_files.len(), 10);
+    assert_eq!(report.removed_entries, 12);
+    assert_eq!(report.changed_files.len(), 12);
     assert_eq!(
         report.missing_files,
         vec![mod_gui_dir(&removal_root).join("texts_german.xml")]
     );
-    for language in Language::ALL {
-        let path = mod_gui_dir(&removal_root).join(language.text_file_name());
+    for file in GAME_TEXT_FILES {
+        let path = mod_gui_dir(&removal_root).join(file);
         if path.exists() {
             assert!(mod_text_entries(&path).is_empty());
             let raw = read_file(&path);
@@ -381,7 +377,7 @@ fn add_and_remove_gui_text_helpers() {
     let report = remove_gui_text(&multi, "1400000500").unwrap();
     assert_eq!(report.removed_entries, 2);
     assert_eq!(report.changed_files.len(), 1);
-    assert_eq!(report.missing_files.len(), 10);
+    assert_eq!(report.missing_files.len(), 12);
     assert_mod_entries(
         &mod_gui_dir(&multi).join("texts_english.xml"),
         &[("1400000999", "Keep")],

@@ -258,7 +258,8 @@ mod tests {
         found
     }
 
-    /// Seconds of every step: set `MODTOOL_SPEED_GAME` to the game folder.
+    /// Seconds of every step: set `MODTOOL_SPEED_GAME` to the game folder and
+    /// `MODTOOL_SPEED_QUALITY` to the number of a texture quality (0 is best).
     #[test]
     #[ignore = "unpacks 22 GB from an installed game"]
     fn speed_of_the_first_start() {
@@ -266,7 +267,10 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let start = std::time::Instant::now();
         let mut last = "";
-        extract_game_files(&game, home.path(), TextureQuality::Best, &mut |step| {
+        let quality =
+            std::env::var("MODTOOL_SPEED_QUALITY").map_or(0, |text| text.parse().unwrap());
+        let quality = TextureQuality::from_index(quality).unwrap();
+        extract_game_files(&game, home.path(), quality, &mut |step| {
             if step.main != last {
                 println!("{:8.2?} {}", start.elapsed(), step.main);
                 last = step.main;
