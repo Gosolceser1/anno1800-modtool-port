@@ -1,7 +1,8 @@
 //! The groups of the templates (`$__TEMPLATES_*`, 38229-38234).
 
-/// `$__TEMPLATES_PRODUCTS` (38229), trailing empty slot omitted.
-const TEMPLATES_PRODUCTS: &[&str] = &["Product"];
+/// `$__TEMPLATES_PRODUCTS` (38229), trailing empty slot omitted, and the
+/// airship goods of the game.
+const TEMPLATES_PRODUCTS: &[&str] = &["Product", "Product_Ammunition"];
 
 /// `$__TEMPLATES_FARMS` (38230), trailing empty slots omitted; the last is a
 /// farm of the farm editor that the original left out.
