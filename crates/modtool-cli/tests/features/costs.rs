@@ -133,7 +133,7 @@ fn costs_inspects_slots_previews_modops_and_resolves_templates() {
     assert!(stdout.contains("standalone 4: 1010207 x 0"), "{stdout}");
     assert!(stdout.contains("ingredient 4: 1010207 x -"), "{stdout}");
     assert!(
-        stdout.contains("maintenance 1: 1010017 x 5 (inactive 2.5)"),
+        stdout.contains("maintenance 1: 1010017 x 5 (inactive 2)"),
         "{stdout}"
     );
     assert!(

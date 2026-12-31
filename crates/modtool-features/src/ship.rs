@@ -6,6 +6,7 @@ use modtool_core::asset_xml::{Document, XmlError};
 use modtool_core::autoit::{autoit_int, autoit_number, number_text};
 
 use crate::costs::{CostSlot, shown_cost};
+use crate::expedition::ExpeditionText;
 use crate::modops::ModOpRequest;
 
 /// New ships are added after this one (59415).
@@ -164,10 +165,11 @@ impl Ship {
         let Some(before) = Self::read(document) else {
             return self.write_all(document);
         };
+        const VALUES: &str = "ModOps/ModOp[1]/Asset/Values";
+        let text = ExpeditionText::of(document, VALUES);
         document.write_changes(|old| before.write_all(old), |new| self.write_all(new))?;
         if self.guid != before.guid {
             // A clone gets the window of a ship and needs no permit (59513, 59560).
-            const VALUES: &str = "ModOps/ModOp[1]/Asset/Values";
             if self.selectable {
                 document.delete_node(&format!("{VALUES}/Selection/GUIType"))?;
             }
@@ -175,17 +177,8 @@ impl Ship {
                 document.delete_node(&format!("{VALUES}/BuildPermit"))?;
             }
         }
-        const EXPEDITION: &str = "ModOps/ModOp[1]/Asset/Values/ExpeditionAttribute";
         let abilities = |ship: &Self| (ship.base_morale.clone(), ship.expedition.clone());
-        if abilities(self) != abilities(&before)
-            && document
-                .value(&format!("{EXPEDITION}/ItemDifficulties"))
-                .is_none_or(|text| text.is_empty())
-        {
-            // 59549: without a difficulty no expedition offers it.
-            document.replace_node(EXPEDITION, "ItemDifficulties", "Hard")?;
-        }
-        Ok(())
+        text.finish(document, abilities(self) != abilities(&before))
     }
 
     /// The steps of `SAVEVEHICLE` (59433-59557) in their order.

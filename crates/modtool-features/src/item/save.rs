@@ -3,6 +3,7 @@
 
 use std::fmt::Display;
 
+use crate::expedition::ExpeditionText;
 use modtool_core::asset_xml::NodeId;
 
 use super::*;
@@ -203,20 +204,12 @@ impl ItemModel {
             // The goods are in another asset; here it only counts that there are some.
             before.passive_trade.pool_items = vec![RewardPoolItem::default()];
         }
+        let text = ExpeditionText::of(document, &format!("{ASSET}/Values"));
         document.write_changes(
             |old| before.write_all(old, &old_pool),
             |new| self.write_all(new, pool),
         )?;
-        let expedition = format!("{ASSET}/Values/ExpeditionAttribute");
-        if self.expedition != before.expedition
-            && document
-                .value(&format!("{expedition}/ItemDifficulties"))
-                .is_none_or(|text| text.is_empty())
-        {
-            // 56656: without a difficulty no expedition offers it.
-            document.replace_node(&expedition, "ItemDifficulties", "Hard")?;
-        }
-        Ok(())
+        text.finish(document, self.expedition != before.expedition)
     }
 
     /// 56392-57128

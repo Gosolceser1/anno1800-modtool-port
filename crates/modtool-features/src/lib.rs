@@ -9,6 +9,7 @@ pub mod buildmenu;
 pub mod costs;
 pub mod docklands;
 pub mod editors;
+mod expedition;
 pub mod export;
 pub mod guid;
 pub mod history;
