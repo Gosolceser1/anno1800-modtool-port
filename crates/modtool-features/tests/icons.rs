@@ -69,6 +69,22 @@ fn a_template_belongs_to_one_group() {
         ("GuildhouseItem", Some(IconCategory::Items)),
         ("WarShip", Some(IconCategory::Vehicles)),
         ("PublicServiceBuildingWithBus", Some(IconCategory::Public)),
+        // Buildings of the editors that the original has in no group.
+        ("FarmBuilding_Electrifiable", Some(IconCategory::Farms)),
+        ("FarmBuilding_BuildPermit", Some(IconCategory::Farms)),
+        ("FreeAreaBuilding_BuildPermit", Some(IconCategory::Farms)),
+        (
+            "CityInstitutionBuildingAdvanced",
+            Some(IconCategory::Public),
+        ),
+        ("CityInstitutionBuildingHeated", Some(IconCategory::Public)),
+        ("CultureBuildingColony", Some(IconCategory::Public)),
+        ("DocklandMain", Some(IconCategory::Public)),
+        ("DocklandPierModule", Some(IconCategory::Public)),
+        (
+            "PublicServiceBuildingWithMusicInfluencer",
+            Some(IconCategory::Public),
+        ),
         ("Farmfield", None),
         ("", None),
     ] {
@@ -149,7 +165,7 @@ fn a_saved_factory_changes_the_dictionaries_and_their_files() {
     );
     write_file(
         &caches.join("outputs.cache"),
-        b"20->1500;150;151\r\n21->150\r\n",
+        b"20->1500;150;151\r\n21->150\r\n22->150;152\r\n",
     );
     let old_icon = app.join("modgraphics/data/ui/old.png");
     let new_icon = app.join("modgraphics/data/modgraphics/icons/new.png");
@@ -179,7 +195,8 @@ fn a_saved_factory_changes_the_dictionaries_and_their_files() {
     save().unwrap();
 
     let text = |name: &str| fs::read_to_string(caches.join(name)).unwrap();
-    assert_eq!(text("outputs.cache"), "20->1500;151\r\n22->150\r\n");
+    // Among the producers of its product it keeps its place.
+    assert_eq!(text("outputs.cache"), "22->150;152\r\n20->1500;151\r\n");
     assert_eq!(
         text("freeAreaTypes.cache"),
         "1\r\n-\r\nLumberjack\r\n",

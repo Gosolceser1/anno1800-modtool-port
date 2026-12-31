@@ -391,7 +391,10 @@ fn city_institution_building_advanced_opens_finds_and_saves() {
         "{xml}"
     );
     assert!(xml.contains("<GUID>6353</GUID>"), "{xml}");
-    assert!(xml.contains("<ResolverUnitCount>2</ResolverUnitCount>"), "{xml}");
+    assert!(
+        xml.contains("<ResolverUnitCount>2</ResolverUnitCount>"),
+        "{xml}"
+    );
     assert!(xml.contains("<ResolverUnit>100583</ResolverUnit>"), "{xml}");
 }
 

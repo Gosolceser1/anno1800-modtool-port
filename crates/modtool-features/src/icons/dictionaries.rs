@@ -170,10 +170,16 @@ impl IconLibrary {
     /// Forget what a building makes and needs, before its new version is read:
     /// `DICTDELETEITEM($ODICTOUTPUTS, $GUID)` (38211, whole GUIDs only) and
     /// `DICTREMOVE($ODICTINPUTS, $GUID)` (53679).
-    pub(super) fn remove_producer(&mut self, guid: &str) {
+    ///
+    /// Among the producers of `kept`, the product it still makes, it keeps its
+    /// place: the first producer of a region goes into production chains
+    /// (48545). The original puts a saved factory behind all others (53678),
+    /// so that saving the fishery makes chains name its copy for permits.
+    pub(super) fn remove_producer(&mut self, guid: &str, kept: Option<&str>) {
         let made: Vec<(String, String)> = self
             .outputs
             .iter()
+            .filter(|(product, _)| Some(*product) != kept)
             .filter(|(_, producers)| producers.split(';').any(|producer| producer == guid))
             .map(|(product, producers)| {
                 let rest: Vec<&str> = producers

@@ -27,7 +27,7 @@ original that would lose work or show something wrong. Numbers are lines of
 
 ## Product, Farm, Factory, Public
 
-- Public buildings: the police of Enbesa and the electric police, fire stations and hospitals show who they send out, and get the units of their own kind when that is changed. The original knows only the older ones and takes the ranger station for the others; it also saves the ranger station's headline as its icon (60454-60474, 60958-60963).
+- Public buildings: the police and the hospital of Enbesa and the electric police, fire stations and hospitals show who they send out, and get the units of their own kind when that is changed. The original knows only the older ones and takes the ranger station for the others; it also saves the ranger station's headline as its icon (60454-60474, 60958-60963).
 - Product: right click on the warehouse grid does not draw the construction menu over it (52394).
 - Building editor: DLC12 ore mines show and can choose 1389/DLC12Ore1 and 1391/DLC12Ore2 and save the right SlotType/WorkArea; an unknown WorkArea stays as the game has it. The original list ends at 1309/Bauxite (39095-39097).
 - Product: Artista (5403) shows 40/40 instead of 80/40 because the two demands for the third hacienda quarter 6086 no longer count in the supply sum, like 24792/24793; the original checks only those two (50319-50320).
@@ -41,7 +41,9 @@ original that would lose work or show something wrong. Numbers are lines of
 - Product: an existing copy of the old demand table is renewed at startup even when the build-menu original is missing, so Artista and new demands show and saving does not change them unseen. The original copies the population table independently of the menu [74397-74400].
 - Building editor: the participant list now includes Tourist, spells Jornalero correctly in English and German, and handles both Tourist spellings of the game; an unchanged building keeps its spelling, choosing saves `Resident_Tourist_atWork`. The original has 12 rows, lacks Tourist and shows "Journalero" [39254-39258, 71813-71820].
 - Farm: a changed farm keeps its `SoundEmitter`.
+- Farm, Factory: when costs are changed, the materials without an amount stay (109 of 220 farms and factories of the game list them) and so do rows after the sixth; the original writes only filled rows (54107). The `ShutdownThreshold` of the workforce stays when "Convert region" puts the workforce of another region in its place.
 - Farm: a harvester module follows the region like the tractor and silo (269839 Moderate, 269849 Colony01, 119027 Africa), so a farm changed to another region no longer saves a module of the old region; the original converts only tractor, silo and fertilizer [57779-57813].
+- Factory: a saved factory keeps its place among the producers of its product. The original puts it behind all others (53678); as production chains take the first producer of the region (48545), saving the fishery 1010278 made later chains name its copy for build permits, 24652. Chains never name the three newer buildings for build permits (24652, 24657, 24658), like the three of 2022 that the original leaves out (48545).
 - Public: the six advanced police, fire and hospital headquarters (CityInstitutionBuildingAdvanced) can be opened, found and saved; the original has no editor and no public list entry for them [38234, 47306-47338].
 - Farm: the two BuildPermit farms 24657 Forester and 24658 Aquafarm can be opened and saved as farms, while 24652 Water Purifier stays a factory; the original's farm template list has no BuildPermit templates [38230-38231, 47312-47320].
 - Factory: the own copy of a changed production chain keeps its steps (54461 writes them only into the mod).
@@ -152,6 +154,7 @@ original that would lose work or show something wrong. Numbers are lines of
 - The translation window keeps its file readable. The original loses the line `<Translations>`.
 - The translation window also lists the four texts with `|`; the original leaves them out.
 - "Create icon library" says "Success." when it is done; the original says nothing (52234).
+- "Create icon library" also writes the icons of nine kinds of buildings that the editors open but the groups of the original leave out (38230, 38234): electrifiable farms, the two farms for build permits, the electric and the heated institutions, the cultural buildings of the New World, the Docklands main building and pier, the music pavilion.
 
 ## Help
 

@@ -200,7 +200,10 @@ mod tests {
             write(&format!("_tAll/{guid} [{name}].xml"), b"");
         }
         write("_tPublicAll/xml.list", b"5062 [Old].xml\r\n");
-        write("_tPublicCityInstitution/xml.list", b"1010462 [Police].xml\r\n");
+        write(
+            "_tPublicCityInstitution/xml.list",
+            b"1010462 [Police].xml\r\n",
+        );
         complete_lists(dir.path()).unwrap();
         for folder in ["_tPublicAll", "_tPublicCityInstitution"] {
             let list = fs::read_to_string(dir.path().join(folder).join("xml.list")).unwrap();

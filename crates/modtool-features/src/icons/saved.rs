@@ -29,7 +29,8 @@ pub fn object_saved(
     let icon = query_icon_filename(&doc)
         .and_then(|raw| SafeRelativePath::parse(&raw).ok())
         .map(|relative| modgraphics.join(relative.as_path()));
-    library.remove_producer(&guid);
+    let made = output_of(&doc, &guid, compatibility);
+    library.remove_producer(&guid, made.as_deref());
     let template =
         crate::modmanager::first_modop_asset_path(&doc, &["Template"]).unwrap_or_default();
     if icon_category(&template) == Some(IconCategory::Items) {
@@ -83,13 +84,19 @@ fn scan_object(
         library.replace_inputs(id, &inputs);
     }
 
-    if let Some(product) = query_factory_output(doc)
-        && !product.is_empty()
-        && ![124739, 124737, 124738].contains(&autoit_int(id))
-        && compatibility.is_compatible(id)
-    {
+    if let Some(product) = output_of(doc, id, compatibility) {
         library.append_output(&product, id);
     }
+}
+
+/// The product that the dictionary of producers lists the building for
+/// (44846-44850).
+fn output_of(doc: &Document, id: &str, compatibility: &CompatibilityList) -> Option<String> {
+    query_factory_output(doc).filter(|product| {
+        !product.is_empty()
+            && ![124739, 124737, 124738].contains(&autoit_int(id))
+            && compatibility.is_compatible(id)
+    })
 }
 
 fn query_icon_filename(doc: &Document) -> Option<String> {

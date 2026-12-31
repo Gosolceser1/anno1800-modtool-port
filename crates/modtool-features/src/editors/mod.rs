@@ -106,7 +106,18 @@ pub const FERTILITY_ROWS: usize = 30;
 /// `FIXMAINFACTORY` unconditionally auto-checks when the output is not in the
 /// output index; these output GUIDs are excluded from `GETOUTPUT` for the main
 /// factory relation (48545).
-const OUTPUT_SPECIAL_CASES: [&str; 4] = ["124737", "124738", "124739", "2000006000"];
+///
+/// The first three are the buildings for build permits of 2022; the game has
+/// three more of that kind now (`*_BuildPermit`: 24652, 24657, 24658).
+const OUTPUT_SPECIAL_CASES: [&str; 7] = [
+    "124737",
+    "124738",
+    "124739",
+    "2000006000",
+    "24652",
+    "24657",
+    "24658",
+];
 
 /// Coal-mine / participant special cases in `GETOUTPUT` (48554–48558).
 const COAL_MINE_A: &str = "1010304";

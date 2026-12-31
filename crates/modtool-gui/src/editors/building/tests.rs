@@ -197,9 +197,15 @@ fn build_permit_farms_open_save_and_go_to_farm_mods() {
     let dir = tempfile::tempdir().expect("temp folder");
     let permit = |guid: &str, template: &str, name: &str| {
         TEST_FARM_ASSET
-            .replace("<Template>FarmBuilding</Template>", &format!("<Template>{template}</Template>"))
+            .replace(
+                "<Template>FarmBuilding</Template>",
+                &format!("<Template>{template}</Template>"),
+            )
             .replace("<GUID>1010262</GUID>", &format!("<GUID>{guid}</GUID>"))
-            .replace("<Name>agriculture_01</Name>", &format!("<Name>{name}</Name>"))
+            .replace(
+                "<Name>agriculture_01</Name>",
+                &format!("<Name>{name}</Name>"),
+            )
     };
     let assets = dir.path().join("assets.xml");
     fs::write(
