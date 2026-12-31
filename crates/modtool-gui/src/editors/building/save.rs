@@ -158,7 +158,7 @@ impl BuildingApp {
             return;
         };
         let chain = autoit_int(&model.chain_guid);
-        let new_chain = needs_production_chain(self.kind, model)
+        let new_chain = model.writes_production_chain(self.kind)
             && (chain == 0 || chain == autoit_int(&model.guid));
         let new_text =
             model.description != model.baseline_description && !model.description_guid_allocated;
@@ -263,8 +263,18 @@ impl BuildingApp {
                 guid => guid.to_owned(),
             };
             modtool_data.tiers = Some(model.tiers.iter().map(tier).collect());
-            modtool_data.production_chain =
-                Some(outputs.chain_guid.as_ref().unwrap_or(&model.guid).clone());
+            let saved_chain = match &outputs.chain_guid {
+                Some(chain) => chain,
+                None if model
+                    .chain_baseline
+                    .as_ref()
+                    .is_some_and(|baseline| baseline.had_chain) =>
+                {
+                    &model.chain_guid
+                }
+                None => &model.guid,
+            };
+            modtool_data.production_chain = Some(saved_chain.clone());
         }
         crate::data::modtool_data::save(
             &mut output,
