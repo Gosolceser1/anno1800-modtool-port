@@ -291,9 +291,43 @@ fn an_institution_is_written_anew() {
     model.resolver_count.clear();
     let arctic = saved(&mut doc, &model, &["Values", "IncidentResolver"]);
     assert!(
-        arctic.contains("<ResolverUnitCount>2<") && !arctic.contains("Headline>"),
+        arctic.contains("<ResolverUnitCount>2<")
+            && arctic.contains("<DuringIncidentHeadline>116232<")
+            && arctic.contains("<DuringIncidentHeadlineIcon>501922<"),
         "{arctic}"
     );
+}
+
+#[test]
+fn institutions_of_enbesa_and_with_electricity_keep_their_units() {
+    for (unit, kind, fire) in [
+        ("127944", Resolver::Police, ["124856", "124857"]),
+        ("19757", Resolver::Police, ["19756", "7266"]),
+        ("19758", Resolver::Hospital, ["19756", "7266"]),
+        ("100581", Resolver::Police, ["100579", "100580"]),
+    ] {
+        let mut doc = document(
+            "CityInstitutionBuilding",
+            &format!("<IncidentResolver><ResolverUnit>{unit}</ResolverUnit></IncidentResolver>"),
+        );
+        let mut model = load(&doc);
+        assert_eq!(model.resolver, Some(kind), "{unit}");
+        model.resolver_count = "4".to_owned();
+        assert_eq!(
+            saved(&mut doc, &model, &["Values", "IncidentResolver"]),
+            format!(
+                "<IncidentResolver><ResolverUnit>{unit}</ResolverUnit><ResolverUnitCount>4</ResolverUnitCount></IncidentResolver>"
+            )
+        );
+        model.resolver = Some(Resolver::Fire);
+        let changed = saved(&mut doc, &model, &["Values", "IncidentResolver"]);
+        let [normal, special] = fire;
+        assert!(
+            changed.contains(&format!("<ResolverUnit>{normal}<"))
+                && changed.contains(&format!("<SpecialUnit>{special}<")),
+            "{changed}"
+        );
+    }
 }
 
 #[test]
