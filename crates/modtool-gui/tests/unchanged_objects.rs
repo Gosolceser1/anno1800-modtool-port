@@ -142,6 +142,15 @@ fn run(
     }
     println!("{name}: {count} saved, {skipped} belong to another editor");
     println!("ModOps for other objects: {others:#?}");
+    // An unchanged item of the game is not added to the pools and crafters
+    // that have it already.
+    if name == "items" {
+        let added: Vec<_> = others
+            .keys()
+            .filter(|key| key.starts_with("~ add "))
+            .collect();
+        assert!(added.is_empty(), "{name}: {added:?}");
+    }
     assert!(count > 0 && report.is_empty(), "{name}:\n{report}");
 }
 
