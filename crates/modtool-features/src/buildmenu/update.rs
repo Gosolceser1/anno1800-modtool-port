@@ -112,6 +112,7 @@ pub fn update_build_menus_with_progress(
         .folder
         .map(str::trim)
         .filter(|folder| !folder.is_empty());
+    let mut missing_menu = None;
     if single_folder.is_none() {
         let original_demands = layout.demands_original_path();
         if !write_game_demands(&layout.editor_files(), &demands_file)? {
@@ -124,13 +125,12 @@ pub fn update_build_menus_with_progress(
             );
         }
         let original_menu = layout.build_menu_original_path();
-        if !original_menu.exists() {
-            return Err(BuildMenuError::Missing(format!(
+        if !copy_if_exists(&original_menu, &menu_file)? {
+            missing_menu = Some(BuildMenuError::Missing(format!(
                 "original build-menu database {}",
                 original_menu.display()
             )));
         }
-        copy_if_exists(&original_menu, &menu_file)?;
     }
 
     let root: PathBuf = match options.root_folder {
@@ -203,7 +203,7 @@ pub fn update_build_menus_with_progress(
         };
 
         let menu_relevant = has_construction_menu_ops(&mod_doc);
-        if !options.only_pop && menu_relevant {
+        if missing_menu.is_none() && !options.only_pop && menu_relevant {
             if menu_doc.is_none() {
                 if menu_file.exists() {
                     menu_doc = Some(parse_document(&menu_file)?);
@@ -276,7 +276,7 @@ pub fn update_build_menus_with_progress(
             fs::create_dir_all(parent).map_err(|source| io_error(parent, source))?;
         }
         fs::write(&menu_file, trimmed).map_err(|source| io_error(&menu_file, source))?;
-    } else if menu_file.exists() {
+    } else if missing_menu.is_none() && menu_file.exists() {
         let bytes = fs::read(&menu_file).map_err(|source| io_error(&menu_file, source))?;
         let trimmed = trim_modops_close_bytes(&bytes);
         if trimmed != bytes {
@@ -287,6 +287,9 @@ pub fn update_build_menus_with_progress(
         && population_modified
     {
         write_document(&demands_file, &doc)?;
+    }
+    if let Some(error) = missing_menu {
+        return Err(error);
     }
     Ok(report)
 }
