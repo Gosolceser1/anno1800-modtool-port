@@ -127,6 +127,7 @@ original that would lose work or show something wrong. Numbers are lines of
 - Expedition morale, price of a product and the incident values of the extras window: only numbers are written, "0,5" as 0.5. The original writes any text, and an empty `BaseMorale` for an empty field (56072, 56641, 59532).
 - Demand: after every refresh the values of the selected residents are shown. The original selects the first row but shows the amount of the last one, for Tourists also without the factor 20 (50347-50366); a save then writes it to the wrong residents.
 - Demand: Artista (5403) excludes demands requiring the third hacienda quarter 6086 from the supply sum, like 24792/24793; the original checks only 24792/24793 (50319-50320), so today's two 6086 items (20 each) raise 40/40 to 80/40.
+- Building editor: the mining-area list also has 1389/DLC12Ore1 and 1391/DLC12Ore2, so DLC12 ore mines load, can be chosen and save the right SlotType/WorkArea; the original fixed arrays end at 1309/Bauxite (39095-39097), and an unknown WorkArea is left untouched by saving.
 
 ## Files
 

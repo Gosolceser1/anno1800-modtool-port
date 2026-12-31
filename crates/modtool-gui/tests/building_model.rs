@@ -917,9 +917,11 @@ fn combo_items_follow_autoit_arrays() {
         ("1010571".to_owned(), "Grain Fertility".to_owned())
     );
     let work = work_area_combo_items(Lang::English);
-    assert_eq!(work.len(), 14);
+    assert_eq!(work.len(), 16);
     assert_eq!(work[0], "none");
     assert_eq!(work[2], "coal");
+    assert_eq!(work[14], "DLC12Ore1");
+    assert_eq!(work[15], "DLC12Ore2");
     let terrain = modtool_gui::editors::building::terrain_combo_items(Lang::English);
     assert_eq!(terrain.len(), 4);
     assert_eq!(terrain[0], "Solid ground");
@@ -1012,6 +1014,77 @@ fn retail_farm_and_factory_bind_to_retail_data() {
     assert_eq!(mine.template, "SlotFactoryBuilding7");
     assert_eq!(mine.work_area_index, 2, "Slot/WorkArea 1010542 = coal");
     assert!(!mine.rail, "Coal Mine has no Railway in PathLayers");
+}
+
+#[test]
+fn dlc12_work_areas_load_choose_and_unknown_value_survives_saving() {
+    let fixture = fixture();
+    let load_with_slot = |slot: &str| -> (LoadedCatalog, BuildingModel) {
+        let assets = fs::read_to_string(&fixture.assets_path).unwrap();
+        let assets = assets.replace(
+            "<Slot><SlotType>Coal</SlotType><WorkArea>1010542</WorkArea></Slot>",
+            slot,
+        );
+        let path = fixture._dir.path().join("assets-slot.xml");
+        fs::write(&path, assets).unwrap();
+        let loaded = load_assets_file(&path, &mut |_| {}).expect("slot fixture loads");
+        let index = loaded
+            .catalog
+            .assets
+            .iter()
+            .position(|asset| asset.guid == "1010304")
+            .unwrap();
+        let model = BuildingModel::load(
+            &loaded,
+            index,
+            BuildingKind::Factory,
+            Some(&fixture.editor_files),
+            &fixture.texts,
+            Lang::English,
+        )
+        .unwrap();
+        (loaded, model)
+    };
+
+    let (_, model) = load_with_slot(
+        "<Slot><SlotType>DLC12Ore1</SlotType><WorkArea>1389</WorkArea></Slot>",
+    );
+    assert_eq!(model.work_area_index, 14);
+    let (_, model) = load_with_slot(
+        "<Slot><SlotType>DLC12Ore2</SlotType><WorkArea>1391</WorkArea></Slot>",
+    );
+    assert_eq!(model.work_area_index, 15);
+
+    // Choosing a new work area writes its SlotType and WorkArea.
+    let (mut loaded, mut model) = load_with_slot(
+        "<Slot><SlotType>DLC12Ore2</SlotType><WorkArea>1391</WorkArea></Slot>",
+    );
+    model.work_area_index = 14;
+    write_asset(&mut loaded, &mut model);
+    assert_eq!(
+        text_at(&loaded, &model, &["Values", "Slot", "SlotType"]),
+        "DLC12Ore1"
+    );
+    assert_eq!(
+        text_at(&loaded, &model, &["Values", "Slot", "WorkArea"]),
+        "1389"
+    );
+
+    // A WorkArea that the list does not know stays exactly as the game has it.
+    let (mut loaded, mut model) = load_with_slot(
+        "<Slot><SlotType>MysteryOre</SlotType><WorkArea>999999</WorkArea></Slot>",
+    );
+    assert_eq!(model.work_area_index, 0);
+    model.name = "Changed".to_owned();
+    write_asset(&mut loaded, &mut model);
+    assert_eq!(
+        text_at(&loaded, &model, &["Values", "Slot", "SlotType"]),
+        "MysteryOre"
+    );
+    assert_eq!(
+        text_at(&loaded, &model, &["Values", "Slot", "WorkArea"]),
+        "999999"
+    );
 }
 
 /// `_XMLREPLACE` puts a changed entry at the end. The 0 of 54203 is written; the original loses it,
