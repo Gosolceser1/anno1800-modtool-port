@@ -190,6 +190,8 @@ original that would lose work or show something wrong. Numbers are lines of
 
 - "Show ModTool intro" (About window) is remembered. In the original the switch lives only in the variable `$G_INTRO`, which starts as 1 at every start (38487) and is never read from or written to the settings file, so the mod `ModToolLogo` came back into the game's `mods` folder at every start (43048-43049). The port keeps the choice in `AssetEditor.ini` (`intro=0`) and removes the mod at the start when it is off.
 
+- A changed game and changed mods are noticed at the start. The original reads the game only when its copy of `assets.xml` is missing and renews its lists only after a crash, with Shift, or when a cache file is gone (`_STARTUP` 42903-43040), so after a game update it went on with the old game, and a mod installed in the game did not appear. The port keeps a note of the game's archives and of the files in `mods` (`bin\made-of.txt`: name, size, time) and at a start reads the game anew, or makes the lists anew, when the note no longer fits. The first start with this version takes the game as changed when one of its archives is newer than the copy that was read from it.
+
 ## Help
 
 - Help pages without an English version show the German one.
