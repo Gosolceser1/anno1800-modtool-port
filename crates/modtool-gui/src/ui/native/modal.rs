@@ -277,7 +277,7 @@ pub fn pump_messages(timeout_ms: u32) -> bool {
                     message.hwnd,
                     2, /* GA_ROOT */
                 );
-                if window.is_null() || IsDialogMessageW(window, &message) == 0 {
+                if window.is_null() || !dialog_message(window, &message) {
                     TranslateMessage(&message);
                     DispatchMessageW(&message);
                 }
@@ -347,7 +347,7 @@ pub fn pump_modal_messages(
                     });
                     continue;
                 }
-                if !active.is_null() && IsDialogMessageW(active, &message) != 0 {
+                if !active.is_null() && dialog_message(active, &message) {
                     continue;
                 }
                 TranslateMessage(&message);

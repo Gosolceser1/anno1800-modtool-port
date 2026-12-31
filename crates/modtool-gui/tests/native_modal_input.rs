@@ -714,6 +714,40 @@ fn a_window_hands_the_keyboard_to_a_control() {
     assert_eq!(enter(), second);
 }
 
+/// Enter presses the button that Tab comes back to after a mouse click
+/// elsewhere (Help in the fertility window).
+#[test]
+fn enter_works_on_a_button_that_tab_comes_back_to() {
+    let make = |instance, kind, var, x| {
+        let rect = Rect::new(x, 8, 80, 24);
+        control(instance, kind, var, "Text", -1, -1, rect)
+    };
+    let form = create_form(
+        &OWNER_WINDOW,
+        vec![
+            make("I0001", Kind::Button, "$BTN", 8),
+            make("I0002", Kind::Checkbox, "$BOX", 98),
+        ],
+        &[],
+        CreateOptions::default(),
+    );
+    let button = form.hwnd_by_var("$BTN").unwrap();
+    unsafe { SetFocus(form.hwnd) };
+    pump_messages(20);
+    assert_eq!(unsafe { GetFocus() }, button);
+    form.set_focus_var("$BOX");
+    post_key(form.hwnd_by_var("$BOX").unwrap(), 0x09);
+    pump_messages(20);
+    assert_eq!(unsafe { GetFocus() }, button);
+    drain_events();
+    post_key(button, 0x0D);
+    pump_messages(20);
+    let id = form.control_id_for_var("$BTN").unwrap();
+    let pressed = |event: &UiEvent| matches!(event, UiEvent::Command { id: from, code: 0, .. } if *from == id);
+    let events = drain_events();
+    assert!(events.iter().any(pressed), "{events:?}");
+}
+
 #[test]
 fn menu_items_show_their_picture() {
     let form = create_form(

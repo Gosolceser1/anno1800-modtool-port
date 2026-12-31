@@ -269,6 +269,30 @@ unsafe fn focus_control(form: HWND) {
             return;
         }
         SetFocus(control);
+        make_default(control);
+    }
+}
+
+/// Like the dialog manager: a plain button with the keyboard gets the frame of
+/// the default button. Enter presses only such a button.
+unsafe fn make_default(control: HWND) {
+    unsafe {
+        if SendMessageW(control, WM_GETDLGCODE, 0, 0) as u32 & DLGC_UNDEFPUSHBUTTON != 0 {
+            SendMessageW(control, BM_SETSTYLE, 1 /* BS_DEFPUSHBUTTON */, 1);
+        }
+    }
+}
+
+/// `IsDialogMessageW`. When Tab comes back to a button that kept its frame
+/// during a mouse click elsewhere, Windows takes the frame away.
+pub(super) unsafe fn dialog_message(window: HWND, message: &MSG) -> bool {
+    unsafe {
+        let handled = IsDialogMessageW(window, message) != 0;
+        let control = GetFocus();
+        if handled && !control.is_null() {
+            make_default(control);
+        }
+        handled
     }
 }
 

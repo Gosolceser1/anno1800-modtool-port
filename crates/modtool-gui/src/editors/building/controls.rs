@@ -154,6 +154,10 @@ impl BuildingApp {
                 model.commit_var(var, &form.text(var), form.is_checked(var));
             }
         }
+        // They can change beside an open dialog, too.
+        for field in &INCIDENT_FIELDS {
+            model.commit_var(field.var, &self.extras.text(field.var), false);
+        }
         form.text("$IGUID").trim().clone_into(&mut model.guid);
         model.description_guid = form.text("$IGUID_D").trim().to_owned();
         model.object_id = form.text("$BTOBJID");

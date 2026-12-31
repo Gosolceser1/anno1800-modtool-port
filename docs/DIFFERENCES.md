@@ -21,6 +21,7 @@ original that would lose work or show something wrong. Numbers are lines of
 - Tab, Enter and Esc work in the windows. In the original the browser control of the help takes these keys away from every window.
 - The arrows of a number field write 1000. The original writes "1,000" (or "1.000", as Windows is set) into the field, and this text goes into the mod: morale (56069, 56638, 59529), harbour modules (69563).
 - Icon editor: the arrows of "Pen size" stay between 1 and 512. In the original they go below 0, where the pen does nothing (43537).
+- An object of the game is shown as it is in the game, unless the changed one is chosen. The original takes the first file of the folder (48409), which is the changed one when its name comes first in the alphabet.
 - Save is disabled for names that cannot be a folder name.
 - The own mod is not reported as a second user of its own GUID.
 
@@ -95,6 +96,7 @@ original that would lose work or show something wrong. Numbers are lines of
 - Ship: the reset buttons of the five trade limits reset their own field. In the original all five write into the first one (73552 ff.).
 - Ship: changes made in the text editor survive saving.
 - Ship: "---" removes the projectile; `MultiSelectable` and the reroll cost write their own values; the skins of a clone get their own text numbers; the trade settings load without a message at the start.
+- Ship: the cargo follows the global settings only while "Auto-adjust cargo of all ships" is ticked. The original asks the program setting (58914), so the box can be off (saved settings, 59267) and the cargo still changes and is saved.
 - Ship: the working copy `assets.xml.old` is not left in the mod folder (59637).
 
 ## World Map, Docklands, Research

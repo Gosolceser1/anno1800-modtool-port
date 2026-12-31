@@ -69,7 +69,9 @@ impl BuildingApp {
     }
 
     pub(super) fn show_extras(&mut self) {
-        self.extras_block = Some(ModalDesaturation::on(self.form.hwnd, &self.resources));
+        if self.extras_block.is_none() {
+            self.extras_block = ModalDesaturation::if_set(self.form.hwnd, &self.resources);
+        }
         self.extras.show();
     }
 

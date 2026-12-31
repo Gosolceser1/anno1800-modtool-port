@@ -137,9 +137,9 @@ impl<'a> FirstRun<'a> {
         setup: FirstRunSetup,
     ) -> Result<Self, String> {
         let form = create_form_with(FORM, controls(), std::ptr::null_mut(), lang, resources)?;
-        form.set_text(PATH, &setup.game_path.to_string_lossy());
-        form.set_text(USER, &setup.user_name);
-        form.set_text(BASE_GUID, &setup.base_guid_input);
+        form.set_first_text(PATH, &setup.game_path.to_string_lossy());
+        form.set_first_text(USER, &setup.user_name);
+        form.set_first_text(BASE_GUID, &setup.base_guid_input);
         for (var, quality) in QUALITIES {
             form.set_checked(var, quality == setup.texture_quality);
         }
