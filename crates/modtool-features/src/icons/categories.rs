@@ -12,6 +12,8 @@ const TEMPLATES_FARMS: &[&str] = &[
     "FreeAreaRecipeBuilding",
     "FarmBuilding_Arctic",
     "FarmBuilding_Electrifiable",
+    "FreeAreaBuilding_BuildPermit",
+    "FarmBuilding_BuildPermit",
     "HeavyFreeAreaBuilding_Arctic",
     "FreeAreaBuilding_Arctic",
 ];

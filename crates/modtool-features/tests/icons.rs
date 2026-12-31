@@ -71,6 +71,8 @@ fn a_template_belongs_to_one_group() {
         ("PublicServiceBuildingWithBus", Some(IconCategory::Public)),
         // Buildings of the editors that the original has in no group.
         ("FarmBuilding_Electrifiable", Some(IconCategory::Farms)),
+        ("FarmBuilding_BuildPermit", Some(IconCategory::Farms)),
+        ("FreeAreaBuilding_BuildPermit", Some(IconCategory::Farms)),
         (
             "CityInstitutionBuildingAdvanced",
             Some(IconCategory::Public),
