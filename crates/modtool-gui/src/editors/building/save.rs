@@ -269,15 +269,14 @@ impl BuildingApp {
                 guid => guid.to_owned(),
             };
             modtool_data.tiers = Some(model.tiers.iter().map(tier).collect());
+            let existing_chain = model.chain_baseline.as_ref().is_some_and(|baseline| {
+                baseline.had_chain
+                    && model.guid == baseline.guid
+                    && model.chain_guid == baseline.chain_guid
+            });
             let saved_chain = match &outputs.chain_guid {
                 Some(chain) => chain,
-                None if model
-                    .chain_baseline
-                    .as_ref()
-                    .is_some_and(|baseline| baseline.had_chain) =>
-                {
-                    &model.chain_guid
-                }
+                None if existing_chain => &model.chain_guid,
                 None => &model.guid,
             };
             modtool_data.production_chain = Some(saved_chain.clone());

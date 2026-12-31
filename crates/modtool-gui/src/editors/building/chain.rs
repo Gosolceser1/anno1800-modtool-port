@@ -11,7 +11,13 @@ impl BuildingApp {
     pub(super) fn chain_index(&mut self) -> Option<&FactoryIndex> {
         if self.chain_index.is_none() {
             let temp = crate::program::paths::home(&self.resources).join("Temp");
-            let read = |name| read_text(temp.join(name)).unwrap_or_default();
+            let read = |name| {
+                if crate::program::paths::uses_home() {
+                    read_text(temp.join(name)).unwrap_or_default()
+                } else {
+                    String::new()
+                }
+            };
             let mut index = FactoryIndex::from_cache_text(
                 &read("inputs.cache"),
                 &read("outputs.cache"),

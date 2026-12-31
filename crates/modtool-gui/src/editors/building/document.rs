@@ -58,7 +58,6 @@ impl BuildingModel {
             .iter()
             .any(|input| !input.guid.trim().is_empty());
         let unchanged = self.guid == base.guid
-            && self.name == base.name
             && self.output.guid == base.output_guid
             && self.inputs[0].guid.trim() == base.inputs[0]
             && self.inputs[1].guid.trim() == base.inputs[1]
