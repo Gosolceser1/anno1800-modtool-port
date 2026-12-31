@@ -215,7 +215,10 @@ fn existing_working_demands_are_renewed_when_original_menu_is_missing() {
     );
 
     let result = update_menus(&layout, &UpdateBuildMenusOptions::default());
-    assert!(result.is_err(), "missing original build menu is still reported");
+    assert!(
+        result.is_err(),
+        "missing original build menu is still reported"
+    );
     let text = read_file(&layout.working_demands_path());
     assert!(text.contains("<GUID>5403</GUID>"), "{text}");
     assert!(text.contains("<SupplyWeight>7</SupplyWeight>"), "{text}");
