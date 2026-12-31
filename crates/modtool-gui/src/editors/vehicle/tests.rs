@@ -178,7 +178,7 @@ fn war_airship_opens_and_finds_like_airship() {
         fs::create_dir_all(root.join("EditorFiles").join(folder)).unwrap();
         fs::write(root.join("EditorFiles").join(folder).join("xml.list"), "").unwrap();
     }
-    let war_airship = "<Asset><Template>WarAirShip</Template><Values><Standard><GUID>1054</GUID><Name>AirshipAgileArmed_Small_SA(Military)</Name></Standard><Walking><ForwardSpeed>15</ForwardSpeed></Walking></Values></Asset>";
+    let war_airship = "<Asset><Template>WarAirShip</Template><Values><Standard><GUID>1054</GUID><Name>AirshipAgileArmed_Small_SA(Military)</Name></Standard><Walking><ForwardSpeed>15</ForwardSpeed><SpecialMovementType>AirConstantHeight</SpecialMovementType><PathPlannerLayer>Air</PathPlannerLayer></Walking></Values></Asset>";
     let xml = format!(
         "<ModOps><ModOp GUID=\"100438\" Type=\"Replace\" Path=\"/\">{SHIP}</ModOp><ModOp GUID=\"133344\" Type=\"Replace\" Path=\"/\">{SKIN}</ModOp><ModOp GUID=\"1010520\" Type=\"Replace\" Path=\"/\">{YARD}</ModOp><ModOp GUID=\"1054\" Type=\"Replace\" Path=\"/\">{war_airship}</ModOp></ModOps>"
     );
@@ -198,7 +198,16 @@ fn war_airship_opens_and_finds_like_airship() {
     app.test_load_finder_result("1054");
     assert_eq!(app.form.text("$IGUID"), "1054");
     assert_eq!(app.form.text("$BTTEMPLATE"), "WarAirShip");
-    assert!(!app.test_ship().unwrap().airship);
+    let ship = app.test_ship().expect("ship is loaded");
+    assert!(ship.airship);
+    assert_eq!(ship.path_planner_layer, "Air");
+    assert!(app.form.is_checked("$CSPECIALMOVEMENTTYPE"));
+    assert_eq!(
+        app.form.combo_selected("$CPATHPLANNERLAYER"),
+        Some(0),
+        "Air"
+    );
+    assert_eq!(app.form.combo_selected("$CMESHPLACEMENT"), Some(0), "---");
     assert_eq!(
         crate::windows::quickload::editor_of_template("WarAirShip"),
         Some(5)
