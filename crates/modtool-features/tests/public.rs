@@ -298,10 +298,36 @@ fn an_institution_is_written_anew() {
     );
 }
 
+/// Every pair of units of the game (assets.xml, `IncidentResolver`), row by row.
+#[test]
+fn a_fire_station_made_a_hospital_gets_the_hospital_units_of_its_kind() {
+    for (fire, hospital) in [
+        ("100579", ["100583", "100584"]),
+        ("124856", ["127946", "127947"]),
+        ("19756", ["19758", "7268"]),
+    ] {
+        let mut doc = document(
+            "CityInstitutionBuilding",
+            &format!("<IncidentResolver><ResolverUnit>{fire}</ResolverUnit></IncidentResolver>"),
+        );
+        let mut model = load(&doc);
+        assert_eq!(model.resolver, Some(Resolver::Fire), "{fire}");
+        model.resolver = Some(Resolver::Hospital);
+        let changed = saved(&mut doc, &model, &["Values", "IncidentResolver"]);
+        let [normal, special] = hospital;
+        assert!(
+            changed.contains(&format!("<ResolverUnit>{normal}<"))
+                && changed.contains(&format!("<SpecialUnit>{special}<")),
+            "{fire}: {changed}"
+        );
+    }
+}
+
 #[test]
 fn institutions_of_enbesa_and_with_electricity_keep_their_units() {
     for (unit, kind, fire) in [
         ("127944", Resolver::Police, ["124856", "124857"]),
+        ("127946", Resolver::Hospital, ["124856", "124857"]),
         ("19757", Resolver::Police, ["19756", "7266"]),
         ("19758", Resolver::Hospital, ["19756", "7266"]),
         ("100581", Resolver::Police, ["100579", "100580"]),
