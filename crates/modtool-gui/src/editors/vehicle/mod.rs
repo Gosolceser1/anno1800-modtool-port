@@ -99,6 +99,8 @@ pub struct VehicleApp {
     texts: GameTexts,
     ship: Option<Loaded>,
     trigger: TriggerState,
+    /// The trigger the game has for the open object.
+    game_trigger: TriggerState,
     current_icon: Option<String>,
     /// List that the menu of `$BTSAVETRADE` edits (`$YARDARRAY`).
     yard: Option<Shipyard>,
@@ -170,6 +172,7 @@ impl VehicleApp {
             loaded: None,
             texts,
             ship: None,
+            game_trigger: TriggerState::default(),
             trigger: TriggerState {
                 bind: crate::editors::trigger_panel::bound(),
                 ..TriggerState::default()

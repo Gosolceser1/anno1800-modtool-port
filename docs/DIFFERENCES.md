@@ -28,8 +28,12 @@ original that would lose work or show something wrong. Numbers are lines of
 ## Product, Farm, Factory, Public
 
 - Public buildings: the police and the hospital of Enbesa and the electric police, fire stations and hospitals show who they send out, and get the units of their own kind when that is changed. The original knows only the older ones and takes the ranger station for the others; it also saves the ranger station's headline as its icon (60454-60474, 60958-60963).
+- Docklands, German: the fourth column is headed "Verladekai". The translation file has this text for "Speed" as a third entry, which the original never reaches (it takes the first, "Geschwindigkeit", 44208).
+- Ctrl+Shift+T opens the translation panel in the six editors, where its button is. The original opens it over any window, also over message boxes (38281).
+- History: the legend button only shows or hides the legend. In the original it also switches "always on top", while the pin button keeps showing the old state (58485, 58490).
 - History: "No" on the question "Overwrite" keeps the saved workspace. In the original only Esc keeps it, No overwrites like Yes (58511).
 - GUID Manager: "… double GUIDs fixed" has an OK button; the original shows Yes and No and ignores the answer (67937).
+- Farm, Factory, Public: the influence type "Guildhouse" is written as `GuildHouse`, the spelling of the game. The original writes `Guildhouse` (66803), which the game does not know.
 - Product: "Mod exists. Overwrite?" comes once, for the name given in the Create Mod window. The original asks before that window too, for a mod named like the product, and deletes that mod at once (56187, 61283) — also when the window is then cancelled or another name is chosen.
 - Product: right click on the warehouse grid does not draw the construction menu over it (52394).
 - Building editor: DLC12 ore mines show and can choose 1389/DLC12Ore1 and 1391/DLC12Ore2 and save the right SlotType/WorkArea; an unknown WorkArea stays as the game has it. The original list ends at 1309/Bauxite (39095-39097).
@@ -86,6 +90,7 @@ original that would lose work or show something wrong. Numbers are lines of
 - Construction menu list: `ModToolMenu` in the mod keeps the fallback position of every entry. The original writes the menu button clicked last there (54576, 54586, 54607) and takes it for the position at the next import (48892).
 - All choices and the search know the objects of today's game: 18 factories, 5 farms, 37 goods, 16 production chains, 74 items, 50 effects, 18 ships and airships, menus, reward pools and more. The original ships its lists (`EditorFiles\_*\xml.list`) with the state of October 2022 and never renews them, so that the last DLC, "New World Rising", is missing. The first start adds what the installed game has (`cache/newer_objects.txt`).
 - Model picker: the models of 318 objects that the lists of 2022 miss are offered in their groups (16 factories, 7 farms, 90 other, 168 ornaments, 9 public buildings, 2 houses, 26 ships); the original's `_lModels*` lists stop at 2022 [72576-72580].
+- Factory: a mine or river building whose work area is changed keeps the rest of its slot (`SlotCategoryName`, `AutoChangeVariation`, `SnapsToSlot`; 19 buildings of the game have such values). The original builds the slot anew (53557-53576).
 - Factory: a third input stays when one of the first two is changed. Eight factories of the last DLC have three; the original writes only its two fields (53592-53612).
 - The artistas are everywhere the other residents are: a seventh row of residents in the item editor (the rows are one pixel closer together for it), the boosters for them, "Residents" of farms and factories with voice, workforce, unlock condition, menu and region, their demands and the residents of their house. The original has fixed lists of 12 or 13 kinds of residents (38142-38144, 39100-39102, 39253-39258, 62090-62106). The game has no portrait of them, so their icon is shown.
 - Farm, Factory: "Boost enabled" shows what the installed game says. The original reads its own copy of the workforce menu of 2022 (66053), in which 38 of 197 buildings are missing, and adds a building that is listed already a second time with every save (53662, 54289). Unticking takes the building out of the menu; in the original it does nothing.
@@ -101,6 +106,7 @@ original that would lose work or show something wrong. Numbers are lines of
 - Public building, Docklands, Research: costs behind the sixth stay. 64 objects of the game have up to eleven (harbour defences, monuments, research centres); the window has six fields, and the original deletes the rest when it saves (59838, 68893).
 - Trade union: the radius also counts for the third decree. The list of effects in the original (61019) has only its old version and misses four of today's game, so that this decree keeps the old radius.
 - Commuter pier: the New World gets no second list of workforce. The game has one with the artistas by now; the original adds another one without them (60994).
+- Farm: the irrigation of a farm stays as the game has it until one of its two boxes or the regions are changed. The original writes it with every save, so that "Sanga" 114439 and the goat farm 114456 got the icon 125036 and the amount 4 instead of their own.
 - Farm: without irrigation no empty `EnableIrrigationFertilizer` is added; a removed one is 0. The original means 0 but writes an empty value (54204).
 - All objects with a 3D model: the model is the one of the object that has it as its first model. The original takes the first object that names the file anywhere, and then saves the first model of that one (47529, 54613).
 - A decimal comma counts as a point ("5,5" is 5.5). The original stops at the comma and calculates with 5.
@@ -124,8 +130,12 @@ original that would lose work or show something wrong. Numbers are lines of
 - Ships, items and public buildings: saving writes only what was changed, like farms, factories and products. The original writes everything its windows show: an unchanged ship lost its skin names and influence type, an item its traits without an amount ("PerkPolyglot") and its difficulty (always "Hard", 56656), a police or fire station its units, texts and cooldown. With another template all shown values are written, because the new template has others.
 - Values that an object takes from its template are shown as they are: heat range 18, storage 100 of the harbour warehouse, influence type of trade union and harbour office, rarity "Quest" and "Narrative", item type "Normal", stack 1 and price 100. The original shows 50, nothing, "None", "Common", "Specialist", 50 and 100000, and saves the last three into the item (56403): two of three items of the game would become specialists.
 - Item, Ship: a text of its own for expeditions stays when the description is changed (236 items and one ship of the game have one). The original replaces it by the description each time (56659, 59550).
+- Item, Ship, Product, Farm, Factory: only objects of mods get a trigger. The original compares the numbers as texts there (53493, 54074, 56041, 56381, 59429), so that every object of the game whose number begins with 15 to 99 (190667 "Taxman Tim", for example) got a trigger with each save that unlocks it for all players from the start. An item or ship of the game gets a trigger when another one is chosen for it in the window, whatever its number.
+- Item: an item of the game is added only to pools and crafters that do not offer it yet. The original adds it again to every one with each save (57163-57207): in the game it is then in each pool twice, and an entry without a weight gets 50.
 - Item: the goods of a harbour activity stay in the pool of the game until they are changed; the original makes a new pool each time (57069).
 - An object without a description stays one in every editor; the original gives it a new text that is empty or says "Produces goods." (50883).
+- Public building: a building of the game keeps the trigger of the game until another one is chosen in the window. The original writes "always" into every building it saves (60734), which unlocks buildings from the start that wait for a population (100415, for example).
+- Public building: the number of transporters stays as the game has it. The original writes 1 into every building it saves (60783); the hacienda 6006 and the two research buildings 118938 and 118939 have 2.
 - Public building: "Show decals offshore" shows whether the building has a ground. The original ticks the box for every building on water (60335) and so adds one when it is saved.
 - Ship: the reset buttons of the five trade limits reset their own field. In the original all five write into the first one (73552 ff.).
 - Ship: changes made in the text editor survive saving.
@@ -136,6 +146,7 @@ original that would lose work or show something wrong. Numbers are lines of
 ## World Map, Docklands, Research
 
 - Research: Auto, automatic saving and the limit of points work; Bind works in Docklands and Research.
+- Research: "Restore all" keeps the working files when the shipped ones are missing. The original empties the folder first and then has nothing to copy (69929).
 - Research: a Godlike item now uses its own 17000090xx balancing copy with the values of its balancing asset in the game (125340 has 250/1000/2000 from 129525, not 126888's curve), and a limit edit changes only that copy, not the other nine or 126888/129525. The original forces the index-paired copy, whose shipped 1700009005 carries 126888's values (70296-70326).
 - Triggers keep their numbers when a file is saved again.
 - An import that fails keeps the work that is open.
@@ -166,6 +177,7 @@ original that would lose work or show something wrong. Numbers are lines of
 - The translation window also lists the four texts with `|`; the original leaves them out.
 - "Create icon library" says "Success." when it is done; the original says nothing (52234).
 - "Create icon library" also writes the icons of nine kinds of buildings that the editors open but the groups of the original leave out (38230, 38234): electrifiable farms, the two farms for build permits, the electric and the heated institutions, the cultural buildings of the New World, the Docklands main building and pier, the music pavilion.
+- Started without a console, the program writes its warnings to `warnings.log` in its data folder, new at every start. The original has no such file.
 
 ## Help
 

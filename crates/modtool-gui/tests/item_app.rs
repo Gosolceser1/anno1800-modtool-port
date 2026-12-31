@@ -756,6 +756,21 @@ fn own_lists_are_loaded_and_saved() {
     check_xml(&texts, &[&format!("<Text>{name}</Text>")], &[]);
 }
 
+/// An item of the game gets a trigger only when one is chosen for it.
+#[test]
+fn a_trigger_chosen_for_an_item_of_the_game_is_written() {
+    let Some(mut app) = open(DEFAULT_ITEM_GUID, None) else {
+        return;
+    };
+    let folder = tempfile::tempdir().expect("temp folder");
+    let file = folder.path().join("export.xml");
+    let xml = export(&mut app, &file);
+    assert!(!xml.contains("<Template>Trigger</Template>"), "{xml}");
+    app.test_check("$CTRIGGERPOPULATION", true);
+    let xml = export(&mut app, &file);
+    assert!(xml.contains("<Template>Trigger</Template>"), "{xml}");
+}
+
 #[test]
 fn triggers_quick_files_and_other_editors() {
     let Some(mut app) = open(DEFAULT_ITEM_GUID, None) else {

@@ -370,6 +370,14 @@ pub fn build_mod(request: &ExportRequest) -> Result<ExportResult, ExportError> {
         };
         match fs::read(source) {
             Ok(bytes) => {
+                // ICONCOPY (74713-74723): a `.dds` picture becomes a PNG.
+                let bytes = if bytes.starts_with(b"DDS ") {
+                    modtool_formats::dds::decode_dds_png(&bytes, 0).map_err(|error| {
+                        ExportError::InvalidInput(format!("{}: {error}", source.display()))
+                    })?
+                } else {
+                    bytes
+                };
                 write_atomic(&stage.path.join(&relative), &bytes)?;
                 report.bytes = bytes.len() as u64;
                 report.copied = true;

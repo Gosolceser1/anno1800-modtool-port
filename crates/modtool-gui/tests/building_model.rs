@@ -1253,6 +1253,25 @@ fn dlc12_work_areas_load_choose_and_unknown_value_survives_saving() {
         "1389"
     );
 
+    // What the window does not show stays when the work area is changed.
+    let (mut loaded, mut model) = load_with_slot(
+        "<Slot><SnapsToSlot>1</SnapsToSlot><SlotType>DLC12Ore2</SlotType><WorkArea>1391</WorkArea><SlotCategoryName>12718</SlotCategoryName><AutoChangeVariation>117744</AutoChangeVariation></Slot>",
+    );
+    model.work_area_index = 14;
+    write_asset(&mut loaded, &mut model);
+    for (name, text) in [
+        ("SnapsToSlot", "1"),
+        ("SlotCategoryName", "12718"),
+        ("AutoChangeVariation", "117744"),
+        ("WorkArea", "1389"),
+    ] {
+        assert_eq!(
+            text_at(&loaded, &model, &["Values", "Slot", name]),
+            text,
+            "{name}"
+        );
+    }
+
     // A WorkArea that the list does not know stays exactly as the game has it.
     let (mut loaded, mut model) =
         load_with_slot("<Slot><SlotType>MysteryOre</SlotType><WorkArea>999999</WorkArea></Slot>");
@@ -1267,6 +1286,29 @@ fn dlc12_work_areas_load_choose_and_unknown_value_survives_saving() {
         text_at(&loaded, &model, &["Values", "Slot", "WorkArea"]),
         "999999"
     );
+}
+
+/// The irrigation of a farm stays as the game has it when another value of
+/// its modules is changed (114439 "Sanga" and 114456 have their own icon).
+#[test]
+fn the_irrigation_stays_when_the_modules_are_changed() {
+    let fixture = fixture();
+    let (mut loaded, mut model, _) = load(&fixture);
+    assert!(model.irrigation);
+    model.num_modules = "77".to_owned();
+    write_asset(&mut loaded, &mut model);
+    let owner = |name: &'static str| ["Values", "ModuleOwner", name];
+    assert_eq!(
+        text_at(&loaded, &model, &owner("EnableIrrigationFertilizer")),
+        "1"
+    );
+    for name in [
+        "MissingIrrigationInfolayerIcon",
+        "AmountNonIrrigatedModulesRequiredForInfolayer",
+    ] {
+        let node = loaded.document.find_path(model.node, &owner(name));
+        assert!(node.is_none(), "{name} was added");
+    }
 }
 
 /// `_XMLREPLACE` puts a changed entry at the end. The 0 of 54203 is written; the original loses it,

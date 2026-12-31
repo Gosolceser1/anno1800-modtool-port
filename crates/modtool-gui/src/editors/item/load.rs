@@ -117,6 +117,7 @@ impl ItemApp {
         {
             self.trigger = trigger;
         }
+        self.game_trigger = self.trigger.clone();
         // LOADMODTOOLDATA (48852)
         if let Some(block) = save_tools::load_modtool_block(editor_files.as_deref(), &guid) {
             save_tools::show_modtool_block(&self.form, self.lang, &block);

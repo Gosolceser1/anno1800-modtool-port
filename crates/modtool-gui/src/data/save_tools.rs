@@ -385,6 +385,17 @@ pub(crate) struct ExportTriggers<'a> {
     pub for_game_objects: bool,
 }
 
+/// Was another trigger chosen than the one the game has for the object? The
+/// "bind" box is a setting of the program, and numbers without a chosen kind
+/// of trigger are no trigger.
+pub(crate) fn trigger_chosen(now: &TriggerState, game: &TriggerState) -> bool {
+    let now = TriggerState {
+        bind: game.bind,
+        ..now.clone()
+    };
+    now.mode != game.mode || now.mode != TriggerMode::Unset && now != *game
+}
+
 /// `OUTPUTTRIGGERS` (54791): add the triggers of a mod object to the ModOps
 /// document. Returns the document, lint notes and the `$GGUIDCOLLECTOR` part
 /// (`<guid> (trigger unhide);…`).
@@ -404,8 +415,12 @@ pub(crate) fn append_export_triggers(
         .chain_guid
         .and_then(|guid| guid.trim().parse::<u32>().ok())
         .map(Guid::new);
-    // 53492, 54073
-    let own = |guid: Option<&str>| guid.is_some_and(modtool_core::autoit::reaches_own_guids);
+    // 53493, 54074, 56041, 56381, 59429: only objects of mods. The original
+    // compares the numbers as texts there, so that "190667" counts as one too
+    // and an item of the game gets a trigger that unlocks it from the start.
+    let own = |guid: Option<&str>| {
+        guid.is_some_and(|guid| modtool_core::autoit::autoit_int(guid) >= 1_400_000_000)
+    };
     if !triggers.for_game_objects && !own(Some(triggers.guid)) && !own(triggers.chain_guid) {
         return Ok(unchanged());
     }

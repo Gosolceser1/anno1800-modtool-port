@@ -1458,3 +1458,16 @@ fn save_research_with_trigger_persistence_writes_trigger_file_and_cache() {
         Some(300)
     );
 }
+
+/// "Restore all" without the shipped files keeps the working files. The
+/// original empties the folder first (69929).
+#[test]
+fn restore_without_shipped_files_keeps_the_work() {
+    let temp = tempfile::tempdir().unwrap();
+    let layout = write_synthetic_layout(temp.path());
+    let _ = fs::remove_dir_all(layout.editor_files().join("Godlike"));
+    let mine = layout.work_dir().join("120244 [ResearchFeature].xml");
+    assert!(mine.is_file());
+    assert!(restore_research(&layout, false, true).is_err());
+    assert!(mine.is_file());
+}

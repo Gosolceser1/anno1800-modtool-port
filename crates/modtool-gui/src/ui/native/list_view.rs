@@ -558,6 +558,12 @@ impl NativeForm {
     }
 
     /// `_GUICtrlListView_SetColumnWidth($lv, $column, $width)`.
+    pub fn listview_column_width(&self, var: &str, column: usize) -> i32 {
+        self.hwnd_by_var(var).map_or(0, |hwnd| unsafe {
+            SendMessageW(hwnd, 0x101D /* LVM_GETCOLUMNWIDTH */, column, 0) as i32
+        })
+    }
+
     pub fn listview_set_column_width(&self, var: &str, column: usize, width: i32) {
         if let Some(hwnd) = self.hwnd_by_var(var) {
             unsafe {

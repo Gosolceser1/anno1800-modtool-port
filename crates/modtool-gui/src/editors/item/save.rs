@@ -138,7 +138,8 @@ impl ItemApp {
                 state: &self.trigger,
                 chain_guid: None,
                 reset: false,
-                for_game_objects: false,
+                // A trigger chosen for an item of the game is written.
+                for_game_objects: save_tools::trigger_chosen(&self.trigger, &self.game_trigger),
             },
             &self.texts,
             self.loaded.as_ref(),
@@ -161,9 +162,23 @@ impl ItemApp {
             pool = self.free_guid(&used);
             collector.push_str(&format!("{pool} (tradelist);"));
         }
+        // An item of the game is in its pools and with its crafters already:
+        // only what is new there is added. The original adds every entry
+        // again with each save (57163-57207), which doubles the chances.
+        let mut lists = model.clone();
+        if !is_mod_guid(&guid) {
+            let (offered, trelawney, arctic) = self.usage(&guid);
+            lists.origins.retain(|row| {
+                let same =
+                    |old: &OriginRow| old.list_type == row.list_type && old.weight == row.weight;
+                !offered.iter().any(same)
+            });
+            lists.nate_trelawney &= !trelawney;
+            lists.nate_arctic &= !arctic;
+        }
         model
             .write(&mut document, kept_pool.unwrap_or(&pool))
-            .and_then(|()| model.write_lists(&mut document, &pool, &|list| self.template_of(list)))
+            .and_then(|()| lists.write_lists(&mut document, &pool, &|list| self.template_of(list)))
             .map_err(|error| error.to_string())?;
         let mut output = document.to_string();
 

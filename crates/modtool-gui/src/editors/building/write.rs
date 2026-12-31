@@ -78,7 +78,7 @@ impl BuildingModel {
             )?;
         }
         if self.kind == BuildingKind::Factory && self.work_area_index != before.work_area_index {
-            self.write_slot(document)?;
+            self.write_slot(document, &before)?;
         }
         if self.fertility_guid != before.fertility_guid {
             document.delete_node("Asset/Values/Factory7/NeededFertility")?;
@@ -96,7 +96,7 @@ impl BuildingModel {
             BuildingKind::Factory => {}
             BuildingKind::Farm if self.has_modules => {
                 if self.modules() != before.modules() {
-                    self.write_modules(document, &regions)?;
+                    self.write_modules(document, &regions, &before)?;
                 }
             }
             BuildingKind::Farm => self.write_free_area(document, &before)?,
@@ -181,14 +181,32 @@ impl BuildingModel {
         Ok(())
     }
 
-    /// Mine or river slot (53557-53576).
-    fn write_slot(&self, document: &mut Document) -> Written {
+    /// Mine or river slot (53557-53576). The original builds the slot anew
+    /// with each save and loses what its window does not show
+    /// (`SlotCategoryName`, `AutoChangeVariation`, `SnapsToSlot` of a mine).
+    fn write_slot(&self, document: &mut Document, before: &Self) -> Written {
         const SLOT: &str = "Asset/Values/Slot";
-        if !self.saved_template().contains("SlotFactoryBuilding7") {
+        const OWN: [&str; 4] = [
+            "SlotType",
+            "WorkArea",
+            "WorkAreaPathSnapDummy",
+            "WorkAreaSupportsLogistic",
+        ];
+        let index = self.work_area_index;
+        if !self.saved_template().contains("SlotFactoryBuilding7")
+            || index == before.work_area_index
+        {
             return Ok(());
         }
-        document.replace_node(VALUES, "Slot", "")?;
-        let index = self.work_area_index;
+        if document.select(SLOT).is_empty() {
+            document.create_child_node(VALUES, "Slot", "")?;
+        }
+        for name in OWN {
+            document.delete_node(&format!("{SLOT}/{name}"))?;
+        }
+        if before.work_area_index == 9 {
+            document.delete_node(&format!("{SLOT}/SnapsToSlot"))?;
+        }
         if index != 9 {
             let area = WORK_AREAS.get(index).map_or("", |(id, _)| *id);
             document.create_child_node(SLOT, "SlotType", work_area_tag(index))?;
@@ -201,7 +219,7 @@ impl BuildingModel {
             }
             9 => {
                 document.create_child_node(SLOT, "WorkAreaPathSnapDummy", "slot_station")?;
-                document.create_child_node(SLOT, "SnapsToSlot", "1")
+                document.replace_node(SLOT, "SnapsToSlot", "1")
             }
             _ => Ok(()),
         }
@@ -241,7 +259,7 @@ impl BuildingModel {
     }
 
     /// A farm with fields (54159-54212).
-    fn write_modules(&self, document: &mut Document, regions: &str) -> Written {
+    fn write_modules(&self, document: &mut Document, regions: &str, before: &Self) -> Written {
         const WATERED: &str = "LowWater;MediumWater;HighWater;FullWater";
         const FERTILIZER: &str = "Asset/Values/ModuleOwner/FertilizerModuleData";
         ensure_node(document, VALUES, "ModuleOwner")?;
@@ -256,7 +274,14 @@ impl BuildingModel {
             0 => "0",
             _ => self.build_radius.as_str(),
         };
-        document.replace_node(MODULE_OWNER, "ModuleBuildRadius", radius)?;
+        // A radius that the object takes from its template (101269, 5457)
+        // stays there until it is changed.
+        let own = !document
+            .select(&format!("{MODULE_OWNER}/ModuleBuildRadius"))
+            .is_empty();
+        if own || self.build_radius != before.build_radius {
+            document.replace_node(MODULE_OWNER, "ModuleBuildRadius", radius)?;
+        }
         document.replace_node(MODULE_OWNER, "ModuleLimits", "")?;
         let limits = format!("{MODULE_OWNER}/ModuleLimits");
         document.create_child_node(&limits, "Main", "")?;
@@ -269,7 +294,14 @@ impl BuildingModel {
         )?;
         document.replace_node(MODULE_OWNER, "AdditionalModule", &self.booster_guid)?;
 
-        if (self.irrigation || self.irrigation_profit) && regions.contains("Africa") {
+        // The irrigation of an object stays as the game has it (114439 has
+        // `MissingIrrigationInfolayerIcon` 0) until one of its two boxes or
+        // the regions are changed; the original writes it with every save.
+        let irrigation_changed = self.irrigation != before.irrigation
+            || self.irrigation_profit != before.irrigation_profit
+            || self.region_string() != before.region_string();
+        let irrigated = (self.irrigation || self.irrigation_profit) && regions.contains("Africa");
+        if irrigation_changed && irrigated {
             // The original keeps these, so a removed tick came back on loading.
             for field in [
                 "AmountNonIrrigatedModulesRequiredForInfolayer",
@@ -297,7 +329,8 @@ impl BuildingModel {
             for (field, value) in fields {
                 document.replace_node(MODULE_OWNER, field, value)?;
             }
-        } else if (document.value(&format!("{MODULE_OWNER}/EnableIrrigationFertilizer"))).is_some()
+        } else if irrigation_changed
+            && (document.value(&format!("{MODULE_OWNER}/EnableIrrigationFertilizer"))).is_some()
         {
             // 54203 means 0 but writes an empty value: `_XMLCREATECHILDNODE` takes the number
             // for no text.

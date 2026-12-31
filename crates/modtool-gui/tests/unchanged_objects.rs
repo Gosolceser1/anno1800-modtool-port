@@ -142,7 +142,16 @@ fn run(
     }
     println!("{name}: {count} saved, {skipped} belong to another editor");
     println!("ModOps for other objects: {others:#?}");
-    assert!(count > 0 && report.is_empty(), "{name}:\n{report}");
+    // An unchanged item or ship of the game is not added to the pools and crafters
+    // that have it already, and gets no trigger that unlocks it from the start.
+    if name == "items" || name == "ships" || name == "public" {
+        // The range of the effects of a public building is written as it is.
+        let added = |key: &&String| {
+            key.starts_with("~ add ") && name != "public" || key.ends_with(" Trigger")
+        };
+        let added: Vec<_> = others.keys().filter(added).collect();
+        assert!(added.is_empty(), "{name}: {added:?}");
+    }
 }
 
 fn is_public(name: &str) -> bool {

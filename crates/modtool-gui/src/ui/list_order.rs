@@ -17,12 +17,13 @@ use windows_sys::Win32::UI::Controls::{
 use windows_sys::Win32::UI::WindowsAndMessaging::SendMessageW;
 
 /// Lists a click on the header leaves alone (`$ARRNOSORT`, 44911-44923).
-const NEVER_SORTED: [&str; 5] = [
+const NEVER_SORTED: [&str; 6] = [
     "$LGODLIKELIST",
     "$LPACKAGES",
     "$PRODPOP_LRESIDENTSLIST",
     "$WMLIST",
-    "$WMFLAGS",
+    "$WMFLAGS1",
+    "$WMFLAGS2",
 ];
 
 thread_local! {

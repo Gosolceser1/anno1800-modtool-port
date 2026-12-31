@@ -192,6 +192,34 @@ fn load_building_app(fixture: &BuildingFixture, kind: BuildingKind, guid: &str) 
     app
 }
 
+/// Cattle Farm 101269 and Nandu Farm 5457 take their radius from the template.
+#[test]
+fn a_radius_of_the_template_is_not_written_with_other_module_changes() {
+    let asset = TEST_FARM_ASSET
+        .replace(
+            "<Template>FarmBuilding</Template>",
+            "<Template>FarmBuilding_Electrifiable</Template>",
+        )
+        .replace("<ModuleBuildRadius>0</ModuleBuildRadius>", "");
+    let saved = |change: fn(&mut BuildingModel)| {
+        let mut document = modtool_core::Document::parse(&asset).expect("asset");
+        let root = document.root_element().expect("root");
+        let mut model = BuildingModel::from_xml(&document, root, BuildingKind::Farm);
+        assert_eq!(model.build_radius, "10");
+        change(&mut model);
+        model.write_all(&mut document).expect("write");
+        String::from_utf8(document.to_bytes()).expect("text")
+    };
+    let xml = saved(|model| model.num_modules = "99".to_owned());
+    assert!(xml.contains("<Limit>99</Limit>"), "{xml}");
+    assert!(!xml.contains("ModuleBuildRadius"), "{xml}");
+    let xml = saved(|model| model.build_radius = "12".to_owned());
+    assert!(
+        xml.contains("<ModuleBuildRadius>12</ModuleBuildRadius>"),
+        "{xml}"
+    );
+}
+
 #[test]
 fn build_permit_farms_open_save_and_go_to_farm_mods() {
     let dir = tempfile::tempdir().expect("temp folder");
@@ -638,6 +666,11 @@ fn build_menu_buttons_edit_the_exported_rows() {
     app.test_click("$PICMENUMODE");
     app.test_click("$BTADDBUILDMENU");
     assert_eq!(rows(&app), ["25000;500100;0;1", "25000189;1010268;1;2"]);
+    // The column of the mode stays hidden (62941).
+    assert_eq!(
+        app.test_form().listview_column_width("$LBUILDMENULIST", 5),
+        0
+    );
 
     // The same menu again replaces its row; the fallback can be edited.
     app.test_click("$MENUARR[1]");

@@ -248,6 +248,32 @@ fn manager_installs_switches_renames_and_deletes_mods() {
     assert!(mods.join("_Beer").is_dir(), "the installed copy stays");
 }
 
+/// 63842, 63914: the package chosen last is chosen again when the window
+/// comes back.
+#[test]
+fn composer_remembers_the_chosen_package() {
+    let (_temp, manager) = folders();
+    make_mod(&manager.packages_dir, "Old", "1400000005");
+    write(&manager.packages_dir.join("Empty/package_dir.txt"), "");
+    let open = || {
+        let manager = manager.clone();
+        ComposerDialog::open(
+            std::ptr::null_mut(),
+            Lang::English,
+            &resources(),
+            manager,
+            true,
+        )
+        .unwrap()
+    };
+    let mut dialog = open();
+    select(&mut dialog, "$LPACKAGES", "Old");
+    assert!(click(&mut dialog, "$BTCANCELPCK"));
+    drop(dialog);
+    let dialog = open();
+    assert_eq!(dialog.form.listview_selected("$LPACKAGES"), Some(1));
+}
+
 #[test]
 fn composer_packs_adds_removes_and_unpacks_mods() {
     let (temp, manager) = folders();

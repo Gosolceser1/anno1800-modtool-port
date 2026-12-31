@@ -35,6 +35,16 @@ pub enum PublicFamily {
     Other,
 }
 
+/// The token the game uses for an influence cost type picked through the old list (66803 has
+/// `Guildhouse`, the game writes `GuildHouse`).
+pub fn influence_cost_type_value(value: &str) -> &str {
+    if value == "Guildhouse" {
+        "GuildHouse"
+    } else {
+        value
+    }
+}
+
 impl PublicFamily {
     /// The conditions of `UPDATEPUBLICGUI` (60067-60207).
     pub fn of(template: &str) -> Self {
@@ -417,9 +427,15 @@ impl PublicModel {
             } else {
                 ("Street", "1")
             };
+            // What the object has stays (6006 and the two research buildings
+            // have two transporters); the original always writes these two
+            // values anew (60770-60783).
             let node = "Asset/Values/LogisticNode";
-            doc.replace_node(node, "PathLayers", layers)?;
-            doc.replace_node(node, "TransporterCountMax", count)?;
+            for (name, text) in [("PathLayers", layers), ("TransporterCountMax", count)] {
+                if doc.value(&format!("{node}/{name}")).is_none() {
+                    doc.replace_node(node, name, text)?;
+                }
+            }
         }
         match family {
             PublicFamily::Pier | PublicFamily::Warehouse => self.save_warehouse(doc)?,

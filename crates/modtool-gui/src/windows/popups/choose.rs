@@ -19,6 +19,9 @@ const ANY: i32 = 1000;
 pub enum Rows {
     /// Name and GUID; objects of mods have their own colour.
     Names,
+    /// Like `Names` with `$SINGLE = 1`: the names take the whole width
+    /// (45756-45758).
+    Single,
     /// `QUICKCHOICE` with `$SHOWREGIONS = 1`: "name (region)", each once.
     Regions,
     /// `QUICKFROMDICT` with `$SHOWREGIONS = 0`: name and GUID.
@@ -162,6 +165,7 @@ impl ChoiceWindow {
         let inner = width - 32;
         let columns = match choice.rows {
             Rows::Templates => vec![inner / 3, inner * 2 / 9, inner * 2 / 9, inner * 2 / 9],
+            Rows::Single => vec![inner, 80],
             _ => vec![inner - 80, 80],
         };
         for (column, width) in columns.into_iter().enumerate() {
@@ -215,7 +219,7 @@ fn fill(form: &NativeForm, context: &IconContext<'_>, choice: &Choice<'_>) {
     for entry in choice.entries.iter().filter(|entry| !entry.is_empty()) {
         let name = context.texts.text_for_id(entry);
         let cells = match choice.rows {
-            Rows::Names | Rows::Plain => vec![name, entry.clone()],
+            Rows::Names | Rows::Single | Rows::Plain => vec![name, entry.clone()],
             Rows::Regions => {
                 let name = format!("{name} ({})", context.mod_regions_of(entry).join(";"));
                 if shown.contains(&name) {
@@ -391,6 +395,23 @@ mod tests {
             window.idle();
             assert!(window.click_on("$OK") && window.chosen.is_empty());
         });
+    }
+
+    /// "Influence Cost Type" (66804): the names take the whole width.
+    #[test]
+    fn a_list_of_names_only_uses_the_whole_width() {
+        let entries = entries();
+        for (rows, width) in [(Rows::Single, 168), (Rows::Names, 88)] {
+            let choice = Choice {
+                rows,
+                size: (200, 500),
+                ..Choice::new(&entries)
+            };
+            with_window(&choice, |window| {
+                assert_eq!(window.form.listview_column_width(LIST, 0), width);
+                assert_eq!(window.form.listview_column_width(LIST, 1), 80);
+            });
+        }
     }
 
     #[test]

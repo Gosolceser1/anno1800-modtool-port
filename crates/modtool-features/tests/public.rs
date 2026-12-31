@@ -262,6 +262,21 @@ fn a_service_without_a_product_has_no_outputs() {
     );
 }
 
+/// The original writes `TransporterCountMax` 1 into every building
+/// (60783); the hacienda 6006 and the research buildings have 2.
+#[test]
+fn the_transporters_of_a_building_stay() {
+    let mut doc = document(
+        "PublicServiceBuilding",
+        "<Building /><LogisticNode><TransporterCountMax>2</TransporterCountMax></LogisticNode><PublicService />",
+    );
+    let model = load(&doc);
+    assert_eq!(
+        saved(&mut doc, &model, &["Values", "LogisticNode"]),
+        "<LogisticNode><TransporterCountMax>2</TransporterCountMax></LogisticNode>"
+    );
+}
+
 #[test]
 fn an_institution_is_written_anew() {
     let mut doc = document(

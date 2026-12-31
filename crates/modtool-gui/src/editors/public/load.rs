@@ -75,6 +75,7 @@ impl PublicApp {
         {
             self.trigger = trigger;
         }
+        self.game_trigger = self.trigger.clone();
         let mut menus = self
             .loaded
             .as_ref()

@@ -322,3 +322,67 @@ fn build_mod_install_backup_dry_run_and_failure_reporting() {
             .is_file()
     );
 }
+
+/// ICONCOPY (74713-74723): a picture that is only there as `.dds` goes into
+/// the mod as a PNG.
+#[test]
+fn a_dds_icon_is_saved_as_png() {
+    let temp = tempfile::TempDir::new().unwrap();
+    let app = test_app(&temp);
+    let layout = layout_for(&app, &temp.path().join("new_mods"));
+    // One blue pixel, 32 bits, not compressed.
+    let mut dds = b"DDS ".to_vec();
+    let numbers: [u32; 31] = [
+        124,
+        0x100F,
+        1,
+        1,
+        4,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        32,
+        0x41,
+        0,
+        32,
+        0x00FF_0000,
+        0x0000_FF00,
+        0x0000_00FF,
+        0xFF00_0000,
+        0x1000,
+        0,
+        0,
+        0,
+        0,
+    ];
+    for number in numbers {
+        dds.extend(number.to_le_bytes());
+    }
+    dds.extend([255, 0, 0, 255]);
+    let icon = temp.path().join("icon_0.dds");
+    write_file(&icon, &dds);
+    let mut request = ExportRequest::new(layout, LegacyEditor::Item, "Blue", "1400001500")
+        .with_save_xml(save_with_asset(
+            "1400001500",
+            &asset_body("1400001500", "GuildhouseItem", "Blue", "0"),
+        ))
+        .with_icon(&icon);
+    request.mirror_icon_to_app = false;
+    let result = build_mod(&request).unwrap();
+    let written = result.icon.as_ref().unwrap();
+    assert!(written.copied);
+    let file = written.destination.as_ref().unwrap();
+    assert_eq!(file.extension().unwrap(), "png");
+    let bytes = fs::read(file).unwrap();
+    assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n");
+}

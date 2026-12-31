@@ -113,6 +113,9 @@ impl Table {
         font: FontSpec,
     ) -> &mut ControlSpec {
         let label = self.text(Kind::Label, var, text, rect, font);
+        // The original translates here once more (65918): a caller may pass
+        // English, like "Storage".
+        label.text_de = translation_de(label.text_en).unwrap_or(label.text_en);
         label.style_value = 1;
         (label.tooltip_en, label.tooltip_de) = (label.text_en, label.text_de);
         label

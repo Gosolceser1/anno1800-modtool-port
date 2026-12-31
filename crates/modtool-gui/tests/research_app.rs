@@ -102,8 +102,13 @@ fn window_shows_the_first_object() {
     assert_ne!(form.text("$IRESEARCHPOPULATION"), "");
     assert_ne!(form.text("$COST_INGREDIENTSGUID[0]"), "");
     assert!(!form.is_visible_var("$IGUID_TR"));
-    assert_eq!(form.text("$BTTRIGGERUNHIDEPOPULATION"), "Elders");
-    assert_eq!(form.text("$BTTRIGGERUNLOCKPOPULATION"), "Elders");
+    // The name comes from the texts of the game; without them it is the number.
+    let elders = match std::env::var_os("MODTOOL_ASSETS_XML") {
+        Some(_) => "Elders",
+        None => "114330",
+    };
+    assert_eq!(form.text("$BTTRIGGERUNHIDEPOPULATION"), elders);
+    assert_eq!(form.text("$BTTRIGGERUNLOCKPOPULATION"), elders);
     // Bonus mods are on by default: 5 qualities and 12 objects.
     assert_eq!(form.listview_count(LIST), 17);
 }
@@ -131,6 +136,23 @@ fn save_to_selected_changes_ticked_rows_and_values_only() {
     click(&mut app, "$BTSAVERESEARCH");
     assert_eq!(app.messages().last(), Some("Success."));
     assert!(setup.feature().contains("777"));
+}
+
+/// 70122: Enter saves wherever the focus is in the window.
+#[test]
+fn enter_in_a_field_saves_to_the_ticked_rows() {
+    let Some(setup) = Setup::new() else { return };
+    let mut app = setup.open();
+    settle(&mut app);
+    app.form().listview_set_checked(LIST, 0, true);
+    app.form().set_text("$IMINWORKFORCE", "777");
+    let field = app.form().hwnd_by_var("$IMINWORKFORCE").unwrap();
+    app.handle(UiEvent::Key {
+        vk: 0x0D,
+        ctrl: false,
+        window: field as isize,
+    });
+    assert_eq!(value(&app, 0), "777");
 }
 
 #[test]

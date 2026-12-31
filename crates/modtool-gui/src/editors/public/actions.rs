@@ -83,14 +83,15 @@ impl PublicApp {
                     checkboxes: false,
                     size: (200, 500),
                     sort: false,
-                    rows: Rows::Names,
+                    rows: Rows::Single,
                     pressed: false,
                 })?
                 .into_iter()
                 .next()
         });
         if let Some(chosen) = chosen.filter(|chosen| !chosen.is_empty()) {
-            self.form.set_text("$BTCHOOSEINFLUENCECOSTTYPE", &chosen);
+            let chosen = modtool_features::public::influence_cost_type_value(&chosen);
+            self.form.set_text("$BTCHOOSEINFLUENCECOSTTYPE", chosen);
         }
     }
 

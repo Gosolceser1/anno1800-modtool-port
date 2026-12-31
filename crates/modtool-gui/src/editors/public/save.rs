@@ -134,6 +134,10 @@ impl PublicApp {
 
         let author = modtool_author(&self.resources);
         let mut notes = Vec::new();
+        // A building of the game keeps the trigger of the game until another
+        // one is chosen. The original writes "always" into every one it saves
+        // (60734), which unlocks buildings that wait for a population.
+        let chosen = save_tools::trigger_chosen(&self.trigger, &self.game_trigger);
         let (mut output, lint, collector) = save_tools::append_export_triggers(
             &modops_wrapper(&author, &model.guid, &asset_xml),
             &ExportTriggers {
@@ -142,7 +146,7 @@ impl PublicApp {
                 state: &self.trigger,
                 chain_guid: None,
                 reset: false,
-                for_game_objects: true,
+                for_game_objects: chosen,
             },
             &self.texts,
             self.loaded.as_ref(),

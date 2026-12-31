@@ -150,7 +150,8 @@ impl VehicleApp {
                 state: &self.trigger,
                 chain_guid: None,
                 reset: true,
-                for_game_objects: false,
+                // A trigger chosen for a ship of the game is written.
+                for_game_objects: save_tools::trigger_chosen(&self.trigger, &self.game_trigger),
             },
             &self.texts,
             Some(catalog),

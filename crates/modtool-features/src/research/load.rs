@@ -83,6 +83,13 @@ pub fn restore_research(
     force: bool,
 ) -> Result<RestoreReport, ResearchError> {
     layout.validate_work_dir()?;
+    // The working files go only when there is something to replace them with.
+    // The original empties the folder first (69929) and then copies nothing.
+    let shipped = get_research_source_file(layout, bonus_mods);
+    if force && !shipped.is_dir() {
+        let missing = std::io::Error::from(std::io::ErrorKind::NotFound);
+        return Err(io_error(&shipped, missing));
+    }
     if force && layout.work_dir().exists() {
         fs::remove_dir_all(layout.work_dir())
             .map_err(|source| io_error(layout.work_dir(), source))?;

@@ -472,6 +472,7 @@ impl MenuPanel {
             host.form.listview_delete_row(LIST, old);
         }
         host.form.listview_add_row(LIST, &row);
+        rows::column_correct(host.form);
     }
 
     fn new_row(&self, texts: &GameTexts, lang: Lang) -> Option<MenuRow> {

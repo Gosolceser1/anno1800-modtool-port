@@ -131,6 +131,8 @@ pub struct ItemApp {
     texts: GameTexts,
     item: Option<Item>,
     trigger: TriggerState,
+    /// The trigger the game has for the open object.
+    game_trigger: TriggerState,
     /// `$RESFIELD` of the target list.
     residents: Residents,
     /// List and row under the mouse.
@@ -203,6 +205,7 @@ impl ItemApp {
             loaded: None,
             texts,
             item: None,
+            game_trigger: TriggerState::default(),
             trigger: TriggerState {
                 bind: crate::editors::trigger_panel::bound(),
                 ..TriggerState::default()

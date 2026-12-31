@@ -18,7 +18,7 @@ use modtool_tools::beautify::beautify_modops;
 use windows_sys::Win32::Foundation::HWND;
 
 use crate::data::packaging::{MODTOOL_TAG_FILE, validate_export_modops};
-use crate::editors::editor_tools::write_object_mod;
+use crate::editors::editor_tools::write_into_object_mod;
 use crate::editors::object_icon::IconContext;
 use crate::ui::desaturate::ModalDesaturation;
 use crate::ui::form::{COL_GREEN, translate};
@@ -259,7 +259,7 @@ impl<'a> EffectListDialog<'a> {
             modtool_features::export::sorter_prefix(first)
         );
         let folder = self.new_mods.join(folder);
-        write_object_mod(&folder, "Effect list", modops.as_bytes(), &guid, name, &[])?;
+        write_into_object_mod(&folder, "Effect list", modops.as_bytes(), &guid, name, &[])?;
         // 68115: no empty line at the end, unlike CREATEMODROOT.
         fs::write(
             folder.join(MODTOOL_TAG_FILE),
@@ -417,5 +417,13 @@ mod tests {
         }
         let list = fs::read_to_string(files.join(r"_lEffects\xml.List")).expect("list");
         assert_eq!(list, "500 [Farms].xml\r\n1400000077 [my_list_MOD].xml\r\n");
+        // 68065: other files of an older list of that name stay.
+        fs::write(folder.join("notes.txt"), "mine").expect("notes");
+        dialog.messages.answer(Some("My List"));
+        assert!(dialog.save());
+        assert_eq!(
+            fs::read_to_string(folder.join("notes.txt")).expect("kept"),
+            "mine"
+        );
     }
 }

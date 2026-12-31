@@ -18,6 +18,9 @@ impl ItemApp {
         }
         // A key press may name the control that has the focus.
         if let UiEvent::Key { vk, ctrl, .. } = event {
+            if crate::editors::editor_tools::translator_shortcut(&self.form, vk, ctrl) {
+                return;
+            }
             self.handle_key(vk, ctrl);
             return;
         }
