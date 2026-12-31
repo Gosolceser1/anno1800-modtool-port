@@ -49,6 +49,7 @@ original that would lose work or show something wrong. Numbers are lines of
 - Factory: the own copy of a changed production chain keeps its steps (54461 writes them only into the mod).
 - Product: the description is written to the language files; the icon path stays when there is no icon file; expedition amounts without an effect are left out.
 - A trigger that is reset has its `Template` inside its `Asset`.
+- Triggers: Find triggers also searches the asset pools that the 2022 lists miss (112 general and 16 item pools, for example for item 8348, factory 5862 and ship 1654); the original finds no trigger there and sets the trigger to Always [63131-63159, 63412].
 - Public: power plants write only the chosen output; harbour warehouses get no `PathLayers` or `TransporterCountMax`; "none" removes `SocketScopeRadiusOverlapCategory`; `modinfo.json` also goes to a mod folder that starts with `_`.
 - Public: `CultureBuildingColony`, `HarborWarehouseSlot7` and the range of the oil power plant show their own values; the original shows only 50 and 100, or old ones (60368-60440).
 - Product: resetting the demands keeps the menus of mods; adding a consumer that is already listed does nothing. Cancelling "add" keeps the amount of the selected population; the original shows the one of the last population and saves it for the selected one (71673).
