@@ -297,6 +297,7 @@ pub fn run(options: LaunchOptions) -> Result<(), String> {
             options.modtool_dir.as_deref(),
         );
         let home = crate::program::paths::home(&resources);
+        keep_warnings(&home);
         let mut started = None;
         if startup_due(&options) {
             let keys = crate::program::startup::StartupKeys::pressed();
@@ -499,6 +500,21 @@ fn run_editor(options: LaunchOptions) -> Result<Left, String> {
             run(Editor::new(options)?, Editor::run_loop)
         }
     })
+}
+
+/// Started without a console, the warnings of the program would be lost:
+/// they go to `warnings.log` of the home folder, new at every start.
+fn keep_warnings(home: &std::path::Path) {
+    use std::os::windows::io::IntoRawHandle;
+    use windows_sys::Win32::System::Console::{GetStdHandle, STD_ERROR_HANDLE, SetStdHandle};
+    let current = unsafe { GetStdHandle(STD_ERROR_HANDLE) };
+    if !current.is_null() && current != windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE {
+        return;
+    }
+    if let Ok(file) = std::fs::File::create(home.join("warnings.log")) {
+        // The handle stays open until the program ends.
+        unsafe { SetStdHandle(STD_ERROR_HANDLE, file.into_raw_handle().cast()) };
+    }
 }
 
 #[cfg(test)]
