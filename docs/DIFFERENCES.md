@@ -18,6 +18,8 @@ original that would lose work or show something wrong. Numbers are lines of
 - Cancelling the object picker of a trigger changes nothing.
 - Cancelling "Load" in the history window keeps the list. The original empties it (58530).
 - Tab, Enter and Esc work in the windows. In the original the browser control of the help takes these keys away from every window.
+- The arrows of a number field write 1000. The original writes "1,000" (or "1.000", as Windows is set) into the field, and this text goes into the mod: morale (56069, 56638, 59529), harbour modules (69563).
+- Icon editor: the arrows of "Pen size" stay between 1 and 512. In the original they go below 0, where the pen does nothing (43537).
 - Save is disabled for names that cannot be a folder name.
 - The own mod is not reported as a second user of its own GUID.
 
@@ -48,8 +50,10 @@ original that would lose work or show something wrong. Numbers are lines of
 - Construction menu list: "before" the first entry can be added also while the object is not shown in the preview; "after" on slot 15 does not crash; a menu with exactly 14 entries is not shifted; adding a row keeps rows that contain the GUID of the menu only as a position; a submenu of a building keeps the building.
 - Construction menu preview: a right click on the tile that shows the building itself keeps the chosen entry. The original then names the building as the entry to replace, so it would replace itself (52415). A right click on an empty tile names the chosen entry too, the original names none. The tile that shows the building does not carry the small symbol of the entry below it.
 - Clone farm field: no `Locked` inside actions (57932); `modtool.tag` names the type; the window stays open when nothing is selected.
+- Fertility: cancelling "Create mod" keeps the irrigation. The original empties `000000 [FarmFix].xml` (58044) before it asks for the name (58045); after Cancel the Enbesa page shows the irrigated goods as only ticked when the window is opened again.
 - Fertility: saving stops with a message when the file of a region is missing or broken. The original reports it and saves the rest (58058).
 - Construction menu preview: the menu of a loaded object is shown at once; the original shows it after the first click in the window (67527).
+- Construction menu list: `ModToolMenu` in the mod keeps the fallback position of every entry. The original writes the menu button clicked last there (54576, 54586, 54607) and takes it for the position at the next import (48892).
 - Farm: "Convert region" works (dead in the original, 71889).
 - Farm, Factory, Product: saving changes only what was changed. The original writes every section anew with what its window shows and loses the rest: in the 188 farms and factories of the game for example 135 times the explosion damage, 21 times the ground and 13 times the second model; in products the needed DLC of a region and the expedition text.
 - Farm, Factory: a building without regions shows those the game takes for it. The original shows Arctic (50912, 51350).

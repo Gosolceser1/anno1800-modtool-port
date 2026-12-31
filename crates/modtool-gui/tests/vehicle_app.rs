@@ -11,6 +11,7 @@ use modtool_gui::editors::trigger_state::TriggerMode;
 use modtool_gui::editors::vehicle::VehicleApp;
 use modtool_gui::program::app::{EditorKind, LaunchOptions};
 use modtool_mods::compiler::LegacyEditor;
+use windows_sys::Win32::UI::WindowsAndMessaging::{SendMessageW, WM_LBUTTONDOWN, WM_LBUTTONUP};
 
 /// One catalog at a time: it needs much memory.
 static HEAVY: Mutex<()> = Mutex::new(());
@@ -168,6 +169,14 @@ fn the_schooner_fills_every_field() {
     );
     let form = app.test_form();
     assert_eq!(ship(&app).skins, ["133393", "133404"]);
+    // The upper arrow: no "1,000", this text goes into the mod (59529).
+    form.set_text("$IEXPBASEMORALE", "999");
+    let arrows = form.updown().unwrap();
+    unsafe {
+        SendMessageW(arrows, WM_LBUTTONDOWN, 1, 4 << 16 | 8);
+        SendMessageW(arrows, WM_LBUTTONUP, 0, 4 << 16 | 8);
+    }
+    assert_eq!(form.text("$IEXPBASEMORALE"), "1000");
     assert!(form.is_checked("$CSHIPSELECTABLE"));
     assert!(form.is_checked("$CSHIPMULTISELECTABLE"));
     assert!(!form.is_checked("$CSPECIALMOVEMENTTYPE"));

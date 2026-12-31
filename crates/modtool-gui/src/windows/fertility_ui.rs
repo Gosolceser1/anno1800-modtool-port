@@ -209,6 +209,8 @@ impl FertilityDialog {
     }
 
     /// `FERTSAVE` (58035)
+    /// The files change only after the name is given; the original empties the
+    /// irrigation file first (58044) and loses it on Cancel.
     fn save(&mut self) {
         let tools = Tools {
             hwnd: self.form.hwnd,
