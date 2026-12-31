@@ -35,6 +35,16 @@ pub enum PublicFamily {
     Other,
 }
 
+/// The token the game uses for an influence cost type picked through the old list (66803 has
+/// `Guildhouse`, the game writes `GuildHouse`).
+pub fn influence_cost_type_value(value: &str) -> &str {
+    if value == "Guildhouse" {
+        "GuildHouse"
+    } else {
+        value
+    }
+}
+
 impl PublicFamily {
     /// The conditions of `UPDATEPUBLICGUI` (60067-60207).
     pub fn of(template: &str) -> Self {

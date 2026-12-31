@@ -32,6 +32,7 @@ original that would lose work or show something wrong. Numbers are lines of
 - Ctrl+Shift+T opens the translation panel in the six editors, where its button is. The original opens it over any window, also over message boxes (38281).
 - History: "No" on the question "Overwrite" keeps the saved workspace. In the original only Esc keeps it, No overwrites like Yes (58511).
 - GUID Manager: "… double GUIDs fixed" has an OK button; the original shows Yes and No and ignores the answer (67937).
+- Farm, Factory, Public: the influence type "Guildhouse" is written as `GuildHouse`, the spelling of the game. The original writes `Guildhouse` (66803), which the game does not know.
 - Product: "Mod exists. Overwrite?" comes once, for the name given in the Create Mod window. The original asks before that window too, for a mod named like the product, and deletes that mod at once (56187, 61283) — also when the window is then cancelled or another name is chosen.
 - Product: right click on the warehouse grid does not draw the construction menu over it (52394).
 - Building editor: DLC12 ore mines show and can choose 1389/DLC12Ore1 and 1391/DLC12Ore2 and save the right SlotType/WorkArea; an unknown WorkArea stays as the game has it. The original list ends at 1309/Bauxite (39095-39097).

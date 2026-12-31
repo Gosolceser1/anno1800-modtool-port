@@ -399,6 +399,49 @@ fn city_institution_building_advanced_opens_finds_and_saves() {
 }
 
 #[test]
+fn guildhouse_keeps_the_game_spelling_of_influence_cost_type() {
+    let dir = tempfile::tempdir().expect("temp folder");
+    let assets = dir.path().join("assets.xml");
+    std::fs::write(
+        &assets,
+        r#"<?xml version="1.0" encoding="utf-8"?><AssetList><Assets>
+<Asset><Template>Guildhouse</Template><Values><Standard><GUID>1010516</GUID><Name>guild_house</Name><InfoDescription>1400000001</InfoDescription></Standard><Building><AssociatedRegions>Moderate</AssociatedRegions></Building><Cost><InfluenceCostType>GuildHouse</InfluenceCostType></Cost><ItemContainer><SocketScopeRadius>20</SocketScopeRadius><SocketCount>3</SocketCount></ItemContainer></Values></Asset>
+</Assets></AssetList>"#,
+    )
+    .expect("write assets");
+    let texts = dir.path().join("texts_english.xml");
+    std::fs::write(
+        &texts,
+        "<TextExport><Texts><Text><GUID>1010516</GUID><Text>Trade Union</Text></Text><Text><GUID>1400000001</GUID><Text>Union text</Text></Text></Texts></TextExport>",
+    )
+    .expect("write texts");
+    let editor_files = dir.path().join("EditorFiles");
+    std::fs::create_dir_all(&editor_files).expect("folder");
+    let opts = LaunchOptions {
+        assets: Some(assets),
+        texts: Some(texts),
+        editor_files: Some(editor_files),
+        guid: Some("1010516".to_owned()),
+        exit_after_bind: true,
+        ..options()
+    };
+    let mut app = PublicApp::new(opts).expect("window");
+    app.run_loop();
+    assert_eq!(app.test_model().expect("model").guid, "1010516");
+    check_texts(&app, &[("$BTCHOOSEINFLUENCECOSTTYPE", "GuildHouse")]);
+    app.test_set_picker_result("Guildhouse");
+    app.test_click("$BTCHOOSEINFLUENCECOSTTYPE");
+    check_texts(&app, &[("$BTCHOOSEINFLUENCECOSTTYPE", "GuildHouse")]);
+    let file = dir.path().join("export.xml");
+    let xml = export(&mut app, &file);
+    assert!(
+        xml.contains("<InfluenceCostType>GuildHouse</InfluenceCostType>"),
+        "{xml}"
+    );
+    assert!(!xml.contains("<InfluenceCostType>Guildhouse</InfluenceCostType>"));
+}
+
+#[test]
 fn saved_building_is_a_complete_mod() {
     let mut opts = options();
     opts.guid = Some("1010371".to_owned());

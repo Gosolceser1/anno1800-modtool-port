@@ -109,7 +109,8 @@ impl BuildingApp {
                 .next()
         });
         if let Some(value) = picked.filter(|value| !value.is_empty()) {
-            self.form.set_text("$BTCHOOSEINFLUENCECOSTTYPE", &value);
+            let value = modtool_features::public::influence_cost_type_value(&value);
+            self.form.set_text("$BTCHOOSEINFLUENCECOSTTYPE", value);
         }
     }
 
