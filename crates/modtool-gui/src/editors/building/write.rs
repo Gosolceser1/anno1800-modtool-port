@@ -463,19 +463,29 @@ fn add_item(document: &mut Document, list: &str, fields: &[(&str, &str)]) -> Wri
     Ok(())
 }
 
-/// `FactoryBase/<name>` with one `<Item>` per filled product.
+/// `FactoryBase/<name>` with one `<Item>` per filled product. Products that
+/// the window has no fields for stay; the original drops them.
 fn write_products(document: &mut Document, name: &str, slots: &[OutputSlot]) -> Written {
+    const FIELDS: [&str; 3] = ["Product", "Amount", "StorageAmount"];
+    let list = format!("{FACTORY_BASE}/{name}");
+    let count = document.select(&format!("{list}/Item")).len();
+    let further: Vec<[Option<String>; 3]> = (slots.len() + 1..=count)
+        .map(|row| FIELDS.map(|field| document.value(&format!("{list}/Item[{row}]/{field}"))))
+        .collect();
     document.replace_node(FACTORY_BASE, name, "")?;
     for slot in slots.iter().filter(|slot| !slot.guid.is_empty()) {
+        let values = [&*slot.guid, &slot.amount, &slot.storage];
         add_item(
             document,
-            &format!("{FACTORY_BASE}/{name}"),
-            &[
-                ("Product", &slot.guid),
-                ("Amount", &slot.amount),
-                ("StorageAmount", &slot.storage),
-            ],
+            &list,
+            &std::array::from_fn::<_, 3, _>(|i| (FIELDS[i], values[i])),
         )?;
+    }
+    for row in &further {
+        let filled: Vec<_> = (FIELDS.iter().zip(row))
+            .filter_map(|(field, value)| Some((*field, value.as_deref()?)))
+            .collect();
+        add_item(document, &list, &filled)?;
     }
     Ok(())
 }

@@ -29,6 +29,9 @@ const ASSETS: &str = r#"<AssetList><Groups><Group><Assets>
     <Standard><GUID>5011</GUID><Name>item</Name></Standard>
     <Item><Rarity>Rare</Rarity></Item>
   </Values></Asset>
+  <Asset><Template>Product</Template><Values>
+    <Standard><GUID>5380</GUID><Name>squid</Name></Standard>
+  </Values></Asset>
 </Assets></Group></Groups></AssetList>"#;
 
 const TEMPLATES: &str = r#"<Templates><Group>
@@ -92,6 +95,10 @@ impl Setup {
                 "png",
             ),
             ("EditorFiles/_lGlobalBuildMenu/org/000000 Menu.xml", "org"),
+            (
+                "EditorFiles/_pProductsRaw/xml.list",
+                "5010 [Coffee].xml\r\n",
+            ),
         ] {
             write(&shipped.join(name), text);
         }
@@ -307,6 +314,9 @@ fn the_first_start_extracts_splits_and_builds_the_caches() {
             .is_file()
     );
     assert_eq!(read("EditorFiles/_lGlobalBuildMenu/000000 Menu.xml"), "org");
+    // The list knows an object of the game that is newer than ModTool.
+    let goods = read("EditorFiles/_pProductsRaw/xml.list");
+    assert!(goods.starts_with("5010 [Coffee].xml\r\n5380 ["), "{goods}");
     assert!(home.join("Temp/app_running").is_file());
     assert_eq!(setup.settings().last_product, "1010192");
 }

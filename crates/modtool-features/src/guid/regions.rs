@@ -33,17 +33,6 @@ impl Region {
         }
     }
 
-    /// Default participant index `UPDATEPARTICIPANT` is called with by
-    /// `CONVERTGUID`: `$ARRPARTICIPANTS[0]`, `[5]`, `[7]`, `[9]`.
-    pub const fn default_participant(self) -> usize {
-        match self {
-            Region::Moderate => 0,
-            Region::Colony01 => 5,
-            Region::Arctic => 7,
-            Region::Africa => 9,
-        }
-    }
-
     /// Participant indices whose workforce belongs to this region (from the
     /// `Switch` in `UPDATEPARTICIPANT`, 48293-48302).
     pub const fn participant_indices(self) -> &'static [usize] {
@@ -212,8 +201,7 @@ pub fn workforce_for_region(guid: &str, region: &str) -> (String, Option<usize>)
     } else {
         region.workforce()[0].to_string()
     };
-    let participant = (PARTICIPANTS.iter())
-        .position(|participant| participant.workforce.to_string() == new)
-        .unwrap_or(region.default_participant());
-    (new, Some(participant))
+    let participant =
+        (PARTICIPANTS.iter()).position(|participant| participant.workforce.to_string() == new);
+    (new, participant)
 }

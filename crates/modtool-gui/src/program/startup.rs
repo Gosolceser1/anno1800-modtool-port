@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::SystemTime;
 
-use modtool_anno::cache::{CacheBuilder, CacheLayout, CacheMode, CacheOptions};
+use modtool_anno::cache::{CacheBuilder, CacheLayout, CacheMode, CacheOptions, complete_lists};
 use modtool_anno::legacy_split::{
     LegacySplitOptions, LocalSource, ModToolTargets, OverwritePolicy, run_legacy_split,
 };
@@ -431,6 +431,8 @@ impl<'a> Stage<'a> {
         if let Some(res) = &self.resources.res_dir {
             copy_folder(&res.join("cache"), &home.join("Temp"));
         }
+        let lists = AppPaths::new(home).editor_files_dir();
+        complete_lists(&lists).map_err(|error| failed(&lists, &error))?;
         self.wait_status("", "Creating cache...", "", 0);
         // The file asks for a new copy of the models of all mods (42997).
         let force_model_copy = fs::remove_file(home.join("models")).is_ok();

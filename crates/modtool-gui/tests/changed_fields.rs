@@ -271,9 +271,10 @@ fn building(editor: EditorKind, kind: BuildingKind, guids: &[&str]) {
     check(&mut app, guids);
 }
 
+/// 5458 has three inputs, one more than the window.
 #[test]
 fn factories() {
-    let guids = ["1010278", "1010560"];
+    let guids = ["1010278", "1010560", "5458"];
     building(EditorKind::Factory, BuildingKind::Factory, &guids);
 }
 
