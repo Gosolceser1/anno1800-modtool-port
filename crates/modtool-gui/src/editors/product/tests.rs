@@ -190,10 +190,7 @@ fn product_id_picker_lists_ids_of_the_loaded_game() {
     assert!(shown.iter().any(|id| id == "-"), "{shown:?}");
     assert!(shown.iter().any(|id| id == "ProductTimber"), "{shown:?}");
     assert!(!shown.iter().any(|id| id.is_empty()), "{shown:?}");
-    assert!(
-        !shown.iter().any(|id| id == "DLC_Christmas"),
-        "{shown:?}"
-    );
+    assert!(!shown.iter().any(|id| id == "DLC_Christmas"), "{shown:?}");
     let row = shown
         .iter()
         .position(|id| id == "ProductSAGas")
