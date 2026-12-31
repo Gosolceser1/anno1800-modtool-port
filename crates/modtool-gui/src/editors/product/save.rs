@@ -202,7 +202,34 @@ impl ProductApp {
             Err(error) => notes.push(format!("trigger output not written: {error}")),
         }
         // 56129–56175: warehouse lists and the global storage list.
-        match product_list_modops(&model.guid, &model.warehouse_rows) {
+        // A product of the game stays where the game has it: the original
+        // takes it out of every list and puts it at the end again with each
+        // save, and adds every product to the storage list 120055 (56163).
+        let own = modtool_core::autoit::autoit_int(&model.guid) >= 1_400_000_000;
+        let in_game_list = |list: &str| {
+            let Some(catalog) = self.loaded.as_ref() else {
+                return false;
+            };
+            let node = catalog.record_of(list.trim(), false);
+            let Some(node) = node.and_then(|record| catalog.node_of(record)) else {
+                return false;
+            };
+            let document = &catalog.document;
+            let mut products = document.descendants_named(node, "Product");
+            products.any(|product| {
+                document
+                    .text_content(product)
+                    .is_some_and(|text| text.trim() == model.guid.trim())
+            })
+        };
+        let rows: Vec<_> = model
+            .warehouse_rows
+            .iter()
+            .filter(|row| own || !row.pos.trim().is_empty() || !in_game_list(&row.id))
+            .cloned()
+            .collect();
+        let storage = !in_game_list("120055") && (own || !rows.is_empty());
+        match product_list_modops(&model.guid, &rows, storage) {
             Ok(fragment) => {
                 if let Some(close) = output.rfind("</ModOps>") {
                     output.insert_str(close, &fragment);
@@ -324,6 +351,7 @@ impl ProductApp {
 fn product_list_modops(
     guid: &str,
     rows: &[crate::editors::product::WarehouseRow],
+    storage: bool,
 ) -> Result<String, String> {
     fn numeric<'a>(value: &'a str, what: &str) -> Result<&'a str, String> {
         let value = value.trim();
@@ -361,7 +389,9 @@ fn product_list_modops(
         };
         entry(list, "/Values/ProductList/List", position);
     }
-    entry("120055", "/Values/ProductStorageList/ProductList", "");
+    if storage {
+        entry("120055", "/Values/ProductStorageList/ProductList", "");
+    }
     Ok(out)
 }
 

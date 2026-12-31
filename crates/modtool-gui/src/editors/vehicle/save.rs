@@ -170,10 +170,27 @@ impl VehicleApp {
             more.push_str(&request.to_xml());
             more.push('\n');
         }
-        // SAVESKINS (59635)
+        // SAVESKINS (59635). The skins a ship of the game has in the game stay
+        // as they are: the original replaces each of them with every save and
+        // unlocks it (59685-59687).
+        let of_the_game: Vec<String> = if is_mod_guid(&ship.guid) {
+            Vec::new()
+        } else {
+            let node = catalog.record_of(&ship.guid, false);
+            let node = node.and_then(|record| catalog.node_of(record));
+            node.map(|node| {
+                let document = &catalog.document;
+                let skins = document.descendants_named(node, "SkinAssetGuid");
+                skins
+                    .filter_map(|skin| document.text_content(skin))
+                    .map(|guid| guid.trim().to_owned())
+                    .collect()
+            })
+            .unwrap_or_default()
+        };
         let mut skins: Vec<Skin> = Vec::new();
         for guid in &ship.skins {
-            if skins.iter().any(|skin| skin.guid == *guid) {
+            if skins.iter().any(|skin| skin.guid == *guid) || of_the_game.contains(guid) {
                 continue;
             }
             match Skin::read(catalog, guid) {

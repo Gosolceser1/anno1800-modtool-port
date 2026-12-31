@@ -1378,6 +1378,38 @@ fn every_building_of_the_game_can_be_saved() {
     assert!(count > 100, "{count} buildings");
 }
 
+/// The field of a farm is changed only when the farm needs it (54301-54320).
+#[test]
+fn the_field_of_the_game_is_changed_only_when_the_farm_needs_it() {
+    let Some(path) = std::env::var_os("MODTOOL_ASSETS_XML").map(std::path::PathBuf::from) else {
+        eprintln!("SKIP: MODTOOL_ASSETS_XML is not set");
+        return;
+    };
+    let texts = GameTexts::default();
+    let loaded = load_assets_file(&path, &mut |_| {}).unwrap();
+    let farm = loaded.record_of("1010262", false).unwrap();
+    let kind = BuildingKind::Farm;
+    let mut model = BuildingModel::load(&loaded, farm, kind, None, &texts, Lang::English).unwrap();
+    let extras = |model: &BuildingModel| {
+        modtool_gui::editors::building::building_extras(kind, model, &loaded, false).unwrap()
+    };
+    // The grain field 1010270 has the region of the farm and no irrigation.
+    assert_eq!(model.module_guid, "1010270");
+    assert_eq!(extras(&model), "");
+    // In all four regions the field has to follow.
+    model.regions = [true; 4];
+    let xml = extras(&model);
+    assert!(xml.contains("Type=\"replace\" GUID=\"1010270\""), "{xml}");
+    assert!(!xml.contains("ModuleIrrigation"), "{xml}");
+    // A field that needs irrigation loses it outside Africa.
+    model.module_guid = "13991".to_owned();
+    let xml = extras(&model);
+    assert!(
+        xml.contains("GUID=\"13991\" Path=\"/Values/ModuleIrrigation\""),
+        "{xml}"
+    );
+}
+
 /// The sections of an asset without its head.
 fn sections(document: &Document) -> Vec<String> {
     let root = document.root_element().unwrap();
