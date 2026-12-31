@@ -8,6 +8,19 @@ Every step ends the same way: measured before and after, all tests green, the
 difference written into `DIFFERENCES.md`, uploaded. A step that changes how a
 window looks is shown to the owner first.
 
+## What does not change
+
+- The tool makes mods for the game's mod loader, as the original did: a mod is a
+  folder of files (ModOps for `assets.xml`, text files, its own pictures,
+  `modinfo.json`) that the mod loader reads when the game starts.
+- The mod loader never talks to the tool. Streaming is only how the tool reads the
+  game; what it writes for a mod is the same kind of files as before.
+- Only the form the mod loader accepts for Anno 1800 is written (the six
+  operation types of 2022 are still the valid ones; the newer short forms are for
+  other games).
+- Every editor, window and feature of the original stays.
+- Mods made with the original tool still open and still load.
+
 ## 0. Rules for every step
 
 - Read from the game, never copy it. Write only the mod and the user's own data.
