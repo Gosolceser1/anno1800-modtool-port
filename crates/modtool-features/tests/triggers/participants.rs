@@ -11,9 +11,9 @@ fn participant_tourist_and_jornalero_labels() {
     assert_eq!(PARTICIPANTS[5].friendly, "Jornalero");
     assert_eq!(PARTICIPANTS[5].friendly_german, "Jornalero");
     let tourist = PARTICIPANTS.get(13).expect("Tourist participant");
-    assert_eq!(tourist.key, "Resident_Tourist");
+    assert_eq!(tourist.key, "Resident_Tourist_atWork");
     assert_eq!(tourist.friendly, "Tourist");
-    assert_eq!(tourist.friendly_german, "Touristin");
+    assert_eq!(tourist.friendly_german, "Tourist");
     assert_eq!(tourist.workforce, g(132_723));
     assert_eq!(tourist.residents, g(601_379));
     assert_eq!(tourist.quick_build_menu, g(132_779));
@@ -21,9 +21,10 @@ fn participant_tourist_and_jornalero_labels() {
     assert_eq!(tourist.quick_region, ParticipantRegion::Moderate);
     assert_eq!(participant_num_for_name("Resident_Tourist"), Some(13));
     assert_eq!(participant_num_for_name("resident_tourist"), Some(13));
+    assert_eq!(participant_num_for_name("Resident_Tourist_atWork"), Some(13));
     assert_eq!(
-        participant_for_key("Resident_Tourist").map(|p| p.key),
-        Some("Resident_Tourist")
+        participant_for_key("Resident_Tourist_atWork").map(|p| p.key),
+        Some("Resident_Tourist_atWork")
     );
 }
 

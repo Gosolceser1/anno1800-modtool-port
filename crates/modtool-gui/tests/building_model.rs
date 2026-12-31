@@ -911,7 +911,7 @@ fn combo_items_follow_autoit_arrays() {
     assert_eq!(participants[13], "Tourist");
     assert_eq!(participant_combo_items(Lang::German)[0], "Bauer");
     assert_eq!(participant_combo_items(Lang::German)[5], "Jornalero");
-    assert_eq!(participant_combo_items(Lang::German)[13], "Touristin");
+    assert_eq!(participant_combo_items(Lang::German)[13], "Tourist");
     let fertility =
         fertility_combo_items(Some(&fixture.editor_files), &fixture.texts, Lang::English);
     assert_eq!(fertility.len(), 2);
@@ -1022,28 +1022,37 @@ fn retail_farm_and_factory_bind_to_retail_data() {
 
 #[test]
 fn tourist_participant_loads_and_saves_its_key() {
-    let first = fixture();
-    let assets = fs::read_to_string(&first.assets_path).unwrap();
-    let assets = assets.replace("Resident_tier01_atWork", "Resident_Tourist");
-    fs::write(&first.assets_path, &assets).unwrap();
-    let loaded = load_assets_file(&first.assets_path, &mut |_| {}).unwrap();
-    let farm = loaded
-        .catalog
-        .assets
-        .iter()
-        .position(|asset| asset.guid == "1010262")
+    let participant_path = ["Values", "Selection", "ParticipantMessageArcheType"];
+    for spelling in ["Resident_Tourist", "Resident_Tourist_atWork"] {
+        let first = fixture();
+        let assets = fs::read_to_string(&first.assets_path).unwrap();
+        let assets = assets.replace("Resident_tier01_atWork", spelling);
+        fs::write(&first.assets_path, &assets).unwrap();
+        let loaded = load_assets_file(&first.assets_path, &mut |_| {}).unwrap();
+        let farm = loaded
+            .catalog
+            .assets
+            .iter()
+            .position(|asset| asset.guid == "1010262")
+            .unwrap();
+        let model = BuildingModel::load(
+            &loaded,
+            farm,
+            BuildingKind::Farm,
+            Some(&first.editor_files),
+            &first.texts,
+            Lang::English,
+        )
         .unwrap();
-    let model = BuildingModel::load(
-        &loaded,
-        farm,
-        BuildingKind::Farm,
-        Some(&first.editor_files),
-        &first.texts,
-        Lang::English,
-    )
-    .unwrap();
-    assert_eq!(model.participant, "Resident_Tourist");
-    assert_eq!(model.participant_index, Some(13));
+        assert_eq!(model.participant, spelling);
+        assert_eq!(model.participant_index, Some(13), "{spelling}");
+
+        // Saving without choosing another participant keeps the own spelling.
+        let mut loaded = loaded;
+        let mut untouched = model;
+        write_asset(&mut loaded, &mut untouched);
+        assert_eq!(text_at(&loaded, &untouched, &participant_path), spelling);
+    }
 
     // Selecting Tourist saves the key, not the friendly label.
     let normal = fixture();
@@ -1051,12 +1060,8 @@ fn tourist_participant_loads_and_saves_its_key() {
     model.participant_index = Some(13);
     write_asset(&mut loaded, &mut model);
     assert_eq!(
-        text_at(
-            &loaded,
-            &model,
-            &["Values", "Selection", "ParticipantMessageArcheType"]
-        ),
-        "Resident_Tourist"
+        text_at(&loaded, &model, &participant_path),
+        "Resident_Tourist_atWork"
     );
 }
 
