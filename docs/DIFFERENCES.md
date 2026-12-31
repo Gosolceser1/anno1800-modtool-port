@@ -187,6 +187,8 @@ original that would lose work or show something wrong. Numbers are lines of
 
 - `modinfo.json` follows the mod loader of today (3.x): `"Version": "1.0.0"` instead of `"1"` (three numbers are asked for), `"IncompatibleIds": []` instead of `[null]` (a list with an entry that is no mod), and `"Anno": 7` in front. The file is named `modinfo.json`, not `modinfo.Json` (68484). Original: `MAKEJSON` 68486-68536 wrote the 2022 form.
 
+- "Show ModTool intro" (About window) is remembered. In the original the switch lives only in the variable `$G_INTRO`, which starts as 1 at every start (38487) and is never read from or written to the settings file, so the mod `ModToolLogo` came back into the game's `mods` folder at every start (43048-43049). The port keeps the choice in `AssetEditor.ini` (`intro=0`) and removes the mod at the start when it is off.
+
 ## Help
 
 - Help pages without an English version show the German one.

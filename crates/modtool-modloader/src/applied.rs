@@ -181,6 +181,51 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
     }
 
+    /// The mods of a real game on its real `assets.xml`, with the seconds.
+    #[test]
+    #[ignore = "needs MODLOADER_MODS (a folder of mods) and MODTOOL_ASSETS_XML"]
+    fn real_mods_on_the_real_file() {
+        let mods = std::env::var("MODLOADER_MODS").unwrap();
+        let file = std::env::var("MODTOOL_ASSETS_XML").unwrap();
+        let begun = std::time::Instant::now();
+        let installed = installed_in(Path::new(&mods)).unwrap();
+        println!(
+            "{} mods found in {:.2} s",
+            installed.mods.len(),
+            begun.elapsed().as_secs_f32()
+        );
+        installed
+            .remarks
+            .iter()
+            .for_each(|own| println!("order: {own}"));
+        let first = fs::read(&file).unwrap();
+        let begun = std::time::Instant::now();
+        let applied = installed.applied(ASSETS, &first).unwrap();
+        println!(
+            "applied in {:.2} s: {} -> {} bytes",
+            begun.elapsed().as_secs_f32(),
+            first.len(),
+            applied.bytes.len()
+        );
+        let (mut made, mut unmet, mut problems) = (0, 0, 0);
+        for (title, told) in &applied.told {
+            made += told.made;
+            unmet += told.unmet;
+            problems += told.problems.len();
+            println!(
+                "{title}: {} made, {} unmet, {} problems",
+                told.made,
+                told.unmet,
+                told.problems.len()
+            );
+            told.problems
+                .iter()
+                .take(3)
+                .for_each(|own| println!("    {own}"));
+        }
+        println!("all: {made} made, {unmet} unmet, {problems} problems");
+    }
+
     #[test]
     fn a_game_without_mods_keeps_its_file() {
         let root = place("none");
