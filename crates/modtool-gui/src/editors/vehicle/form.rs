@@ -19,15 +19,54 @@ pub(super) const CAN_BE_ATTACKED: &str = "$ATTACKABLEPROPERTIES[5]";
 /// `(GUID, shown name)`
 pub(super) type Projectile = (String, String);
 
-/// The files of `EditorFiles\Projectile`, sorted by name (73567).
-pub(super) fn projectiles(editor_files: Option<&Path>, lang: Lang) -> Vec<Projectile> {
-    let Some(files) = editor_files else {
-        return Vec::new();
+/// The projectile choices, sorted by name (73567). With a loaded catalog
+/// the names come from its `Projectile` and `ExplodingProjectile` assets;
+/// without one (or without such assets) from `EditorFiles\Projectile`.
+pub(super) fn projectiles(
+    editor_files: Option<&Path>,
+    loaded: Option<&LoadedCatalog>,
+    lang: Lang,
+) -> Vec<Projectile> {
+    let from_files = || -> Vec<Projectile> {
+        let Some(files) = editor_files else {
+            return Vec::new();
+        };
+        listed_files(&files.join("Projectile"))
+            .iter()
+            .filter_map(|file| parse_list_file_name(file))
+            .collect()
     };
-    let mut found: Vec<Projectile> = listed_files(&files.join("Projectile"))
-        .iter()
-        .filter_map(|file| parse_list_file_name(file))
-        .collect();
+    let files = from_files();
+    let Some(loaded) = loaded else {
+        return sorted(files, lang);
+    };
+    let mut found: Vec<Projectile> = Vec::new();
+    for asset in &loaded.catalog.assets {
+        if !matches!(
+            asset.template.as_str(),
+            "Projectile" | "ExplodingProjectile"
+        ) {
+            continue;
+        }
+        let name = asset.name.trim();
+        let name = if name.is_empty() {
+            files
+                .iter()
+                .find(|(guid, _)| guid == &asset.guid)
+                .map(|(_, name)| name.clone())
+                .unwrap_or_default()
+        } else {
+            name.to_owned()
+        };
+        found.push((asset.guid.clone(), name));
+    }
+    if found.is_empty() {
+        return sorted(files, lang);
+    }
+    sorted(found, lang)
+}
+
+fn sorted(mut found: Vec<Projectile>, lang: Lang) -> Vec<Projectile> {
     let key = |(guid, name): &Projectile| format!("{name}|{guid}");
     found.sort_by(|first, second| compare_names(&key(first), &key(second)));
     for (_, name) in &mut found {

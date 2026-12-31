@@ -234,6 +234,117 @@ fn war_airship_opens_and_finds_like_airship() {
 }
 
 #[test]
+fn projectile_choices_and_names_come_from_the_game() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("app");
+    let assets = root.join("bin").join("collection.xml");
+    fs::create_dir_all(assets.parent().unwrap()).unwrap();
+    fs::create_dir_all(root.join("EditorFiles/_tAll")).unwrap();
+    fs::create_dir_all(root.join("EditorFiles/Projectile")).unwrap();
+    fs::write(
+        root.join("EditorFiles/Projectile/xml.list"),
+        "102033 [Large_Single_Shot].xml\r\n102267 [Modern_Gun_Small_Shot].xml\r\n102405 [Flamethrower_Small_Shot].xml\r\n111134 [Flamethrower_Small_Shot].xml\r\n",
+    )
+    .unwrap();
+    let ship = |guid: &str, projectile: &str| {
+        SHIP.replace("<GUID>100438</GUID>", &format!("<GUID>{guid}</GUID>"))
+            .replace(
+                "<Mesh />",
+                &format!(
+                    "<Attacker><ProjectileAsset>{projectile}</ProjectileAsset></Attacker><Mesh />"
+                ),
+            )
+    };
+    let projectile = |guid: &str, name: &str, template: &str| {
+        format!(
+            "<Asset><Template>{template}</Template><Values><Standard><GUID>{guid}</GUID><Name>{name}</Name></Standard></Values></Asset>"
+        )
+    };
+    let mut xml = "<ModOps>".to_owned();
+    for (guid, asset) in [
+        ("100438", ship("100438", "102033")),
+        ("7080", ship("7080", "1518")),
+        ("133344", SKIN.to_owned()),
+        ("1010520", YARD.to_owned()),
+        (
+            "102033",
+            projectile("102033", "Large_Single_Shot_BattleCruiser", "Projectile"),
+        ),
+        (
+            "102267",
+            projectile("102267", "Modern_Gun_Small_Shot_Monitor", "Projectile"),
+        ),
+        (
+            "102405",
+            projectile("102405", "Flamethrower_Small_Shot_Py", "Projectile"),
+        ),
+        (
+            "111134",
+            projectile("111134", "Flamethrower_Small_Shot", "Projectile"),
+        ),
+        (
+            "1518",
+            projectile("1518", "RocketProjectile", "ExplodingProjectile"),
+        ),
+        (
+            "101955",
+            projectile("101955", "Big_Bertha_Shell", "ExplodingProjectile"),
+        ),
+    ] {
+        xml.push_str(&format!(
+            "<ModOp GUID=\"{guid}\" Type=\"Replace\" Path=\"/\">{asset}</ModOp>"
+        ));
+    }
+    xml.push_str("</ModOps>");
+    fs::write(&assets, xml).unwrap();
+    let mut app = VehicleApp::new(LaunchOptions {
+        editor: EditorKind::Vehicle,
+        assets: Some(assets),
+        editor_files: Some(root.join("EditorFiles")),
+        guid: Some("100438".to_owned()),
+        exit_after_bind: true,
+        auto_close_ms: Some(30_000),
+        ..Default::default()
+    })
+    .unwrap();
+    app.run_loop();
+    app.quit = false;
+    let projectiles = app.test_projectiles();
+    assert_eq!(projectiles.len(), 6, "{projectiles:?}");
+    assert_eq!(
+        projectiles[3],
+        (
+            "102033".to_owned(),
+            "Large_Single_Shot_BattleCruiser".to_owned()
+        ),
+        "{projectiles:?}"
+    );
+    for (guid, name) in [
+        ("102267", "Modern_Gun_Small_Shot_Monitor"),
+        ("102405", "Flamethrower_Small_Shot_Py"),
+        ("111134", "Flamethrower_Small_Shot"),
+        ("1518", "RocketProjectile"),
+        ("101955", "Big_Bertha_Shell"),
+    ] {
+        assert!(
+            projectiles
+                .iter()
+                .any(|(known, shown)| known == guid && shown == name),
+            "{guid} {name}: {projectiles:?}"
+        );
+    }
+    assert_eq!(app.form.comboex_count("$CPROJECTILE"), 7);
+    assert_eq!(app.form.comboex_selected("$CPROJECTILE"), Some(4));
+    assert_eq!(app.test_ship().unwrap().projectile, "102033");
+    app.test_load_finder_result("7080");
+    assert_eq!(app.form.text("$IGUID"), "7080");
+    assert_eq!(app.test_ship().unwrap().projectile, "1518");
+    assert_eq!(app.form.comboex_selected("$CPROJECTILE"), Some(6));
+    app.form.comboex_select("$CPROJECTILE", 5);
+    assert_eq!(app.test_ship().unwrap().projectile, "102267");
+}
+
+#[test]
 fn a_right_click_empties_the_field() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = open(&dir.path().join("app"));

@@ -22,6 +22,11 @@ impl VehicleApp {
         &self.trigger
     }
 
+    /// The projectile choices of the combo, without `"---"`.
+    pub fn test_projectiles(&self) -> &[(String, String)] {
+        &self.projectiles
+    }
+
     pub fn test_export_status(&self) -> Option<&str> {
         self.export_status.as_deref()
     }

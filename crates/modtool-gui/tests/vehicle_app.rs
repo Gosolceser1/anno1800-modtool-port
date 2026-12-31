@@ -182,7 +182,11 @@ fn the_schooner_fills_every_field() {
     assert!(!form.is_checked("$CSPECIALMOVEMENTTYPE"));
     assert_eq!(form.combo_selected("$CMESHPLACEMENT"), Some(1));
     assert_eq!(form.combo_selected("$CPATHPLANNERLAYER"), Some(1));
-    assert_eq!(form.comboex_count("$CPROJECTILE"), 17);
+    assert_eq!(
+        form.comboex_count("$CPROJECTILE"),
+        76,
+        "\"---\" + 25 Projectile + 50 ExplodingProjectile"
+    );
     assert_eq!(form.comboex_selected("$CPROJECTILE"), Some(0));
     assert!(form.is_checked("$AUTOSHIPCARGO"));
     assert!(form.is_checked("$CTRIGGERTRUE"));

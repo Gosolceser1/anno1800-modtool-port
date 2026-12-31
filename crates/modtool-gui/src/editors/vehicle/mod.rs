@@ -160,7 +160,7 @@ impl VehicleApp {
             },
         )?;
         let allocator = crate::data::guid_allocator::guid_allocator_from_options(&opts)?;
-        let projectiles = form::projectiles(resources.editor_files.as_deref(), lang);
+        let projectiles = form::projectiles(resources.editor_files.as_deref(), None, lang);
         let mut app = Self {
             opts,
             resources,
@@ -326,6 +326,7 @@ impl VehicleApp {
                         Ok(loaded) => {
                             self.loaded = Some(loaded);
                             self.texts = self.resources.load_texts(self.lang).unwrap_or_default();
+                            self.refresh_projectiles();
                             self.bind_default();
                             self.reveal();
                         }
@@ -339,6 +340,15 @@ impl VehicleApp {
                 }
             }
         }
+    }
+
+    fn refresh_projectiles(&mut self) {
+        self.projectiles = form::projectiles(
+            self.resources.editor_files.as_deref(),
+            self.loaded.as_ref(),
+            self.lang,
+        );
+        form::fill_choices(&self.form, self.lang, &self.projectiles);
     }
 
     fn warn(&self, message: &str) {
