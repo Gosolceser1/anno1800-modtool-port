@@ -948,6 +948,29 @@ fn synthetic_demands_classification_needs_and_supply_sum() {
     );
 }
 
+#[test]
+fn demanda_supply_sum_excludes_hacienda_tier03_6086() {
+    let xml = r#"<ModOps><ModOp GUID="5403" Type="replace" Path="/"><Asset>
+      <Template>PopulationLevel7</Template><Values><Standard><GUID>5403</GUID></Standard>
+      <PopulationLevel7><PopulationInputs>
+        <Item><Product>120030</Product><SupplyWeight>20</SupplyWeight><RequiredBuildings><Item><RequiredBuilding>6086</RequiredBuilding></Item></RequiredBuildings></Item>
+        <Item><Product>1010354</Product><SupplyWeight>20</SupplyWeight><RequiredToBeBuilding>6086</RequiredToBeBuilding></Item>
+        <Item><Product>1</Product><SupplyWeight>5</SupplyWeight></Item>
+        <Item><Product>2</Product><SupplyWeight>5</SupplyWeight></Item>
+        <Item><Product>3</Product><SupplyWeight>5</SupplyWeight></Item>
+        <Item><Product>4</Product><SupplyWeight>5</SupplyWeight></Item>
+        <Item><Product>5</Product><SupplyWeight>5</SupplyWeight></Item>
+        <Item><Product>6</Product><SupplyWeight>5</SupplyWeight></Item>
+        <Item><Product>7</Product><SupplyWeight>5</SupplyWeight></Item>
+        <Item><Product>8</Product><SupplyWeight>5</SupplyWeight></Item>
+      </PopulationInputs></PopulationLevel7>
+    </Values></Asset></ModOp></ModOps>"#;
+    let db = DemandsDatabase::parse_bytes(xml.as_bytes()).unwrap();
+    assert!(db.inputs("5403")[0].excluded_from_supply_sum());
+    assert!(db.inputs("5403")[1].excluded_from_supply_sum());
+    assert_eq!(db.demand_supply_sum("5403"), 40);
+}
+
 // ===========================================================================
 // Panel updates: goods grid, icons, tooltips, highlight, language
 // ===========================================================================
