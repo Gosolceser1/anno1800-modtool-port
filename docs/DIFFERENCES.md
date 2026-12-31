@@ -125,6 +125,7 @@ original that would lose work or show something wrong. Numbers are lines of
 
 ## Files
 
+- Production chains: a building lists each chain once, using the current file from `_tAll` rather than an old-named leftover in `ProductionChain`; the original appends every file found by `GETPRODCHAIN` (47567-47586), so the 23 leftovers list the same chain twice.
 - The split of the game files keeps values that `AssetSplit.exe` loses: it replaces the first `<Item>` instead of the numbered one, for example the first accuracy of 62 ships.
 - `CreateCache.exe` compares numbers by "contains" and so drops some; the port compares them as a whole.
 - The translation window keeps its file readable. The original loses the line `<Translations>`.

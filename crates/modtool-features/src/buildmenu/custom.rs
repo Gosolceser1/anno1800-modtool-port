@@ -7,6 +7,7 @@ use modtool_core::asset_xml::{Document, NodeId, NodeKind};
 use serde::Serialize;
 
 use super::*;
+use crate::object_files::newest;
 
 /// `GETPRODCHAIN($MGUID, $MENU = "0")` (47548–47589).
 ///
@@ -48,6 +49,10 @@ pub fn production_chains_for_building(
                 let Some(chain_file) = find_file_with_prefix(&chain_dir, &candidate) else {
                     continue;
                 };
+                if chain_id_from_file(&chain_file).as_deref() != Some(candidate.trim()) {
+                    continue;
+                }
+                let chain_file = newest(&layout.editor_files(), &candidate, &chain_file);
                 if !chain_file
                     .extension()
                     .is_some_and(|ext| ext.eq_ignore_ascii_case("xml"))
@@ -57,19 +62,26 @@ pub fn production_chains_for_building(
                 let Ok(chain_doc) = parse_document(&chain_file) else {
                     continue;
                 };
-                if chain_output_building(&chain_doc).as_deref() == Some(target) {
+                if chain_output_building(&chain_doc).as_deref() == Some(target)
+                    && !result.contains(&candidate)
+                {
                     result.push(candidate);
                 }
             }
         }
         None => {
             for file in xml_files_in(&chain_dir)? {
+                let Some(id) = chain_id_from_file(&file) else {
+                    continue;
+                };
+                if result.contains(&id) {
+                    continue;
+                }
+                let file = newest(&layout.editor_files(), &id, &file);
                 let Ok(chain_doc) = parse_document(&file) else {
                     continue;
                 };
-                if chain_output_building(&chain_doc).as_deref() == Some(target)
-                    && let Some(id) = chain_id_from_file(&file)
-                {
+                if chain_output_building(&chain_doc).as_deref() == Some(target) {
                     result.push(id);
                 }
             }
