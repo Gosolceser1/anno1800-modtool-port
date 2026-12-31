@@ -404,8 +404,12 @@ pub(crate) fn append_export_triggers(
         .chain_guid
         .and_then(|guid| guid.trim().parse::<u32>().ok())
         .map(Guid::new);
-    // 53492, 54073
-    let own = |guid: Option<&str>| guid.is_some_and(modtool_core::autoit::reaches_own_guids);
+    // 53493, 54074, 56041, 56381, 59429: only objects of mods. The original
+    // compares the numbers as texts there, so that "190667" counts as one too
+    // and an item of the game gets a trigger that unlocks it from the start.
+    let own = |guid: Option<&str>| {
+        guid.is_some_and(|guid| modtool_core::autoit::autoit_int(guid) >= 1_400_000_000)
+    };
     if !triggers.for_game_objects && !own(Some(triggers.guid)) && !own(triggers.chain_guid) {
         return Ok(unchanged());
     }
