@@ -36,6 +36,7 @@ original that would lose work or show something wrong. Numbers are lines of
 - Product: goods for the hacienda quarters do not count in the sum of a population, as meant in 50320. The game has a new name for this condition, so the original shows "25/10(!)" for Jornaleros.
 - Product: Artista (5403) shows 40/40 instead of 80/40 because the two demands for the third hacienda quarter 6086 no longer count in the supply sum, like 24792/24793; the original checks only those two [50319-50320].
 - Product: a cloned product takes over the demand of every population with its amounts. The original writes them only for the population on screen; the others get an entry without an amount.
+- Product: an existing copy of the old demand table is renewed at startup even when the build-menu original is missing, so Artista and new demands show and saving does not change them unseen. The original copies the population table independently of the menu [74397-74400].
 - Building editor: the participant list now includes Tourist, spells Jornalero correctly in English and German, and handles both Tourist spellings of the game; an unchanged building keeps its spelling, choosing saves `Resident_Tourist_atWork`. The original has 12 rows, lacks Tourist and shows "Journalero" [39254-39258, 71813-71820].
 - Farm: a changed farm keeps its `SoundEmitter`.
 - Factory: the own copy of a changed production chain keeps its steps (54461 writes them only into the mod).

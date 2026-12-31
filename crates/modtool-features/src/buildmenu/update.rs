@@ -113,14 +113,6 @@ pub fn update_build_menus_with_progress(
         .map(str::trim)
         .filter(|folder| !folder.is_empty());
     if single_folder.is_none() {
-        let original_menu = layout.build_menu_original_path();
-        if !original_menu.exists() {
-            return Err(BuildMenuError::Missing(format!(
-                "original build-menu database {}",
-                original_menu.display()
-            )));
-        }
-        copy_if_exists(&original_menu, &menu_file)?;
         let original_demands = layout.demands_original_path();
         if !write_game_demands(&layout.editor_files(), &demands_file)? {
             add_warning(
@@ -131,6 +123,14 @@ pub fn update_build_menus_with_progress(
                 ),
             );
         }
+        let original_menu = layout.build_menu_original_path();
+        if !original_menu.exists() {
+            return Err(BuildMenuError::Missing(format!(
+                "original build-menu database {}",
+                original_menu.display()
+            )));
+        }
+        copy_if_exists(&original_menu, &menu_file)?;
     }
 
     let root: PathBuf = match options.root_folder {
