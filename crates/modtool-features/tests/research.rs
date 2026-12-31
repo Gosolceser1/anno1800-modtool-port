@@ -770,9 +770,18 @@ fn godlike_1700009005_carries_permit_values() {
     open_editor(&layout);
     let copy = read_document(&layout.work_dir().join("1700009005 [Godlike].xml"))
         .expect("working copy 1700009005");
-    assert_eq!(select(&copy, "//ProgressBalancing/Progress/Item[1]/Value"), "250");
-    assert_eq!(select(&copy, "//ProgressBalancing/Progress/Item[2]/Value"), "1000");
-    assert_eq!(select(&copy, "//ProgressBalancing/Progress/Item[3]/Value"), "2000");
+    assert_eq!(
+        select(&copy, "//ProgressBalancing/Progress/Item[1]/Value"),
+        "250"
+    );
+    assert_eq!(
+        select(&copy, "//ProgressBalancing/Progress/Item[2]/Value"),
+        "1000"
+    );
+    assert_eq!(
+        select(&copy, "//ProgressBalancing/Progress/Item[3]/Value"),
+        "2000"
+    );
     assert_eq!(select(&copy, "//ProgressBalancing/AbsoluteLimit"), "");
 }
 
@@ -821,14 +830,22 @@ fn godlike_limit_changes_only_its_own_copy() {
             .join("129525 [PermitCraftingCostsBalancing].xml"),
     )
     .expect("129525");
-    editor.data.godlike_mut("125340").expect("campus").cost.max_points_cost = "777".to_owned();
+    editor
+        .data
+        .godlike_mut("125340")
+        .expect("campus")
+        .cost
+        .max_points_cost = "777".to_owned();
     save_research_data(&layout, &mut editor.data).expect("save");
     let after = copies(&layout);
     let own = after
         .iter()
         .find(|entry| entry.0.starts_with("1700009005"))
         .expect("1700009005");
-    assert_eq!(own.4, "777", "the limit is written into the object's own copy");
+    assert_eq!(
+        own.4, "777",
+        "the limit is written into the object's own copy"
+    );
     assert_eq!(own.1, "250");
     assert_eq!(own.2, "1000");
     assert_eq!(own.3, "2000");
@@ -873,9 +890,18 @@ fn opened_mod_keeps_its_own_1700009005_values() {
     restore_research(&layout, false, false).expect("open existing");
     assert_eq!(fs::read_to_string(&path).expect("copy"), custom);
     let copy = read_document(&path).expect("copy");
-    assert_eq!(select(&copy, "//ProgressBalancing/Progress/Item[1]/Value"), "111");
-    assert_eq!(select(&copy, "//ProgressBalancing/Progress/Item[2]/Value"), "222");
-    assert_eq!(select(&copy, "//ProgressBalancing/Progress/Item[3]/Value"), "333");
+    assert_eq!(
+        select(&copy, "//ProgressBalancing/Progress/Item[1]/Value"),
+        "111"
+    );
+    assert_eq!(
+        select(&copy, "//ProgressBalancing/Progress/Item[2]/Value"),
+        "222"
+    );
+    assert_eq!(
+        select(&copy, "//ProgressBalancing/Progress/Item[3]/Value"),
+        "333"
+    );
 }
 
 #[test]

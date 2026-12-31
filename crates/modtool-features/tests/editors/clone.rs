@@ -119,3 +119,21 @@ fn clone_farm_field_applies_modclone_and_field_patches() {
         clone_farm_field_wrapper(b"<NotModOps/>", "1400000503", "Name", RegionSet::new());
     assert!(matches!(bad_source, Err(EditorError::Clone(_))));
 }
+
+#[test]
+fn modules_without_irrigation_get_none() {
+    for template in ["FactoryModuleElectric", "BuffFactoryModule"] {
+        let wrapper = format!(
+            "<ModOps><ModOp GUID=\"8026\"><Asset><Template>{template}</Template><Values>\
+             <Standard><GUID>8026</GUID><Name>Pasture</Name></Standard>\
+             <Building><AssociatedRegions>Colony01</AssociatedRegions></Building>\
+             </Values></Asset></ModOp></ModOps>"
+        );
+        let clone =
+            clone_farm_field_wrapper(wrapper.as_bytes(), "1400000500", "New", RegionSet::new())
+                .expect("clone");
+        let text = String::from_utf8(clone.xml).expect("text");
+        assert!(!text.contains("ModuleIrrigation"), "{template}: {text}");
+        assert!(text.contains("Moderate;Colony01;Africa;Arctic"), "{text}");
+    }
+}

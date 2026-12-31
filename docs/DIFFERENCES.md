@@ -27,21 +27,22 @@ original that would lose work or show something wrong. Numbers are lines of
 
 ## Product, Farm, Factory, Public
 
+- Public buildings: the police of Enbesa and the electric police, fire stations and hospitals show who they send out, and get the units of their own kind when that is changed. The original knows only the older ones and takes the ranger station for the others; it also saves the ranger station's headline as its icon (60454-60474, 60958-60963).
 - Product: right click on the warehouse grid does not draw the construction menu over it (52394).
+- Building editor: DLC12 ore mines show and can choose 1389/DLC12Ore1 and 1391/DLC12Ore2 and save the right SlotType/WorkArea; an unknown WorkArea stays as the game has it. The original list ends at 1309/Bauxite (39095-39097).
+- Product: Artista (5403) shows 40/40 instead of 80/40 because the two demands for the third hacienda quarter 6086 no longer count in the supply sum, like 24792/24793; the original checks only those two (50319-50320).
 - Farm: the tip "Create a new Farm Field" stands on "Clone" (66486 puts it on "Fertility editor").
 - Product: demands come from the installed game. The original takes them from a file of May 2022 that it brings along (`Population\000000 [Demands].xml`): 103 of 311 demands are missing in it and 16 have old values. It writes them into the mod whenever any product is saved (56176, 56238), so a mod for another price also changes who needs the product.
 - Product: only demands that were changed are written, with all their values. The original replaces the whole entry by nine values (56288) and loses the rest in 270 of 311 demands: bonus need, research value, conditions on buildings and residents.
 - Product: the ID button lists the Product IDs of the installed game, so SA Gas (`ProductSAGas`) and Region Mail (`ProductDeliveredMail`) can be chosen and DLC flags are no longer listed; the original uses its 89-line cache of May 2022 [38885, 44479, 71689-71693].
 - Product: the consumption of a demand stays exact until it is changed; the original saves the rounded number of its window (30 of 231 change). For Tourists 3610 stays 3610; the original rounds before it multiplies by 20 and shows 3620 (50256).
 - Product: goods for the hacienda quarters do not count in the sum of a population, as meant in 50320. The game has a new name for this condition, so the original shows "25/10(!)" for Jornaleros.
-- Product: Artista (5403) shows 40/40 instead of 80/40 because the two demands for the third hacienda quarter 6086 no longer count in the supply sum, like 24792/24793; the original checks only those two [50319-50320].
 - Product: a cloned product takes over the demand of every population with its amounts. The original writes them only for the population on screen; the others get an entry without an amount.
 - Product: an existing copy of the old demand table is renewed at startup even when the build-menu original is missing, so Artista and new demands show and saving does not change them unseen. The original copies the population table independently of the menu [74397-74400].
 - Building editor: the participant list now includes Tourist, spells Jornalero correctly in English and German, and handles both Tourist spellings of the game; an unchanged building keeps its spelling, choosing saves `Resident_Tourist_atWork`. The original has 12 rows, lacks Tourist and shows "Journalero" [39254-39258, 71813-71820].
 - Farm: a changed farm keeps its `SoundEmitter`.
 - Farm: a harvester module follows the region like the tractor and silo (269839 Moderate, 269849 Colony01, 119027 Africa), so a farm changed to another region no longer saves a module of the old region; the original converts only tractor, silo and fertilizer [57779-57813].
 - Factory: the own copy of a changed production chain keeps its steps (54461 writes them only into the mod).
-- Building editor: DLC12 ore mines show and can choose 1389/DLC12Ore1 and 1391/DLC12Ore2 and save the right SlotType/WorkArea; an unknown WorkArea stays as the game has it. The original list ends at 1309/Bauxite [39095-39097].
 - Product: the description is written to the language files; the icon path stays when there is no icon file; expedition amounts without an effect are left out.
 - A trigger that is reset has its `Template` inside its `Asset`.
 - Public: power plants write only the chosen output; harbour warehouses get no `PathLayers` or `TransporterCountMax`; "none" removes `SocketScopeRadiusOverlapCategory`; `modinfo.json` also goes to a mod folder that starts with `_`.
@@ -54,6 +55,7 @@ original that would lose work or show something wrong. Numbers are lines of
 ## Menus, chains, fertility and farm fields
 
 - New menu: an object that is no menu stays on the first tile. The original clears the tile and saves an empty `BuildingList` (75315).
+- Production chains: a building lists each chain once and uses the current file from `_tAll` instead of an old-named leftover; the original appends every file found by `GETPRODCHAIN`, so 23 old leftovers list the same chain twice (47567-47586).
 - Icon paths of menus and chains use `/`, as in the game files.
 - Menu window: inserting on an empty tile adds at the end; dragging an empty tile does nothing.
 - Menu and chain window: after "unhook" or "delete" nothing is selected, so Delete, Unhook and Export are grey; in the original they stay clickable without effect.
@@ -61,6 +63,9 @@ original that would lose work or show something wrong. Numbers are lines of
 - Chain window: the arrows end at the tiles. In the original their tips lie one pixel over the frames of the tiles (76189).
 - Construction menu list: "before" the first entry can be added also while the object is not shown in the preview; "after" on slot 15 does not crash; a menu with exactly 14 entries is not shifted; adding a row keeps rows that contain the GUID of the menu only as a position; a submenu of a building keeps the building.
 - Construction menu preview: a right click on the tile that shows the building itself keeps the chosen entry. The original then names the building as the entry to replace, so it would replace itself (52415). A right click on an empty tile names the chosen entry too, the original names none. The tile that shows the building does not carry the small symbol of the entry below it.
+- All choices: objects that the game does not have are not offered (64 objects, for example "Silo_Test" 269951 and six ships 420015-420033). The lists of the original also hold mods of its author, such as "oliven" 1400000026 among the raw goods; a new mod can get the same number and then stands there, too.
+- Farm fields: the powered pasture of the Nandu farm (8026) and, in the New World, the grain, potato, pepper and spice fields of the hacienda farms can be chosen.
+- Clone farm field: powered pastures and pools (24845, 24861) get no `ModuleIrrigation`, which their templates do not have; the original writes it into every clone (58008).
 - Clone farm field: no `Locked` inside actions (57932); `modtool.tag` names the type; the window stays open when nothing is selected.
 - Fertility: the lists of the regions come from the installed game. The original starts with its files of May 2022 (58200) and replaces the whole list of a region, so that every fertility mod takes herbs and orchids (6250, 6251) from the New World and the goods of the last DLC cannot be grown.
 - Fertility: herbs and orchids (6250, 6251) have boxes of their own in an eighth row, with their fields 5464 and 5815; the rows stand 21 instead of 24 pixels apart. The original does not know them (58733).
@@ -116,10 +121,10 @@ original that would lose work or show something wrong. Numbers are lines of
 ## World Map, Docklands, Research
 
 - Research: Auto, automatic saving and the limit of points work; Bind works in Docklands and Research.
+- Research: a Godlike item now uses its own 17000090xx balancing copy with the values of its balancing asset in the game (125340 has 250/1000/2000 from 129525, not 126888's curve), and a limit edit changes only that copy, not the other nine or 126888/129525. The original forces the index-paired copy, whose shipped 1700009005 carries 126888's values (70296-70326).
 - Triggers keep their numbers when a file is saved again.
 - An import that fails keeps the work that is open.
 - World Map: the right flag and set are loaded.
-- Research: a Godlike item now uses its own 17000090xx balancing copy with the values of its balancing asset in the game (125340 has 250/1000/2000 from 129525, not 126888's curve), and a limit edit changes only that copy, not the other nine or 126888/129525. The original forces the index-paired copy, whose shipped 1700009005 carries 126888's values [70296-70326].
 - World Map: saving without a route does nothing (the original says "Success.", 77405); "Show other" keeps the chosen session (77064).
 - World Map: a route that is thinned keeps its first and last point; the original can lose them, so the route ends before its goal (77155).
 - World Map: a single other session mod is asked about too. The original counts one too few (76818) and leaves both world maps active.
@@ -140,7 +145,6 @@ original that would lose work or show something wrong. Numbers are lines of
 - A mod gets its texts in all 13 languages of the game. The original leaves out Brazilian and Portuguese, which came later (38954).
 - The search field of the load window starts 0.3 seconds after the last key, not one second (46751).
 - The first start unpacks only the game data and the icons before the program opens. The models (22 GB) follow in the background; a model that is needed earlier is unpacked at once. The list of the open ones is `modgraphics\not_unpacked.txt`. As in the original, a mod's model does not replace one of the game.
-- Production chains: a building lists each chain once and uses the current file from `_tAll` instead of an old-named leftover; the original appends every file found by `GETPRODCHAIN`, so 23 old leftovers list the same chain twice [47567-47586].
 - The split of the game files keeps values that `AssetSplit.exe` loses: it replaces the first `<Item>` instead of the numbered one, for example the first accuracy of 62 ships.
 - `CreateCache.exe` compares numbers by "contains" and so drops some; the port compares them as a whole.
 - The translation window keeps its file readable. The original loses the line `<Translations>`.

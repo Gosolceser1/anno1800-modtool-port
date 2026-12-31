@@ -77,51 +77,66 @@ pub enum Resolver {
     Arctic,
 }
 
+/// Unit and special unit of hospital, fire station, police and ranger station: those of the Old
+/// World, of Enbesa and of the electric buildings. The original knows the first row and the fire
+/// station of Enbesa.
+const RESOLVER_UNITS: [[(&str, &str); 4]; 3] = [
+    [
+        ("100583", "100584"),
+        ("100579", "100580"),
+        ("100581", "100582"),
+        ("114895", "114896"),
+    ],
+    [
+        ("100583", "100584"),
+        ("124856", "124857"),
+        ("127944", "127945"),
+        ("114895", "114896"),
+    ],
+    [
+        ("19758", "7268"),
+        ("19756", "7266"),
+        ("19757", "7267"),
+        ("114895", "114896"),
+    ],
+];
+
 impl Resolver {
+    const ALL: [Self; 4] = [Self::Hospital, Self::Fire, Self::Police, Self::Arctic];
+
     fn from_unit(unit: &str) -> Option<Self> {
-        Some(match unit {
-            "100583" => Self::Hospital,
-            "100579" | "124856" => Self::Fire,
-            "100581" => Self::Police,
-            "114895" => Self::Arctic,
-            _ => return None,
-        })
+        let column =
+            |units: &[(&str, &str); 4]| units.iter().position(|(normal, _)| *normal == unit);
+        RESOLVER_UNITS
+            .iter()
+            .find_map(column)
+            .map(|column| Self::ALL[column])
     }
 
-    /// Units and texts of `IncidentResolver` (60923-60957).
-    fn fields(self) -> &'static [(&'static str, &'static str)] {
-        match self {
-            Self::Hospital => &[
-                ("ResolverUnit", "100583"),
-                ("SpecialUnit", "100584"),
-                ("DuringConstructionText", "15224"),
-                ("DuringIncidentHeadline", "3781"),
-                ("ActionButtonText", "3690"),
-                ("DuringIncidentHeadlineIcon", "501922"),
-            ],
-            Self::Fire => &[
-                ("ResolverUnit", "100579"),
-                ("SpecialUnit", "100580"),
-                ("DuringConstructionText", "17463"),
-                ("DuringIncidentHeadline", "3779"),
-                ("ActionButtonText", "3690"),
-                ("DuringIncidentHeadlineIcon", "500323"),
-            ],
-            Self::Police => &[
-                ("ResolverUnit", "100581"),
-                ("SpecialUnit", "100582"),
-                ("DuringConstructionText", "17464"),
-                ("DuringIncidentHeadline", "3780"),
-                ("ActionButtonText", "3690"),
-                ("DuringIncidentHeadlineIcon", "500322"),
-            ],
-            Self::Arctic => &[
-                ("ResolverUnit", "114895"),
-                ("SpecialUnit", "114896"),
-                ("DuringConstructionText", "116231"),
-                ("DuringIncidentHeadlineIcon", "116232"),
-            ],
-        }
+    /// The units of the same kind of building as the one that sends `unit` out now.
+    fn units(self, unit: &str) -> (&'static str, &'static str) {
+        let knows = |units: &&[(&str, &str); 4]| units.iter().any(|(normal, _)| *normal == unit);
+        RESOLVER_UNITS
+            .iter()
+            .find(knows)
+            .unwrap_or(&RESOLVER_UNITS[0])[self as usize]
+    }
+
+    /// Texts of `IncidentResolver` (60923-60965). The original gives the ranger station the number
+    /// of its headline as an icon.
+    fn texts(self) -> [(&'static str, &'static str); 4] {
+        let [construction, headline, icon] = match self {
+            Self::Hospital => ["15224", "3781", "501922"],
+            Self::Fire => ["17463", "3779", "500323"],
+            Self::Police => ["17464", "3780", "500322"],
+            Self::Arctic => ["116231", "116232", "501922"],
+        };
+        [
+            ("DuringConstructionText", construction),
+            ("DuringIncidentHeadline", headline),
+            ("ActionButtonText", "3690"),
+            ("DuringIncidentHeadlineIcon", icon),
+        ]
     }
 }
 
@@ -575,6 +590,11 @@ impl PublicModel {
             }
         }
         let resolver = "Asset/Values/IncidentResolver";
+        let unit = doc
+            .root_element()
+            .and_then(|asset| doc.path_text(asset, &["Values", "IncidentResolver", "ResolverUnit"]))
+            .map(|unit| unit.trim().to_owned())
+            .unwrap_or_default();
         doc.replace_node("Asset/Values", "IncidentResolver", "")?;
         let count = if autoit_int(&self.resolver_count) == 0 {
             "2"
@@ -583,11 +603,13 @@ impl PublicModel {
         };
         doc.create_child_node(resolver, "ResolverUnitCount", count)?;
         // The original takes the arctic one for a unit it does not know.
-        for (name, text) in self.resolver.map(Resolver::fields).unwrap_or_default() {
-            doc.create_child_node(resolver, name, text)?;
-            if *name == "SpecialUnit" {
-                let incidents = incidents.join(";");
-                doc.create_child_node(resolver, "ResolvableIncidents", &incidents)?;
+        if let Some(kind) = self.resolver {
+            let (normal, special) = kind.units(&unit);
+            doc.create_child_node(resolver, "ResolverUnit", normal)?;
+            doc.create_child_node(resolver, "SpecialUnit", special)?;
+            doc.create_child_node(resolver, "ResolvableIncidents", &incidents.join(";"))?;
+            for (name, text) in kind.texts() {
+                doc.create_child_node(resolver, name, text)?;
             }
         }
         Ok(())

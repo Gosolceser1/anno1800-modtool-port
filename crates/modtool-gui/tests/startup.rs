@@ -388,6 +388,26 @@ fn a_new_language_or_a_moved_program_gets_new_caches() {
 }
 
 #[test]
+fn an_update_of_the_program_renews_the_lists() {
+    let setup = Setup::new().finished();
+    let files = setup.home().join("EditorFiles");
+    let list = files.join("_pProductsRaw/xml.list");
+    // A list of an older version, which did not know the squid (5380) yet.
+    write(&files.join("newer_objects.txt"), "_pProductsRaw: 5010");
+    write(&list, "5010 [Coffee].xml\r\n");
+    assert!(setup.start(DEFAULTS).is_some());
+    let text = fs::read_to_string(&list).unwrap();
+    assert_eq!(text, "5010 [Coffee].xml\r\n5380 [squid].xml\r\n");
+
+    // The next start leaves them alone.
+    fs::remove_file(setup.home().join("Temp/app_running")).unwrap();
+    write(&list, "5010 [Coffee].xml\r\n");
+    assert!(setup.start(DEFAULTS).is_some());
+    let text = fs::read_to_string(&list).unwrap();
+    assert_eq!(text, "5010 [Coffee].xml\r\n");
+}
+
+#[test]
 fn temp_is_emptied_with_shift_or_after_a_crash_if_the_user_agrees() {
     let setup = Setup::new().finished();
     let temp = setup.home().join("Temp");

@@ -71,7 +71,7 @@ pub use files::*;
 use languages::*;
 pub use layout::*;
 pub use names::*;
-pub use newer_objects::complete_lists;
+pub use newer_objects::{complete_lists, lists_are_complete};
 pub use pairs::*;
 pub use report::*;
 pub use templates::*;
