@@ -102,8 +102,13 @@ fn window_shows_the_first_object() {
     assert_ne!(form.text("$IRESEARCHPOPULATION"), "");
     assert_ne!(form.text("$COST_INGREDIENTSGUID[0]"), "");
     assert!(!form.is_visible_var("$IGUID_TR"));
-    assert_eq!(form.text("$BTTRIGGERUNHIDEPOPULATION"), "Elders");
-    assert_eq!(form.text("$BTTRIGGERUNLOCKPOPULATION"), "Elders");
+    // The name comes from the texts of the game; without them it is the number.
+    let elders = match std::env::var_os("MODTOOL_ASSETS_XML") {
+        Some(_) => "Elders",
+        None => "114330",
+    };
+    assert_eq!(form.text("$BTTRIGGERUNHIDEPOPULATION"), elders);
+    assert_eq!(form.text("$BTTRIGGERUNLOCKPOPULATION"), elders);
     // Bonus mods are on by default: 5 qualities and 12 objects.
     assert_eq!(form.listview_count(LIST), 17);
 }
