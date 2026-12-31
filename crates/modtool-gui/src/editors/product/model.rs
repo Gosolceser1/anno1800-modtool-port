@@ -460,7 +460,13 @@ impl ProductModel {
             return Ok(());
         };
         let before = ProductValues::read(document, root);
-        document.replace_node("Asset", "Template", "Product")?;
+        let template = self.template.trim();
+        let template = if template.is_empty() {
+            "Product"
+        } else {
+            template
+        };
+        document.replace_node("Asset", "Template", template)?;
         let standard = "Asset/Values/Standard";
         document.replace_node(standard, "GUID", &self.guid)?;
         document.replace_node(standard, "Name", &self.name)?;

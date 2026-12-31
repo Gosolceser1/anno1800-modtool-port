@@ -15,7 +15,7 @@ use crate::common::{
 use crate::pretty::{empty_document_bytes, serialize_pretty_bytes};
 
 const G_ALL_SKINS: &[&str] = &["Skin"];
-const G_ALL_PRODUCTS: &[&str] = &["Product"];
+const G_ALL_PRODUCTS: &[&str] = &["Product", "Product_Ammunition"];
 const G_ALL_FARMS: &[&str] = &[
     "FarmBuilding",
     "FreeAreaBuilding",
@@ -357,8 +357,11 @@ mod tests {
 
     #[test]
     fn template_groups_hold_the_templates_of_the_original() {
-        assert_eq!(group_templates("*").map(|all| all.len()), Some(42));
-        assert_eq!(group_templates(";Product"), Some(vec!["Product"]));
+        assert_eq!(group_templates("*").map(|all| all.len()), Some(43));
+        assert_eq!(
+            group_templates(";Product"),
+            Some(vec!["Product", "Product_Ammunition"])
+        );
         assert_eq!(group_templates("unknown"), None);
     }
 

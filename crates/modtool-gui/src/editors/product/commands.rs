@@ -7,7 +7,8 @@ use super::*;
 pub(super) fn product_object_ids(loaded: &crate::data::loader::LoadedCatalog) -> Vec<String> {
     let mut ids = vec!["-".to_owned()];
     for (record_index, asset) in loaded.catalog.assets.iter().enumerate() {
-        if asset.template != "Product" && asset.effective_template != "Product" {
+        let is_product = |template: &str| matches!(template, "Product" | "Product_Ammunition");
+        if !is_product(&asset.template) && !is_product(&asset.effective_template) {
             continue;
         }
         let Some(node) = loaded.index.node_for_record(record_index, asset) else {

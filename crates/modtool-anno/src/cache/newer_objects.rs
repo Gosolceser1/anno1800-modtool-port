@@ -328,8 +328,8 @@ mod tests {
             }
         }
         let excluded = [
-            "126945", "10244", "10187", "14202", "24055", "5989", "2533", "2231", "4781",
-            "103542", "1954", "7413", "13991", "12712", "10284",
+            "126945", "10244", "10187", "14202", "24055", "5989", "2533", "2231", "4781", "103542",
+            "1954", "7413", "13991", "12712", "10284",
         ];
         for guid in excluded {
             write(&format!("_tAll/{guid} [Quest].xml"), b"");
@@ -363,6 +363,117 @@ mod tests {
                     "{folder} has {guid}: {list}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn ammunition_goods_and_their_buffs_are_added_to_the_lists() {
+        let dir = tempfile::tempdir().unwrap();
+        let write = |file: &str, text: &[u8]| {
+            let path = dir.path().join(file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        };
+        let goods = [
+            ("846", "Bombs"),
+            ("847", "Sea_Mines"),
+            ("848", "Flyers"),
+            ("849", "Care_Packages"),
+            ("850", "Water_Drop"),
+        ];
+        for (guid, name) in goods {
+            write(&format!("_tAll/{guid} [{name}].xml"), b"");
+        }
+        let townhall = [
+            ("1284", "Outrage"),
+            ("1285", "Resentment"),
+            ("1286", "Mistrust"),
+        ];
+        let guildhouse = [
+            ("1287", "Outrage"),
+            ("1288", "Resentment"),
+            ("1289", "Mistrust"),
+        ];
+        let townhall_care = [
+            ("1292", "Received"),
+            ("1293", "Consuming"),
+            ("1294", "Satisfaction"),
+        ];
+        let guildhouse_care = [
+            ("1297", "Received"),
+            ("1298", "Consuming"),
+            ("1299", "Satisfaction"),
+        ];
+        for (guid, name) in townhall
+            .into_iter()
+            .chain(guildhouse)
+            .chain(townhall_care)
+            .chain(guildhouse_care)
+        {
+            write(&format!("_tAll/{guid} [{name}].xml"), b"");
+        }
+        for folder in [
+            "_pProductsAll",
+            "_pProductsOther",
+            "_tBuffGuildhouse",
+            "_tBuffTownhall",
+            "_iItemsBuffs",
+        ] {
+            write(&format!("{folder}/xml.list"), b"1 [Old].xml\r\n");
+        }
+        write("_pProductsRaw/xml.list", b"1 [Old].xml\r\n");
+        complete_lists(dir.path()).unwrap();
+        complete_lists(dir.path()).unwrap();
+        for folder in ["_pProductsAll", "_pProductsOther"] {
+            let list = fs::read_to_string(dir.path().join(folder).join("xml.list")).unwrap();
+            let lines: Vec<&str> = list.lines().collect();
+            assert_eq!(lines.len(), 6, "{folder}: {list}");
+            let unique: std::collections::HashSet<&str> = lines.iter().copied().collect();
+            assert_eq!(unique.len(), lines.len(), "{folder}: {list}");
+            for (guid, name) in goods {
+                assert!(
+                    list.contains(&format!("{guid} [{name}].xml")),
+                    "{folder}: {list}"
+                );
+            }
+        }
+        for (folder, buffs) in [
+            (
+                "_tBuffTownhall",
+                [
+                    ("1284", "Outrage"),
+                    ("1285", "Resentment"),
+                    ("1286", "Mistrust"),
+                    ("1292", "Received"),
+                    ("1293", "Consuming"),
+                    ("1294", "Satisfaction"),
+                ],
+            ),
+            (
+                "_tBuffGuildhouse",
+                [
+                    ("1287", "Outrage"),
+                    ("1288", "Resentment"),
+                    ("1289", "Mistrust"),
+                    ("1297", "Received"),
+                    ("1298", "Consuming"),
+                    ("1299", "Satisfaction"),
+                ],
+            ),
+        ] {
+            let list = fs::read_to_string(dir.path().join(folder).join("xml.list")).unwrap();
+            let lines: Vec<&str> = list.lines().collect();
+            assert_eq!(lines.len(), 7, "{folder}: {list}");
+            for (guid, name) in buffs {
+                assert!(
+                    list.contains(&format!("{guid} [{name}].xml")),
+                    "{folder}: {list}"
+                );
+            }
+        }
+        for folder in ["_pProductsRaw", "_iItemsBuffs"] {
+            let list = fs::read_to_string(dir.path().join(folder).join("xml.list")).unwrap();
+            assert_eq!(list, "1 [Old].xml\r\n", "{folder}");
         }
     }
 

@@ -136,6 +136,77 @@ const PRODUCT_PICKER_TEXTS: &str = r#"<TextExport><Texts>
 </Texts></TextExport>
 "#;
 
+const AMMUNITION_846: &str = r#"<Asset>
+  <Template>Product_Ammunition</Template>
+  <Values>
+    <Standard>
+      <GUID>846</GUID>
+      <Name>Bombs</Name>
+      <IconFilename>data/ui/2kimages/main/3dicons/drop_goods/icon_dropgood_bomb_b.png</IconFilename>
+      <InfoDescription>852</InfoDescription>
+    </Standard>
+    <Text>
+      <LocaText><English><Text>Bombs</Text><Status>Exported</Status></English></LocaText>
+      <LineID>56088</LineID>
+    </Text>
+    <Locked><DLCDependency>24962</DLCDependency></Locked>
+    <Product>
+      <StorageLevel>Building</StorageLevel>
+      <ProductCategory>851</ProductCategory>
+      <BasePrice>8900</BasePrice>
+      <CivLevel>2</CivLevel>
+      <AssociatedRegion>Colony01;Moderate</AssociatedRegion>
+      <ProductionRegions>
+        <Item><RegionType>Colony01</RegionType></Item>
+      </ProductionRegions>
+    </Product>
+    <ExpeditionAttribute>
+      <BaseMorale>0</BaseMorale>
+      <ExpeditionAttributes>
+        <Item><Attribute>Melee</Attribute><Amount>25</Amount></Item>
+      </ExpeditionAttributes>
+      <FluffText>8863</FluffText>
+    </ExpeditionAttribute>
+    <BombardmentAmmo>
+      <TargetMode>456</TargetMode>
+      <BombardmentProjectile>1047</BombardmentProjectile>
+      <MaxProjectilesPerShaft>25</MaxProjectilesPerShaft>
+      <AmmoPerProjectile>1</AmmoPerProjectile>
+      <BarrageDecalRadius>9</BarrageDecalRadius>
+      <BarrageRadius>8</BarrageRadius>
+      <BarrageMinimumDistance>5.5</BarrageMinimumDistance>
+      <AmmoDescription>852</AmmoDescription>
+      <MarkerColors>
+        <TargetOnWater>654245888</TargetOnWater>
+        <TargetDisabled>466174016</TargetDisabled>
+      </MarkerColors>
+      <MaxProjectileDelay>3</MaxProjectileDelay>
+    </BombardmentAmmo>
+  </Values>
+</Asset>
+"#;
+
+fn value_leaves(
+    document: &modtool_core::asset_xml::Document,
+    node: modtool_core::asset_xml::NodeId,
+    path: &str,
+    out: &mut std::collections::BTreeMap<String, String>,
+) {
+    let mut element = false;
+    for child in document.child_elements(node) {
+        element = true;
+        let name = document.name(child).unwrap_or_default();
+        value_leaves(document, child, &format!("{path}/{name}"), out);
+    }
+    if !element {
+        let text = document
+            .text_content(node)
+            .map(|text| text.trim().to_owned())
+            .unwrap_or_default();
+        out.insert(path.to_owned(), text);
+    }
+}
+
 #[test]
 fn product_id_picker_lists_ids_of_the_loaded_game() {
     use crate::test_drive::{ESCAPE, then, then_choose};
@@ -147,6 +218,7 @@ fn product_id_picker_lists_ids_of_the_loaded_game() {
 <Asset><Template>Product</Template><Values><Standard><GUID>1010196</GUID><Name>timber</Name><ID>ProductTimber</ID></Standard></Values></Asset>
 <Asset><Template>Product</Template><Values><Standard><GUID>1010192</GUID><Name>empty id</Name><ID></ID></Standard></Values></Asset>
 <Asset><Template>UplayProduct</Template><Values><Standard><GUID>130000</GUID><Name>DLC</Name><ID>DLC_Christmas</ID></Standard></Values></Asset>
+<Asset><Template>Product_Ammunition</Template><Values><Standard><GUID>846</GUID><Name>Bombs</Name><ID>ProductAmmoBombs</ID></Standard></Values></Asset>
 "#;
     let assets = dir.path().join("assets.xml");
     fs::write(
@@ -189,6 +261,7 @@ fn product_id_picker_lists_ids_of_the_loaded_game() {
     );
     assert!(shown.iter().any(|id| id == "-"), "{shown:?}");
     assert!(shown.iter().any(|id| id == "ProductTimber"), "{shown:?}");
+    assert!(shown.iter().any(|id| id == "ProductAmmoBombs"), "{shown:?}");
     assert!(!shown.iter().any(|id| id.is_empty()), "{shown:?}");
     assert!(!shown.iter().any(|id| id == "DLC_Christmas"), "{shown:?}");
     let row = shown
@@ -201,6 +274,96 @@ fn product_id_picker_lists_ids_of_the_loaded_game() {
     app.test_click("$BTOBJID");
     assert_eq!(app.form.text("$BTOBJID"), "ProductSAGas");
     assert_eq!(app.model.as_ref().expect("model").object_id, "ProductSAGas");
+}
+
+#[test]
+fn ammunition_goods_open_save_unchanged_and_keep_their_sections() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let assets = dir.path().join("assets.xml");
+    let fixture = PRODUCT_PICKER_ASSETS.replace("</Assets>", &format!("{AMMUNITION_846}</Assets>"));
+    fs::write(&assets, fixture).expect("write assets");
+    let texts = dir.path().join("texts_english.xml");
+    let text_fixture = PRODUCT_PICKER_TEXTS.replace(
+        "</Texts>",
+        "  <Text><GUID>846</GUID><Text>Bombs</Text></Text>\n  <Text><GUID>851</GUID><Text>Drop Goods</Text></Text>\n  <Text><GUID>852</GUID><Text>Bomb description</Text></Text>\n</Texts>",
+    );
+    fs::write(&texts, text_fixture).expect("write texts");
+    assert_eq!(
+        crate::windows::quickload::editor_of_template("Product_Ammunition"),
+        Some(1)
+    );
+    let mut app = ProductApp::new(LaunchOptions {
+        editor: EditorKind::Product,
+        assets: Some(assets),
+        texts: Some(texts),
+        guid: Some("1010253".to_owned()),
+        exit_after_bind: true,
+        auto_close_ms: Some(30_000),
+        ..Default::default()
+    })
+    .expect("ProductApp::new");
+    app.run_loop();
+    assert_eq!(app.form.text("$IGUID"), "1010253");
+    assert!(app.test_load("846"), "846 opens in the Product editor");
+    assert_eq!(app.form.text("$IGUID"), "846");
+    assert_eq!(app.form.text("$BTTEMPLATE"), "Product_Ammunition");
+    let model = app.model.as_ref().expect("model");
+    assert_eq!(model.template, "Product_Ammunition");
+    assert_eq!(model.name, "Bombs");
+    assert_eq!(model.price, "8900");
+    assert_eq!(model.category_guid, "851");
+    assert!(
+        model
+            .category_options
+            .iter()
+            .any(|option| option.guid == "851"),
+        "{:?}",
+        model.category_options
+    );
+    assert_eq!(model.civ_level, "2");
+    assert_eq!(model.storage_level, "Building");
+    assert_eq!(model.regions, [true, true, false, false]);
+    assert_eq!(model.production_regions, [false, true, false, false]);
+    assert_eq!(model.morale, "0");
+    assert_eq!(model.expedition[0].attribute, "Melee");
+    assert_eq!(model.expedition[0].amount, "25");
+    app.export_root_override = Some(dir.path().join("app"));
+    let export_path = dir.path().join("ammunition_846.xml");
+    let xml = app.test_export_to(&export_path).expect("unchanged export");
+    assert!(
+        xml.contains("<ModOp GUID='846' Type=\"Replace\" Path=\"/\">"),
+        "{xml}"
+    );
+    assert!(
+        xml.contains("<Template>Product_Ammunition</Template>"),
+        "{xml}"
+    );
+    assert!(!xml.contains("<Template>Product</Template>"), "{xml}");
+    let expected_doc = modtool_core::asset_xml::Document::parse(AMMUNITION_846).expect("asset");
+    let exported_doc = modtool_core::asset_xml::Document::parse(&xml).expect("export xml");
+    let expected_root = expected_doc.root_element().expect("asset root");
+    let modops = exported_doc.root_element().expect("ModOps");
+    let modop = exported_doc.child(modops, "ModOp").expect("ModOp");
+    let exported_root = exported_doc.child(modop, "Asset").expect("Asset");
+    assert_eq!(
+        expected_doc
+            .child_text(expected_root, "Template")
+            .as_deref(),
+        exported_doc
+            .child_text(exported_root, "Template")
+            .as_deref()
+    );
+    let expected_values = expected_doc
+        .find_path(expected_root, &["Values"])
+        .expect("expected Values");
+    let exported_values = exported_doc
+        .find_path(exported_root, &["Values"])
+        .expect("exported Values");
+    let mut expected_leaves = std::collections::BTreeMap::new();
+    value_leaves(&expected_doc, expected_values, "", &mut expected_leaves);
+    let mut exported_leaves = std::collections::BTreeMap::new();
+    value_leaves(&exported_doc, exported_values, "", &mut exported_leaves);
+    assert_eq!(expected_leaves, exported_leaves);
 }
 
 /// Wave 7a Product picker arms: `$BTOBJID` over `product_ids.cache`

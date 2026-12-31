@@ -363,7 +363,7 @@ impl AssetRecord {
 
 pub fn family_for_template(template: &str) -> AssetFamily {
     match template {
-        "Product" => AssetFamily::Product,
+        "Product" | "Product_Ammunition" => AssetFamily::Product,
         // Lists below follow the recovered `res/templateGroups.xml` exactly;
         // a few additional 5.5-era aliases are kept for current DLC data.
         "FarmBuilding"
