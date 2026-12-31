@@ -124,6 +124,7 @@ original that would lose work or show something wrong. Numbers are lines of
 - Rarity, allocation, action, category, level, placement or path planner that the lists do not have (for example 86 items with "Quest" or "Narrative" and 52 products): the port shows the real value as a row of its own and saves it. The original adds the row but keeps the selection of the object before, and saves that over the real value; the placement of a ship is even emptied (49652-49665, 50526-50538, 59503).
 - Demand: after every refresh the values of the selected residents are shown. The original selects the first row but shows the amount of the last one, for Tourists also without the factor 20 (50347-50366); a save then writes it to the wrong residents.
 - Demand: Artista (5403) excludes demands requiring the third hacienda quarter 6086 from the supply sum, like 24792/24793; the original checks only 24792/24793 (50319-50320), so today's two 6086 items (20 each) raise 40/40 to 80/40.
+- Building editor: the mining-area list also has 1389/DLC12Ore1 and 1391/DLC12Ore2, so DLC12 ore mines load, can be chosen and save the right SlotType/WorkArea; the original fixed arrays end at 1309/Bauxite (39095-39097), and an unknown WorkArea is left untouched by saving.
 
 ## Files
 
