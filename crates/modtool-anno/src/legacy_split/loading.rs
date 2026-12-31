@@ -1,12 +1,14 @@
 //! "Templates, properties and texts (`ReadDictionary`, `ReadProperties`)."
 
+use modtool_core::xml::XmlFileError;
+
 use super::*;
 
-impl From<modtool_core::xml::XmlFileError> for LegacySplitError {
-    fn from(error: modtool_core::xml::XmlFileError) -> Self {
+impl From<XmlFileError> for LegacySplitError {
+    fn from(error: XmlFileError) -> Self {
         match error {
-            modtool_core::xml::XmlFileError::Io { path, source } => Self::Io { path, source },
-            modtool_core::xml::XmlFileError::Xml { path, source } => Self::XmlFile { path, source },
+            XmlFileError::Io(path, source) => Self::Io { path, source },
+            XmlFileError::Xml(path, source) => Self::XmlFile { path, source },
         }
     }
 }

@@ -29,6 +29,7 @@ use modtool_anno::legacy_split::{
 };
 use modtool_core::asset_xml::{Document, NodeId, NodeKind, XmlError};
 use modtool_core::path::{SafeRelativePath, safe_file_name};
+use modtool_core::xml::XmlFileError;
 pub(crate) use modtool_core::xml::escape_xml_text;
 use modtool_mods::compiler::LegacyEditor;
 use modtool_mods::guid::{Guid, GuidError, GuidRegistry};
@@ -318,5 +319,17 @@ fn io_error(path: &Path, source: std::io::Error) -> ExportError {
     ExportError::Io {
         path: path.to_path_buf(),
         source,
+    }
+}
+
+impl From<XmlFileError> for ExportError {
+    fn from(error: XmlFileError) -> Self {
+        match error {
+            XmlFileError::Io(path, source) if source.kind() == std::io::ErrorKind::NotFound => {
+                Self::MissingInput(path)
+            }
+            XmlFileError::Io(path, source) => Self::Io { path, source },
+            XmlFileError::Xml(path, source) => Self::Xml { path, source },
+        }
     }
 }

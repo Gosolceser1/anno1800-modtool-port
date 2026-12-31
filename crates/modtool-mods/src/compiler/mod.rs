@@ -41,6 +41,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use modtool_core::asset_xml::{Document, NodeId, XmlError};
+use modtool_core::files::SortedDirError;
 use modtool_core::path::SafeRelativePath;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -540,11 +541,11 @@ pub enum CompileError {
     InvalidComment(String),
 }
 
-impl From<modtool_core::files::SortedDirError> for CompileError {
-    fn from(error: modtool_core::files::SortedDirError) -> Self {
+impl From<SortedDirError> for CompileError {
+    fn from(error: SortedDirError) -> Self {
         match error {
-            modtool_core::files::SortedDirError::Io { path, source } => Self::Io { path, source },
-            modtool_core::files::SortedDirError::InvalidName { path } => Self::UnsafeEntry {
+            SortedDirError::Io(path, source) => Self::Io { path, source },
+            SortedDirError::InvalidName(path) => Self::UnsafeEntry {
                 path,
                 reason: "file name is not valid UTF-8".to_owned(),
             },

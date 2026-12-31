@@ -1,5 +1,7 @@
 //! The ModOps and texts that belong to an object.
 
+use modtool_core::xml::read_xml_document;
+
 use super::*;
 
 /// Icon copy report (part of [`ExportResult`]).
@@ -208,11 +210,7 @@ pub fn vehicle_skin_language_entries(
         let Some(wrapper) = find_t_all_wrapper(&layout.t_all_dir(), skin_guid, true) else {
             continue;
         };
-        let bytes = read_bytes(&wrapper)?;
-        let document = Document::parse_bytes(&bytes).map_err(|source| ExportError::Xml {
-            path: wrapper.to_path_buf(),
-            source,
-        })?;
+        let document = read_xml_document(&wrapper)?;
         let Some(name_guid) = skin_field(&document, "SkinName") else {
             continue;
         };

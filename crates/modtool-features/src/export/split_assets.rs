@@ -1,5 +1,7 @@
 //! The asset splitter (`EXPORTTEMPLATES` 68539, `SPLITASSETS` 68691).
 
+use modtool_core::xml::read_xml_document;
+
 use super::*;
 
 /// Options for [`export_templates`] (`EXPORTTEMPLATES`, 68539–68570).
@@ -92,11 +94,7 @@ pub(super) fn is_template_close(line: &str) -> bool {
 pub fn export_templates(
     options: &ExportTemplatesOptions<'_>,
 ) -> Result<ExportTemplatesReport, ExportError> {
-    let bytes = read_bytes(&options.templates_xml)?;
-    let document = Document::parse_bytes(&bytes).map_err(|source| ExportError::Xml {
-        path: options.templates_xml.to_path_buf(),
-        source,
-    })?;
+    let document = read_xml_document(&options.templates_xml)?;
     let source = document.source().to_owned();
     let lines: Vec<&str> = source.lines().collect();
     let templates_dir = options.target_dir.join("Templates");

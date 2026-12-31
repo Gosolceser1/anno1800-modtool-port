@@ -142,7 +142,7 @@ pub(super) fn find_asset_by_guid(document: &Document, guid: &str) -> Option<Node
 /// `PreserveWhitespace = false`: concatenates text/CDATA descendants while
 /// ignoring whitespace-only text nodes (which the C# DOM removed on load).
 /// `&`/`<` entities are decoded; comments and PIs are excluded.
-pub(super) fn csharp_inner_text(document: &Document, node: NodeId) -> String {
+pub fn csharp_inner_text(document: &Document, node: NodeId) -> String {
     let mut text = String::new();
     match document.node_kind(node) {
         Some(NodeKind::Text) | Some(NodeKind::CData) => {
@@ -222,7 +222,7 @@ pub fn import_node(
 }
 
 /// Import all children of `source_parent` into `target_parent`.
-pub(super) fn import_children(
+pub fn import_children(
     target: &mut Document,
     source: &Document,
     source_parent: NodeId,

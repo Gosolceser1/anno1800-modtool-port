@@ -1,5 +1,7 @@
 //! "Numbers used by two mods, and changing them."
 
+use modtool_core::xml::read_xml_document;
+
 use super::*;
 
 /// Which `Standard` field a GUID value came from.
@@ -115,7 +117,7 @@ pub fn scan_double_guids(folder: &Path) -> DoubleGuidScan {
         if !assets.is_file() {
             continue;
         }
-        let doc = match modtool_core::xml::read_xml_document(&assets) {
+        let doc = match read_xml_document(&assets) {
             Ok(doc) => doc,
             Err(error) => {
                 scan.warnings.push(error.to_string());
@@ -220,7 +222,7 @@ pub fn fix_double_guids(
         if !assets_path.is_file() {
             continue;
         }
-        let doc = match modtool_core::xml::read_xml_document(assets_path) {
+        let doc = match read_xml_document(assets_path) {
             Ok(doc) => doc,
             Err(error) => {
                 report.warnings.push(error.to_string());
@@ -343,7 +345,7 @@ pub fn fix_double_guids(
 
 /// GUIDs of one mod for the list of the GUID manager (67818–67835).
 pub fn mod_guids(mod_folder: &Path) -> Result<Vec<(u32, GuidField)>, GuidManagerError> {
-    let doc = modtool_core::xml::read_xml_document(&mod_folder.join(ASSETS_XML_RELATIVE))?;
+    let doc = read_xml_document(&mod_folder.join(ASSETS_XML_RELATIVE))?;
     let guids = standard_occurrences(&doc).into_iter();
     Ok(guids.map(|(guid, field, _)| (guid, field)).collect())
 }
@@ -401,7 +403,7 @@ pub fn guid_check(target_root: &Path, check: &[u32]) -> GuidCheckReport {
         if !assets.is_file() {
             continue;
         }
-        let doc = match modtool_core::xml::read_xml_document(&assets) {
+        let doc = match read_xml_document(&assets) {
             Ok(doc) => doc,
             Err(error) => {
                 report.warnings.push(error.to_string());

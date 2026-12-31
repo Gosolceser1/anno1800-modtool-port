@@ -86,13 +86,20 @@ pub(super) fn read_required_bytes(path: &Path) -> Result<Vec<u8>, TranslationErr
     }
 }
 
-/// Read and parse an XML file with the tolerant DOM; a missing file is an error.
-pub(super) fn read_document(path: &Path) -> Result<Document, TranslationError> {
-    let bytes = read_required_bytes(path)?;
-    Document::parse_bytes(&bytes).map_err(|source| TranslationError::Xml {
+pub(super) fn parse_document_bytes(
+    path: &Path,
+    bytes: &[u8],
+) -> Result<Document, TranslationError> {
+    Document::parse_bytes(bytes).map_err(|source| TranslationError::Xml {
         path: path.to_path_buf(),
         source,
     })
+}
+
+/// Read and parse an XML file with the tolerant DOM; a missing file is an error.
+pub(super) fn read_document(path: &Path) -> Result<Document, TranslationError> {
+    let bytes = read_required_bytes(path)?;
+    parse_document_bytes(path, &bytes)
 }
 
 /// Write bytes atomically: temp file in the destination directory, then rename.

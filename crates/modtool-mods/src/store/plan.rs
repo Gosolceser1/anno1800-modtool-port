@@ -1,5 +1,7 @@
 //! What an installation will do: checking the source folder and the target.
 
+use modtool_core::files::sorted_entries;
+
 use super::*;
 
 impl ModStore {
@@ -315,7 +317,7 @@ fn walk_source_dir(
     files: &mut Vec<SourceFile>,
     dirs: &mut Vec<String>,
 ) -> Result<(), StoreError> {
-    for (name, path) in modtool_core::files::sorted_entries(dir)? {
+    for (name, path) in sorted_entries(dir)? {
         let rel = if prefix.is_empty() {
             name.clone()
         } else {

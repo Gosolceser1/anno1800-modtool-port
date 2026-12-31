@@ -4,6 +4,8 @@ use std::collections::BTreeSet;
 
 use modtool_mods::LEGACY_SOURCE;
 
+use modtool_core::xml::read_xml_document;
+
 use super::*;
 
 /// Folders scanned by `RELEASEUNUSEDGUIDS` (47948-47996).
@@ -94,7 +96,7 @@ pub fn release_unused_guids(previous: &GuidRegistry, roots: &ReleaseRoots) -> Re
                         continue;
                     }
                     report.scanned_files += 1;
-                    match modtool_core::xml::read_xml_document(&path) {
+                    match read_xml_document(&path) {
                         Ok(doc) if doc.is_well_formed() => {
                             collect_release_guids(&doc, &mut report.registry, base, &path)
                         }
@@ -119,7 +121,7 @@ pub fn release_unused_guids(previous: &GuidRegistry, roots: &ReleaseRoots) -> Re
                         continue;
                     }
                     report.scanned_files += 1;
-                    match modtool_core::xml::read_xml_document(&assets) {
+                    match read_xml_document(&assets) {
                         Ok(doc) if doc.is_well_formed() => {
                             collect_release_guids(&doc, &mut report.registry, base, &assets)
                         }
@@ -161,7 +163,7 @@ pub fn release_unused_guids(previous: &GuidRegistry, roots: &ReleaseRoots) -> Re
                         continue;
                     }
                     report.scanned_files += 1;
-                    match modtool_core::xml::read_xml_document(&assets) {
+                    match read_xml_document(&assets) {
                         Ok(doc) if doc.is_well_formed() => {
                             collect_release_guids(&doc, &mut report.registry, base, &assets)
                         }

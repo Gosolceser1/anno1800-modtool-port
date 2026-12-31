@@ -33,31 +33,24 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
 #[derive(Debug)]
 pub enum SortedDirError {
     /// Reading the directory or one of its entries failed.
-    Io { path: PathBuf, source: io::Error },
+    Io(PathBuf, io::Error),
     /// An entry name is not valid UTF-8.
-    InvalidName { path: String },
+    InvalidName(String),
 }
 
 /// Read a directory as `(file name, path)` pairs sorted by name.
 pub fn sorted_entries(dir: &Path) -> Result<Vec<(String, PathBuf)>, SortedDirError> {
-    let mut entries = Vec::new();
-    let read = fs::read_dir(dir).map_err(|source| SortedDirError::Io {
-        path: dir.to_path_buf(),
-        source,
-    })?;
-    for entry in read {
-        let entry = entry.map_err(|source| SortedDirError::Io {
-            path: dir.to_path_buf(),
-            source,
-        })?;
-        let file_name = entry.file_name();
-        let Some(name) = file_name.to_str() else {
-            return Err(SortedDirError::InvalidName {
-                path: format!("{}/{}", dir.display(), file_name.to_string_lossy()),
-            });
-        };
-        entries.push((name.to_owned(), entry.path()));
-    }
+    let io = |source| SortedDirError::Io(dir.to_path_buf(), source);
+    let mut entries: Vec<(String, PathBuf)> = fs::read_dir(dir)
+        .map_err(io)?
+        .map(|entry| {
+            let entry = entry.map_err(io)?;
+            let name = entry.file_name().into_string().map_err(|name| {
+                SortedDirError::InvalidName(format!("{}/{}", dir.display(), name.to_string_lossy()))
+            })?;
+            Ok((name, entry.path()))
+        })
+        .collect::<Result<_, _>>()?;
     entries.sort_by(|a, b| a.0.cmp(&b.0));
     Ok(entries)
 }

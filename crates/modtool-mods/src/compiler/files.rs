@@ -1,5 +1,7 @@
 //! Reads and writes the files of a mod
 
+use modtool_core::files::sorted_entries;
+
 use super::*;
 
 /// Compile a project directory and write the ready mod folder (no overwrite).
@@ -47,7 +49,7 @@ pub(super) fn scan_fragments(
     recursive: bool,
     out: &mut Vec<(String, PathBuf)>,
 ) -> Result<(), CompileError> {
-    for (name, path) in modtool_core::files::sorted_entries(dir)? {
+    for (name, path) in sorted_entries(dir)? {
         let rel = if prefix.is_empty() {
             name.clone()
         } else {
@@ -101,7 +103,7 @@ pub(super) fn walk_resources(
     prefix: &str,
     out: &mut Vec<CompiledResource>,
 ) -> Result<(), CompileError> {
-    for (name, path) in modtool_core::files::sorted_entries(dir)? {
+    for (name, path) in sorted_entries(dir)? {
         let rel = format!("{prefix}/{name}");
         let safe = validate_relative(&rel)?;
         let meta = fs::symlink_metadata(&path).map_err(|source| CompileError::Io {
