@@ -7,6 +7,14 @@
 use super::*;
 
 const NEWER: &str = include_str!("newer_objects.txt");
+/// The table that the lists of a folder were completed with.
+const COMPLETED_WITH: &str = "newer_objects.txt";
+
+/// Whether the lists were completed with the table of this version. After an
+/// update of ModTool they are not.
+pub fn lists_are_complete(editor_files: &Path) -> bool {
+    fs::read(editor_files.join(COMPLETED_WITH)).is_ok_and(|table| table == NEWER.as_bytes())
+}
 
 /// Adds the newer objects that the split game has to the lists. Lists that
 /// know them already stay as they are.
@@ -51,7 +59,7 @@ pub fn complete_lists(editor_files: &Path) -> io::Result<()> {
         }
         fs::write(&path, text)?;
     }
-    Ok(())
+    fs::write(editor_files.join(COMPLETED_WITH), NEWER)
 }
 
 /// Objects that the original lists as files in a folder.
@@ -93,14 +101,19 @@ mod tests {
         write("Projectile/100501 [Small_Single_Shot].xml", b"");
         // The old Windows character set, and no line end
         write("_pProductsRaw/xml.list", b"5383 [Kr\xe4uter].xml");
+        assert!(!lists_are_complete(dir.path()));
         for _ in 0..2 {
             complete_lists(dir.path()).unwrap();
+            assert!(lists_are_complete(dir.path()));
             let list = fs::read_to_string(dir.path().join("_pProductsRaw/xml.list")).unwrap();
             assert_eq!(
                 list,
                 "5383 [Kräuter].xml\r\n5380 [Calamari].xml\r\n5384 [Leather].xml\r\n"
             );
         }
+        // An older version of ModTool completed them.
+        write("newer_objects.txt", b"_pProductsRaw: 5380");
+        assert!(!lists_are_complete(dir.path()));
         assert!(!dir.path().join("_pProductsAll").exists());
         assert!(
             dir.path()

@@ -6,7 +6,9 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::SystemTime;
 
-use modtool_anno::cache::{CacheBuilder, CacheLayout, CacheMode, CacheOptions, complete_lists};
+use modtool_anno::cache::{
+    CacheBuilder, CacheLayout, CacheMode, CacheOptions, complete_lists, lists_are_complete,
+};
 use modtool_anno::legacy_split::{
     LegacySplitOptions, LocalSource, ModToolTargets, OverwritePolicy, run_legacy_split,
 };
@@ -151,7 +153,7 @@ pub fn run_startup<'a>(
 
     stage.show_wait();
     let text_table = settings.effective_game_language(home).cache_file_name();
-    if !split && cache_intact(home) {
+    if !split && cache_intact(home) && lists_are_complete(&paths.editor_files_dir()) {
         if temp.join(text_table).is_file() {
             stage.refresh_collection(home, &settings)?;
         } else {
