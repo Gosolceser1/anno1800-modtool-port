@@ -1284,3 +1284,55 @@ fn unchanged_factory_without_chain_writes_no_chain_or_trigger() {
     let xml = exported_xml(&mut app);
     assert!(xml.contains("<Template>Trigger</Template>"), "{xml}");
 }
+
+/// Original `OUTPUTBUILDMENU` (54533-54612) loops only over the rows that are
+/// in the list now; a row the user deleted is simply absent and gets no remove
+/// ModOp, so the game keeps it. The port does the same.
+#[test]
+fn a_deleted_game_menu_row_is_not_removed_by_saving() {
+    let Some(mut app) = real_factory_app("101252") else {
+        eprintln!("SKIP: MODTOOL_ASSETS_XML is not set");
+        return;
+    };
+    let before = app.test_form().listview_count("$LBUILDMENULIST");
+    assert!(before > 0, "game menus of 101252");
+    app.test_form().listview_select("$LBUILDMENULIST", 0);
+    app.test_click("$BTREMOVEBUILDMENU");
+    assert_eq!(app.test_form().listview_count("$LBUILDMENULIST"), before - 1);
+    let xml = exported_xml(&mut app);
+    assert!(!xml.contains("ConstructionCategory/BuildingList"), "{xml}");
+    assert!(!xml.contains("<ModToolMenu>"), "{xml}");
+}
+
+/// A missing editor-files folder does not remove the game baseline; a model
+/// built without `BuildingModel::load` (no baseline) still writes its chain.
+#[test]
+fn a_factory_without_game_baseline_writes_its_chain() {
+    let fixture = building_fixture();
+    let loaded =
+        crate::data::loader::load_assets_file(&fixture.assets, &mut |_| {}).expect("fixture loads");
+    let record = loaded.record_of("1010304", false).expect("fixture factory");
+    let model = BuildingModel::load(
+        &loaded,
+        record,
+        BuildingKind::Factory,
+        None,
+        &crate::data::texts::GameTexts::default(),
+        Lang::English,
+    )
+    .expect("factory loads");
+    assert!(model.chain_baseline.is_some());
+    let document = modtool_core::asset_xml::Document::parse(TEST_FACTORY_ASSET).expect("asset");
+    let root = document.root_element().expect("root");
+    let manual = BuildingModel::from_xml(&document, root, BuildingKind::Factory);
+    assert!(manual.chain_baseline.is_none());
+    assert!(manual.writes_production_chain(BuildingKind::Factory));
+    let Some(mut app) = real_factory_app("1010289") else {
+        return;
+    };
+    assert!(app.test_model().expect("model").chain_baseline.is_some());
+    app.model.as_mut().expect("model").chain_baseline = None;
+    let xml = exported_xml(&mut app);
+    assert!(xml.contains("<Template>ProductionChain</Template>"), "{xml}");
+    assert!(xml.contains("<Template>Trigger</Template>"), "{xml}");
+}
