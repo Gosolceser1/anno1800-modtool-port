@@ -69,6 +69,20 @@ fn a_template_belongs_to_one_group() {
         ("GuildhouseItem", Some(IconCategory::Items)),
         ("WarShip", Some(IconCategory::Vehicles)),
         ("PublicServiceBuildingWithBus", Some(IconCategory::Public)),
+        // Buildings of the editors that the original has in no group.
+        ("FarmBuilding_Electrifiable", Some(IconCategory::Farms)),
+        (
+            "CityInstitutionBuildingAdvanced",
+            Some(IconCategory::Public),
+        ),
+        ("CityInstitutionBuildingHeated", Some(IconCategory::Public)),
+        ("CultureBuildingColony", Some(IconCategory::Public)),
+        ("DocklandMain", Some(IconCategory::Public)),
+        ("DocklandPierModule", Some(IconCategory::Public)),
+        (
+            "PublicServiceBuildingWithMusicInfluencer",
+            Some(IconCategory::Public),
+        ),
         ("Farmfield", None),
         ("", None),
     ] {

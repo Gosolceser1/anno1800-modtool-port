@@ -3,13 +3,15 @@
 /// `$__TEMPLATES_PRODUCTS` (38229), trailing empty slot omitted.
 const TEMPLATES_PRODUCTS: &[&str] = &["Product"];
 
-/// `$__TEMPLATES_FARMS` (38230), trailing empty slots omitted.
+/// `$__TEMPLATES_FARMS` (38230), trailing empty slots omitted; the last is a
+/// farm of the farm editor that the original left out.
 const TEMPLATES_FARMS: &[&str] = &[
     "FarmBuilding",
     "FreeAreaBuilding",
     "HeavyFreeAreaBuilding",
     "FreeAreaRecipeBuilding",
     "FarmBuilding_Arctic",
+    "FarmBuilding_Electrifiable",
     "HeavyFreeAreaBuilding_Arctic",
     "FreeAreaBuilding_Arctic",
 ];
@@ -77,6 +79,13 @@ const TEMPLATES_PUBLIC: &[&str] = &[
     "Docklands",
     "WorkforceConnector",
     "IrrigationPropagationSource",
+    // Buildings of the public editor that the original left out.
+    "CityInstitutionBuildingAdvanced",
+    "CityInstitutionBuildingHeated",
+    "CultureBuildingColony",
+    "DocklandMain",
+    "DocklandPierModule",
+    "PublicServiceBuildingWithMusicInfluencer",
 ];
 
 /// Folder categories used by `GENICONLIB` (43161–43173), in branch order.
