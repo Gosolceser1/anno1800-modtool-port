@@ -148,6 +148,8 @@ pub struct Memory {
     global_search: bool,
     /// `$G_HIDE_UNSUPPORTED` once the user has changed it.
     hide_unsupported: Option<bool>,
+    /// `$APPMODE`: the editor that is open, 1 to 6.
+    appmode: i32,
 }
 
 thread_local! {
@@ -159,6 +161,7 @@ thread_local! {
         last_name: String::new(),
         global_search: true,
         hide_unsupported: None,
+        appmode: 1,
     });
 }
 
@@ -168,6 +171,17 @@ pub fn memory() -> Memory {
 
 fn remember<T>(change: impl FnOnce(&mut Memory) -> T) -> T {
     MEMORY.with_borrow_mut(change)
+}
+
+/// `$APPMODE`: an editor was opened. "Import" of the XML search inside any
+/// picker offers the lists of this editor (49389).
+pub(crate) fn set_appmode(appmode: i32) {
+    remember(|memory| memory.appmode = appmode);
+}
+
+/// `IMPORTOBJECT` (49386) from the XML search of a picker.
+fn import_of_the_open_editor() -> QuickRequest<'static> {
+    QuickRequest::import(memory().appmode)
 }
 
 /// `$G_PREFER_MODS = 1` (58477): a double click in the history opens the mod.
@@ -278,7 +292,7 @@ pub fn quick_load(
         Outcome::XmlSearch => match find_by_xml(parent, icons) {
             FilterXmlResult::OpenAsset(guid) => vec![guid],
             FilterXmlResult::ImportObject => {
-                quick_load(parent, icons, &QuickRequest::import(request.appmode))
+                quick_load(parent, icons, &import_of_the_open_editor())
             }
             FilterXmlResult::Cancelled => Vec::new(),
         },

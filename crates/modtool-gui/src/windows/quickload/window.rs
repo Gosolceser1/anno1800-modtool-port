@@ -580,6 +580,37 @@ mod tests {
         std::fs::write(path, text).expect("file");
     }
 
+    /// A picker inside the item editor: "Import" of its XML search offers the
+    /// items, not the products.
+    #[test]
+    fn import_offers_the_lists_of_the_open_editor() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let files = dir.path().join("EditorFiles");
+        write(&files, "_pProductsBasics/xml.list", "1 [Fish].xml\r\n");
+        write(&files, "_iItemsVehicle/xml.list", "7 [Sail].xml\r\n");
+        let texts = GameTexts::default();
+        texts.insert("1", "Fish");
+        texts.insert("7", "Sail");
+        let mut resources = Resources::default();
+        resources.workspace_root = Some(dir.path().to_path_buf());
+        resources.editor_files = Some(files);
+        let icons = IconContext {
+            loaded: None,
+            resources: &resources,
+            texts: &texts,
+            lang: Lang::English,
+        };
+        let before = super::super::memory().appmode;
+        super::super::set_appmode(crate::editors::mouse::ITEM);
+        let request = super::super::import_of_the_open_editor();
+        super::super::set_appmode(before);
+        assert_eq!(request.appmode, 4);
+        let mut dialog = QuickLoad::open(std::ptr::null_mut(), &icons, &request).expect("window");
+        dialog.click_on(FOLDERS[0]);
+        let names: Vec<_> = dialog.rows.iter().map(|row| row.name.clone()).collect();
+        assert_eq!(names, ["Sail"]);
+    }
+
     #[test]
     fn choosing_folders_searching_and_accepting() {
         let dir = tempfile::tempdir().expect("tempdir");

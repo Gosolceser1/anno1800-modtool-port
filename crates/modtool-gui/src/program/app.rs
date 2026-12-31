@@ -448,6 +448,18 @@ fn run_editor(options: LaunchOptions) -> Result<Left, String> {
     use crate::editors::product::ProductApp;
     let kind = options.editor;
     use EditorKind::{Factory, Farm, Item, Product, Public, Vehicle};
+    let appmode = match kind {
+        Product => Some(crate::editors::mouse::PRODUCT),
+        Farm => Some(crate::editors::mouse::FARM),
+        Factory => Some(crate::editors::mouse::FACTORY),
+        Item => Some(crate::editors::mouse::ITEM),
+        Vehicle => Some(crate::editors::mouse::VEHICLE),
+        Public => Some(crate::editors::mouse::PUBLIC),
+        _ => None,
+    };
+    if let Some(appmode) = appmode {
+        crate::windows::quickload::set_appmode(appmode);
+    }
     match kind {
         Farm | Factory | Vehicle | Public => crate::windows::model_viewer::set_visible(true),
         Product | Item => crate::windows::model_viewer::set_visible(false),
