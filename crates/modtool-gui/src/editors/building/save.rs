@@ -89,7 +89,7 @@ impl BuildingApp {
                 kind,
                 guid: &model.guid,
                 name: &model.name,
-                description_guid: &model.description_guid,
+                description_guid: model.saved_description_guid(),
                 description: &model.description,
             },
         );
@@ -316,7 +316,7 @@ impl BuildingApp {
             model.display_name().to_owned(),
             model.guid.clone(),
         )
-        .with_description(model.description.clone(), model.description_guid.clone())
+        .with_description(model.description.clone(), model.saved_description_guid())
         .with_region(model.region_string())
         .with_save_xml(bundle.output.clone())
         .with_languages(languages);

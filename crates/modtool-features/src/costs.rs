@@ -42,7 +42,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use modtool_core::asset_xml::{Document, NodeId};
+use modtool_core::asset_xml::{Document, NodeId, XmlError};
 use modtool_tools::beautify::write_modops;
 
 /// Number of ingredient cost slots (source 51197-51199: six controls).
@@ -99,6 +99,20 @@ pub fn shown_cost(ingredient: &str, amount: &str, africa: bool, index: usize) ->
         ingredient: ingredient.to_owned(),
         amount: amount.to_owned(),
     })
+}
+
+/// Copies of the rows of `costs` that no slot shows: 64 objects of the game have more than six.
+/// The original loses them when it saves.
+pub(crate) fn rows_without_slot(
+    document: &mut Document,
+    costs: NodeId,
+) -> Result<Vec<NodeId>, XmlError> {
+    let rows: Vec<NodeId> = (document.children_named(costs, "Item"))
+        .skip(COST_SLOTS)
+        .collect();
+    (rows.into_iter())
+        .map(|row| document.clone_subtree(row))
+        .collect()
 }
 
 /// One maintenance slot.
@@ -407,16 +421,33 @@ pub fn write_modop_costs(
     Ok(report)
 }
 
-/// `String(Int($VAL) / 2)` (source 59886 / 59897): half the maintenance amount
-/// for product `1010017`. AutoIt's `/` produces `"1.5"` for odd values; the
-/// same spelling is kept for compatibility.
+/// The upkeep of a paused building: half of `amount`, in whole numbers as the game has it. The
+/// original writes `1.5` for 3 in some editors (59886) and cuts it off in others (53628).
 pub fn inactive_amount(amount: &str) -> String {
-    let value = autoit_int(amount);
-    if value % 2 == 0 {
-        (value / 2).to_string()
-    } else {
-        format!("{}.5", value / 2)
+    (autoit_int(amount) / 2).to_string()
+}
+
+/// The `InactiveAmount` for `amount` of `product` in the `Maintenances` at `list`.
+///
+/// An entry of the asset keeps its share (or has none), a new one gets half if it costs coins.
+/// The original gives half to workforce too (53629), so that a paused building does not let its
+/// workers go.
+pub fn idle_upkeep(document: &Document, list: &str, product: &str, amount: &str) -> Option<String> {
+    let item = format!("{list}/Item[Product='{product}']");
+    let old = |field: &str| document.value(&format!("{item}/{field}"));
+    if document.select(&item).is_empty() {
+        return (product == SPECIAL_INACTIVE_PRODUCT).then(|| inactive_amount(amount));
     }
+    let idle = old("InactiveAmount")?;
+    let before = autoit_int(&old("Amount").unwrap_or_default());
+    let now = autoit_int(amount);
+    if now == before {
+        return Some(idle);
+    }
+    Some(match before {
+        0 => inactive_amount(amount),
+        _ => (now * autoit_int(&idle) / before).to_string(),
+    })
 }
 
 /// Standalone cost dialog model (`XML_GET_COSTS` 68856-68880).
@@ -494,6 +525,10 @@ impl StandaloneCosts {
             .next()
             .ok_or(CostError::MissingElement("Cost"))?;
         let mut report = StandaloneWriteReport::default();
+        let more = match doc.child(cost, "Costs") {
+            Some(costs) => rows_without_slot(doc, costs)?,
+            None => Vec::new(),
+        };
         // XPath //Cost/Costs removes Costs under every Cost element.
         let all_costs: Vec<NodeId> = doc.descendants_named(root, "Cost").collect();
         for node in all_costs {
@@ -521,6 +556,9 @@ impl StandaloneCosts {
             }
             doc.append_child(costs_node, item)?;
             report.items_written += 1;
+        }
+        for row in more {
+            doc.append_child(costs_node, row)?;
         }
         doc.append_child(cost, costs_node)?;
         Ok(report)
@@ -721,6 +759,40 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_paused_building_keeps_its_share() {
+        let xml = "<M><Item><Product>1010017</Product><Amount>50</Amount>\
+            <InactiveAmount>30</InactiveAmount></Item><Item><Product>1010052</Product>\
+            <Amount>25</Amount></Item></M>";
+        let document = Document::parse(xml).unwrap();
+        let idle = |product, amount| idle_upkeep(&document, "M", product, amount);
+        assert_eq!(idle("1010017", "50").as_deref(), Some("30"));
+        assert_eq!(idle("1010017", "101").as_deref(), Some("60"));
+        assert_eq!(idle("1010052", "26"), None, "workforce goes home");
+        let empty = Document::parse("<M/>").unwrap();
+        assert_eq!(
+            idle_upkeep(&empty, "M", "1010017", "41").as_deref(),
+            Some("20")
+        );
+        assert_eq!(idle_upkeep(&empty, "M", "1010052", "41"), None);
+    }
+
+    #[test]
+    fn a_seventh_cost_stays() {
+        let rows: String = (1..=7)
+            .map(|row| format!("<Item><Ingredient>{row}</Ingredient><Amount>{row}</Amount></Item>"))
+            .collect();
+        let mut document =
+            Document::parse(&format!("<A><Cost><Costs>{rows}</Costs></Cost></A>")).unwrap();
+        let mut costs = StandaloneCosts::from_document(&document);
+        costs.ingredients[1].amount = "20".to_owned();
+        costs.write_document(&mut document).unwrap();
+        let amounts: Vec<_> = (document.select("A/Cost/Costs/Item/Amount").into_iter())
+            .filter_map(|node| document.text_content(node))
+            .collect();
+        assert_eq!(amounts, ["1", "20", "3", "4", "5", "6", "7"]);
+    }
+
+    #[test]
     fn autoit_int_and_inactive_amount() {
         assert_eq!(autoit_int("25000"), 25000);
         assert_eq!(autoit_int(" 10abc"), 10);
@@ -728,8 +800,8 @@ mod tests {
         assert_eq!(autoit_int(""), 0);
         assert_eq!(autoit_int("abc"), 0);
         assert_eq!(inactive_amount("10"), "5");
-        assert_eq!(inactive_amount("3"), "1.5");
+        assert_eq!(inactive_amount("3"), "1");
         assert_eq!(inactive_amount("0"), "0");
-        assert_eq!(inactive_amount("-3"), "-1.5");
+        assert_eq!(inactive_amount("-3"), "-1");
     }
 }

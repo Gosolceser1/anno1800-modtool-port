@@ -3,7 +3,8 @@
 //! moves to the end of its parent.
 
 use modtool_core::asset_xml::{Document, XmlError};
-use modtool_core::autoit::{autoit_int, autoit_number};
+use modtool_core::autoit::autoit_int;
+use modtool_features::costs::idle_upkeep;
 
 use super::lists::*;
 use super::model::*;
@@ -36,7 +37,10 @@ impl BuildingModel {
         document.replace_node(STANDARD, "GUID", &self.guid)?;
         document.replace_node(STANDARD, "Name", &self.name)?;
         document.replace_node(STANDARD, "IconFilename", &icon)?;
-        document.replace_node(STANDARD, "InfoDescription", &self.description_guid)?;
+        let description = self.saved_description_guid();
+        if !description.is_empty() {
+            document.replace_node(STANDARD, "InfoDescription", description)?;
+        }
         if self.regions != before.regions {
             document.replace_node("Asset/Values/Building", "AssociatedRegions", &regions)?;
         }
@@ -299,10 +303,11 @@ impl BuildingModel {
             for (field, value) in fields {
                 document.replace_node(MODULE_OWNER, field, value)?;
             }
-        } else {
-            // 54203 passes the number 0, which `_XMLCREATECHILDNODE` takes for
-            // no text.
-            document.replace_node(MODULE_OWNER, "EnableIrrigationFertilizer", "")?;
+        } else if (document.value(&format!("{MODULE_OWNER}/EnableIrrigationFertilizer"))).is_some()
+        {
+            // 54203 means 0 but writes an empty value: `_XMLCREATECHILDNODE` takes the number
+            // for no text.
+            document.replace_node(MODULE_OWNER, "EnableIrrigationFertilizer", "0")?;
         }
 
         document.delete_node("Asset/Values/Motorizable")?;
@@ -391,21 +396,14 @@ impl BuildingModel {
         Ok(())
     }
 
-    /// The idle upkeep is half of the upkeep (53629), but one that was not changed keeps its
-    /// own; so does the threshold for shutting down.
+    /// The threshold for shutting down stays; the original leaves it out.
     fn write_maintenance(&self, document: &mut Document) -> Written {
         const LIST: &str = "Asset/Values/Maintenance/Maintenances";
         let mut items = Vec::new();
         for slot in self.maintenance.iter().filter(|slot| !slot.guid.is_empty()) {
-            let old = format!("{LIST}/Item[Product='{}']", slot.guid);
-            let old = |field: &str| document.value(&format!("{old}/{field}"));
-            let idle = if old("Amount").is_some_and(|amount| amount.trim() == slot.amount) {
-                old("InactiveAmount")
-            } else {
-                let half = autoit_number(&slot.amount).unwrap_or(0.0) / 2.0;
-                Some((half as i64).to_string())
-            };
-            items.push((slot, idle, old("ShutdownThreshold")));
+            let threshold = format!("{LIST}/Item[Product='{}']/ShutdownThreshold", slot.guid);
+            let idle = idle_upkeep(document, LIST, &slot.guid, &slot.amount);
+            items.push((slot, idle, document.value(&threshold)));
         }
         document.replace_node(VALUES, "Maintenance", "")?;
         document.create_child_node("Asset/Values/Maintenance", "Maintenances", "")?;

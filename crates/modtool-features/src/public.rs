@@ -4,7 +4,7 @@
 use modtool_core::asset_xml::{Document, NodeId, XmlError};
 use modtool_core::autoit::autoit_int;
 
-use crate::costs::shown_cost;
+use crate::costs::{idle_upkeep, rows_without_slot, shown_cost};
 use crate::editors::{RegionSet, TerrainType, mod_icon_filename, path_node, path_text};
 use crate::modops::ModOpRequest;
 
@@ -17,7 +17,6 @@ const WORKFORCE_AFRICA: [&str; 2] = ["114340", "114341"];
 
 /// Oil: buildings that use it are supplied by railway (60765).
 const OIL: &str = "1010566";
-const COINS: &str = "1010017";
 
 /// What a public building can do. The editor shows, reads and writes the
 /// fields of its kind.
@@ -627,9 +626,14 @@ impl PublicModel {
     }
 
     /// `XMLSETCOSTS($OUTFILE, 1)` (59836): always all six items, because the
-    /// game completes them by position.
+    /// game completes them by position, and the rows behind them.
     fn save_costs(&self, doc: &mut Document) -> Result<(), XmlError> {
         let cost = "Asset/Values/Cost";
+        let list = format!("{cost}/Costs");
+        let more = match doc.select(&list).first() {
+            Some(&costs) => rows_without_slot(doc, costs)?,
+            None => Vec::new(),
+        };
         doc.replace_node("Asset/Values", "Cost", "")?;
         doc.create_child_node(cost, "Costs", "")?;
         for (index, row) in self.costs.iter().enumerate() {
@@ -638,7 +642,12 @@ impl PublicModel {
             if index > 3 {
                 fields.reverse();
             }
-            add_item(doc, &format!("{cost}/Costs"), &fields)?;
+            add_item(doc, &list, &fields)?;
+        }
+        if let Some(&costs) = doc.select(&list).first() {
+            for row in more {
+                doc.append_child(costs, row)?;
+            }
         }
         for (name, text) in [
             ("InfluenceCostType", &self.influence_type),
@@ -648,18 +657,16 @@ impl PublicModel {
                 doc.create_child_node(cost, name, text)?;
             }
         }
-        let maintenance = "Asset/Values/Maintenance";
-        doc.replace_node(maintenance, "Maintenances", "")?;
-        for row in &self.maintenance {
-            if autoit_int(&row.guid) <= 0 {
-                continue;
-            }
-            let half = half(autoit_int(&row.amount));
+        const LIST: &str = "Asset/Values/Maintenance/Maintenances";
+        let rows: Vec<_> = (self.maintenance.iter())
+            .filter(|row| autoit_int(&row.guid) > 0)
+            .map(|row| (row, idle_upkeep(doc, LIST, &row.guid, &row.amount)))
+            .collect();
+        doc.replace_node("Asset/Values/Maintenance", "Maintenances", "")?;
+        for (row, idle) in &rows {
             let mut fields = vec![("Product", row.guid.as_str()), ("Amount", &row.amount)];
-            if row.guid == COINS {
-                fields.push(("InactiveAmount", &half));
-            }
-            add_item(doc, &format!("{maintenance}/Maintenances"), &fields)?;
+            fields.extend(idle.as_deref().map(|idle| ("InactiveAmount", idle)));
+            add_item(doc, LIST, &fields)?;
         }
         Ok(())
     }
@@ -767,11 +774,6 @@ fn items(doc: &Document, asset: NodeId, path: &[&str]) -> Vec<NodeId> {
 }
 
 /// `Int(amount) / 2`
-fn half(amount: i64) -> String {
-    let point = if amount % 2 == 0 { "" } else { ".5" };
-    format!("{}{point}", amount / 2)
-}
-
 fn has(doc: &Document, path: &str) -> bool {
     !doc.select(path).is_empty()
 }

@@ -5,6 +5,11 @@ use std::path::Path;
 use super::*;
 
 impl ProductApp {
+    /// Handle an event as if it came from the window.
+    pub fn test_event(&mut self, event: UiEvent) {
+        self.dispatch(event);
+    }
+
     /// Load a product; `false` when another editor is responsible for it.
     pub fn test_load(&mut self, guid: &str) -> bool {
         self.load_search_result_guid(guid);

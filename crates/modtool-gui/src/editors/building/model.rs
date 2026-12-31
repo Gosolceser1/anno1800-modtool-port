@@ -84,6 +84,8 @@ pub struct BuildingModel {
     pub baseline_description: String,
     /// An export already allocated `description_guid` for the changed text.
     pub description_guid_allocated: bool,
+    /// The asset has a description of its own.
+    described: bool,
     pub template: String,
     pub object_id: String,
     pub icon_filename: String,
@@ -526,6 +528,7 @@ impl BuildingModel {
             name: String::new(),
             baseline_description: String::new(),
             description_guid_allocated: false,
+            described: !text_at(&["Values", "Standard", "InfoDescription"]).is_empty(),
             description: String::new(),
             description_guid: text_at(&["Values", "Standard", "InfoDescription"]),
             template: text_at(&["Template"]),
@@ -598,6 +601,16 @@ impl BuildingModel {
             incident,
             trigger: TriggerState::default(),
             cloned: false,
+        }
+    }
+
+    /// The text GUID to save; empty while an object without a description shows only the text
+    /// that the window has for it.
+    pub(super) fn saved_description_guid(&self) -> &str {
+        if self.described || self.description != self.baseline_description {
+            &self.description_guid
+        } else {
+            ""
         }
     }
 

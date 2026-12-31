@@ -54,6 +54,8 @@ pub struct ProductModel {
     /// Description text as loaded; an export compares against it to decide
     /// whether a new text GUID is needed (`$DESC <> TEXTFORID($GUID_D)`).
     pub baseline_description: String,
+    /// The asset has a description of its own.
+    pub(super) described: bool,
     pub template: String,
     pub object_id: String,
     pub icon_filename: String,
@@ -283,7 +285,8 @@ impl ProductModel {
                 .map(|text| text.into_owned())
                 .unwrap_or_default();
         }
-        if description_guid.is_empty() {
+        let described = !description_guid.is_empty();
+        if !described {
             // 50463: an object without description gets its own text.
             description_guid = free_guid(loaded);
         }
@@ -330,6 +333,7 @@ impl ProductModel {
             node,
             guid,
             name,
+            described,
             baseline_description: description.clone(),
             description,
             description_guid,
@@ -434,6 +438,16 @@ impl ProductModel {
         }
     }
 
+    /// The text GUID to save; empty while an object without a description shows only the text
+    /// that the window has for it.
+    pub(super) fn saved_description_guid(&self) -> &str {
+        if self.described || self.description != self.baseline_description {
+            &self.description_guid
+        } else {
+            ""
+        }
+    }
+
     /// `SAVEPRODUCT` (56054-56128): write the fields into the `Asset` of
     /// `document`. `icon` is the packaged one. What is as it was in the asset
     /// stays untouched; the original loses what its window does not show.
@@ -453,7 +467,10 @@ impl ProductModel {
         if let Some(icon) = icon {
             document.replace_node(standard, "IconFilename", icon)?;
         }
-        document.replace_node(standard, "InfoDescription", &self.description_guid)?;
+        let description = self.saved_description_guid();
+        if !description.is_empty() {
+            document.replace_node(standard, "InfoDescription", description)?;
+        }
         // 56064: "-" stands for no ID.
         match self.object_id.trim() {
             "" | "-" => document.delete_node("Asset/Values/Standard/ID")?,

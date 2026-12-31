@@ -63,6 +63,9 @@ original that would lose work or show something wrong. Numbers are lines of
 - Farm, Factory, Product: saving changes only what was changed. The original writes every section anew with what its window shows and loses the rest: in the 188 farms and factories of the game for example 135 times the explosion damage, 21 times the ground and 13 times the second model; in products the needed DLC of a region and the expedition text.
 - Farm, Factory: a building without regions shows those the game takes for it. The original shows Arctic (50912, 51350).
 - Factory: "Auto-handle IsMainFactory" leaves the mark of a factory alone that already produces the good. The original marks every factory that is saved (49310), so that a good with several factories gets a second main factory.
+- All buildings: the upkeep of a paused building keeps its share of the upkeep, in whole numbers. The original always writes half, in some editors as "25.5" (59886), and gives half to workforce too (53629), so that a paused building keeps half of its workers; the game does neither.
+- Public building, Docklands, Research: costs behind the sixth stay. 64 objects of the game have up to eleven (harbour defences, monuments, research centres); the window has six fields, and the original deletes the rest when it saves (59838, 68893).
+- Farm: without irrigation no empty `EnableIrrigationFertilizer` is added; a removed one is 0. The original means 0 but writes an empty value (54204).
 - All objects with a 3D model: the model is the one of the object that has it as its first model. The original takes the first object that names the file anywhere, and then saves the first model of that one (47529, 54613).
 - A decimal comma counts as a point ("5,5" is 5.5). The original stops at the comma and calculates with 5.
 - Farm: "Cuts trees" is ticked when the asset says nothing, as in the game. The original shows it as off and saves that (51526, 54242).
@@ -79,7 +82,7 @@ original that would lose work or show something wrong. Numbers are lines of
 - Ships, items and public buildings: saving writes only what was changed, like farms, factories and products. The original writes everything its windows show: an unchanged ship lost its skin names and influence type, an item its traits without an amount ("PerkPolyglot") and its difficulty (always "Hard", 56656), a police or fire station its units, texts and cooldown. With another template all shown values are written, because the new template has others.
 - Values that an object takes from its template are shown as they are: heat range 18, storage 100 of the harbour warehouse, influence type of trade union and harbour office, rarity "Quest" and "Narrative", item type "Normal", stack 1 and price 100. The original shows 50, nothing, "None", "Common", "Specialist", 50 and 100000, and saves the last three into the item (56403): two of three items of the game would become specialists.
 - Item: the goods of a harbour activity stay in the pool of the game until they are changed; the original makes a new pool each time (57069).
-- Item, Ship, Public: an object without a description stays one; the original gives it a new, empty text.
+- An object without a description stays one in every editor; the original gives it a new text that is empty or says "Produces goods." (50883).
 - Public building: "Show decals offshore" shows whether the building has a ground. The original ticks the box for every building on water (60335) and so adds one when it is saved.
 - Ship: the reset buttons of the five trade limits reset their own field. In the original all five write into the first one (73552 ff.).
 - Ship: changes made in the text editor survive saving.

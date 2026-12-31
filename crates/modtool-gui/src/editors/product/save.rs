@@ -73,7 +73,7 @@ impl ProductApp {
                     kind: EditorKind::Product,
                     guid: &model.guid,
                     name: &model.name,
-                    description_guid: &model.description_guid,
+                    description_guid: model.saved_description_guid(),
                     description: &model.description,
                 },
             );
@@ -297,7 +297,7 @@ impl ProductApp {
             model.name.clone(),
             model.guid.clone(),
         )
-        .with_description(model.description.clone(), model.description_guid.clone())
+        .with_description(model.description.clone(), model.saved_description_guid())
         .with_region(region)
         .with_save_xml(bundle.xml.clone());
         export.modtool = bundle.modtool_data.clone();

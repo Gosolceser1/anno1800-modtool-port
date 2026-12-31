@@ -86,7 +86,7 @@ fn costs_inspects_slots_previews_modops_and_resolves_templates() {
             "product": "1010017",
             "amount": "5",
             "empty": false,
-            "inactive_amount": "2.5",
+            "inactive_amount": "2",
         })
     );
     assert_eq!(
@@ -115,10 +115,7 @@ fn costs_inspects_slots_previews_modops_and_resolves_templates() {
     assert!(xml.contains("<Ingredient>1010207</Ingredient>"), "{xml}");
     assert!(xml.contains("<Maintenance>"), "{xml}");
     assert!(xml.contains("<Product>1010017</Product>"), "{xml}");
-    assert!(
-        xml.contains("<InactiveAmount>2.5</InactiveAmount>"),
-        "{xml}"
-    );
+    assert!(xml.contains("<InactiveAmount>2</InactiveAmount>"), "{xml}");
     assert!(xml.contains("<Product>1010196</Product>"), "{xml}");
     assert!(xml.contains("<Amount>10</Amount>"), "{xml}");
     assert!(!xml.contains("<Amount>0</Amount>"), "{xml}");
@@ -144,7 +141,7 @@ fn costs_inspects_slots_previews_modops_and_resolves_templates() {
         "{stdout}"
     );
     assert!(
-        stdout.contains("<InactiveAmount>2.5</InactiveAmount>"),
+        stdout.contains("<InactiveAmount>2</InactiveAmount>"),
         "{stdout}"
     );
 

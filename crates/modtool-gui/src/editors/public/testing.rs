@@ -3,6 +3,11 @@
 use super::*;
 
 impl PublicApp {
+    /// Handle an event as if it came from the window.
+    pub fn test_event(&mut self, event: UiEvent) {
+        self.dispatch(event);
+    }
+
     pub fn test_form(&self) -> &NativeForm {
         &self.form
     }
