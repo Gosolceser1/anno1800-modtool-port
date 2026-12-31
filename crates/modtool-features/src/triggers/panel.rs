@@ -369,9 +369,9 @@ pub const PARTICIPANTS: [Participant; 14] = [
         quick_region: ParticipantRegion::Colony01,
     },
     Participant {
-        key: "Resident_Tourist",
+        key: "Resident_Tourist_atWork",
         friendly: "Tourist",
-        friendly_german: "Touristin",
+        friendly_german: "Tourist",
         workforce: Guid::new(132_723),
         residents: Guid::new(601_379),
         image: "data/ui/2kimages/main/3dicons/resident/icon_resident_tourist.png",
