@@ -426,9 +426,10 @@ impl Shipyard {
 }
 
 /// `LISTSHIPYARDMODS` (73503): the game's shipyards and those of the mods,
-/// given as `(GUID, template)`.
+/// given as `(GUID, template)`. 636 is the airship hangar of the Old World
+/// since the game gave 635 to the New World.
 pub fn list_shipyard_mods(mods: &[(String, String)]) -> Vec<String> {
-    let game = ["1010520", "1010521", "101277", "635", "112689"].map(str::to_owned);
+    let game = ["1010520", "1010521", "101277", "635", "636", "112689"].map(str::to_owned);
     let own = mods
         .iter()
         .filter(|(guid, template)| template == "Shipyard" && !game.contains(guid))

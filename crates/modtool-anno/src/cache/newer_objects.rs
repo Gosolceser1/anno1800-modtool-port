@@ -217,6 +217,29 @@ mod tests {
         }
     }
 
+    /// The game moved the finished airship hangar of the Old World from 635
+    /// to 636; the New World got stages of its own.
+    #[test]
+    fn airship_hangars_are_added_to_the_shipyards() {
+        let dir = tempfile::tempdir().unwrap();
+        let write = |file: &str, text: &[u8]| {
+            let path = dir.path().join(file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        };
+        for guid in ["636", "692", "693", "695"] {
+            write(&format!("_tAll/{guid} [Hangar].xml"), b"");
+        }
+        write("_tPublicShipyards/xml.list", b"635 [Hangar].xml\r\n");
+        write("_bMonument/xml.list", b"635 [Hangar].xml\r\n");
+        complete_lists(dir.path()).unwrap();
+        for folder in ["_tPublicShipyards", "_bMonument"] {
+            let list = fs::read_to_string(dir.path().join(folder).join("xml.list")).unwrap();
+            assert_eq!(list.lines().count(), 5, "{folder}: {list}");
+            assert!(list.contains("636 [Hangar].xml"), "{folder}: {list}");
+        }
+    }
+
     #[test]
     fn build_permit_farms_are_added_to_moderate_and_all_lists() {
         let dir = tempfile::tempdir().unwrap();
@@ -255,10 +278,7 @@ mod tests {
         complete_lists(dir.path()).unwrap();
         let list = fs::read_to_string(dir.path().join("_sShipsAirShip/xml.list")).unwrap();
         for guid in ships {
-            assert!(
-                list.contains(&format!("{guid} [Airship].xml")),
-                "{list}"
-            );
+            assert!(list.contains(&format!("{guid} [Airship].xml")), "{list}");
         }
     }
 

@@ -154,7 +154,9 @@ fn a_ship_takes_its_place_in_the_shipyard() {
 
     let mods = [("7", "Warehouse"), ("42", "Shipyard")].map(|(a, b)| (a.to_owned(), b.to_owned()));
     let yards = list_shipyard_mods(&mods);
-    assert_eq!((yards.len(), yards[5].as_str()), (6, "42"));
+    assert_eq!((yards.len(), yards[6].as_str()), (7, "42"));
+    // Both airship hangars: 635 is the New World's today, 636 the Old World's.
+    assert_eq!(yards[3..5], ["635", "636"]);
 }
 
 /// Saving a second time changes nothing, for every ship of the game.

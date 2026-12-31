@@ -241,8 +241,7 @@ fn missing_pool_lists_are_completed_and_find_triggers_resolves() {
         );
     }
     modtool_anno::cache::complete_lists(&root).expect("complete lists");
-    let items_list =
-        fs::read_to_string(root.join("_lAssets_Items/xml.list")).expect("items list");
+    let items_list = fs::read_to_string(root.join("_lAssets_Items/xml.list")).expect("items list");
     assert_eq!(items_list, "8394 [DLC12ItemsUnlockPool].xml\r\n");
     let default_list = fs::read_to_string(root.join("_lAssets/xml.list")).expect("default list");
     assert_eq!(
@@ -268,8 +267,7 @@ fn missing_pool_lists_are_completed_and_find_triggers_resolves() {
             (2_006, vec![g(1_654), g(2_011)]),
         ),
     ] {
-        let pools =
-            AssetPoolIndex::from_legacy_cache(&root, scope).expect("legacy pool cache");
+        let pools = AssetPoolIndex::from_legacy_cache(&root, scope).expect("legacy pool cache");
         let mut chooser = FirstCandidate;
         let outcome = store
             .find_triggers(
@@ -280,10 +278,7 @@ fn missing_pool_lists_are_completed_and_find_triggers_resolves() {
                 &mut chooser,
             )
             .expect("find triggers");
-        let TriggerFindOutcome::Resolved {
-            unlock, search, ..
-        } = outcome
-        else {
+        let TriggerFindOutcome::Resolved { unlock, search, .. } = outcome else {
             panic!("expected Resolved for {asset}, got {outcome:?}");
         };
         assert_eq!(unlock.expect("trigger").trigger_id, Some(g(trigger.0)));

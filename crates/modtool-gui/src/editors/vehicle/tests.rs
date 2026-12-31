@@ -205,7 +205,10 @@ fn war_airship_opens_and_finds_like_airship() {
     );
     app.test_set_export_root(&root);
     let request = app.build_create_mod_request().unwrap();
-    assert_eq!(request.export.editor, modtool_mods::compiler::LegacyEditor::Vehicle);
+    assert_eq!(
+        request.export.editor,
+        modtool_mods::compiler::LegacyEditor::Vehicle
+    );
     let built = modtool_features::export::build_mod(&request.export).unwrap();
     let pickup_root = dir.path().join("pickup");
     let layout = modtool_features::modmanager::PickupLayout::new(&pickup_root)
