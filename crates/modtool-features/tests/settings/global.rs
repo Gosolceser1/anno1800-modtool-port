@@ -334,6 +334,8 @@ fn global_save_encodes_toggles_islands_fleets_and_merges_duplicate_cargo() {
         "GUID=\"142078,142000",
         "GUID=\"140393\"",
         "GUID=\"140401\"",
+        "GUID=\"8489\"",
+        "GUID=\"8495\"",
         "GUID=\"140394\"",
         "GUID=\"141000\"",
         "StartShips/TradeFleet/Ships",
@@ -372,10 +374,10 @@ fn global_save_encodes_toggles_islands_fleets_and_merges_duplicate_cargo() {
         "<ModOp Type=\"remove\" GUID=\"141652,141643,141651,141619,141620,141621,141626,141622,141645,141644,141616,141646,141654,141617,141804,141618,142520,141653,141649,141805,141648,141650,141679,141623\" Path=\"/Values/RandomIsland/IslandRegion | /Values/RandomIsland/IslandDifficulty | /Values/RandomIsland/IslandType\" />\r\n"
     ));
     assert!(xml.contains(
-        "<ModOp Type=\"remove\" GUID=\"142078,142000,142001,142002,142003,142004,142005,142006,142007,142158,142130\" Path=\"/Values/RandomIsland/IslandRegion | /Values/RandomIsland/IslandDifficulty | /Values/RandomIsland/IslandType\" />\r\n"
+        "<ModOp Type=\"remove\" GUID=\"142078,142000,142001,142002,142003,142004,142005,142006,142007,142158,142130,6070,6071,6072,6073,6077,6078,6079\" Path=\"/Values/RandomIsland/IslandRegion | /Values/RandomIsland/IslandDifficulty | /Values/RandomIsland/IslandType\" />\r\n"
     ));
 
-    // Southern island add ModOps: 9 normal + 2 with AllowedGameType.
+    // Southern island add ModOps: 16 normal + 2 with AllowedGameType.
     assert!(xml.contains(
         "<ModOp Type=\"add\" GUID=\"140393\" Path=\"/Values/RandomIsland\">\r\n    <IslandRegion>Colony01</IslandRegion>\r\n    <IslandDifficulty>Normal;Hard</IslandDifficulty>\r\n    <IslandType>Normal;Starter</IslandType>\r\n  </ModOp>\r\n"
     ));

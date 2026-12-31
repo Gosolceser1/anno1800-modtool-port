@@ -62,16 +62,20 @@ pub struct Scene {
 impl Scene {
     /// Reads `file` and what it needs from the `modgraphics` folder. A missing
     /// file gives an empty scene, a missing mesh or picture is left out.
-    pub fn load(file: &Path, modgraphics: &Path) -> Self {
+    /// `fetch` is called before a file is read, so that it can be made.
+    pub fn load(file: &Path, modgraphics: &Path, fetch: &dyn Fn(&Path)) -> Self {
         let mut loader = Loader {
             folder: modgraphics,
+            fetch,
             scene: Self::default(),
             meshes: HashMap::new(),
             textures: HashMap::new(),
             configs: HashMap::new(),
         };
+        fetch(file);
         if let Some(text) = read_text(file) {
             loader.config(&text, &IDENTITY, 0);
+            fetch(&file.with_extension("ifo"));
             loader.scene.size = tiles(&file.with_extension("ifo")).unwrap_or_default();
         }
         loader.scene
@@ -80,6 +84,7 @@ impl Scene {
 
 struct Loader<'a> {
     folder: &'a Path,
+    fetch: &'a dyn Fn(&Path),
     scene: Scene,
     meshes: HashMap<String, Option<usize>>,
     textures: HashMap<String, Option<usize>>,
@@ -142,17 +147,22 @@ impl Loader<'_> {
     }
 
     fn config_text(&mut self, name: &str) -> Option<Rc<str>> {
-        let folder = self.folder;
+        let (file, fetch) = (self.folder.join(name), self.fetch);
         self.configs
             .entry(name.to_lowercase())
-            .or_insert_with(|| read_text(&folder.join(name)).map(Rc::from))
+            .or_insert_with(|| {
+                fetch(&file);
+                read_text(&file).map(Rc::from)
+            })
             .clone()
     }
 
     fn mesh(&mut self, name: &str) -> Option<usize> {
-        let (folder, meshes) = (self.folder, &mut self.scene.meshes);
+        let (file, fetch) = (self.folder.join(name), self.fetch);
+        let meshes = &mut self.scene.meshes;
         *self.meshes.entry(name.to_lowercase()).or_insert_with(|| {
-            let mesh = read_rdm(&fs::read(folder.join(name)).ok()?)?;
+            fetch(&file);
+            let mesh = read_rdm(&fs::read(&file).ok()?)?;
             meshes.push(mesh);
             Some(meshes.len() - 1)
         })
@@ -165,11 +175,15 @@ impl Loader<'_> {
         if !["dds", "psd", "png"].contains(&kind) {
             return None;
         }
-        let (folder, textures) = (self.folder, &mut self.scene.textures);
+        let (folder, fetch) = (self.folder, self.fetch);
+        let textures = &mut self.scene.textures;
         *self.textures.entry(name.to_lowercase()).or_insert_with(|| {
             let file = (0..5)
                 .map(|level| folder.join(format!("{stem}_{level}.dds")))
-                .find(|file| file.is_file())
+                .find(|file| {
+                    fetch(file);
+                    file.is_file()
+                })
                 .unwrap_or_else(|| folder.join(format!("{stem}.dds")));
             textures.push(crate::dds::decode_dds_rgba(&fs::read(file).ok()?, 0).ok()?);
             Some(textures.len() - 1)
@@ -518,7 +532,7 @@ mod tests {
             "<Info><BuildBlocker><Position><xf>-1.5</xf><zf>2</zf></Position></BuildBlocker></Info>",
         )
         .unwrap();
-        let scene = Scene::load(&dir.path().join("main.cfg"), dir.path());
+        let scene = Scene::load(&dir.path().join("main.cfg"), dir.path(), &|_| {});
         assert_eq!(scene.size, (3, 4));
         assert_eq!(scene.meshes.len(), 1);
         // The file names itself, which ends at some depth.
@@ -527,7 +541,7 @@ mod tests {
             point(&scene.parts[0].matrix, [1.0, 0.0, 0.0]),
             [1.0, 0.0, -14.0]
         );
-        let missing = Scene::load(&dir.path().join("none.cfg"), dir.path());
+        let missing = Scene::load(&dir.path().join("none.cfg"), dir.path(), &|_| {});
         assert!(missing.parts.is_empty());
     }
 }

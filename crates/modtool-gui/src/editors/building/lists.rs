@@ -1,8 +1,8 @@
 //! Fixed lists of the original and the entries of the choice boxes.
 
-use std::fs;
 use std::path::Path;
 
+use crate::data::load_helpers::effect_lists_of;
 use modtool_features::triggers::{PARTICIPANTS, Participant};
 
 use super::model::BuildingKind;
@@ -243,31 +243,10 @@ pub fn effect_rows_for(
     texts: &GameTexts,
     _lang: Lang,
 ) -> Vec<[String; 2]> {
-    let mut rows = Vec::new();
-    let Some(editor_files) = editor_files else {
-        return rows;
-    };
-    let Ok(entries) = fs::read_dir(editor_files.join("_lEffects")) else {
-        return rows;
-    };
-    let needle = format!("<GUID>{object_guid}</GUID>");
-    for entry in entries.flatten() {
-        let name = entry.file_name().to_string_lossy().to_string();
-        if !name.ends_with(".xml") {
-            continue;
-        }
-        let Ok(contents) = modtool_core::autoit::read_text(entry.path()) else {
-            continue;
-        };
-        if contents.contains(&needle) {
-            let stem = name.trim_end_matches(".xml").to_owned();
-            let id = stem.split(" [").next().unwrap_or(&stem).trim().to_owned();
-            if !rows.iter().any(|row: &[String; 2]| row[1] == id) {
-                rows.push([texts.text_for_id(&id), id]);
-            }
-        }
-    }
-    rows
+    effect_lists_of(editor_files, object_guid)
+        .into_iter()
+        .map(|id| [texts.text_for_id(&id), id])
+        .collect()
 }
 
 /// The ModOps document of `SAVEFARM` (54053) / `SAVEFACTORY7` (53456) around

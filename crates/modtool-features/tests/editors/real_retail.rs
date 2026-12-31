@@ -285,20 +285,25 @@ fn real_retail_region_assets_feed_fertility_matrix() {
     let (_, shipped_fix) = read_shipped_region_docs(&app);
     let checks = fert_update(&docs, Some(&shipped_fix)).expect("update from live Region assets");
     let counts: [usize; 4] = std::array::from_fn(|tab| {
-        (0..28)
+        (0..FERTILITY_ROWS)
             .filter(|row| checks.get(tab, *row) != FertilityCheck::Unchecked)
             .count()
     });
-    // 5000001 lists 6250/6251 in addition to the 9 editable fertilities.
-    assert_eq!(counts, [7, 9, 6, 7]);
+    assert_eq!(counts, [7, 11, 6, 7]);
     assert_eq!(checks.get(3, 14), FertilityCheck::Irrigation);
     let names = real_names();
     let outcome = fert_save(&checks, &mut docs, &names).expect("save live Region assets");
     for (doc, ordered) in docs.iter().zip(&ordered) {
         assert_eq!(&allowed_list(doc), ordered);
     }
+    // The shipped files are older than herbs and orchids.
+    let (newer, known): (Vec<_>, Vec<_>) =
+        normalize_farm_fix_regions(farm_fix_signature(&parse(&outcome.farm_fix)))
+            .into_iter()
+            .partition(|modop| ["5464", "5815"].contains(&modop.0.as_str()));
+    assert_eq!(newer.len(), 8);
     assert_eq!(
-        normalize_farm_fix_regions(farm_fix_signature(&parse(&outcome.farm_fix))),
+        known,
         normalize_farm_fix_regions(farm_fix_signature(&shipped_fix)),
         "live Region assets produce the same farm-fix as shipped fertility files"
     );

@@ -27,20 +27,6 @@ pub const CACHE_FILE_NAME: &str = "guids.cache";
 pub const ASSETS_XML_RELATIVE: &str = "data/config/export/main/asset/assets.xml";
 /// Localized text folder inside a mod.
 pub const GUI_TEXTS_RELATIVE: &str = "data/config/gui";
-/// `$G_LANGUAGE_TEXTFILES` (source 38954).
-pub const LANGUAGE_TEXT_FILES: [&str; 11] = [
-    "texts_english.xml",
-    "texts_german.xml",
-    "texts_french.xml",
-    "texts_italian.xml",
-    "texts_chinese.xml",
-    "texts_japanese.xml",
-    "texts_korean.xml",
-    "texts_polish.xml",
-    "texts_russian.xml",
-    "texts_spanish.xml",
-    "texts_taiwanese.xml",
-];
 
 /// Errors from GUID-manager file operations.
 #[derive(Debug, thiserror::Error)]

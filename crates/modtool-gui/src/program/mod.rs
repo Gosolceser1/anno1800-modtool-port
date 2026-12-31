@@ -2,6 +2,7 @@
 
 pub mod app;
 pub(crate) mod extract;
+pub(crate) mod game_models;
 pub(crate) mod language_ui;
 pub mod loading_screen;
 pub mod paths;

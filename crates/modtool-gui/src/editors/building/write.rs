@@ -3,7 +3,7 @@
 //! moves to the end of its parent.
 
 use modtool_core::asset_xml::{Document, XmlError};
-use modtool_core::autoit::autoit_int;
+use modtool_core::autoit::{autoit_int, typed_number};
 use modtool_features::costs::idle_upkeep;
 use modtool_features::triggers::PARTICIPANTS;
 
@@ -432,11 +432,11 @@ impl BuildingModel {
             }
             let group = format!("{FACTORS}/{}", field.group);
             document.delete_node(&format!("{group}/{}", field.element))?;
-            if !value.is_empty() {
+            if let Some(value) = typed_number(value) {
                 ensure_node(document, VALUES, "IncidentInfectable")?;
                 ensure_node(document, INFECTABLE, "IncidentInfectionChanceFactors")?;
                 ensure_node(document, FACTORS, field.group)?;
-                document.create_child_node(&group, field.element, value)?;
+                document.create_child_node(&group, field.element, &value)?;
             }
         }
         Ok(())

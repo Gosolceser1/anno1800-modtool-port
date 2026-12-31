@@ -25,7 +25,7 @@ fn region_modops(region_id: &str, fertilities: &[&str]) -> String {
 
 fn synthetic_fertility_docs() -> Vec<Document> {
     vec![
-        parse(&region_modops("5000000", &["1010569", "1010571", "6250"])),
+        parse(&region_modops("5000000", &["1010569", "1010571", "6252"])),
         parse(&region_modops("5000001", &["120040", "6250"])),
         parse(&region_modops("160001", &["114236", "115264"])),
         parse(&region_modops(
@@ -54,7 +54,9 @@ fn fertility_tables() {
     assert_eq!(fert_get_check_pos("1010569"), Some(0));
     assert_eq!(fert_get_check_pos("1010571"), Some(2));
     assert_eq!(fert_get_check_pos("120017"), Some(27));
-    assert_eq!(fert_get_check_pos("6250"), None);
+    assert_eq!(fert_get_check_pos("6250"), Some(28));
+    assert_eq!(fert_get_check_pos("6251"), Some(29));
+    assert_eq!(fert_get_check_pos("6252"), None);
     assert_eq!(
         fert_get_check_pos(" 1010273 "),
         None,
@@ -94,7 +96,8 @@ fn fertility_update_and_save_patch_regions_and_build_farm_fix() {
     assert_eq!(checks.get(3, 19), FertilityCheck::Irrigation);
     assert_eq!(checks.get(3, 15), FertilityCheck::Checked);
     assert_eq!(checks.get(3, 21), FertilityCheck::Checked);
-    // Unknown fertility 6250/6251 are ignored; missing docs are skipped.
+    assert_eq!(checks.get(1, 28), FertilityCheck::Checked);
+    // Missing docs are skipped.
     let partial = fert_update(&docs[..2], None).expect("partial update");
     assert_eq!(partial.get(2, 13), FertilityCheck::Unchecked);
     assert_eq!(partial.get(3, 14), FertilityCheck::Unchecked);
@@ -131,7 +134,7 @@ fn fertility_update_and_save_patch_regions_and_build_farm_fix() {
     assert_eq!(
         emitted,
         vec![
-            "1010273", "1010270", "1010274", "114490", "114492", "114488", "101280"
+            "1010273", "1010270", "1010274", "114490", "114492", "114488", "101280", "5464"
         ]
     );
     let fix = &parse(&outcome.farm_fix);
@@ -142,7 +145,7 @@ fn fertility_update_and_save_patch_regions_and_build_farm_fix() {
         "farm-fix keeps the XML declaration"
     );
     let modops: Vec<NodeId> = fix.children_named(root, "ModOp").collect();
-    assert_eq!(modops.len(), 7 * 4);
+    assert_eq!(modops.len(), 8 * 4);
     let signature = farm_fix_signature(fix);
     // First field: 1010273, no irrigation, FARM_FIELD_REGIONS constant.
     assert_eq!(signature[0].0, "1010273");
@@ -188,7 +191,7 @@ fn fertility_update_and_save_patch_regions_and_build_farm_fix() {
         "{comment_texts:?}"
     );
     assert!(comment_texts.iter().any(|text| text == "Potato Field"));
-    assert_eq!(comment_texts.len(), 7);
+    assert_eq!(comment_texts.len(), 8);
     assert!(
         outcome.farm_fix.starts_with(
             "<?xml version=\"1.0\"?>\r\n<ModOps>\r\n<!-- Potato Field -->\r\n  <ModOp GUID="
@@ -209,8 +212,8 @@ fn fertility_update_and_save_patch_regions_and_build_farm_fix() {
     changed_checks.set(3, 14, FertilityCheck::Checked);
     changed_checks.set(3, 21, FertilityCheck::Unchecked);
     let outcome = fert_save(&changed_checks, &mut docs, &names).expect("fert_save changed");
-    assert_eq!(allowed_list(&docs[0]), vec!["6250", "1010571", "114343"]);
-    assert_eq!(allowed_list(&docs[1]), vec!["6250", "1010569", "120040"]);
+    assert_eq!(allowed_list(&docs[0]), vec!["6252", "1010571", "114343"]);
+    assert_eq!(allowed_list(&docs[1]), vec!["1010569", "120040", "6250"]);
     assert_eq!(allowed_list(&docs[2]), vec!["114236", "115264"]);
     assert_eq!(allowed_list(&docs[3]), vec!["114343", "114345", "114352"]);
     // Region strings and irrigation for the modified state.
@@ -246,7 +249,7 @@ fn fertility_update_and_save_patch_regions_and_build_farm_fix() {
     assert!(!partial_outcome.irrigation[14]);
     assert_eq!(
         allowed_list(&partial_docs[0]),
-        vec!["6250", "1010569", "1010571"]
+        vec!["6252", "1010569", "1010571"]
     );
 
     // A region document without AllowedFertilities errors only when it would

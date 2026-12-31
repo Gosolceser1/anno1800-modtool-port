@@ -127,6 +127,11 @@ impl Skin {
                     .child_text(item, "FileName")
                     .and_then(|path| safe_path(&path))
                     .and_then(|path| path.rsplit_once('/').map(|(folder, _)| folder.to_owned()));
+                if let Some(folder) = &folder
+                    && !folders.contains(folder)
+                {
+                    crate::program::game_models::fetch(&graphics_root.join(folder));
+                }
                 if let Some(folder) = folder
                     && !folders.contains(&folder)
                     && graphics_root.join(&folder).is_dir()

@@ -1,11 +1,11 @@
 //! The program: which editor is open, and changing from one to the next
 //! (`_MAINLOOP` 43284, `LOADOBJECT` 72105, `RELOADAPP` 65744).
 
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use modtool_features::object_files::names_starting_with;
 use windows_sys::Win32::Foundation::HWND;
 
 use crate::data::quick_files;
@@ -123,16 +123,10 @@ pub(crate) fn template_for_guid(
 
 fn template_from_tall(editor_files: Option<&Path>, guid: &str) -> Option<String> {
     let dir = editor_files?.join("_tAll");
-    let entries = fs::read_dir(&dir).ok()?;
-    let prefix = format!("{guid} [");
-    let mut paths: Vec<PathBuf> = entries
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| {
-            path.file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| name.starts_with(&prefix) && name.ends_with(".xml"))
-        })
+    let mut paths: Vec<PathBuf> = names_starting_with(&dir, &format!("{guid} ["))
+        .into_iter()
+        .filter(|name| name.ends_with(".xml"))
+        .map(|name| dir.join(name))
         .collect();
     paths.sort();
     for path in paths {

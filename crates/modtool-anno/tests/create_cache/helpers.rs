@@ -31,7 +31,7 @@ fn copy_tree_matches_copy_all_overwrite_rules() {
     write_str(&source, "nested/inner.txt", "inner v1");
 
     let mut diagnostics = Vec::new();
-    let first = copy_tree(&source, &target, false, &mut diagnostics);
+    let first = copy_tree(&source, &target, false, |_| {}, &mut diagnostics);
     assert_eq!(first.files_copied, 2);
     assert_eq!(first.files_skipped_existing, 0);
     assert_eq!(
@@ -46,7 +46,7 @@ fn copy_tree_matches_copy_all_overwrite_rules() {
     // Modify the source and copy again without force: nothing is overwritten.
     write_str(&source, "top.txt", "top v2");
     write_str(&source, "nested/inner.txt", "inner v2");
-    let second = copy_tree(&source, &target, false, &mut diagnostics);
+    let second = copy_tree(&source, &target, false, |_| {}, &mut diagnostics);
     assert_eq!(second.files_copied, 0);
     assert_eq!(second.files_skipped_existing, 2);
     assert_eq!(
@@ -62,7 +62,7 @@ fn copy_tree_matches_copy_all_overwrite_rules() {
     // top-level files (the C# passed force_model_copy only to recursion).
     write_str(&source, "top.txt", "top v3");
     write_str(&source, "nested/inner.txt", "inner v3");
-    let third = copy_tree(&source, &target, true, &mut diagnostics);
+    let third = copy_tree(&source, &target, true, |_| {}, &mut diagnostics);
     assert_eq!(third.files_copied, 2);
     assert_eq!(third.files_skipped_existing, 0);
     assert_eq!(

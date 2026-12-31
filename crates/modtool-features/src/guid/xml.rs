@@ -117,7 +117,7 @@ pub(super) fn gui_texts_files(gui_dir: &Path) -> Vec<PathBuf> {
         return Vec::new();
     }
     let mut found: Vec<PathBuf> = Vec::new();
-    for name in LANGUAGE_TEXT_FILES {
+    for name in crate::translation::GAME_TEXT_FILES {
         let path = gui_dir.join(name);
         if path.is_file() {
             found.push(path);

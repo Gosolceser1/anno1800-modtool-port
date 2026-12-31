@@ -1,12 +1,15 @@
 //! What the loaders of several editors have in common.
 
-use modtool_features::object_files::find_by_id;
+use std::fs;
 use std::path::{Path, PathBuf};
 
+use modtool_anno::kept_files::KeptFiles;
 use modtool_core::autoit::autoit_int;
+use modtool_features::object_files::find_by_id;
 
 use crate::data::loader::LoadedCatalog;
 use crate::data::texts::GameTexts;
+use crate::editors::product::parse_list_file_name;
 use crate::ui::form::COL_YELLOW;
 use crate::ui::native::NativeForm;
 
@@ -98,6 +101,34 @@ pub fn usage_lists(
                 .map(|weight| weight.trim().to_owned()),
             guid: guid_of_list,
         });
+    }
+    lists
+}
+
+/// `GETEFFECTLISTS` (47450): the effect lists in `_lEffects` that contain the object.
+pub fn effect_lists_of(editor_files: Option<&Path>, object_guid: &str) -> Vec<String> {
+    static EFFECTS: KeptFiles<String> = KeptFiles::new();
+    let folder = editor_files.map(|editor_files| editor_files.join("_lEffects"));
+    let Some(entries) = folder.and_then(|folder| fs::read_dir(folder).ok()) else {
+        return Vec::new();
+    };
+    let mut files: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
+    files.retain(|file| file.to_string_lossy().ends_with(".xml"));
+    let contents = EFFECTS.get(
+        &files,
+        |_| {},
+        |file| modtool_core::autoit::read_text(file).map_err(|error| error.to_string()),
+    );
+    let needle = format!("<GUID>{object_guid}</GUID>");
+    let mut lists = Vec::new();
+    for (file, contents) in files.iter().zip(contents) {
+        let name = file.file_name().unwrap_or_default().to_string_lossy();
+        if contents.is_ok_and(|contents| contents.contains(&needle))
+            && let Some((guid, _)) = parse_list_file_name(&name)
+            && !lists.contains(&guid)
+        {
+            lists.push(guid);
+        }
     }
     lists
 }

@@ -220,8 +220,8 @@ impl AssetPoolIndex {
         Self::from_legacy_cache_with(editor_files_root, scope, &mut |_, _| {})
     }
 
-    /// Like [`Self::from_legacy_cache`]; `progress` gets the percentage and the
-    /// name of every file (`_PROGRESSSET` in 63131).
+    /// Like [`Self::from_legacy_cache`]; `progress` gets the percentage and
+    /// the name of a file (`_PROGRESSSET` in 63131), unless all are known.
     pub fn from_legacy_cache_with(
         editor_files_root: &Path,
         scope: AssetPoolScope,
@@ -236,68 +236,46 @@ impl AssetPoolIndex {
         let list_text = modtool_core::autoit::decode_text(&list_bytes);
         let all_dir = editor_files_root.join("_tAll");
         let mut index = Self::default();
-        let count = list_text.lines().count().max(1);
-        for (line_index, line) in list_text.lines().enumerate() {
+        let mut files = Vec::new();
+        for line in list_text.lines() {
             // Some lists hold the names as they stand in XML.
-            let name = &line.trim().replace("&amp;", "&");
+            let name = line.trim().replace("&amp;", "&");
             if name.is_empty() {
                 continue;
             }
-            progress(100 * (line_index + 1) / count, name);
             if name.contains('/') || name.contains('\\') || name == "." || name == ".." {
                 index
                     .warnings
                     .push(format!("unsafe asset-pool filename {name:?} skipped"));
                 continue;
             }
-            let Some(prefix) = name.split(' ').next() else {
-                continue;
-            };
-            let Some(id) = parse_guid_text(prefix) else {
-                index.warnings.push(format!(
+            match name.split(' ').next().and_then(parse_guid_text) {
+                Some(id) => files.push((id, name)),
+                None => index.warnings.push(format!(
                     "asset-pool file {name:?} has no numeric IDFROMFILENAME prefix; skipped"
-                ));
-                continue;
-            };
-            let pool_path = all_dir.join(name);
-            let bytes = match fs::read(&pool_path) {
-                Ok(bytes) => bytes,
-                Err(error) => {
-                    index.warnings.push(format!(
-                        "asset-pool file {} could not be read: {error}",
-                        pool_path.display()
-                    ));
-                    continue;
-                }
-            };
-            let source = pool_path.display().to_string();
-            let document = match parse_well_formed_bytes(&bytes, &source) {
-                Ok(document) => document,
-                Err(error) => {
-                    index
-                        .warnings
-                        .push(format!("asset-pool file {source} skipped: {error}"));
-                    continue;
-                }
-            };
-            let mut members = Vec::new();
-            for pool_node in all_element_nodes(&document)
-                .into_iter()
-                .filter(|&node| document.name(node) == Some("AssetPool"))
-            {
-                members.extend(collect_pool_members(
-                    &document,
-                    pool_node,
-                    &mut index.warnings,
-                ));
+                )),
             }
-            let asset_name = first_standard_name(&document);
-            index.pools.push(AssetPoolEntry {
-                id,
-                name: asset_name,
-                source_file: Some(name.to_owned()),
-                members,
-            });
+        }
+        let paths: Vec<_> = files.iter().map(|(_, name)| all_dir.join(name)).collect();
+        let count = files.len().max(1);
+        let status = |done: usize| {
+            let name = files.get(done).or(files.last());
+            progress(100 * done / count, name.map_or("", |(_, name)| name));
+        };
+        let pools = POOL_FILES.get(&paths, status, read_pool_file);
+        for ((id, name), pool) in files.iter().zip(pools) {
+            match pool {
+                Ok(pool) => {
+                    index.warnings.extend(pool.warnings.iter().cloned());
+                    index.pools.push(AssetPoolEntry {
+                        id: *id,
+                        name: pool.name.clone(),
+                        source_file: Some(name.clone()),
+                        members: pool.members.clone(),
+                    });
+                }
+                Err(error) => index.warnings.push(error),
+            }
         }
         Ok(index)
     }
@@ -326,6 +304,45 @@ impl AssetPoolIndex {
             requested: guid,
             pool_ids,
         }
+    }
+}
+
+static POOL_FILES: KeptFiles<PoolFile> = KeptFiles::new();
+
+/// An asset-pool file of `_tAll`.
+struct PoolFile {
+    name: Option<String>,
+    members: Vec<Guid>,
+    warnings: Vec<String>,
+}
+
+fn read_pool_file(path: &Path) -> Result<PoolFile, String> {
+    let source = path.display().to_string();
+    let bytes = fs::read(path)
+        .map_err(|error| format!("asset-pool file {source} could not be read: {error}"))?;
+    let document = parse_well_formed_bytes(&bytes, &source)
+        .map_err(|error| format!("asset-pool file {source} skipped: {error}"))?;
+    let (mut members, mut warnings) = (Vec::new(), Vec::new());
+    for node in all_element_nodes(&document) {
+        if document.name(node) == Some("AssetPool") {
+            members.extend(collect_pool_members(&document, node, &mut warnings));
+        }
+    }
+    Ok(PoolFile {
+        name: first_standard_name(&document),
+        members,
+        warnings,
+    })
+}
+
+/// Reads the files of [`TriggerCacheStore::find_triggers`] before they are
+/// needed.
+pub fn read_ahead(editor_files_root: &Path) {
+    for scope in [AssetPoolScope::Default, AssetPoolScope::Items] {
+        let _ = AssetPoolIndex::from_legacy_cache(editor_files_root, scope);
+    }
+    if let Ok(files) = TriggerCacheStore::new(editor_files_root).trigger_definition_files() {
+        read_trigger_files(&files);
     }
 }
 

@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use modtool_core::asset_xml::Document;
 use modtool_features::export::{ExportLayout, ModToolData, ModelRequest, SaveXml};
+use modtool_features::object_files::names_starting_with;
 use modtool_features::settings::Settings;
 
 use crate::data::loader::LoadedCatalog;
@@ -176,14 +177,11 @@ pub(crate) fn model_path_for_guid(
 fn cached_model_file(editor_files: Option<&Path>, model_guid: &str) -> Option<String> {
     let editor_files = editor_files?;
     let dir = editor_files.join("_tAll");
-    let entries = fs::read_dir(&dir).ok()?;
-    let prefix = format!("{model_guid} [");
-    for entry in entries.flatten() {
-        let name = entry.file_name().to_string_lossy().to_string();
-        if !name.starts_with(&prefix) || !name.ends_with(".xml") {
+    for name in names_starting_with(&dir, &format!("{model_guid} [")) {
+        if !name.ends_with(".xml") {
             continue;
         }
-        let Ok(contents) = modtool_core::autoit::read_text(entry.path()) else {
+        let Ok(contents) = modtool_core::autoit::read_text(dir.join(name)) else {
             continue;
         };
         let mut inside_object = false;
@@ -225,7 +223,10 @@ pub(crate) fn attach_export_model(
     let normalized = model.replace('\\', "/");
     let custom = normalized.contains("modgraphics");
     let relative = normalized.replace("modgraphics", "graphics");
-    let source = Some(app_root.join("modgraphics")).filter(|root| root.join(&relative).is_file());
+    let graphics = app_root.join("modgraphics");
+    crate::program::game_models::fetch(&graphics.join(&relative));
+    crate::program::game_models::fetch(&graphics.join(&relative).with_extension("ifo"));
+    let source = Some(graphics).filter(|root| root.join(&relative).is_file());
     // 53150: `$ODICTCFG` holds the models of the game's own objects.
     request.install.model_is_original = is_game_model(app_root, &normalized).unwrap_or(!custom);
     if source.is_none() && !custom {

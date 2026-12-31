@@ -59,6 +59,7 @@ original that would lose work or show something wrong. Numbers are lines of
 - Construction menu preview: a right click on the tile that shows the building itself keeps the chosen entry. The original then names the building as the entry to replace, so it would replace itself (52415). A right click on an empty tile names the chosen entry too, the original names none. The tile that shows the building does not carry the small symbol of the entry below it.
 - Clone farm field: no `Locked` inside actions (57932); `modtool.tag` names the type; the window stays open when nothing is selected.
 - Fertility: the lists of the regions come from the installed game. The original starts with its files of May 2022 (58200) and replaces the whole list of a region, so that every fertility mod takes herbs and orchids (6250, 6251) from the New World and the goods of the last DLC cannot be grown.
+- Fertility: herbs and orchids (6250, 6251) have boxes of their own in an eighth row, with their fields 5464 and 5815; the rows stand 21 instead of 24 pixels apart. The original does not know them (58733).
 - Fertility: cancelling "Create mod" keeps the irrigation. The original empties `000000 [FarmFix].xml` (58044) before it asks for the name (58045); after Cancel the Enbesa page shows the irrigated goods as only ticked when the window is opened again.
 - Fertility: saving stops with a message when the file of a region is missing or broken. The original reports it and saves the rest (58058).
 - Construction menu preview: the menu of a loaded object is shown at once; the original shows it after the first click in the window (67527).
@@ -86,9 +87,11 @@ original that would lose work or show something wrong. Numbers are lines of
 - Public: the "?" next to the regions opens the help; in the original it has no function there (only 71906 and 72446).
 - Public: the ID button offers the known IDs; in the original it has no function (the other editors handle it in 71689, 72026 and 72473).
 - Factory: an empty participant changes nothing (the original adds a row without GUID); the tip of the chain buttons shows the region.
+- "Remove rivers: New World" in the start options also knows the seven river islands of the last DLC (6070 to 6079) and their islands without a river (65400, 65403).
 
 ## Item and Ship
 
+- Item: the type "None" and the action "SONARPING" of the game can be chosen, too (62478, 72736).
 - Item: no trigger is written for objects of the game (56382).
 - Item: the chances of the trade goods of the game are kept (the original sets them all to 20); values without a field in the window are kept, too.
 - Item: "Old Nate" is not listed as an origin of the items he crafts; his two boxes show it. The original lists him by mistake (the list of 50059 is not emptied before 50069) and then saves an entry for a reward pool that he (117422) does not have.
@@ -124,10 +127,14 @@ original that would lose work or show something wrong. Numbers are lines of
 - MOD Manager: the description of the mod chosen before does not stay, so it cannot be saved into another mod; it asks before it replaces an inactive copy, the original leaves it out without a word.
 - Mod packages: asks before a file is replaced, refuses archives with unsafe paths, numbers used twice get new ones.
 - Rarity, allocation, action, category, level, placement or path planner that the lists do not have (for example 86 items with "Quest" or "Narrative" and 52 products): the port shows the real value as a row of its own and saves it. The original adds the row but keeps the selection of the object before, and saves that over the real value; the placement of a ship is even emptied (49652-49665, 50526-50538, 59503).
+- Expedition morale, price of a product and the incident values of the extras window: only numbers are written, "0,5" as 0.5. The original writes any text, and an empty `BaseMorale` for an empty field (56072, 56641, 59532).
 - Demand: after every refresh the values of the selected residents are shown. The original selects the first row but shows the amount of the last one, for Tourists also without the factor 20 (50347-50366); a save then writes it to the wrong residents.
-
+- Demand: Artista (5403) excludes demands requiring the third hacienda quarter 6086 from the supply sum, like 24792/24793; the original checks only 24792/24793 (50319-50320), so today's two 6086 items (20 each) raise 40/40 to 80/40.
 ## Files
 
+- A mod gets its texts in all 13 languages of the game. The original leaves out Brazilian and Portuguese, which came later (38954).
+- The search field of the load window starts 0.3 seconds after the last key, not one second (46751).
+- The first start unpacks only the game data and the icons before the program opens. The models (22 GB) follow in the background; a model that is needed earlier is unpacked at once. The list of the open ones is `modgraphics\not_unpacked.txt`. As in the original, a mod's model does not replace one of the game.
 - Production chains: a building lists each chain once and uses the current file from `_tAll` instead of an old-named leftover; the original appends every file found by `GETPRODCHAIN`, so 23 old leftovers list the same chain twice [47567-47586].
 - The split of the game files keeps values that `AssetSplit.exe` loses: it replaces the first `<Item>` instead of the numbered one, for example the first accuracy of 62 ships.
 - `CreateCache.exe` compares numbers by "contains" and so drops some; the port compares them as a whole.

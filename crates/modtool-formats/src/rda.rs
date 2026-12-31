@@ -562,6 +562,10 @@ pub struct RdaReader<'a> {
 }
 
 impl<'a> RdaReader<'a> {
+    pub fn archive(&self) -> &'a RdaArchive {
+        self.archive
+    }
+
     /// Read and decode one entry into a new buffer.
     pub fn read_entry(&mut self, index: usize) -> Result<Vec<u8>, RdaError> {
         let archive = self.archive;

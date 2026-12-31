@@ -40,7 +40,7 @@ impl FertilityCheck {
 }
 
 /// `$CFERTILITIES[10][64]` (58734) restricted to the four region tabs and the
-/// 28 rows of `$FERTGUIDS`.
+/// rows of `$FERTGUIDS`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct FertilityChecks {
     /// `tabs[region]`, region 0 = Moderate (`5000000`), 1 = Colony01
@@ -63,7 +63,7 @@ impl FertilityChecks {
         }
     }
 
-    /// Read one checkbox (`region` 0..4, `row` 0..28).
+    /// Read one checkbox (`region` 0..4, `row` 0..30).
     pub fn get(&self, region: usize, row: usize) -> FertilityCheck {
         self.tabs
             .get(region)
@@ -83,7 +83,7 @@ impl FertilityChecks {
 }
 
 /// `FERTGETCHECKPOS($ID)` (58140–58148): row index of a fertility GUID in
-/// `$FERTGUIDS`, or `None` when it is not one of the 28 editable fertilities.
+/// `$FERTGUIDS`, or `None` when it is not one of the editable fertilities.
 ///
 /// Deviation 13: 0-based `Option<usize>` instead of AutoIt's 1-based
 /// `Return $T` / `Return 0` sentinel.
@@ -159,8 +159,8 @@ fn farm_fix_requires_irrigation(farm_fix: Option<&Document>, field_guid: &str) -
 /// for the row's `$FERTFIELDS` mirror; `"1"` yields
 /// [`FertilityCheck::Irrigation`].
 ///
-/// Deviation 13: fertility GUIDs that are not in the 28-row table (retail
-/// region 5000001 also lists 6250/6251) are skipped before indexing
+/// Deviation 13: fertility GUIDs that are not in the table (those of own mods)
+/// are skipped before indexing
 /// `$FERTFIELDS`; the original probed `$FERTFIELDS[0]` for them.
 pub fn fert_update(
     region_docs: &[Document],
@@ -322,7 +322,7 @@ pub struct FertilitySaveOutcome {
 
 /// `FERTSAVE` (58035–58139), data part: puts the ticks into the four region
 /// documents and builds the farm fix. A missing region document is skipped;
-/// goods that the window does not know (6250, 6251) stay.
+/// goods that the window does not know stay.
 pub fn fert_save(
     checks: &FertilityChecks,
     region_docs: &mut [Document],

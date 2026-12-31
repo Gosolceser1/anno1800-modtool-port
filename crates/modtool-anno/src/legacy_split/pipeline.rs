@@ -76,8 +76,8 @@ fn run_pipeline(
             output_root_replaced: replaced,
             ..LegacySplitSummary::default()
         },
-        top_level: BTreeSet::new(),
-        base_level: BTreeSet::new(),
+        top_level: BTreeMap::new(),
+        base_level: BTreeMap::new(),
     };
     pipeline.run(assets)?;
     Ok(pipeline.summary)
@@ -97,10 +97,11 @@ struct Pipeline<'a> {
     sibling_root: Option<PathBuf>,
     collection_path: Option<PathBuf>,
     summary: LegacySplitSummary,
-    /// Top-level `*.xml` files (sorted; C# re-listed the directory).
-    top_level: BTreeSet<String>,
-    /// Files in `<out>/BaseAssetGUID/` (sorted).
-    base_level: BTreeSet<String>,
+    /// Top-level `*.xml` files, sorted. C# wrote and read them again in every
+    /// round; here only the last one writes them.
+    top_level: BTreeMap<String, Vec<u8>>,
+    /// Files in `<out>/BaseAssetGUID/`, sorted.
+    base_level: BTreeMap<String, Vec<u8>>,
 }
 
 /// An asset chosen by the template list.
@@ -187,14 +188,14 @@ impl Pipeline<'_> {
             } else {
                 Vec::new()
             };
-            let new = if base_guid.is_empty() {
+            let known = if base_guid.is_empty() {
                 self.summary.extracted_top_level += 1;
-                self.top_level.insert(file_name.clone())
+                self.top_level.insert(file_name.clone(), Vec::new())
             } else {
                 self.summary.extracted_base_asset += 1;
-                self.base_level.insert(file_name.clone())
+                self.base_level.insert(file_name.clone(), Vec::new())
             };
-            if !new {
+            if known.is_some() {
                 self.warn(format!(
                     "duplicate output file name {file_name:?}; the later asset overwrote the earlier one"
                 ));
@@ -216,21 +217,23 @@ impl Pipeline<'_> {
             let bytes = serialize_legacy_document(&wrapper).into_bytes();
             let name = &item.file_name;
             if item.derived {
-                return write_relative_file(
-                    self.out,
-                    &format!("{BASE_ASSET_FOLDER}/{name}"),
-                    &bytes,
-                );
+                write_relative_file(self.out, &format!("{BASE_ASSET_FOLDER}/{name}"), &bytes)?;
             }
-            write_relative_file(self.out, name, &bytes)?;
             for folder in &item.folders {
                 if let Some(root) = &self.sibling_root {
                     write_relative_file(root, &format!("{folder}/{name}"), &bytes)?;
                 }
             }
-            Ok(())
+            Ok::<_, LegacySplitError>(bytes)
         });
-        written.into_iter().collect()
+        for (item, bytes) in selected.into_iter().zip(written) {
+            let files = match item.derived {
+                true => &mut self.base_level,
+                false => &mut self.top_level,
+            };
+            files.insert(item.file_name, bytes?);
+        }
+        Ok(())
     }
 
     /// C# `extract_assets(xmlSourceFile, guidonly)` recursion (lines 633-668).
@@ -270,12 +273,13 @@ impl Pipeline<'_> {
         let wrapper = build_asset_wrapper(assets, asset, &asset_guid)?;
         let bytes = serialize_legacy_document(&wrapper).into_bytes();
         if !base_guid.is_empty() {
-            self.save_base_wrapper(&file_name, &bytes)?;
+            self.save_base_wrapper(&file_name, bytes)?;
             if self.options.fix {
                 self.extract_guid_only(assets, &base_guid, visited)?;
             }
         } else {
-            self.save_top_level_wrapper(&file_name, &bytes)?;
+            self.top_level.insert(file_name, bytes);
+            self.summary.extracted_top_level += 1;
         }
         Ok(())
     }
@@ -287,20 +291,17 @@ impl Pipeline<'_> {
         direct_asset_text(assets, asset, path)
     }
 
-    fn save_top_level_wrapper(
+    fn save_base_wrapper(
         &mut self,
         file_name: &str,
-        bytes: &[u8],
+        bytes: Vec<u8>,
     ) -> Result<(), LegacySplitError> {
-        self.top_level.insert(file_name.to_owned());
-        write_relative_file(self.out, file_name, bytes)?;
-        self.summary.extracted_top_level += 1;
-        Ok(())
-    }
-
-    fn save_base_wrapper(&mut self, file_name: &str, bytes: &[u8]) -> Result<(), LegacySplitError> {
-        self.base_level.insert(file_name.to_owned());
-        write_relative_file(self.out, &format!("{BASE_ASSET_FOLDER}/{file_name}"), bytes)?;
+        write_relative_file(
+            self.out,
+            &format!("{BASE_ASSET_FOLDER}/{file_name}"),
+            &bytes,
+        )?;
+        self.base_level.insert(file_name.to_owned(), bytes);
         self.summary.extracted_base_asset += 1;
         Ok(())
     }
@@ -310,33 +311,37 @@ impl Pipeline<'_> {
     fn merge_templates(&mut self) -> Result<(), LegacySplitError> {
         // C# `FileList(modtool_out)` at line 343: top-level *.xml only, so
         // BaseAssetGUID files are not rebuilt here.
-        let names: Vec<String> = self.top_level.iter().cloned().collect();
+        let files: Vec<_> = self.top_level.iter().collect();
         let templates = template_properties(self.templates_doc);
         let defaults = property_defaults(self.properties_doc);
-        let merged = parallel(&names, "Merging...", |name| {
-            self.merge_template(name, &templates, &defaults)
+        let merged = parallel(&files, "Merging...", |(name, bytes)| {
+            self.merge_template(name, bytes, &templates, &defaults)
         });
-        for result in merged {
+        for (file, result) in self.top_level.values_mut().zip(merged) {
             let (merged, warnings) = result?;
-            self.summary.merged_template_assets += usize::from(merged);
+            if let Some(merged) = merged {
+                *file = merged;
+                self.summary.merged_template_assets += 1;
+            }
             self.summary.warnings.extend(warnings);
         }
         Ok(())
     }
 
     /// Rebuild one asset of the fixlist from its template, the property
-    /// defaults and its own values. Returns whether it was one, and warnings.
+    /// defaults and its own values. Returns its new text, if it was one, and
+    /// warnings.
     fn merge_template(
         &self,
         file_name: &str,
+        bytes: &[u8],
         templates: &HashMap<String, NodeId>,
         defaults: &HashMap<String, NodeId>,
-    ) -> Result<(bool, Vec<String>), LegacySplitError> {
-        let path = self.out.join(file_name);
-        let document = read_xml_document(&path)?;
+    ) -> Result<(Option<Vec<u8>>, Vec<String>), LegacySplitError> {
+        let document = self.parse(file_name, bytes)?;
         let skipped = |reason: &str| {
             let warning = format!("{file_name}: {reason}; template merge skipped");
-            Ok((false, vec![warning]))
+            Ok((None, vec![warning]))
         };
         let Some(root) = document.root_element() else {
             return skipped("has no root element");
@@ -354,7 +359,7 @@ impl Pipeline<'_> {
         };
         // C# `fixlist.Contains(innerText)` is an exact comparison.
         if !FIXLIST.contains(&template.as_str()) {
-            return Ok((false, Vec::new()));
+            return Ok((None, Vec::new()));
         }
 
         let mut warnings = Vec::new();
@@ -380,8 +385,15 @@ impl Pipeline<'_> {
                 .into_iter()
                 .map(|warning| format!("{file_name}: {warning}")),
         );
-        save_legacy_document(&base, &path)?;
-        Ok((true, warnings))
+        let bytes = serialize_legacy_document(&base).into_bytes();
+        Ok((Some(bytes), warnings))
+    }
+
+    fn parse(&self, file_name: &str, bytes: &[u8]) -> Result<Document, LegacySplitError> {
+        Document::parse_bytes(bytes).map_err(|source| LegacySplitError::XmlFile {
+            path: self.out.join(file_name),
+            source,
+        })
     }
 
     /// C# lines 385-407. Iterates the template properties that now sit under
@@ -429,16 +441,15 @@ impl Pipeline<'_> {
 
     fn fix_dependencies(&mut self) -> Result<(), LegacySplitError> {
         let mut pending: Vec<(String, String)> = Vec::new();
-        let base_files: Vec<String> = self.base_level.iter().cloned().collect();
-        for file_name in base_files {
+        let base_level = std::mem::take(&mut self.base_level);
+        for (file_name, bytes) in &base_level {
             // C# `if (text3.Contains("PaMSy")) continue;` (line 418). The
             // check is on the full BaseAssetGUID path; the filename contains
             // the GUID and display name.
             if file_name.contains("PaMSy") {
                 continue;
             }
-            let derived_path = self.out.join(BASE_ASSET_FOLDER).join(&file_name);
-            let derived = read_xml_document(&derived_path)?;
+            let derived = self.parse(file_name, bytes)?;
             let Some(root) = derived.root_element() else {
                 self.warn(format!(
                     "{file_name}: raw BaseAssetGUID file has no root element; not fixed"
@@ -457,7 +468,7 @@ impl Pipeline<'_> {
                 self.warn(format!("{file_name}: BaseAssetGUID is empty; not fixed"));
                 continue;
             }
-            pending.push((file_name, base_guid));
+            pending.push((file_name.clone(), base_guid));
         }
 
         // Deliberate fix for C#'s single pass: C# listed `BaseAssetGUID` files
@@ -475,31 +486,25 @@ impl Pipeline<'_> {
                 // C# `Directory.GetFiles(modtool_out, baseGuid + " [*.xml")`
                 // matches top-level files whose names start with "<GUID> [".
                 let prefix = format!("{base_guid} [");
-                let Some(base_file) = self
-                    .top_level
-                    .iter()
-                    .find(|name| {
-                        name.starts_with(&prefix) && name.to_ascii_lowercase().ends_with(".xml")
-                    })
-                    .cloned()
-                else {
+                let base = (self.top_level.range(prefix.clone()..))
+                    .take_while(|(name, _)| name.starts_with(&prefix))
+                    .find(|(name, _)| name.to_ascii_lowercase().ends_with(".xml"));
+                let Some((base_file, base)) = base else {
                     remaining.push((file_name, base_guid));
                     continue;
                 };
                 done += 1;
                 progress::report("", &file_name, done, total);
-                let derived_path = self.out.join(BASE_ASSET_FOLDER).join(&file_name);
-                let derived = read_xml_document(&derived_path)?;
-                let base_path = self.out.join(&base_file);
-                let mut base = read_xml_document(&base_path)?;
+                let derived = self.parse(&file_name, &base_level[&file_name])?;
+                let mut base = self.parse(base_file, base)?;
                 let report = fix_file(&mut base, &derived)?;
                 for warning in report.warnings {
                     self.warn(format!("{file_name}: {warning}"));
                 }
                 // C# target: modtool_out\\<BaseAssetGUID filename>, i.e. the
                 // derived asset lands at the top level under its own name.
-                save_legacy_document(&base, &self.out.join(&file_name))?;
-                self.top_level.insert(file_name);
+                let bytes = serialize_legacy_document(&base).into_bytes();
+                self.top_level.insert(file_name, bytes);
                 self.summary.fixed_dependencies += 1;
                 progress = true;
             }
@@ -524,18 +529,19 @@ impl Pipeline<'_> {
     fn format_top_level(&mut self) -> Result<(), LegacySplitError> {
         // C# `array = FileList(modtool_out)` after -f: every top-level xml
         // file, including the fixed derived ones, but not BaseAssetGUID files.
-        let names: Vec<String> = self.top_level.iter().cloned().collect();
+        let files: Vec<(String, Vec<u8>)> =
+            std::mem::take(&mut self.top_level).into_iter().collect();
         let collect = self.collection_path.is_some();
-        let formatted = parallel(&names, "Formatting...", |name| {
-            let path = self.out.join(name);
-            let mut document = read_xml_document(&path)?;
+        let formatted = parallel(&files, "Formatting...", |(name, bytes)| {
+            let mut document = self.parse(name, bytes)?;
             let report = format_document(
                 &mut document,
                 self.options.comments,
                 self.property_names,
                 self.translator,
             )?;
-            save_legacy_document(&document, &path)?;
+            let bytes = serialize_legacy_document(&document).into_bytes();
+            write_relative_file(self.out, name, &bytes)?;
             Ok::<_, LegacySplitError>((report, collect.then_some(document)))
         });
 
@@ -543,7 +549,7 @@ impl Pipeline<'_> {
             true => Some(Document::parse("<ModOps></ModOps>")?),
             false => None,
         };
-        for (file_name, result) in names.iter().zip(formatted) {
+        for ((file_name, _), result) in files.iter().zip(formatted) {
             let (report, document) = result?;
             self.summary.comments_inserted += report.comments_inserted;
             self.summary.vector_elements_removed += report.vector_elements_removed;

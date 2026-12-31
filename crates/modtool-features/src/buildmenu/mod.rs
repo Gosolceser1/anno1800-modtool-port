@@ -52,20 +52,6 @@ pub const BUILD_MENU_RELATIVE_PATH: &str = "_lGlobalBuildMenu/000000 BuildMenus.
 pub const BUILD_MENU_ORIGINAL_RELATIVE_PATH: &str = "_lGlobalBuildMenu/org/000000 BuildMenus.xml";
 /// Population demand database (`$APPSOURCE & "Population\000000 [Demands].xml"`).
 pub const DEMANDS_RELATIVE_PATH: &str = "Population/000000 [Demands].xml";
-/// `$G_LANGUAGE_TEXTFILES`: language files written by `ADDGUITEXT`/`REMOVEGUITEXT`.
-pub const TEXT_FILES: [&str; 11] = [
-    "texts_english.xml",
-    "texts_german.xml",
-    "texts_french.xml",
-    "texts_italian.xml",
-    "texts_chinese.xml",
-    "texts_japanese.xml",
-    "texts_korean.xml",
-    "texts_polish.xml",
-    "texts_russian.xml",
-    "texts_spanish.xml",
-    "texts_taiwanese.xml",
-];
 /// Folder name suffix of a custom-menu mod (`SORTER() & "0Menus"`).
 pub const MENU_MOD_FOLDER: &str = "0Menus";
 /// Folder name suffix of a custom-chain mod (`SORTER() & "0Chains"`).
@@ -172,7 +158,7 @@ pub struct BuildMenuLayout {
     pub sorter_prefix: String,
     /// `$G_BASEGUIDLOWEST` (default [`BASE_GUID_LOWEST`]).
     pub base_guid_lowest: u32,
-    /// `$G_LANGUAGE_TEXTFILES` (default [`TEXT_FILES`]).
+    /// `$G_LANGUAGE_TEXTFILES` (default [`crate::translation::GAME_TEXT_FILES`]).
     pub text_files: Vec<String>,
 }
 
@@ -186,7 +172,10 @@ impl BuildMenuLayout {
             mods_root: mods_root.into(),
             sorter_prefix: "_".to_owned(),
             base_guid_lowest: BASE_GUID_LOWEST,
-            text_files: TEXT_FILES.iter().map(|s| (*s).to_owned()).collect(),
+            text_files: crate::translation::GAME_TEXT_FILES
+                .iter()
+                .map(|s| (*s).to_owned())
+                .collect(),
         }
     }
 

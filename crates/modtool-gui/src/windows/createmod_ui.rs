@@ -287,6 +287,9 @@ impl<'a> ExportWindow<'a> {
             if let Some(model) = &mut export.model {
                 // `$GINSTALLFLAG = 2`
                 model.copy_graphics_folder = install && self.form.is_checked(INSTALL_MODEL);
+                if model.copy_graphics_folder {
+                    fetch_model_folder(&export.layout, &model.model_path);
+                }
             }
         } else {
             export.model = None;
@@ -374,6 +377,19 @@ impl<'a> ExportWindow<'a> {
         self.form.show();
         self.messages.error(self.form.hwnd, error);
         false
+    }
+}
+
+/// The files next to the model may still be in the archives of the game.
+fn fetch_model_folder(layout: &ExportLayout, model: &str) {
+    let root = layout.model_source_dir.clone();
+    let root = root.unwrap_or_else(|| layout.modgraphics_dir());
+    let model = model
+        .trim()
+        .replace('\\', "/")
+        .replace("modgraphics", "graphics");
+    if let Some(folder) = root.join(model).parent() {
+        crate::program::game_models::fetch(folder);
     }
 }
 

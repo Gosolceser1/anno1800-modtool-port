@@ -23,6 +23,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use modtool_anno::cache::EditorCache;
 use modtool_anno::catalog::asset_definition_nodes;
+use modtool_anno::kept_files::{Content, KeptFiles};
 use modtool_core::asset_xml::{Document, Encoding, EncodingPolicy, NodeId, ParseOptions, XmlError};
 use modtool_mods::{Guid, GuidError, GuidRegistry, ModOpsDocument};
 use modtool_tools::beautify::beautify_modops;

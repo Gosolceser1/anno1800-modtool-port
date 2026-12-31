@@ -29,7 +29,7 @@ const ICON_SIZE: u32 = 32;
 /// Icons loaded per round of messages, so that scrolling stays smooth.
 const ICONS_AT_ONCE: usize = 6;
 /// The search starts this long after the last letter.
-const SEARCH_DELAY: Duration = Duration::from_secs(1);
+const SEARCH_DELAY: Duration = Duration::from_millis(300);
 const SEARCH_RESULTS: &str = "#_gFilter";
 const BUTTON_SELECTED: u32 = 8_450_176;
 const BUTTON_MODS: u32 = 15_790_208;

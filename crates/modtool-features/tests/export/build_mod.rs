@@ -52,7 +52,7 @@ fn build_mod_factory_full_pipeline_creates_complete_folder() {
             "missing on disk: {expected}"
         );
     }
-    let mut expected_files = 1 + 1 + 1 + 11 + 1 + 3;
+    let expected_files = 1 + 1 + 1 + 13 + 1 + 3;
     for language in [
         "english",
         "german",
@@ -65,14 +65,14 @@ fn build_mod_factory_full_pipeline_creates_complete_folder() {
         "russian",
         "spanish",
         "taiwanese",
+        "brazilian",
+        "portuguese",
     ] {
         let relative = format!("data/config/gui/texts_{language}.xml");
         assert!(result.files.contains(&relative), "missing {relative}");
         assert!(result.mod_dir.join(&relative).is_file());
-        expected_files += 0;
     }
-    assert_eq!(result.files.len(), 18, "{:?}", result.files);
-    assert_eq!(expected_files, 18);
+    assert_eq!(result.files.len(), expected_files, "{:?}", result.files);
     // No staging leftovers in new_mods.
     let new_mods_entries: Vec<String> = fs::read_dir(&layout.new_mods_dir)
         .unwrap()
@@ -131,7 +131,7 @@ fn build_mod_factory_full_pipeline_creates_complete_folder() {
     assert!(ifo.ends_with("</BuildBlocker>\n</Info>\n<Trailing>kept</Trailing>\n"));
 
     // --- SAVELANGUAGES ----------------------------------------------------
-    assert_eq!(result.languages.files.len(), 11);
+    assert_eq!(result.languages.files.len(), 13);
     assert_eq!(result.languages.entries_per_file, 3);
     for file in &result.languages.files {
         assert!(

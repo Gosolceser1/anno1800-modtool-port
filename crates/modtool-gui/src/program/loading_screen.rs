@@ -4,7 +4,9 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::mem::ManuallyDrop;
+use std::rc::Rc;
 
+use image::RgbaImage;
 use windows_sys::Win32::Foundation::HWND;
 
 use crate::program::app::EditorKind;
@@ -110,14 +112,25 @@ fn open(editor: EditorKind, lang: Lang, resources: &Resources) -> Result<NativeF
         lang,
         options,
     )?;
-    if let Some(image) = resources
-        .res_file(picture)
-        .and_then(|file| crate::windows::icon_ui::decode_image(&file).ok())
-    {
-        let image = pictures::resized(&image, PICTURE.w as u32, PICTURE.h as u32);
+    if let Some(image) = large_picture(picture, resources) {
         form.set_image_rgba("$EMPTYBACK", &image);
     }
     Ok(form)
+}
+
+/// A picture in the size of the window; making it takes longer than showing it.
+fn large_picture(picture: &'static str, resources: &Resources) -> Option<Rc<RgbaImage>> {
+    thread_local! {
+        static MADE: RefCell<HashMap<&'static str, Rc<RgbaImage>>> = RefCell::default();
+    }
+    if let Some(image) = MADE.with_borrow(|made| made.get(picture).cloned()) {
+        return Some(image);
+    }
+    let image = crate::windows::icon_ui::decode_image(&resources.res_file(picture)?).ok()?;
+    let image = pictures::resized(&image, PICTURE.w as u32, PICTURE.h as u32);
+    let image = Rc::new(image);
+    MADE.with_borrow_mut(|made| made.insert(picture, image.clone()));
+    Some(image)
 }
 
 /// The table has a picture for every editor; keep the one that is shown.

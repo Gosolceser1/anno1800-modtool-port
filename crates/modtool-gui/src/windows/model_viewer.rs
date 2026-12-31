@@ -150,7 +150,11 @@ pub fn show_object(resources: &Resources, texts: &GameTexts, guid: &str, mode: u
     };
     let window = window as isize;
     std::thread::spawn(move || {
-        let scene = Box::into_raw(Box::new(Scene::load(&file, &modgraphics)));
+        let scene = Box::into_raw(Box::new(Scene::load(
+            &file,
+            &modgraphics,
+            &crate::program::game_models::fetch,
+        )));
         let sent = unsafe {
             PostMessageW(
                 window as HWND,

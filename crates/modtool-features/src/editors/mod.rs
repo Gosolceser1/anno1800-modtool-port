@@ -84,23 +84,24 @@ pub const FERTILITY_REGION_RIDS: [&str; 4] = ["5000000", "5000001", "160001", "1
 
 /// Farm-field GUID per fertility row (`$FERTFIELDS`, 58037; index 0 = tab 1).
 /// Empty entries are fertilities that have no editable farm field.
-pub const FERTILITY_FIELDS: [&str; 28] = [
+pub const FERTILITY_FIELDS: [&str; FERTILITY_ROWS] = [
     "1010273", "100656", "1010270", "1010272", "1010334", "1010338", "1010337", "1010336",
     "1010335", "1010559", "", "", "", "1010274", "114490", "114492", "114494", "114495", "114496",
-    "114488", "", "", "100657", "", "101282", "101253", "101280", "",
+    "114488", "", "", "100657", "", "101282", "101253", "101280", "", "5464", "5815",
 ];
 
 /// Fertility GUID per row (`$FERTGUIDS`, 58038; index 0 corresponds to AutoIt
-/// index 1).
-pub const FERTILITY_GUIDS: [&str; 28] = [
+/// index 1). The last two, herbs and orchids, came with a later DLC and are
+/// missing in the original.
+pub const FERTILITY_GUIDS: [&str; FERTILITY_ROWS] = [
     "1010569", "1010570", "1010571", "1010572", "1010573", "1010574", "1010575", "1010576",
     "1010577", "1010581", "112858", "112859", "112860", "114236", "114343", "114345", "114347",
     "114348", "114349", "114352", "115264", "118727", "120013", "120018", "120038", "120039",
-    "120040", "120017",
+    "120040", "120017", "6250", "6251",
 ];
 
-/// Rows of the fertility matrix (AutoIt `For $T = 1 To 28`, 58063 / 58144).
-pub const FERTILITY_ROWS: usize = 28;
+/// Rows of the fertility matrix (28 in the original, 58063 / 58144).
+pub const FERTILITY_ROWS: usize = 30;
 
 /// `FIXMAINFACTORY` unconditionally auto-checks when the output is not in the
 /// output index; these output GUIDs are excluded from `GETOUTPUT` for the main

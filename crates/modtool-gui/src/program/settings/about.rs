@@ -254,6 +254,9 @@ impl<'a> About<'a> {
             ("Triggers...", &["EditorFiles/Trigger"]),
             ("Models...", &["modgraphics", "source_xml"]),
         ];
+        if cleanup == Cleanup::GameData {
+            crate::program::game_models::stop();
+        }
         for (step, folders) in steps {
             if cleanup == Cleanup::GameData {
                 let text = format!("{}\r\n{step}", translate(self.lang, "Cleaning up..."));

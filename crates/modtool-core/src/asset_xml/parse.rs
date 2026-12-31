@@ -13,6 +13,7 @@ use super::dtd::find_forbidden_dtd;
 use super::encoding::decode_source;
 use super::error::XmlError;
 use super::model::{Attribute, Document, Form, NONE, NodeKind, Span, Tree};
+use super::parts::{PART, parse_in_parts};
 use super::text::{first_bad_entity, is_plausible_name, is_valid_xml_name, snippet};
 
 impl Document {
@@ -56,6 +57,15 @@ impl Document {
         if let Some(offset) = find_forbidden_dtd(&source) {
             return Err(XmlError::DtdForbidden { offset });
         }
+        if diagnostics.is_empty()
+            && let Some(tree) = parse_in_parts(&source, options, PART)
+        {
+            return Ok(Document {
+                source,
+                encoding,
+                tree,
+            });
+        }
         Builder::new(source, encoding, diagnostics).parse(options)
     }
 }
@@ -88,17 +98,9 @@ impl Builder {
             mut tree,
         } = self;
         {
-            let mut parser = Parser {
-                source: &source,
-                tree: &mut tree,
-                strict: options.mode == ParseMode::Strict,
-                limits: options.limits,
-                stack: Vec::new(),
-                top_level_elements: 0,
-                seen_declaration: false,
-                seen_non_declaration: false,
-            };
-            parser.run()?;
+            let mut parser = Parser::new(&source, &mut tree, options);
+            parser.read(0)?;
+            parser.finish()?;
         }
         Ok(Document {
             source,
@@ -108,7 +110,7 @@ impl Builder {
     }
 }
 
-struct Parser<'a> {
+pub(super) struct Parser<'a> {
     source: &'a str,
     tree: &'a mut Tree,
     strict: bool,
@@ -121,9 +123,36 @@ struct Parser<'a> {
 }
 
 impl<'a> Parser<'a> {
-    fn run(&mut self) -> Result<(), XmlError> {
+    pub(super) fn new(source: &'a str, tree: &'a mut Tree, options: &ParseOptions) -> Self {
+        Self {
+            source,
+            tree,
+            strict: options.mode == ParseMode::Strict,
+            limits: options.limits,
+            stack: Vec::new(),
+            top_level_elements: 0,
+            seen_declaration: false,
+            seen_non_declaration: false,
+        }
+    }
+
+    /// Begins inside the root element, which stands in an earlier part.
+    pub(super) fn enter_root(&mut self, raw: Span, name: Span) {
+        let root = (self.tree).alloc_element(name, Vec::new(), Form::Explicit, raw);
+        self.tree.link_last(0, root);
+        self.stack.push(root);
+        self.top_level_elements = 1;
+        self.seen_non_declaration = true;
+    }
+
+    pub(super) fn open_elements(&self) -> &[u32] {
+        &self.stack
+    }
+
+    /// Reads the source from `start` to its end.
+    pub(super) fn read(&mut self, start: usize) -> Result<(), XmlError> {
         let source = self.source;
-        let mut reader = Reader::from_str(source);
+        let mut reader = Reader::from_str(&source[start..]);
         {
             let config = reader.config_mut();
             // We recover structure ourselves so `</>`, mismatched and unclosed
@@ -136,9 +165,9 @@ impl<'a> Parser<'a> {
             config.trim_markup_names_in_closing_tags = true;
         }
         loop {
-            let before = reader.buffer_position() as usize;
+            let before = start + reader.buffer_position() as usize;
             let event = reader.read_event();
-            let after = reader.buffer_position() as usize;
+            let after = start + reader.buffer_position() as usize;
             let before = before.min(source.len());
             let after = after.min(source.len()).max(before);
             let is_declaration = matches!(&event, Ok(Event::Decl(_)));
@@ -165,7 +194,7 @@ impl<'a> Parser<'a> {
                 }
             }
         }
-        self.finish()
+        Ok(())
     }
 
     // -- Diagnostics and limits --------------------------------------------
@@ -668,7 +697,7 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 
-    fn finish(&mut self) -> Result<(), XmlError> {
+    pub(super) fn finish(&mut self) -> Result<(), XmlError> {
         let source = self.source;
         while let Some(index) = self.stack.pop() {
             let name = self

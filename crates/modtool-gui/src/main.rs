@@ -17,11 +17,17 @@
 //! workspace, research or session data. English is the default language.
 //! `--help` lists every editor, option and helper.
 
+// The program for the user opens no console window.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use modtool_gui::program::app::{APP_TITLE, EditorKind, LaunchOptions, run};
 use modtool_gui::ui::form::Lang;
+use modtool_gui::ui::native::message_box;
+use windows_sys::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
+use windows_sys::Win32::UI::WindowsAndMessaging::{HWND_DESKTOP, MB_ICONERROR};
 
 /// Body of `--help` (printed after the [`APP_TITLE`] heading line). Kept in
 /// sync with [`parse_editor`] and [`parse_args`].
@@ -195,18 +201,21 @@ fn parse_args() -> Result<LaunchOptions, String> {
 }
 
 fn main() -> ExitCode {
+    // Started from a console, the program writes there.
+    let console = unsafe { AttachConsole(ATTACH_PARENT_PROCESS) } != 0;
+    let failed = |error: String, code| {
+        eprintln!("error: {error}");
+        if cfg!(not(debug_assertions)) && !console {
+            message_box(HWND_DESKTOP, &error, APP_TITLE, MB_ICONERROR);
+        }
+        ExitCode::from(code)
+    };
     let options = match parse_args() {
         Ok(options) => options,
-        Err(error) => {
-            eprintln!("error: {error}");
-            return ExitCode::from(2);
-        }
+        Err(error) => return failed(error, 2),
     };
     match run(options) {
         Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            eprintln!("error: {error}");
-            ExitCode::from(1)
-        }
+        Err(error) => failed(error.to_string(), 1),
     }
 }

@@ -3,7 +3,7 @@
 //! settings of the game.
 
 use modtool_core::asset_xml::{Document, XmlError};
-use modtool_core::autoit::{autoit_int, autoit_number, number_text};
+use modtool_core::autoit::{autoit_int, autoit_number, number_text, typed_number};
 
 use crate::costs::{CostSlot, shown_cost};
 use crate::expedition::ExpeditionText;
@@ -336,7 +336,9 @@ impl Ship {
         let section = format!("{VALUES}/ExpeditionAttribute");
         document.delete_node(&section)?;
         document.create_child_node(VALUES, "ExpeditionAttribute", "")?;
-        document.create_child_node(&section, "BaseMorale", &self.base_morale)?;
+        if let Some(morale) = typed_number(&self.base_morale) {
+            document.create_child_node(&section, "BaseMorale", &morale)?;
+        }
         document.create_child_node(&section, "ExpeditionAttributes", "")?;
         let list = format!("{section}/ExpeditionAttributes");
         for (attribute, amount) in &self.expedition {

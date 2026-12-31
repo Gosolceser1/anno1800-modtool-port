@@ -31,7 +31,7 @@ fn new_menu_write_file_and_insert_roundtrip() {
     assert!(report.t_all_file.exists());
     assert!(report.icon_copied);
     assert!(report.t_all_written);
-    assert_eq!(report.language_files, 11);
+    assert_eq!(report.language_files, 13);
     assert_eq!(report.stale_modops_removed, 0);
     assert_modops_valid(&report.per_asset_file);
     assert_modops_valid(&report.aggregate_file);
@@ -159,7 +159,7 @@ fn new_prodchain_write_file_merges_triggers_and_replaces_old_entries() {
     assert_eq!(report.asset_modops_removed, 1);
     assert_eq!(report.trigger_modops_removed, 1);
     assert_eq!(report.trigger_modops_merged, 1);
-    assert_eq!(report.language_files, 11);
+    assert_eq!(report.language_files, 13);
     assert!(report.icon_copied);
     assert!(report.t_all_written);
     assert_modops_valid(&report.per_asset_file);

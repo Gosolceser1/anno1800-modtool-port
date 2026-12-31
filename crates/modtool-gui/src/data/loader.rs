@@ -15,7 +15,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -201,6 +201,17 @@ pub struct LoadedCatalog {
     /// `EditorFiles\_tAll`, when `path` is the collection.
     mod_folder: Option<PathBuf>,
     mods: HashMap<String, ModFile>,
+    model_files: Arc<OnceLock<ModelFiles>>,
+}
+
+/// The objects that name a file in `<Filename>`, by its name in small letters.
+type ModelFiles = HashMap<String, Vec<ModelUser>>;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ModelUser {
+    pub guid: String,
+    /// The file is the one of the first variation.
+    pub first: bool,
 }
 
 impl fmt::Debug for LoadedCatalog {
@@ -225,7 +236,16 @@ impl LoadedCatalog {
             load_duration: Duration::ZERO,
             mod_folder: None,
             mods: HashMap::new(),
+            model_files: Arc::default(),
         }
+    }
+
+    /// The objects with the model `file`, in the order of the document.
+    pub(crate) fn model_users(&self, file: &str) -> &[ModelUser] {
+        let files = self.model_files.get_or_init(|| model_files(&self.document));
+        files
+            .get(&file.trim().to_ascii_lowercase())
+            .map_or(&[], Vec::as_slice)
     }
 
     /// Record of an object; `prefer_mod` picks the mod's version of a game
@@ -315,6 +335,7 @@ impl LoadedCatalog {
     }
 
     fn add_asset(&mut self, source: &Document, asset: NodeId) -> Result<usize, XmlError> {
+        self.model_files = Arc::default();
         let document = Arc::make_mut(&mut self.document);
         let root = document.root_element().ok_or(XmlError::InvalidNode)?;
         let node = import_node(document, source, asset)?.ok_or(XmlError::InvalidNode)?;
@@ -335,6 +356,7 @@ impl LoadedCatalog {
         let Some(record) = self.mods.remove(name).and_then(|file| file.record) else {
             return;
         };
+        self.model_files = Arc::default();
         let index = Arc::make_mut(&mut self.index);
         let _ = Arc::make_mut(&mut self.document).remove(index.nodes[record]);
         let guid = std::mem::take(&mut Arc::make_mut(&mut self.catalog).assets[record]).guid;
@@ -342,6 +364,39 @@ impl LoadedCatalog {
             index.by_guid.remove(&guid);
         }
     }
+}
+
+fn model_files(document: &Document) -> ModelFiles {
+    let mut files = ModelFiles::new();
+    let names = document
+        .root_element()
+        .into_iter()
+        .flat_map(|root| document.descendants_named(root, "Filename"));
+    for node in names {
+        let Some(file) = document.text_content(node) else {
+            continue;
+        };
+        let file = file.trim();
+        let asset = document
+            .ancestors(node)
+            .find(|&parent| document.name(parent) == Some("Asset"));
+        let Some(asset) = asset else { continue };
+        let Some(guid) = document.path_text(asset, &["Values", "Standard", "GUID"]) else {
+            continue;
+        };
+        let first = document.path_text(
+            asset,
+            &["Values", "Object", "Variations", "Item", "Filename"],
+        );
+        files
+            .entry(file.to_ascii_lowercase())
+            .or_default()
+            .push(ModelUser {
+                guid: guid.trim().to_owned(),
+                first: first.is_some_and(|first| first.trim().eq_ignore_ascii_case(file)),
+            });
+    }
+    files
 }
 
 fn stamp(data: &fs::Metadata) -> FileStamp {

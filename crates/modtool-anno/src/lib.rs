@@ -5,6 +5,7 @@
 
 pub mod cache;
 pub mod catalog;
+pub mod kept_files;
 pub mod legacy_split;
 pub mod progress;
 pub mod splitter;

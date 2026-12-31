@@ -76,6 +76,9 @@ pub struct CacheOptions {
     /// existing files at every nesting level (defect fix: the C# only
     /// overwrote nested files).
     pub force_model_copy: bool,
+    /// Gets every target before it is looked at.
+    #[serde(skip)]
+    pub before_copy: Option<fn(&Path)>,
 }
 
 /// Build mode corresponding to the original command lines.

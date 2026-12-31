@@ -10,7 +10,7 @@ use modtool_features::translation::{GameTextDictionary, SaveLanguageInput};
 use windows_sys::Win32::Foundation::HWND;
 
 use crate::data::loader::LoadedCatalog;
-use crate::data::packaging::{ASSETS_XML_RELATIVE_PATH, LANGUAGE_TEXT_FILES, MODTOOL_TAG_FILE};
+use crate::data::packaging::{ASSETS_XML_RELATIVE_PATH, MODTOOL_TAG_FILE};
 use crate::data::texts::GameTexts;
 use crate::editors::object_icon::{DEFAULT_BACKDROP, IconContext};
 use crate::program::app::APP_TITLE;
@@ -415,30 +415,9 @@ pub(crate) fn model_guid_for_file(
     editor_files: Option<&Path>,
     filename: &str,
 ) -> Option<String> {
-    let document = &loaded.document;
-    let filename = filename.trim();
-    let mut guids: Vec<(bool, String)> = document
-        .descendants_named(document.root_element()?, "Filename")
-        .filter(|&node| {
-            document
-                .text_content(node)
-                .is_some_and(|text| text.trim().eq_ignore_ascii_case(filename))
-        })
-        .filter_map(|node| {
-            let asset = document
-                .ancestors(node)
-                .find(|&parent| document.name(parent) == Some("Asset"))?;
-            let guid = document.path_text(asset, &["Values", "Standard", "GUID"])?;
-            let first = document.path_text(
-                asset,
-                &["Values", "Object", "Variations", "Item", "Filename"],
-            );
-            let other = !first.is_some_and(|file| file.trim().eq_ignore_ascii_case(filename));
-            Some((other, guid.trim().to_owned()))
-        })
-        .collect();
-    guids.sort_by_key(|(other, guid)| (*other, format!("{guid} [")));
-    let guids: Vec<String> = guids.into_iter().map(|(_, guid)| guid).collect();
+    let mut guids: Vec<_> = loaded.model_users(filename).iter().collect();
+    guids.sort_by_key(|user| (!user.first, format!("{} [", user.guid)));
+    let guids: Vec<&String> = guids.into_iter().map(|user| &user.guid).collect();
     guids
         .iter()
         .find(|guid| {
@@ -447,7 +426,7 @@ pub(crate) fn model_guid_for_file(
             })
         })
         .or(guids.first())
-        .cloned()
+        .map(|guid| (*guid).clone())
 }
 
 /// A mod with one cloned object (`MODCLONE` 57907): the folders of
@@ -495,7 +474,10 @@ pub(crate) fn write_object_mod(
     GameTextDictionary::new()
         .save_languages_in_dir(&mod_dir.join("data/config/gui"), &input)
         .map_err(|error| error.to_string())?;
-    files.extend(LANGUAGE_TEXT_FILES.map(|file| format!("data/config/gui/{file}")));
+    files.extend(
+        modtool_features::translation::GAME_TEXT_FILES
+            .map(|file| format!("data/config/gui/{file}")),
+    );
     files.sort();
     Ok(files)
 }
@@ -734,9 +716,9 @@ pub(crate) fn trigger_editor_files(resources: &Resources) -> Option<std::path::P
     let shipped = resources.editor_files.as_ref()?;
     let root = crate::program::paths::home(resources).join("EditorFiles");
     for relative in ["Trigger", "_lAssets", "_lAssets_Items"] {
-        let source = shipped.join(relative);
-        if source.is_dir() {
-            let _ = copy_sandbox_tree(&source, &root.join(relative));
+        let (source, target) = (shipped.join(relative), root.join(relative));
+        if source != target && source.is_dir() {
+            let _ = copy_sandbox_tree(&source, &target);
         }
     }
     let _ = std::fs::create_dir_all(root.join("Trigger"));

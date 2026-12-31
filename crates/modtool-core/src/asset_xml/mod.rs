@@ -124,6 +124,7 @@ mod encoding;
 mod error;
 mod model;
 mod parse;
+mod parts;
 mod read;
 mod serialize;
 mod steps;

@@ -2,35 +2,6 @@
 
 use super::*;
 
-/// `GETEFFECTLISTS` 47450-47471: scan `EditorFiles/_lEffects/*.xml` for
-/// `<GUID>{object_guid}</GUID>` and return the effect-list GUIDs.
-pub(super) fn get_effect_lists(editor_files: Option<&Path>, object_guid: &str) -> Vec<String> {
-    let Some(editor_files) = editor_files else {
-        return Vec::new();
-    };
-    let Ok(entries) = fs::read_dir(editor_files.join("_lEffects")) else {
-        return Vec::new();
-    };
-    let needle = format!("<GUID>{object_guid}</GUID>");
-    let mut lists = Vec::new();
-    for entry in entries.flatten() {
-        let name = entry.file_name().to_string_lossy().to_string();
-        if !name.ends_with(".xml") {
-            continue;
-        }
-        let Ok(contents) = modtool_core::autoit::read_text(entry.path()) else {
-            continue;
-        };
-        if contents.lines().any(|line| line.contains(&needle))
-            && let Some((guid, _)) = parse_list_file_name(&name)
-            && !lists.contains(&guid)
-        {
-            lists.push(guid);
-        }
-    }
-    lists
-}
-
 impl PublicApp {
     /// `LOADPUBLICXML` (60261)
     pub(super) fn load_record(&mut self, record: usize) -> bool {
@@ -112,7 +83,7 @@ impl PublicApp {
                 menu_use(loaded, files, &guid, false, &self.texts, self.lang).rows
             })
             .unwrap_or_default();
-        let mut effects = get_effect_lists(editor_files.as_deref(), &guid);
+        let mut effects = effect_lists_of(editor_files.as_deref(), &guid);
         // LOADMODTOOLDATA (48852)
         let block = save_tools::load_modtool_block(editor_files.as_deref(), &guid);
         if let Some(block) = &block {

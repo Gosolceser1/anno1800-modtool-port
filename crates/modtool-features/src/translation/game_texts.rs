@@ -363,7 +363,7 @@ impl GameTextDictionary {
         Ok(count)
     }
 
-    /// Port of `SAVELANGUAGES` (53899–53907): write all eleven
+    /// Port of `SAVELANGUAGES` (53899–53907): write all
     /// `texts_<language>.xml` files into `gui_dir`, then update the dictionary
     /// via `OBJTOLANGDICT`.
     ///
@@ -382,8 +382,8 @@ impl GameTextDictionary {
                 .map(|(guid, text)| (guid.as_str(), text.as_str())),
         );
         let mut files = Vec::new();
-        for language in Language::ALL {
-            let target = gui_dir.join(language.text_file_name());
+        for file in GAME_TEXT_FILES {
+            let target = gui_dir.join(file);
             write_text(&target, &content)?;
             files.push(target);
         }
@@ -596,7 +596,7 @@ impl<'a> SaveLanguageInput<'a> {
 /// Report from [`GameTextDictionary::save_languages_in_dir`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SaveLanguagesReport {
-    /// The eleven written `texts_<language>.xml` paths.
+    /// The written `texts_<language>.xml` paths.
     pub files: Vec<PathBuf>,
     /// Number of `<Text>` entries in each file.
     pub entries_per_file: usize,
@@ -786,7 +786,7 @@ fn render_new_gui_text_file(guid: &str, text: &str) -> String {
 /// Port of `ADDGUITEXT` (53852–53874).
 ///
 /// `mod_root` is the mod folder (`$GGTARGET & SORTER() & $MODNAME`); the
-/// `data/config/gui` directory is created and all eleven `texts_*.xml` files
+/// `data/config/gui` directory is created and all `texts_*.xml` files
 /// are created or updated. GUIDs below [`BASE_GUID_LOWEST`] are skipped. A
 /// same-GUID entry is replaced in every file. Existing files keep their
 /// content/encoding; a missing `<ModOp>` is created; a root other than
@@ -805,8 +805,8 @@ pub fn add_gui_text(
     let gui_dir = mod_gui_dir(mod_root);
     let mut plans: Vec<(PathBuf, Vec<u8>)> = Vec::new();
     let mut replaced_entries = 0;
-    for language in Language::ALL {
-        let path = gui_dir.join(language.text_file_name());
+    for file in GAME_TEXT_FILES {
+        let path = gui_dir.join(file);
         let bytes = if path.exists() {
             let mut document = read_xml_document(&path)?;
             let modops = ensure_modops(&mut document, &path)?;
@@ -845,8 +845,8 @@ pub fn remove_gui_text(
     let gui_dir = mod_gui_dir(mod_root);
     let mut report = RemoveGuiTextReport::default();
     let mut writes: Vec<(PathBuf, Vec<u8>)> = Vec::new();
-    for language in Language::ALL {
-        let path = gui_dir.join(language.text_file_name());
+    for file in GAME_TEXT_FILES {
+        let path = gui_dir.join(file);
         if !path.exists() {
             report.missing_files.push(path);
             continue;
