@@ -102,7 +102,7 @@ impl BuildingApp {
                     checkboxes: false,
                     size: (200, 500),
                     sort: false,
-                    rows: Rows::Names,
+                    rows: Rows::Single,
                     pressed: false,
                 })?
                 .into_iter()
