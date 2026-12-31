@@ -1171,3 +1171,47 @@ fn boost_comes_from_the_own_mod_or_the_installed_game() {
     );
     assert_eq!(["1400000001", "3"].map(boosted), [true, false]);
 }
+
+/// A factory of the game's real data, when `MODTOOL_ASSETS_XML` is set.
+fn real_factory_app(guid: &str) -> Option<BuildingApp> {
+    let path = std::env::var_os("MODTOOL_ASSETS_XML").map(PathBuf::from)?;
+    let opts = LaunchOptions {
+        editor: EditorKind::Factory,
+        assets: Some(path),
+        guid: Some(guid.to_owned()),
+        exit_after_bind: true,
+        auto_close_ms: Some(180_000),
+        ..Default::default()
+    };
+    let mut app = BuildingApp::new(opts, BuildingKind::Factory).expect("FactoryApp");
+    assert_eq!(app.run_loop(), None);
+    assert_eq!(app.test_model().expect("model").guid, guid);
+    Some(app)
+}
+
+fn exported_xml(app: &mut BuildingApp) -> String {
+    app.build_export_bundle().expect("export bundle").output
+}
+
+#[test]
+fn unchanged_factory_keeps_its_chain() {
+    let Some(mut app) = real_factory_app("1010284") else {
+        eprintln!("SKIP: MODTOOL_ASSETS_XML is not set");
+        return;
+    };
+    let xml = exported_xml(&mut app);
+    assert!(
+        !xml.contains("<Template>ProductionChain</Template>"),
+        "{xml}"
+    );
+    assert!(
+        xml.contains("<ModToolProductionChain>501254</ModToolProductionChain>"),
+        "{xml}"
+    );
+    // A changed input writes the chain again.
+    app.test_set_picker_result("1010196");
+    app.test_click("$BTTIER1_1");
+    let xml = exported_xml(&mut app);
+    assert!(xml.contains("<Template>ProductionChain</Template>"), "{xml}");
+    assert!(xml.contains("GUID=\"501254\"") || xml.contains("GUID='501254'"), "{xml}");
+}

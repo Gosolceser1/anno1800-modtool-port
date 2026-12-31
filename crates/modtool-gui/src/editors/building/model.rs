@@ -71,6 +71,22 @@ pub struct OutputSlot {
     pub storage: String,
 }
 
+/// The factory's production-chain values as the game has them (see
+/// `SAVEFACTORY7` 53478-53495 and `OUTPUTPRODUCTIONCHAIN` 54442-54473).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ChainBaseline {
+    pub guid: String,
+    pub chain_guid: String,
+    pub had_chain: bool,
+    pub name: String,
+    pub output_guid: String,
+    pub inputs: [String; 2],
+    pub tiers: [String; 14],
+    pub needs_chain: bool,
+    pub regions: [bool; 4],
+    pub participant_index: Option<usize>,
+}
+
 /// Everything the Farm/Factory editor displays for one bound asset.
 #[derive(Debug, Clone)]
 pub struct BuildingModel {
@@ -145,6 +161,8 @@ pub struct BuildingModel {
     // Factory slot / production chain.
     pub work_area_index: usize,
     pub chain_guid: String,
+    /// The game's chain values, for leaving an unchanged chain alone.
+    pub chain_baseline: Option<ChainBaseline>,
     /// Buildings on the chain buttons, in the order of `ModToolTiers` (48791).
     pub tiers: [String; 14],
     pub build_menu_rows: Vec<[String; 7]>,
@@ -152,6 +170,82 @@ pub struct BuildingModel {
     pub incident: [String; 19],
     pub trigger: TriggerState,
     pub cloned: bool,
+}
+
+fn chain_baseline_of(
+    loaded: &LoadedCatalog,
+    record_index: usize,
+    editor_files: Option<&Path>,
+    texts: &GameTexts,
+    lang: Lang,
+    model: &BuildingModel,
+) -> Option<ChainBaseline> {
+    if model.kind != BuildingKind::Factory {
+        return None;
+    }
+    let game_record = loaded.record_of(&model.guid, false)?;
+    if loaded.is_mod_record(game_record) {
+        return None;
+    }
+    let document = &loaded.document;
+    let (guid, name, output_guid, inputs, regions, participant_index, game_chain_guid) =
+        if game_record == record_index {
+            (
+                model.guid.clone(),
+                model.name.clone(),
+                model.output.guid.clone(),
+                [model.inputs[0].guid.clone(), model.inputs[1].guid.clone()],
+                model.regions,
+                model.participant_index,
+                model.chain_guid.clone(),
+            )
+        } else {
+            let node = loaded.node_of(game_record)?;
+            let game = BuildingModel::from_xml(document, node, model.kind);
+            let mut name = texts.text_for_id(&model.guid);
+            if name.trim().is_empty() || name == model.guid {
+                let xml_name = document
+                    .path_text(node, &["Values", "Standard", "Name"])
+                    .map(|text| text.trim().to_owned())
+                    .unwrap_or_default();
+                if !xml_name.is_empty() {
+                    name = xml_name;
+                } else if let Some(asset) = loaded.catalog.assets.get(game_record) {
+                    name = asset.name.clone();
+                }
+            }
+            (
+                if game.guid.is_empty() {
+                    model.guid.clone()
+                } else {
+                    game.guid
+                },
+                name,
+                game.output.guid,
+                [game.inputs[0].guid.clone(), game.inputs[1].guid.clone()],
+                game.regions,
+                game.participant_index,
+                game.chain_guid,
+            )
+        };
+    let menus =
+        crate::editors::menu_panel::menu_use_game(loaded, editor_files, &guid, true, texts, lang);
+    let had_chain =
+        !crate::editors::menu_panel::game_chains(loaded, &guid).is_empty() || menus.chain.is_some();
+    let chain_guid = menus.chain.unwrap_or(game_chain_guid);
+    let needs_chain = inputs.iter().any(|guid| !guid.trim().is_empty());
+    Some(ChainBaseline {
+        guid,
+        chain_guid,
+        had_chain,
+        name,
+        output_guid,
+        inputs,
+        tiers: Default::default(),
+        needs_chain,
+        regions,
+        participant_index,
+    })
 }
 
 impl BuildingModel {
@@ -322,6 +416,10 @@ impl BuildingModel {
         // Without one the editor asks the menus, then takes a free one (51034).
         if model.chain_guid.is_empty() && kind == BuildingKind::Farm {
             model.chain_guid.clone_from(&model.guid);
+        }
+        if kind == BuildingKind::Factory {
+            model.chain_baseline =
+                chain_baseline_of(loaded, record_index, editor_files, texts, lang, &model);
         }
         model.effect_rows = effect_rows_for(editor_files, &model.guid, texts, lang);
         model.trigger = load_trigger_state(editor_files, &model.guid, texts);
@@ -597,6 +695,7 @@ impl BuildingModel {
             cut_tree,
             work_area_index,
             chain_guid: text_at(&["ModTool", "ModToolProductionChain"]),
+            chain_baseline: None,
             tiers: Default::default(),
             build_menu_rows: Vec::new(),
             effect_rows: Vec::new(),

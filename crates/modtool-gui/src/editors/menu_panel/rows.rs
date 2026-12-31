@@ -23,18 +23,29 @@ pub(super) fn buildings_of(
         .unwrap_or_default()
 }
 
-/// `(GUID, buildings)` of every menu in the catalog.
-pub(super) fn catalog_menus(loaded: &LoadedCatalog) -> impl Iterator<Item = (&str, Vec<String>)> {
+/// `(GUID, buildings)` of every menu in the catalog. `game_only` leaves out
+/// menus of mods, for a baseline taken from the game.
+fn catalog_menus_of(
+    loaded: &LoadedCatalog,
+    game_only: bool,
+) -> impl Iterator<Item = (&str, Vec<String>)> + '_ {
     loaded
         .catalog
         .assets
         .iter()
         .enumerate()
-        .filter(|(_, asset)| asset.template == "ConstructionCategory")
+        .filter(move |(record, asset)| {
+            asset.template == "ConstructionCategory"
+                && (!game_only || !loaded.is_mod_record(*record))
+        })
         .filter_map(|(record, asset)| {
             let node = loaded.index.node_for_record(record, asset)?;
             Some((asset.guid.as_str(), buildings_of(&loaded.document, node)))
         })
+}
+
+pub(super) fn catalog_menus(loaded: &LoadedCatalog) -> impl Iterator<Item = (&str, Vec<String>)> {
+    catalog_menus_of(loaded, false)
 }
 
 /// The menu's buildings in the merged database (`000000 BuildMenus.xml`).
@@ -110,14 +121,17 @@ pub(crate) fn menu_layout(resources: &Resources) -> BuildMenuLayout {
         .with_modtool_first(first)
 }
 
-/// Production chains that end in building `guid` (`GETPRODCHAIN`).
-pub(super) fn chains_of(loaded: &LoadedCatalog, guid: &str) -> Vec<String> {
+/// Production chains that end in building `guid` (`GETPRODCHAIN`). `game_only`
+/// leaves out chains of mods.
+fn chains_of_records(loaded: &LoadedCatalog, guid: &str, game_only: bool) -> Vec<String> {
     loaded
         .catalog
         .assets
         .iter()
         .enumerate()
-        .filter(|(_, asset)| asset.template == "ProductionChain")
+        .filter(move |(record, asset)| {
+            asset.template == "ProductionChain" && (!game_only || !loaded.is_mod_record(*record))
+        })
         .filter(|(record, asset)| {
             loaded
                 .index
@@ -131,6 +145,11 @@ pub(super) fn chains_of(loaded: &LoadedCatalog, guid: &str) -> Vec<String> {
         })
         .map(|(_, asset)| asset.guid.clone())
         .collect()
+}
+
+/// Production chains of the game that end in building `guid`.
+pub(crate) fn game_chains(loaded: &LoadedCatalog, guid: &str) -> Vec<String> {
+    chains_of_records(loaded, guid, true)
 }
 
 /// Where an object is already used in the game's build menus.
@@ -153,19 +172,51 @@ pub fn menu_use(
     texts: &GameTexts,
     lang: Lang,
 ) -> MenuUse {
+    menu_use_impl(loaded, editor_files, guid, by_chain, texts, lang, false)
+}
+
+/// [`menu_use`] of the game's own record, without chains or menus of mods.
+pub(crate) fn menu_use_game(
+    loaded: &LoadedCatalog,
+    editor_files: Option<&Path>,
+    guid: &str,
+    by_chain: bool,
+    texts: &GameTexts,
+    lang: Lang,
+) -> MenuUse {
+    let guid = guid.trim();
+    if guid.is_empty()
+        || loaded
+            .record_of(guid, false)
+            .is_none_or(|record| loaded.is_mod_record(record))
+    {
+        return MenuUse::default();
+    }
+    menu_use_impl(loaded, editor_files, guid, by_chain, texts, lang, true)
+}
+
+fn menu_use_impl(
+    loaded: &LoadedCatalog,
+    editor_files: Option<&Path>,
+    guid: &str,
+    by_chain: bool,
+    texts: &GameTexts,
+    lang: Lang,
+    game_only: bool,
+) -> MenuUse {
     let guid = guid.trim();
     let mut found = MenuUse::default();
     if guid.is_empty() {
         return found;
     }
     // The files of `ProductionChain` come in the order of their names.
-    let mut wanted = chains_of(loaded, guid);
+    let mut wanted = chains_of_records(loaded, guid, game_only);
     wanted.sort();
     wanted.dedup();
     if wanted.is_empty() {
         wanted.push(guid.to_owned());
     }
-    let mut menus: Vec<(&str, Vec<String>)> = catalog_menus(loaded).collect();
+    let mut menus: Vec<(&str, Vec<String>)> = catalog_menus_of(loaded, game_only).collect();
     let listed = construction_menus(editor_files);
     if !listed.is_empty() {
         let position = |menu: &str| listed.iter().position(|entry| entry == menu);

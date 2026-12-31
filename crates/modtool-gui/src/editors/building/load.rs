@@ -75,6 +75,7 @@ impl BuildingApp {
         let participant = model.participant_index;
         self.model = Some(model);
         self.create_tiers();
+        self.update_chain_baseline_tiers();
         if let Some(participant) = participant {
             self.quick_edit(participant);
         }
@@ -101,6 +102,44 @@ impl BuildingApp {
         // LOADGENERAL (52075)
         self.form.set_focus_var("$DEFIMPORT");
         self.add_to_history(&guid);
+    }
+
+    /// `CREATETIERS` for the game's own inputs, so the baseline tiers equal
+    /// what loading the game factory computes.
+    fn update_chain_baseline_tiers(&mut self) {
+        if !self.is_factory() {
+            return;
+        }
+        self.chain_index();
+        let Some(base) = self
+            .model
+            .as_ref()
+            .and_then(|model| model.chain_baseline.clone())
+        else {
+            return;
+        };
+        let Some(index) = self.chain_index.as_ref() else {
+            return;
+        };
+        let selection = modtool_features::editors::ChainSelection {
+            regions: modtool_features::editors::RegionSet {
+                moderate: base.regions[0],
+                colony01: base.regions[1],
+                arctic: base.regions[2],
+                africa: base.regions[3],
+            },
+            participants: base.participant_index.unwrap_or(0),
+        };
+        let tiers = chain_tiers(
+            index,
+            [base.inputs[0].trim(), base.inputs[1].trim()],
+            &selection,
+        );
+        if let Some(model) = self.model.as_mut()
+            && let Some(base) = &mut model.chain_baseline
+        {
+            base.tiers = tiers;
+        }
     }
 
     /// `LOADMODTOOLDATA` (48852): what ModTool wrote into its own mods.

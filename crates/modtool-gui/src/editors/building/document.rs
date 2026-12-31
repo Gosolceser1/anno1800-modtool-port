@@ -36,6 +36,39 @@ pub fn needs_production_chain(kind: BuildingKind, model: &BuildingModel) -> bool
     kind == BuildingKind::Factory && model.inputs.iter().any(|input| !input.guid.is_empty())
 }
 
+impl BuildingModel {
+    /// Whether saving writes a production chain. An unchanged factory of the
+    /// game keeps the chain it has; the original replaces it (53478-53495,
+    /// 54442-54473).
+    pub fn writes_production_chain(&self, kind: BuildingKind) -> bool {
+        if !needs_production_chain(kind, self) {
+            return false;
+        }
+        if is_own(&self.guid) || self.cloned {
+            return true;
+        }
+        let Some(base) = &self.chain_baseline else {
+            return true;
+        };
+        if !base.had_chain {
+            return true;
+        }
+        let needs_chain = self
+            .inputs
+            .iter()
+            .any(|input| !input.guid.trim().is_empty());
+        let unchanged = self.guid == base.guid
+            && self.name == base.name
+            && self.output.guid == base.output_guid
+            && self.inputs[0].guid.trim() == base.inputs[0]
+            && self.inputs[1].guid.trim() == base.inputs[1]
+            && self.tiers == base.tiers
+            && needs_chain == base.needs_chain
+            && self.chain_guid == base.chain_guid;
+        !unchanged
+    }
+}
+
 /// Region and participant selection used by `GETOUTPUT`.
 pub(crate) fn chain_selection(model: &BuildingModel) -> ChainSelection {
     ChainSelection {
@@ -127,7 +160,8 @@ pub fn building_outputs(
     texts: &GameTexts,
 ) -> Result<BuildingOutputs, String> {
     let mut out = BuildingOutputs::default();
-    if needs_production_chain(kind, model) {
+    let write_chain = model.writes_production_chain(kind);
+    if write_chain {
         let names = NameTable::from_pairs(
             model
                 .tiers
@@ -171,10 +205,17 @@ pub fn building_outputs(
         out.xml.push_str(&xml);
     }
 
+    let menu_chain = if write_chain {
+        out.chain_guid.as_deref()
+    } else if needs_production_chain(kind, model) {
+        Some(model.chain_guid.as_str())
+    } else {
+        None
+    };
     let menu = output_build_menu(
         &build_menu_list(&model.build_menu_rows),
         &model.guid,
-        out.chain_guid.as_deref(),
+        menu_chain,
         layout,
     )
     .map_err(|error| format!("build menu: {error}"))?;
