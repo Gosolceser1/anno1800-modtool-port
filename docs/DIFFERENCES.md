@@ -43,6 +43,7 @@ original that would lose work or show something wrong. Numbers are lines of
 - Farm: a changed farm keeps its `SoundEmitter`.
 - Farm: a harvester module follows the region like the tractor and silo (269839 Moderate, 269849 Colony01, 119027 Africa), so a farm changed to another region no longer saves a module of the old region; the original converts only tractor, silo and fertilizer [57779-57813].
 - Public: the six advanced police, fire and hospital headquarters (CityInstitutionBuildingAdvanced) can be opened, found and saved; the original has no editor and no public list entry for them [38234, 47306-47338].
+- Farm: the two BuildPermit farms 24657 Forester and 24658 Aquafarm can be opened and saved as farms, while 24652 Water Purifier stays a factory; the original's farm template list has no BuildPermit templates [38230-38231, 47312-47320].
 - Factory: the own copy of a changed production chain keeps its steps (54461 writes them only into the mod).
 - Product: the description is written to the language files; the icon path stays when there is no icon file; expedition amounts without an effect are left out.
 - A trigger that is reset has its `Template` inside its `Asset`.
