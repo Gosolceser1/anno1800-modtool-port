@@ -181,6 +181,40 @@ fn chain_based_menu_usage() {
 }
 
 #[test]
+fn duplicate_production_chain_guid_keeps_current_file() {
+    let temp = tempfile::TempDir::new().unwrap();
+    let layout = temp_layout(&temp);
+    let chain_dir = layout.production_chain_dir();
+    let old = chain_dir.join("112712 [Schlafsaecke].xml");
+    let current = chain_dir.join("112712 [Schlafsäcke].xml");
+    let current_body = synthetic_chain_asset("112712", "<Building>777</Building>");
+    write_file(&old, &synthetic_chain_asset("112712", "<Building>500</Building>"));
+    write_file(&current, &current_body);
+    write_file(
+        &layout.t_all_dir().join("112712 [Schlafsäcke].xml"),
+        &current_body,
+    );
+    let assets = AssetFiles::new([layout.t_all_dir(), chain_dir]);
+
+    // The stale leftover says 500, the current file says 777.
+    assert!(
+        production_chains_for_building(&layout, &assets, "500", None)
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        production_chains_for_building(&layout, &assets, "777", None).unwrap(),
+        vec!["112712"]
+    );
+    // Two files of the same GUID must not list the chain twice.
+    write_file(&old, &current_body);
+    assert_eq!(
+        production_chains_for_building(&layout, &assets, "777", None).unwrap(),
+        vec!["112712"]
+    );
+}
+
+#[test]
 fn real_res_chain_templates_expand_to_valid_modops() {
     let Some(app) = real_app_dir() else {
         return;
