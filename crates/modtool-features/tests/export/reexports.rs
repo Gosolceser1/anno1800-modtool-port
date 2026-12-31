@@ -258,7 +258,7 @@ fn build_mod_modinfo_overrides() {
     let report = result.modinfo.as_ref().expect("modinfo report");
     assert_eq!(report.path, result.mod_dir.join("modinfo.json"));
     assert!(report.path.is_file());
-    // On Windows `modinfo.json` and `modinfo.Json` are the same file; the
+    // On Windows `modinfo.json` and `modinfo.json` are the same file; the
     // report path and the file list keep the requested spelling.
     assert!(result.files.contains(&"modinfo.json".to_owned()));
     assert_eq!(report.info.version, "2");
