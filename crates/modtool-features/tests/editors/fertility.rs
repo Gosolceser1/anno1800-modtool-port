@@ -25,7 +25,7 @@ fn region_modops(region_id: &str, fertilities: &[&str]) -> String {
 
 fn synthetic_fertility_docs() -> Vec<Document> {
     vec![
-        parse(&region_modops("5000000", &["1010569", "1010571", "6250"])),
+        parse(&region_modops("5000000", &["1010569", "1010571", "6252"])),
         parse(&region_modops("5000001", &["120040", "6250"])),
         parse(&region_modops("160001", &["114236", "115264"])),
         parse(&region_modops(
@@ -191,7 +191,7 @@ fn fertility_update_and_save_patch_regions_and_build_farm_fix() {
         "{comment_texts:?}"
     );
     assert!(comment_texts.iter().any(|text| text == "Potato Field"));
-    assert_eq!(comment_texts.len(), 7);
+    assert_eq!(comment_texts.len(), 8);
     assert!(
         outcome.farm_fix.starts_with(
             "<?xml version=\"1.0\"?>\r\n<ModOps>\r\n<!-- Potato Field -->\r\n  <ModOp GUID="
@@ -212,8 +212,8 @@ fn fertility_update_and_save_patch_regions_and_build_farm_fix() {
     changed_checks.set(3, 14, FertilityCheck::Checked);
     changed_checks.set(3, 21, FertilityCheck::Unchecked);
     let outcome = fert_save(&changed_checks, &mut docs, &names).expect("fert_save changed");
-    assert_eq!(allowed_list(&docs[0]), vec!["6250", "1010571", "114343"]);
-    assert_eq!(allowed_list(&docs[1]), vec!["6250", "1010569", "120040"]);
+    assert_eq!(allowed_list(&docs[0]), vec!["6252", "1010571", "114343"]);
+    assert_eq!(allowed_list(&docs[1]), vec!["1010569", "120040", "6250"]);
     assert_eq!(allowed_list(&docs[2]), vec!["114236", "115264"]);
     assert_eq!(allowed_list(&docs[3]), vec!["114343", "114345", "114352"]);
     // Region strings and irrigation for the modified state.
@@ -249,7 +249,7 @@ fn fertility_update_and_save_patch_regions_and_build_farm_fix() {
     assert!(!partial_outcome.irrigation[14]);
     assert_eq!(
         allowed_list(&partial_docs[0]),
-        vec!["6250", "1010569", "1010571"]
+        vec!["6252", "1010569", "1010571"]
     );
 
     // A region document without AllowedFertilities errors only when it would
