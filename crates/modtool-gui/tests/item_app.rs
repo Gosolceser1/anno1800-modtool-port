@@ -647,6 +647,54 @@ fn residents_and_automatic_calculation() {
     check_enabled(&app, &["$LBLARTISTA"], &["$LBLOBRERO", "$LBLELDER"]);
 }
 
+#[test]
+fn residents_picker_counts_all_game_houses_of_each_kind() {
+    let Some(mut app) = open(DEFAULT_ITEM_GUID, None) else {
+        return;
+    };
+    app.test_open_page(2);
+    let cases = [
+        ("6086", "$LBLARTISTA", "30", "$LBLSCHOLAR"),
+        ("24792", "$LBLJOURNALERO", "20", "$LBLELDER"),
+        ("24793", "$LBLOBRERO", "30", "$LBLELDER"),
+        ("406", "$LBLINVESTOR", "999", "$LBLELDER"),
+        ("601882", "$LBLINVESTOR", "75", "$LBLENGINEER"),
+        ("601883", "$LBLINVESTOR", "100", "$LBLENGINEER"),
+        ("601884", "$LBLINVESTOR", "125", "$LBLENGINEER"),
+        ("601886", "$LBLINVESTOR", "150", "$LBLENGINEER"),
+        ("601891", "$LBLINVESTOR", "175", "$LBLENGINEER"),
+        ("601888", "$LBLENGINEER", "60", "$LBLINVESTOR"),
+        ("601889", "$LBLENGINEER", "80", "$LBLINVESTOR"),
+        ("601890", "$LBLENGINEER", "100", "$LBLINVESTOR"),
+    ];
+    for (guid, enabled, ibase, disabled) in cases {
+        app.test_click("$BTCLEARTARGET");
+        app.test_set_picker_result(guid);
+        app.test_click("$BTADDTARGETGROUP");
+        assert_eq!(app.test_residents(), (1, true), "{guid}");
+        check_texts(&app, &[("$IBASE", ibase)]);
+        check_enabled(&app, &[enabled], &[disabled]);
+    }
+    // The effect lists of the game reach the same houses.
+    for (pool, base) in [("194019", "75"), ("194020", "60")] {
+        app.test_click("$BTCLEARTARGET");
+        app.test_set_picker_result(pool);
+        app.test_click("$BTADDTARGETGROUP");
+        assert_eq!(app.test_residents(), (1, true), "{pool}");
+        check_texts(&app, &[("$IBASE", base)]);
+    }
+    app.test_click("$BTCLEARTARGET");
+    app.test_set_picker_result("194018");
+    app.test_click("$BTADDTARGETGROUP");
+    assert_eq!(app.test_residents(), (2, false));
+    check_texts(&app, &[("$IBASE", "60")]);
+    check_enabled(
+        &app,
+        &["$LBLENGINEER", "$LBLINVESTOR"],
+        &["$LBLARTISTA", "$LBLELDER"],
+    );
+}
+
 /// Origins, crafters and own effect lists of a saved mod.
 #[test]
 fn own_lists_are_loaded_and_saved() {
