@@ -68,7 +68,7 @@ const FARM_ASSET: &str = r#"<Asset>
     </ModuleOwner>
     <Maintenance><Maintenances>
       <Item><Product>1010017</Product><Amount>20</Amount><InactiveAmount>10</InactiveAmount></Item>
-      <Item><Product>1010052</Product><Amount>20</Amount></Item>
+      <Item><Product>1010052</Product><Amount>20</Amount><ShutdownThreshold>0.2</ShutdownThreshold></Item>
     </Maintenances></Maintenance>
     <Industrializable />
     <Motorizable><MotorizableType>Tractor</MotorizableType></Motorizable>
@@ -328,6 +328,51 @@ fn farm_region_change_converts_harvester_module() {
         ),
         "Tractor"
     );
+}
+
+/// What the window does not show is not lost: the material without an amount
+/// and the threshold of a workforce that another region replaces.
+#[test]
+fn hidden_cost_rows_and_the_shutdown_threshold_stay() {
+    let fixture = fixture();
+    let (mut loaded, mut farm, _) = load(&fixture);
+    farm.ingredients[1].amount = "9".to_owned();
+    farm.maintenance[1].guid = "1010366".to_owned();
+    write_asset(&mut loaded, &mut farm);
+    let rows = |list: &[&str], fields: &[&str]| -> Vec<Vec<String>> {
+        let list = loaded.document.find_path(farm.node, list).unwrap();
+        (loaded.document.children_named(list, "Item"))
+            .map(|item| {
+                let text = |field: &&str| loaded.document.child_text(item, field);
+                (fields.iter().map(text))
+                    .map(|text| text.map(|text| text.into_owned()).unwrap_or("-".to_owned()))
+                    .collect()
+            })
+            .collect()
+    };
+    assert_eq!(
+        rows(&["Values", "Cost", "Costs"], &["Ingredient", "Amount"]),
+        [["1010017", "500"], ["1010196", "9"], ["1010205", "-"]]
+    );
+    assert_eq!(
+        rows(
+            &["Values", "Maintenance", "Maintenances"],
+            &["Product", "Amount", "ShutdownThreshold"]
+        ),
+        [["1010017", "20", "-"], ["1010366", "20", "0.2"]]
+    );
+
+    // A row that the user empties goes.
+    farm.ingredients[1] = Default::default();
+    write_asset(&mut loaded, &mut farm);
+    let list = loaded
+        .document
+        .find_path(farm.node, &["Values", "Cost", "Costs"])
+        .unwrap();
+    let left: Vec<_> = (loaded.document.children_named(list, "Item"))
+        .filter_map(|item| loaded.document.child_text(item, "Ingredient"))
+        .collect();
+    assert_eq!(left, ["1010017", "1010205"]);
 }
 
 #[test]

@@ -156,14 +156,7 @@ impl BuildingModel {
 
     fn write_costs(&self, document: &mut Document, before: &Self) -> Written {
         if self.ingredients != before.ingredients {
-            document.replace_node(COST, "Costs", "")?;
-            for slot in self.ingredients.iter().filter(|slot| !slot.guid.is_empty()) {
-                add_item(
-                    document,
-                    "Asset/Values/Cost/Costs",
-                    &[("Ingredient", &slot.guid), ("Amount", &slot.amount)],
-                )?;
-            }
+            self.write_cost_rows(document)?;
         }
         for (field, value, before) in [
             (
@@ -397,12 +390,58 @@ impl BuildingModel {
         Ok(())
     }
 
-    /// The threshold for shutting down stays; the original leaves it out.
+    /// Rows that the window does not show stay: materials without an amount
+    /// (109 farms and factories of the game have some) and rows after the
+    /// sixth. The original drops them (54107).
+    fn write_cost_rows(&self, document: &mut Document) -> Written {
+        const LIST: &str = "Asset/Values/Cost/Costs";
+        const FIELDS: [&str; 2] = ["Ingredient", "Amount"];
+        let count = document.select(&format!("{LIST}/Item")).len();
+        let old: Vec<[Option<String>; 2]> = (1..=count)
+            .map(|row| FIELDS.map(|field| document.value(&format!("{LIST}/Item[{row}]/{field}"))))
+            .collect();
+        document.replace_node(COST, "Costs", "")?;
+        for row in 0..count.max(self.ingredients.len()) {
+            let slot = self
+                .ingredients
+                .get(row)
+                .filter(|slot| !slot.guid.is_empty());
+            if let Some(slot) = slot {
+                add_item(
+                    document,
+                    LIST,
+                    &[("Ingredient", &slot.guid), ("Amount", &slot.amount)],
+                )?;
+                continue;
+            }
+            // A row with an amount and an empty slot was emptied by the user.
+            let hidden = |old: &&[Option<String>; 2]| {
+                row >= self.ingredients.len() || old[1].is_none() && old[0].is_some()
+            };
+            if let Some(old) = old.get(row).filter(hidden) {
+                let filled: Vec<_> = (FIELDS.iter().zip(old))
+                    .filter_map(|(field, value)| Some((*field, value.as_deref()?)))
+                    .collect();
+                add_item(document, LIST, &filled)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The threshold for shutting down stays, also when the workforce of
+    /// another region takes the row; the original leaves it out.
     fn write_maintenance(&self, document: &mut Document) -> Written {
         const LIST: &str = "Asset/Values/Maintenance/Maintenances";
         let mut items = Vec::new();
-        for slot in self.maintenance.iter().filter(|slot| !slot.guid.is_empty()) {
-            let threshold = format!("{LIST}/Item[Product='{}']/ShutdownThreshold", slot.guid);
+        for (row, slot) in self.maintenance.iter().enumerate() {
+            if slot.guid.is_empty() {
+                continue;
+            }
+            let of_product = format!("{LIST}/Item[Product='{}']", slot.guid);
+            let threshold = match document.select(&of_product).is_empty() {
+                true => format!("{LIST}/Item[{}]/ShutdownThreshold", row + 1),
+                false => format!("{of_product}/ShutdownThreshold"),
+            };
             let idle = idle_upkeep(document, LIST, &slot.guid, &slot.amount);
             items.push((slot, idle, document.value(&threshold)));
         }
