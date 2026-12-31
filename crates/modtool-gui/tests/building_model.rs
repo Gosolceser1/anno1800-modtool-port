@@ -1046,19 +1046,16 @@ fn dlc12_work_areas_load_choose_and_unknown_value_survives_saving() {
         (loaded, model)
     };
 
-    let (_, model) = load_with_slot(
-        "<Slot><SlotType>DLC12Ore1</SlotType><WorkArea>1389</WorkArea></Slot>",
-    );
+    let (_, model) =
+        load_with_slot("<Slot><SlotType>DLC12Ore1</SlotType><WorkArea>1389</WorkArea></Slot>");
     assert_eq!(model.work_area_index, 14);
-    let (_, model) = load_with_slot(
-        "<Slot><SlotType>DLC12Ore2</SlotType><WorkArea>1391</WorkArea></Slot>",
-    );
+    let (_, model) =
+        load_with_slot("<Slot><SlotType>DLC12Ore2</SlotType><WorkArea>1391</WorkArea></Slot>");
     assert_eq!(model.work_area_index, 15);
 
     // Choosing a new work area writes its SlotType and WorkArea.
-    let (mut loaded, mut model) = load_with_slot(
-        "<Slot><SlotType>DLC12Ore2</SlotType><WorkArea>1391</WorkArea></Slot>",
-    );
+    let (mut loaded, mut model) =
+        load_with_slot("<Slot><SlotType>DLC12Ore2</SlotType><WorkArea>1391</WorkArea></Slot>");
     model.work_area_index = 14;
     write_asset(&mut loaded, &mut model);
     assert_eq!(
@@ -1071,9 +1068,8 @@ fn dlc12_work_areas_load_choose_and_unknown_value_survives_saving() {
     );
 
     // A WorkArea that the list does not know stays exactly as the game has it.
-    let (mut loaded, mut model) = load_with_slot(
-        "<Slot><SlotType>MysteryOre</SlotType><WorkArea>999999</WorkArea></Slot>",
-    );
+    let (mut loaded, mut model) =
+        load_with_slot("<Slot><SlotType>MysteryOre</SlotType><WorkArea>999999</WorkArea></Slot>");
     assert_eq!(model.work_area_index, 0);
     model.name = "Changed".to_owned();
     write_asset(&mut loaded, &mut model);

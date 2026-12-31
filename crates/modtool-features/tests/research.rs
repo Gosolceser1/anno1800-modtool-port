@@ -744,9 +744,8 @@ fn synthetic_update_save_and_limit_clearing() {
     );
 
     // An untouched empty limit must not delete the forced balance file's own
-    // AbsoluteLimit (the real 125340 and 2000006004 rows behave this way).
-    // 124840 is forced to 1700009002, whose own limit is 12345; the empty
-    // in-memory limit was never explicitly cleared.
+    // AbsoluteLimit. 124840 is forced to 1700009002, whose own limit is 12345;
+    // the empty in-memory limit was never explicitly cleared.
     let report = save_research_data(&layout, &mut data).expect("save untouched");
     assert!(
         !report.updated_balance_files.iter().any(|path| path
@@ -760,6 +759,148 @@ fn synthetic_update_save_and_limit_clearing() {
     assert_eq!(
         select(&balance_two, "//ProgressBalancing/AbsoluteLimit"),
         "12345"
+    );
+}
+
+#[test]
+fn godlike_1700009005_carries_permit_values() {
+    let Some((_temp, layout)) = real_layout() else {
+        return;
+    };
+    open_editor(&layout);
+    let copy = read_document(&layout.work_dir().join("1700009005 [Godlike].xml"))
+        .expect("working copy 1700009005");
+    assert_eq!(
+        select(&copy, "//ProgressBalancing/Progress/Item[1]/Value"),
+        "250"
+    );
+    assert_eq!(
+        select(&copy, "//ProgressBalancing/Progress/Item[2]/Value"),
+        "1000"
+    );
+    assert_eq!(
+        select(&copy, "//ProgressBalancing/Progress/Item[3]/Value"),
+        "2000"
+    );
+    assert_eq!(select(&copy, "//ProgressBalancing/AbsoluteLimit"), "");
+}
+
+#[test]
+fn godlike_limit_changes_only_its_own_copy() {
+    let Some((_temp, layout)) = real_layout() else {
+        return;
+    };
+    let mut editor = open_editor(&layout);
+    let copies = |layout: &ResearchLayout| -> Vec<(String, String, String, String, String)> {
+        let mut paths: Vec<PathBuf> = fs::read_dir(layout.work_dir())
+            .expect("work dir")
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| {
+                path.file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| name.starts_with("17000090"))
+            })
+            .collect();
+        paths.sort();
+        paths
+            .into_iter()
+            .map(|path| {
+                let doc = read_document(&path).expect("copy");
+                (
+                    path.file_name().unwrap().to_string_lossy().into_owned(),
+                    select(&doc, "//ProgressBalancing/Progress/Item[1]/Value"),
+                    select(&doc, "//ProgressBalancing/Progress/Item[2]/Value"),
+                    select(&doc, "//ProgressBalancing/Progress/Item[3]/Value"),
+                    select(&doc, "//ProgressBalancing/AbsoluteLimit"),
+                )
+            })
+            .collect()
+    };
+    let before = copies(&layout);
+    let balance_126888 = fs::read(
+        layout
+            .work_dir()
+            .join("126888 [GodlikeResearchCostsBalancing].xml"),
+    )
+    .expect("126888");
+    let balance_129525 = fs::read(
+        layout
+            .work_dir()
+            .join("129525 [PermitCraftingCostsBalancing].xml"),
+    )
+    .expect("129525");
+    editor
+        .data
+        .godlike_mut("125340")
+        .expect("campus")
+        .cost
+        .max_points_cost = "777".to_owned();
+    save_research_data(&layout, &mut editor.data).expect("save");
+    let after = copies(&layout);
+    let own = after
+        .iter()
+        .find(|entry| entry.0.starts_with("1700009005"))
+        .expect("1700009005");
+    assert_eq!(
+        own.4, "777",
+        "the limit is written into the object's own copy"
+    );
+    assert_eq!(own.1, "250");
+    assert_eq!(own.2, "1000");
+    assert_eq!(own.3, "2000");
+    for (old, new) in before
+        .iter()
+        .zip(&after)
+        .filter(|(old, _)| !old.0.starts_with("1700009005"))
+    {
+        assert_eq!(old, new, "other copies keep their values and limits");
+    }
+    assert_eq!(
+        fs::read(
+            layout
+                .work_dir()
+                .join("126888 [GodlikeResearchCostsBalancing].xml")
+        )
+        .expect("126888"),
+        balance_126888,
+        "126888 of the game stays untouched"
+    );
+    assert_eq!(
+        fs::read(
+            layout
+                .work_dir()
+                .join("129525 [PermitCraftingCostsBalancing].xml")
+        )
+        .expect("129525"),
+        balance_129525,
+        "129525 of the game stays untouched"
+    );
+}
+
+#[test]
+fn opened_mod_keeps_its_own_1700009005_values() {
+    let Some((_temp, layout)) = real_layout() else {
+        return;
+    };
+    restore_research(&layout, false, true).expect("restore");
+    let path = layout.work_dir().join("1700009005 [Godlike].xml");
+    let custom = r#"<ModOps><ModOp GUID="126888" Type="AddNextSibling"><Asset><Template>ProgressBalancing</Template><Values><Standard><GUID>1700009005</GUID><Name>GodlikeResearchCostsBalancing</Name></Standard><ProgressBalancing><Progress><Item><Value>111</Value></Item><Item><Threshold>1</Threshold><Value>222</Value></Item><Item><Threshold>2</Threshold><Value>333</Value></Item></Progress></ProgressBalancing></Values></Asset></ModOp></ModOps>"#;
+    fs::write(&path, custom).expect("own mod values");
+    restore_research(&layout, false, false).expect("open existing");
+    assert_eq!(fs::read_to_string(&path).expect("copy"), custom);
+    let copy = read_document(&path).expect("copy");
+    assert_eq!(
+        select(&copy, "//ProgressBalancing/Progress/Item[1]/Value"),
+        "111"
+    );
+    assert_eq!(
+        select(&copy, "//ProgressBalancing/Progress/Item[2]/Value"),
+        "222"
+    );
+    assert_eq!(
+        select(&copy, "//ProgressBalancing/Progress/Item[3]/Value"),
+        "333"
     );
 }
 
@@ -1057,9 +1198,8 @@ fn real_bundled_research_files_load_and_round_trip() {
         select(&center, "//Maintenance/Maintenances/Item/Product"),
         "1010117"
     );
-    // Re-load after save: items whose original balance asset had no limit now
-    // point at the forced balance asset, whose built-in 250000 is preserved
-    // because the model's empty limit was not explicitly cleared.
+    // Re-load after save: the records point at their own 17000090xx copy;
+    // 1700009005 carries the values of 129525 (including no own limit).
     let mut reloaded = ResearchData::default();
     let report = update_research_state(&layout, true, &mut reloaded).expect("reload");
     assert!(report.missing_godlikes.is_empty());
@@ -1082,8 +1222,8 @@ fn real_bundled_research_files_load_and_round_trip() {
     let campus = reloaded.godlike("125340").expect("campus");
     assert_eq!(campus.cost.balancing_guid, "1700009005");
     assert_eq!(
-        campus.cost.max_points_cost, "250000",
-        "untouched empty limit must not delete the forced asset's limit"
+        campus.cost.max_points_cost, "",
+        "1700009005 carries the 129525 values without AbsoluteLimit"
     );
 
     // Replace the feature file with a non-German name: prefix resolution still

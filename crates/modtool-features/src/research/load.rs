@@ -124,7 +124,79 @@ pub fn restore_research(
         let source = newest(layout.editor_files(), RESEARCH_CENTER_GUID, &shipped);
         fs::copy(&source, &center).map_err(|error| io_error(&source, error))?;
     }
+    prepare_godlike_balance_copies(layout)?;
     Ok(report)
+}
+
+/// Gives every unmodified working copy `17000090xx` the `ProgressBalancing`
+/// values of the balancing asset that its Godlike object of the game uses.
+/// `SAVERESEARCH` (AutoIt 70296-70326) forces those copies by index; today
+/// 125340 (129525) would otherwise get the curve of 126888. A copy that differs
+/// from the shipped file (for example a mod that was opened) stays as it is.
+pub fn prepare_godlike_balance_copies(layout: &ResearchLayout) -> Result<(), ResearchError> {
+    for (index, guid) in GODLIKE_GUIDS.iter().enumerate() {
+        let Some(godlike_path) = find_godlike_file(layout, guid)? else {
+            continue;
+        };
+        let godlike = read_document(&godlike_path)?;
+        let Some(balance) = xml_select_value(&godlike, "//Godlike/CraftingCostBalancing")? else {
+            continue;
+        };
+        let balance = balance.trim();
+        let Some(target_guid) = GODLIKE_BALANCE_GUIDS.get(index) else {
+            continue;
+        };
+        if balance.is_empty() || balance == *target_guid {
+            continue;
+        }
+        let Some(target_path) = find_balance_file(layout, target_guid)? else {
+            continue;
+        };
+        let Some(name) = target_path.file_name() else {
+            continue;
+        };
+        let shipped = layout.editor_files().join("ProgressBalancing").join(name);
+        if !shipped.is_file() {
+            continue;
+        }
+        let target_bytes =
+            fs::read(&target_path).map_err(|source| io_error(&target_path, source))?;
+        let shipped_bytes = fs::read(&shipped).map_err(|source| io_error(&shipped, source))?;
+        if target_bytes != shipped_bytes {
+            continue;
+        }
+        let Some(source_path) = find_balance_file(layout, balance)? else {
+            continue;
+        };
+        if source_path == target_path {
+            continue;
+        }
+        let source = read_document(&source_path)?;
+        let Some(source_node) = source
+            .descendants_named(source.root(), "ProgressBalancing")
+            .next()
+        else {
+            continue;
+        };
+        let mut target = read_document(&target_path)?;
+        let Some(target_node) = target
+            .descendants_named(target.root(), "ProgressBalancing")
+            .next()
+        else {
+            continue;
+        };
+        let Some(parent) = target.parent(target_node) else {
+            continue;
+        };
+        let Some(imported) = modtool_tools::common::import_node(&mut target, &source, source_node)?
+        else {
+            continue;
+        };
+        target.insert_before(parent, target_node, imported)?;
+        target.remove(target_node)?;
+        write_modops(&target_path, &target.to_string())?;
+    }
+    Ok(())
 }
 
 /// Result of [`update_research_state`].

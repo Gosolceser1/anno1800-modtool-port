@@ -188,7 +188,10 @@ fn duplicate_production_chain_guid_keeps_current_file() {
     let old = chain_dir.join("112712 [Schlafsaecke].xml");
     let current = chain_dir.join("112712 [Schlafsäcke].xml");
     let current_body = synthetic_chain_asset("112712", "<Building>777</Building>");
-    write_file(&old, &synthetic_chain_asset("112712", "<Building>500</Building>"));
+    write_file(
+        &old,
+        &synthetic_chain_asset("112712", "<Building>500</Building>"),
+    );
     write_file(&current, &current_body);
     write_file(
         &layout.t_all_dir().join("112712 [Schlafsäcke].xml"),

@@ -31,8 +31,8 @@ pub struct SaveReport {
 ///   node. This is the documented fix for the legacy code, which left the
 ///   previous limit in place.
 /// * An untouched empty value leaves the balancing asset completely alone,
-///   preserving the legacy behavior (important when `SAVERESEARCH` forces a
-///   different `CraftingCostBalancing` asset, which may carry its own limit).
+///   preserving the legacy behavior (important when the working copy carries
+///   its own limit from the balancing asset of the game object).
 ///
 /// Returns `true` when the file content changed and was saved.
 fn update_absolute_limit(
@@ -127,7 +127,7 @@ fn update_godlike_asset(
         .unwrap_or_default()
         .to_owned();
     let cost = &mut data.godlikes[index].cost;
-    // SAVERESEARCH wrote GODLIKEBALANCEGUIDS[$Q] unconditionally; keep the
+    // SAVERESEARCH writes GODLIKEBALANCEGUIDS[$Q] unconditionally; keep the
     // in-memory row in sync with that forced value.
     cost.balancing_guid = static_balance.clone();
     if let Some(path) = find_godlike_file(layout, &guid)? {

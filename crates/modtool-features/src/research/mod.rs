@@ -61,8 +61,9 @@ pub const GODLIKE_GUIDS: [&str; 12] = [
     "2000006004",
 ];
 
-/// The fixed `CraftingCostBalancing` GUIDs (`$GODLIKEBALANCEGUIDS`, source
-/// 38625). `SAVERESEARCH` forces these into the matching Godlike assets.
+/// The reserved `CraftingCostBalancing` GUIDs (`$GODLIKEBALANCEGUIDS`, source
+/// 38625). `SAVERESEARCH` forces these into the matching Godlike copies; the
+/// working copy carries the values of the balancing asset of the game object.
 pub const GODLIKE_BALANCE_GUIDS: [&str; 12] = [
     "1700009001",
     "1700009002",
