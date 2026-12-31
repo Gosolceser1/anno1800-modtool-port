@@ -132,6 +132,7 @@ original that would lose work or show something wrong. Numbers are lines of
 - Item: an item of the game is added only to pools and crafters that do not offer it yet. The original adds it again to every one with each save (57163-57207): in the game it is then in each pool twice, and an entry without a weight gets 50.
 - Item: the goods of a harbour activity stay in the pool of the game until they are changed; the original makes a new pool each time (57069).
 - An object without a description stays one in every editor; the original gives it a new text that is empty or says "Produces goods." (50883).
+- Public building: the number of transporters stays as the game has it. The original writes 1 into every building it saves (60783); the hacienda 6006 and the two research buildings 118938 and 118939 have 2.
 - Public building: "Show decals offshore" shows whether the building has a ground. The original ticks the box for every building on water (60335) and so adds one when it is saved.
 - Ship: the reset buttons of the five trade limits reset their own field. In the original all five write into the first one (73552 ff.).
 - Ship: changes made in the text editor survive saving.
