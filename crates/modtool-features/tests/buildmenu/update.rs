@@ -206,12 +206,20 @@ fn existing_working_demands_are_renewed_when_original_menu_is_missing() {
         &org.join("5403 [Artista].xml"),
         &population("5403", "120035", "2"),
     );
+    write_file(
+        &layout
+            .mods_root
+            .join("_MyMod")
+            .join("data/config/export/main/asset/assets.xml"),
+        &population("15000000", "1010200", "7"),
+    );
 
     let result = update_menus(&layout, &UpdateBuildMenusOptions::default());
     assert!(result.is_err(), "missing original build menu is still reported");
     let text = read_file(&layout.working_demands_path());
     assert!(text.contains("<GUID>5403</GUID>"), "{text}");
-    assert!(text.contains("<SupplyWeight>4</SupplyWeight>"), "{text}");
+    assert!(text.contains("<SupplyWeight>7</SupplyWeight>"), "{text}");
+    assert!(!text.contains("<SupplyWeight>4</SupplyWeight>"), "{text}");
     assert!(!text.contains("<SupplyWeight>1</SupplyWeight>"), "{text}");
     let guids = std_guids(&parse_file(&layout.working_demands_path()));
     assert!(guids.contains(&"5403".to_owned()), "{guids:?}");
