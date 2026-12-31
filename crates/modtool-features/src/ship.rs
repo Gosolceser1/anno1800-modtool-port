@@ -165,6 +165,16 @@ impl Ship {
             return self.write_all(document);
         };
         document.write_changes(|old| before.write_all(old), |new| self.write_all(new))?;
+        if self.guid != before.guid {
+            // A clone gets the window of a ship and needs no permit (59513, 59560).
+            const VALUES: &str = "ModOps/ModOp[1]/Asset/Values";
+            if self.selectable {
+                document.delete_node(&format!("{VALUES}/Selection/GUIType"))?;
+            }
+            if !self.template.to_lowercase().contains("permit") {
+                document.delete_node(&format!("{VALUES}/BuildPermit"))?;
+            }
+        }
         const EXPEDITION: &str = "ModOps/ModOp[1]/Asset/Values/ExpeditionAttribute";
         let abilities = |ship: &Self| (ship.base_morale.clone(), ship.expedition.clone());
         if abilities(self) != abilities(&before)

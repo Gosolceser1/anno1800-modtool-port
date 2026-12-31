@@ -86,7 +86,7 @@ impl PublicApp {
             own_texts.push(model.description_guid.clone());
         }
         let name = self.texts.text_for_id(&guid);
-        if name != guid {
+        if !name.is_empty() && name != guid {
             model.name = name;
         }
         self.trigger = crate::editors::trigger_panel::before_search(&self.form);

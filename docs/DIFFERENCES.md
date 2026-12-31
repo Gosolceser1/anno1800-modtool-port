@@ -14,6 +14,7 @@ original that would lose work or show something wrong. Numbers are lines of
 - A failed save keeps the window open; files are replaced only after the new one is complete.
 - The mod list in `custom_assets` checks every object by itself, not only the first of a file.
 - Names and translations are rebuilt after a change of the language (43323).
+- Objects that the lists offer can be opened: electric farms, culture buildings of the New World, the heated institution of the Arctic, the building with music, the docklands and their pier. The original has these templates in its lists or its load code, but not in the table that chooses the editor (38230, 38234, with "Docklands" for "DocklandMain"), and does nothing.
 - An effect list that contains itself no longer hangs the program.
 - Cancelling the object picker of a trigger changes nothing.
 - Cancelling "Load" in the history window keeps the list. The original empties it (58530).

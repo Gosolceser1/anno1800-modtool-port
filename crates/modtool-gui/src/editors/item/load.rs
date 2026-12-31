@@ -150,7 +150,7 @@ impl ItemApp {
         }
 
         let name = match self.text_for(&guid) {
-            name if name == guid => model.standard.name.clone().unwrap_or(name),
+            name if name.is_empty() || name == guid => model.standard.name.clone().unwrap_or(name),
             name => name,
         };
         let mut own_texts = Vec::new();

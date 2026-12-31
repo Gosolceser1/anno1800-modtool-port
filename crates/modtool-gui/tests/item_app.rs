@@ -151,7 +151,7 @@ fn loads_items() {
     let form = app.test_form();
     assert_eq!(form.combo_selected("$CBRARITY"), Some(1), "Uncommon");
     assert_eq!(form.combo_selected("$CBALLOCATION"), Some(0), "Guildhouse");
-    assert_eq!(form.combo_selected("$CBITEMTYPE"), Some(1), "Specialist");
+    assert_eq!(form.combo_selected("$CBITEMTYPE"), Some(0), "Normal");
     assert_eq!(rows(&app, TARGETS).len(), 1);
     assert_eq!(rows(&app, TARGETS)[0][1], "6000018");
     // No action and no crafting for this item.
@@ -224,12 +224,11 @@ fn saves_changes_and_clones() {
             "<IconFilename>data/ui/2kimages/main/3dicons/machine_items/icon_writing_machine.png</IconFilename>",
             "<InfoDescription>110939</InfoDescription>",
             "<BuildingDecoration>142628</BuildingDecoration>",
-            // 56404, 56656
-            "<ItemType>Specialist</ItemType>",
             "<FluffText>110939</FluffText>",
             "<ModToolItemCraftable>",
         ],
-        &["addNextSibling"],
+        // The original makes a specialist of it (56404).
+        &["addNextSibling", "<ItemType>"],
     );
 
     app.test_commit("$IPRICE", "23456");

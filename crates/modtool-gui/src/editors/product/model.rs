@@ -250,7 +250,11 @@ impl ProductModel {
             }
         };
         // GUICtrlSetData($INAME, TEXTFORID($PRDGUID)) — localized object text.
-        let name = texts.text_for_id(&guid);
+        let mut name = texts.text_for_id(&guid);
+        let own_name = text_at(&["Values", "Standard", "Name"]);
+        if (name.is_empty() || name == guid) && !own_name.is_empty() {
+            name = own_name;
+        }
         let template = document
             .child_text(node, "Template")
             .map(|text| text.trim().to_owned())

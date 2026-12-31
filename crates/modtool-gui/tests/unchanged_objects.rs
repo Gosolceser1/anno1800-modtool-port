@@ -1,5 +1,5 @@
 //! Objects of the game that are loaded in their editor and saved without a change stay as they
-//! are. A sample; `MODTOOL_UNCHANGED_STEP=1` takes all of them (about six minutes).
+//! are. A sample; `MODTOOL_UNCHANGED_STEP=1` takes all of them (up to ten minutes for one test).
 
 use modtool_core::asset_xml::{Document, NodeId};
 use modtool_gui::editors::building::{BuildingApp, BuildingKind};
@@ -16,7 +16,9 @@ use std::fmt::Write;
 const ALWAYS: [&str; 6] = ["190667", "118939", "101122", "2399", "101207", "100712"];
 
 /// A clone is no main factory and has a description of its own.
-const CLONES: [&str; 3] = [
+const CLONES: [&str; 5] = [
+    "/BuildPermit",
+    "/Selection/GUIType",
     "/FactoryBase/IsMainFactory",
     "/ExpeditionAttribute",
     "/ExpeditionAttribute/FluffText",
@@ -51,8 +53,6 @@ fn run(
         eprintln!("SKIP: MODTOOL_ASSETS_XML is not set");
         return;
     };
-    let step = std::env::var("MODTOOL_UNCHANGED_STEP");
-    let step = step.map_or(25, |text| text.parse().unwrap());
     let clones = name.starts_with("clones");
     let game = Document::parse(&std::fs::read_to_string(path).unwrap()).unwrap();
     let mut found: BTreeMap<String, Vec<String>> = BTreeMap::new();
@@ -68,7 +68,10 @@ fn run(
                     .trim(),
             )
         });
-    for (index, asset) in assets.enumerate() {
+    let assets: Vec<NodeId> = assets.collect();
+    let step = std::env::var("MODTOOL_UNCHANGED_STEP");
+    let step = step.map_or(assets.len() / 12 + 1, |text| text.parse().unwrap());
+    for (index, asset) in assets.into_iter().enumerate() {
         let guid = game
             .path_text(asset, &["Values", "Standard", "GUID"])
             .unwrap_or_default()
@@ -142,6 +145,13 @@ fn run(
     assert!(count > 0 && report.is_empty(), "{name}:\n{report}");
 }
 
+fn is_public(name: &str) -> bool {
+    use modtool_features::public::PublicFamily;
+    // Items and effects are only named after the building.
+    let other = name.ends_with("Item") || name.ends_with("Buff");
+    PublicFamily::of(name) != PublicFamily::Other && !other
+}
+
 fn options(editor: EditorKind, guid: &str) -> LaunchOptions {
     LaunchOptions {
         editor,
@@ -196,26 +206,20 @@ fn ships() {
 
 #[test]
 fn public() {
-    use modtool_features::public::PublicFamily;
     let folder = tempfile::tempdir().unwrap();
     let file = folder.path().join("a.xml");
     let mut app = PublicApp::new(options(EditorKind::Public, "1010516")).unwrap();
     app.run_loop();
-    run(
-        "public",
-        &|name| PublicFamily::of(name) != PublicFamily::Other,
-        &[],
-        |guid| {
-            if !app.test_bind_guid(guid) {
-                let _ = take_pending_load_guid();
-                return None;
-            }
-            let status = app.test_export_to(&file)?;
-            status
-                .contains("export_ok: true")
-                .then(|| std::fs::read_to_string(&file).unwrap())
-        },
-    );
+    run("public", &|name| is_public(name), &[], |guid| {
+        if !app.test_bind_guid(guid) {
+            let _ = take_pending_load_guid();
+            return None;
+        }
+        let status = app.test_export_to(&file)?;
+        status
+            .contains("export_ok: true")
+            .then(|| std::fs::read_to_string(&file).unwrap())
+    });
 }
 
 fn building(name: &str, kind: BuildingKind, editor: EditorKind, first: &str) {
@@ -320,12 +324,11 @@ fn cloned_ships() {
 
 #[test]
 fn cloned_public_buildings() {
-    use modtool_features::public::PublicFamily;
     let folder = tempfile::tempdir().unwrap();
     let file = folder.path().join("a.xml");
     let mut app = PublicApp::new(options(EditorKind::Public, "1010516")).unwrap();
     app.run_loop();
-    let public = |name: &str| PublicFamily::of(name) != PublicFamily::Other;
+    let public = |name: &str| is_public(name);
     run("clones of public buildings", &public, &[], |guid| {
         if !app.test_bind_guid(guid) {
             let _ = take_pending_load_guid();

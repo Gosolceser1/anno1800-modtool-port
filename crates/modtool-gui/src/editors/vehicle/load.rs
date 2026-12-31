@@ -96,7 +96,7 @@ impl VehicleApp {
         }
 
         let name = match self.text_for(&guid) {
-            name if name == guid && !ship.name.is_empty() => ship.name.clone(),
+            name if (name.is_empty() || name == guid) && !ship.name.is_empty() => ship.name.clone(),
             name => name,
         };
         let mut own_texts = Vec::new();

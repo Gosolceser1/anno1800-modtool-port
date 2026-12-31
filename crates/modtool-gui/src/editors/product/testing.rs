@@ -11,6 +11,16 @@ impl ProductApp {
         self.model.as_ref().is_some_and(|model| model.guid == guid)
     }
 
+    pub fn test_form(&self) -> &NativeForm {
+        &self.form
+    }
+
+    /// Go on with a copy called `name`.
+    pub fn test_clone(&mut self, name: &str) {
+        self.picker_seam.picked = Some(name.to_owned());
+        self.new_object();
+    }
+
     /// Save only the ModOps file.
     pub fn test_export_to(&mut self, path: &Path) -> Option<String> {
         self.opts.auto_save = Some(path.to_path_buf());

@@ -30,7 +30,9 @@ use crate::ui::messages::Messages;
 use crate::windows::search::{FilterXmlResult, find_by_xml};
 use window::{Outcome, QuickLoad};
 
-/// `$__TEMPLATES_*` (38229-38234): the templates of the six editors.
+/// `$__TEMPLATES_*` (38229-38234): the templates of the six editors. The
+/// original has "Docklands" for "DocklandMain" and leaves out the last ones of
+/// Farm and Public, though its own lists offer them.
 pub(crate) const EDITOR_TEMPLATES: [&[&str]; 6] = [
     &["Product"],
     &[
@@ -41,6 +43,7 @@ pub(crate) const EDITOR_TEMPLATES: [&[&str]; 6] = [
         "FarmBuilding_Arctic",
         "HeavyFreeAreaBuilding_Arctic",
         "FreeAreaBuilding_Arctic",
+        "FarmBuilding_Electrifiable",
     ],
     &[
         "FactoryBuilding7",
@@ -95,9 +98,13 @@ pub(crate) const EDITOR_TEMPLATES: [&[&str]; 6] = [
         "Shipyard",
         "Monument_with_Shipyard",
         "ResearchCenter",
-        "Docklands",
+        "DocklandMain",
         "WorkforceConnector",
         "IrrigationPropagationSource",
+        "DocklandPierModule",
+        "CultureBuildingColony",
+        "CityInstitutionBuildingHeated",
+        "PublicServiceBuildingWithMusicInfluencer",
     ],
 ];
 

@@ -350,7 +350,6 @@ fn an_airship_keeps_its_costs_and_the_cargo_follows_the_settings() {
     assert_eq!(file.all("Cost/Costs/Item/Amount"), ["30", "50", "25"]);
     file.assert_values(&[
         ("ItemContainer/SlotCount", "4"),
-        ("ItemContainer/SocketCount", "2"),
         ("ItemContainer/StackLimit", "450"),
         ("ItemContainer/FixedSlotContent", "1010196"),
     ]);

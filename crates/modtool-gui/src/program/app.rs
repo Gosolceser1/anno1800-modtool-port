@@ -503,7 +503,12 @@ mod tests {
     #[test]
     fn templates_open_their_editor() {
         assert_eq!(template_editor_kind("Product"), Some(EditorKind::Product));
-        for template in ["FarmBuilding", "farmbuilding_arctic", "FreeAreaBuilding"] {
+        for template in [
+            "FarmBuilding",
+            "farmbuilding_arctic",
+            "FreeAreaBuilding",
+            "FarmBuilding_Electrifiable",
+        ] {
             assert_eq!(
                 template_editor_kind(template),
                 Some(EditorKind::Farm),
@@ -559,6 +564,8 @@ mod tests {
             "Shipyard",
             "Heater_Arctic",
             "Market",
+            "DocklandMain",
+            "CultureBuildingColony",
         ] {
             assert_eq!(
                 template_editor_kind(template),
