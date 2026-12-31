@@ -61,6 +61,7 @@ fn a_new_picture_replaces_the_old_one() {
 fn a_template_belongs_to_one_group() {
     for (template, group) in [
         ("product", Some(IconCategory::Products)),
+        ("Product_Ammunition", Some(IconCategory::Products)),
         ("FarmBuilding_Arctic", Some(IconCategory::Farms)),
         (
             "FactoryBuilding7_BuildPermit",
