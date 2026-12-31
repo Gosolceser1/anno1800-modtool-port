@@ -95,8 +95,24 @@ pub fn run_startup<'a>(
         set_editor_origin(origin);
     }
 
-    let extract = !paths.assets_xml().is_file();
+    // The original never looked whether the game or its mods had changed
+    // since its lists were made; they stayed as they were until a crash.
+    let stamp = Stamp::of(&game);
     let split_done = paths.editor_files_all_dir().join(SPLIT_DONE);
+    match stamp.changed_since(home, &paths.assets_xml()) {
+        Changed::Game => {
+            crate::program::timing::mark("the game has changed: its files are read anew");
+            let _ = fs::remove_file(paths.assets_xml());
+            let _ = fs::remove_file(&split_done);
+            let _ = fs::remove_file(home.join("Temp").join("guids.cache"));
+        }
+        Changed::Mods => {
+            crate::program::timing::mark("the mods have changed: the lists are made anew");
+            let _ = fs::remove_file(home.join("Temp").join("guids.cache"));
+        }
+        Changed::Nothing => {}
+    }
+    let extract = !paths.assets_xml().is_file();
     if !extract && split_done.is_file() {
         // The largest file, read beside all other steps. It is read again if one of them renews it.
         let collection = home.join("bin").join(crate::data::loader::COLLECTION_FILE);
@@ -203,6 +219,7 @@ pub fn run_startup<'a>(
     super::game_models::start();
     let lists = paths.editor_files_dir();
     std::thread::spawn(move || modtool_features::triggers::read_ahead(&lists));
+    stamp.keep(home);
     Ok(Some(Started {
         welcome: first_run_due(home),
         settings,
@@ -563,6 +580,125 @@ pub(crate) fn saved_origin(settings: &Settings) -> Option<(i32, i32)> {
 
 /// Written last by `MAKEASSETS`.
 const SPLIT_DONE: &str = "_done";
+
+/// What the lists were made of: the archives of the game and the mods in it,
+/// each file with its size and time. Kept in `bin\\made-of.txt`.
+struct Stamp {
+    game: String,
+    mods: String,
+}
+
+enum Changed {
+    Nothing,
+    Game,
+    Mods,
+}
+
+impl Stamp {
+    const FILE: &str = "made-of.txt";
+    const MODS: &str = "[mods]";
+
+    fn of(game: &Path) -> Self {
+        let mut archives = String::new();
+        let maindata = game.join("maindata");
+        let mut names: Vec<_> = fs::read_dir(&maindata)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|entry| {
+                entry
+                    .path()
+                    .extension()
+                    .is_some_and(|kind| kind.eq_ignore_ascii_case("rda"))
+            })
+            .collect();
+        names.sort_by_key(fs::DirEntry::file_name);
+        for entry in names {
+            Self::line(&mut archives, &maindata, &entry.path());
+        }
+        let mut mods = String::new();
+        Self::below(&mut mods, &game.join("mods"), &game.join("mods"));
+        Self {
+            game: archives,
+            mods,
+        }
+    }
+
+    fn line(text: &mut String, root: &Path, file: &Path) {
+        let Ok(data) = fs::metadata(file) else { return };
+        let time = data
+            .modified()
+            .ok()
+            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |time| time.as_secs());
+        let name = file.strip_prefix(root).unwrap_or(file).display();
+        text.push_str(&format!("{name}|{}|{time}\n", data.len()));
+    }
+
+    /// Every file of the mods, in the order of their names. The intro of the
+    /// program itself comes and goes with a setting and is no change.
+    fn below(text: &mut String, root: &Path, folder: &Path) {
+        let mut all: Vec<_> = fs::read_dir(folder)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .collect();
+        all.sort_by_key(fs::DirEntry::file_name);
+        for entry in all {
+            let path = entry.path();
+            if folder == root
+                && [
+                    modtool_features::settings::INTRO_MOD_NAME,
+                    modtool_features::settings::INTRO_DISABLED_MOD_NAME,
+                ]
+                .iter()
+                .any(|name| entry.file_name().eq_ignore_ascii_case(name))
+            {
+                continue;
+            }
+            if path.is_dir() {
+                Self::below(text, root, &path);
+            } else {
+                Self::line(text, root, &path);
+            }
+        }
+    }
+
+    fn changed_since(&self, home: &Path, assets: &Path) -> Changed {
+        let kept = fs::read_to_string(home.join("bin").join(Self::FILE)).ok();
+        let Some(kept) = kept else {
+            // Lists of a program that kept no such note: the game is newer
+            // when one of its archives is newer than what was read from it.
+            let time = |path: &Path| fs::metadata(path).and_then(|data| data.modified()).ok();
+            let read = time(assets);
+            let newest = self
+                .game
+                .lines()
+                .filter_map(|line| line.rsplit('|').next()?.parse::<u64>().ok())
+                .max();
+            let read = read
+                .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|time| time.as_secs());
+            return match (read, newest) {
+                (Some(read), Some(newest)) if newest > read => Changed::Game,
+                _ => Changed::Nothing,
+            };
+        };
+        let (game, mods) = kept.split_once(Self::MODS).unwrap_or((kept.as_str(), ""));
+        if game.trim() != self.game.trim() {
+            Changed::Game
+        } else if mods.trim() != self.mods.trim() {
+            Changed::Mods
+        } else {
+            Changed::Nothing
+        }
+    }
+
+    fn keep(&self, home: &Path) {
+        let text = format!("{}{}\n{}", self.game, Self::MODS, self.mods);
+        let _ = fs::write(home.join("bin").join(Self::FILE), text);
+    }
+}
 
 /// `CACHEINTACT` (43323). The icon cache holds full paths, so it is also
 /// useless after the program folder was moved.

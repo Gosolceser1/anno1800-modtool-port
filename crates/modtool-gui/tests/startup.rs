@@ -453,6 +453,61 @@ fn temp_is_emptied_with_shift_or_after_a_crash_if_the_user_agrees() {
     assert!(!temp.join("mine.txt").exists());
 }
 
+/// The original kept its lists until a crash, whatever happened to the game.
+#[test]
+fn a_changed_game_and_changed_mods_are_noticed() {
+    let setup = Setup::new().finished();
+    let home = setup.home();
+    let read = |name: &str| fs::read_to_string(home.join(name)).unwrap();
+    let restart = || {
+        drop(setup.start(DEFAULTS));
+        fs::remove_file(home.join("Temp/app_running")).unwrap();
+    };
+    assert!(home.join("bin/made-of.txt").is_file());
+
+    // Nothing has changed: nothing is read anew.
+    write(&home.join("source_xml/assets.xml"), "kept");
+    restart();
+    assert_eq!(read("source_xml/assets.xml"), "kept");
+
+    // The game brings an update.
+    let newer = ASSETS.replace("<Name>squid</Name>", "<Name>octopus</Name>");
+    setup.write_archive("data0.rda", &game_files(&newer));
+    restart();
+    assert_eq!(read("source_xml/assets.xml"), newer);
+    let split = fs::read_dir(home.join("EditorFiles/_tAll"))
+        .unwrap()
+        .flatten()
+        .find(|file| file.file_name().to_string_lossy().starts_with("5380 "))
+        .expect("the object of the newer game");
+    assert!(
+        fs::read_to_string(split.path())
+            .unwrap()
+            .contains("octopus")
+    );
+
+    // A mod is installed in the game.
+    let guids = home.join("Temp/guids.cache");
+    let before = fs::metadata(&guids).unwrap().modified().unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    write(
+        &setup
+            .game()
+            .join("mods/[Test] one more/data/config/export/main/asset/assets.xml"),
+        "<ModOps><ModOp Type=\"addNextSibling\" GUID=\"5380\"><Asset><Template>Product</Template><Values>\
+         <Standard><GUID>1500000001</GUID><Name>of a mod</Name></Standard></Values></Asset></ModOp></ModOps>",
+    );
+    restart();
+    assert!(fs::metadata(&guids).unwrap().modified().unwrap() > before);
+    assert!(read("Temp/guids.cache").contains("1500000001"));
+
+    // And again nothing.
+    let before = fs::metadata(&guids).unwrap().modified().unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    restart();
+    assert_eq!(fs::metadata(&guids).unwrap().modified().unwrap(), before);
+}
+
 #[test]
 fn the_intro_follows_the_setting() {
     let setup = Setup::new().finished();
