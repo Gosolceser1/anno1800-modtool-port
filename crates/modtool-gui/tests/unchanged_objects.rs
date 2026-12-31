@@ -147,7 +147,9 @@ fn run(
     if name == "items" || name == "ships" || name == "public" {
         // The range of the effects of a public building is written as it is.
         let added = |key: &&String| {
-            key.starts_with("~ add ") && name != "public" || key.ends_with(" Trigger")
+            key.starts_with("~ add ") && name != "public"
+                || key.ends_with(" Trigger")
+                || key.ends_with(" Skin")
         };
         let added: Vec<_> = others.keys().filter(added).collect();
         assert!(added.is_empty(), "{name}: {added:?}");

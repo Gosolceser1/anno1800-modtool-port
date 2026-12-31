@@ -137,6 +137,7 @@ original that would lose work or show something wrong. Numbers are lines of
 - Public building: a building of the game keeps the trigger of the game until another one is chosen in the window. The original writes "always" into every building it saves (60734), which unlocks buildings from the start that wait for a population (100415, for example).
 - Public building: the number of transporters stays as the game has it. The original writes 1 into every building it saves (60783); the hacienda 6006 and the two research buildings 118938 and 118939 have 2.
 - Public building: "Show decals offshore" shows whether the building has a ground. The original ticks the box for every building on water (60335) and so adds one when it is saved.
+- Ship: the skins a ship of the game has in the game stay as they are; a skin that is added to it, and every skin of a new ship, is written. The original replaces all skins of a ship with every save, without their ID and unlocked (59685-59687), so that saving the schooner unlocked its two DLC skins 133393 and 133404.
 - Ship: the reset buttons of the five trade limits reset their own field. In the original all five write into the first one (73552 ff.).
 - Ship: changes made in the text editor survive saving.
 - Ship: "---" removes the projectile; `MultiSelectable` and the reroll cost write their own values; the skins of a clone get their own text numbers; the trade settings load without a message at the start.

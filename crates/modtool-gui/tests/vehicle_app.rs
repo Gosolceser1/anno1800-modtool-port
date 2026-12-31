@@ -206,14 +206,13 @@ fn a_changed_ship_of_the_game_is_replaced() {
     let mut app = open(options("100438"));
 
     let file = Export::write(&mut app, &path("unchanged.xml"));
-    // The ship, its place in the shipyard and its skins.
+    // The ship and its place in the shipyard. Its two skins stay as the game
+    // has them.
     let expected = [
         ("Replace", "100438"),
         ("add", "1010520"),
         ("remove", "1010520"),
         ("addprevsibling", "1010520"),
-        ("Replace", "133393"),
-        ("Replace", "133404"),
     ]
     .map(|(kind, guid)| (kind.to_owned(), guid.to_owned()));
     assert_eq!(file.operations(), expected);
