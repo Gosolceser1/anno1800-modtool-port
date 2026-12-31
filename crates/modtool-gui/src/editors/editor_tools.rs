@@ -240,11 +240,12 @@ impl Tools<'_> {
         crate::windows::popups::run_info_msg(self.hwnd, &options, self.resources);
     }
 
-    /// `SHOWINFOMSG` with `$FORGET = 1`, e.g. "Saving...": stays until the
-    /// returned value is dropped.
-    pub(crate) fn busy(&self, text: &str) -> Option<crate::windows::popups::InfoMsg> {
+    /// `SHOWINFOMSG("", $TEXT, 0, $COLOR, 1)`, e.g. "Saving...": stays until
+    /// the returned value is dropped.
+    pub(crate) fn busy(&self, text: &str, color: u32) -> Option<crate::windows::popups::InfoMsg> {
         let options = crate::windows::popups::InfoMsgOptions {
             text: text.to_owned(),
+            color,
             forget: true,
             parent: Some(self.hwnd),
             ..Default::default()

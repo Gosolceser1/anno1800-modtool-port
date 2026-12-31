@@ -174,12 +174,15 @@ impl GuidManagerDialog {
                 for warning in &report.warnings {
                     eprintln!("warning: {warning}");
                 }
-                let text = format!(
-                    "{} {}",
-                    report.assignments.len(),
-                    translate(self.lang, "double GUIDs fixed")
-                );
-                self.messages.info(hwnd, &text, 0, COL_BACKCOLOR);
+                // 67936
+                if !report.assignments.is_empty() {
+                    let text = format!(
+                        "{} {}",
+                        report.assignments.len(),
+                        translate(self.lang, "double GUIDs fixed")
+                    );
+                    self.messages.info(hwnd, &text, 0, COL_BACKCOLOR);
+                }
             }
             Err(error) => self.messages.error(hwnd, &error.to_string()),
         }

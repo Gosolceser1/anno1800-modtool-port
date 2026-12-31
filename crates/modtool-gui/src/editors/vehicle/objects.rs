@@ -146,7 +146,10 @@ impl VehicleApp {
         ) else {
             return;
         };
-        let busy = self.tools().busy(&translate(self.lang, "Saving..."));
+        let busy = self.tools().busy(
+            &translate(self.lang, "Saving..."),
+            crate::ui::form::COL_BACKCOLOR,
+        );
         let result = self.clone_skin(&source, name.trim(), description.trim());
         drop(busy);
         if let Err(error) = result {

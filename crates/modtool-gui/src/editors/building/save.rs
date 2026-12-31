@@ -31,7 +31,11 @@ impl BuildingApp {
         };
         status(&translate(self.lang, text), 0);
         let busy = (self.is_factory() && self.opts.auto_save.is_none())
-            .then(|| self.tools().busy(&translate(self.lang, "Preparing...")))
+            .then(|| {
+                // 53418
+                let text = translate(self.lang, "Preparing...");
+                self.tools().busy(&text, crate::ui::form::COL_BLUE)
+            })
             .flatten();
         let wait = WaitCursor::new();
         let built = self.build_export_bundle().and_then(|bundle| {
@@ -125,7 +129,7 @@ impl BuildingApp {
         }
         if !self.is_factory() && matches!(self.form.text("$IMODELGUID").trim(), "" | "0") {
             let text = translate(self.lang, "Please choose a model!");
-            self.tools().info(&text, 0, crate::ui::form::COL_BLUE);
+            self.tools().info(&text, 0, crate::ui::form::COL_BACKCOLOR);
             return false;
         }
         true

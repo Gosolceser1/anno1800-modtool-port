@@ -395,9 +395,13 @@ fn an_update_of_the_program_renews_the_lists() {
     // A list of an older version, which did not know the squid (5380) yet.
     write(&files.join("newer_objects.txt"), "_pProductsRaw: 5010");
     write(&list, "5010 [Coffee].xml\r\n");
+    let cache = setup.home().join("Temp/outputs.cache");
+    let built = fs::metadata(&cache).unwrap().modified().unwrap();
     assert!(setup.start(DEFAULTS).is_some());
     let text = fs::read_to_string(&list).unwrap();
     assert_eq!(text, "5010 [Coffee].xml\r\n5380 [squid].xml\r\n");
+    // Only the lists are renewed, the caches are not built again.
+    assert_eq!(fs::metadata(&cache).unwrap().modified().unwrap(), built);
 
     // The next start leaves them alone.
     fs::remove_file(setup.home().join("Temp/app_running")).unwrap();

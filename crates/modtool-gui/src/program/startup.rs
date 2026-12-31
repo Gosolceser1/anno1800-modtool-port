@@ -153,7 +153,19 @@ pub fn run_startup<'a>(
 
     stage.show_wait();
     let text_table = settings.effective_game_language(home).cache_file_name();
-    if !split && cache_intact(home) && lists_are_complete(&paths.editor_files_dir()) {
+    if !split && cache_intact(home) {
+        // After an update of the program only the lists are renewed; the
+        // caches do not depend on them.
+        let lists = paths.editor_files_dir();
+        if !lists_are_complete(&lists) {
+            complete_lists(&lists).map_err(|error| failed(&lists, &error))?;
+            // The picker keeps the lists in files of its own.
+            for file in fs::read_dir(&temp).into_iter().flatten().flatten() {
+                if file.path().extension().is_some_and(|kind| kind == "quick") {
+                    let _ = fs::remove_file(file.path());
+                }
+            }
+        }
         if temp.join(text_table).is_file() {
             stage.refresh_collection(home, &settings)?;
         } else {
