@@ -73,6 +73,7 @@ pub(crate) const EDITOR_TEMPLATES: [&[&str]; 6] = [
     ],
     &[
         "AirShip",
+        "WarAirShip",
         "DivingBellShip",
         "TradeShip",
         "TradeShipPermit",

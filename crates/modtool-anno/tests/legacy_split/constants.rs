@@ -6,11 +6,12 @@ use super::*;
 
 #[test]
 fn bundled_and_builtin_template_lists_match_shipped_resources() {
-    // The 67-entry fixlist (C# lines 140-149).
-    assert_eq!(FIXLIST.len(), 67);
+    // The 67-entry fixlist (C# lines 140-149) plus WarAirShip.
+    assert_eq!(FIXLIST.len(), 68);
     assert!(FIXLIST.contains(&"Guildhouse"));
     assert!(FIXLIST.contains(&"FreeAreaBuilding"));
     assert!(FIXLIST.contains(&"VisitorPierColony"));
+    assert!(FIXLIST.contains(&"WarAirShip"));
     assert!(!FIXLIST.contains(&"ResidenceBuilding7"));
     assert_eq!(
         FIXLIST.iter().filter(|name| **name == "Guildhouse").count(),

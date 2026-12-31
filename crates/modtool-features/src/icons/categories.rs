@@ -49,6 +49,7 @@ const TEMPLATES_ITEMS: &[&str] = &[
 /// `$__TEMPLATES_VEHICLES` (38233), trailing empty slots omitted.
 const TEMPLATES_VEHICLES: &[&str] = &[
     "AirShip",
+    "WarAirShip",
     "DivingBellShip",
     "TradeShip",
     "TradeShipPermit",

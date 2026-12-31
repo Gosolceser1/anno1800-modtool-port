@@ -7,7 +7,7 @@ use super::*;
 
 #[test]
 fn shipped_constant_sizes_are_stable() {
-    assert_eq!(FIXLIST.len(), 67);
+    assert_eq!(FIXLIST.len(), 68);
     assert_eq!(TEMPLATES_USED.len(), 131);
     assert_eq!(BUNDLED_USED_TEMPLATES.lines().count(), 139);
     let _ = TemplateList::Lines(vec!["Guildhouse".to_owned()]);

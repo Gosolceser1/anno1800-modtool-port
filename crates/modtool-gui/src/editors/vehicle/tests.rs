@@ -168,6 +168,60 @@ fn unsaved_input_survives_an_editor_change() {
 }
 
 #[test]
+fn war_airship_opens_and_finds_like_airship() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("app");
+    let assets = root.join("bin").join("collection.xml");
+    fs::create_dir_all(assets.parent().unwrap()).unwrap();
+    fs::create_dir_all(root.join("EditorFiles/_tAll")).unwrap();
+    for folder in ["_lAssets", "_lAssets_Items"] {
+        fs::create_dir_all(root.join("EditorFiles").join(folder)).unwrap();
+        fs::write(root.join("EditorFiles").join(folder).join("xml.list"), "").unwrap();
+    }
+    let war_airship = "<Asset><Template>WarAirShip</Template><Values><Standard><GUID>1054</GUID><Name>AirshipAgileArmed_Small_SA(Military)</Name></Standard><Walking><ForwardSpeed>15</ForwardSpeed></Walking></Values></Asset>";
+    let xml = format!(
+        "<ModOps><ModOp GUID=\"100438\" Type=\"Replace\" Path=\"/\">{SHIP}</ModOp><ModOp GUID=\"133344\" Type=\"Replace\" Path=\"/\">{SKIN}</ModOp><ModOp GUID=\"1010520\" Type=\"Replace\" Path=\"/\">{YARD}</ModOp><ModOp GUID=\"1054\" Type=\"Replace\" Path=\"/\">{war_airship}</ModOp></ModOps>"
+    );
+    fs::write(&assets, xml).unwrap();
+    let mut app = VehicleApp::new(LaunchOptions {
+        editor: EditorKind::Vehicle,
+        assets: Some(assets),
+        editor_files: Some(root.join("EditorFiles")),
+        guid: Some("100438".to_owned()),
+        exit_after_bind: true,
+        auto_close_ms: Some(30_000),
+        ..Default::default()
+    })
+    .unwrap();
+    app.run_loop();
+    assert_eq!(app.form.text("$IGUID"), "100438");
+    app.test_load_finder_result("1054");
+    assert_eq!(app.form.text("$IGUID"), "1054");
+    assert_eq!(app.form.text("$BTTEMPLATE"), "WarAirShip");
+    assert!(!app.test_ship().unwrap().airship);
+    assert_eq!(
+        crate::windows::quickload::editor_of_template("WarAirShip"),
+        Some(5)
+    );
+    app.test_set_export_root(&root);
+    let request = app.build_create_mod_request().unwrap();
+    assert_eq!(request.export.editor, modtool_mods::compiler::LegacyEditor::Vehicle);
+    let built = modtool_features::export::build_mod(&request.export).unwrap();
+    let pickup_root = dir.path().join("pickup");
+    let layout = modtool_features::modmanager::PickupLayout::new(&pickup_root)
+        .with_new_mods_dir(built.mod_dir.parent().unwrap());
+    let mut names = modtool_features::translation::GameTextDictionary::new();
+    names.add_text("1054", "Airship");
+    let report =
+        modtool_features::modmanager::pickup_mods(&layout, &names, &built.folder_name).unwrap();
+    assert_eq!(report.picked.len(), 1);
+    assert_eq!(
+        report.picked[0].destination_folder.as_deref(),
+        Some("_sShipsMODs")
+    );
+}
+
+#[test]
 fn a_right_click_empties_the_field() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = open(&dir.path().join("app"));
