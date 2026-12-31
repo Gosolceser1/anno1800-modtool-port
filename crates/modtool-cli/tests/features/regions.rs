@@ -361,9 +361,9 @@ fn pop_max_res_cli_handles_names_files_and_invalid_xml() {
     }
 
     // Out-of-range index returns 0 with no resolved file.
-    let report = run_pop(&["--population-dir", s(&pop_dir), "--population", "13"]);
+    let report = run_pop(&["--population-dir", s(&pop_dir), "--population", "14"]);
     assert_eq!(report["method"], "index");
-    assert_eq!(report["index"], 13);
+    assert_eq!(report["index"], 14);
     assert_eq!(report["file"], Value::Null);
     assert_eq!(report["path"], Value::Null);
     assert_eq!(report["exists"], false);
