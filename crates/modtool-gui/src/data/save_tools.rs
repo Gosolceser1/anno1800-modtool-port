@@ -385,6 +385,17 @@ pub(crate) struct ExportTriggers<'a> {
     pub for_game_objects: bool,
 }
 
+/// Was another trigger chosen than the one the game has for the object? The
+/// "bind" box is a setting of the program, and numbers without a chosen kind
+/// of trigger are no trigger.
+pub(crate) fn trigger_chosen(now: &TriggerState, game: &TriggerState) -> bool {
+    let now = TriggerState {
+        bind: game.bind,
+        ..now.clone()
+    };
+    now.mode != game.mode || now.mode != TriggerMode::Unset && now != *game
+}
+
 /// `OUTPUTTRIGGERS` (54791): add the triggers of a mod object to the ModOps
 /// document. Returns the document, lint notes and the `$GGUIDCOLLECTOR` part
 /// (`<guid> (trigger unhide);…`).

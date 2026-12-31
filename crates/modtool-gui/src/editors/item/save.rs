@@ -138,7 +138,8 @@ impl ItemApp {
                 state: &self.trigger,
                 chain_guid: None,
                 reset: false,
-                for_game_objects: false,
+                // A trigger chosen for an item of the game is written.
+                for_game_objects: save_tools::trigger_chosen(&self.trigger, &self.game_trigger),
             },
             &self.texts,
             self.loaded.as_ref(),
