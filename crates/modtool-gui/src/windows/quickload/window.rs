@@ -245,8 +245,15 @@ impl<'a> QuickLoad<'a> {
         let first = self.send(LIST, LVM_GETTOPINDEX, 0, 0).max(0) as usize;
         let page = self.send(LIST, LVM_GETCOUNTPERPAGE, 0, 0).max(0) as usize;
         let end = (first + page + 1).min(self.rows.len());
+        // After a click on a header the rows are shown in another order.
+        let list = self.form.hwnd_by_var(LIST);
+        let shown = |position| match list {
+            Some(list) => crate::ui::list_order::row_at(list, position),
+            None => position,
+        };
         let missing: Vec<usize> = (first..end)
-            .filter(|row| !self.with_icon.contains(row))
+            .map(shown)
+            .filter(|row| *row < self.rows.len() && !self.with_icon.contains(row))
             .take(ICONS_AT_ONCE)
             .collect();
         for row in missing {
@@ -609,6 +616,43 @@ mod tests {
         dialog.click_on(FOLDERS[0]);
         let names: Vec<_> = dialog.rows.iter().map(|row| row.name.clone()).collect();
         assert_eq!(names, ["Sail"]);
+    }
+
+    /// After a click on a header the icons go to the rows on the screen.
+    #[test]
+    fn icons_follow_the_order_on_the_screen() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let files = dir.path().join("EditorFiles");
+        let list: String = (1..=200)
+            .map(|guid| format!("{guid} [A{guid}].xml\r\n"))
+            .collect();
+        write(&files, "_pProductsBasics/xml.list", &list);
+        let texts = GameTexts::default();
+        let mut resources = Resources::default();
+        resources.workspace_root = Some(dir.path().to_path_buf());
+        resources.editor_files = Some(files);
+        let icons = IconContext {
+            loaded: None,
+            resources: &resources,
+            texts: &texts,
+            lang: Lang::English,
+        };
+        let request = QuickRequest::import(1);
+        let mut dialog = QuickLoad::open(std::ptr::null_mut(), &icons, &request).expect("window");
+        dialog.click_on(FOLDERS[1]);
+        assert_eq!(dialog.rows.len(), 200);
+        let list = dialog.form.hwnd_by_var(LIST).expect("list");
+        // GUID, largest first: the last row is on top now.
+        crate::ui::list_order::header_clicked(list, 1);
+        if crate::ui::list_order::row_at(list, 0) == 0 {
+            crate::ui::list_order::header_clicked(list, 1);
+        }
+        let top = crate::ui::list_order::row_at(list, 0);
+        assert_ne!(top, 0, "the list is sorted");
+        dialog.with_icon.clear();
+        dialog.load_visible_icons();
+        assert!(dialog.with_icon.contains(&top), "{:?}", dialog.with_icon);
+        assert!(!dialog.with_icon.contains(&0), "row 0 is at the bottom");
     }
 
     #[test]
