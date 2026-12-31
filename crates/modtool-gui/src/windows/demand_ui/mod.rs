@@ -18,7 +18,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 use modtool_core::asset_xml::{Document, NodeId};
-use modtool_features::editors::{ARTISTA_HOUSE, ARTISTA_HOUSE_FILE};
+use modtool_features::editors::{
+    ARTISTA_HOUSE, ARTISTA_HOUSE_FILE, HACIENDA_ARTISTA_HOUSE, HACIENDA_ARTISTA_HOUSE_FILE,
+};
 use modtool_features::icons::IconLibrary;
 
 use crate::data::texts::GameTexts;

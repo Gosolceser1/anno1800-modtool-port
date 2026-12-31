@@ -24,7 +24,7 @@ impl ItemApp {
         let files = self.resources.editor_files.as_deref();
         let targets = crate::windows::effectlist_ui::trace_guid_rows(&targets, files);
         let folder = self.population_folder();
-        let residents = Residents::of(&targets, |kind| get_max_res_for_population(&folder, kind));
+        let residents = Residents::of(&targets, |file| get_max_res(&folder, file));
         for (kind, label) in RESIDENT_LABELS.into_iter().enumerate() {
             let found = residents.0[kind].is_some();
             form.set_enabled_var(label, found);

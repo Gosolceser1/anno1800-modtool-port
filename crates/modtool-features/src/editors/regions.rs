@@ -252,6 +252,17 @@ pub const ARTISTA_HOUSE: &str = r#"<ModOps>
 </ModOps>
 "#;
 
+/// The hacienda house of the artistas in the form of the shipped ones,
+/// which ModTool does not bring along.
+pub const HACIENDA_ARTISTA_HOUSE_FILE: &str = "6086 [Hacienda-Artista].xml";
+
+pub const HACIENDA_ARTISTA_HOUSE: &str = r#"<ModOps>
+  <ModOp GUID="6086" Type="replace" Path="//Residence7/ResidentMax">
+    <ResidentMax>30</ResidentMax>
+  </ModOp>
+</ModOps>
+"#;
+
 fn first_resident_max(doc: &Document, modop: NodeId) -> Option<String> {
     doc.child(modop, "ResidentMax")
         .and_then(|node| doc.text_content(node))

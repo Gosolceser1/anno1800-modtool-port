@@ -167,13 +167,18 @@ pub struct PopulationCopyReport {
     pub source_missing: bool,
 }
 
-/// The house of the artistas beside the houses of ModTool.
-fn add_artista_house(population: &Path) -> Result<(), String> {
-    let path = population.join(ARTISTA_HOUSE_FILE);
-    if path.exists() {
-        return Ok(());
+/// The houses beside the houses of ModTool.
+fn add_missing_houses(population: &Path) -> Result<(), String> {
+    for (file, xml) in [
+        (ARTISTA_HOUSE_FILE, ARTISTA_HOUSE),
+        (HACIENDA_ARTISTA_HOUSE_FILE, HACIENDA_ARTISTA_HOUSE),
+    ] {
+        let path = population.join(file);
+        if !path.exists() {
+            write_atomic(&path, xml.as_bytes())?;
+        }
     }
-    write_atomic(&path, ARTISTA_HOUSE.as_bytes())
+    Ok(())
 }
 
 /// `If Not FileExists($APPTEMP & "population") Then DirCopy($G_APPDIR &
@@ -196,7 +201,7 @@ pub fn ensure_population_copy(layout: &DemandLayout) -> Result<PopulationCopyRep
                 existing.display()
             ));
         }
-        add_artista_house(&existing)?;
+        add_missing_houses(&existing)?;
         return Ok(PopulationCopyReport {
             copied: false,
             destination: existing,
@@ -231,7 +236,7 @@ pub fn ensure_population_copy(layout: &DemandLayout) -> Result<PopulationCopyRep
         let _ = fs::remove_dir_all(&destination);
         return Err(error);
     }
-    add_artista_house(&destination)?;
+    add_missing_houses(&destination)?;
     modtool_features::buildmenu::write_game_demands(
         &layout.editor_files(),
         &layout.working_demands_path(),
