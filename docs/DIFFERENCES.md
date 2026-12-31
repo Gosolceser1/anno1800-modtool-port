@@ -37,6 +37,7 @@ original that would lose work or show something wrong. Numbers are lines of
 - Product: the consumption of a demand stays exact until it is changed; the original saves the rounded number of its window (30 of 231 change). For Tourists 3610 stays 3610; the original rounds before it multiplies by 20 and shows 3620 (50256).
 - Product: goods for the hacienda quarters do not count in the sum of a population, as meant in 50320. The game has a new name for this condition, so the original shows "25/10(!)" for Jornaleros.
 - Product: a cloned product takes over the demand of every population with its amounts. The original writes them only for the population on screen; the others get an entry without an amount.
+- Building editor: the participant list now includes Tourist (saves `Resident_Tourist`) and spells Jornalero correctly in English and German; the original has 12 rows and shows the typo "Journalero" while saving the key [39254-39258, 71813-71820].
 - Farm: a changed farm keeps its `SoundEmitter`.
 - Factory: the own copy of a changed production chain keeps its steps (54461 writes them only into the mod).
 - Product: the description is written to the language files; the icon path stays when there is no icon file; expedition amounts without an effect are left out.

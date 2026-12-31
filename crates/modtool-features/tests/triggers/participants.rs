@@ -5,8 +5,31 @@ use super::*;
 // ---------------------------------------------------------------------------
 
 #[test]
+fn participant_tourist_and_jornalero_labels() {
+    assert_eq!(PARTICIPANTS.len(), 14);
+    assert_eq!(PARTICIPANTS[5].key, "SA_Resident_tier01_atWork");
+    assert_eq!(PARTICIPANTS[5].friendly, "Jornalero");
+    assert_eq!(PARTICIPANTS[5].friendly_german, "Jornalero");
+    let tourist = PARTICIPANTS.get(13).expect("Tourist participant");
+    assert_eq!(tourist.key, "Resident_Tourist");
+    assert_eq!(tourist.friendly, "Tourist");
+    assert_eq!(tourist.friendly_german, "Touristin");
+    assert_eq!(tourist.workforce, g(132_723));
+    assert_eq!(tourist.residents, g(601_379));
+    assert_eq!(tourist.quick_build_menu, g(132_779));
+    assert_eq!(tourist.quick_product, g(100_429));
+    assert_eq!(tourist.quick_region, ParticipantRegion::Moderate);
+    assert_eq!(participant_num_for_name("Resident_Tourist"), Some(13));
+    assert_eq!(participant_num_for_name("resident_tourist"), Some(13));
+    assert_eq!(
+        participant_for_key("Resident_Tourist").map(|p| p.key),
+        Some("Resident_Tourist")
+    );
+}
+
+#[test]
 fn participant_tables_match_autoi_constants() {
-    assert_eq!(PARTICIPANTS.len(), 13);
+    assert_eq!(PARTICIPANTS.len(), 14);
     assert_eq!(PARTICIPANTS[0].key, "Resident_tier01_atWork");
     assert_eq!(PARTICIPANTS[0].friendly, "Farmer");
     assert_eq!(PARTICIPANTS[0].friendly_german, "Bauer");
@@ -31,6 +54,7 @@ fn participant_tables_match_autoi_constants() {
         ParticipantRegion::Africa,
         ParticipantRegion::Moderate,
         ParticipantRegion::Colony01,
+        ParticipantRegion::Moderate,
     ];
     for (index, region) in expected_regions.into_iter().enumerate() {
         assert_eq!(
@@ -58,11 +82,11 @@ fn participant_tables_match_autoi_constants() {
     let mut keys: Vec<&str> = PARTICIPANTS.iter().map(|p| p.key).collect();
     keys.sort_unstable();
     keys.dedup();
-    assert_eq!(keys.len(), 13);
+    assert_eq!(keys.len(), 14);
     let mut residents: Vec<u32> = PARTICIPANTS.iter().map(|p| p.residents.value()).collect();
     residents.sort_unstable();
     residents.dedup();
-    assert_eq!(residents.len(), 13);
+    assert_eq!(residents.len(), 14);
 }
 
 #[test]

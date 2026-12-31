@@ -195,7 +195,8 @@ pub use crate::worldmap::SessionRegion as ParticipantRegion;
 /// 48285–48302).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct Participant {
-    /// `$ARRPARTICIPANTS` key (also the `CBPARTICIPANTS` item text).
+    /// `$ARRPARTICIPANTS` key (saved as `ParticipantMessageArchetype`; the
+    /// combo shows `friendly` / `friendly_german`).
     pub key: &'static str,
     /// English friendly name (`$ARRPARTICIPANTSFRIENDLY`).
     pub friendly: &'static str,
@@ -216,9 +217,9 @@ pub struct Participant {
     pub quick_region: ParticipantRegion,
 }
 
-/// The 12 participants of the original (39253-39258) and the artistas, whom it
-/// does not know.
-pub const PARTICIPANTS: [Participant; 13] = [
+/// The 12 participants of the original (39253-39258), the artistas and the
+/// tourists, whom it does not know.
+pub const PARTICIPANTS: [Participant; 14] = [
     Participant {
         key: "Resident_tier01_atWork",
         friendly: "Farmer",
@@ -276,8 +277,8 @@ pub const PARTICIPANTS: [Participant; 13] = [
     },
     Participant {
         key: "SA_Resident_tier01_atWork",
-        friendly: "Journalero",
-        friendly_german: "Journalero",
+        friendly: "Jornalero",
+        friendly_german: "Jornalero",
         workforce: Guid::new(1_010_366),
         residents: Guid::new(15_000_005),
         image: "SA_Resident_tier01_atWork.jpg",
@@ -366,6 +367,17 @@ pub const PARTICIPANTS: [Participant; 13] = [
         quick_build_menu: Guid::new(5_466),
         quick_product: Guid::new(6_623),
         quick_region: ParticipantRegion::Colony01,
+    },
+    Participant {
+        key: "Resident_Tourist",
+        friendly: "Tourist",
+        friendly_german: "Touristin",
+        workforce: Guid::new(132_723),
+        residents: Guid::new(601_379),
+        image: "data/ui/2kimages/main/3dicons/resident/icon_resident_tourist.png",
+        quick_build_menu: Guid::new(132_779),
+        quick_product: Guid::new(100_429),
+        quick_region: ParticipantRegion::Moderate,
     },
 ];
 

@@ -903,11 +903,15 @@ fn factory_model_maps_and_saves_with_slot_and_rail() {
 fn combo_items_follow_autoit_arrays() {
     let fixture = fixture();
     let participants = participant_combo_items(Lang::English);
-    assert_eq!(participants.len(), 13);
+    assert_eq!(participants.len(), 14);
     assert_eq!(participants[0], "Farmer");
+    assert_eq!(participants[5], "Jornalero");
     assert_eq!(participants[11], "Scholar");
     assert_eq!(participants[12], "Artista");
+    assert_eq!(participants[13], "Tourist");
     assert_eq!(participant_combo_items(Lang::German)[0], "Bauer");
+    assert_eq!(participant_combo_items(Lang::German)[5], "Jornalero");
+    assert_eq!(participant_combo_items(Lang::German)[13], "Touristin");
     let fertility =
         fertility_combo_items(Some(&fixture.editor_files), &fixture.texts, Lang::English);
     assert_eq!(fertility.len(), 2);
@@ -1014,6 +1018,46 @@ fn retail_farm_and_factory_bind_to_retail_data() {
     assert_eq!(mine.template, "SlotFactoryBuilding7");
     assert_eq!(mine.work_area_index, 2, "Slot/WorkArea 1010542 = coal");
     assert!(!mine.rail, "Coal Mine has no Railway in PathLayers");
+}
+
+#[test]
+fn tourist_participant_loads_and_saves_its_key() {
+    let first = fixture();
+    let assets = fs::read_to_string(&first.assets_path).unwrap();
+    let assets = assets.replace("Resident_tier01_atWork", "Resident_Tourist");
+    fs::write(&first.assets_path, &assets).unwrap();
+    let loaded = load_assets_file(&first.assets_path, &mut |_| {}).unwrap();
+    let farm = loaded
+        .catalog
+        .assets
+        .iter()
+        .position(|asset| asset.guid == "1010262")
+        .unwrap();
+    let model = BuildingModel::load(
+        &loaded,
+        farm,
+        BuildingKind::Farm,
+        Some(&first.editor_files),
+        &first.texts,
+        Lang::English,
+    )
+    .unwrap();
+    assert_eq!(model.participant, "Resident_Tourist");
+    assert_eq!(model.participant_index, Some(13));
+
+    // Selecting Tourist saves the key, not the friendly label.
+    let normal = fixture();
+    let (mut loaded, _, mut model) = load(&normal);
+    model.participant_index = Some(13);
+    write_asset(&mut loaded, &mut model);
+    assert_eq!(
+        text_at(
+            &loaded,
+            &model,
+            &["Values", "Selection", "ParticipantMessageArcheType"]
+        ),
+        "Resident_Tourist"
+    );
 }
 
 #[test]

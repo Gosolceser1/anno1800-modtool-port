@@ -5,7 +5,7 @@ use std::path::Path;
 
 use modtool_core::asset_xml::{Document, NodeId};
 use modtool_features::costs::shown_cost;
-use modtool_features::triggers::PARTICIPANTS;
+use modtool_features::triggers::participant_num_for_name;
 
 use super::lists::*;
 use crate::data::guid_allocator::free_guid;
@@ -353,13 +353,7 @@ impl BuildingModel {
 
         // Participants: GETPARTICIPANTNUMFORNAME 50083-50092.
         let participant = text_at(&["Values", "Selection", "ParticipantMessageArcheType"]);
-        let participant_index = if participant.is_empty() {
-            None
-        } else {
-            PARTICIPANTS
-                .iter()
-                .position(|entry| entry.key.contains(participant.as_str()))
-        };
+        let participant_index = participant_num_for_name(&participant);
 
         // The ground of a harbour building.
         let decal = text_at(&["Values", "Blocking", "GroundDecalAsset"]);
