@@ -190,6 +190,108 @@ fn asset_pool_index_from_legacy_cache_handles_legacy_encoding_and_bad_files() {
 }
 
 #[test]
+fn missing_pool_lists_are_completed_and_find_triggers_resolves() {
+    let temp = editor_files();
+    let root = temp.path().join("EditorFiles");
+    fs::create_dir_all(root.join("_tAll")).expect("create _tAll");
+    let write_pool = |file: &str, pool: u32, name: &str, members: &[&str]| {
+        fs::write(
+            root.join("_tAll").join(file),
+            wrap_asset(&pool_asset_xml(pool, name, members)),
+        )
+        .expect("write pool");
+    };
+    write_pool(
+        "8394 [DLC12ItemsUnlockPool].xml",
+        8_394,
+        "DLC12ItemsUnlockPool",
+        &["8348"],
+    );
+    write_pool(
+        "5812 [AssetPool Ventilators].xml",
+        5_812,
+        "AssetPool Ventilators",
+        &["5862"],
+    );
+    write_pool(
+        "2011 [Airship_Early_Group].xml",
+        2_011,
+        "Airship_Early_Group",
+        &["1654"],
+    );
+    for folder in ["_lAssets", "_lAssets_Items"] {
+        fs::create_dir_all(root.join(folder)).expect("create list folder");
+        fs::write(root.join(folder).join("xml.list"), "").expect("empty list");
+    }
+    for (file, guid, name, target) in [
+        ("6020 [item pool].xml", 6_020, "ItemPool", 8_394),
+        ("7222 [factory pool].xml", 7_222, "FactoryPool", 5_812),
+        ("2006 [ship pool].xml", 2_006, "ShipPool", 2_011),
+    ] {
+        write_trigger_definition(
+            &root,
+            file,
+            &trigger_definition_asset(
+                guid,
+                name,
+                &population_condition(15_000_002, 100),
+                "UnlockAssets",
+                target,
+            ),
+        );
+    }
+    modtool_anno::cache::complete_lists(&root).expect("complete lists");
+    let items_list =
+        fs::read_to_string(root.join("_lAssets_Items/xml.list")).expect("items list");
+    assert_eq!(items_list, "8394 [DLC12ItemsUnlockPool].xml\r\n");
+    let default_list = fs::read_to_string(root.join("_lAssets/xml.list")).expect("default list");
+    assert_eq!(
+        default_list,
+        "2011 [Airship_Early_Group].xml\r\n5812 [AssetPool Ventilators].xml\r\n"
+    );
+
+    let store = TriggerCacheStore::new(&root);
+    for (scope, asset, trigger) in [
+        (
+            AssetPoolScope::Items,
+            8_348,
+            (6_020, vec![g(8_348), g(8_394)]),
+        ),
+        (
+            AssetPoolScope::Default,
+            5_862,
+            (7_222, vec![g(5_862), g(5_812)]),
+        ),
+        (
+            AssetPoolScope::Default,
+            1_654,
+            (2_006, vec![g(1_654), g(2_011)]),
+        ),
+    ] {
+        let pools =
+            AssetPoolIndex::from_legacy_cache(&root, scope).expect("legacy pool cache");
+        let mut chooser = FirstCandidate;
+        let outcome = store
+            .find_triggers(
+                &pools,
+                g(asset),
+                false,
+                &TriggerState::default(),
+                &mut chooser,
+            )
+            .expect("find triggers");
+        let TriggerFindOutcome::Resolved {
+            unlock, search, ..
+        } = outcome
+        else {
+            panic!("expected Resolved for {asset}, got {outcome:?}");
+        };
+        assert_eq!(unlock.expect("trigger").trigger_id, Some(g(trigger.0)));
+        assert_eq!(search.reachable_guids, trigger.1);
+    }
+}
+
+#[test]
 fn find_triggers_matches_assets_through_pool_membership_only() {
     let temp = editor_files();
     let root = temp.path().join("EditorFiles");

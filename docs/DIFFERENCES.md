@@ -147,6 +147,7 @@ original that would lose work or show something wrong. Numbers are lines of
 ## Files
 
 - A mod gets its texts in all 13 languages of the game. The original leaves out Brazilian and Portuguese, which came later (38954).
+- Triggers: Find triggers also searches the asset pools that the 2022 lists miss (112 general and 16 item pools, for example for item 8348, factory 5862 and ship 1654); the original finds no trigger there and sets the trigger to Always [63131-63159, 63412].
 - The search field of the load window starts 0.3 seconds after the last key, not one second (46751).
 - The first start unpacks only the game data and the icons before the program opens. The models (22 GB) follow in the background; a model that is needed earlier is unpacked at once. The list of the open ones is `modgraphics\not_unpacked.txt`. As in the original, a mod's model does not replace one of the game.
 - The split of the game files keeps values that `AssetSplit.exe` loses: it replaces the first `<Item>` instead of the numbered one, for example the first accuracy of 62 ships.
