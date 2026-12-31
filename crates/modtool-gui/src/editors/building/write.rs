@@ -96,7 +96,7 @@ impl BuildingModel {
             BuildingKind::Factory => {}
             BuildingKind::Farm if self.has_modules => {
                 if self.modules() != before.modules() {
-                    self.write_modules(document, &regions)?;
+                    self.write_modules(document, &regions, &before)?;
                 }
             }
             BuildingKind::Farm => self.write_free_area(document, &before)?,
@@ -241,7 +241,7 @@ impl BuildingModel {
     }
 
     /// A farm with fields (54159-54212).
-    fn write_modules(&self, document: &mut Document, regions: &str) -> Written {
+    fn write_modules(&self, document: &mut Document, regions: &str, before: &Self) -> Written {
         const WATERED: &str = "LowWater;MediumWater;HighWater;FullWater";
         const FERTILIZER: &str = "Asset/Values/ModuleOwner/FertilizerModuleData";
         ensure_node(document, VALUES, "ModuleOwner")?;
@@ -256,7 +256,14 @@ impl BuildingModel {
             0 => "0",
             _ => self.build_radius.as_str(),
         };
-        document.replace_node(MODULE_OWNER, "ModuleBuildRadius", radius)?;
+        // A radius that the object takes from its template (101269, 5457)
+        // stays there until it is changed.
+        let own = !document
+            .select(&format!("{MODULE_OWNER}/ModuleBuildRadius"))
+            .is_empty();
+        if own || self.build_radius != before.build_radius {
+            document.replace_node(MODULE_OWNER, "ModuleBuildRadius", radius)?;
+        }
         document.replace_node(MODULE_OWNER, "ModuleLimits", "")?;
         let limits = format!("{MODULE_OWNER}/ModuleLimits");
         document.create_child_node(&limits, "Main", "")?;
