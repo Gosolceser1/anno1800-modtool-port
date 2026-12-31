@@ -57,6 +57,22 @@ Windows program in Rust.
 | Comparing every click with the original | [in progress](docs/PORT_PROGRESS.md) |
 | Mod format | that of ModTool 5.5; today's mod loader may expect newer forms |
 
+## Speed
+
+Seconds on one Windows 11 PC, with the installed game's data. Smaller is better.
+
+| | Original | This program |
+|---|---:|---:|
+| Program start until an object can be edited | 28.0 | 0.7 |
+| Changing the editor | 1.4 to 6.9 | 0.2 to 0.4 |
+| Opening the load window | 0.34 | 0.13 |
+| Searching all objects by name | 1.1 | 0.4 |
+| Exporting a factory as a mod | 11.2 | 0.24 |
+| Exporting a product as a mod | 11.4 | 0.11 |
+
+The first setup takes about 15 seconds. The 22 GB of models follow in the background while the program is already in
+use.
+
 ## Build it
 
 You need Windows, [Rust](https://rustup.rs) 1.88 or newer, and the original ModTool 5.5. Its pictures and lists are not part
