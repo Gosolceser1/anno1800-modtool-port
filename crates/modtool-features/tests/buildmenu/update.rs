@@ -152,3 +152,68 @@ fn update_build_menus_only_pop_single_folder_and_ignore() {
     let empty_layout = temp_layout(&empty_temp);
     assert!(update_menus(&empty_layout, &UpdateBuildMenusOptions::default()).is_err());
 }
+
+#[test]
+fn existing_working_demands_are_renewed_when_original_menu_is_missing() {
+    let temp = tempfile::TempDir::new().unwrap();
+    let layout = temp_layout(&temp);
+    let old = r#"<ModOps>
+  <ModOp GUID="15000000" Type="Replace" Path="/">
+    <Asset>
+      <Template>PopulationLevel7</Template>
+      <Values>
+        <Standard>
+          <GUID>15000000</GUID>
+          <Name>Old</Name>
+          <PopulationInputs>
+            <Item><Product>1010200</Product><SupplyWeight>1</SupplyWeight></Item>
+          </PopulationInputs>
+        </Standard>
+      </Values>
+    </Asset>
+  </ModOp>
+</ModOps>
+"#;
+    let population = |guid: &str, product: &str, weight: &str| {
+        format!(
+            r#"<ModOps>
+  <ModOp GUID="{guid}" Type="Replace" Path="/">
+    <Asset>
+      <Template>PopulationLevel7</Template>
+      <Values>
+        <Standard>
+          <GUID>{guid}</GUID>
+          <Name>Game</Name>
+          <PopulationInputs>
+            <Item><Product>{product}</Product><SupplyWeight>{weight}</SupplyWeight></Item>
+          </PopulationInputs>
+        </Standard>
+      </Values>
+    </Asset>
+  </ModOp>
+</ModOps>
+"#
+        )
+    };
+    write_file(&layout.demands_original_path(), old);
+    write_file(&layout.working_demands_path(), old);
+    let org = layout.editor_files().join("PopulationLevel7/org");
+    write_file(
+        &org.join("15000000 [Bauern].xml"),
+        &population("15000000", "1010200", "4"),
+    );
+    write_file(
+        &org.join("5403 [Artista].xml"),
+        &population("5403", "120035", "2"),
+    );
+
+    let result = update_menus(&layout, &UpdateBuildMenusOptions::default());
+    assert!(result.is_err(), "missing original build menu is still reported");
+    let text = read_file(&layout.working_demands_path());
+    assert!(text.contains("<GUID>5403</GUID>"), "{text}");
+    assert!(text.contains("<SupplyWeight>4</SupplyWeight>"), "{text}");
+    assert!(!text.contains("<SupplyWeight>1</SupplyWeight>"), "{text}");
+    let guids = std_guids(&parse_file(&layout.working_demands_path()));
+    assert!(guids.contains(&"5403".to_owned()), "{guids:?}");
+    assert!(guids.contains(&"15000000".to_owned()), "{guids:?}");
+}
