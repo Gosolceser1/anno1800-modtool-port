@@ -28,6 +28,8 @@ original that would lose work or show something wrong. Numbers are lines of
 ## Product, Farm, Factory, Public
 
 - Public buildings: the police and the hospital of Enbesa and the electric police, fire stations and hospitals show who they send out, and get the units of their own kind when that is changed. The original knows only the older ones and takes the ranger station for the others; it also saves the ranger station's headline as its icon (60454-60474, 60958-60963).
+- History: "No" on the question "Overwrite" keeps the saved workspace. In the original only Esc keeps it, No overwrites like Yes (58511).
+- GUID Manager: "… double GUIDs fixed" has an OK button; the original shows Yes and No and ignores the answer (67937).
 - Product: "Mod exists. Overwrite?" comes once, for the name given in the Create Mod window. The original asks before that window too, for a mod named like the product, and deletes that mod at once (56187, 61283) — also when the window is then cancelled or another name is chosen.
 - Product: right click on the warehouse grid does not draw the construction menu over it (52394).
 - Building editor: DLC12 ore mines show and can choose 1389/DLC12Ore1 and 1391/DLC12Ore2 and save the right SlotType/WorkArea; an unknown WorkArea stays as the game has it. The original list ends at 1309/Bauxite (39095-39097).

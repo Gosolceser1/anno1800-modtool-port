@@ -320,7 +320,6 @@ fn save_workspace(objects: &IconContext<'_>) {
     if file.exists() {
         let question = YesNoOptions {
             text: &translate(objects.lang, "Overwrite"),
-            cancel: true,
             ..YesNoOptions::default()
         };
         let window = window_handle();
