@@ -12,9 +12,10 @@ use crate::modops::ModOpRequest;
 /// New ships are added after this one (59415).
 pub const VEHICLE_ANCHOR_GUID: &str = "114341";
 
-/// `$__TEMPLATES_VEHICLES` (38233)
-pub const VEHICLE_TEMPLATES: [&str; 6] = [
+/// `$__TEMPLATES_VEHICLES` (38233), plus `WarAirShip` of the game.
+pub const VEHICLE_TEMPLATES: [&str; 7] = [
     "AirShip",
+    "WarAirShip",
     "DivingBellShip",
     "TradeShip",
     "TradeShipPermit",

@@ -238,6 +238,31 @@ mod tests {
     }
 
     #[test]
+    fn war_airships_are_added_to_the_airship_list() {
+        let dir = tempfile::tempdir().unwrap();
+        let write = |file: &str, text: &[u8]| {
+            let path = dir.path().join(file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        };
+        let ships = [
+            "1054", "1056", "1731", "1732", "4386", "103557", "103826", "104104",
+        ];
+        for guid in ships {
+            write(&format!("_tAll/{guid} [Airship].xml"), b"");
+        }
+        write("_sShipsAirShip/xml.list", b"101136 [Zephyr].xml\r\n");
+        complete_lists(dir.path()).unwrap();
+        let list = fs::read_to_string(dir.path().join("_sShipsAirShip/xml.list")).unwrap();
+        for guid in ships {
+            assert!(
+                list.contains(&format!("{guid} [Airship].xml")),
+                "{list}"
+            );
+        }
+    }
+
+    #[test]
     fn the_table_names_folders_and_numbers() {
         for line in NEWER.lines().filter(|line| !line.starts_with('#')) {
             let (folder, guids) = line.split_once(": ").unwrap();

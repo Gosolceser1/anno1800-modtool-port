@@ -14,6 +14,7 @@ mod modtool;
 mod options;
 mod safety;
 mod selection;
+mod war_airship;
 
 use std::collections::HashSet;
 use std::fs;

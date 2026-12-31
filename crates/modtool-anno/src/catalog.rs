@@ -402,8 +402,8 @@ pub fn family_for_template(template: &str) -> AssetFamily {
         | "Shipyard"
         | "Monument"
         | "Monument_with_Shipyard" => AssetFamily::PublicBuilding,
-        "AirShip" | "DivingBellShip" | "TradeShip" | "TradeShipPermit" | "WarShip"
-        | "EventTradeShip" | "WorldMapShip" => AssetFamily::Ship,
+        "AirShip" | "WarAirShip" | "DivingBellShip" | "TradeShip" | "TradeShipPermit"
+        | "WarShip" | "EventTradeShip" | "WorldMapShip" => AssetFamily::Ship,
         "GuildhouseItem" | "TownhallItem" | "CultureItem" | "HarborOfficeItem" | "QuestItem"
         | "VehicleItem" | "ShipSpecialist" | "FluffItem" | "ActiveItem" | "ItemSpecialAction" => {
             AssetFamily::Item

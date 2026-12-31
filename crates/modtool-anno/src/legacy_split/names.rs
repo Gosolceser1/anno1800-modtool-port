@@ -1,8 +1,9 @@
 //! "Fixed lists of AssetSplit.exe."
 
 /// The 67 templates rebuilt from `templates.xml` + `properties.xml` (C#
-/// `fixlist`, lines 140-149).
-pub const FIXLIST: [&str; 67] = [
+/// `fixlist`, lines 140-149), plus `WarAirShip` whose game assets inherit
+/// the same template values as `AirShip`.
+pub const FIXLIST: [&str; 68] = [
     "Guildhouse",
     "SlotFactoryBuilding7",
     "WarShip",
@@ -47,6 +48,7 @@ pub const FIXLIST: [&str; 67] = [
     "FarmBuilding_Arctic",
     "Monument_with_Shipyard",
     "AirShip",
+    "WarAirShip",
     "HeavyFreeAreaBuilding_Arctic",
     "Heater_Arctic",
     "SlotFactoryBuilding7_Arctic",
