@@ -70,7 +70,9 @@ impl ProductApp {
             .unwrap_or_else(|| DEFAULT_PRODUCT_GUID.to_owned());
         let record_index = loaded.find_object(&requested).or_else(|| {
             loaded.catalog.assets.iter().position(|asset| {
-                asset.template == "Product" || asset.effective_template == "Product"
+                let is_product =
+                    |template: &str| matches!(template, "Product" | "Product_Ammunition");
+                is_product(&asset.template) || is_product(&asset.effective_template)
             })
         });
         let Some(record_index) = record_index else {

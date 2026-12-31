@@ -34,7 +34,7 @@ use window::{Outcome, QuickLoad};
 /// original has "Docklands" for "DocklandMain" and leaves out the last ones of
 /// Farm and Public, though its own lists offer them.
 pub(crate) const EDITOR_TEMPLATES: [&[&str]; 6] = [
-    &["Product"],
+    &["Product", "Product_Ammunition"],
     &[
         "FarmBuilding",
         "FreeAreaBuilding",

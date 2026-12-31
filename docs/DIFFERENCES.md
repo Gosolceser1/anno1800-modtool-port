@@ -48,6 +48,7 @@ original that would lose work or show something wrong. Numbers are lines of
 - Farm: the two BuildPermit farms 24657 Forester and 24658 Aquafarm can be opened and saved as farms, while 24652 Water Purifier stays a factory; the original's farm template list has no BuildPermit templates [38230-38231, 47312-47320].
 - Factory: the own copy of a changed production chain keeps its steps (54461 writes them only into the mod).
 - Product: the description is written to the language files; the icon path stays when there is no icon file; expedition amounts without an effect are left out.
+- Product: the five airship ammunition goods of the game (846 Bombs, 847 Sea Mines, 848 Flyers, 849 Care Packages, 850 Water Drop, template `Product_Ammunition`) can be opened, found and saved; they appear in the product choices and keep their template, needed DLC, expedition text and `BombardmentAmmo`. The original has no product template for them and writes `<Template>Product</Template>` on save [38229, 47306-47338, 56004, 56053].
 - A trigger that is reset has its `Template` inside its `Asset`.
 - Triggers: Find triggers also searches the asset pools that the 2022 lists miss (112 general and 16 item pools, for example for item 8348, factory 5862 and ship 1654); the original finds no trigger there and sets the trigger to Always [63131-63159, 63412].
 - Public: power plants write only the chosen output; harbour warehouses get no `PathLayers` or `TransporterCountMax`; "none" removes `SocketScopeRadiusOverlapCategory`; `modinfo.json` also goes to a mod folder that starts with `_`.
@@ -80,7 +81,7 @@ original that would lose work or show something wrong. Numbers are lines of
 - Fertility: saving stops with a message when the file of a region is missing or broken. The original reports it and saves the rest (58058).
 - Construction menu preview: the menu of a loaded object is shown at once; the original shows it after the first click in the window (67527).
 - Construction menu list: `ModToolMenu` in the mod keeps the fallback position of every entry. The original writes the menu button clicked last there (54576, 54586, 54607) and takes it for the position at the next import (48892).
-- All choices and the search know the objects of today's game: 18 factories, 5 farms, 32 goods, 16 production chains, 74 items, 50 effects, 18 ships and airships, menus, reward pools and more. The original ships its lists (`EditorFiles\_*\xml.list`) with the state of October 2022 and never renews them, so that the last DLC, "New World Rising", is missing. The first start adds what the installed game has (`cache/newer_objects.txt`).
+- All choices and the search know the objects of today's game: 18 factories, 5 farms, 37 goods, 16 production chains, 74 items, 50 effects, 18 ships and airships, menus, reward pools and more. The original ships its lists (`EditorFiles\_*\xml.list`) with the state of October 2022 and never renews them, so that the last DLC, "New World Rising", is missing. The first start adds what the installed game has (`cache/newer_objects.txt`).
 - Model picker: the models of 318 objects that the lists of 2022 miss are offered in their groups (16 factories, 7 farms, 90 other, 168 ornaments, 9 public buildings, 2 houses, 26 ships); the original's `_lModels*` lists stop at 2022 [72576-72580].
 - Factory: a third input stays when one of the first two is changed. Eight factories of the last DLC have three; the original writes only its two fields (53592-53612).
 - The artistas are everywhere the other residents are: a seventh row of residents in the item editor (the rows are one pixel closer together for it), the boosters for them, "Residents" of farms and factories with voice, workforce, unlock condition, menu and region, their demands and the residents of their house. The original has fixed lists of 12 or 13 kinds of residents (38142-38144, 39100-39102, 39253-39258, 62090-62106). The game has no portrait of them, so their icon is shown.
@@ -109,6 +110,7 @@ original that would lose work or show something wrong. Numbers are lines of
 ## Item and Ship
 
 - Item: the type "None" and the action "SONARPING" of the game can be chosen, too (62478, 72736).
+- Item: the propaganda and care-package buffs of the airship goods (FlyersBuff 1284-1289, CareBuff 1292-1299) can be chosen as the action buff of an item; the original's `_tBuffGuildhouse` and `_tBuffTownhall` lists miss them [72924-72931].
 - Item: no trigger is written for objects of the game (56382).
 - Item: the chances of the trade goods of the game are kept (the original sets them all to 20); values without a field in the window are kept, too.
 - Item: "Old Nate" is not listed as an origin of the items he crafts; his two boxes show it. The original lists him by mistake (the list of 50059 is not emptied before 50069) and then saves an entry for a reward pool that he (117422) does not have.

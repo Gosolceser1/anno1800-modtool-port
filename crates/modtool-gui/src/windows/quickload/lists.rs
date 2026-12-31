@@ -491,4 +491,45 @@ mod tests {
         );
         assert_eq!(find_assets(editor_files, &texts, "1", ""), [""; 0]);
     }
+
+    #[test]
+    fn ammunition_goods_are_offered_by_the_product_picker() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let editor_files = dir.path();
+        write(
+            editor_files,
+            "_tAll/846 [Bombs].xml",
+            "<ModOps><ModOp GUID=\"846\" Type=\"Replace\" Path=\"/\"><Asset><Template>Product_Ammunition</Template><Values><Standard><GUID>846</GUID><Name>Bombs</Name></Standard><Product><AssociatedRegion>Colony01;Moderate</AssociatedRegion></Product></Values></Asset></ModOp></ModOps>",
+        );
+        write(editor_files, "_pProductsAll/xml.list", "1 [Old].xml\r\n");
+        write(editor_files, "_pProductsOther/xml.list", "1 [Old].xml\r\n");
+        write(editor_files, "_pProductsRaw/xml.list", "1 [Old].xml\r\n");
+        modtool_anno::cache::complete_lists(editor_files).expect("complete lists");
+        let texts = GameTexts::default();
+        texts.insert("846", "Bombs");
+        texts.insert("1", "Old");
+        assert_eq!(
+            find_assets(editor_files, &texts, "846", "#_pProducts"),
+            ["846"]
+        );
+        let mut resources = Resources::default();
+        resources.editor_files = Some(editor_files.to_path_buf());
+        let icons = IconContext {
+            loaded: None,
+            resources: &resources,
+            texts: &texts,
+            lang: Lang::English,
+        };
+        let lists = Lists::new(editor_files.to_path_buf(), icons);
+        let folders = folders_of(editor_files, "#_pProducts");
+        let rows = lists.rows(&folders, 0, false, "");
+        assert!(
+            rows.iter()
+                .any(|row| row.guid == "846" && row.name == "Bombs"),
+            "{:?}",
+            rows.iter()
+                .map(|row| (&row.guid, &row.name))
+                .collect::<Vec<_>>()
+        );
+    }
 }

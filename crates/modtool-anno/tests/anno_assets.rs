@@ -70,6 +70,10 @@ fn catalog_indexes_real_retail_assets_xml() {
 
     // Coarse editor families classify both declared and inherited templates.
     assert_eq!(family_for_template("Product"), AssetFamily::Product);
+    assert_eq!(
+        family_for_template("Product_Ammunition"),
+        AssetFamily::Product
+    );
     assert_eq!(family_for_template("FarmBuilding"), AssetFamily::Farm);
     assert_eq!(family_for_template("Farmfield"), AssetFamily::Farm);
     assert_eq!(
