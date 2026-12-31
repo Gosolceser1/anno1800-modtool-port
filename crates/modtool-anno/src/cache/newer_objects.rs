@@ -278,10 +278,7 @@ mod tests {
         complete_lists(dir.path()).unwrap();
         let list = fs::read_to_string(dir.path().join("_sShipsAirShip/xml.list")).unwrap();
         for guid in ships {
-            assert!(
-                list.contains(&format!("{guid} [Airship].xml")),
-                "{list}"
-            );
+            assert!(list.contains(&format!("{guid} [Airship].xml")), "{list}");
         }
     }
 
