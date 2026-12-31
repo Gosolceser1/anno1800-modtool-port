@@ -804,6 +804,28 @@ fn synthetic_update_clears_missing_rows_and_reports_missing_files() {
 }
 
 #[test]
+fn restore_takes_the_institute_of_the_installed_game() {
+    let temp = tempfile::tempdir().unwrap();
+    let layout = write_synthetic_layout(temp.path());
+    for (folder, name, text) in [
+        ("Godlike", "118940 [Forschungsinstitut].xml", "<Shipped/>"),
+        ("_tAll", "118940 [Research Institute].xml", "<Installed/>"),
+    ] {
+        let folder = layout.editor_files().join(folder);
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join(name), text).unwrap();
+    }
+    restore_research(&layout, false, true).unwrap();
+    let center = layout
+        .work_dir()
+        .join(modtool_features::research::RESEARCH_CENTER_FILE);
+    assert_eq!(fs::read_to_string(&center).unwrap(), "<Installed/>");
+    fs::write(&center, "<Mine/>").unwrap();
+    restore_research(&layout, false, false).unwrap();
+    assert_eq!(fs::read_to_string(&center).unwrap(), "<Mine/>");
+}
+
+#[test]
 fn restore_research_force_false_keeps_existing_files_and_merges_data() {
     let temp = tempfile::tempdir().expect("tempdir");
     let app = temp.path().join("ModTool");

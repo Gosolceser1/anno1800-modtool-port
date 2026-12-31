@@ -109,6 +109,17 @@ fn restore_traders_and_bonus_mode_follow_the_source_flag() {
 }
 
 #[test]
+fn restore_docklands_takes_the_main_building_of_the_installed_game() {
+    let fixture = Fixture::new();
+    let mut controller = fixture.open_controller();
+    let all = fixture.config().editor_files_dir.join("_tAll");
+    write_text(&all.join("601470 [Speicherstadt].xml"), "<Installed/>");
+    controller.restore_docklands().unwrap();
+    let main = fixture.workspace_file(DOCKLAND_MAIN_FILE);
+    assert_eq!(read_text(&main), "<Installed/>");
+}
+
+#[test]
 fn restore_docklands_and_restore_all_settings_copy_source_files() {
     let fixture = Fixture::new();
     let mut controller = fixture.open_controller();

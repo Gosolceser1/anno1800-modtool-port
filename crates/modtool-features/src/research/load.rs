@@ -1,6 +1,7 @@
 //! Reading the data: RESTORERESEARCH and UPDATERESEARCH.
 
 use super::*;
+use crate::object_files::newest;
 
 /// Result of [`restore_research`].
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -116,6 +117,12 @@ pub fn restore_research(
             "ResearchFeature/data not found: {}",
             data_source.display()
         ));
+    }
+    let center = layout.work_dir().join(RESEARCH_CENTER_FILE);
+    if report.copied_files.contains(&center) {
+        let shipped = source_dir.join(RESEARCH_CENTER_FILE);
+        let source = newest(layout.editor_files(), RESEARCH_CENTER_GUID, &shipped);
+        fs::copy(&source, &center).map_err(|error| io_error(&source, error))?;
     }
     Ok(report)
 }

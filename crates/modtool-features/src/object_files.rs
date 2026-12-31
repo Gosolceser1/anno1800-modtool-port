@@ -25,6 +25,15 @@ pub fn find_by_id(folder: &Path, id: &str, prefer_mods: bool) -> Option<PathBuf>
     choose(folder, belongs, prefer_mods)
 }
 
+/// The object `id` as the installed game has it, or the file `shipped` with ModTool, which is
+/// from 2022. The original always takes that one, so that a mod turns the object back (69924,
+/// 69937).
+pub fn newest(editor_files: &Path, id: &str, shipped: &Path) -> PathBuf {
+    find_by_id(&editor_files.join("_tAll"), id, false)
+        .filter(|path| !is_mod_file(&path.to_string_lossy()))
+        .unwrap_or_else(|| shipped.to_owned())
+}
+
 /// `FILENAMEWILD` (48414): as [`find_by_id`] for everything that begins with
 /// `start`; `everything` is `EditorFiles\_tAll`, which is searched afterwards.
 pub fn find_by_start(
@@ -88,6 +97,11 @@ mod tests {
         assert_eq!(name(find_by_id(&all, "10", false)), "10 [Bread].xml");
         assert_eq!(name(find_by_id(&all, "10", true)), "10 [Bakery_MOD].xml");
         assert_eq!(name(find_by_id(&all, "20", false)), "20 [Only_MOD].xml");
+        let shipped = Path::new("shipped.xml");
+        let newest = |id| name(Some(newest(home.path(), id, shipped)));
+        assert_eq!(newest("10"), "10 [Bread].xml");
+        assert_eq!(newest("20"), "shipped.xml", "not the one of a mod");
+        assert_eq!(newest("21"), "shipped.xml");
         assert_eq!(name(find_by_id(&all, "100", true)), "100 [Beer].xml");
         assert_eq!(name(find_by_id(&all, "30", false)), "30.xml");
         assert_eq!(find_by_id(&all, "1", false), None);

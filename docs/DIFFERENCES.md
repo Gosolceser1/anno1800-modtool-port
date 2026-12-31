@@ -99,6 +99,7 @@ original that would lose work or show something wrong. Numbers are lines of
 - World Map: saving without a route does nothing (the original says "Success.", 77405); "Show other" keeps the chosen session (77064).
 - World Map: a route that is thinned keeps its first and last point; the original can lose them, so the route ends before its goal (77155).
 - World Map: a single other session mod is asked about too. The original counts one too few (76818) and leaves both world maps active.
+- Docklands, Research: the main wharf and the research institute come from the installed game. The original exports them whole from files of 2022 (69924, 69947), so that every such mod turns them back: the institute counts as a ship for attacks, its finished-phase message and the texts of its events are missing, and both lose the names of their skins.
 - Docklands: Cancel in "Add new trader" keeps the chosen trader (69179); "Restore trigger" without a selection does nothing, the original copies an unrelated file into the mod (69903); a good without its trigger selects none, the original selects a wrong one that Delete then removes (69312); Good and Amount are grey while "AlwaysTrue" is chosen.
 - Docklands: the pictures of the goods are there when the window opens. The original draws them before the window is shown and so finds no size for them (69066).
 - GUID Manager: a double click on a GUID works (dead in the original, 67916).

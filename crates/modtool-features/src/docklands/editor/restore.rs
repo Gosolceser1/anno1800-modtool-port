@@ -1,6 +1,7 @@
 //! Back to the settings of the game.
 
 use super::*;
+use crate::object_files::newest;
 
 /// Result of a restore operation.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -133,6 +134,8 @@ impl DocklandsController {
         fs::create_dir_all(&self.config.workspace_dir)
             .map_err(|error| io_error(&self.config.workspace_dir, error))?;
         let main_destination = self.config.dockland_main_path();
+        let id = DOCKLAND_MAIN_GUID.to_string();
+        let main_source = newest(&self.config.editor_files_dir, &id, &main_source);
         fs::copy(&main_source, &main_destination).map_err(|error| io_error(&main_source, error))?;
         let trigger_destination = self.config.docklands_trigger_path();
         fs::copy(&trigger_source, &trigger_destination)
