@@ -253,11 +253,43 @@ pub fn building_extras(
         ));
         return Ok(xml);
     }
-    // An original field may be used in every region.
-    xml.push_str(&format!(
-        "<ModOp Type=\"replace\" GUID=\"{field}\" Path=\"/Values/Building/AssociatedRegions\">\n<AssociatedRegions>Moderate;Colony01;Africa;Arctic</AssociatedRegions>\n</ModOp>\n"
-    ));
-    if model.region_string() != "Africa" {
+    // An original field may be used in every region (54306) and loses its
+    // irrigation outside Africa (54309). The original writes both with every
+    // save; a field that covers the regions of the farm already, and one
+    // without irrigation, stays as the game has it.
+    let game = loaded
+        .record_of(model.module_guid.trim(), false)
+        .and_then(|record| loaded.node_of(record));
+    let document = &loaded.document;
+    let (widen, irrigated) = match game {
+        Some(node) => {
+            let regions: Vec<String> = document
+                .descendants_named(node, "AssociatedRegions")
+                .filter_map(|regions| document.text_content(regions))
+                .flat_map(|text| {
+                    let names = text.split(';').map(|name| name.trim().to_owned());
+                    names.collect::<Vec<_>>()
+                })
+                .collect();
+            let farm = model.region_string();
+            let mut wanted = farm
+                .split(';')
+                .map(str::trim)
+                .filter(|name| !name.is_empty());
+            let widen = wanted.any(|name| !regions.iter().any(|region| region == name));
+            let mut irrigation = document.descendants_named(node, "ModuleIrrigation");
+            let irrigated = irrigation.any(|node| document.child_elements(node).next().is_some());
+            (widen, irrigated)
+        }
+        // A field the game data does not have: as the original.
+        None => (true, true),
+    };
+    if widen {
+        xml.push_str(&format!(
+            "<ModOp Type=\"replace\" GUID=\"{field}\" Path=\"/Values/Building/AssociatedRegions\">\n<AssociatedRegions>Moderate;Colony01;Africa;Arctic</AssociatedRegions>\n</ModOp>\n"
+        ));
+    }
+    if irrigated && model.region_string() != "Africa" {
         xml.push_str(&format!(
             "<ModOp Type=\"add\" GUID=\"{field}\" Path=\"/Values\">\n<ModuleIrrigation />\n</ModOp>\n<ModOp Type=\"remove\" GUID=\"{field}\" Path=\"/Values/ModuleIrrigation\" />\n"
         ));

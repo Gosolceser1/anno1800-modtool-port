@@ -144,6 +144,13 @@ fn run(
     println!("ModOps for other objects: {others:#?}");
     // An unchanged item or ship of the game is not added to the pools and crafters
     // that have it already, and gets no trigger that unlocks it from the start.
+    if name == "farms" {
+        let fields: Vec<_> = others
+            .keys()
+            .filter(|key| key.contains("AssociatedRegions") || key.contains("ModuleIrrigation"))
+            .collect();
+        assert!(fields.is_empty(), "{name}: {fields:?}");
+    }
     if name == "products" {
         let lists: Vec<_> = others
             .keys()
