@@ -224,11 +224,10 @@ fn saves_changes_and_clones() {
             "<IconFilename>data/ui/2kimages/main/3dicons/machine_items/icon_writing_machine.png</IconFilename>",
             "<InfoDescription>110939</InfoDescription>",
             "<BuildingDecoration>142628</BuildingDecoration>",
-            "<FluffText>110939</FluffText>",
             "<ModToolItemCraftable>",
         ],
-        // The original makes a specialist of it (56404).
-        &["addNextSibling", "<ItemType>"],
+        // The original makes a specialist of it (56404) and writes an expedition text.
+        &["addNextSibling", "<ItemType>", "<FluffText>"],
     );
 
     app.test_commit("$IPRICE", "23456");

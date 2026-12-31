@@ -6,6 +6,22 @@ pub(super) fn trimmed_text(doc: &Document, id: NodeId) -> Option<String> {
     doc.text_content(id).map(|text| text.trim().to_owned())
 }
 
+/// The element without spaces between its children, so that two of them can be compared.
+pub(super) fn compact_xml(doc: &Document, node: NodeId) -> String {
+    let name = doc.name(node).unwrap_or_default();
+    let children: Vec<String> = doc
+        .child_elements(node)
+        .map(|child| compact_xml(doc, child))
+        .collect();
+    let content = if children.is_empty() {
+        let text = trimmed_text(doc, node).unwrap_or_default();
+        text.replace('&', "&amp;").replace('<', "&lt;")
+    } else {
+        children.concat()
+    };
+    format!("<{name}>{content}</{name}>")
+}
+
 pub(super) fn elements_including_root<'a>(
     doc: &'a Document,
     name: &'a str,
@@ -205,6 +221,11 @@ pub fn ensure_population_copy(layout: &DemandLayout) -> Result<PopulationCopyRep
         let _ = fs::remove_dir_all(&destination);
         return Err(error);
     }
+    modtool_features::buildmenu::write_game_demands(
+        &layout.editor_files(),
+        &layout.working_demands_path(),
+    )
+    .map_err(|error| error.to_string())?;
     Ok(PopulationCopyReport {
         copied: true,
         files,

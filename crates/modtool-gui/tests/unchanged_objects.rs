@@ -147,9 +147,7 @@ fn run(
 
 fn is_public(name: &str) -> bool {
     use modtool_features::public::PublicFamily;
-    // Items and effects are only named after the building.
-    let other = name.ends_with("Item") || name.ends_with("Buff");
-    PublicFamily::of(name) != PublicFamily::Other && !other
+    PublicFamily::of(name) != PublicFamily::Other
 }
 
 fn options(editor: EditorKind, guid: &str) -> LaunchOptions {

@@ -27,6 +27,11 @@ pub struct PopulationInput {
     pub required_to_be_building: Option<String>,
     /// `<ExcludePopulationFromMoneyAndConsumptionCalculation>`.
     pub exclude_population_from_money_and_consumption_calculation: Option<String>,
+    /// `RequiredBuildings/Item/RequiredBuilding`, which the game has instead of
+    /// `RequiredToBeBuilding` now.
+    pub required_buildings: Vec<String>,
+    /// All elements the window has no field for, as XML.
+    pub others: String,
 }
 
 impl PopulationInput {
@@ -44,7 +49,7 @@ impl PopulationInput {
 
     /// `DEMANDSUPPLYSUM` exclusion (50312–50322): excluded when
     /// `ExcludePopulationFromMoneyAndConsumptionCalculation = 1` or
-    /// `RequiredToBeBuilding` is `24792` or `24793`.
+    /// the hacienda quarters `24792` or `24793` are required.
     pub fn excluded_from_supply_sum(&self) -> bool {
         let exclude = self
             .exclude_population_from_money_and_consumption_calculation
@@ -55,10 +60,10 @@ impl PopulationInput {
         if exclude {
             return true;
         }
-        matches!(
-            self.required_to_be_building.as_deref().map(str::trim),
-            Some("24792") | Some("24793")
-        )
+        self.required_to_be_building
+            .iter()
+            .chain(&self.required_buildings)
+            .any(|building| matches!(building.trim(), "24792" | "24793"))
     }
 }
 
@@ -108,6 +113,18 @@ impl DemandsDatabase {
                         doc.child(item, name)
                             .and_then(|node| trimmed_text(&doc, node))
                     };
+                    let required_buildings = doc
+                        .descendants_named(item, "RequiredBuilding")
+                        .filter_map(|node| trimmed_text(&doc, node))
+                        .collect();
+                    let others = doc
+                        .child_elements(item)
+                        .filter(|&node| {
+                            doc.name(node)
+                                .is_some_and(|name| !POP_XML_TAGS.contains(&name))
+                        })
+                        .map(|node| compact_xml(&doc, node))
+                        .collect();
                     inputs.push(PopulationInput {
                         product,
                         amount: field("Amount"),
@@ -122,6 +139,8 @@ impl DemandsDatabase {
                         exclude_population_from_money_and_consumption_calculation: field(
                             "ExcludePopulationFromMoneyAndConsumptionCalculation",
                         ),
+                        required_buildings,
+                        others,
                     });
                 }
             }

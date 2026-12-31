@@ -6,6 +6,7 @@
 
 mod chain_export;
 mod custom;
+mod demands;
 mod files;
 mod names;
 mod patch;
@@ -18,6 +19,7 @@ mod xml;
 
 pub use chain_export::*;
 pub use custom::*;
+pub use demands::*;
 pub use files::*;
 pub use names::*;
 pub use patch::*;

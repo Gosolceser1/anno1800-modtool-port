@@ -46,20 +46,20 @@ pub const COL_SHADE: i32 = 14_735_028;
 
 /// `REFRESHDEMANDVALUES` / `REFRESHDEMAND` display conversion of an
 /// `<Amount>` value: `Round(1 / Amount)` — and for Tourists (`601379`)
-/// `Round(1 / Amount) * 20` (50254–50259). Returns `None` for empty, zero,
+/// `Round(20 / Amount)` (50254–50259). Returns `None` for empty, zero,
 /// non-numeric or non-finite amounts (fixed defect: original divide-by-zero).
 pub fn amount_display_value(amount: &str, population_guid: &str) -> Option<String> {
     let value = autoit_number(amount)?;
     if !value.is_finite() || value == 0.0 {
         return None;
     }
-    let base = autoit_round(1.0 / value);
-    let result = if population_guid.trim() == TOURIST_POPULATION_GUID {
-        base.saturating_mul(TOURIST_AMOUNT_FACTOR as i64)
+    // The original rounds before it multiplies, so 3610 comes back as 3620.
+    let factor = if population_guid.trim() == TOURIST_POPULATION_GUID {
+        TOURIST_AMOUNT_FACTOR
     } else {
-        base
+        1.0
     };
-    Some(result.to_string())
+    Some(autoit_round(factor / value).to_string())
 }
 
 /// `SAVEDEMANDVALUES` conversion of the consumption-rate input to

@@ -41,7 +41,10 @@ impl PublicFamily {
     /// The conditions of `UPDATEPUBLICGUI` (60067-60207).
     pub fn of(template: &str) -> Self {
         let has = |part: &str| template.contains(part);
-        if template == "ResearchCenter" {
+        if template.ends_with("Item") || template.ends_with("Buff") {
+            // Items and effects like `GuildhouseItem` are only named after the building.
+            Self::Other
+        } else if template == "ResearchCenter" {
             Self::Research
         } else if has("Shipyard") {
             Self::Shipyard

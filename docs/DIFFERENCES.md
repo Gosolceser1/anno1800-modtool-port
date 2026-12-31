@@ -28,6 +28,10 @@ original that would lose work or show something wrong. Numbers are lines of
 
 - Product: right click on the warehouse grid does not draw the construction menu over it (52394).
 - Farm: the tip "Create a new Farm Field" stands on "Clone" (66486 puts it on "Fertility editor").
+- Product: demands come from the installed game. The original takes them from a file of May 2022 that it brings along (`Population\000000 [Demands].xml`): 103 of 311 demands are missing in it and 16 have old values. It writes them into the mod whenever any product is saved (56176, 56238), so a mod for another price also changes who needs the product.
+- Product: only demands that were changed are written, with all their values. The original replaces the whole entry by nine values (56288) and loses the rest in 270 of 311 demands: bonus need, research value, conditions on buildings and residents.
+- Product: the consumption of a demand stays exact until it is changed; the original saves the rounded number of its window (30 of 231 change). For Tourists 3610 stays 3610; the original rounds before it multiplies by 20 and shows 3620 (50256).
+- Product: goods for the hacienda quarters do not count in the sum of a population, as meant in 50320. The game has a new name for this condition, so the original shows "25/10(!)" for Jornaleros.
 - Product: a cloned product takes over the demand of every population with its amounts. The original writes them only for the population on screen; the others get an entry without an amount.
 - Farm: a changed farm keeps its `SoundEmitter`.
 - Factory: the own copy of a changed production chain keeps its steps (54461 writes them only into the mod).

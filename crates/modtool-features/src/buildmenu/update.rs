@@ -122,7 +122,7 @@ pub fn update_build_menus_with_progress(
         }
         copy_if_exists(&original_menu, &menu_file)?;
         let original_demands = layout.demands_original_path();
-        if !copy_if_exists(&original_demands, &demands_file)? {
+        if !write_game_demands(&layout.editor_files(), &demands_file)? {
             add_warning(
                 &mut report.warnings,
                 format!(

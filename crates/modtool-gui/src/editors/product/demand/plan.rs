@@ -24,6 +24,9 @@ pub struct DemandDataItem {
     pub comment: Option<String>,
     /// Fields `$POP_XMLTAGS[1..9]` (non-empty, in tag order).
     pub fields: Vec<(&'static str, String)>,
+    /// XML of all other elements of the demand. The original leaves them out, so a bonus need
+    /// becomes a normal one and conditions on buildings are lost.
+    pub others: String,
 }
 
 impl DemandDataItem {
@@ -74,6 +77,10 @@ impl DemandDataPlan {
                     for (tag, value) in &item.fields {
                         out.push_str(&format!("<{tag}>{}</{tag}>\n", xml_escape_text(value)));
                     }
+                    if !item.others.is_empty() {
+                        out.push_str(&item.others);
+                        out.push('\n');
+                    }
                     out.push_str("</Item>\n</ModOp>\n");
                 }
                 None => out.push_str(&format!("<ModOp {attrs}/>\n")),
@@ -122,6 +129,8 @@ fn sanitize_comment(text: &str) -> String {
 /// `TEXTFORID` comment and `Product` + non-empty fields). For every
 /// population of `$POPPOPULATIONGUIDS` not listed: emits `add` + `remove`
 /// (56297–56308) so the product is removed from it.
+///
+/// Demands that are as in the game are left out. The original writes all of them.
 pub fn build_demand_data_plan(
     layout: &DemandLayout,
     product_guid: &str,
@@ -135,6 +144,14 @@ pub fn build_demand_data_plan(
     let path = layout.working_demands_path();
     let db = DemandsDatabase::load(&path)
         .map_err(|error| format!("err: SaveDemandData() {}: {error}", path.display()))?;
+    let game = modtool_features::buildmenu::game_demands(&layout.editor_files())
+        .map_err(|error| error.to_string())?
+        .map(|text| DemandsDatabase::parse_bytes(text.as_bytes()))
+        .transpose()?;
+    let in_game = |population: &str| {
+        let inputs = game.as_ref()?.inputs(population);
+        inputs.iter().find(|input| input.product.trim() == product)
+    };
     let mut flagged = [false; 13];
     let mut ops = Vec::new();
     let mut listed: Vec<String> = Vec::new();
@@ -151,6 +168,9 @@ pub fn build_demand_data_plan(
             .inputs(population)
             .iter()
             .find(|input| input.product.trim() == product);
+        if item.is_some() && item == in_game(population) {
+            continue;
+        }
         let mut fields: Vec<(&'static str, String)> = Vec::new();
         for q in 1..=9usize {
             if let Some(value) = item.and_then(|input| input_field(input, q)) {
@@ -170,6 +190,7 @@ pub fn build_demand_data_plan(
                 product: "999999999".to_owned(),
                 comment: None,
                 fields: Vec::new(),
+others: String::new(),
             }),
         });
         ops.push(DemandDataModOp {
@@ -180,6 +201,7 @@ pub fn build_demand_data_plan(
                 product: product.to_owned(),
                 comment: None,
                 fields: Vec::new(),
+                others: String::new(),
             }),
         });
         ops.push(DemandDataModOp {
@@ -196,11 +218,12 @@ pub fn build_demand_data_plan(
                 product: product.to_owned(),
                 comment: Some(texts.text_for_id(product)),
                 fields,
+                others: item.map(|input| input.others.clone()).unwrap_or_default(),
             }),
         });
     }
     for (index, population) in POPULATION_GUIDS.iter().enumerate() {
-        if flagged[index] {
+        if flagged[index] || (game.is_some() && in_game(population).is_none()) {
             continue;
         }
         ops.push(DemandDataModOp {
@@ -211,6 +234,7 @@ pub fn build_demand_data_plan(
                 product: product.to_owned(),
                 comment: None,
                 fields: Vec::new(),
+                others: String::new(),
             }),
         });
         ops.push(DemandDataModOp {

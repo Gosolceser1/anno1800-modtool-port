@@ -526,7 +526,7 @@ fn product_export_checks_final_aw_folder_overwrite_and_removes_old_guid_wrappers
         exported_xml.contains("<GUID>1010253</GUID>"),
         "{exported_xml}"
     );
-    // Only the changed values are new, laid out like BEAUTIFYXML does; the ModOps of the populations follow.
+    // Only the changed values are new, laid out like BEAUTIFYXML does; no demand was changed.
     let author = &request.export.layout.author;
     let expected = format!(
         r#"<ModOps>
@@ -566,11 +566,10 @@ fn product_export_checks_final_aw_folder_overwrite_and_removes_old_guid_wrappers
       <Product>1010253</Product>
     </Item>
   </ModOp>
-"#
+</ModOps>"#
     )
     .replace('\n', "\r\n");
-    assert!(exported_xml.starts_with(&expected), "{exported_xml}");
-    assert!(exported_xml.ends_with(" />\r\n</ModOps>"), "{exported_xml}");
+    assert_eq!(exported_xml, expected);
     let tag = fs::read_to_string(first_folder.join("modtool.tag")).expect("read modtool.tag");
     assert_eq!(tag, "[ModTool]\r\nProduct\r\n");
     assert!(

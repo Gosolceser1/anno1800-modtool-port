@@ -53,9 +53,7 @@ fn leaves(doc: &Document, node: NodeId, path: &str, out: &mut Vec<String>) {
 
 fn is_public(name: &str) -> bool {
     use modtool_features::public::PublicFamily;
-    // Items and effects are only named after the building.
-    let other = name.ends_with("Item") || name.ends_with("Buff");
-    PublicFamily::of(name) != PublicFamily::Other && !other
+    PublicFamily::of(name) != PublicFamily::Other
 }
 
 /// A ModTool folder of its own: mods are only read next to `bin/collection.xml`.
@@ -205,7 +203,7 @@ fn public() {
     );
     let mut app = PublicApp::new(options(EditorKind::Public, "1010516", &files)).unwrap();
     app.run_loop();
-    for source in sample(|name| is_public(name), 90) {
+    for source in sample(is_public, 90) {
         if !app.test_bind_guid(&source) {
             let _ = take_pending_load_guid();
             continue;

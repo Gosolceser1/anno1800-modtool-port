@@ -108,7 +108,15 @@ impl PopulationDemandEditor {
                     None
                 } else {
                     let raw = self.values.amount.trim();
-                    match amount_save_value(raw, &population) {
+                    // The window shows a rounded rate; as long as nobody changes it, the exact
+                    // amount stays. The original saves the rounded one.
+                    let exact = doc
+                        .child_text(item, tag)
+                        .filter(|amount| {
+                            amount_display_value(amount, &population).as_deref() == Some(raw)
+                        })
+                        .map(|amount| amount.trim().to_owned());
+                    match exact.or_else(|| amount_save_value(raw, &population)) {
                         Some(text) => Some(text),
                         None => {
                             notes.push(format!(

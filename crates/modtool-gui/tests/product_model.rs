@@ -232,9 +232,8 @@ fn description_falls_back_to_inline_text_asset() {
     let model = ProductModel::load(&loaded, index, None, &empty_texts, Lang::English).unwrap();
     // No game text for 11787 -> falls back to the Text asset's English text.
     assert_eq!(model.description, "inline description");
-    // Without TEXTFORID data the name falls back to the GUID (TEXTFORID returns
-    // the id itself when the dictionary has no entry).
-    assert_eq!(model.name, "1010253");
+    // Without a text the name is the one of the asset; the original shows the GUID.
+    assert_eq!(model.name, "cotton");
 }
 
 #[test]

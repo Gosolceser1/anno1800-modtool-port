@@ -1888,7 +1888,17 @@ fn demand_data_plan_matches_savedemanddata_and_is_valid_xml() {
             "112643".to_owned()
         ]
     );
+    // Nothing was changed; the original writes all of it again.
+    assert_eq!(plan.ops, []);
+    // Without the table of the game everything is written:
     // 5 listed populations × 4 ops + 8 unlisted × 2 ops.
+    fs::remove_file(
+        f.layout
+            .population_source_dir()
+            .join("000000 [Demands].xml"),
+    )
+    .unwrap();
+    let plan = editor.demand_data_plan().unwrap();
     assert_eq!(plan.ops.len(), 5 * 4 + 8 * 2);
 
     // Farmers block: addnextsibling → add → remove → replace.
@@ -2032,8 +2042,8 @@ fn demand_data_plan_matches_savedemanddata_and_is_valid_xml() {
     assert_eq!(fs::read(&working_path).unwrap(), before);
 
     // Plan reflects edited values: update Farmers Schnapps and re-plan.
-    // SAVEDEMANDVALUES rewrites the displayed rate 1800 as 1/1800 =
-    // 0.00055556 ("%1.8f").
+    // The rate 1800 is not touched, so the exact amount stays; the original saves
+    // 1/1800 with 8 digits.
     select_and_load(&mut editor, "15000000").unwrap();
     assert!(editor.set_value(POPVAL_SUPPLYWEIGHT, "4"));
     assert!(editor.set_value(POPVAL_HEATVALUE, "2"));
@@ -2043,7 +2053,7 @@ fn demand_data_plan_matches_savedemanddata_and_is_valid_xml() {
     assert_eq!(
         replace.fields,
         [
-            ("Amount", "0.00055556".to_owned()),
+            ("Amount", "0.000555556".to_owned()),
             ("SupplyWeight", "4".to_owned()),
             ("MoneyValue", "30".to_owned()),
             ("HappinessValue", "8".to_owned()),
@@ -2066,6 +2076,7 @@ fn demand_data_plan_matches_savedemanddata_and_is_valid_xml() {
                     product: "A&B".to_owned(),
                     comment: Some("Tom & Jerry -- <b> -".to_owned()),
                     fields: vec![("MoneyValue", "1 < 2 & 3 > 2".to_owned())],
+                    others: String::new(),
                 }),
             },
             DemandDataModOp {
@@ -2592,4 +2603,69 @@ fn never_writes_into_shipped_tree() {
     // The temp copy did change (only inside the temp app root).
     let temp_text = fs::read_to_string(f.layout.working_demands_path()).unwrap();
     assert_ne!(temp_text, shipped_demands);
+}
+
+/// A demand of the game keeps what the window has no field for, and other populations stay out
+/// of the mod.
+#[test]
+fn a_changed_demand_keeps_its_other_values() {
+    let folder = tempfile::tempdir().unwrap();
+    let layout = DemandLayout::new(folder.path());
+    let population = |guid: &str, items: &str| {
+        format!(
+            "<ModOps><ModOp GUID=\"{guid}\"><Asset><Template>PopulationLevel7</Template><Values>\
+             <Standard><GUID>{guid}</GUID></Standard><PopulationLevel7><PopulationInputs>{items}\
+             </PopulationInputs></PopulationLevel7></Values></Asset></ModOp></ModOps>"
+        )
+    };
+    let bonus = "<Item><Product>1010235</Product><Amount>0.0004</Amount>\
+         <SupplyWeight>1</SupplyWeight><AdditionalGlobalUnlockRequirement>\
+         <Population>15000001</Population></AdditionalGlobalUnlockRequirement>\
+         <IsBonusNeed>1</IsBonusNeed></Item>";
+    let hacienda = "<Item><Product>1010235</Product><Amount>0.0003</Amount>\
+         <SupplyWeight>4</SupplyWeight><RequiredBuildings><Item>\
+         <RequiredBuilding>24792</RequiredBuilding></Item></RequiredBuildings></Item>\
+         <Item><Product>7</Product><SupplyWeight>10</SupplyWeight></Item>";
+    let files = layout.editor_files();
+    fs::create_dir_all(files.join("Population")).unwrap();
+    fs::create_dir_all(files.join("PopulationLevel7/org")).unwrap();
+    // The table of 2022 does not have the bonus need yet.
+    fs::write(
+        files.join("Population/000000 [Demands].xml"),
+        population("15000000", ""),
+    )
+    .unwrap();
+    for (guid, items) in [("15000000", bonus), ("15000005", hacienda)] {
+        let path = files.join(format!("PopulationLevel7/org/{guid} [P].xml"));
+        fs::write(path, population(guid, items)).unwrap();
+    }
+    let mut editor = PopulationDemandEditor::new(layout);
+    editor.set_product_guid("1010235");
+    editor.refresh_demand().unwrap();
+    let rows = editor.rows();
+    let guids: Vec<_> = rows.iter().map(|row| &row.population_guid).collect();
+    assert_eq!(guids, ["15000000", "15000005"]);
+    assert_eq!(
+        editor.demand_supply_sum("15000005").unwrap(),
+        10,
+        "goods for the hacienda quarters do not count"
+    );
+    assert_eq!(editor.demand_data_plan().unwrap().ops, []);
+
+    // 0.0003 is shown as 3333.
+    select_and_load(&mut editor, "15000005").unwrap();
+    assert!(editor.set_value(POPVAL_MONEYVALUE, "9"));
+    editor.save_demand_values().unwrap();
+    let plan = editor.demand_data_plan().unwrap();
+    assert_eq!(plan.ops.len(), 4);
+    assert!(plan.ops.iter().all(|op| op.guid == "15000005"));
+    let xml = plan.to_modops_xml();
+    parse_valid_xml(xml.as_bytes());
+    for part in [
+        "<Amount>0.0003</Amount>",
+        "<MoneyValue>9</MoneyValue>",
+        "<RequiredBuildings><Item><RequiredBuilding>24792</RequiredBuilding></Item></RequiredBuildings>",
+    ] {
+        assert!(xml.contains(part), "{part} is missing in {xml}");
+    }
 }
