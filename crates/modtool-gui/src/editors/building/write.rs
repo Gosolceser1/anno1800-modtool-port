@@ -294,7 +294,14 @@ impl BuildingModel {
         )?;
         document.replace_node(MODULE_OWNER, "AdditionalModule", &self.booster_guid)?;
 
-        if (self.irrigation || self.irrigation_profit) && regions.contains("Africa") {
+        // The irrigation of an object stays as the game has it (114439 has
+        // `MissingIrrigationInfolayerIcon` 0) until one of its two boxes or
+        // the regions are changed; the original writes it with every save.
+        let irrigation_changed = self.irrigation != before.irrigation
+            || self.irrigation_profit != before.irrigation_profit
+            || self.region_string() != before.region_string();
+        let irrigated = (self.irrigation || self.irrigation_profit) && regions.contains("Africa");
+        if irrigation_changed && irrigated {
             // The original keeps these, so a removed tick came back on loading.
             for field in [
                 "AmountNonIrrigatedModulesRequiredForInfolayer",
@@ -322,7 +329,8 @@ impl BuildingModel {
             for (field, value) in fields {
                 document.replace_node(MODULE_OWNER, field, value)?;
             }
-        } else if (document.value(&format!("{MODULE_OWNER}/EnableIrrigationFertilizer"))).is_some()
+        } else if irrigation_changed
+            && (document.value(&format!("{MODULE_OWNER}/EnableIrrigationFertilizer"))).is_some()
         {
             // 54203 means 0 but writes an empty value: `_XMLCREATECHILDNODE` takes the number
             // for no text.

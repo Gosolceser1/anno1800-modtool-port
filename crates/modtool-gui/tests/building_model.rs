@@ -1288,6 +1288,29 @@ fn dlc12_work_areas_load_choose_and_unknown_value_survives_saving() {
     );
 }
 
+/// The irrigation of a farm stays as the game has it when another value of
+/// its modules is changed (114439 "Sanga" and 114456 have their own icon).
+#[test]
+fn the_irrigation_stays_when_the_modules_are_changed() {
+    let fixture = fixture();
+    let (mut loaded, mut model, _) = load(&fixture);
+    assert!(model.irrigation);
+    model.num_modules = "77".to_owned();
+    write_asset(&mut loaded, &mut model);
+    let owner = |name: &'static str| ["Values", "ModuleOwner", name];
+    assert_eq!(
+        text_at(&loaded, &model, &owner("EnableIrrigationFertilizer")),
+        "1"
+    );
+    for name in [
+        "MissingIrrigationInfolayerIcon",
+        "AmountNonIrrigatedModulesRequiredForInfolayer",
+    ] {
+        let node = loaded.document.find_path(model.node, &owner(name));
+        assert!(node.is_none(), "{name} was added");
+    }
+}
+
 /// `_XMLREPLACE` puts a changed entry at the end. The 0 of 54203 is written; the original loses it,
 /// as `_XMLCREATECHILDNODE` takes the number for no text.
 #[test]
