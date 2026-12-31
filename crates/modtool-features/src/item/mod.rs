@@ -25,7 +25,7 @@ pub const ALLOCATIONS: [&str; 13] = [
     "Zoo",
     "Museum",
     "BotanicGarden",
-    "Airship",
+    "AirShip",
     "SailShip",
     "Ship",
     "SteamShip",
@@ -582,9 +582,9 @@ pub struct ItemModel {
 pub fn default_allocation_for_template(template: &str) -> Option<&'static str> {
     match template {
         "ItemSpecialAction" | "ShipSpecialist" | "VehicleItem" => Some("Ship"),
-        "GuildhouseItem" => Some("Guildhouse"),
+        "GuildhouseItem" => Some("GuildHouse"),
         "HarborOfficeItem" => Some("HarborOffice"),
-        "TownhallItem" => Some("Townhall"),
+        "TownhallItem" => Some("TownHall"),
         _ => None,
     }
 }

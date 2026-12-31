@@ -166,11 +166,8 @@ fn loads_items() {
         ],
     );
     let model = app.test_model().expect("item");
-    assert_eq!(
-        model.item.item_type, None,
-        "missing values are not invented"
-    );
-    assert_eq!(model.item.allocation.as_deref(), Some("Guildhouse"));
+    assert_eq!(model.item.item_type.as_deref(), Some("Normal"));
+    assert_eq!(model.item.allocation.as_deref(), Some("GuildHouse"));
 
     assert!(app.test_bind_guid("191057"), "CultureItem");
     check_texts(
@@ -229,7 +226,6 @@ fn saves_changes_and_clones() {
             "<BuildingDecoration>142628</BuildingDecoration>",
             // 56404, 56656
             "<ItemType>Specialist</ItemType>",
-            "<ItemDifficulties>Hard</ItemDifficulties>",
             "<FluffText>110939</FluffText>",
             "<ModToolItemCraftable>",
         ],

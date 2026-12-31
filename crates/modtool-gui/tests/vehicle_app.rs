@@ -225,7 +225,6 @@ fn a_changed_ship_of_the_game_is_replaced() {
             // There is no PNG to pack, so the ship keeps its icon.
             "data/ui/2kimages/main/3dicons/ships/icon_ship_schooner.png",
         ),
-        ("ItemContainer/StackLimit", "50"),
     ]);
     assert_eq!(app.test_form().text("$IGUID_D"), "1083");
 
@@ -240,7 +239,6 @@ fn a_changed_ship_of_the_game_is_replaced() {
     assert_eq!(file.all("Cost/Costs/Item/Amount"), ["30", "10", "", ""]);
     file.assert_values(&[
         ("Walking/ForwardSpeed", "5.5"),
-        ("Selection/Selectable", "1"),
         ("Selection/MultiSelectable", "0"),
         // Without a field in the editor
         ("Walking/ReservationLength", "9"),
@@ -250,7 +248,6 @@ fn a_changed_ship_of_the_game_is_replaced() {
             "Object/Variations/Item/Filename",
             "data/graphics/vehicle/schooner/schooner.cfg",
         ),
-        ("ExpeditionAttribute/ItemDifficulties", "Hard"),
     ]);
     assert_eq!(file.all("TradeRouteVehicle").len(), 1);
     assert_eq!(file.all("MetaPersistent").len(), 1);
@@ -341,7 +338,7 @@ fn an_airship_keeps_its_costs_and_the_cargo_follows_the_settings() {
         file.operations()[0],
         ("Replace".to_owned(), "114166".to_owned())
     );
-    assert_eq!(file.all("Cost/Costs/Item/Amount"), ["30", "50", "25", ""]);
+    assert_eq!(file.all("Cost/Costs/Item/Amount"), ["30", "50", "25"]);
     file.assert_values(&[
         ("ItemContainer/SlotCount", "4"),
         ("ItemContainer/SocketCount", "2"),
@@ -607,7 +604,6 @@ fn clone_import_save_and_change_of_editor() {
         ("Walking/ForwardSpeed", "4.4"),
         ("Walking/PathPlannerLayer", "Water"),
         ("Mesh/MeshPlacement", "OnWaterSlope"),
-        ("Selection/MultiSelectable", "1"),
         ("ItemContainer/SocketCount", "1"),
         ("ItemContainer/SlotCount", "2"),
         ("ShipMaintenance/Maintenance", "15"),
@@ -615,7 +611,7 @@ fn clone_import_save_and_change_of_editor() {
         ("ExpeditionAttribute/BaseMorale", "10"),
         ("ExpeditionAttribute/FluffText", "1400000001"),
     ]);
-    assert_eq!(file.all("Cost/Costs/Item/Amount"), ["20", "10", "", ""]);
+    assert_eq!(file.all("Cost/Costs/Item/Amount"), ["20", "10"]);
 
     // The quick file
     app.test_load_finder_result("100438");

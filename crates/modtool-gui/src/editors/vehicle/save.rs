@@ -132,7 +132,14 @@ impl VehicleApp {
         let source = source.as_deref().unwrap_or(&loaded.asset_xml);
         let mut document = Document::parse(&modops_wrapper(&author, &ship.guid, source))
             .map_err(|error| error.to_string())?;
-        ship.write(&mut document)
+        const DESCRIPTION: &str = "ModOps/ModOp[1]/Asset/Values/Standard/InfoDescription";
+        let mut written = ship.clone();
+        if description.is_empty() && document.value(DESCRIPTION).is_none() {
+            // A ship without a description stays one.
+            written.description_guid.clear();
+        }
+        written
+            .write(&mut document)
             .map_err(|error| format!("could not update the ship: {error}"))?;
 
         let (mut output, lint, triggers) = save_tools::append_export_triggers(

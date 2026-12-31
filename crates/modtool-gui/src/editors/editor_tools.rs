@@ -408,7 +408,8 @@ fn asset_in_file(path: &Path) -> Option<String> {
 }
 
 /// `GETMODELID` (47529): the first asset, in the order of the `_tAll` file
-/// names, that uses this model file.
+/// names, that uses this model file. Objects that have it only as a further model or in an
+/// effect come last: the original takes them too and then saves their first model.
 pub(crate) fn model_guid_for_file(
     loaded: &LoadedCatalog,
     editor_files: Option<&Path>,
@@ -416,7 +417,7 @@ pub(crate) fn model_guid_for_file(
 ) -> Option<String> {
     let document = &loaded.document;
     let filename = filename.trim();
-    let mut guids: Vec<String> = document
+    let mut guids: Vec<(bool, String)> = document
         .descendants_named(document.root_element()?, "Filename")
         .filter(|&node| {
             document
@@ -427,12 +428,17 @@ pub(crate) fn model_guid_for_file(
             let asset = document
                 .ancestors(node)
                 .find(|&parent| document.name(parent) == Some("Asset"))?;
-            document
-                .path_text(asset, &["Values", "Standard", "GUID"])
-                .map(|guid| guid.trim().to_owned())
+            let guid = document.path_text(asset, &["Values", "Standard", "GUID"])?;
+            let first = document.path_text(
+                asset,
+                &["Values", "Object", "Variations", "Item", "Filename"],
+            );
+            let other = !first.is_some_and(|file| file.trim().eq_ignore_ascii_case(filename));
+            Some((other, guid.trim().to_owned()))
         })
         .collect();
-    guids.sort_by_key(|guid| format!("{guid} ["));
+    guids.sort_by_key(|(other, guid)| (*other, format!("{guid} [")));
+    let guids: Vec<String> = guids.into_iter().map(|(_, guid)| guid).collect();
     guids
         .iter()
         .find(|guid| {

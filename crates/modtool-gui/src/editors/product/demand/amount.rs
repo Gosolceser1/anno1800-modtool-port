@@ -44,55 +44,12 @@ pub const COL_GREEN: i32 = 10_547_360;
 /// `$COL_SHADE` (38610) — `$PRODPOP_LRESIDENTSLIST` background (63075).
 pub const COL_SHADE: i32 = 14_735_028;
 
-/// AutoIt numeric-prefix conversion (`"3600abc"` → `3600`, `".5"` → `0.5`,
-/// `""` → `None`).
-pub(super) fn parse_autoit_number(text: &str) -> Option<f64> {
-    let trimmed = text.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-    let bytes = trimmed.as_bytes();
-    let mut index = 0usize;
-    if matches!(bytes[0], b'+' | b'-') {
-        index = 1;
-    }
-    let mut digits = false;
-    while index < bytes.len() && bytes[index].is_ascii_digit() {
-        index += 1;
-        digits = true;
-    }
-    if index < bytes.len() && bytes[index] == b'.' {
-        index += 1;
-        while index < bytes.len() && bytes[index].is_ascii_digit() {
-            index += 1;
-            digits = true;
-        }
-    }
-    if !digits {
-        return None;
-    }
-    if index < bytes.len() && matches!(bytes[index], b'e' | b'E') {
-        let mut probe = index + 1;
-        if probe < bytes.len() && matches!(bytes[probe], b'+' | b'-') {
-            probe += 1;
-        }
-        let start = probe;
-        while probe < bytes.len() && bytes[probe].is_ascii_digit() {
-            probe += 1;
-        }
-        if probe > start {
-            index = probe;
-        }
-    }
-    trimmed[..index].parse::<f64>().ok()
-}
-
 /// `REFRESHDEMANDVALUES` / `REFRESHDEMAND` display conversion of an
 /// `<Amount>` value: `Round(1 / Amount)` — and for Tourists (`601379`)
 /// `Round(1 / Amount) * 20` (50254–50259). Returns `None` for empty, zero,
 /// non-numeric or non-finite amounts (fixed defect: original divide-by-zero).
 pub fn amount_display_value(amount: &str, population_guid: &str) -> Option<String> {
-    let value = parse_autoit_number(amount)?;
+    let value = autoit_number(amount)?;
     if !value.is_finite() || value == 0.0 {
         return None;
     }
@@ -111,7 +68,7 @@ pub fn amount_display_value(amount: &str, population_guid: &str) -> Option<Strin
 /// for empty, zero, non-numeric or non-finite input (fixed defect: the
 /// caller removes `<Amount>` instead of dividing by zero).
 pub fn amount_save_value(value: &str, population_guid: &str) -> Option<String> {
-    let rate = parse_autoit_number(value)?;
+    let rate = autoit_number(value)?;
     if !rate.is_finite() || rate == 0.0 {
         return None;
     }
@@ -235,9 +192,6 @@ mod tests {
         assert_eq!(autoit_round(2.5), 3);
         assert_eq!(autoit_round(-0.5), -1);
         assert_eq!(autoit_round(6666.666), 6667);
-        assert_eq!(parse_autoit_number(" 12.5abc"), Some(12.5));
-        assert_eq!(parse_autoit_number("-.5"), Some(-0.5));
-        assert_eq!(parse_autoit_number(""), None);
         assert_eq!(autoit_int("3600.9"), 3600);
         assert_eq!(autoit_int(""), 0);
     }

@@ -110,7 +110,6 @@ fn a_clone_keeps_everything_of_its_source() {
         format!("<GUID>{guid}</GUID>"),
         "<Kept>yes</Kept>".to_owned(),
         "<ForwardSpeed>7</ForwardSpeed>".to_owned(),
-        "<ItemDifficulties>Hard</ItemDifficulties>".to_owned(),
         "<IconFilename>data/ui/ship.png</IconFilename>".to_owned(),
     ] {
         assert!(xml.contains(&part), "{part} is missing in {xml}");

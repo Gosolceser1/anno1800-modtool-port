@@ -213,9 +213,11 @@ impl TierRecipe {}
 /// `FIXMAINFACTORY($FGUID, $FACGUID)` (49303–49319) as a pure suggestion.
 ///
 /// * `None` when `$G_HANDLEMAINFAC = "0"` (the checkbox is not auto-managed).
+///   The same without an output, or when the factory already produces it: the
+///   mark it has is right. The original marks it then as well, so that a good
+///   with several factories gets a second main factory.
 /// * `Some(true)` when `$ODICTOUTPUTS` has no entry for the output product
-///   (novel output → this factory is the main one) or when the output's
-///   producer list contains `factory_guid`.
+///   (novel output → this factory is the main one).
 /// * `Some(false)` when the output is already produced by other factories.
 ///
 /// Deviation 14: exact GUID-token membership instead of `StringInStr`
@@ -226,13 +228,13 @@ pub fn fix_main_factory(
     index: &FactoryIndex,
     handle_main_factory: bool,
 ) -> Option<bool> {
-    if !handle_main_factory {
+    if !handle_main_factory || output_guid.trim().is_empty() {
         return None;
     }
-    Some(match index.outputs.get(output_guid) {
-        Some(factories) => factories.iter().any(|factory| factory == factory_guid),
-        None => true,
-    })
+    match index.outputs.get(output_guid) {
+        Some(factories) if factories.iter().any(|factory| factory == factory_guid) => None,
+        producers => Some(producers.is_none()),
+    }
 }
 
 /// `GETOUTPUT($INP)` (48532–48561): resolve an input/product GUID to the

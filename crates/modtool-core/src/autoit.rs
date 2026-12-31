@@ -27,6 +27,50 @@ pub fn autoit_int(text: &str) -> i64 {
         })
 }
 
+/// The number at the start of a text: "12.5abc" is 12.5. The original stops at a comma, so "5,5"
+/// is 5 there; here it is 5.5.
+pub fn autoit_number(text: &str) -> Option<f64> {
+    let text = text.replace(',', ".");
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let bytes = trimmed.as_bytes();
+    let mut index = 0usize;
+    if matches!(bytes[0], b'+' | b'-') {
+        index = 1;
+    }
+    let mut digits = false;
+    while index < bytes.len() && bytes[index].is_ascii_digit() {
+        index += 1;
+        digits = true;
+    }
+    if index < bytes.len() && bytes[index] == b'.' {
+        index += 1;
+        while index < bytes.len() && bytes[index].is_ascii_digit() {
+            index += 1;
+            digits = true;
+        }
+    }
+    if !digits {
+        return None;
+    }
+    if index < bytes.len() && matches!(bytes[index], b'e' | b'E') {
+        let mut probe = index + 1;
+        if probe < bytes.len() && matches!(bytes[probe], b'+' | b'-') {
+            probe += 1;
+        }
+        let start = probe;
+        while probe < bytes.len() && bytes[probe].is_ascii_digit() {
+            probe += 1;
+        }
+        if probe > start {
+            index = probe;
+        }
+    }
+    trimmed[..index].parse::<f64>().ok()
+}
+
 /// `$GUID >= $G_BASEGUIDLOWEST`. Both are texts, which AutoIt compares letter
 /// by letter: "500016" counts as well, not only the numbers of mods.
 pub fn reaches_own_guids(guid: &str) -> bool {
@@ -98,6 +142,15 @@ mod tests {
     fn own_guids_are_compared_as_text() {
         assert!(reaches_own_guids("1400000003") && reaches_own_guids("500016"));
         assert!(!reaches_own_guids("1010262") && !reaches_own_guids(""));
+    }
+
+    #[test]
+    fn numbers_end_at_the_first_other_letter() {
+        assert_eq!(autoit_number(" 12.5abc"), Some(12.5));
+        assert_eq!(autoit_number("-.5"), Some(-0.5));
+        assert_eq!(autoit_number("5,5"), Some(5.5));
+        assert_eq!(autoit_number(""), None);
+        assert_eq!(autoit_number("abc"), None);
     }
 
     #[test]

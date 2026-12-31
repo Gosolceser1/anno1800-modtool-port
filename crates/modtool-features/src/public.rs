@@ -377,7 +377,11 @@ impl PublicModel {
             ("IconFilename", &mod_icon_filename(&self.name)),
             ("InfoDescription", &self.description_guid),
         ] {
-            put(doc, "Asset/Values/Standard", name, text)?;
+            if name == "InfoDescription" && text.is_empty() {
+                doc.delete_node("Asset/Values/Standard/InfoDescription")?;
+            } else {
+                put(doc, "Asset/Values/Standard", name, text)?;
+            }
         }
         let variations = "Asset/Values/Object/Variations";
         if let Some(file) = model_file

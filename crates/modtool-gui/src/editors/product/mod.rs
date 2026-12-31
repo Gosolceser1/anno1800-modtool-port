@@ -7,6 +7,7 @@ mod form;
 mod load;
 mod model;
 mod save;
+mod testing;
 #[cfg(test)]
 mod tests;
 mod warehouse;

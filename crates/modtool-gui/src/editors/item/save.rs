@@ -110,12 +110,15 @@ impl ItemApp {
         }
         let mut model = self.read_form().ok_or("no item loaded")?;
         let item = self.item.as_ref().ok_or("no item loaded")?;
-        form::fill_missing(&self.form, &mut model);
         let guid = model.guid.clone();
         let name = self.form.text("$INAME");
         let description_guid = self.form.text("$IGUID_D").trim().to_owned();
         model.follow_changes(&item.loaded);
         model.standard.name = Some(name.clone());
+        if description.is_empty() && item.loaded.standard.info_description.is_none() {
+            // An object without a description stays one.
+            model.standard.info_description = None;
+        }
         for origin in &mut model.origins {
             origin.weight = self.origin_weight(&origin.list_type, origin.weight.as_deref());
         }
@@ -144,8 +147,13 @@ impl ItemApp {
         let mut collector = format!("{guid} (object name);{description_guid} (description text);");
         collector.push_str(&triggers);
         let mut document = Document::parse(&xml).map_err(|error| error.to_string())?;
+        // The goods of a pool of the game stay there until they are changed.
+        let loaded = &item.loaded.passive_trade;
+        let kept_pool = loaded.gen_pool.as_deref().filter(|pool| {
+            !is_mod_guid(pool) && model.passive_trade.pool_items == loaded.pool_items
+        });
         let mut pool = String::new();
-        if model.has_trade_pool() {
+        if model.has_trade_pool() && kept_pool.is_none() {
             // 57069: after the triggers
             let mut used = standard_guids_in_document(&document);
             used.extend([guid.clone(), description_guid.clone()]);
@@ -154,7 +162,7 @@ impl ItemApp {
             collector.push_str(&format!("{pool} (tradelist);"));
         }
         model
-            .write(&mut document, &pool)
+            .write(&mut document, kept_pool.unwrap_or(&pool))
             .and_then(|()| model.write_lists(&mut document, &pool, &|list| self.template_of(list)))
             .map_err(|error| error.to_string())?;
         let mut output = document.to_string();

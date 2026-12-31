@@ -117,10 +117,10 @@ pub fn parse_need_file(content: &str) -> GroupNeeds {
                             break;
                         }
                         if line.contains("<SupplyWeight>") {
-                            supply = parse_autoit_number(&get_xml_val(line)).unwrap_or(0.0);
+                            supply = autoit_number(&get_xml_val(line)).unwrap_or(0.0);
                         } else if line.contains("<Product>") {
                             let value = get_xml_val(line);
-                            product = parse_autoit_number(&value).unwrap_or(0.0);
+                            product = autoit_number(&value).unwrap_or(0.0);
                             product_raw = value;
                         }
                     }

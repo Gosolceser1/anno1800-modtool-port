@@ -206,7 +206,17 @@ impl ItemModel {
         document.write_changes(
             |old| before.write_all(old, &old_pool),
             |new| self.write_all(new, pool),
-        )
+        )?;
+        let expedition = format!("{ASSET}/Values/ExpeditionAttribute");
+        if self.expedition != before.expedition
+            && document
+                .value(&format!("{expedition}/ItemDifficulties"))
+                .is_none_or(|text| text.is_empty())
+        {
+            // 56656: without a difficulty no expedition offers it.
+            document.replace_node(&expedition, "ItemDifficulties", "Hard")?;
+        }
+        Ok(())
     }
 
     /// 56392-57128
@@ -826,7 +836,7 @@ impl ItemModel {
 
     /// The ModOps for other objects behind the item and its triggers
     /// (57130-57207): the pool of the harbour activity, the lists that offer
-    /// the item and the crafters.
+    /// the item and the crafters. Without `pool` the harbour activity keeps the one it has.
     pub fn write_lists(
         &self,
         document: &mut Document,
@@ -834,7 +844,7 @@ impl ItemModel {
         template_of: TemplateOf,
     ) -> Result {
         const LAST: &str = "//ModOps/ModOp[last()]";
-        if self.has_trade_pool() {
+        if self.has_trade_pool() && !pool.is_empty() {
             let attributes = [("Type", "addnextSibling"), ("GUID", "193483"), ("Path", "")];
             document.create_child_with_attributes("//ModOps", "ModOp", &attributes, "")?;
             write_pool(document, pool, &self.passive_trade.pool_items)?;

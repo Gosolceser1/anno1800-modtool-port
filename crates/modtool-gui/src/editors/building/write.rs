@@ -3,7 +3,7 @@
 //! moves to the end of its parent.
 
 use modtool_core::asset_xml::{Document, XmlError};
-use modtool_core::autoit::autoit_int;
+use modtool_core::autoit::{autoit_int, autoit_number};
 
 use super::lists::*;
 use super::model::*;
@@ -402,7 +402,7 @@ impl BuildingModel {
             let idle = if old("Amount").is_some_and(|amount| amount.trim() == slot.amount) {
                 old("InactiveAmount")
             } else {
-                let half = slot.amount.trim().parse::<f64>().unwrap_or(0.0) / 2.0;
+                let half = autoit_number(&slot.amount).unwrap_or(0.0) / 2.0;
                 Some((half as i64).to_string())
             };
             items.push((slot, idle, old("ShutdownThreshold")));

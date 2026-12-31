@@ -8,7 +8,7 @@ mod plan;
 mod types;
 mod xml;
 
-pub use modtool_core::autoit::{autoit_int, autoit_round};
+pub use modtool_core::autoit::{autoit_int, autoit_number, autoit_round};
 use std::fs;
 use std::path::Path;
 
@@ -403,7 +403,7 @@ impl PopulationDemandEditor {
     /// `$FLOAT = GUICtrlRead($PRODPOPVALUES[$POPVAL_AMOUNT]); $FLOAT +=/-= delta;
     /// If $FLOAT < 0 Then $FLOAT = 0; GUICtrlSetData(...)` (71549–71595).
     pub fn adjust_amount(&mut self, delta: i64) -> String {
-        let current = parse_autoit_number(&self.values.amount).unwrap_or(0.0);
+        let current = autoit_number(&self.values.amount).unwrap_or(0.0);
         let mut next = current + delta as f64;
         if next < 0.0 {
             next = 0.0;

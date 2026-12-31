@@ -108,6 +108,8 @@ pub struct BuildingModel {
     pub mandatory_industry: bool,
     pub heated: bool,
     pub main_factory: bool,
+    /// The output and the mark of a main factory as they were loaded.
+    pub loaded_main_factory: (String, bool),
     pub irrigation: bool,
     pub irrigation_profit: bool,
     pub add_to_productivity: bool,
@@ -554,6 +556,7 @@ impl BuildingModel {
             mandatory_industry,
             heated,
             main_factory,
+            loaded_main_factory: (output.guid.clone(), main_factory),
             irrigation,
             irrigation_profit,
             add_to_productivity: false,

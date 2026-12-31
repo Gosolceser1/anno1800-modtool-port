@@ -283,11 +283,12 @@ fn fix_main_factory_compares_whole_guids() {
         "LONG".to_owned(),
         vec!["1400000001".to_owned(), "1400000002".to_owned()],
     );
-    assert_eq!(fix_main_factory("P", "F1", &index, true), Some(true));
-    assert_eq!(fix_main_factory("P", "F2", &index, true), Some(true));
+    assert_eq!(fix_main_factory("P", "F1", &index, true), None);
+    assert_eq!(fix_main_factory("P", "F2", &index, true), None);
     assert_eq!(fix_main_factory("P", "F3", &index, true), Some(false));
     assert_eq!(fix_main_factory("NEW", "F1", &index, true), Some(true));
-    assert_eq!(fix_main_factory("P", "F1", &index, false), None);
+    assert_eq!(fix_main_factory("P", "F3", &index, false), None);
+    assert_eq!(fix_main_factory("", "F3", &index, true), None);
     // Exact token membership, not StringInStr substring.
     assert_eq!(
         fix_main_factory("LONG", "140000000", &index, true),

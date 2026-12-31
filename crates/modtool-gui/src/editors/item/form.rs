@@ -643,20 +643,6 @@ pub(crate) fn read(form: &NativeForm, loaded: &ItemModel) -> ItemModel {
     model
 }
 
-/// `$IPRICE`, `$IMAXSTACK` and `$CBITEMTYPE` are always written (56403).
-pub(crate) fn fill_missing(form: &NativeForm, model: &mut ItemModel) {
-    for var in ["$IPRICE", "$IMAXSTACK"] {
-        if let Some(value) = field(model, var)
-            && value.is_none()
-        {
-            *value = opt(&form.text(var));
-        }
-    }
-    let kind = form.combo_selected("$CBITEMTYPE").unwrap_or(1);
-    let kind = ITEM_TYPES.get(kind).map(|kind| (*kind).to_owned());
-    model.item.item_type = model.item.item_type.take().or(kind);
-}
-
 /// `ZEROITEM()` (52718): empties everything the item does. Name, description,
 /// price, stack, rarity, type, allocation, origins and triggers stay.
 pub(crate) fn clear(form: &NativeForm, resources: &Resources) {

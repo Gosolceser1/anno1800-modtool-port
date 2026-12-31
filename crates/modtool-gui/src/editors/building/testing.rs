@@ -11,6 +11,14 @@ impl BuildingApp {
         self.load_search_result_guid(guid);
     }
 
+    /// Save only the ModOps file.
+    pub fn test_export_to(&mut self, path: &Path) -> Option<String> {
+        self.opts.auto_save = Some(path.to_path_buf());
+        self.export();
+        self.opts.auto_save = None;
+        fs::read_to_string(path).ok()
+    }
+
     pub fn test_model(&self) -> Option<&BuildingModel> {
         self.model.as_ref()
     }

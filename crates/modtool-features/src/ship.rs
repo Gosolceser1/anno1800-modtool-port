@@ -3,7 +3,7 @@
 //! settings of the game.
 
 use modtool_core::asset_xml::{Document, XmlError};
-use modtool_core::autoit::{autoit_int, number_text};
+use modtool_core::autoit::{autoit_int, autoit_number, number_text};
 
 use crate::costs::{CostSlot, shown_cost};
 use crate::modops::ModOpRequest;
@@ -164,7 +164,18 @@ impl Ship {
         let Some(before) = Self::read(document) else {
             return self.write_all(document);
         };
-        document.write_changes(|old| before.write_all(old), |new| self.write_all(new))
+        document.write_changes(|old| before.write_all(old), |new| self.write_all(new))?;
+        const EXPEDITION: &str = "ModOps/ModOp[1]/Asset/Values/ExpeditionAttribute";
+        let abilities = |ship: &Self| (ship.base_morale.clone(), ship.expedition.clone());
+        if abilities(self) != abilities(&before)
+            && document
+                .value(&format!("{EXPEDITION}/ItemDifficulties"))
+                .is_none_or(|text| text.is_empty())
+        {
+            // 59549: without a difficulty no expedition offers it.
+            document.replace_node(EXPEDITION, "ItemDifficulties", "Hard")?;
+        }
+        Ok(())
     }
 
     /// The steps of `SAVEVEHICLE` (59433-59557) in their order.
@@ -179,7 +190,11 @@ impl Ship {
         if !self.icon.is_empty() {
             document.replace_node(&standard, "IconFilename", &self.icon)?;
         }
-        document.replace_node(&standard, "InfoDescription", &self.description_guid)?;
+        if self.description_guid.is_empty() {
+            document.delete_node(&format!("{standard}/InfoDescription"))?;
+        } else {
+            document.replace_node(&standard, "InfoDescription", &self.description_guid)?;
+        }
 
         let container = section("ItemContainer");
         for (parent, tag, value) in [
@@ -336,7 +351,7 @@ impl Ship {
 
 /// `$VAL * factor`: text that is no number counts as 0.
 fn scaled(value: &str, factor: f64) -> String {
-    let number: f64 = value.trim().parse().unwrap_or(0.0);
+    let number = autoit_number(value).unwrap_or(0.0);
     // Seconds are a division in the original, which is exact.
     number_text(if factor < 1.0 {
         number / (1.0 / factor).round()

@@ -126,7 +126,11 @@ impl BuildingApp {
         let (Some(index), Some(model)) = (self.chain_index.as_ref(), self.model.as_mut()) else {
             return;
         };
-        if let Some(main) = fix_main_factory(&model.output.guid, &model.guid, index, handle) {
+        // Back to the good it had when it was loaded: the mark of then.
+        let (output, main) = &model.loaded_main_factory;
+        let loaded = (handle && *output == model.output.guid).then_some(*main);
+        let fixed = fix_main_factory(&model.output.guid, &model.guid, index, handle);
+        if let Some(main) = fixed.or(loaded) {
             model.main_factory = main;
             self.form.set_checked("$MAINFACTORYCHECK", main);
         }

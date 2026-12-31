@@ -526,8 +526,7 @@ fn product_export_checks_final_aw_folder_overwrite_and_removes_old_guid_wrappers
         exported_xml.contains("<GUID>1010253</GUID>"),
         "{exported_xml}"
     );
-    // Byte for byte what SAVEPRODUCT, SAVEMODTOOLDATA and BEAUTIFYXML
-    // (56048-56200) leave; the ModOps of the populations follow.
+    // Only the changed values are new, laid out like BEAUTIFYXML does; the ModOps of the populations follow.
     let author = &request.export.layout.author;
     let expected = format!(
         r#"<ModOps>
@@ -541,15 +540,11 @@ fn product_export_checks_final_aw_folder_overwrite_and_removes_old_guid_wrappers
           <InfoDescription>11787</InfoDescription>
         </Standard>
         <Product>
-          <BasePrice>5</BasePrice>
           <ProductCategory>11702</ProductCategory>
+          <BasePrice>5</BasePrice>
           <CivLevel>2</CivLevel>
           <AssociatedRegion>Moderate</AssociatedRegion>
         </Product>
-        <ExpeditionAttribute>
-          <BaseMorale />
-          <ExpeditionAttributes />
-        </ExpeditionAttribute>
       </Values>
       <Template>Product</Template>
       <ModTool>

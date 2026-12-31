@@ -91,7 +91,9 @@ impl ItemModel {
                 info_description: text("Standard/InfoDescription"),
             },
             item: ItemFields {
-                max_stack_size: text("Item/MaxStackSize"),
+                // The original shows and saves 50, 100000 and "Specialist" for items without
+                // these values.
+                max_stack_size: text("Item/MaxStackSize").or_else(|| Some("1".to_owned())),
                 rarity: text("Item/Rarity").or_else(|| {
                     // The original shows "Common" for all of them.
                     let of_template = match template.trim() {
@@ -101,10 +103,18 @@ impl ItemModel {
                     };
                     Some(of_template.to_owned())
                 }),
-                item_type: text("Item/ItemType"),
+                item_type: text("Item/ItemType").or_else(|| {
+                    let of_template = match template.trim() {
+                        "ShipSpecialist" => "Specialist",
+                        "CultureItem" => "Animal",
+                        "FluffItem" | "ItemWithUI" | "QuestItem" | "QuestItemMagistrate" => "None",
+                        _ => "Normal",
+                    };
+                    Some(of_template.to_owned())
+                }),
                 allocation: text("Item/Allocation")
                     .or_else(|| default_allocation_for_template(&template).map(str::to_owned)),
-                trade_price: text("Item/TradePrice"),
+                trade_price: text("Item/TradePrice").or_else(|| Some("100".to_owned())),
             },
             item_action: ItemActionFields {
                 active_buff: text("ItemAction/ActiveBuff"),

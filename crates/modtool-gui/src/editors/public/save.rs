@@ -121,7 +121,13 @@ impl PublicApp {
             self.resources.editor_files.as_deref(),
             &self.form.text("$IMODELGUID"),
         );
-        model
+        const DESCRIPTION: &str = "Asset/Values/Standard/InfoDescription";
+        let mut written = model.clone();
+        if description.is_empty() && document.value(DESCRIPTION).is_none() {
+            // A building without a description stays one.
+            written.description_guid.clear();
+        }
+        written
             .save(&mut document, model_file.as_deref())
             .map_err(|error| error.to_string())?;
         let asset_xml = serialize_asset_xml(&document, asset).map_err(|error| error.to_string())?;

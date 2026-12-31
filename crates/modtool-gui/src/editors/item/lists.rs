@@ -233,10 +233,12 @@ pub(crate) fn read(form: &NativeForm, model: &mut ItemModel, benefit: &InputBene
 /// chances of its own when it is saved (57069).
 pub(crate) fn set_passive_goods(model: &mut ItemModel, goods: &[String]) {
     let items = &mut model.passive_trade.pool_items;
-    let place =
-        |item: &RewardPoolItem| goods.iter().position(|good| *good == text(&item.item_link));
-    if items.len() == goods.len() && items.iter().all(|item| place(item).is_some()) {
-        items.sort_by_key(place);
+    // The list shows them sorted by name; that alone is no change.
+    if items.len() == goods.len()
+        && items
+            .iter()
+            .all(|item| goods.contains(&text(&item.item_link)))
+    {
         return;
     }
     *items = goods
@@ -280,7 +282,7 @@ mod tests {
         let mut model = ItemModel::default();
         model.passive_trade.pool_items = vec![item("2"), item("1")];
         set_passive_goods(&mut model, &["1".into(), "2".into()]);
-        assert_eq!(model.passive_trade.pool_items, [item("1"), item("2")]);
+        assert_eq!(model.passive_trade.pool_items, [item("2"), item("1")]);
         set_passive_goods(&mut model, &["1".into()]);
         let items = &model.passive_trade.pool_items;
         assert_eq!((items.len(), &items[0].weight), (1, &None));
