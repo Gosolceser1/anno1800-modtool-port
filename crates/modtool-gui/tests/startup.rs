@@ -288,6 +288,13 @@ fn the_first_start_extracts_splits_and_builds_the_caches() {
     let read = |name: &str| fs::read_to_string(home.join(name)).expect(name);
     // The newer archive wins; other files stay in the archives.
     assert_eq!(read("source_xml/assets.xml"), ASSETS);
+    // Models follow in the background.
+    let waiting = home.join("modgraphics/not_unpacked.txt");
+    let start = std::time::Instant::now();
+    while waiting.exists() && start.elapsed().as_secs() < 30 {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(!waiting.exists(), "the models are not unpacked");
     assert_eq!(read("modgraphics/data/graphics/ship.cfg"), "config");
     assert!(!home.join("modgraphics/data/other").exists());
     let icons = home.join("modgraphics/data/ui/2kimages/main/3dicons");

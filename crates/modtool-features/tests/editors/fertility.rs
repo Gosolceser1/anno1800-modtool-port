@@ -54,7 +54,9 @@ fn fertility_tables() {
     assert_eq!(fert_get_check_pos("1010569"), Some(0));
     assert_eq!(fert_get_check_pos("1010571"), Some(2));
     assert_eq!(fert_get_check_pos("120017"), Some(27));
-    assert_eq!(fert_get_check_pos("6250"), None);
+    assert_eq!(fert_get_check_pos("6250"), Some(28));
+    assert_eq!(fert_get_check_pos("6251"), Some(29));
+    assert_eq!(fert_get_check_pos("6252"), None);
     assert_eq!(
         fert_get_check_pos(" 1010273 "),
         None,
@@ -94,7 +96,8 @@ fn fertility_update_and_save_patch_regions_and_build_farm_fix() {
     assert_eq!(checks.get(3, 19), FertilityCheck::Irrigation);
     assert_eq!(checks.get(3, 15), FertilityCheck::Checked);
     assert_eq!(checks.get(3, 21), FertilityCheck::Checked);
-    // Unknown fertility 6250/6251 are ignored; missing docs are skipped.
+    assert_eq!(checks.get(1, 28), FertilityCheck::Checked);
+    // Missing docs are skipped.
     let partial = fert_update(&docs[..2], None).expect("partial update");
     assert_eq!(partial.get(2, 13), FertilityCheck::Unchecked);
     assert_eq!(partial.get(3, 14), FertilityCheck::Unchecked);
@@ -131,7 +134,7 @@ fn fertility_update_and_save_patch_regions_and_build_farm_fix() {
     assert_eq!(
         emitted,
         vec![
-            "1010273", "1010270", "1010274", "114490", "114492", "114488", "101280"
+            "1010273", "1010270", "1010274", "114490", "114492", "114488", "101280", "5464"
         ]
     );
     let fix = &parse(&outcome.farm_fix);
@@ -142,7 +145,7 @@ fn fertility_update_and_save_patch_regions_and_build_farm_fix() {
         "farm-fix keeps the XML declaration"
     );
     let modops: Vec<NodeId> = fix.children_named(root, "ModOp").collect();
-    assert_eq!(modops.len(), 7 * 4);
+    assert_eq!(modops.len(), 8 * 4);
     let signature = farm_fix_signature(fix);
     // First field: 1010273, no irrigation, FARM_FIELD_REGIONS constant.
     assert_eq!(signature[0].0, "1010273");

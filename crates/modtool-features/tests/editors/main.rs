@@ -15,8 +15,8 @@ use std::sync::OnceLock;
 
 use modtool_core::asset_xml::{Document, NodeId};
 use modtool_features::editors::{
-    ChainSelection, EditorError, FactoryIndex, FertilityCheck, FertilityChecks, NameMap,
-    RESIDENT_POPULATION_FILES, RegionDictionary, RegionSet, Tier2Branch, clean_string,
+    ChainSelection, EditorError, FERTILITY_ROWS, FactoryIndex, FertilityCheck, FertilityChecks,
+    NameMap, RESIDENT_POPULATION_FILES, RegionDictionary, RegionSet, Tier2Branch, clean_string,
     clone_farm_field_wrapper, copy_sound_emitter, create_tiers, farm_field_clone_folder,
     fert_get_check_pos, fert_restore, fert_save, fert_update, filename_wild, first_asset,
     fix_main_factory, get_max_res, get_max_res_for_population, get_max_res_xml, get_output,
