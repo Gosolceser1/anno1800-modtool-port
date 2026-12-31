@@ -149,7 +149,9 @@ impl PublicApp {
                 state: &self.trigger,
                 chain_guid: None,
                 reset: false,
-                for_game_objects: chosen != self.game_trigger,
+                // Numbers without a chosen kind of trigger are no trigger.
+                for_game_objects: chosen.mode != self.game_trigger.mode
+                    || chosen.mode != TriggerMode::Unset && chosen != self.game_trigger,
             },
             &self.texts,
             self.loaded.as_ref(),
