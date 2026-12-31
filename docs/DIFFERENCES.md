@@ -35,6 +35,7 @@ original that would lose work or show something wrong. Numbers are lines of
 - Product: goods for the hacienda quarters do not count in the sum of a population, as meant in 50320. The game has a new name for this condition, so the original shows "25/10(!)" for Jornaleros.
 - Product: Artista (5403) shows 40/40 instead of 80/40 because the two demands for the third hacienda quarter 6086 no longer count in the supply sum, like 24792/24793; the original checks only those two [50319-50320].
 - Product: a cloned product takes over the demand of every population with its amounts. The original writes them only for the population on screen; the others get an entry without an amount.
+- Building editor: the participant list now includes Tourist (saves `Resident_Tourist`) and spells Jornalero correctly in English and German; the original has 12 rows and shows the typo "Journalero" while saving the key [39254-39258, 71813-71820].
 - Farm: a changed farm keeps its `SoundEmitter`.
 - Factory: the own copy of a changed production chain keeps its steps (54461 writes them only into the mod).
 - Building editor: DLC12 ore mines show and can choose 1389/DLC12Ore1 and 1391/DLC12Ore2 and save the right SlotType/WorkArea; an unknown WorkArea stays as the game has it. The original list ends at 1309/Bauxite [39095-39097].
