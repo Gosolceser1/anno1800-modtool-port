@@ -149,7 +149,7 @@ fn a_saved_factory_changes_the_dictionaries_and_their_files() {
     );
     write_file(
         &caches.join("outputs.cache"),
-        b"20->1500;150;151\r\n21->150\r\n",
+        b"20->1500;150;151\r\n21->150\r\n22->150;152\r\n",
     );
     let old_icon = app.join("modgraphics/data/ui/old.png");
     let new_icon = app.join("modgraphics/data/modgraphics/icons/new.png");
@@ -179,7 +179,8 @@ fn a_saved_factory_changes_the_dictionaries_and_their_files() {
     save().unwrap();
 
     let text = |name: &str| fs::read_to_string(caches.join(name)).unwrap();
-    assert_eq!(text("outputs.cache"), "20->1500;151\r\n22->150\r\n");
+    // Among the producers of its product it keeps its place.
+    assert_eq!(text("outputs.cache"), "22->150;152\r\n20->1500;151\r\n");
     assert_eq!(
         text("freeAreaTypes.cache"),
         "1\r\n-\r\nLumberjack\r\n",

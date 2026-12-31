@@ -43,6 +43,7 @@ original that would lose work or show something wrong. Numbers are lines of
 - Farm: a changed farm keeps its `SoundEmitter`.
 - Farm, Factory: when costs are changed, the materials without an amount stay (109 of 220 farms and factories of the game list them) and so do rows after the sixth; the original writes only filled rows (54107). The `ShutdownThreshold` of the workforce stays when "Convert region" puts the workforce of another region in its place.
 - Farm: a harvester module follows the region like the tractor and silo (269839 Moderate, 269849 Colony01, 119027 Africa), so a farm changed to another region no longer saves a module of the old region; the original converts only tractor, silo and fertilizer [57779-57813].
+- Factory: a saved factory keeps its place among the producers of its product. The original puts it behind all others (53678); as production chains take the first producer of the region (48545), saving the fishery 1010278 made later chains name its copy for build permits, 24652.
 - Factory: the own copy of a changed production chain keeps its steps (54461 writes them only into the mod).
 - Product: the description is written to the language files; the icon path stays when there is no icon file; expedition amounts without an effect are left out.
 - A trigger that is reset has its `Template` inside its `Asset`.
