@@ -87,6 +87,15 @@ pub struct ChainBaseline {
     pub participant_index: Option<usize>,
 }
 
+/// The factory's build-menu rows as the game has them (`MENUSUSING` /
+/// `GETPRODCHAIN`, 47590-47601).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MenuBaseline {
+    pub guid: String,
+    pub chain_guid: String,
+    pub rows: Vec<[String; 7]>,
+}
+
 /// Everything the Farm/Factory editor displays for one bound asset.
 #[derive(Debug, Clone)]
 pub struct BuildingModel {
@@ -163,6 +172,8 @@ pub struct BuildingModel {
     pub chain_guid: String,
     /// The game's chain values, for leaving an unchanged chain alone.
     pub chain_baseline: Option<ChainBaseline>,
+    /// The game's build menus, for leaving them alone.
+    pub menu_baseline: Option<MenuBaseline>,
     /// Buildings on the chain buttons, in the order of `ModToolTiers` (48791).
     pub tiers: [String; 14],
     pub build_menu_rows: Vec<[String; 7]>,
@@ -179,7 +190,7 @@ fn chain_baseline_of(
     texts: &GameTexts,
     lang: Lang,
     model: &BuildingModel,
-) -> Option<ChainBaseline> {
+) -> Option<(ChainBaseline, MenuBaseline)> {
     if model.kind != BuildingKind::Factory {
         return None;
     }
@@ -234,9 +245,9 @@ fn chain_baseline_of(
         !crate::editors::menu_panel::game_chains(loaded, &guid).is_empty() || menus.chain.is_some();
     let chain_guid = menus.chain.unwrap_or(game_chain_guid);
     let needs_chain = inputs.iter().any(|guid| !guid.trim().is_empty());
-    Some(ChainBaseline {
-        guid,
-        chain_guid,
+    let baseline = ChainBaseline {
+        guid: guid.clone(),
+        chain_guid: chain_guid.clone(),
         had_chain,
         name,
         output_guid,
@@ -245,7 +256,13 @@ fn chain_baseline_of(
         needs_chain,
         regions,
         participant_index,
-    })
+    };
+    let menu_baseline = MenuBaseline {
+        guid,
+        chain_guid,
+        rows: menus.rows,
+    };
+    Some((baseline, menu_baseline))
 }
 
 impl BuildingModel {
@@ -417,9 +434,12 @@ impl BuildingModel {
         if model.chain_guid.is_empty() && kind == BuildingKind::Farm {
             model.chain_guid.clone_from(&model.guid);
         }
-        if kind == BuildingKind::Factory {
-            model.chain_baseline =
-                chain_baseline_of(loaded, record_index, editor_files, texts, lang, &model);
+        if kind == BuildingKind::Factory
+            && let Some((chain, menus)) =
+                chain_baseline_of(loaded, record_index, editor_files, texts, lang, &model)
+        {
+            model.chain_baseline = Some(chain);
+            model.menu_baseline = Some(menus);
         }
         model.effect_rows = effect_rows_for(editor_files, &model.guid, texts, lang);
         model.trigger = load_trigger_state(editor_files, &model.guid, texts);
@@ -696,6 +716,7 @@ impl BuildingModel {
             work_area_index,
             chain_guid: text_at(&["ModTool", "ModToolProductionChain"]),
             chain_baseline: None,
+            menu_baseline: None,
             tiers: Default::default(),
             build_menu_rows: Vec::new(),
             effect_rows: Vec::new(),
