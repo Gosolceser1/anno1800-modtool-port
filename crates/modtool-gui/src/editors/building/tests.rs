@@ -193,6 +193,86 @@ fn load_building_app(fixture: &BuildingFixture, kind: BuildingKind, guid: &str) 
 }
 
 #[test]
+fn build_permit_farms_open_save_and_go_to_farm_mods() {
+    let dir = tempfile::tempdir().expect("temp folder");
+    let permit = |guid: &str, template: &str, name: &str| {
+        TEST_FARM_ASSET
+            .replace("<Template>FarmBuilding</Template>", &format!("<Template>{template}</Template>"))
+            .replace("<GUID>1010262</GUID>", &format!("<GUID>{guid}</GUID>"))
+            .replace("<Name>agriculture_01</Name>", &format!("<Name>{name}</Name>"))
+    };
+    let assets = dir.path().join("assets.xml");
+    fs::write(
+        &assets,
+        format!(
+            "<?xml version=\"1.0\" encoding=\"utf-8\"?><AssetList><Assets>{}{}{}</Assets></AssetList>",
+            TEST_FARM_ASSET,
+            permit("24657", "FreeAreaBuilding_BuildPermit", "Forester"),
+            permit("24658", "FarmBuilding_BuildPermit", "Aquafarm")
+        ),
+    )
+    .expect("write assets");
+    let texts = dir.path().join("texts_english.xml");
+    fs::write(&texts, TEST_TEXTS).expect("write texts");
+    let editor_files = dir.path().join("EditorFiles");
+    fs::create_dir_all(editor_files.join("_lEffects")).unwrap();
+    fs::create_dir_all(editor_files.join("_lMenuAll")).unwrap();
+    fs::write(editor_files.join("_lMenuAll/xml.list"), "").unwrap();
+    for folder in ["_lAssets", "_lAssets_Items"] {
+        fs::create_dir_all(editor_files.join(folder)).unwrap();
+        fs::write(editor_files.join(folder).join("xml.list"), "").unwrap();
+    }
+    fs::create_dir_all(editor_files.join("_tAll")).unwrap();
+    let opts = LaunchOptions {
+        editor: EditorKind::Farm,
+        assets: Some(assets),
+        editor_files: Some(editor_files),
+        texts: Some(texts),
+        guid: Some("1010262".to_owned()),
+        exit_after_bind: true,
+        ..Default::default()
+    };
+    let mut app = BuildingApp::new(opts, BuildingKind::Farm).expect("FarmApp");
+    assert_eq!(app.run_loop(), None);
+    assert_eq!(app.test_model().expect("model").guid, "1010262");
+    app.test_load_finder_result("24657");
+    assert_eq!(app.test_model().expect("model").guid, "24657");
+    assert_eq!(
+        app.test_model().expect("model").template,
+        "FreeAreaBuilding_BuildPermit"
+    );
+    app.test_load_finder_result("24658");
+    assert_eq!(app.test_model().expect("model").guid, "24658");
+    assert_eq!(
+        app.test_model().expect("model").template,
+        "FarmBuilding_BuildPermit"
+    );
+
+    let root = dir.path().join("app");
+    app.test_set_export_root(&root);
+    let request = app.build_create_mod_request().expect("request");
+    assert_eq!(request.export.editor, LegacyEditor::Farm);
+    let built = modtool_features::export::build_mod(&request.export).expect("built");
+    let pickup_root = dir.path().join("pickup");
+    let layout = modtool_features::modmanager::PickupLayout::new(&pickup_root)
+        .with_new_mods_dir(built.mod_dir.parent().expect("new_mods"));
+    let mut names = GameTextDictionary::new();
+    names.add_text("24658", "Aquafarm");
+    let report =
+        modtool_features::modmanager::pickup_mods(&layout, &names, &built.folder_name).unwrap();
+    assert_eq!(report.picked.len(), 1);
+    assert_eq!(
+        report.picked[0].destination_folder.as_deref(),
+        Some("_tFarmsMODs")
+    );
+    assert!(pickup_root.join("EditorFiles/_tFarmsMODs").is_dir());
+    assert_eq!(
+        crate::windows::quickload::editor_of_template("FactoryBuilding7_BuildPermit"),
+        Some(3)
+    );
+}
+
+#[test]
 fn farm_picker_arms_update_model_lists_and_trigger_state() {
     let fixture = building_fixture();
     let mut app = load_building_app(&fixture, BuildingKind::Farm, "1010262");

@@ -44,6 +44,8 @@ pub(crate) const EDITOR_TEMPLATES: [&[&str]; 6] = [
         "HeavyFreeAreaBuilding_Arctic",
         "FreeAreaBuilding_Arctic",
         "FarmBuilding_Electrifiable",
+        "FreeAreaBuilding_BuildPermit",
+        "FarmBuilding_BuildPermit",
     ],
     &[
         "FactoryBuilding7",

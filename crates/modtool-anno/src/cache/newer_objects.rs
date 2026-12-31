@@ -218,6 +218,26 @@ mod tests {
     }
 
     #[test]
+    fn build_permit_farms_are_added_to_moderate_and_all_lists() {
+        let dir = tempfile::tempdir().unwrap();
+        let write = |file: &str, text: &[u8]| {
+            let path = dir.path().join(file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        };
+        write("_tAll/24657 [Forester].xml", b"");
+        write("_tAll/24658 [Aquafarm].xml", b"");
+        write("_tFarms1Moderate/xml.list", b"1010262 [Farm].xml\r\n");
+        write("_tFarmsAll/xml.list", b"1010262 [Farm].xml\r\n");
+        complete_lists(dir.path()).unwrap();
+        for folder in ["_tFarms1Moderate", "_tFarmsAll"] {
+            let list = fs::read_to_string(dir.path().join(folder).join("xml.list")).unwrap();
+            assert!(list.contains("24657 [Forester].xml"), "{folder}: {list}");
+            assert!(list.contains("24658 [Aquafarm].xml"), "{folder}: {list}");
+        }
+    }
+
+    #[test]
     fn the_table_names_folders_and_numbers() {
         for line in NEWER.lines().filter(|line| !line.starts_with('#')) {
             let (folder, guids) = line.split_once(": ").unwrap();
