@@ -1022,3 +1022,33 @@ fn a_cloned_field_becomes_a_mod_and_the_field_of_the_farm() {
     assert!(tag.contains("Farm Field"), "{tag}");
     assert!(app.clone_farm_field(&files, "5", "X").is_err());
 }
+
+/// The menu of the installed game counts, not the copy of 2022; an own mod
+/// decides before both.
+#[test]
+fn boost_comes_from_the_own_mod_or_the_installed_game() {
+    let dir = tempfile::tempdir().unwrap();
+    let write = |file: &str, text: &str| {
+        let path = dir.path().join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    let boosted = |guid| is_productivity_boosted(Some(dir.path()), guid);
+    let old = "WorkforceMenu/25000087 [WorkforceMenu].xml";
+    write(old, "<Factory>1</Factory>");
+    assert!(boosted("1"));
+    write(
+        "_tAll/25000087 [WorkforceMenu].xml",
+        "<Factory>2</Factory><Factory>3</Factory>",
+    );
+    assert_eq!(["1", "2", "3"].map(boosted), [false, true, true]);
+    write(
+        "_tAll/1400000001 [Mill_MOD].xml",
+        "<Factory>1400000001</Factory>",
+    );
+    write(
+        "_tAll/3 [Mine_MOD].xml",
+        &format!("Path=\"{}\"", boost_item("3")),
+    );
+    assert_eq!(["1400000001", "3"].map(boosted), [true, false]);
+}

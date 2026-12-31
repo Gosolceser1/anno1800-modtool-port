@@ -433,6 +433,12 @@ impl<'a> Stage<'a> {
         }
         let lists = AppPaths::new(home).editor_files_dir();
         complete_lists(&lists).map_err(|error| failed(&lists, &error))?;
+        if let Some(shipped) = &self.resources.modtool_dir {
+            crate::editors::editor_tools::forget_shipped_triggers(
+                &shipped.join("EditorFiles"),
+                &lists,
+            );
+        }
         self.wait_status("", "Creating cache...", "", 0);
         // The file asks for a new copy of the models of all mods (42997).
         let force_model_copy = fs::remove_file(home.join("models")).is_ok();

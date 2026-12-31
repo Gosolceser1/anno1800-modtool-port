@@ -1891,7 +1891,7 @@ fn demand_data_plan_matches_savedemanddata_and_is_valid_xml() {
     // Nothing was changed; the original writes all of it again.
     assert_eq!(plan.ops, []);
     // Without the table of the game everything is written:
-    // 5 listed populations × 4 ops + 8 unlisted × 2 ops.
+    // 5 listed populations × 4 ops + 9 unlisted × 2 ops.
     fs::remove_file(
         f.layout
             .population_source_dir()
@@ -1899,7 +1899,7 @@ fn demand_data_plan_matches_savedemanddata_and_is_valid_xml() {
     )
     .unwrap();
     let plan = editor.demand_data_plan().unwrap();
-    assert_eq!(plan.ops.len(), 5 * 4 + 8 * 2);
+    assert_eq!(plan.ops.len(), 5 * 4 + 9 * 2);
 
     // Farmers block: addnextsibling → add → remove → replace.
     let farmers = &plan.ops[0..4];
@@ -1992,6 +1992,7 @@ fn demand_data_plan_matches_savedemanddata_and_is_valid_xml() {
     let unlisted = &plan.ops[20..];
     let expected_unlisted = [
         "15000002", "15000003", "15000004", "118745", "601379", "15000006", "114329", "114330",
+        "5403",
     ];
     assert_eq!(unlisted.len(), expected_unlisted.len() * 2);
     for (chunk, guid) in unlisted.chunks(2).zip(expected_unlisted) {
@@ -2020,14 +2021,14 @@ fn demand_data_plan_matches_savedemanddata_and_is_valid_xml() {
         wrapped_doc
             .descendants_named(wrapped_doc.root(), "ModOp")
             .count(),
-        36
+        38
     );
     let full = plan.to_modops_xml();
     assert!(full.starts_with("<?xml version=\"1.0\"?>\n<ModOps>\n"));
     let full_doc = parse_valid_xml(full.as_bytes());
     assert_eq!(
         full_doc.descendants_named(full_doc.root(), "ModOp").count(),
-        36
+        38
     );
     assert!(full.contains("<!--Schnapps-->"));
     assert!(full.contains(

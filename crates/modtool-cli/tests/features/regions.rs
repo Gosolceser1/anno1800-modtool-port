@@ -307,7 +307,7 @@ fn pop_max_res_cli_handles_names_files_and_invalid_xml() {
     );
     assert_eq!(report["exists"], true);
     assert_eq!(report["resident_max"], 40);
-    assert_eq!(report["resident_files"], 13);
+    assert_eq!(report["resident_files"], 14);
 
     let report = run_pop(&["--population-dir", s(&pop_dir), "--population", "0"]);
     assert_eq!(report["method"], "index");

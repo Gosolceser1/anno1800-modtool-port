@@ -708,12 +708,43 @@ fn or_default(value: String, default: &str) -> String {
     }
 }
 
-/// `ISPRODBOOSTENABLED` (66052): the workforce menu lists the factory.
-fn is_productivity_boosted(editor_files: Option<&Path>, guid: &str) -> bool {
-    editor_files
-        .map(|dir| dir.join("WorkforceMenu/25000087 [WorkforceMenu].xml"))
+/// `ISPRODBOOSTENABLED` (66052): whether production can be boosted. The mod
+/// that the object comes from decides first, then the game.
+pub(super) fn is_productivity_boosted(editor_files: Option<&Path>, guid: &str) -> bool {
+    let own = editor_files
+        .and_then(|files| {
+            let prefer_mods = crate::windows::quickload::memory().prefer_mods;
+            crate::data::load_helpers::object_file(files, guid, prefer_mods)
+        })
+        .filter(|file| file.to_string_lossy().contains("_MOD].xml"))
+        .and_then(|file| std::fs::read(file).ok());
+    if let Some(own) = own {
+        let own = String::from_utf8_lossy(&own);
+        if own.contains(&format!("<Factory>{guid}</Factory>")) {
+            return true;
+        }
+        if own.contains(&boost_item(guid)) {
+            return false;
+        }
+    }
+    boosted_by_the_game(editor_files, guid)
+}
+
+/// Whether the workforce menu of the installed game lists the building. The
+/// original reads its own copy of 2022, in which 38 of 197 are missing.
+pub(super) fn boosted_by_the_game(editor_files: Option<&Path>, guid: &str) -> bool {
+    let Some(files) = editor_files else {
+        return false;
+    };
+    crate::data::load_helpers::object_file(files, "25000087", false)
+        .or_else(|| Some(files.join("WorkforceMenu/25000087 [WorkforceMenu].xml")))
         .and_then(|file| std::fs::read(file).ok())
         .is_some_and(|bytes| {
             String::from_utf8_lossy(&bytes).contains(&format!("<Factory>{guid}</Factory>"))
         })
+}
+
+/// Path of the building in the workforce menu.
+pub(super) fn boost_item(guid: &str) -> String {
+    format!("/Values/WorkforceMenu/BoostableFactories/Item[Factory='{guid}']")
 }

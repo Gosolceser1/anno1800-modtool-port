@@ -235,7 +235,11 @@ impl BuildingApp {
             // 54087
             output = save_tools::append_reset_trigger(output, Some(loaded), &self.resources)?;
         }
-        append(&mut output, &building_extras(self.kind, &model, loaded)?);
+        let boosted = boosted_by_the_game(self.resources.editor_files.as_deref(), &model.guid);
+        append(
+            &mut output,
+            &building_extras(self.kind, &model, loaded, boosted)?,
+        );
 
         let mut modtool_data = ModToolData {
             regions: Some(model.region_string()),

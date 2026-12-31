@@ -14,7 +14,7 @@ use modtool_features::editors::{
     get_output,
 };
 
-use super::{BuildingKind, BuildingModel};
+use super::{BuildingKind, BuildingModel, boost_item};
 use crate::data::guid_allocator::MOD_GUID_BASE;
 use crate::data::loader::LoadedCatalog;
 use crate::data::texts::GameTexts;
@@ -220,14 +220,22 @@ pub fn building_asset(
 }
 
 /// The ModOps behind the triggers: the boost list (54283) and the farm field
-/// (54301-54331).
+/// (54301-54331). `boosted` says whether the game lists the building already:
+/// the original lists such a one a second time, and unticking does nothing.
 pub fn building_extras(
     kind: BuildingKind,
     model: &BuildingModel,
     loaded: &LoadedCatalog,
+    boosted: bool,
 ) -> Result<String, String> {
     let mut xml = String::new();
-    if model.add_to_productivity {
+    if boosted && !model.add_to_productivity {
+        xml.push_str(&format!(
+            "<ModOp Type=\"remove\" GUID=\"25000087\" Path=\"{}\" />\n",
+            boost_item(&model.guid)
+        ));
+    }
+    if model.add_to_productivity && !boosted {
         xml.push_str(&format!(
             "<ModOp Type=\"Add\" GUID=\"25000087\" Path=\"/Values/WorkforceMenu/BoostableFactories\">\n<Item>\n<Factory>{}</Factory>\n</Item>\n</ModOp>\n",
             model.guid

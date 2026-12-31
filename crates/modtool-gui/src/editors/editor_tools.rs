@@ -727,20 +727,52 @@ pub(crate) fn copy_sandbox_tree(
 
 /// Writable working `EditorFiles` root for `FINDTRIGGERS` / `IMPORTTRIGGERS`:
 /// `<home>/trigger-work/EditorFiles` seeded with the small
-/// read-only caches from the shipped `EditorFiles` (`Trigger/`, `_tTriggers/`,
-/// `_lAssets/`, `_lAssets_Items/`). Cache writes (`SAVETRIGGERS`) therefore land
+/// read-only caches from the shipped `EditorFiles` (`Trigger/`, `_lAssets/`,
+/// `_lAssets_Items/` and [`KEPT_TRIGGERS`]). Cache writes (`SAVETRIGGERS`) therefore land
 /// in the sandbox, never in `ModTool_5.5/`.
 pub(crate) fn trigger_editor_files(resources: &Resources) -> Option<std::path::PathBuf> {
     let shipped = resources.editor_files.as_ref()?;
     let root = crate::program::paths::home(resources).join("EditorFiles");
-    for relative in ["Trigger", "_tTriggers", "_lAssets", "_lAssets_Items"] {
+    for relative in ["Trigger", "_lAssets", "_lAssets_Items"] {
         let source = shipped.join(relative);
         if source.is_dir() {
             let _ = copy_sandbox_tree(&source, &root.join(relative));
         }
     }
     let _ = std::fs::create_dir_all(root.join("Trigger"));
+    let _ = std::fs::create_dir_all(root.join("_tTriggers"));
+    for file in KEPT_TRIGGERS {
+        let (from, to) = (
+            shipped.join("_tTriggers").join(file),
+            root.join("_tTriggers").join(file),
+        );
+        if from.is_file() && !to.exists() {
+            let _ = std::fs::copy(from, to);
+        }
+    }
     Some(root)
+}
+
+/// Shipped triggers of the docklands and the research institute, the defaults
+/// of their windows.
+const KEPT_TRIGGERS: [&str; 2] = ["601470.xml", "118940.xml"];
+
+/// Forgets the triggers of 147 objects that ModTool brings along with the state
+/// of 2022: the original shows them instead of those of the installed game, 46
+/// are outdated, and for public buildings (60734) it saves them. What the user
+/// has saved stays.
+pub(crate) fn forget_shipped_triggers(shipped: &Path, home: &Path) {
+    let [shipped, home] = [shipped, home].map(|files| files.join("_tTriggers"));
+    for entry in std::fs::read_dir(&shipped).into_iter().flatten().flatten() {
+        let name = entry.file_name();
+        let copy = home.join(&name);
+        if KEPT_TRIGGERS.iter().all(|kept| name != *kept)
+            && let (Ok(old), Ok(own)) = (std::fs::read(entry.path()), std::fs::read(&copy))
+            && old == own
+        {
+            let _ = std::fs::remove_file(copy);
+        }
+    }
 }
 
 /// Asset-pool index for `FINDTRIGGERS` (`FINDINASSETPOOL`): empty when the
@@ -871,5 +903,22 @@ mod tests {
         fs::write(&file, xml).unwrap();
         let asset = asset_in_file(&file).unwrap();
         assert!(asset.starts_with("<Asset>") && asset.contains("<Mine>7</Mine>"));
+    }
+
+    #[test]
+    fn only_old_shipped_triggers_are_forgotten() {
+        let folder = tempfile::tempdir().unwrap();
+        let [shipped, home] = ["shipped", "home"].map(|name| folder.path().join(name));
+        for (files, own) in [(&shipped, "old"), (&home, "own")] {
+            let triggers = files.join("_tTriggers");
+            fs::create_dir_all(&triggers).unwrap();
+            for (file, text) in [("1.xml", "old"), ("2.xml", own), ("601470.xml", "old")] {
+                fs::write(triggers.join(file), text).unwrap();
+            }
+        }
+        forget_shipped_triggers(&shipped, &home);
+        let left = ["1.xml", "2.xml", "601470.xml"]
+            .map(|file| home.join("_tTriggers").join(file).exists());
+        assert_eq!(left, [false, true, true]);
     }
 }
