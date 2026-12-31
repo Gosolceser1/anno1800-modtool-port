@@ -139,9 +139,7 @@ impl ItemApp {
         match (code, var) {
             (0, _) => self.handle_click(var),
             (1, "$CBRARITY") => self.draw_icon(),
-            (1, "$IACTIONTARGET") => {
-                form::show_action_target(&self.form, self.loaded.as_ref());
-            }
+            (1, "$IACTIONTARGET") => form::show_action_target(&self.form),
             // EN_CHANGE (72834)
             (0x0300, "$ISERVICEDISTANCE") => {
                 let distance = self.form.text(var);

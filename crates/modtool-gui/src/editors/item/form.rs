@@ -10,7 +10,6 @@ use modtool_features::item::{
 };
 
 use super::lists;
-use crate::data::loader::LoadedCatalog;
 use crate::data::texts::GameTexts;
 use crate::editors::product::expedition_label;
 use crate::program::resources::Resources;
@@ -22,6 +21,15 @@ use crate::ui::native::NativeForm;
 pub(crate) const RARITIES: [&str; 5] = ["Common", "Uncommon", "Rare", "Epic", "Legendary"];
 /// `$G_ITEM_TYPES` (72736), with the type of the item 105522.
 const ITEM_TYPES: [&str; 4] = ["Normal", "Specialist", "Animal", "None"];
+/// `$ODICTITEMTARGETS` (44296–44314).
+const ITEM_TARGET_LABELS: [(&str, &str); 6] = [
+    ("2001744", "Special Action"),
+    ("501575", "Torpedo"),
+    ("2001747", "Military Water"),
+    ("501232", "Heal"),
+    ("2001748", "Repair"),
+    ("500659", "Area Item"),
+];
 /// `$ITEMACTIONS` (62478), with the action of the item 112551.
 const ACTION_COMBO: [&str; 11] = [
     " - ",
@@ -359,19 +367,17 @@ pub(crate) fn text_for(texts: &GameTexts, guid: &str) -> String {
 }
 
 /// `_GUICTRLSETDICTDATA($LBACTIONTARGET, …, $ODICTITEMTARGETS)`
-pub(crate) fn show_action_target(form: &NativeForm, loaded: Option<&LoadedCatalog>) {
+pub(crate) fn show_action_target(form: &NativeForm) {
     let target = form.text("$IACTIONTARGET");
-    form.set_text("$LBACTIONTARGET", &target_label(&target, loaded));
+    form.set_text("$LBACTIONTARGET", target_label(&target));
 }
 
-/// The `Standard/Name` of the target asset in the loaded game, else the text itself.
-fn target_label(target: &str, loaded: Option<&LoadedCatalog>) -> String {
-    let target = target.trim();
-    loaded
-        .and_then(|loaded| {
-            crate::editors::object_icon::value(loaded, target, &["Values", "Standard", "Name"])
-        })
-        .unwrap_or_else(|| target.to_owned())
+/// `$ODICTITEMTARGETS`: the name of a known target, else the text itself.
+fn target_label(target: &str) -> &str {
+    ITEM_TARGET_LABELS
+        .iter()
+        .find(|(guid, _)| *guid == target.trim())
+        .map_or(target.trim(), |(_, label)| label)
 }
 
 /// The picture of `$BTREMOVEMODE` goes with the sign of the amount.
@@ -497,13 +503,7 @@ const EXPEDITION: [(&str, &str); 6] = [
 
 /// Write the item into the controls, apart from its number, name, description
 /// and icon.
-pub(crate) fn show(
-    form: &NativeForm,
-    model: &ItemModel,
-    texts: &GameTexts,
-    resources: &Resources,
-    loaded: Option<&LoadedCatalog>,
-) {
+pub(crate) fn show(form: &NativeForm, model: &ItemModel, texts: &GameTexts, resources: &Resources) {
     let mut model = model.clone();
     form.set_text("$BTTEMPLATE", &model.template);
     form.update_tip("$BTTEMPLATE", &format!("Template: {}", model.template));
@@ -534,10 +534,7 @@ pub(crate) fn show(
     form.set_text("$BTACTIONBUFF", &text_for(texts, buff));
     form.update_tip("$BTACTIONBUFF", buff);
     let target = model.item_action.action_target.as_deref();
-    form.set_text(
-        "$LBACTIONTARGET",
-        &target.map_or_else(|| "-".to_owned(), |target| target_label(target, loaded)),
-    );
+    form.set_text("$LBACTIONTARGET", target.map_or("-", target_label));
     let action = model.template == "ItemSpecialAction";
     for var in ACTION_TAB_CONTROLS {
         form.set_enabled_var(var, action);

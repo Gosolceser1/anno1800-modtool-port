@@ -166,13 +166,7 @@ impl ItemApp {
         self.preview = None;
         self.current_icon = None;
         self.residents = Residents::default();
-        form::show(
-            &self.form,
-            &model,
-            &self.texts,
-            &self.resources,
-            self.loaded.as_ref(),
-        );
+        form::show(&self.form, &model, &self.texts, &self.resources);
         show_guid(&self.form, &guid);
         self.form.set_text("$IGUID_D", &description_guid);
         self.form.set_text("$INAME", &name);
