@@ -3,7 +3,6 @@
 use modtool_features::object_files::find_by_id;
 use std::path::{Path, PathBuf};
 
-use crate::program::resources::Resources;
 use modtool_core::autoit::autoit_int;
 
 use crate::data::loader::LoadedCatalog;
@@ -26,17 +25,6 @@ pub(crate) fn show_guid(form: &NativeForm, guid: &str) {
 /// The file of an object in `EditorFiles\_tAll`.
 pub fn object_file(editor_files: &Path, id: &str, prefer_mods: bool) -> Option<PathBuf> {
     find_by_id(&editor_files.join("_tAll"), id, prefer_mods)
-}
-
-/// The workforce of all population groups (`FOLDERTOARRAY` 57722).
-pub(crate) fn workforce(resources: &Resources) -> Vec<String> {
-    let files = resources.editor_files.as_deref();
-    files
-        .map(|files| list_entries(files, "_lWorkforce"))
-        .unwrap_or_default()
-        .into_iter()
-        .map(|(guid, _)| guid)
-        .collect()
 }
 
 /// The objects named in the list of an `EditorFiles` folder: `(GUID, name)`.

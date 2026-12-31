@@ -145,7 +145,8 @@ impl ItemApp {
                 let distance = self.form.text(var);
                 self.form
                     .set_enabled_var("$IPOWERDISTANCE", !distance.is_empty());
-                if !distance.is_empty() && LINKED_RANGE.get() {
+                // The original leaves the old number in the disabled field and saves it (72838).
+                if LINKED_RANGE.get() {
                     self.form.set_text("$IPOWERDISTANCE", &distance);
                 }
             }

@@ -11,6 +11,7 @@ use crate::data::guid_allocator::free_guid;
 use crate::data::loader::LoadedCatalog;
 use crate::data::texts::GameTexts;
 use crate::editors::product::find_text_element;
+use crate::editors::region_workforce::RegionWorkforce;
 use crate::editors::trigger_state::{TriggerState, load_trigger_state};
 use crate::ui::form::Lang;
 
@@ -86,6 +87,7 @@ pub struct BuildingModel {
     pub description_guid_allocated: bool,
     /// The asset has a description of its own.
     described: bool,
+    pub(super) parked_workforce: RegionWorkforce,
     pub template: String,
     pub object_id: String,
     pub icon_filename: String,
@@ -529,6 +531,7 @@ impl BuildingModel {
             baseline_description: String::new(),
             description_guid_allocated: false,
             described: !text_at(&["Values", "Standard", "InfoDescription"]).is_empty(),
+            parked_workforce: Default::default(),
             description: String::new(),
             description_guid: text_at(&["Values", "Standard", "InfoDescription"]),
             template: text_at(&["Template"]),

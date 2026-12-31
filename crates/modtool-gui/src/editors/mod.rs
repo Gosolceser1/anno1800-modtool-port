@@ -11,6 +11,7 @@ pub mod object_icon;
 pub(crate) mod object_picks;
 pub mod product;
 pub mod public;
+mod region_workforce;
 pub mod research_app;
 pub mod trigger_output;
 pub(crate) mod trigger_panel;

@@ -852,7 +852,7 @@ fn factory_tier_input_pickers_apply_defaults_and_model_updates() {
     );
 }
 
-/// Two factories that make timber, and the workforce list.
+/// Two factories that make timber.
 fn chain_fixture() -> BuildingFixture {
     let fixture = building_fixture();
     let factory = |guid: &str| {
@@ -863,13 +863,6 @@ fn chain_fixture() -> BuildingFixture {
     let extra = format!("{}{}</Assets>", factory("1010266"), factory("1010267"));
     let assets = fs::read_to_string(&fixture.assets).unwrap();
     fs::write(&fixture.assets, assets.replace("</Assets>", &extra)).unwrap();
-    let workforce = fixture.editor_files.join("_lWorkforce");
-    fs::create_dir_all(&workforce).unwrap();
-    fs::write(
-        workforce.join("xml.list"),
-        "1010052 [a].xml\n1010117 [b].xml\n114340 [c].xml\n",
-    )
-    .unwrap();
     fixture
 }
 

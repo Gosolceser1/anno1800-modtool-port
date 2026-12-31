@@ -38,6 +38,7 @@ use crate::editors::menu_panel::{
 use crate::editors::object_icon::{DEFAULT_BACKDROP, MOD_BACKDROP};
 use crate::editors::object_picks::{PickerSeam, pick_quick};
 use crate::editors::product::parse_list_file_name;
+use crate::editors::region_workforce::RegionWorkforce;
 use crate::editors::trigger_output::AssetPoolScope;
 use crate::editors::trigger_state::{TriggerMode, TriggerState};
 use crate::editors::vehicle::modops_wrapper;
@@ -101,6 +102,7 @@ struct Building {
     icon: String,
     /// `$YARDARRAY`
     ships: Vec<String>,
+    parked_workforce: RegionWorkforce,
     /// The ships of the loaded object.
     loaded_ships: Vec<String>,
     /// Description as loaded; a changed one gets its own text GUID.

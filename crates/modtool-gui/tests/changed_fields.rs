@@ -1,4 +1,5 @@
-//! One field of an editor is changed and the object saved: nothing else may change in the mod.
+//! One field of an editor is changed and the object saved: nothing else may change in the mod. When
+//! the field gets its old value again, the mod is as before.
 
 use std::fs;
 use std::path::Path;
@@ -177,34 +178,30 @@ fn fields(form: &NativeForm) -> Vec<&'static ControlSpec> {
     form.specs.iter().filter(usable).collect()
 }
 
-/// Changes a field like a user does; says how.
-fn change(app: &mut dyn Editor, spec: &ControlSpec) -> String {
+/// Changes a field like a user does.
+fn enter(app: &mut dyn Editor, spec: &ControlSpec, (text, on): (&str, bool)) {
     let form = app.form();
-    let (window, id) = (
-        form.hwnd as isize,
-        form.control_id_for_var(spec.var).unwrap(),
-    );
-    let old = form.text(spec.var);
-    let (done, codes) = if spec.kind == Kind::Checkbox {
-        let on = form.is_checked(spec.var);
-        form.set_checked(spec.var, !on);
-        (format!("{on} -> {}", !on), &[0][..])
+    let window = form.hwnd as isize;
+    let id = form.control_id_for_var(spec.var).unwrap();
+    let codes = if spec.kind == Kind::Checkbox {
+        form.set_checked(spec.var, on);
+        &[0][..]
     } else {
-        let new = match old.parse::<f64>() {
-            Ok(number) => (number + 1.0).to_string(),
-            Err(_) if old.is_empty() => "7".to_owned(),
-            Err(_) => "Another".to_owned(),
-        };
-        form.set_text(spec.var, &new);
-        (
-            format!("{old:?} -> {new:?}"),
-            &[EN_CHANGE, EN_KILLFOCUS][..],
-        )
+        form.set_text(spec.var, text);
+        &[EN_CHANGE, EN_KILLFOCUS][..]
     };
     for &code in codes {
         app.event(UiEvent::Command { window, id, code });
     }
-    done
+}
+
+/// Another value for a field with this text.
+fn another(text: &str) -> String {
+    match text.parse::<f64>() {
+        Ok(number) => (number + 1.0).to_string(),
+        Err(_) if text.is_empty() => "7".to_owned(),
+        Err(_) => "Another".to_owned(),
+    }
 }
 
 fn check(app: &mut dyn Editor, guids: &[&str]) {
@@ -215,7 +212,9 @@ fn check(app: &mut dyn Editor, guids: &[&str]) {
         assert!(app.load(guid), "{guid} is not loaded");
         let before = saved(app, &file);
         for spec in fields(app.form()) {
-            let done = change(app, spec);
+            let old = (app.form().text(spec.var), app.form().is_checked(spec.var));
+            let field = format!("{guid} {} ({:?}, {})", spec.var, old.0, old.1);
+            enter(app, spec, (&another(&old.0), !old.1));
             let (gone, new) = changes(before.clone(), saved(app, &file));
             changed += usize::from(!new.is_empty() || !gone.is_empty());
             let together = TOGETHER.iter().find(|(name, _)| spec.var.starts_with(name));
@@ -226,7 +225,14 @@ fn check(app: &mut dyn Editor, guids: &[&str]) {
                 None => gone.len() <= 1 && (new.len() <= 1 || same_section(&gone, &new)),
             };
             if !fine {
-                wrong.push(format!("{guid} {} {done}: {gone:?} -> {new:?}", spec.var));
+                wrong.push(format!("{field}: {gone:?} -> {new:?}"));
+            }
+            enter(app, spec, (&old.0, old.1));
+            let (gone, new) = changes(before.clone(), saved(app, &file));
+            // The first save has given the new description a number of its own.
+            let numbered = spec.var.starts_with("$IDESC");
+            if !numbered && !(gone.is_empty() && new.is_empty()) {
+                wrong.push(format!("{field} and back: {gone:?} -> {new:?}"));
             }
             assert!(app.load(guid));
         }

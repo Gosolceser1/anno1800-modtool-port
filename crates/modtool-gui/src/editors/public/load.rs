@@ -158,6 +158,7 @@ impl PublicApp {
         self.yard_start = 0;
         self.yard_selected = None;
         self.building = Some(Building {
+            parked_workforce: Default::default(),
             asset_xml,
             source_guid: guid.clone(),
             template: model.template.clone(),

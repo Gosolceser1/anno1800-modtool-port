@@ -152,10 +152,11 @@ mod tests {
 
     #[test]
     fn workforce_follows_the_region() {
-        let list = ["1010052", "1010117", "114340"].map(str::to_owned);
-        let convert = |guid, region| workforce_for_region(guid, region, &list);
+        let convert = workforce_for_region;
         assert_eq!(convert("1010117", "Africa"), ("114340".into(), Some(9)));
-        assert_eq!(convert("1010117", "Moderate"), ("1010117".into(), Some(0)));
+        assert_eq!(convert("1010117", "Moderate"), ("1010117".into(), Some(3)));
+        assert_eq!(convert("5406", "Moderate"), ("1010052".into(), Some(0)));
+        assert_eq!(convert("5406", "Colony01"), ("5406".into(), Some(5)));
         assert_eq!(convert("1010117", "Moderate;Africa"), (String::new(), None));
         assert_eq!(convert("1010017", "Africa"), ("1010017".into(), None));
         assert_eq!(convert("1010117", ""), ("1010117".into(), None));

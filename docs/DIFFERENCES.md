@@ -60,6 +60,8 @@ original that would lose work or show something wrong. Numbers are lines of
 - Fertility: saving stops with a message when the file of a region is missing or broken. The original reports it and saves the rest (58058).
 - Construction menu preview: the menu of a loaded object is shown at once; the original shows it after the first click in the window (67527).
 - Construction menu list: `ModToolMenu` in the mod keeps the fallback position of every entry. The original writes the menu button clicked last there (54576, 54586, 54607) and takes it for the position at the next import (48892).
+- Farm, Factory, Public building: the workforce comes back when one of several regions is left. The original removes it when a second region is ticked (57736), so that a building loses it if the new region is ticked before the old one is cleared. The voice of the building is that of its workforce, not always of the first residents of the region (57738), and the workforce of the artistas is known.
+- Item: clearing the service distance also clears the linked power distance. The original only disables that field and saves its old number (72838).
 - Farm: "Convert region" works (dead in the original, 71889).
 - Farm, Factory, Product: saving changes only what was changed. The original writes every section anew with what its window shows and loses the rest: in the 188 farms and factories of the game for example 135 times the explosion damage, 21 times the ground and 13 times the second model; in products the needed DLC of a region and the expedition text.
 - Farm, Factory: a building without regions shows those the game takes for it. The original shows Arctic (50912, 51350).

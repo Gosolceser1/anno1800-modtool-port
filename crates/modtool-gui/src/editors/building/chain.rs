@@ -174,7 +174,6 @@ impl BuildingApp {
     /// button does nothing in the original Farm editor, because an empty case
     /// stands before it (71889).
     pub(super) fn convert_region(&mut self) {
-        let workforce = crate::data::load_helpers::workforce(&self.resources);
         let Some(model) = self.model.as_mut() else {
             return;
         };
@@ -182,11 +181,15 @@ impl BuildingApp {
         if self.kind == BuildingKind::Farm {
             model.convert_farm_buildings(&region);
         }
-        let old = [0, 1].map(|slot: usize| model.maintenance[slot].guid.clone());
         let mut shown = None;
-        for (slot, old) in old.iter().enumerate() {
-            let (guid, participant) =
-                modtool_features::guid::workforce_for_region(old, &region, &workforce);
+        for slot in 0..2 {
+            let Some(model) = self.model.as_mut() else {
+                return;
+            };
+            let upkeep = &model.maintenance[slot];
+            let old = (upkeep.guid.clone(), upkeep.amount.clone());
+            let ((guid, amount), participant) =
+                (model.parked_workforce).convert(slot, old.clone(), &region);
             if let Some(index) = participant {
                 self.quick_edit(index);
                 shown = Some(index);
@@ -194,13 +197,11 @@ impl BuildingApp {
             let Some(model) = self.model.as_mut() else {
                 return;
             };
-            if participant.is_some() && guid != *old {
+            if participant.is_some() && guid != old.0 {
                 model.participant_index = participant;
             }
-            if guid.is_empty() {
-                model.maintenance[slot].amount.clear();
-            }
             model.maintenance[slot].guid = guid;
+            model.maintenance[slot].amount = amount;
         }
         if let Some(model) = self.model.as_mut() {
             model.convert_materials();

@@ -61,7 +61,8 @@ impl Region {
             Region::Moderate => &[
                 1_010_052, 1_010_115, 1_010_116, 1_010_117, 1_010_128, 124_478,
             ],
-            Region::Colony01 => &[1_010_366, 1_010_367],
+            // The last one, of the artistas, is newer than the original.
+            Region::Colony01 => &[1_010_366, 1_010_367, 5_406],
             Region::Arctic => &[112_653, 112_654],
             Region::Africa => &[114_340, 114_341],
         }
@@ -186,14 +187,18 @@ pub const PARTICIPANTS: [Participant; 12] = [
 ];
 
 /// `CONVERTGUID` (57732): the workforce of a building in `region`, and the
-/// participant this region belongs to. Goods that are no workforce stay; with
-/// several regions the workforce is removed.
-pub fn workforce_for_region(
-    guid: &str,
-    region: &str,
-    workforce: &[String],
-) -> (String, Option<usize>) {
-    if !workforce.iter().any(|known| known == guid) {
+/// participant this workforce belongs to; the original always takes the first of
+/// the region (57738). Goods that are no workforce stay; with several regions
+/// the workforce is removed.
+pub fn workforce_for_region(guid: &str, region: &str) -> (String, Option<usize>) {
+    let known = |region: Region| region.workforce().iter().any(|own| own.to_string() == guid);
+    let regions = [
+        Region::Moderate,
+        Region::Colony01,
+        Region::Arctic,
+        Region::Africa,
+    ];
+    if !regions.into_iter().any(known) {
         return (guid.to_owned(), None);
     }
     if region.contains(';') {
@@ -202,12 +207,13 @@ pub fn workforce_for_region(
     let Some(region) = Region::parse(region) else {
         return (guid.to_owned(), None);
     };
-    let own = region.workforce();
-    let known = own.iter().any(|own| own.to_string() == guid);
-    let new = if known {
+    let new = if known(region) {
         guid.to_owned()
     } else {
-        own[0].to_string()
+        region.workforce()[0].to_string()
     };
-    (new, Some(region.default_participant()))
+    let participant = (PARTICIPANTS.iter())
+        .position(|participant| participant.workforce.to_string() == new)
+        .unwrap_or(region.default_participant());
+    (new, Some(participant))
 }

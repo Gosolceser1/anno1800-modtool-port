@@ -27,18 +27,19 @@ impl PublicApp {
 
     /// `CONVERTREGION` (57765)
     pub(super) fn convert_region(&mut self) {
-        let workforce = crate::data::load_helpers::workforce(&self.resources);
         let regions = self.regions();
         let region = regions.to_region_string();
-        for number in 1..=2 {
-            let hidden = format!("$IMAINTENANCEGUID{number}");
-            let old = self.form.text(&hidden);
-            let (guid, _) =
-                modtool_features::guid::workforce_for_region(old.trim(), &region, &workforce);
-            self.form.set_text(&hidden, &guid);
-            if guid.is_empty() {
-                self.form
-                    .set_text(&format!("$IMAINTENANCEAMOUNT{number}"), "");
+        for slot in 0..2 {
+            let [guid, amount] =
+                ["GUID", "AMOUNT"].map(|field| format!("$IMAINTENANCE{field}{}", slot + 1));
+            let old = (
+                self.form.text(&guid).trim().to_owned(),
+                self.form.text(&amount),
+            );
+            if let Some(building) = self.building.as_mut() {
+                let (new, _) = (building.parked_workforce).convert(slot, old, &region);
+                self.form.set_text(&guid, &new.0);
+                self.form.set_text(&amount, &new.1);
             }
         }
         for number in 1..=6 {
