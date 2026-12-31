@@ -85,6 +85,7 @@ pub struct ChainBaseline {
     pub needs_chain: bool,
     pub regions: [bool; 4],
     pub participant_index: Option<usize>,
+    pub provisional_chain_guid: String,
 }
 
 /// The factory's build-menu rows as the game has them (`MENUSUSING` /
@@ -172,6 +173,10 @@ pub struct BuildingModel {
     pub chain_guid: String,
     /// The game's chain values, for leaving an unchanged chain alone.
     pub chain_baseline: Option<ChainBaseline>,
+    /// The free chain GUID taken at load only to show one (51034).
+    pub chain_provisional: bool,
+    /// `ModToolProductionChain` carries an own chain of a saved mod.
+    pub persisted_chain: bool,
     /// The game's build menus, for leaving them alone.
     pub menu_baseline: Option<MenuBaseline>,
     /// Buildings on the chain buttons, in the order of `ModToolTiers` (48791).
@@ -256,6 +261,7 @@ fn chain_baseline_of(
         needs_chain,
         regions,
         participant_index,
+        provisional_chain_guid: String::new(),
     };
     let menu_baseline = MenuBaseline {
         guid,
@@ -434,12 +440,18 @@ impl BuildingModel {
         if model.chain_guid.is_empty() && kind == BuildingKind::Farm {
             model.chain_guid.clone_from(&model.guid);
         }
-        if kind == BuildingKind::Factory
-            && let Some((chain, menus)) =
+        if kind == BuildingKind::Factory {
+            let raw_chain = model.chain_guid.trim().to_owned();
+            model.persisted_chain = super::is_own(&raw_chain) && raw_chain != model.guid;
+            if !raw_chain.is_empty() && raw_chain == model.guid {
+                model.chain_guid.clear();
+            }
+            if let Some((chain, menus)) =
                 chain_baseline_of(loaded, record_index, editor_files, texts, lang, &model)
-        {
-            model.chain_baseline = Some(chain);
-            model.menu_baseline = Some(menus);
+            {
+                model.chain_baseline = Some(chain);
+                model.menu_baseline = Some(menus);
+            }
         }
         model.effect_rows = effect_rows_for(editor_files, &model.guid, texts, lang);
         model.trigger = load_trigger_state(editor_files, &model.guid, texts);
@@ -716,6 +728,8 @@ impl BuildingModel {
             work_area_index,
             chain_guid: text_at(&["ModTool", "ModToolProductionChain"]),
             chain_baseline: None,
+            chain_provisional: false,
+            persisted_chain: false,
             menu_baseline: None,
             tiers: Default::default(),
             build_menu_rows: Vec::new(),

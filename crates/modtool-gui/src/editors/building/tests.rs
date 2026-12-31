@@ -1248,3 +1248,45 @@ fn unchanged_multi_chain_factory_keeps_its_menus() {
     assert!(xml.contains("ConstructionCategory/BuildingList"), "{xml}");
     assert!(xml.contains("<ModToolMenu>"), "{xml}");
 }
+
+#[test]
+fn unchanged_factory_without_chain_writes_no_chain_or_trigger() {
+    for guid in ["1010289", "117744"] {
+        let Some(mut app) = real_factory_app(guid) else {
+            eprintln!("SKIP: MODTOOL_ASSETS_XML is not set");
+            return;
+        };
+        let xml = exported_xml(&mut app);
+        assert!(
+            !xml.contains("<Template>ProductionChain</Template>"),
+            "{guid}: {xml}"
+        );
+        assert!(!xml.contains("<Template>Trigger</Template>"), "{guid}: {xml}");
+        assert!(
+            !xml.contains("GUID=\"130248\"") && !xml.contains("GUID='130248'"),
+            "{guid}: {xml}"
+        );
+        assert!(
+            xml.contains(&format!(
+                "<ModToolProductionChain>{guid}</ModToolProductionChain>"
+            )),
+            "{guid}: {xml}"
+        );
+    }
+    let Some(mut app) = real_factory_app("1010289") else {
+        return;
+    };
+    app.test_set_picker_result("1010196");
+    app.test_click("$BTTIER1_1");
+    let xml = exported_xml(&mut app);
+    assert!(xml.contains("<Template>ProductionChain</Template>"), "{xml}");
+    assert!(xml.contains("<Building>1010289</Building>"), "{xml}");
+    assert!(xml.contains("<Template>Trigger</Template>"), "{xml}");
+    let Some(mut app) = real_factory_app("1010289") else {
+        return;
+    };
+    app.test_form().set_checked("$CTRIGGEROBJECT", true);
+    app.test_click("$CTRIGGEROBJECT");
+    let xml = exported_xml(&mut app);
+    assert!(xml.contains("<Template>Trigger</Template>"), "{xml}");
+}

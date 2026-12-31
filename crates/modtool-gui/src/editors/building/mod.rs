@@ -188,6 +188,8 @@ pub struct BuildingApp {
     loaded: Option<LoadedCatalog>,
     texts: GameTexts,
     model: Option<BuildingModel>,
+    /// The trigger of the game object, before the ModTool block.
+    game_trigger: TriggerState,
     /// `$CURRENTICON` when it is not the one of the loaded object.
     current_icon: Option<String>,
     /// `$ODICTINPUTS` / `$ODICTOUTPUTS`
@@ -403,6 +405,7 @@ impl BuildingApp {
             loaded: None,
             texts,
             model: None,
+            game_trigger: TriggerState::default(),
             current_icon: None,
             chain_index: None,
             picker_seam: PickerSeam::default(),

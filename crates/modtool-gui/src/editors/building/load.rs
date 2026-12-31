@@ -46,6 +46,10 @@ impl BuildingApp {
         if self.is_factory() && autoit_int(&model.chain_guid) == 0 {
             let used = [model.guid.as_str(), &model.description_guid];
             model.chain_guid = self.free_guid(&used).unwrap_or_default();
+            model.chain_provisional = true;
+            if let Some(base) = &mut model.chain_baseline {
+                base.provisional_chain_guid.clone_from(&model.chain_guid);
+            }
         }
         let guid = model.guid.clone();
         let home = crate::program::paths::uses_home();
@@ -70,6 +74,7 @@ impl BuildingApp {
         {
             model.trigger = trigger;
         }
+        self.game_trigger = model.trigger.clone();
         self.current_icon = None;
         self.last_guid.clone_from(&guid);
         let participant = model.participant_index;
@@ -148,10 +153,23 @@ impl BuildingApp {
             return;
         };
         save_tools::show_modtool_block(&self.form, self.lang, &block);
+        let factory = self.kind == BuildingKind::Factory;
         let Some(model) = self.model.as_mut() else {
             return;
         };
         let data = &block.data;
+        if factory
+            && let Some(chain) = data.production_chain.as_deref().map(str::trim)
+            && !chain.is_empty()
+            && chain != "0"
+            && chain != model.guid
+        {
+            model.chain_guid = chain.to_owned();
+            model.chain_provisional = false;
+            if super::is_own(chain) {
+                model.persisted_chain = true;
+            }
+        }
         if data.menu_string.is_some() {
             model.build_menu_rows = block
                 .menu
