@@ -635,7 +635,7 @@ impl PublicApp {
                 };
                 if menu_panel::is_mod(&guid) {
                     let text = translate(self.lang, "Not available with exported objects");
-                    self.tools().info(&text, 2000, COL_BACKCOLOR);
+                    self.tools().info(&text, 0, COL_BACKCOLOR);
                 } else {
                     self.set_sound(&guid);
                 }

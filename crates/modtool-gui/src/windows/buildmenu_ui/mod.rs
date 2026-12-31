@@ -51,8 +51,8 @@ const NM_CLICK: u32 = (-2i32) as u32;
 /// `$COL_MODCOLOR`, `$COL_BACKCOLOR`, `$COL_GREEN`, `$COL_BLUE`
 const MOD_COLOR: u32 = 13_693_136;
 const COLOR_BACK: u32 = 14_340_007;
-const COLOR_GREEN: u32 = 65_280;
-const COLOR_BLUE: u32 = 16_711_680;
+const COLOR_GREEN: u32 = crate::ui::form::COL_GREEN;
+const COLOR_BLUE: u32 = crate::ui::form::COL_BLUE;
 /// Objects for `$BTMENUADD` and the parts of a chain.
 const OBJECT_FILTER: &str = "_tFarmsAll;_tFarmsMODs;_tFactoriesAll;_tFactoriesMODs;\
     _tPublicAll;_tPublicMODs;_sShipsAll;_sShipsMODs";
