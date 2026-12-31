@@ -565,6 +565,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "modtool-modloader"
+version = "0.1.0"
+
+[[package]]
 name = "modtool-mods"
 version = "0.1.0"
 dependencies = [

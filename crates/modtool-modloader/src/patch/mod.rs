@@ -1,0 +1,5 @@
+//! What a mod changes in an XML file of the game: the tree it is changed in, the paths that find
+//! the places, and the changes themselves.
+pub mod ops;
+pub mod tree;
+pub mod xpath;
