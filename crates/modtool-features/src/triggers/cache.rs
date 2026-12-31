@@ -493,54 +493,25 @@ impl TriggerCacheStore {
             skipped: Vec::new(),
             searched_files: files.len(),
         };
-        for path in files {
-            let bytes = match fs::read(&path) {
-                Ok(bytes) => bytes,
-                Err(error) => {
-                    search.skipped.push(TriggerSearchProblem {
-                        path,
-                        message: format!("read failed: {error}"),
-                    });
+        for (path, content) in files.iter().zip(read_trigger_files(&files)) {
+            let trigger = match content {
+                Ok(trigger) => trigger,
+                Err(message) => {
+                    let path = path.clone();
+                    search.skipped.push(TriggerSearchProblem { path, message });
                     continue;
                 }
             };
-            let source = path.display().to_string();
-            let document = match parse_well_formed_bytes(&bytes, &source) {
-                Ok(document) => document,
-                Err(error) => {
-                    search.skipped.push(TriggerSearchProblem {
-                        path,
-                        message: error.to_string(),
-                    });
-                    continue;
-                }
-            };
-            let assets = collect_trigger_assets(&document);
-            if assets.is_empty() {
-                continue;
-            }
-            let mut unlock_targets: Vec<Guid> = Vec::new();
-            let mut unhide_targets: Vec<Guid> = Vec::new();
-            for asset in &assets {
-                for action in &asset.actions {
-                    unlock_targets.extend(action.unlock_assets.iter().copied());
-                    unhide_targets.extend(action.unhide_assets.iter().copied());
-                }
-            }
-            let matched_unlock = unlock_targets
-                .iter()
-                .any(|target| reachable.contains(target));
-            let matched_unhide = unhide_targets
-                .iter()
-                .any(|target| reachable.contains(target));
+            let matches = |targets: &[Guid]| targets.iter().any(|guid| reachable.contains(guid));
+            let matched_unlock = matches(&trigger.unlock_targets);
+            let matched_unhide = matches(&trigger.unhide_targets);
             if !matched_unlock && !matched_unhide {
                 continue;
             }
-            let first = assets.first();
             let definition = TriggerDefinitionFile {
-                trigger_id: trigger_id_from_path(&path),
-                trigger_guid: first.and_then(|asset| asset.guid),
-                name: first.and_then(|asset| asset.name.clone()),
+                trigger_id: trigger_id_from_path(path),
+                trigger_guid: trigger.guid,
+                name: trigger.name.clone(),
                 path: path.clone(),
             };
             if matched_unlock {
@@ -648,6 +619,35 @@ impl TriggerCacheStore {
             })
         }
     }
+}
+
+static TRIGGER_FILES: KeptFiles<TriggerFile> = KeptFiles::new();
+
+/// What the search needs of a file in `Trigger`.
+pub(super) struct TriggerFile {
+    /// Of its first asset.
+    guid: Option<Guid>,
+    name: Option<String>,
+    unlock_targets: Vec<Guid>,
+    unhide_targets: Vec<Guid>,
+}
+
+pub(super) fn read_trigger_files(files: &[PathBuf]) -> Vec<Content<TriggerFile>> {
+    TRIGGER_FILES.get(files, |_| {}, read_trigger_file)
+}
+
+fn read_trigger_file(path: &Path) -> Result<TriggerFile, String> {
+    let bytes = fs::read(path).map_err(|error| format!("read failed: {error}"))?;
+    let source = path.display().to_string();
+    let document = parse_well_formed_bytes(&bytes, &source).map_err(|error| error.to_string())?;
+    let assets = collect_trigger_assets(&document);
+    let actions = || assets.iter().flat_map(|asset| &asset.actions);
+    Ok(TriggerFile {
+        guid: assets.first().and_then(|asset| asset.guid),
+        name: assets.first().and_then(|asset| asset.name.clone()),
+        unlock_targets: (actions().flat_map(|action| &action.unlock_assets).copied()).collect(),
+        unhide_targets: (actions().flat_map(|action| &action.unhide_assets).copied()).collect(),
+    })
 }
 
 pub(super) fn cache_type_field(

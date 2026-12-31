@@ -1,16 +1,17 @@
 //! Copies the game files ModTool works with out of the RDA archives
 //! (`RDAEXTRACTFILE` 43862) and converts the icons to PNG (`DDSTOPNG` 74838).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeSet, HashSet};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use modtool_anno::progress::parallel;
 use modtool_core::path::SafeRelativePath;
 use modtool_features::settings::TextureQuality;
 use modtool_formats::dds::decode_dds_png;
-use modtool_formats::game::{archive_load_order, archive_rank, discover_newest_versions};
-use modtool_formats::rda::RdaArchive;
+use modtool_formats::game::{GameArchives, LatestEntry};
+
+use super::game_models::write_list;
 
 /// What the progress window shows. `main` and `sub` are translation keys,
 /// `detail` follows `sub` as it is.
@@ -80,51 +81,50 @@ pub(crate) fn extract_game_files(
         percent: 0,
     });
 
-    // The newest version of every wanted file, by archive. RDAExtract.exe also
-    // keeps old icons and models that a game update deleted.
+    // The newest version of every wanted file. RDAExtract.exe also keeps old
+    // icons and models that a game update deleted.
     let wanted = wanted_files(quality);
-    let mut files: BTreeMap<String, Vec<(usize, PathBuf)>> = BTreeMap::new();
-    for entry in discover_newest_versions(&maindata).map_err(|error| error.to_string())? {
-        if !is_wanted(&entry.path, &wanted) {
-            continue;
-        }
-        let path = SafeRelativePath::parse(&entry.path).map_err(|error| error.to_string())?;
-        files
-            .entry(entry.archive.to_ascii_lowercase())
-            .or_default()
-            .push((entry.entry_index, modgraphics.join(path.as_path())));
+    let archives = GameArchives::open(&maindata).map_err(|error| error.to_string())?;
+    let mut files = archives.newest(false, |path| is_wanted(path, &wanted));
+    files.retain(|file| is_wanted(&file.path, &wanted));
+    for file in &files {
+        SafeRelativePath::parse(&file.path).map_err(|error| error.to_string())?;
     }
-    let folders: BTreeSet<&Path> = files
-        .values()
-        .flatten()
-        .filter_map(|(_, target)| target.parent())
+    let (models, mut files): (Vec<_>, Vec<_>) =
+        files.into_iter().partition(|file| is_model(&file.path));
+    drop_smaller_icons(&mut files);
+    let folders: BTreeSet<_> = files
+        .iter()
+        .filter_map(|file| modgraphics.join(&file.path).parent().map(Path::to_owned))
         .collect();
     for folder in folders {
-        create_dir(folder)?;
+        create_dir(&folder)?;
     }
+    write_list(&modgraphics, &models).map_err(|error| failed("write", &modgraphics, &error))?;
 
-    let mut archives = archive_load_order(&maindata).map_err(|error| error.to_string())?;
-    archives.reverse();
-    let archive_name = |path: &Path| {
-        let name = path.file_name().unwrap_or_default();
-        name.to_string_lossy().to_ascii_lowercase()
-    };
-    archives.retain(|path| {
-        let name = archive_name(path);
-        files.contains_key(&name) || archive_rank(&name).is_some_and(|(group, _)| group == 0)
-    });
-    let total = archives.len();
-    for (index, path) in archives.iter().enumerate() {
-        if let Some(files) = files.get(&archive_name(path)) {
-            extract_archive(path, files)?;
-        }
-        show(Step {
-            main: "Models and icons...",
-            sub: EXTRACTING,
-            detail: format!("RDAs... ({}/{total})", index + 1),
-            percent: 100 * (index + 1) / total,
-        });
-    }
+    // Neighbouring files often share one packed block of the archive.
+    files.sort_by_key(|file| (file.archive_index, file.entry_index));
+    let groups: Vec<_> = files
+        .chunk_by(|a, b| a.archive_index == b.archive_index)
+        .collect();
+    let groups: Vec<_> = groups
+        .into_iter()
+        .flat_map(|files| files.chunks(16))
+        .collect();
+    let results = parallel(
+        &groups,
+        |done| {
+            show(Step {
+                main: "Models and icons...",
+                sub: EXTRACTING,
+                detail: format!("RDAs... ({done}/{})", groups.len()),
+                percent: 100 * done / groups.len().max(1),
+            });
+        },
+        |group| extract_files(&archives, group, &modgraphics),
+    );
+    results.into_iter().collect::<Result<(), _>>()?;
+    drop(archives);
 
     let moving = |percent| Step {
         main: "Moving files...",
@@ -141,95 +141,66 @@ pub(crate) fn extract_game_files(
     if !source_xml.join("assets.xml").is_file() {
         return Err(format!("{}: assets.xml not found.", maindata.display()));
     }
-    convert_icons(&modgraphics.join("data").join("ui"), show)
+    Ok(())
 }
 
-fn extract_archive(path: &Path, files: &[(usize, PathBuf)]) -> Result<(), String> {
-    let fail = |error: &dyn std::fmt::Display| format!("{}: {error}", path.display());
-    let archive = RdaArchive::open(path).map_err(|error| fail(&error))?;
-    // Neighbouring files often share one packed block of the archive.
-    let groups: Vec<_> = files.chunks(32).collect();
-    let results = parallel(
-        &groups,
-        |_| {},
-        |group| {
-            let mut reader = archive.reader().map_err(|error| fail(&error))?;
-            for (entry, target) in *group {
-                match reader.read_entry(*entry) {
-                    Ok(bytes) => {
-                        fs::write(target, bytes)
-                            .map_err(|error| failed("write", target, &error))?;
-                    }
-                    Err(error) => eprintln!("warning: {}", fail(&error)),
+/// Models and their textures are unpacked later (`game_models`).
+fn is_model(path: &str) -> bool {
+    path.contains("graphics") && !is_icon(path) && !path.ends_with(".xml")
+}
+
+fn is_icon(path: &str) -> bool {
+    path.starts_with("data/ui/") && path.ends_with(".dds")
+}
+
+/// An icon has up to five sizes, `_0.dds` is the largest.
+fn drop_smaller_icons(files: &mut Vec<LatestEntry>) {
+    let largest: HashSet<String> = files
+        .iter()
+        .filter(|file| is_icon(&file.path))
+        .filter_map(|file| file.path.strip_suffix("_0.dds").map(str::to_owned))
+        .collect();
+    files.retain(|file| {
+        let smaller = (1..=4)
+            .find_map(|level| file.path.strip_suffix(&format!("_{level}.dds")))
+            .filter(|_| is_icon(&file.path));
+        !smaller.is_some_and(|base| largest.contains(base))
+    });
+}
+
+/// Files of one archive; icons become PNG (`DDSTOPNG` 74838).
+fn extract_files(
+    archives: &GameArchives,
+    files: &[LatestEntry],
+    modgraphics: &Path,
+) -> Result<(), String> {
+    let archive = archives.archive(files[0].archive_index);
+    let mut reader = archive
+        .reader()
+        .map_err(|error| format!("{}: {error}", archive.path().display()))?;
+    for file in files {
+        let mut target = modgraphics.join(&file.path);
+        let mut bytes = match reader.read_entry(file.entry_index) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                eprintln!("warning: {}: {error}", file.path);
+                continue;
+            }
+        };
+        if is_icon(&file.path) {
+            match decode_dds_png(&bytes, 0) {
+                Ok(png) => {
+                    let name = target.file_stem().unwrap_or_default().to_string_lossy();
+                    let name = name.strip_suffix("_0").unwrap_or(&name);
+                    target = target.with_file_name(format!("{name}.png"));
+                    bytes = png;
                 }
-            }
-            Ok(())
-        },
-    );
-    results.into_iter().collect()
-}
-
-/// `DDSTOPNG` (74838): keep the largest size of every icon, as PNG.
-fn convert_icons(folder: &Path, show: &mut dyn FnMut(Step)) -> Result<(), String> {
-    let mut step = |sub, done: usize, total: usize| {
-        show(Step {
-            main: "Creating Icons...",
-            sub,
-            detail: String::new(),
-            percent: 100 * done / total.max(1),
-        });
-    };
-    let mut icons = Vec::new();
-    find_dds(folder, &mut icons);
-    step("Sorting files...", 0, icons.len());
-    for (index, icon) in icons.iter().enumerate() {
-        if index % 50 == 0 {
-            step("Sorting files...", index, icons.len());
-        }
-        let name = icon.to_string_lossy();
-        if let Some(base) = name.strip_suffix("_0.dds") {
-            for level in 1..=4 {
-                let _ = fs::remove_file(format!("{base}_{level}.dds"));
+                Err(error) => eprintln!("warning: {}: {error}", file.path),
             }
         }
+        fs::write(&target, bytes).map_err(|error| failed("write", &target, &error))?;
     }
-    icons.retain(|icon| icon.is_file());
-    let converted = parallel(
-        &icons,
-        |done| step("Converting icons to PNG...", done, icons.len()),
-        |icon| convert_icon(icon),
-    );
-    converted.into_iter().collect()
-}
-
-fn convert_icon(icon: &Path) -> Result<(), String> {
-    let bytes = fs::read(icon).map_err(|error| failed("read", icon, &error))?;
-    let png = match decode_dds_png(&bytes, 0) {
-        Ok(png) => png,
-        Err(error) => {
-            eprintln!("warning: {}: {error}", icon.display());
-            return Ok(());
-        }
-    };
-    let name = icon.file_stem().unwrap_or_default().to_string_lossy();
-    let name = name.strip_suffix("_0").unwrap_or(&name);
-    let target = icon.with_file_name(format!("{name}.png"));
-    fs::write(&target, png).map_err(|error| failed("write", &target, &error))?;
-    fs::remove_file(icon).map_err(|error| failed("delete", icon, &error))
-}
-
-fn find_dds(folder: &Path, found: &mut Vec<PathBuf>) {
-    for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            find_dds(&path, found);
-        } else if path
-            .extension()
-            .is_some_and(|kind| kind.eq_ignore_ascii_case("dds"))
-        {
-            found.push(path);
-        }
-    }
+    Ok(())
 }
 
 fn move_xml_files(from: &Path, to: &Path) -> Result<(), String> {
@@ -274,6 +245,71 @@ mod tests {
         let none = wanted_files(TextureQuality::NoTextures);
         assert!(is_wanted("data/graphics/ships/ship.cfg", &none));
         assert!(!is_wanted("data/graphics/ships/rdm/ship.rdm", &none));
+    }
+
+    fn walk(folder: &Path) -> Vec<std::path::PathBuf> {
+        let mut found = Vec::new();
+        for entry in fs::read_dir(folder).unwrap().flatten() {
+            match entry.path() {
+                path if path.is_dir() => found.extend(walk(&path)),
+                path => found.push(path),
+            }
+        }
+        found
+    }
+
+    /// Seconds of every step: set `MODTOOL_SPEED_GAME` to the game folder.
+    #[test]
+    #[ignore = "unpacks 22 GB from an installed game"]
+    fn speed_of_the_first_start() {
+        let game = std::path::PathBuf::from(std::env::var("MODTOOL_SPEED_GAME").unwrap());
+        let home = tempfile::tempdir().unwrap();
+        let start = std::time::Instant::now();
+        let mut last = "";
+        extract_game_files(&game, home.path(), TextureQuality::Best, &mut |step| {
+            if step.main != last {
+                println!("{:8.2?} {}", start.elapsed(), step.main);
+                last = step.main;
+            }
+        })
+        .unwrap();
+        println!("{:8.2?} done", start.elapsed());
+        let Ok(same) = std::env::var("MODTOOL_SPEED_SAME") else {
+            return;
+        };
+        let start = std::time::Instant::now();
+        let modgraphics = home.path().join("modgraphics");
+        crate::program::game_models::unpack_everything(home.path(), &game);
+        println!("{:8.2?} models", start.elapsed());
+        // Compared with a folder made by the older way.
+        let same = Path::new(&same);
+        let files = |folder: &Path| -> BTreeSet<String> {
+            let name = |path: &Path| path.strip_prefix(folder).unwrap().display().to_string();
+            let found = walk(folder);
+            found.iter().map(|path| name(path).to_lowercase()).collect()
+        };
+        let (new, old) = (files(&modgraphics), files(same));
+        for (what, list) in [
+            ("only old", old.difference(&new)),
+            ("only new", new.difference(&old)),
+        ] {
+            let list: Vec<_> = list.collect();
+            println!("{what}: {} {:?}", list.len(), &list[..list.len().min(8)]);
+        }
+        let both: Vec<_> = new.intersection(&old).collect();
+        let differs = |name: &&String| {
+            let (a, b) = (modgraphics.join(name), same.join(name));
+            let size = |path: &Path| fs::metadata(path).unwrap().len();
+            size(&a) != size(&b)
+                || (size(&a) < 2_000_000 && fs::read(&a).unwrap() != fs::read(&b).unwrap())
+        };
+        let differs = parallel(&both, |_| {}, |name| differs(name));
+        let count = differs.iter().filter(|&&differs| differs).count();
+        println!(
+            "{} in both, {count} differ, {:.2?}",
+            both.len(),
+            start.elapsed()
+        );
     }
 
     #[test]

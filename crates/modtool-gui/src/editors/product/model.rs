@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use modtool_core::asset_xml::{Document, NodeId, XmlError};
-use modtool_core::autoit::autoit_int;
+use modtool_core::autoit::{autoit_int, typed_number};
 
 use super::warehouse_grid::{WarehouseRow, collect_warehouse_rows};
 use crate::data::guid_allocator::{MOD_GUID_BASE, free_guid};
@@ -479,7 +479,6 @@ impl ProductModel {
 
         let product = "Asset/Values/Product";
         for (name, text, before) in [
-            ("BasePrice", &self.price, &before.price),
             (
                 "ProductCategory",
                 &self.category_guid,
@@ -489,6 +488,12 @@ impl ProductModel {
         ] {
             if text != before {
                 document.replace_node(product, name, text)?;
+            }
+        }
+        if self.price != before.price {
+            document.delete_node(&format!("{product}/BasePrice"))?;
+            if let Some(price) = typed_number(&self.price) {
+                document.create_child_node(product, "BasePrice", &price)?;
             }
         }
         if self.regions != before.regions {
@@ -578,7 +583,10 @@ impl ProductModel {
             document.create_child_node("Asset/Values", "ExpeditionAttribute", "")?;
         }
         if self.morale != before.morale {
-            document.replace_node(EXPEDITION, "BaseMorale", &self.morale)?;
+            document.delete_node(&format!("{EXPEDITION}/BaseMorale"))?;
+            if let Some(morale) = typed_number(&self.morale) {
+                document.create_child_node(EXPEDITION, "BaseMorale", &morale)?;
+            }
         }
         if !changed {
             return Ok(());

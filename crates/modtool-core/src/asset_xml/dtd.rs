@@ -12,6 +12,8 @@
 /// it must never reach the tokenizer as an interpretable declaration.
 pub(super) fn find_forbidden_dtd(source: &str) -> Option<usize> {
     let bytes = source.as_bytes();
+    // Most files have no such markup, and looking for it is much faster.
+    memchr::memmem::find(bytes, b"<!")?;
     let len = bytes.len();
     let mut index = 0;
     while index < len {

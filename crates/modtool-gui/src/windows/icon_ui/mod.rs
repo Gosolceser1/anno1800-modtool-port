@@ -6,6 +6,8 @@ mod library;
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
+use std::time::SystemTime;
 
 use image::RgbaImage;
 use modtool_formats::dds::decode_dds_rgba;
@@ -38,15 +40,43 @@ pub fn decode_image(path: &Path) -> Result<RgbaImage, String> {
     decode_raster(path)
 }
 
+/// The windows show the same pictures again and again.
+const KEPT_PICTURES: usize = 64 << 20;
+
+/// Size and time of a file, to notice changes.
+type Stamp = (u64, SystemTime);
+
 fn decode_raster(path: &Path) -> Result<RgbaImage, String> {
+    static KEPT: Mutex<Vec<(PathBuf, Stamp, RgbaImage)>> = Mutex::new(Vec::new());
+    let kept = || KEPT.lock().unwrap_or_else(PoisonError::into_inner);
+    let data = fs::metadata(path).ok();
+    let stamp = data.and_then(|data| Some((data.len(), data.modified().ok()?)));
+    let known = kept()
+        .iter()
+        .find(|(file, known, _)| file == path && Some(*known) == stamp)
+        .map(|(_, _, picture)| picture.clone());
+    if let Some(picture) = known {
+        return Ok(picture);
+    }
     let reader = image::ImageReader::open(path)
         .map_err(|error| format!("cannot open {}: {error}", path.display()))?
         .with_guessed_format()
         .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
     let decoded = reader
         .decode()
-        .map_err(|error| format!("cannot decode {}: {error}", path.display()))?;
-    Ok(decoded.to_rgba8())
+        .map_err(|error| format!("cannot decode {}: {error}", path.display()))?
+        .to_rgba8();
+    if let Some(stamp) = stamp {
+        let mut kept = kept();
+        kept.retain(|(file, _, _)| file != path);
+        kept.push((path.to_owned(), stamp, decoded.clone()));
+        // The oldest ones go first.
+        let mut size: usize = kept.iter().map(|(_, _, picture)| picture.len()).sum();
+        while size > KEPT_PICTURES {
+            size -= kept.remove(0).2.len();
+        }
+    }
+    Ok(decoded)
 }
 
 fn encode_png(image: &RgbaImage) -> Result<Vec<u8>, String> {

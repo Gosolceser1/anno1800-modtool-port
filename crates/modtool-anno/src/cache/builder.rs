@@ -84,7 +84,10 @@ impl CacheBuild {
         }
 
         // Mod data folders copied to modgraphics/data/<name> (CopyAll rules).
-        let force = self.options.force_model_copy;
+        let CacheOptions {
+            force_model_copy: force,
+            before_copy,
+        } = self.options;
         for copy in &self.log.graphics_copies {
             let Some(safe) = Self::safe_single_component(&copy.data_subdir) else {
                 report.diagnostics.push(CacheDiagnostic {
@@ -103,7 +106,13 @@ impl CacheBuild {
                 .modgraphics_dir
                 .join("data")
                 .join(safe.as_path());
-            let copy_report = copy_tree(&copy.source, &target, force, &mut report.diagnostics);
+            let copy_report = copy_tree(
+                &copy.source,
+                &target,
+                force,
+                before_copy.unwrap_or(|_| {}),
+                &mut report.diagnostics,
+            );
             report.copied_files += copy_report.files_copied;
             report.skipped_existing_files += copy_report.files_skipped_existing;
             report.graphics_targets.push(target);
@@ -211,7 +220,17 @@ impl CacheBuilder {
         cache.integrate_anno_lang(&texts_path, &mut log)?;
 
         // mods in NEW_MODS / internal assets
-        cache.add_internal_mods(&self.layout, &mut log)?;
+        let mut parts = Vec::new();
+        cache.add_internal_mods_and(
+            &self.layout,
+            &mut log,
+            |_, document| {
+                document
+                    .map(collection_part)
+                    .map_err(|error| error.to_string())
+            },
+            |file, part| parts.push((file_name(file), part)),
+        )?;
 
         let task_total = count_subdirectories(Some(&self.layout.new_mods_dir))
             + count_subdirectories(
@@ -254,9 +273,9 @@ impl CacheBuilder {
         }
 
         // original assets
+        log.status("", "Creating collection...", 0, 100);
         let generated = log.generated_mod_files.clone();
-        let collection =
-            create_collection(&self.layout.editor_files_dir, &generated, true, &mut log)?;
+        let collection = add_generated(parts, &generated, &mut log);
 
         // creating collection -> cleanLanguage -> saveCache
         let collection_document = Document::parse(&collection.collection_xml)?;

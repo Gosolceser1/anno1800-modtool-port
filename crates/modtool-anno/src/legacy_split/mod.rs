@@ -43,7 +43,7 @@
 //! The text is the one `XmlDocument.Save` writes, except that an element that
 //! became empty is always `<X />`, where .NET sometimes writes two tags.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 

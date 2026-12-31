@@ -17,6 +17,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 const AFRICA: usize = 3;
 const POTATO: usize = 0;
 const GRAIN: usize = 2;
+const HERBS: usize = 28;
 
 fn click(dialog: &mut FertilityDialog, var: &str) -> bool {
     let event = UiEvent::Command {
@@ -103,12 +104,16 @@ fn saves_imports_and_restores() {
     // Grain in Africa with irrigation, no potatoes in the Old World.
     dialog.form.set_check_state(&check_var(AFRICA, GRAIN), 2);
     dialog.form.set_check_state(&check_var(0, POTATO), 0);
+    // Herbs in the New World: a box that the original does not have.
+    dialog.form.set_check_state(&check_var(1, HERBS), 1);
     dialog.messages.answer(Some("My Set"));
     click(&mut dialog, "$BTSAVEFRT");
     let folder = home.path().join("new_mods/_0fert_my_set");
     let xml = fs::read_to_string(folder.join("data/config/export/main/asset/assets.xml")).unwrap();
     assert!(xml.contains("<!-- START 000000 [FarmFix].xml -->"), "{xml}");
     assert!(xml.contains("<RequiresIrrigation>1</RequiresIrrigation>"));
+    assert!(xml.contains("<Fertility>6250</Fertility>"));
+    assert!(xml.contains("<ModOp GUID=\"5464\" Type=\"replace\""));
     let tag = fs::read_to_string(folder.join("modtool.tag")).unwrap();
     assert!(
         tag.starts_with("[ModTool]\r\nFertility settings\r\n"),
@@ -123,6 +128,7 @@ fn saves_imports_and_restores() {
     click(&mut dialog, "$BTRESTOREFRT");
     assert_eq!(state(&dialog, 0, POTATO), 0);
     assert_eq!(state(&dialog, AFRICA, GRAIN), 2);
+    assert_eq!(state(&dialog, 1, HERBS), 1);
     assert!(!home.path().join("Temp/Fertility/data").exists());
 
     // The same name again: No keeps the mod.

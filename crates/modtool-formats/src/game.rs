@@ -125,48 +125,89 @@ pub fn discover_newest_versions(maindata: &Path) -> Result<Vec<LatestEntry>, Gam
 }
 
 fn newest_entries(maindata: &Path, follow_deletions: bool) -> Result<Vec<LatestEntry>, GameError> {
-    let archives = archive_load_order(maindata)?;
-    let mut winners: BTreeMap<String, LatestEntry> = BTreeMap::new();
-    for (archive_index, archive_path) in archives.iter().enumerate() {
-        let archive = RdaArchive::open(archive_path).map_err(|source| GameError::Rda {
-            archive: archive_path.clone(),
-            source,
-        })?;
-        let archive_name = archive_path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or_default()
-            .to_owned();
-        for (entry_index, entry) in archive.entries().iter().enumerate() {
-            if entry.path.is_empty() {
-                continue;
-            }
-            let key = entry.path.to_ascii_lowercase();
-            if entry.is_deleted() {
-                if follow_deletions {
-                    winners.remove(&key);
-                }
-                continue;
-            }
-            winners.insert(
-                key,
-                LatestEntry {
-                    path: entry.path.clone(),
-                    archive: archive_name.clone(),
-                    archive_index,
-                    entry_index,
-                    size: entry.size,
-                    stored_size: entry.stored_size,
-                    offset: entry.offset,
-                    timestamp: entry.timestamp,
-                    compressed: entry.manifest_flags().compressed,
-                    encrypted: entry.manifest_flags().encrypted,
-                    memory_resident: entry.manifest_flags().memory_resident,
-                },
-            );
+    Ok(GameArchives::open(maindata)?.newest(follow_deletions, |_| true))
+}
+
+/// The archives of the game with their tables of contents, in load order.
+pub struct GameArchives {
+    archives: Vec<(String, RdaArchive)>,
+}
+
+impl GameArchives {
+    /// Reads the tables of all archives at the same time.
+    pub fn open(maindata: &Path) -> Result<Self, GameError> {
+        let paths = archive_load_order(maindata)?;
+        let opened: Vec<_> = std::thread::scope(|scope| {
+            let jobs: Vec<_> = paths
+                .iter()
+                .map(|path| scope.spawn(move || RdaArchive::open(path)))
+                .collect();
+            jobs.into_iter()
+                .map(|job| {
+                    job.join()
+                        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+                })
+                .collect()
+        });
+        let mut archives = Vec::with_capacity(paths.len());
+        for (path, archive) in paths.into_iter().zip(opened) {
+            let name = path.file_name().and_then(|name| name.to_str());
+            let name = name.unwrap_or_default().to_owned();
+            let archive = archive.map_err(|source| GameError::Rda {
+                archive: path,
+                source,
+            })?;
+            archives.push((name, archive));
         }
+        Ok(Self { archives })
     }
-    Ok(winners.into_values().collect())
+
+    /// The archive of [`LatestEntry::archive_index`].
+    pub fn archive(&self, archive_index: usize) -> &RdaArchive {
+        &self.archives[archive_index].1
+    }
+
+    /// The last version of every file, sorted by its path. `wanted` gets the
+    /// path in small letters.
+    pub fn newest(
+        &self,
+        follow_deletions: bool,
+        wanted: impl Fn(&str) -> bool,
+    ) -> Vec<LatestEntry> {
+        let mut winners: BTreeMap<String, LatestEntry> = BTreeMap::new();
+        for (archive_index, (archive_name, archive)) in self.archives.iter().enumerate() {
+            for (entry_index, entry) in archive.entries().iter().enumerate() {
+                let key = entry.path.to_ascii_lowercase();
+                if key.is_empty() || !wanted(&key) {
+                    continue;
+                }
+                if entry.is_deleted() {
+                    if follow_deletions {
+                        winners.remove(&key);
+                    }
+                    continue;
+                }
+                let flags = entry.manifest_flags();
+                winners.insert(
+                    key,
+                    LatestEntry {
+                        path: entry.path.clone(),
+                        archive: archive_name.clone(),
+                        archive_index,
+                        entry_index,
+                        size: entry.size,
+                        stored_size: entry.stored_size,
+                        offset: entry.offset,
+                        timestamp: entry.timestamp,
+                        compressed: flags.compressed,
+                        encrypted: flags.encrypted,
+                        memory_resident: flags.memory_resident,
+                    },
+                );
+            }
+        }
+        winners.into_values().collect()
+    }
 }
 
 /// Read the winning bytes for one [`LatestEntry`].

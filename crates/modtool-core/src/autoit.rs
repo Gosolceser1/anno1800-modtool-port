@@ -27,6 +27,16 @@ pub fn autoit_int(text: &str) -> i64 {
         })
 }
 
+/// What a number field may write: the number itself ("0,5" as "0.5"), nothing for any other text.
+/// The original writes whatever was typed, and the game cannot read it.
+pub fn typed_number(text: &str) -> Option<String> {
+    let text = text.trim().replace(',', ".");
+    let number = text.bytes().any(|byte| byte.is_ascii_digit())
+        && (text.bytes()).all(|byte| byte.is_ascii_digit() || matches!(byte, b'.' | b'-' | b'+'))
+        && text.parse::<f64>().is_ok();
+    number.then_some(text)
+}
+
 /// The number at the start of a text: "12.5abc" is 12.5. The original stops at a comma, so "5,5"
 /// is 5 there; here it is 5.5.
 pub fn autoit_number(text: &str) -> Option<f64> {
@@ -226,6 +236,23 @@ mod tests {
             (f64::INFINITY, "1.#INF"),
         ] {
             assert_eq!(number_text(value), expected, "{value}");
+        }
+    }
+
+    #[test]
+    fn only_numbers_are_written_into_number_fields() {
+        for (typed, written) in [
+            ("20", Some("20")),
+            (" -5 ", Some("-5")),
+            ("0,5", Some("0.5")),
+            ("", None),
+            ("abc", None),
+            ("12abc", None),
+            ("1.2.3", None),
+            ("1e5", None),
+            ("inf", None),
+        ] {
+            assert_eq!(typed_number(typed).as_deref(), written, "{typed:?}");
         }
     }
 

@@ -5,6 +5,7 @@ use std::fmt::Display;
 
 use crate::expedition::ExpeditionText;
 use modtool_core::asset_xml::NodeId;
+use modtool_core::autoit::typed_number;
 
 use super::*;
 
@@ -446,8 +447,9 @@ impl ItemModel {
             ],
         )?;
         let expedition = &self.expedition;
-        let morale = expedition.base_morale.as_deref().unwrap_or_default();
-        writer.create(EXPEDITION, "BaseMorale", morale)?;
+        if let Some(morale) = expedition.base_morale.as_deref().and_then(typed_number) {
+            writer.create(EXPEDITION, "BaseMorale", morale)?;
+        }
         let used = expedition.attributes.iter();
         // Traits like "PerkPolyglot" have no amount; the original loses them.
         let used = used.filter(|entry| {

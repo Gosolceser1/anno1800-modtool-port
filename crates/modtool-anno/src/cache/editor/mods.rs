@@ -13,6 +13,19 @@ impl EditorCache {
         layout: &CacheLayout,
         log: &mut BuildLog,
     ) -> Result<InternalModsReport, CacheError> {
+        self.add_internal_mods_and(layout, log, |_, _| {}, |_, ()| {})
+    }
+
+    /// Also does `work` with every file that is read, on all cores, and gives
+    /// the results to `keep` in the order of the files. Reading them again
+    /// would take as long as the rest.
+    pub(in crate::cache) fn add_internal_mods_and<T: Send>(
+        &mut self,
+        layout: &CacheLayout,
+        log: &mut BuildLog,
+        work: impl Fn(&Path, Result<&Document, &CacheError>) -> T + Sync,
+        mut keep: impl FnMut(&Path, T),
+    ) -> Result<InternalModsReport, CacheError> {
         let t_all = layout.t_all_dir();
         let files = list_xml_files(&t_all)?;
         let context = IntegrateContext {
@@ -27,8 +40,13 @@ impl EditorCache {
         };
         // In portions, because all documents together need a lot of memory.
         for files in files.chunks(1000) {
-            let documents = parallel(files, |_| {}, |file| read_document(file));
-            for (file, document) in files.iter().zip(documents) {
+            let read = |file: &PathBuf| {
+                let document = read_document(file);
+                let result = work(file, document.as_ref());
+                (document, result)
+            };
+            for (file, (document, result)) in files.iter().zip(parallel(files, |_| {}, read)) {
+                keep(file, result);
                 match document {
                     Ok(document) => {
                         report.files_loaded += 1;

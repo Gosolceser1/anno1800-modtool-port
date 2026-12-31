@@ -32,13 +32,14 @@ use crate::ui::tool_dialog::{ToolDialog, create_form_with, run};
 const FARM_FIX: &str = "000000 [FarmFix].xml";
 const PREFIX: &str = "0fert_";
 
-/// The box of a region (0-3) and a fertility (0-27).
+/// The box of a region (0-3) and a fertility (0-29).
 pub fn check_var(region: usize, row: usize) -> String {
     format!("$CFERTILITIES[{}][{}]", region + 1, row + 1)
 }
 
 /// The table has one tab per region with its first box; the other boxes stand
-/// four in a row (58759). Their texts come from the game.
+/// four in a row (58759), 21 instead of 24 pixels apart, so that the eighth row
+/// for herbs and orchids fits. Their texts come from the game.
 fn controls(texts: &GameTexts) -> Vec<ControlSpec> {
     static VARS: OnceLock<Vec<String>> = OnceLock::new();
     let vars = VARS.get_or_init(|| {
@@ -70,7 +71,7 @@ fn controls(texts: &GameTexts) -> Vec<ControlSpec> {
                         text_de: name,
                         tooltip_en: FERTILITY_GUIDS[row],
                         tooltip_de: FERTILITY_GUIDS[row],
-                        rect: Rect::new(24 + 160 * x, 88 + 24 * y, 160, 20),
+                        rect: Rect::new(24 + 160 * x, 88 + 21 * y, 160, 20),
                         ..*spec
                     });
                 }

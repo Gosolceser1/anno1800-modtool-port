@@ -47,17 +47,30 @@ pub fn create_collection(
             .map(|document| collection_part(&document))
             .map_err(|error| error.to_string())
     });
-    let names = files.iter().map(|file| {
-        let name = file.file_name().unwrap_or_default();
-        name.to_string_lossy().into_owned()
-    });
-    let generated = generated_mod_files
-        .iter()
-        .map(|file| (file.filename.clone(), parse_collection_part(&file.xml)));
-    Ok(join_collection(
-        names.zip(parts).chain(generated).collect(),
+    let names = files.iter().map(|file| file_name(file));
+    Ok(add_generated(
+        names.zip(parts).collect(),
+        generated_mod_files,
         log,
     ))
+}
+
+pub(super) type NamedPart = (String, Result<CollectionPart, String>);
+
+pub(super) fn file_name(file: &Path) -> String {
+    let name = file.file_name().unwrap_or_default();
+    name.to_string_lossy().into_owned()
+}
+
+/// Joins the parts of `_tAll` with the files of ModTool mods.
+pub(super) fn add_generated(
+    mut parts: Vec<NamedPart>,
+    generated_mod_files: &[GeneratedModFile],
+    log: &mut BuildLog,
+) -> CollectionFiles {
+    let generated = generated_mod_files.iter();
+    parts.extend(generated.map(|file| (file.filename.clone(), parse_collection_part(&file.xml))));
+    join_collection(parts, log)
 }
 
 /// The ModOps of one file.
@@ -75,7 +88,7 @@ pub(super) fn parse_collection_part(xml: &str) -> Result<CollectionPart, String>
 
 /// Defect fix: the C# imported only the first //ModOp of a file and classified
 /// the whole file by the first //Asset/Template.
-fn collection_part(document: &Document) -> CollectionPart {
+pub(super) fn collection_part(document: &Document) -> CollectionPart {
     let modops = all_elements_named(document, "ModOp")
         .into_iter()
         .map(|modop| {
@@ -91,10 +104,7 @@ fn collection_part(document: &Document) -> CollectionPart {
 
 /// Merge the files into the collection and menu documents. The last file of a
 /// name (case-insensitive) counts, exactly like the C# saving over the file.
-pub(super) fn join_collection(
-    files: Vec<(String, Result<CollectionPart, String>)>,
-    log: &mut BuildLog,
-) -> CollectionFiles {
+pub(super) fn join_collection(files: Vec<NamedPart>, log: &mut BuildLog) -> CollectionFiles {
     let ordered: std::collections::BTreeMap<String, _> = files
         .into_iter()
         .map(|(name, part)| (name.to_lowercase(), (name, part)))

@@ -93,8 +93,16 @@ pub fn run_startup<'a>(
         set_editor_origin(origin);
     }
 
-    let mut stage = Stage::new(resources, &settings);
     let extract = !paths.assets_xml().is_file();
+    let split_done = paths.editor_files_all_dir().join(SPLIT_DONE);
+    if !extract && split_done.is_file() {
+        // The largest file, read beside all other steps. It is read again if one of them renews it.
+        let collection = home.join("bin").join(crate::data::loader::COLLECTION_FILE);
+        std::thread::spawn(move || {
+            let _ = crate::data::loader::load_assets_file(&collection, &mut |_| {});
+        });
+    }
+    let mut stage = Stage::new(resources, &settings);
     stage.show_title(match extract {
         true => TITLE_EXTRACTING,
         false => TITLE,
@@ -118,7 +126,8 @@ pub fn run_startup<'a>(
         let text = stage.text("Mod folder not found. Make sure modLoader is installed.");
         stage.message(&format!("Anno 1800 ModTool\r\n\r\n{text}"));
     }
-    let split = !paths.editor_files_all_dir().join(SPLIT_DONE).is_file();
+    super::game_models::open(home, &game);
+    let split = !split_done.is_file();
     if split {
         stage.show_title(TITLE_EXTRACTING);
         stage.split_assets(home, &settings)?;
@@ -177,6 +186,9 @@ pub fn run_startup<'a>(
     settings.save(home).map_err(|error| error.to_string())?;
     let build_menus = paths.editor_files_dir().join("_lGlobalBuildMenu");
     copy_folder(&build_menus.join("org"), &build_menus);
+    super::game_models::start();
+    let lists = paths.editor_files_dir();
+    std::thread::spawn(move || modtool_features::triggers::read_ahead(&lists));
     Ok(Some(Started {
         welcome: first_run_due(home),
         settings,
@@ -444,7 +456,11 @@ impl<'a> Stage<'a> {
         let force_model_copy = fs::remove_file(home.join("models")).is_ok();
         let builder = CacheBuilder::new(self.cache_layout(home, settings))
             .language(settings.effective_game_language(home).as_str())
-            .options(CacheOptions { force_model_copy });
+            .options(CacheOptions {
+                force_model_copy,
+                // A mod does not replace a file of the game.
+                before_copy: Some(super::game_models::fetch),
+            });
         self.run_cache_builder(&builder)
     }
 

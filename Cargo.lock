@@ -490,6 +490,7 @@ dependencies = [
 name = "modtool-core"
 version = "0.1.0"
 dependencies = [
+ "memchr",
  "quick-xml",
  "serde",
  "serde_json",
@@ -511,6 +512,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror 2.0.27",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

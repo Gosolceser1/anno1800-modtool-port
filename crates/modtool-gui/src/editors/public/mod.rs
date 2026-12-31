@@ -24,7 +24,7 @@ use windows_sys::Win32::Foundation::{HWND, POINT};
 use windows_sys::Win32::UI::WindowsAndMessaging::ChildWindowFromPoint;
 
 use crate::data::guid_allocator::{GuidAllocator, free_guid_with_extra};
-use crate::data::load_helpers::show_guid;
+use crate::data::load_helpers::{effect_lists_of, show_guid};
 use crate::data::loader::{CatalogLoader, LoadTarget, LoadedCatalog, LoaderEvent, load_object};
 use crate::data::mod_export::{base_modtool_data, modtool_author};
 use crate::data::quick_files;
@@ -37,7 +37,6 @@ use crate::editors::menu_panel::{
 };
 use crate::editors::object_icon::{DEFAULT_BACKDROP, MOD_BACKDROP};
 use crate::editors::object_picks::{PickerSeam, pick_quick};
-use crate::editors::product::parse_list_file_name;
 use crate::editors::region_workforce::RegionWorkforce;
 use crate::editors::trigger_output::AssetPoolScope;
 use crate::editors::trigger_state::{TriggerMode, TriggerState};
@@ -60,7 +59,6 @@ mod save;
 mod ships;
 mod testing;
 
-use load::get_effect_lists;
 use ships::{YARD_MENU, add_installed_ships, yard_cell};
 
 /// Building of the first start: the Trade Union.
@@ -604,7 +602,7 @@ impl PublicApp {
             "$BTTARGETDEF" => {
                 if let Some(guid) = self.source_guid() {
                     let files = self.resources.editor_files.as_deref();
-                    self.show_effects(&get_effect_lists(files, &guid));
+                    self.show_effects(&effect_lists_of(files, &guid));
                 }
             }
             "$BTRESTOREYARD" => self.restore_ships(),

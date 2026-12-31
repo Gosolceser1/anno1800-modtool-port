@@ -4,7 +4,15 @@
 //! mod `<number> [<name>_MOD].xml`.
 
 use std::fs;
+use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
+use std::ptr::null;
+
+use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+use windows_sys::Win32::Storage::FileSystem::{
+    FindClose, FindExInfoBasic, FindExSearchNameMatch, FindFirstFileExW, FindNextFileW,
+    WIN32_FIND_DATAW,
+};
 
 /// Whether a file of this name belongs to a mod.
 pub fn is_mod_file(name: &str) -> bool {
@@ -22,7 +30,7 @@ pub fn find_by_id(folder: &Path, id: &str, prefer_mods: bool) -> Option<PathBuf>
         name.strip_prefix(id)
             .is_some_and(|rest| rest.starts_with(' ') || rest.eq_ignore_ascii_case(".xml"))
     };
-    choose(folder, belongs, prefer_mods)
+    choose(folder, id, belongs, prefer_mods)
 }
 
 /// The object `id` as the installed game has it, or the file `shipped` with ModTool, which is
@@ -47,15 +55,18 @@ pub fn find_by_start(
     }
     [folder, everything]
         .iter()
-        .find_map(|folder| choose(folder, |name| name.starts_with(start), prefer_mods))
+        .find_map(|folder| choose(folder, start, |name| name.starts_with(start), prefer_mods))
 }
 
 /// Empty files are left over from a broken save and do not count.
-fn choose(folder: &Path, belongs: impl Fn(&str) -> bool, prefer_mods: bool) -> Option<PathBuf> {
-    let mut names: Vec<String> = fs::read_dir(folder)
-        .ok()?
-        .flatten()
-        .filter_map(|entry| entry.file_name().into_string().ok())
+fn choose(
+    folder: &Path,
+    start: &str,
+    belongs: impl Fn(&str) -> bool,
+    prefer_mods: bool,
+) -> Option<PathBuf> {
+    let mut names: Vec<String> = names_starting_with(folder, start)
+        .into_iter()
         .filter(|name| belongs(name))
         .filter(|name| {
             fs::metadata(folder.join(name)).is_ok_and(|data| data.is_file() && data.len() > 0)
@@ -63,6 +74,47 @@ fn choose(folder: &Path, belongs: impl Fn(&str) -> bool, prefer_mods: bool) -> O
         .collect();
     names.sort_by_key(|name| (is_mod_file(name) != prefer_mods, name.to_lowercase()));
     names.first().map(|name| folder.join(name))
+}
+
+/// The names in `folder` that begin with `start`, in any case. Windows looks
+/// them up in the sorted folder; reading all 12,000 names takes 200 times as
+/// long.
+pub fn names_starting_with(folder: &Path, start: &str) -> Vec<String> {
+    // The search has wildcards, a file name cannot contain them.
+    if start.contains(['*', '?', '<', '>', '"', '/', '\\', ':', '|', '\0']) {
+        return Vec::new();
+    }
+    let pattern: Vec<u16> = folder
+        .join(format!("{start}*"))
+        .as_os_str()
+        .encode_wide()
+        .chain([0])
+        .collect();
+    let mut names = Vec::new();
+    unsafe {
+        let mut found: WIN32_FIND_DATAW = std::mem::zeroed();
+        let search = FindFirstFileExW(
+            pattern.as_ptr(),
+            FindExInfoBasic,
+            (&raw mut found).cast(),
+            FindExSearchNameMatch,
+            null(),
+            0,
+        );
+        if search == INVALID_HANDLE_VALUE {
+            return names;
+        }
+        loop {
+            let name = &found.cFileName;
+            let length = name.iter().position(|&unit| unit == 0);
+            names.extend(String::from_utf16(&name[..length.unwrap_or(name.len())]));
+            if FindNextFileW(search, &mut found) == 0 {
+                break;
+            }
+        }
+        FindClose(search);
+    }
+    names
 }
 
 #[cfg(test)]

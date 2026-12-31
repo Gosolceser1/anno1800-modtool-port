@@ -19,11 +19,12 @@ pub struct CopyReport {
 /// Defect fix: the C# passed `force_model_copy` only to recursive calls, so
 /// even with `-f` top-level model files were never replaced while nested ones
 /// were. Failed copies are recorded as diagnostics instead of being silently
-/// swallowed; symbolic links are not followed.
+/// swallowed; symbolic links are not followed. `before_copy` gets every target.
 pub fn copy_tree(
     source: &Path,
     target: &Path,
     force_model_copy: bool,
+    before_copy: fn(&Path),
     diagnostics: &mut Vec<CacheDiagnostic>,
 ) -> CopyReport {
     let mut report = CopyReport::default();
@@ -31,7 +32,7 @@ pub fn copy_tree(
         source,
         target,
         force_model_copy,
-        force_model_copy,
+        before_copy,
         &mut report,
         diagnostics,
     );
@@ -41,8 +42,8 @@ pub fn copy_tree(
 fn copy_all(
     source: &Path,
     target: &Path,
-    force_files: bool,
-    force_model_copy: bool,
+    force: bool,
+    before_copy: fn(&Path),
     report: &mut CopyReport,
     diagnostics: &mut Vec<CacheDiagnostic>,
 ) {
@@ -79,16 +80,10 @@ fn copy_all(
         };
         let destination = target.join(entry.file_name());
         if file_type.is_dir() {
-            copy_all(
-                &path,
-                &destination,
-                force_model_copy,
-                force_model_copy,
-                report,
-                diagnostics,
-            );
+            copy_all(&path, &destination, force, before_copy, report, diagnostics);
         } else if file_type.is_file() {
-            if destination.exists() && !force_files {
+            before_copy(&destination);
+            if destination.exists() && !force {
                 report.files_skipped_existing += 1;
                 continue;
             }

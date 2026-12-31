@@ -97,12 +97,8 @@ impl AssetFiles {
 }
 
 pub(super) fn find_file_with_prefix(dir: &Path, prefix: &str) -> Option<PathBuf> {
-    let entries = fs::read_dir(dir).ok()?;
-    let mut names: Vec<String> = entries
-        .filter_map(Result::ok)
-        .filter_map(|entry| entry.file_name().into_string().ok())
-        .filter(|name| name.starts_with(prefix))
-        .collect();
+    let mut names = crate::object_files::names_starting_with(dir, prefix);
+    names.retain(|name| name.starts_with(prefix));
     names.sort();
     names.first().map(|name| dir.join(name.as_str()))
 }

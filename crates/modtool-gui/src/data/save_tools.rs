@@ -253,9 +253,10 @@ pub(crate) fn find_triggers(
         // FINDINASSETPOOL (63131) shows a progress window.
         let mut options = ProgressOptions::main(translate(lang, "Searching..."), "");
         options.parent = Some(parent);
-        let mut window = ProgressOverlay::open(&options, resources).ok();
+        let mut window = None;
         trigger_asset_pools(resources, scope, &mut |percent, file| {
-            if let Some(window) = &mut window {
+            let window = window.get_or_insert_with(|| ProgressOverlay::open(&options, resources));
+            if let Ok(window) = window {
                 window.set_progress(percent as i32, "", file);
                 pump_messages(0);
             }

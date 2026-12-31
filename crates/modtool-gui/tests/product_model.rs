@@ -297,6 +297,12 @@ fn an_export_holds_the_edited_fields() {
             .contains("<IconFilename>data/ui/2kimages/main/3dicons/icon_cotton.png</IconFilename>")
     );
 
+    // Text in the number field is not written.
+    for morale in ["abc", ""] {
+        model.morale = morale.to_owned();
+        assert!(!export(&model).contains("<BaseMorale"), "{morale:?}");
+    }
+
     // Empty StorageLevel removes the element (SAVEPRODUCT 56105-56110).
     model.storage_level.clear();
     // An empty region selection writes an empty element; reload treats it as Arctic.
