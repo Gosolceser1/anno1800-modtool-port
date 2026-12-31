@@ -90,6 +90,9 @@ pub fn copy_sound_emitter(
     Ok(1)
 }
 
+/// Templates of farm modules without `ModuleIrrigation` (templates.xml).
+const WITHOUT_IRRIGATION: [&str; 2] = ["BuffFactoryModule", "FactoryModuleElectric"];
+
 /// Mod folder name for a cloned farm field: `"field_" & CLEANSTRING($NAME)`
 /// (57997–58001).
 pub fn farm_field_clone_folder(user_name: &str) -> String {
@@ -124,7 +127,8 @@ pub struct FarmFieldClone {
 /// * unless the current region string is exactly `Africa`,
 ///   `//Values/ModuleIrrigation/RequiresIrrigation` = `0`
 ///   (the original's `_XMLREPLACE` creates the node when `ModuleIrrigation`
-///   is empty, as in retail 1010273).
+///   is empty, as in retail 1010273). Powered pastures and pools have no
+///   irrigation in the game and get none here.
 ///
 /// The original dialog (`GETUSERVALUE`, list view), `PICKUPMODS`, icon/label
 /// updates and success message are GUI/packaging. `new_guid` is allocated by
@@ -154,7 +158,9 @@ pub fn clone_farm_field_wrapper(
         "AssociatedRegions",
         FARM_FIELD_REGIONS,
     )?;
-    if current_regions.to_region_string() != "Africa" {
+    let template = cloned_doc.child_text(asset, "Template");
+    let irrigated = !template.is_some_and(|template| WITHOUT_IRRIGATION.contains(&template.trim()));
+    if irrigated && current_regions.to_region_string() != "Africa" {
         let irrigation = ensure_path(&mut cloned_doc, asset, &["Values", "ModuleIrrigation"])?;
         set_child_text(&mut cloned_doc, irrigation, "RequiresIrrigation", "0")?;
     }
