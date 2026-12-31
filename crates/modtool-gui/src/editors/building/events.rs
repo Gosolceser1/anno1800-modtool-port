@@ -9,6 +9,9 @@ impl BuildingApp {
         }
         // The window of a key event is the control with the focus.
         if let UiEvent::Key { vk, ctrl, .. } = event {
+            if crate::editors::editor_tools::translator_shortcut(&self.form, vk, ctrl) {
+                return;
+            }
             self.handle_key(vk, ctrl);
             return;
         }

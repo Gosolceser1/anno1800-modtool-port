@@ -138,6 +138,40 @@ fn a_clone_keeps_everything_of_its_source() {
     assert_eq!(app.next_editor, Some(EditorKind::Vehicle));
 }
 
+/// 38281: Ctrl+Shift+T is the button of the translation panel.
+#[test]
+fn ctrl_shift_t_presses_the_translation_button() {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyboardState, SetKeyboardState};
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = open(&dir.path().join("app"));
+    let shift = |down: bool| {
+        // The keys of this thread only, not of the keyboard.
+        let mut keys = [0u8; 256];
+        unsafe {
+            GetKeyboardState(keys.as_mut_ptr());
+            keys[0x10] = if down { 0x80 } else { 0 };
+            SetKeyboardState(keys.as_ptr());
+        }
+    };
+    let button = app.form.control_id_for_var("$BTTRANS").unwrap();
+    let mut pressed = |down: bool| {
+        shift(down);
+        crate::ui::native::drain_events();
+        app.dispatch(UiEvent::Key {
+            window: app.form.hwnd as isize,
+            vk: u32::from(b'T'),
+            ctrl: true,
+        });
+        crate::ui::native::pump_messages(5);
+        crate::ui::native::drain_events()
+            .iter()
+            .any(|event| matches!(event, UiEvent::Command { id, .. } if *id == button))
+    };
+    assert!(!pressed(false));
+    assert!(pressed(true));
+    shift(false);
+}
+
 #[test]
 fn unsaved_input_survives_an_editor_change() {
     let dir = tempfile::tempdir().unwrap();

@@ -591,6 +591,25 @@ impl Drop for WaitCursor {
     }
 }
 
+/// Ctrl+Shift+T opens the translation panel (`HotKeySet("+^t", GUITRANSLATOR)`,
+/// 38281), like a click on `$BTTRANS`.
+pub(crate) fn translator_shortcut(form: &NativeForm, vk: u32, ctrl: bool) -> bool {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_SHIFT};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_COMMAND};
+    let shift = unsafe { GetKeyState(i32::from(VK_SHIFT)) } < 0;
+    if !(ctrl && shift && vk == u32::from(b'T')) {
+        return false;
+    }
+    let (Some(id), Some(button)) = (
+        form.control_id_for_var("$BTTRANS"),
+        form.hwnd_by_var("$BTTRANS"),
+    ) else {
+        return false;
+    };
+    unsafe { PostMessageW(form.hwnd, WM_COMMAND, id as usize, button as isize) };
+    true
+}
+
 /// `CHECKKEYBOARD` (52123): F1-F10, Ctrl+O and Ctrl+S need `use_f_keys=1`.
 pub(crate) fn shortcut_allowed(resources: &Resources, vk: u32, ctrl: bool) -> bool {
     // Tests press the keys; the setting has its own test.

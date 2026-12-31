@@ -29,6 +29,7 @@ original that would lose work or show something wrong. Numbers are lines of
 
 - Public buildings: the police and the hospital of Enbesa and the electric police, fire stations and hospitals show who they send out, and get the units of their own kind when that is changed. The original knows only the older ones and takes the ranger station for the others; it also saves the ranger station's headline as its icon (60454-60474, 60958-60963).
 - Docklands, German: the fourth column is headed "Verladekai". The translation file has this text for "Speed" as a third entry, which the original never reaches (it takes the first, "Geschwindigkeit", 44208).
+- Ctrl+Shift+T opens the translation panel in the six editors, where its button is. The original opens it over any window, also over message boxes (38281).
 - History: "No" on the question "Overwrite" keeps the saved workspace. In the original only Esc keeps it, No overwrites like Yes (58511).
 - GUID Manager: "… double GUIDs fixed" has an OK button; the original shows Yes and No and ignores the answer (67937).
 - Product: "Mod exists. Overwrite?" comes once, for the name given in the Create Mod window. The original asks before that window too, for a mod named like the product, and deletes that mod at once (56187, 61283) — also when the window is then cancelled or another name is chosen.
