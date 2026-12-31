@@ -7,16 +7,21 @@
 use super::*;
 
 const NEWER: &str = include_str!("newer_objects.txt");
+const GONE: &str = include_str!("gone_objects.txt");
 /// The table that the lists of a folder were completed with.
 const COMPLETED_WITH: &str = "newer_objects.txt";
-
 /// Whether the lists were completed with the table of this version. After an
 /// update of ModTool they are not.
 pub fn lists_are_complete(editor_files: &Path) -> bool {
-    fs::read(editor_files.join(COMPLETED_WITH)).is_ok_and(|table| table == NEWER.as_bytes())
+    fs::read(editor_files.join(COMPLETED_WITH)).is_ok_and(|text| text == stamp().as_bytes())
 }
 
-/// Adds the newer objects that the split game has to the lists. Lists that
+fn stamp() -> String {
+    format!("{NEWER}{GONE}")
+}
+
+/// Adds the newer objects that the split game has to the lists and removes
+/// those that it does not have (any more). Lists that
 /// know them already stay as they are.
 pub fn complete_lists(editor_files: &Path) -> io::Result<()> {
     let mut names = HashMap::new();
@@ -59,7 +64,37 @@ pub fn complete_lists(editor_files: &Path) -> io::Result<()> {
         }
         fs::write(&path, text)?;
     }
-    fs::write(editor_files.join(COMPLETED_WITH), NEWER)
+    remove_missing(editor_files, &names)?;
+    fs::write(editor_files.join(COMPLETED_WITH), stamp())
+}
+
+/// Takes objects that the game does not have from the lists: they cannot be
+/// opened. A table names them, since `_tAll` misses some that the game has,
+/// such as the skills of expeditions, which are only texts.
+fn remove_missing(editor_files: &Path, names: &HashMap<String, String>) -> io::Result<()> {
+    let gone: HashSet<&str> = GONE
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+        .flat_map(|line| line.split(' '))
+        .filter(|&guid| !names.contains_key(guid))
+        .collect();
+    for entry in fs::read_dir(editor_files)? {
+        let path = entry?.path().join("xml.list");
+        if !path.is_file() {
+            continue;
+        }
+        let text = modtool_core::autoit::read_text(&path)?;
+        let missing = |line: &str| {
+            line.split_once(' ')
+                .is_some_and(|(guid, _)| gone.contains(guid))
+        };
+        if text.lines().any(missing) {
+            let kept = text.lines().filter(|line| !missing(line));
+            let kept: String = kept.flat_map(|line| [line, "\r\n"]).collect();
+            fs::write(&path, kept)?;
+        }
+    }
+    Ok(())
 }
 
 /// Objects that the original lists as files in a folder.
@@ -120,6 +155,29 @@ mod tests {
                 .join("Projectile/2037 [Flak_Gun_Shot].xml")
                 .is_file()
         );
+    }
+
+    #[test]
+    fn objects_that_the_game_does_not_have_leave_the_lists() {
+        let dir = tempfile::tempdir().unwrap();
+        let write = |file: &str, text: &str| {
+            let path = dir.path().join(file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        };
+        let list = || fs::read_to_string(dir.path().join("_lOwn/xml.list")).unwrap();
+        let kept = "7 [Fish].xml\r\n12261 [PerkEntertainer].xml\r\n000000 [All].xml\r\n";
+        let text = "1400000026 [oliven_MOD].xml\r\n269951 [Silo_Test].xml\r\n".to_owned() + kept;
+        write("_lOwn/xml.list", &text);
+        // A mod of the user with the number of the olives.
+        write("_tAll/1400000026 [Boat_MOD].xml", "");
+        complete_lists(dir.path()).unwrap();
+        assert_eq!(list(), kept);
+        // An update of the game brings one of them.
+        write("_tAll/269951 [Silo].xml", "");
+        write("_lOwn/xml.list", &text);
+        complete_lists(dir.path()).unwrap();
+        assert_eq!(list(), format!("269951 [Silo_Test].xml\r\n{kept}"));
     }
 
     #[test]
