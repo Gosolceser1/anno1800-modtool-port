@@ -266,14 +266,17 @@ fn a_service_without_a_product_has_no_outputs() {
 /// (60783); the hacienda 6006 and the research buildings have 2.
 #[test]
 fn the_transporters_of_a_building_stay() {
+    // A power plant that is changed to oil: the save writes the rails, and
+    // would write no transporter at all (60770-60783).
     let mut doc = document(
-        "PublicServiceBuilding",
-        "<Building /><LogisticNode><TransporterCountMax>2</TransporterCountMax></LogisticNode><PublicService />",
+        "PowerplantBuilding",
+        "<Building /><LogisticNode><TransporterCountMax>2</TransporterCountMax></LogisticNode><FactoryBase><FactoryInputs><Item><Product>1010226</Product></Item></FactoryInputs></FactoryBase><Powerplant />",
     );
-    let model = load(&doc);
+    let mut model = load(&doc);
+    model.output = "1010566".to_owned();
     assert_eq!(
         saved(&mut doc, &model, &["Values", "LogisticNode"]),
-        "<LogisticNode><TransporterCountMax>2</TransporterCountMax></LogisticNode>"
+        "<LogisticNode><TransporterCountMax>2</TransporterCountMax><PathLayers>Street;Railway</PathLayers></LogisticNode>"
     );
 }
 
