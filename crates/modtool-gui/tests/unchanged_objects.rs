@@ -168,6 +168,17 @@ fn run(
         let added: Vec<_> = others.keys().filter(added).collect();
         assert!(added.is_empty(), "{name}: {added:?}");
     }
+    if name == "factories" {
+        let added: Vec<_> = others
+            .keys()
+            .filter(|key| {
+                key.ends_with(" Trigger")
+                    || key.contains("ProductionChain")
+                    || key.contains("BuildingList")
+            })
+            .collect();
+        assert!(added.is_empty(), "{name}: {added:?}");
+    }
 }
 
 fn is_public(name: &str) -> bool {

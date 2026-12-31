@@ -47,12 +47,12 @@ impl BuildingModel {
         if is_own(&self.guid) || self.cloned {
             return true;
         }
+        if self.persisted_chain {
+            return true;
+        }
         let Some(base) = &self.chain_baseline else {
             return true;
         };
-        if !base.had_chain {
-            return true;
-        }
         let needs_chain = self
             .inputs
             .iter()
@@ -63,9 +63,16 @@ impl BuildingModel {
             && self.inputs[0].guid.trim() == base.inputs[0]
             && self.inputs[1].guid.trim() == base.inputs[1]
             && self.tiers == base.tiers
-            && needs_chain == base.needs_chain
-            && self.chain_guid == base.chain_guid;
-        !unchanged
+            && needs_chain == base.needs_chain;
+        if !unchanged {
+            return true;
+        }
+        if base.had_chain {
+            return self.chain_guid != base.chain_guid;
+        }
+        self.chain_guid != base.chain_guid
+            && (base.provisional_chain_guid.is_empty()
+                || self.chain_guid != base.provisional_chain_guid)
     }
 }
 

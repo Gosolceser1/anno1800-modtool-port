@@ -218,15 +218,24 @@ impl BuildingApp {
         if let Some(chain) = &outputs.chain_guid {
             collector.push_str(&format!("{chain} (production chain);"));
         }
+        let chosen = save_tools::trigger_chosen(&model.trigger, &self.game_trigger);
+        let extra_guids: Vec<&str> = if outputs.chain_guid.is_some() {
+            vec![
+                model.description_guid.as_str(),
+                model.chain_guid.as_str(),
+            ]
+        } else {
+            vec![model.description_guid.as_str()]
+        };
         let (xml, mut notes, trigger_guids) = save_tools::append_export_triggers(
             &output,
             &ExportTriggers {
                 guid: &model.guid,
-                extra_guids: &[&model.description_guid, &model.chain_guid],
+                extra_guids: &extra_guids,
                 state: &model.trigger,
                 chain_guid: outputs.chain_guid.as_deref(),
                 reset: self.is_factory(),
-                for_game_objects: false,
+                for_game_objects: chosen,
             },
             &self.texts,
             Some(loaded),
