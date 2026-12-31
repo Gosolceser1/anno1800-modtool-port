@@ -764,6 +764,45 @@ fn synthetic_update_save_and_limit_clearing() {
 }
 
 #[test]
+fn saving_godlike_keeps_the_game_crafting_cost_balancing() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let layout = write_synthetic_layout(temp.path());
+    let campus_path = layout.work_dir().join("125340 [Campus].xml");
+    let permit_path = layout.work_dir().join("129525 [Permit].xml");
+    fs::write(
+        &campus_path,
+        synthetic_godlike("125340", "1", "1800000", "10000", "600000", "129525"),
+    )
+    .expect("godlike");
+    fs::write(&permit_path, synthetic_balance("129525", None)).expect("permit");
+    let mut data = ResearchData::default();
+    update_research_state(&layout, false, &mut data).expect("update");
+    assert_eq!(
+        data.godlike("125340").expect("campus").cost.balancing_guid,
+        "129525"
+    );
+    data.godlike_mut("125340").expect("campus").cost.max_points_cost = "777".to_owned();
+    let saved = save_research_data(&layout, &mut data).expect("save");
+
+    let campus = read_document(&campus_path).expect("campus");
+    assert_eq!(
+        select(&campus, "//Godlike/CraftingCostBalancing"),
+        "129525"
+    );
+    assert_eq!(
+        select(&campus, "//CraftingConfig/MaximumWorkforceAmount"),
+        "10000"
+    );
+    let permit = read_document(&permit_path).expect("permit");
+    assert_eq!(
+        select(&permit, "//ProgressBalancing/AbsoluteLimit"),
+        "777"
+    );
+    assert!(saved.updated_balance_files.contains(&permit_path));
+    assert!(!layout.work_dir().join("1700009005 [Godlike].xml").exists());
+}
+
+#[test]
 fn synthetic_update_clears_missing_rows_and_reports_missing_files() {
     let temp = tempfile::tempdir().expect("tempdir");
     let layout = write_synthetic_layout(temp.path());
@@ -1048,8 +1087,8 @@ fn real_bundled_research_files_load_and_round_trip() {
     .expect("clay");
     assert_eq!(
         select(&clay_doc, "//Godlike/CraftingCostBalancing"),
-        "1700009001",
-        "SAVERESEARCH forces GODLIKEBALANCEGUIDS[$Q]"
+        "126888",
+        "a copy keeps the CraftingCostBalancing of the game object"
     );
     let center =
         read_document(&layout.work_dir().join("118940 [Forschungsinstitut].xml")).expect("center");
@@ -1057,9 +1096,7 @@ fn real_bundled_research_files_load_and_round_trip() {
         select(&center, "//Maintenance/Maintenances/Item/Product"),
         "1010117"
     );
-    // Re-load after save: items whose original balance asset had no limit now
-    // point at the forced balance asset, whose built-in 250000 is preserved
-    // because the model's empty limit was not explicitly cleared.
+    // Re-load after save: the copies kept the game's balancing references.
     let mut reloaded = ResearchData::default();
     let report = update_research_state(&layout, true, &mut reloaded).expect("reload");
     assert!(report.missing_godlikes.is_empty());
@@ -1069,7 +1106,7 @@ fn real_bundled_research_files_load_and_round_trip() {
             .expect("clay")
             .cost
             .balancing_guid,
-        "1700009001"
+        "126888"
     );
     assert_eq!(
         reloaded
@@ -1080,10 +1117,10 @@ fn real_bundled_research_files_load_and_round_trip() {
         "250000"
     );
     let campus = reloaded.godlike("125340").expect("campus");
-    assert_eq!(campus.cost.balancing_guid, "1700009005");
+    assert_eq!(campus.cost.balancing_guid, "129525");
     assert_eq!(
-        campus.cost.max_points_cost, "250000",
-        "untouched empty limit must not delete the forced asset's limit"
+        campus.cost.max_points_cost, "",
+        "129525 has no AbsoluteLimit of its own"
     );
 
     // Replace the feature file with a non-German name: prefix resolution still

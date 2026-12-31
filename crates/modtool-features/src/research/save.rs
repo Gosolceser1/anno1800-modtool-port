@@ -31,8 +31,7 @@ pub struct SaveReport {
 ///   node. This is the documented fix for the legacy code, which left the
 ///   previous limit in place.
 /// * An untouched empty value leaves the balancing asset completely alone,
-///   preserving the legacy behavior (important when `SAVERESEARCH` forces a
-///   different `CraftingCostBalancing` asset, which may carry its own limit).
+///   so a row whose asset carries its own limit keeps it.
 ///
 /// Returns `true` when the file content changed and was saved.
 fn update_absolute_limit(
@@ -121,17 +120,14 @@ fn update_godlike_asset(
     report: &mut SaveReport,
 ) -> Result<(), ResearchError> {
     let guid = data.godlikes[index].guid.clone();
-    let static_balance = GODLIKE_BALANCE_GUIDS
-        .get(index)
-        .copied()
-        .unwrap_or_default()
-        .to_owned();
     let cost = &mut data.godlikes[index].cost;
-    // SAVERESEARCH wrote GODLIKEBALANCEGUIDS[$Q] unconditionally; keep the
-    // in-memory row in sync with that forced value.
-    cost.balancing_guid = static_balance.clone();
     if let Some(path) = find_godlike_file(layout, &guid)? {
         let mut document = read_document(&path)?;
+        if let Some(balance) = xml_select_value(&document, "//Godlike/CraftingCostBalancing")?
+            && !balance.trim().is_empty()
+        {
+            cost.balancing_guid = balance.trim().to_owned();
+        }
         let godlike_parents = xpath_nodes(&document, "//Godlike")?;
         let crafting_parents = xpath_nodes(&document, "//CraftingConfig")?;
         if godlike_parents.is_empty() || crafting_parents.is_empty() {
@@ -139,12 +135,6 @@ fn update_godlike_asset(
                 "Godlike asset {guid} lacks Godlike/CraftingConfig; not updated"
             ));
         } else {
-            xml_delete_nodes(&mut document, "//Godlike/CraftingCostBalancing")?;
-            for parent in godlike_parents {
-                let node = document.new_element("CraftingCostBalancing")?;
-                document.set_text_content(node, &static_balance)?;
-                document.append_child(parent, node)?;
-            }
             let values: [(&str, String); 4] = [
                 ("MinimumWorkforceAmount", cost.min_workforce.clone()),
                 ("MinimumWorkforceTime", cost.min_time.millis().to_string()),
@@ -171,7 +161,7 @@ fn update_godlike_asset(
     }
     update_absolute_limit(
         layout,
-        &static_balance,
+        &cost.balancing_guid,
         &cost.max_points_cost,
         cost.max_points_cost_cleared,
         report,

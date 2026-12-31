@@ -105,6 +105,7 @@ original that would lose work or show something wrong. Numbers are lines of
 
 ## World Map, Docklands, Research
 
+- Research: a saved Godlike copy keeps the `CraftingCostBalancing` of the game object (125340 keeps 129525 and its values), instead of forcing the index-paired 17000090xx file; the original overwrites it at `SAVERESEARCH` 70296-70300, which gives 125340 the 126888 curve of 1700009005 and writes its limit into the wrong asset.
 - Research: Auto, automatic saving and the limit of points work; Bind works in Docklands and Research.
 - Triggers keep their numbers when a file is saved again.
 - An import that fails keeps the work that is open.
