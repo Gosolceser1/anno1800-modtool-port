@@ -219,7 +219,7 @@ fn real_shipped_fertility_sources_update_save_and_restore() {
     // FERTRESTORE: copy the pristine directory, mutate, restore.
     let temp = tempfile::TempDir::new().unwrap();
     let work = temp.path().join("Fertility");
-    fert_restore(&dir, &work).expect("fert_restore");
+    fert_restore(&dir, &work, Path::new("")).expect("fert_restore");
     for entry in fs::read_dir(&dir).unwrap() {
         let entry = entry.unwrap();
         let target = work.join(entry.file_name());
@@ -236,13 +236,29 @@ fn real_shipped_fertility_sources_update_save_and_restore() {
         })
         .expect("region file copied");
     fs::write(&victim, b"corrupted").unwrap();
-    fert_restore(&dir, &work).expect("fert_restore again");
+    fert_restore(&dir, &work, Path::new("")).expect("fert_restore again");
     for entry in fs::read_dir(&dir).unwrap() {
         let entry = entry.unwrap();
         assert_eq!(
             fs::read(entry.path()).unwrap(),
             fs::read(work.join(entry.file_name())).unwrap()
         );
+    }
+}
+
+/// The files that ModTool brings along are older than herbs and orchids.
+#[test]
+fn restored_fertilities_know_the_last_dlc() {
+    let (Some(app), Some(assets)) = (real_app_dir(), find_retail_assets()) else {
+        eprintln!("skipping: no game data");
+        return;
+    };
+    let work = tempfile::tempdir().unwrap();
+    let work = work.path().join("Fertility");
+    fert_restore(&app.join("EditorFiles/Fertility"), &work, &assets).unwrap();
+    let text = fs::read_to_string(work.join("5000001 [Die Neue Welt].xml")).unwrap();
+    for fertility in ["120040", "6250", "6251"] {
+        assert!(text.contains(&format!("<Fertility>{fertility}<")), "{text}");
     }
 }
 

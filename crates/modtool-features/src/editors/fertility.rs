@@ -1,5 +1,7 @@
 //! The fertility editor.
 
+use std::io::{BufRead, BufReader};
+
 use super::*;
 
 /// Checkbox state returned by `_ISCHECKED` (44871–44878): 0 unchecked,
@@ -331,7 +333,15 @@ pub fn fert_save(
 
 /// `FERTRESTORE` (58198–58201): replace the working `Fertility` directory
 /// with the pristine `EditorFiles/Fertility` copy (`DirRemove` + `DirCopy`).
-pub fn fert_restore(source_dir: &Path, work_dir: &Path) -> Result<(), EditorError> {
+///
+/// The lists of the regions come from `game_assets`, the `assets.xml` of the installed game, when
+/// it is there. The shipped ones are from May 2022 and replace the whole list of a region: the
+/// original takes herbs and orchids from the New World with every fertility mod.
+pub fn fert_restore(
+    source_dir: &Path,
+    work_dir: &Path,
+    game_assets: &Path,
+) -> Result<(), EditorError> {
     // Validate the source before removing the working copy: the original
     // DirRemove/DirCopy sequence destroyed the working directory even when
     // the pristine source was missing.
@@ -353,5 +363,91 @@ pub fn fert_restore(source_dir: &Path, work_dir: &Path) -> Result<(), EditorErro
     if let Some(parent) = work_dir.parent() {
         fs::create_dir_all(parent).map_err(|error| io_error(parent, error))?;
     }
-    copy_dir_recursive(source_dir, work_dir)
+    copy_dir_recursive(source_dir, work_dir)?;
+    let Ok(assets) = fs::File::open(game_assets) else {
+        return Ok(());
+    };
+    let regions = game_fertilities(BufReader::with_capacity(1 << 20, assets))
+        .map_err(|error| io_error(game_assets, error))?;
+    for entry in fs::read_dir(work_dir).map_err(|error| io_error(work_dir, error))? {
+        let path = entry.map_err(|error| io_error(work_dir, error))?.path();
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let region = name.split(' ').next().unwrap_or_default();
+        let Some((_, allowed)) = regions.iter().find(|(guid, _)| guid == region) else {
+            continue;
+        };
+        let text = fs::read_to_string(&path).map_err(|error| io_error(&path, error))?;
+        let mut document = Document::parse(&text)?;
+        if allowed_fertilities(&document) == *allowed {
+            continue;
+        }
+        for guid in allowed_fertilities(&document).iter().chain(allowed) {
+            set_allowed_fertility(&mut document, guid, allowed.contains(guid))?;
+        }
+        fs::write(&path, document.to_string()).map_err(|error| io_error(&path, error))?;
+    }
+    Ok(())
+}
+
+/// Number and allowed fertilities of every region in the `assets.xml` of the game. It has nearly
+/// 300 MB and is read line by line.
+fn game_fertilities(mut assets: impl BufRead) -> std::io::Result<Vec<(String, Vec<String>)>> {
+    let mut regions: Vec<(String, Vec<String>)> = Vec::new();
+    let (mut line, mut in_region) = (Vec::new(), false);
+    while assets.read_until(b'\n', &mut line)? > 0 {
+        let text = line.trim_ascii();
+        let value = |tag: &[u8]| {
+            let value = text.strip_prefix(tag)?.split(|byte| *byte == b'<').next()?;
+            Some(String::from_utf8_lossy(value).into_owned())
+        };
+        if let Some(template) = value(b"<Template>") {
+            in_region = template == "Region";
+            if in_region {
+                regions.push(Default::default());
+            }
+        } else if in_region && let Some((guid, allowed)) = regions.last_mut() {
+            if guid.is_empty() {
+                *guid = value(b"<GUID>").unwrap_or_default();
+            }
+            allowed.extend(value(b"<Fertility>"));
+        }
+        line.clear();
+    }
+    regions.retain(|(_, allowed)| !allowed.is_empty());
+    Ok(regions)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_lists_of_the_regions_come_from_the_game() {
+        let home = tempfile::tempdir().unwrap();
+        let [shipped, work, assets] =
+            ["shipped", "work", "assets.xml"].map(|name| home.path().join(name));
+        fs::create_dir(&shipped).unwrap();
+        let list = |guids: &[&str]| -> String {
+            let item = |guid: &&str| format!("<Item>\n<Fertility>{guid}</Fertility>\n</Item>\n");
+            let items: String = guids.iter().map(item).collect();
+            format!("<AllowedFertilities>\n{items}</AllowedFertilities>\n")
+        };
+        let file = "5000001 [Neue Welt].xml";
+        let old = format!("<ModOps><ModOp>{}</ModOp></ModOps>", list(&["1", "2"]));
+        fs::write(shipped.join(file), &old).unwrap();
+        let read = || fs::read_to_string(work.join(file)).unwrap();
+
+        fert_restore(&shipped, &work, &assets).unwrap();
+        assert_eq!(read(), old, "without the file of the game");
+
+        let game = format!(
+            "<Asset>\n<Template>Farm</Template>\n<GUID>9</GUID>\n</Asset>\n<Asset>\n\
+             <Template>Region</Template>\n<GUID>5000001</GUID>\n<Asset>\n</Asset>\n{}</Asset>\n",
+            list(&["2", "6250", "6251"])
+        );
+        fs::write(&assets, game).unwrap();
+        fert_restore(&shipped, &work, &assets).unwrap();
+        let document = Document::parse(&read()).unwrap();
+        assert_eq!(allowed_fertilities(&document), ["2", "6250", "6251"]);
+    }
 }

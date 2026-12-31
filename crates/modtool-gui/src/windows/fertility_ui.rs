@@ -13,6 +13,7 @@ use modtool_features::editors::{
     FERTILITY_FIELDS, FERTILITY_GUIDS, FERTILITY_REGION_RIDS, FERTILITY_ROWS, FertilityCheck,
     FertilityChecks, fert_restore, fert_save, fert_update,
 };
+use modtool_features::settings::AppPaths;
 use modtool_tools::beautify::beautify_modops;
 use windows_sys::Win32::Foundation::HWND;
 
@@ -142,7 +143,9 @@ impl FertilityDialog {
             .editor_files
             .as_deref()
             .unwrap_or(Path::new(""));
-        fert_restore(&shipped.join("Fertility"), &self.folder).map_err(|error| error.to_string())
+        let game = AppPaths::new(paths::home(&self.resources)).assets_xml();
+        fert_restore(&shipped.join("Fertility"), &self.folder, &game)
+            .map_err(|error| error.to_string())
     }
 
     /// `FERTUPDATE` (58149): tick what the files contain.
