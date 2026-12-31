@@ -159,10 +159,26 @@ impl VehicleApp {
         )?;
         notes.extend(lint);
 
-        // XMLSAVESHIPYARDS (59173)
+        // XMLSAVESHIPYARDS (59173). A ship of the game in a shipyard list
+        // that is as the game has it stays there: the original takes it out
+        // and puts it back with every save.
+        let as_in_the_game = |yard: &modtool_features::ship::Shipyard| {
+            let node = catalog.record_of(&yard.guid, false);
+            let Some(node) = node.and_then(|record| catalog.node_of(record)) else {
+                return false;
+            };
+            let document = &catalog.document;
+            let ships: Vec<String> = document
+                .descendants_named(node, "Vehicle")
+                .filter_map(|ship| document.text_content(ship))
+                .map(|guid| guid.trim().to_owned())
+                .collect();
+            !is_mod_guid(&ship.guid) && ships == yard.ships
+        };
         let (yard, menu) = self
             .yard
             .as_ref()
+            .filter(|yard| !as_in_the_game(yard))
             .and_then(|yard| yard.placement(&ship.guid))
             .unzip();
         let mut more = String::new();

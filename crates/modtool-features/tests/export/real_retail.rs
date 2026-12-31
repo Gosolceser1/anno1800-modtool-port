@@ -210,7 +210,7 @@ fn real_retail_item_build_mod_end_to_end() {
         .collect();
     assert_eq!(reset_assets, vec!["1400000000"]);
 
-    // --- modinfo.Json: category pattern matches the shipped trigger mod -----
+    // --- modinfo.json: category pattern matches the shipped trigger mod -----
     let modinfo = result.modinfo.as_ref().expect("modinfo written");
     assert_eq!(modinfo.info.mod_id, "modtool_1400001900");
     assert_eq!(

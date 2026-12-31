@@ -54,6 +54,7 @@ impl Resources {
         texts_override: Option<&Path>,
         modtool_dir_override: Option<&Path>,
     ) -> Self {
+        crate::program::timing::mark("files of the program: search begins");
         let bases = candidate_bases();
         let mut paths = Resources::default();
 
@@ -64,6 +65,19 @@ impl Resources {
             if dir.is_dir() {
                 paths.modtool_dir = Some(dir);
             }
+        }
+        // The files that come with the program lie beside it: the folders
+        // res, EditorFiles, local, html and bin (pictures, lists, help).
+        // Nothing else is needed then. A folder "ModTool" beside it with
+        // these folders does as well.
+        if paths.modtool_dir.is_none()
+            && let Ok(program) = std::env::current_exe()
+            && let Some(folder) = program.parent()
+        {
+            let found = [folder.to_path_buf(), folder.join("ModTool")]
+                .into_iter()
+                .find(|folder| folder.join("res").is_dir() && folder.join("EditorFiles").is_dir());
+            paths.modtool_dir = found;
         }
         if paths.modtool_dir.is_none() {
             for base in &bases {
@@ -288,6 +302,7 @@ impl Resources {
     /// The `TEXTFORID` dictionary for the UI language, English when its text
     /// file was not extracted. The running program has one per language.
     pub fn load_texts(&self, lang: Lang) -> Option<GameTexts> {
+        crate::program::timing::mark("texts: begin");
         if !crate::program::paths::uses_home() {
             return self.read_texts(lang);
         }
@@ -380,10 +395,13 @@ fn candidate_bases() -> Vec<PathBuf> {
             push(ancestor.to_path_buf());
         }
     }
-    // Compile-time crate dir: <root>/crates/modtool-gui -> <root>
-    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
-    if let Some(root) = manifest.ancestors().nth(2) {
-        push(root.to_path_buf());
+    // The folder the program was built in, for the tests only: a finished
+    // program must not depend on a folder of the computer that built it.
+    if cfg!(debug_assertions) {
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+        if let Some(root) = manifest.ancestors().nth(2) {
+            push(root.to_path_buf());
+        }
     }
     bases
 }

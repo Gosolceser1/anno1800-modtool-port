@@ -98,7 +98,7 @@ fn build_mod_public_writes_default_modinfo_and_vehicle_skips_build_blocker() {
     assert_eq!(result.folder_name, "_test_ship");
     assert_eq!(result.tag_contents, "[ModTool]\r\nVehicle\r\n");
     assert!(result.modinfo.is_none());
-    assert!(!result.mod_dir.join("modinfo.Json").exists());
+    assert!(!result.mod_dir.join("modinfo.json").exists());
     assert!(!result.files.iter().any(|file| file.contains("modinfo")));
     let model = result.model.as_ref().unwrap();
     assert!(!model.build_blocker_added);

@@ -142,6 +142,7 @@ original that would lose work or show something wrong. Numbers are lines of
 - Public building: a building of the game keeps the trigger of the game until another one is chosen in the window. The original writes "always" into every building it saves (60734), which unlocks buildings from the start that wait for a population (100415, for example).
 - Public building: the number of transporters stays as the game has it. The original writes 1 into every building it saves (60783); the hacienda 6006 and the two research buildings 118938 and 118939 have 2.
 - Public building: "Show decals offshore" shows whether the building has a ground. The original ticks the box for every building on water (60335) and so adds one when it is saved.
+- Ship: a ship of the game whose shipyard list is as the game has it is not taken out of the list and put back (59173-59214); a changed list, another place in it and every new ship are written.
 - Ship: the skins a ship of the game has in the game stay as they are; a skin that is added to it, and every skin of a new ship, is written. The original replaces all skins of a ship with every save, without their ID and unlocked (59685-59687), so that saving the schooner unlocked its two DLC skins 133393 and 133404.
 - Ship: the reset buttons of the five trade limits reset their own field. In the original all five write into the first one (73552 ff.).
 - Ship: changes made in the text editor survive saving.
@@ -184,6 +185,10 @@ original that would lose work or show something wrong. Numbers are lines of
 - "Create icon library" says "Success." when it is done; the original says nothing (52234).
 - "Create icon library" also writes the icons of nine kinds of buildings that the editors open but the groups of the original leave out (38230, 38234): electrifiable farms, the two farms for build permits, the electric and the heated institutions, the cultural buildings of the New World, the Docklands main building and pier, the music pavilion.
 - Started without a console, the program writes its warnings to `warnings.log` in its data folder, new at every start. The original has no such file.
+
+- `modinfo.json` follows the mod loader of today (3.x): `"Version": "1.0.0"` instead of `"1"` (three numbers are asked for), `"IncompatibleIds": []` instead of `[null]` (a list with an entry that is no mod), and `"Anno": 7` in front. The file is named `modinfo.json`, not `modinfo.Json` (68484). Original: `MAKEJSON` 68486-68536 wrote the 2022 form.
+
+- "Show ModTool intro" (About window) is remembered. In the original the switch lives only in the variable `$G_INTRO`, which starts as 1 at every start (38487) and is never read from or written to the settings file, so the mod `ModToolLogo` came back into the game's `mods` folder at every start (43048-43049). The port keeps the choice in `AssetEditor.ini` (`intro=0`) and removes the mod at the start when it is off.
 
 ## Help
 

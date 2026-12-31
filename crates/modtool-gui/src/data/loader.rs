@@ -717,6 +717,7 @@ impl CatalogLoader {
                     events.push(LoaderEvent::Progress(progress));
                 }
                 Ok(LoadMessage::Finished(result)) => {
+                    crate::program::timing::mark("objects of the game: read");
                     events.push(LoaderEvent::Finished(result));
                     finished = true;
                     break;

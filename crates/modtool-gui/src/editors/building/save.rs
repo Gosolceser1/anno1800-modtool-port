@@ -220,10 +220,7 @@ impl BuildingApp {
         }
         let chosen = save_tools::trigger_chosen(&model.trigger, &self.game_trigger);
         let extra_guids: Vec<&str> = if outputs.chain_guid.is_some() {
-            vec![
-                model.description_guid.as_str(),
-                model.chain_guid.as_str(),
-            ]
+            vec![model.description_guid.as_str(), model.chain_guid.as_str()]
         } else {
             vec![model.description_guid.as_str()]
         };

@@ -55,7 +55,7 @@ fn make_json_writes_valid_escaped_metadata() {
         Some(expected_description)
     );
     assert_eq!(info.creator_name, "Author \"A\"");
-    assert_eq!(info.incompatible_ids, vec![None]);
+    assert!(info.incompatible_ids.is_empty());
     assert!(info.mod_dependencies.is_none());
     assert!(info.known_issues.is_none());
     assert!(info.dlc_dependencies.is_none());
@@ -92,7 +92,8 @@ fn make_json_writes_valid_escaped_metadata() {
     );
     assert_eq!(value["ModName"]["Chinese"], "my \"mod\"");
     assert_eq!(value["Description"]["Taiwanese"], expected_description);
-    assert_eq!(value["IncompatibleIds"][0], serde_json::Value::Null);
+    assert_eq!(value["IncompatibleIds"], serde_json::json!([]));
+    assert_eq!(value["Anno"], 7);
     assert_eq!(value["ModDependencies"], serde_json::Value::Null);
     assert_eq!(value["KnownIssues"], serde_json::Value::Null);
     assert_eq!(value["DLCDependencies"], serde_json::Value::Null);
@@ -138,8 +139,8 @@ fn write_modinfo_file_and_safe_name() {
         &dictionary(&[("1400000600", "Test")]),
     )
     .unwrap();
-    let report = write_modinfo_file(temp.path(), &info, "modinfo.Json").unwrap();
-    assert_eq!(report.path, temp.path().join("modinfo.Json"));
+    let report = write_modinfo_file(temp.path(), &info, "modinfo.json").unwrap();
+    assert_eq!(report.path, temp.path().join("modinfo.json"));
     assert!(report.bytes > 0);
     let parsed = ModInfo::from_json(&read_text(&report.path)).unwrap();
     assert_eq!(parsed, info);
@@ -153,7 +154,7 @@ fn write_modinfo_file_and_safe_name() {
     }
     // Empty name falls back to the original file name.
     let report = write_modinfo_file(temp.path(), &info, "").unwrap();
-    assert_eq!(report.path, temp.path().join("modinfo.Json"));
+    assert_eq!(report.path, temp.path().join("modinfo.json"));
 }
 
 #[test]
@@ -161,13 +162,13 @@ fn modinfo_roundtrips_shipped_zzz_trigger_file() {
     let Some(app) = real_app_dir() else {
         return;
     };
-    let shipped = app.join("res/zzzTrigger/modinfo.Json");
+    let shipped = app.join("res/zzzTrigger/modinfo.json");
     if !shipped.is_file() {
         return;
     }
     let text = read_text(&shipped);
     let parsed =
-        ModInfo::from_json(&text).expect("shipped modinfo.Json must parse with the port model");
+        ModInfo::from_json(&text).expect("shipped modinfo.json must parse with the port model");
     assert_eq!(parsed.version, "1");
     assert_eq!(parsed.mod_id, "modtool_1400000012");
     assert_eq!(parsed.mod_name.english, "salama_die_seherin");
@@ -213,7 +214,7 @@ fn make_json_on_shipped_zzz_trigger_assets() {
         Some("Register Trigger,Emergency Unlock")
     );
     assert_eq!(modops_of(&document).len(), 2);
-    // The shipped modinfo.Json format (same keys/null layout) parses and the
+    // The shipped modinfo.json format (same keys/null layout) parses and the
     // generated document has the same schema.
     let generated: serde_json::Value = serde_json::from_str(&info.to_json().unwrap()).unwrap();
     for key in [

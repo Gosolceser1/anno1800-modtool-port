@@ -36,7 +36,7 @@ fn build_mod_factory_full_pipeline_creates_complete_folder() {
     for expected in [
         "data/config/export/main/asset/assets.xml",
         "modtool.tag",
-        "modinfo.Json",
+        "modinfo.json",
         "data/modgraphics/icons/icon_test_factory.png",
         "data/graphics/test/model.cfg",
         "data/graphics/test/model.ifo",
@@ -496,8 +496,8 @@ fn build_mod_factory_full_pipeline_creates_complete_folder() {
 
     // --- MAKEJSON ---------------------------------------------------------
     let modinfo = result.modinfo.as_ref().expect("modinfo report");
-    assert_eq!(modinfo.path, result.mod_dir.join("modinfo.Json"));
-    assert_eq!(modinfo.info.version, "1");
+    assert_eq!(modinfo.path, result.mod_dir.join("modinfo.json"));
+    assert_eq!(modinfo.info.version, "1.0.0");
     assert_eq!(modinfo.info.mod_id, "modtool_1400001000_1400001001");
     // OBJTOLANGDICT maps the chain GUID to the object name, so the description
     // of a chain-carrying mod lists the object name twice (legacy behavior).
@@ -512,7 +512,7 @@ fn build_mod_factory_full_pipeline_creates_complete_folder() {
     assert_eq!(modinfo.info.mod_name.english, "test_factory_aw");
     assert_eq!(modinfo.info.creator_name, "Test Author");
     let parsed_json: serde_json::Value = serde_json::from_str(&read_text(&modinfo.path))
-        .expect("generated modinfo.Json is valid JSON");
+        .expect("generated modinfo.json is valid JSON");
     assert_eq!(parsed_json["ModID"], "modtool_1400001000_1400001001");
     assert_eq!(
         parsed_json["Category"]["German"],
@@ -544,7 +544,7 @@ fn build_mod_factory_full_pipeline_creates_complete_folder() {
         .unwrap(),
         fs::read(&assets_path).unwrap()
     );
-    assert!(install.target.join("modinfo.Json").is_file());
+    assert!(install.target.join("modinfo.json").is_file());
     assert!(
         install
             .target

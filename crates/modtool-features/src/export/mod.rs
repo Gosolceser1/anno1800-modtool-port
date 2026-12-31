@@ -82,7 +82,7 @@ pub const MODTOOL_TAG_FILE: &str = "modtool.tag";
 /// and the shipped mods use this exact spelling; Windows resolves it
 /// case-insensitively as `modinfo.json`.  [`ModInfoRequest::file_name`] can
 /// override it.
-pub const MODINFO_FILE_NAME: &str = "modinfo.Json";
+pub const MODINFO_FILE_NAME: &str = "modinfo.json";
 
 /// `$G_BASEGUIDLOWEST` / `$G_BASEGUID` default (38957–38958).
 pub const BASE_GUID_LOWEST: u32 = 1_400_000_000;

@@ -1212,8 +1212,14 @@ fn unchanged_factory_keeps_its_chain() {
     app.test_set_picker_result("1010196");
     app.test_click("$BTTIER1_1");
     let xml = exported_xml(&mut app);
-    assert!(xml.contains("<Template>ProductionChain</Template>"), "{xml}");
-    assert!(xml.contains("GUID=\"501254\"") || xml.contains("GUID='501254'"), "{xml}");
+    assert!(
+        xml.contains("<Template>ProductionChain</Template>"),
+        "{xml}"
+    );
+    assert!(
+        xml.contains("GUID=\"501254\"") || xml.contains("GUID='501254'"),
+        "{xml}"
+    );
 }
 
 #[test]
@@ -1255,7 +1261,10 @@ fn unchanged_factory_without_chain_writes_no_chain_or_trigger() {
             !xml.contains("<Template>ProductionChain</Template>"),
             "{guid}: {xml}"
         );
-        assert!(!xml.contains("<Template>Trigger</Template>"), "{guid}: {xml}");
+        assert!(
+            !xml.contains("<Template>Trigger</Template>"),
+            "{guid}: {xml}"
+        );
         assert!(
             !xml.contains("GUID=\"130248\"") && !xml.contains("GUID='130248'"),
             "{guid}: {xml}"
@@ -1273,7 +1282,10 @@ fn unchanged_factory_without_chain_writes_no_chain_or_trigger() {
     app.test_set_picker_result("1010196");
     app.test_click("$BTTIER1_1");
     let xml = exported_xml(&mut app);
-    assert!(xml.contains("<Template>ProductionChain</Template>"), "{xml}");
+    assert!(
+        xml.contains("<Template>ProductionChain</Template>"),
+        "{xml}"
+    );
     assert!(xml.contains("<Building>1010289</Building>"), "{xml}");
     assert!(xml.contains("<Template>Trigger</Template>"), "{xml}");
     let Some(mut app) = real_factory_app("1010289") else {

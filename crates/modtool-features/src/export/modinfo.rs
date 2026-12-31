@@ -149,9 +149,17 @@ impl ModInfo {
             .collect::<Result<_, _>>()?;
         let field = |name: &str, value: String| format!("\t\"{name}\": {value}");
         let fields = [
+            // Anno 1800, for the mod loader and the tools around it.
+            field("Anno", "7".to_owned()),
             field("Version", serde_json::to_string(&self.version)?),
             field("ModID", serde_json::to_string(&self.mod_id)?),
-            format!("\t\"IncompatibleIds\": [\n  {}]", ids.join(",")),
+            // The original wrote `[null]`, a list with an entry that is no
+            // mod; a list without entries says what was meant.
+            if ids.is_empty() {
+                field("IncompatibleIds", "[]".to_owned())
+            } else {
+                format!("\t\"IncompatibleIds\": [\n  {}]", ids.join(","))
+            },
             field(
                 "ModDependencies",
                 serde_json::to_string(&self.mod_dependencies)?,
@@ -213,7 +221,9 @@ pub struct ModInfoRequest {
 }
 
 /// Default `Version` string of `MAKEJSON` (68448).
-pub const MODINFO_VERSION: &str = "1";
+/// The original wrote `"1"`; the mod loader asks for three numbers
+/// (`MAJOR.Minor.patch`) and its checking tools refuse anything else.
+pub const MODINFO_VERSION: &str = "1.0.0";
 
 /// Build the `modinfo.Json` model from an `assets.xml` document (`MAKEJSON`,
 /// 68444–68538).
@@ -303,7 +313,7 @@ pub(super) fn build_modinfo_from_document(
     Ok(ModInfo {
         version: version.to_owned(),
         mod_id,
-        incompatible_ids: vec![None],
+        incompatible_ids: Vec::new(),
         mod_dependencies: None,
         category: ModInfoLanguageMap::uniform(category),
         mod_name: ModInfoLanguageMap::uniform(mod_name.to_owned()),

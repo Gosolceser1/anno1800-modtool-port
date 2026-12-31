@@ -117,7 +117,7 @@ fn plan_export_reports_names_paths_and_duplicates() {
         Some(plan.mod_dir.join("data/graphics/test/model.ifo"))
     );
     assert_eq!(plan.language_dir, plan.mod_dir.join(MOD_GUI_DIR));
-    assert_eq!(plan.modinfo_path, Some(plan.mod_dir.join("modinfo.Json")));
+    assert_eq!(plan.modinfo_path, Some(plan.mod_dir.join("modinfo.json")));
     assert_eq!(plan.install_path, None);
     // Duplicate scan covers the asset GUID and description GUID; the plan uses
     // the GUIDs already present in the save document.

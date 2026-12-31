@@ -208,13 +208,7 @@ fn a_changed_ship_of_the_game_is_replaced() {
     let file = Export::write(&mut app, &path("unchanged.xml"));
     // The ship and its place in the shipyard. Its two skins stay as the game
     // has them.
-    let expected = [
-        ("Replace", "100438"),
-        ("add", "1010520"),
-        ("remove", "1010520"),
-        ("addprevsibling", "1010520"),
-    ]
-    .map(|(kind, guid)| (kind.to_owned(), guid.to_owned()));
+    let expected = [("Replace", "100438")].map(|(kind, guid)| (kind.to_owned(), guid.to_owned()));
     assert_eq!(file.operations(), expected);
     let first = file.0.select("/ModOps/ModOp")[0];
     assert_eq!(file.0.attr(first, "Path").as_deref(), Some("/"));
@@ -224,7 +218,6 @@ fn a_changed_ship_of_the_game_is_replaced() {
         "<ModToolVersion>24.10.2022</ModToolVersion>",
         "<ModToolAuthor>",
         "<ModToolTrigger>",
-        "<ModToolMenu>1010520;1004380;",
     ] {
         assert!(xml.contains(part), "{part} is missing in {xml}");
     }

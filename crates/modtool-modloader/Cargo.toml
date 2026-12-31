@@ -1,0 +1,9 @@
+[package]
+name = "modtool-modloader"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "What the game's mod loader does with the ModOps of a mod, in memory"
+
+[dependencies]
