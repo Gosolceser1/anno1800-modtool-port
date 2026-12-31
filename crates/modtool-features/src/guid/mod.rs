@@ -61,6 +61,17 @@ pub enum GuidManagerError {
     Guid(#[from] GuidError),
 }
 
+use modtool_core::xml::XmlFileError;
+
+impl From<XmlFileError> for GuidManagerError {
+    fn from(error: XmlFileError) -> Self {
+        match error {
+            XmlFileError::Io(path, source) => Self::Io { path, source },
+            XmlFileError::Xml(path, source) => Self::Xml { path, source },
+        }
+    }
+}
+
 mod double;
 mod regions;
 mod release;

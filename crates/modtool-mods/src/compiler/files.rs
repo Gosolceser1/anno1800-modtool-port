@@ -1,5 +1,7 @@
 //! Reads and writes the files of a mod
 
+use modtool_core::files::sorted_entries;
+
 use super::*;
 
 /// Compile a project directory and write the ready mod folder (no overwrite).
@@ -35,30 +37,6 @@ pub(super) fn relative_path(raw: &str) -> Result<PathBuf, CompileError> {
     Ok(validate_relative(raw)?.as_path())
 }
 
-fn read_sorted_entries(dir: &Path) -> Result<Vec<(String, PathBuf)>, CompileError> {
-    let mut entries = Vec::new();
-    let read = fs::read_dir(dir).map_err(|source| CompileError::Io {
-        path: dir.to_path_buf(),
-        source,
-    })?;
-    for entry in read {
-        let entry = entry.map_err(|source| CompileError::Io {
-            path: dir.to_path_buf(),
-            source,
-        })?;
-        let file_name = entry.file_name();
-        let Some(name) = file_name.to_str() else {
-            return Err(CompileError::UnsafeEntry {
-                path: format!("{}/{}", dir.display(), file_name.to_string_lossy()),
-                reason: "file name is not valid UTF-8".to_owned(),
-            });
-        };
-        entries.push((name.to_owned(), entry.path()));
-    }
-    entries.sort_by(|a, b| a.0.cmp(&b.0));
-    Ok(entries)
-}
-
 fn is_xml_file(path: &Path) -> bool {
     path.extension()
         .and_then(|extension| extension.to_str())
@@ -71,7 +49,7 @@ pub(super) fn scan_fragments(
     recursive: bool,
     out: &mut Vec<(String, PathBuf)>,
 ) -> Result<(), CompileError> {
-    for (name, path) in read_sorted_entries(dir)? {
+    for (name, path) in sorted_entries(dir)? {
         let rel = if prefix.is_empty() {
             name.clone()
         } else {
@@ -125,7 +103,7 @@ pub(super) fn walk_resources(
     prefix: &str,
     out: &mut Vec<CompiledResource>,
 ) -> Result<(), CompileError> {
-    for (name, path) in read_sorted_entries(dir)? {
+    for (name, path) in sorted_entries(dir)? {
         let rel = format!("{prefix}/{name}");
         let safe = validate_relative(&rel)?;
         let meta = fs::symlink_metadata(&path).map_err(|source| CompileError::Io {

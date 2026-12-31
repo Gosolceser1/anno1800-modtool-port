@@ -2,6 +2,7 @@
 
 use super::*;
 use modtool_core::autoit::reaches_own_guids;
+use modtool_core::xml::read_xml_document;
 use modtool_core::xml::text_of;
 
 /// Result of [`GameTextDictionary::load_game_texts_xml`].
@@ -70,8 +71,7 @@ impl GameTextDictionary {
         &mut self,
         path: &Path,
     ) -> Result<GameTextXmlRead, TranslationError> {
-        let bytes = read_required_bytes(path)?;
-        let document = parse_document_bytes(path, &bytes)?;
+        let document = read_document(path)?;
         let mut containers = Vec::new();
         if let Some(root) = document.root_element()
             && document.name(root) == Some("Texts")
@@ -808,8 +808,7 @@ pub fn add_gui_text(
     for language in Language::ALL {
         let path = gui_dir.join(language.text_file_name());
         let bytes = if path.exists() {
-            let bytes = fs::read(&path).map_err(|source| io_error(&path, source))?;
-            let mut document = parse_document_bytes(&path, &bytes)?;
+            let mut document = read_xml_document(&path)?;
             let modops = ensure_modops(&mut document, &path)?;
             replaced_entries += remove_modop_text_entries(&mut document, guid, &path)?;
             for modop in modops {
@@ -852,8 +851,7 @@ pub fn remove_gui_text(
             report.missing_files.push(path);
             continue;
         }
-        let bytes = fs::read(&path).map_err(|source| io_error(&path, source))?;
-        let mut document = parse_document_bytes(&path, &bytes)?;
+        let mut document = read_xml_document(&path)?;
         let removed = remove_modop_text_entries(&mut document, guid, &path)?;
         if removed > 0 {
             report.removed_entries += removed;

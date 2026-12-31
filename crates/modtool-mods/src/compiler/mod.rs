@@ -41,6 +41,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use modtool_core::asset_xml::{Document, NodeId, XmlError};
+use modtool_core::files::SortedDirError;
 use modtool_core::path::SafeRelativePath;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -538,4 +539,16 @@ pub enum CompileError {
     WrapStructure(String),
     #[error("comment text {0:?} cannot be represented as an XML comment")]
     InvalidComment(String),
+}
+
+impl From<SortedDirError> for CompileError {
+    fn from(error: SortedDirError) -> Self {
+        match error {
+            SortedDirError::Io(path, source) => Self::Io { path, source },
+            SortedDirError::InvalidName(path) => Self::UnsafeEntry {
+                path,
+                reason: "file name is not valid UTF-8".to_owned(),
+            },
+        }
+    }
 }

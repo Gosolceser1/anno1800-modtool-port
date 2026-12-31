@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::collections::HashSet;
 use std::fs;
 use std::io::Write;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use modtool_core::asset_xml::{Document, NodeId, NodeKind, XmlError};
@@ -141,14 +141,6 @@ pub fn translate_text(translator: &HashMap<String, String>, guid: &str) -> Strin
     translator.get(guid).cloned().unwrap_or_default()
 }
 
-/// Parse bytes with the tolerant DOM and attach `path` to errors.
-pub fn parse_document_bytes(path: &Path, bytes: &[u8]) -> Result<Document, ToolsError> {
-    Document::parse_bytes(bytes).map_err(|source| ToolsError::XmlFile {
-        path: path.to_path_buf(),
-        source,
-    })
-}
-
 /// Reject a document that the tolerant parser could only recover with
 /// diagnostics. Operations whose C# implementation treated a load failure as a
 /// control-flow outcome (`AddModToPck` ERR1, Compose's language-file catch,
@@ -273,27 +265,6 @@ pub fn ensure_output_not_input(output: &Path, inputs: &[&Path]) -> Result<(), To
     Ok(())
 }
 
-/// Lexically normalize a path to an absolute path (no filesystem access).
-pub fn absolute_lexical(path: &Path) -> Option<PathBuf> {
-    if path.as_os_str().is_empty() {
-        return None;
-    }
-    let absolute = std::path::absolute(path).ok()?;
-    let mut normalized = PathBuf::new();
-    for component in absolute.components() {
-        match component {
-            Component::Prefix(prefix) => normalized.push(prefix.as_os_str()),
-            Component::RootDir => normalized.push(Component::RootDir.as_os_str()),
-            Component::CurDir => {}
-            Component::ParentDir => {
-                normalized.pop();
-            }
-            Component::Normal(part) => normalized.push(part),
-        }
-    }
-    Some(normalized)
-}
-
 /// `true` when `inner` equals `outer` or lies beneath it. Checks both lexical
 /// normalization and canonical paths.
 pub fn path_is_within(inner: &Path, outer: &Path) -> bool {
@@ -315,32 +286,6 @@ pub fn path_is_within(inner: &Path, outer: &Path) -> bool {
 // ---------------------------------------------------------------------------
 // C# line and text helpers
 // ---------------------------------------------------------------------------
-
-/// Split text the way `File.ReadAllLines` does: strip a leading UTF-8 BOM,
-/// split on CRLF, LF or a lone CR, and do not add a trailing empty line for a
-/// final newline.
-pub fn read_csharp_lines(text: &str) -> Vec<String> {
-    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-    let mut lines = Vec::new();
-    let mut current = String::new();
-    let mut characters = text.chars().peekable();
-    while let Some(character) = characters.next() {
-        match character {
-            '\r' => {
-                if characters.peek() == Some(&'\n') {
-                    characters.next();
-                }
-                lines.push(std::mem::take(&mut current));
-            }
-            '\n' => lines.push(std::mem::take(&mut current)),
-            other => current.push(other),
-        }
-    }
-    if !current.is_empty() {
-        lines.push(current);
-    }
-    lines
-}
 
 /// `File.AppendAllText` with CRLF lines.
 pub fn append_csharp_lines(path: &Path, lines: &[String]) -> Result<(), ToolsError> {
@@ -419,38 +364,6 @@ pub fn all_comment_nodes(document: &Document) -> Vec<NodeId> {
         .into_iter()
         .filter(|&node| document.node_kind(node) == Some(NodeKind::Comment))
         .collect()
-}
-
-/// C# `XmlNode.InnerText` as produced by `XmlDocument.Load` with the default
-/// `PreserveWhitespace = false`: concatenates text/CDATA descendants while
-/// ignoring whitespace-only text nodes (which the C# DOM removed on load).
-/// Comments and processing instructions are excluded. For a Text or CData node
-/// the node's own value is returned.
-pub fn csharp_inner_text(document: &Document, node: NodeId) -> String {
-    let mut text = String::new();
-    match document.node_kind(node) {
-        Some(NodeKind::Text) | Some(NodeKind::CData) => {
-            text.push_str(&document.text_content(node).unwrap_or_default());
-        }
-        Some(NodeKind::Element) => {
-            for descendant in document.descendants(node) {
-                match document.node_kind(descendant) {
-                    Some(NodeKind::Text) => {
-                        let value = document.text_content(descendant).unwrap_or_default();
-                        if !is_insignificant_whitespace(&value) {
-                            text.push_str(&value);
-                        }
-                    }
-                    Some(NodeKind::CData) => {
-                        text.push_str(&document.text_content(descendant).unwrap_or_default());
-                    }
-                    _ => {}
-                }
-            }
-        }
-        _ => {}
-    }
-    text
 }
 
 /// C# `element.InnerXml.Contains(needle)` approximation for checks against
@@ -637,21 +550,6 @@ pub fn import_node(
         }
         _ => Ok(None),
     }
-}
-
-/// Import all children of `source_parent` into `target_parent`.
-pub fn import_children(
-    target: &mut Document,
-    source: &Document,
-    source_parent: NodeId,
-    target_parent: NodeId,
-) -> Result<(), XmlError> {
-    for child in source.children(source_parent) {
-        if let Some(cloned) = import_node(target, source, child)? {
-            target.append_child(target_parent, cloned)?;
-        }
-    }
-    Ok(())
 }
 
 /// Find a file in `dir` matching a Windows `Directory.GetFiles` pattern of the
@@ -901,4 +799,7 @@ pub struct InsertedComments {
 
 // Shared dictionary/property readers from the AssetSplit port. AssetFix and
 // WatchDog use the same `//Texts/Text` / `InnerText == "0"` rules.
+pub use modtool_anno::legacy_split::{
+    absolute_lexical, csharp_inner_text, import_children, split_csharp_lines,
+};
 pub use modtool_anno::legacy_split::{read_property_names, read_translator};

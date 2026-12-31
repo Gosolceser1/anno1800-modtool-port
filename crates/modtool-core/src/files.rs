@@ -2,7 +2,7 @@
 
 use std::fs;
 use std::io::{self, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Writes a file through a temporary neighbour, so a crash or a full disk leaves the old one.
@@ -27,6 +27,32 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
         let _ = fs::remove_file(&temporary);
     }
     result
+}
+
+/// Error from [`sorted_entries`].
+#[derive(Debug)]
+pub enum SortedDirError {
+    /// Reading the directory or one of its entries failed.
+    Io(PathBuf, io::Error),
+    /// An entry name is not valid UTF-8.
+    InvalidName(String),
+}
+
+/// Read a directory as `(file name, path)` pairs sorted by name.
+pub fn sorted_entries(dir: &Path) -> Result<Vec<(String, PathBuf)>, SortedDirError> {
+    let io = |source| SortedDirError::Io(dir.to_path_buf(), source);
+    let mut entries: Vec<(String, PathBuf)> = fs::read_dir(dir)
+        .map_err(io)?
+        .map(|entry| {
+            let entry = entry.map_err(io)?;
+            let name = entry.file_name().into_string().map_err(|name| {
+                SortedDirError::InvalidName(format!("{}/{}", dir.display(), name.to_string_lossy()))
+            })?;
+            Ok((name, entry.path()))
+        })
+        .collect::<Result<_, _>>()?;
+    entries.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(entries)
 }
 
 /// Whether an entry of a folder is a file, links followed like `Path::is_file`. Windows tells it
@@ -75,6 +101,19 @@ mod tests {
         copy_tree(&from, &to).unwrap();
         copy_tree(&from, &to).unwrap();
         assert_eq!(fs::read(to.join("a/b.txt")).unwrap(), b"two");
+    }
+
+    #[test]
+    fn sorted_entries_reads_names_in_order() {
+        let folder = tempfile::tempdir().unwrap();
+        fs::write(folder.path().join("b"), b"").unwrap();
+        fs::write(folder.path().join("a"), b"").unwrap();
+        let names: Vec<String> = sorted_entries(folder.path())
+            .unwrap()
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect();
+        assert_eq!(names, ["a", "b"]);
     }
 
     #[test]

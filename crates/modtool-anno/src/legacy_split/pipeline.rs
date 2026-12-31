@@ -1,5 +1,7 @@
 //! "The run itself."
 
+use modtool_core::xml::read_xml_document;
+
 use super::*;
 
 /// Run the full legacy pipeline, reading `options.source.assets` from disk.
@@ -41,10 +43,10 @@ fn run_pipeline(
         return Err(LegacySplitError::MissingSource(texts.clone()));
     }
     let templates = options.templates.load()?;
-    let templates_doc = load_document(&options.source.templates)?;
-    let properties_doc = load_document(&options.source.properties)?;
+    let templates_doc = read_xml_document(&options.source.templates)?;
+    let properties_doc = read_xml_document(&options.source.properties)?;
     let translator = match &options.source.texts {
-        Some(path) => read_translator(&load_document(path)?),
+        Some(path) => read_translator(&read_xml_document(path)?),
         None => HashMap::new(),
     };
     let property_names = read_property_names(&properties_doc);
@@ -331,7 +333,7 @@ impl Pipeline<'_> {
         defaults: &HashMap<String, NodeId>,
     ) -> Result<(bool, Vec<String>), LegacySplitError> {
         let path = self.out.join(file_name);
-        let document = load_document(&path)?;
+        let document = read_xml_document(&path)?;
         let skipped = |reason: &str| {
             let warning = format!("{file_name}: {reason}; template merge skipped");
             Ok((false, vec![warning]))
@@ -436,7 +438,7 @@ impl Pipeline<'_> {
                 continue;
             }
             let derived_path = self.out.join(BASE_ASSET_FOLDER).join(&file_name);
-            let derived = load_document(&derived_path)?;
+            let derived = read_xml_document(&derived_path)?;
             let Some(root) = derived.root_element() else {
                 self.warn(format!(
                     "{file_name}: raw BaseAssetGUID file has no root element; not fixed"
@@ -487,9 +489,9 @@ impl Pipeline<'_> {
                 done += 1;
                 progress::report("", &file_name, done, total);
                 let derived_path = self.out.join(BASE_ASSET_FOLDER).join(&file_name);
-                let derived = load_document(&derived_path)?;
+                let derived = read_xml_document(&derived_path)?;
                 let base_path = self.out.join(&base_file);
-                let mut base = load_document(&base_path)?;
+                let mut base = read_xml_document(&base_path)?;
                 let report = fix_file(&mut base, &derived)?;
                 for warning in report.warnings {
                     self.warn(format!("{file_name}: {warning}"));
@@ -526,7 +528,7 @@ impl Pipeline<'_> {
         let collect = self.collection_path.is_some();
         let formatted = parallel(&names, "Formatting...", |name| {
             let path = self.out.join(name);
-            let mut document = load_document(&path)?;
+            let mut document = read_xml_document(&path)?;
             let report = format_document(
                 &mut document,
                 self.options.comments,

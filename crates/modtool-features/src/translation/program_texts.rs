@@ -53,8 +53,7 @@ impl GuiTranslations {
 
     /// Open an existing GUI translation file without creating it.
     pub fn load(path: &Path) -> Result<Self, TranslationError> {
-        let bytes = read_required_bytes(path)?;
-        let document = parse_document_bytes(path, &bytes)?;
+        let document = read_document(path)?;
         require_root(&document, path, "Translations")?;
         let entries = build_gui_entries(&document);
         Ok(Self {
@@ -360,8 +359,7 @@ pub fn create_language_xml(
         });
     }
 
-    let target_bytes = read_required_bytes(target)?;
-    let mut document = parse_document_bytes(target, &target_bytes)?;
+    let mut document = read_document(target)?;
     let root = require_root(&document, target, "Translations")?;
     if is_bare_translations(&document, root) {
         write_text(target, &render_translations_from_guis(&seed_guis))?;

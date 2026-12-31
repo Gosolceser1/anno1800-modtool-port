@@ -93,6 +93,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use modtool_core::asset_xml::{Document, NodeId, NodeKind, XmlError};
 use modtool_core::path::{SafePathError, SafeRelativePath};
+use modtool_core::xml::XmlFileError;
 use modtool_tools::pretty::serialize_pretty;
 use thiserror::Error;
 
@@ -199,6 +200,15 @@ fn xml_edit(path: &Path, source: XmlError) -> TranslationError {
     TranslationError::XmlEdit {
         path: path.to_path_buf(),
         source,
+    }
+}
+
+impl From<XmlFileError> for TranslationError {
+    fn from(error: XmlFileError) -> Self {
+        match error {
+            XmlFileError::Io(path, source) => Self::Io { path, source },
+            XmlFileError::Xml(path, source) => Self::Xml { path, source },
+        }
     }
 }
 

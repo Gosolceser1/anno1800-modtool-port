@@ -526,7 +526,7 @@ pub struct SplinePoint {
 pub fn parse_splines_text(
     text: &str,
 ) -> Result<(String, String, String, Vec<SplinePoint>), ToolsError> {
-    let lines = crate::common::read_csharp_lines(text);
+    let lines = crate::common::split_csharp_lines(text);
     let Some(header) = lines.first() else {
         return Err(ToolsError::data(None, "splines.txt is empty"));
     };

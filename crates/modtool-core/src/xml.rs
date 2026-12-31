@@ -1,6 +1,10 @@
 //! Small XML helpers shared by the crates that read and patch asset XML.
 
-use crate::asset_xml::{Document, NodeId};
+use std::path::{Path, PathBuf};
+
+use thiserror::Error;
+
+use crate::asset_xml::{Document, NodeId, XmlError};
 
 /// Push XML element text escaping (`&`, `<`, `>`).
 pub fn push_escaped_text(out: &mut String, text: &str) {
@@ -55,6 +59,23 @@ pub fn push_escaped_attribute(out: &mut String, text: &str) {
     }
 }
 
+/// Error from [`read_xml_document`], before a caller maps it to its own enum.
+#[derive(Debug, Error)]
+pub enum XmlFileError {
+    /// Reading the file failed.
+    #[error("I/O error for {}: {}", .0.display(), .1)]
+    Io(PathBuf, #[source] std::io::Error),
+    /// Parsing the file failed.
+    #[error("XML error in {}: {}", .0.display(), .1)]
+    Xml(PathBuf, #[source] XmlError),
+}
+
+/// Read and tolerantly parse an XML file.
+pub fn read_xml_document(path: &Path) -> Result<Document, XmlFileError> {
+    let bytes = std::fs::read(path).map_err(|source| XmlFileError::Io(path.into(), source))?;
+    Document::parse_bytes(&bytes).map_err(|source| XmlFileError::Xml(path.into(), source))
+}
+
 /// Text content of a node, owned (entities decoded by the DOM).
 pub fn text_of(document: &Document, node: NodeId) -> String {
     document
@@ -94,6 +115,8 @@ mod tests {
             Some("x")
         );
         assert_eq!(child_text_nonempty(&document, root, "C"), None);
+        let missing = read_xml_document(Path::new("definitely-not-there.xml"));
+        assert!(matches!(missing, Err(XmlFileError::Io(..))));
         assert_eq!(escape_xml_text("a&<>"), "a&amp;&lt;&gt;");
         assert_eq!(escape_xml_attr("a\t\r\n\""), "a&#x9;&#xD;&#xA;&quot;");
         let mut out = String::new();

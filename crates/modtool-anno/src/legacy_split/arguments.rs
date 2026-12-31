@@ -57,7 +57,7 @@ pub fn bundled_used_templates() -> Vec<String> {
 
 /// `File.ReadAllLines` semantics: strips a UTF-8 BOM, splits on CRLF, LF or
 /// lone CR, and does not add an empty line for a trailing newline.
-pub(super) fn split_csharp_lines(text: &str) -> Vec<String> {
+pub fn split_csharp_lines(text: &str) -> Vec<String> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut lines = Vec::new();
     let mut current = String::new();

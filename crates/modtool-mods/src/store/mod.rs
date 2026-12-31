@@ -38,6 +38,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use modtool_core::files::SortedDirError;
 use modtool_core::path::SafeRelativePath;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -335,6 +336,18 @@ pub enum StoreError {
     #[cfg(test)]
     #[error("injected test failure at point {0}")]
     InjectedFailure(u8),
+}
+
+impl From<SortedDirError> for StoreError {
+    fn from(error: SortedDirError) -> Self {
+        match error {
+            SortedDirError::Io(path, source) => Self::Io { path, source },
+            SortedDirError::InvalidName(path) => Self::UnsafeEntry {
+                path,
+                reason: "file name is not valid UTF-8".to_owned(),
+            },
+        }
+    }
 }
 
 /// A destination root (`<game>/mods` or any explicit directory) that installs

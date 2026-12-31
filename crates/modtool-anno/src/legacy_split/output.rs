@@ -77,7 +77,7 @@ pub fn validate_output_root(
 
 /// Make a path absolute and resolve `.` / `..` without touching the
 /// filesystem (symlinks are checked separately in [`validate_output_root`]).
-fn absolute_lexical(path: &Path) -> Option<PathBuf> {
+pub fn absolute_lexical(path: &Path) -> Option<PathBuf> {
     if path.as_os_str().is_empty() {
         return None;
     }

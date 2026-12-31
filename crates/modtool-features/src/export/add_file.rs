@@ -1,5 +1,7 @@
 //! Adds a second ModOps file to a mod (`XMLADDFILE` 57266).
 
+use modtool_core::xml::read_xml_document;
+
 use super::*;
 
 /// Report of [`add_file_documents`] / [`add_file`] (`XMLADDFILE`, 57266–57321).
@@ -294,7 +296,7 @@ pub(super) fn add_effect_lists(
         let Some(file) = find_t_all_wrapper(&folder, &guid, true) else {
             continue;
         };
-        let patch = parse_document_bytes(&file, &read_bytes(&file)?)?;
+        let patch = read_xml_document(&file)?;
         let name = patch
             .descendants_named(patch.root(), "Standard")
             .find_map(|standard| patch.child_text(standard, "Name"));
