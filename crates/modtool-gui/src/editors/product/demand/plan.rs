@@ -152,7 +152,7 @@ pub fn build_demand_data_plan(
         let inputs = game.as_ref()?.inputs(population);
         inputs.iter().find(|input| input.product.trim() == product)
     };
-    let mut flagged = [false; 13];
+    let mut flagged = [false; POPULATION_GUIDS.len()];
     let mut ops = Vec::new();
     let mut listed: Vec<String> = Vec::new();
     for population in populations {

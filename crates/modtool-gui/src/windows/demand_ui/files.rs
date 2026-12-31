@@ -167,6 +167,15 @@ pub struct PopulationCopyReport {
     pub source_missing: bool,
 }
 
+/// The house of the artistas beside the houses of ModTool.
+fn add_artista_house(population: &Path) -> Result<(), String> {
+    let path = population.join(ARTISTA_HOUSE_FILE);
+    if path.exists() {
+        return Ok(());
+    }
+    write_atomic(&path, ARTISTA_HOUSE.as_bytes())
+}
+
 /// `If Not FileExists($APPTEMP & "population") Then DirCopy($G_APPDIR &
 /// "\Population", $APPTEMP & "Population", 1)` (75028).
 ///
@@ -187,6 +196,7 @@ pub fn ensure_population_copy(layout: &DemandLayout) -> Result<PopulationCopyRep
                 existing.display()
             ));
         }
+        add_artista_house(&existing)?;
         return Ok(PopulationCopyReport {
             copied: false,
             destination: existing,
@@ -221,6 +231,7 @@ pub fn ensure_population_copy(layout: &DemandLayout) -> Result<PopulationCopyRep
         let _ = fs::remove_dir_all(&destination);
         return Err(error);
     }
+    add_artista_house(&destination)?;
     modtool_features::buildmenu::write_game_demands(
         &layout.editor_files(),
         &layout.working_demands_path(),

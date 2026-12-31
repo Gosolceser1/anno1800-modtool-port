@@ -67,7 +67,7 @@ impl ItemApp {
 
     /// `GETBOTHNEEDS`
     pub(super) fn needs(&self, kind: usize) -> Vec<String> {
-        needs_for_index(&demand_layout(&self.resources), kind)
+        needs_for_index(&demand_layout(&self.resources), POPULATION_OF_KIND[kind])
             .map(|needs| needs.both())
             .unwrap_or_default()
     }
@@ -127,7 +127,7 @@ impl ItemApp {
         );
         self.tools()
             .choose(&Choice {
-                title: &self.text_for(NEED_POPULATION_GUIDS[kind]),
+                title: &self.text_for(NEED_POPULATION_GUIDS[POPULATION_OF_KIND[kind]]),
                 subtitle: &subtitle,
                 numsel: count.map_or(1000, |count| count as i32),
                 checkboxes: true,
@@ -152,7 +152,7 @@ impl ItemApp {
     pub(super) fn show_needs(&mut self, kind: usize) {
         let needs = self.needs(kind);
         self.tools().choose(&Choice {
-            title: &self.text_for(NEED_POPULATION_GUIDS[kind]),
+            title: &self.text_for(NEED_POPULATION_GUIDS[POPULATION_OF_KIND[kind]]),
             subtitle: &translate(self.lang, "Basic demand"),
             numsel: -1,
             checkboxes: true,

@@ -4,7 +4,7 @@ use super::*;
 
 /// `$ARRNEEDFILES[20]` (39100) — `GETLUXURYNEEDS`/`GETBASICNEEDS` index
 /// order (0-based `$POPULATION` index).
-pub const NEED_FILES: [&str; 13] = [
+pub const NEED_FILES: [&str; 14] = [
     "15000000 [Bauern].xml",
     "15000001 [Arbeiter].xml",
     "15000002 [Handwerker].xml",
@@ -18,13 +18,14 @@ pub const NEED_FILES: [&str; 13] = [
     "114329 [Hirten].xml",
     "114330 [Aelteste].xml",
     "601379 [Touristen].xml",
+    "5403 [Artista].xml",
 ];
 
 /// Population GUIDs in `$ARRNEEDFILES` order (note: `601379` Tourists is
 /// index 12 here but index 6 in `$POPPOPULATIONGUIDS`).
-pub const NEED_POPULATION_GUIDS: [&str; 13] = [
+pub const NEED_POPULATION_GUIDS: [&str; 14] = [
     "15000000", "15000001", "15000002", "15000003", "15000004", "118745", "15000005", "15000006",
-    "112642", "112643", "114329", "114330", "601379",
+    "112642", "112643", "114329", "114330", "601379", "5403",
 ];
 
 /// `GETBASICNEEDS` / `GETLUXURYNEEDS` / `GETBOTHNEEDS` result.

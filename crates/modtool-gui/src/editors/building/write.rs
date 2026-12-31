@@ -5,6 +5,7 @@
 use modtool_core::asset_xml::{Document, XmlError};
 use modtool_core::autoit::autoit_int;
 use modtool_features::costs::idle_upkeep;
+use modtool_features::triggers::PARTICIPANTS;
 
 use super::lists::*;
 use super::model::*;
@@ -65,8 +66,8 @@ impl BuildingModel {
         }
         let archetype = self
             .participant_index
-            .and_then(|index| PARTICIPANT_ARCHETYPES.get(index).copied())
-            .unwrap_or(self.participant.as_str());
+            .and_then(|index| PARTICIPANTS.get(index))
+            .map_or(self.participant.as_str(), |participant| participant.key);
         if self.participant_index != before.participant_index
             || self.participant_index.is_none() && archetype != before.participant
         {

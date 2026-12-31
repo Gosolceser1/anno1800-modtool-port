@@ -135,6 +135,30 @@ impl IconContext<'_> {
         show_res_picture(self.resources, form, var, file);
     }
 
+    /// The picture of a kind of residents: a portrait in `res`, or a square
+    /// icon of the game, which stays square.
+    pub(crate) fn set_portrait(&self, form: &NativeForm, var: &str, file: &str) {
+        if !file.contains('/') {
+            return self.set_res_png(form, var, file);
+        }
+        let icon =
+            resolve_icon_path(self.resources, file).and_then(|path| decode_image(&path).ok());
+        let Some((width, height)) = form.control_size(var) else {
+            return;
+        };
+        let Some(mut picture) = self.blended(None, DEFAULT_BACKDROP, (width, height)) else {
+            return;
+        };
+        if let Some(icon) = icon {
+            let mut front = RgbaImage::new(width, height);
+            let icon = resize_bicubic(&icon, height, height);
+            let left = (width.saturating_sub(height) / 2).into();
+            image::imageops::replace(&mut front, &icon, left, 0);
+            alpha_blend_over(&mut picture, &front);
+        }
+        form.set_image_rgba(var, &premultiplied(picture));
+    }
+
     /// `CONTROLSETIMAGE($CONTROL, $G_FRONT)`: a `res` picture on
     /// `bt_empty.bmp`.
     pub fn control_set_image(&self, form: &NativeForm, var: &str, file: &str) {

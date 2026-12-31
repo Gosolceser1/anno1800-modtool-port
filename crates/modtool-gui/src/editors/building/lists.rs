@@ -3,6 +3,8 @@
 use std::fs;
 use std::path::Path;
 
+use modtool_features::triggers::{PARTICIPANTS, Participant};
+
 use super::model::BuildingKind;
 use crate::data::guid_allocator::MOD_GUID_BASE;
 use crate::data::texts::GameTexts;
@@ -10,52 +12,6 @@ use crate::editors::product::parse_list_file_name;
 use crate::ui::form::{Lang, translate};
 
 pub const REGION_NAMES: [&str; 4] = ["Moderate", "Colony01", "Arctic", "Africa"];
-
-/// `$ARRPARTICIPANTS` (39254), `$ARRPARTICIPANTSFRIENDLY` (39255) and the
-/// original German friendly names (39256).
-pub const PARTICIPANT_ARCHETYPES: [&str; 12] = [
-    "Resident_tier01_atWork",
-    "Resident_tier02_atWork",
-    "Resident_tier03_atWork",
-    "Resident_tier04_atWork",
-    "Resident_tier05_atWork",
-    "SA_Resident_tier01_atWork",
-    "SA_Resident_tier02_atWork",
-    "Arctic_Resident_tier01_atWork",
-    "Arctic_Resident_tier02_atWork",
-    "Africa_Resident_tier01",
-    "Africa_Resident_tier02",
-    "Africa_Resident_tier03",
-];
-
-const PARTICIPANT_FRIENDLY_EN: [&str; 12] = [
-    "Farmer",
-    "Worker",
-    "Artisan",
-    "Engineer",
-    "Investor",
-    "Journalero",
-    "Obrero",
-    "Explorer",
-    "Technician",
-    "Shepherd",
-    "Elder",
-    "Scholar",
-];
-const PARTICIPANT_FRIENDLY_DE: [&str; 12] = [
-    "Bauer",
-    "Arbeiter",
-    "Handwerker",
-    "Ingenieur",
-    "Investor",
-    "Journalero",
-    "Obrero",
-    "Entdecker",
-    "Techniker",
-    "Hirte",
-    "Älteste",
-    "Gelehrte",
-];
 
 /// `$QMININGAREASID` / `$QMININGAREASTEXT` (39095-39096). Index 0 = none.
 pub const WORK_AREAS: [(&str, &str); 14] = [
@@ -190,34 +146,6 @@ pub const INCIDENT_FIELDS: [IncidentField; 19] = [
     },
 ];
 
-/// Friendly participant names in the original order (English default, German
-/// when `--lang de` is active), `$ARRPARTICIPANTSFRIENDLY[_GER]` 39255-39256.
-pub fn participant_names(lang: Lang) -> &'static [&'static str] {
-    match lang {
-        Lang::German => &PARTICIPANT_FRIENDLY_DE,
-        _ => &PARTICIPANT_FRIENDLY_EN,
-    }
-}
-
-/// `$ODICTPARTIMG`: participant archetype -> `<archetype>.jpg` in res/.
-pub fn participant_image(index: usize) -> &'static str {
-    const FILES: [&str; 12] = [
-        "Resident_tier01_atWork.jpg",
-        "Resident_tier02_atWork.jpg",
-        "Resident_tier03_atWork.jpg",
-        "Resident_tier04_atWork.jpg",
-        "Resident_tier05_atWork.jpg",
-        "SA_Resident_tier01_atWork.jpg",
-        "SA_Resident_tier02_atWork.jpg",
-        "Arctic_Resident_tier01_atWork.jpg",
-        "Arctic_Resident_tier02_atWork.jpg",
-        "Africa_Resident_tier01.jpg",
-        "Africa_Resident_tier02.jpg",
-        "Africa_Resident_tier03.jpg",
-    ];
-    FILES.get(index).copied().unwrap_or("")
-}
-
 /// `$QMININGAREASTAGS`: Slot/SlotType for a work area index.
 pub fn work_area_tag(index: usize) -> &'static str {
     const TAGS: [&str; 14] = [
@@ -264,9 +192,13 @@ pub fn fertility_combo_items(
 
 /// `$CBPARTICIPANTS` items.
 pub fn participant_combo_items(lang: Lang) -> Vec<String> {
-    participant_names(lang)
+    let name = |participant: &Participant| match lang {
+        Lang::German => participant.friendly_german,
+        _ => participant.friendly,
+    };
+    PARTICIPANTS
         .iter()
-        .map(|name| (*name).to_owned())
+        .map(|one| name(one).to_owned())
         .collect()
 }
 
@@ -349,10 +281,8 @@ mod tests {
 
     #[test]
     fn constants_match_the_original_arrays() {
-        assert_eq!(PARTICIPANT_ARCHETYPES.len(), 12);
-        assert_eq!(participant_names(Lang::English)[0], "Farmer");
-        assert_eq!(participant_names(Lang::German)[0], "Bauer");
-        assert_eq!(participant_image(0), "Resident_tier01_atWork.jpg");
+        assert_eq!(participant_combo_items(Lang::English)[0], "Farmer");
+        assert_eq!(participant_combo_items(Lang::German)[0], "Bauer");
         assert_eq!(WORK_AREAS[1], ("100418", "clay"));
         assert_eq!(work_area_tag(9), "River");
         assert_eq!(TERRAIN_OPTIONS[3].1, "Water_Including_Coast");

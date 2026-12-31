@@ -205,7 +205,7 @@ pub struct Participant {
     pub workforce: Guid,
     /// `$ARRPARTICIPANTSRESIDENTS` population GUID written to the trigger.
     pub residents: Guid,
-    /// Participant image filename in `res/` (`$ARRPARTICIPANTSGIF` + `.jpg`).
+    /// Picture in `res` (`$ARRPARTICIPANTSGIF` + `.jpg`), or an icon of the game.
     pub image: &'static str,
     /// `$MARR[$C]`: build-menu GUID placed in the quick-list row.
     pub quick_build_menu: Guid,
@@ -216,9 +216,9 @@ pub struct Participant {
     pub quick_region: ParticipantRegion,
 }
 
-/// The 12 participant rows. The 13th sentinel `""` in the AutoIt arrays
-/// terminates the loops and is represented by `None` in the Rust helpers.
-pub const PARTICIPANTS: [Participant; 12] = [
+/// The 12 participants of the original (39253-39258) and the artistas, whom it
+/// does not know.
+pub const PARTICIPANTS: [Participant; 13] = [
     Participant {
         key: "Resident_tier01_atWork",
         friendly: "Farmer",
@@ -355,6 +355,17 @@ pub const PARTICIPANTS: [Participant; 12] = [
         quick_build_menu: Guid::new(502_107),
         quick_product: Guid::new(118_938),
         quick_region: ParticipantRegion::Moderate,
+    },
+    Participant {
+        key: "SA_Resident_tier03_atWork",
+        friendly: "Artista",
+        friendly_german: "Artista",
+        workforce: Guid::new(5_406),
+        residents: Guid::new(5_403),
+        image: "data/ui/2kimages/main/3dicons/resident/icon_resident_artista.png",
+        quick_build_menu: Guid::new(5_466),
+        quick_product: Guid::new(6_623),
+        quick_region: ParticipantRegion::Colony01,
     },
 ];
 

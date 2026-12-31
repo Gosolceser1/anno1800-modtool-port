@@ -12,7 +12,7 @@ use modtool_features::editors::{FactoryIndex, clone_farm_field_wrapper, fix_main
 use modtool_features::export::{ExportRequest, LanguagesRequest, ModToolData};
 use modtool_features::settings::Settings;
 use modtool_features::translation::GameTextDictionary;
-use modtool_features::triggers::participant_for_key;
+use modtool_features::triggers::PARTICIPANTS;
 use modtool_mods::compiler::LegacyEditor;
 use windows_sys::Win32::Foundation::HWND;
 

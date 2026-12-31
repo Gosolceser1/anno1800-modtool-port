@@ -194,7 +194,7 @@ pub(crate) fn fill_empty_triggers(state: &mut TriggerState, texts: &GameTexts) -
 fn workforce_region(guid: &str) -> Option<&'static str> {
     Some(match guid.trim() {
         "1010052" | "1010115" | "1010116" | "1010117" | "1010128" | "124478" => "Moderate",
-        "1010366" | "1010367" => "Colony01",
+        "1010366" | "1010367" | "5406" => "Colony01",
         "112653" | "112654" => "Arctic",
         "114340" | "114341" => "Africa",
         _ => return None,

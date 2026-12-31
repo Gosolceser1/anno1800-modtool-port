@@ -222,8 +222,9 @@ pub const fn get_region_num(regions: RegionSet) -> u8 {
 
 /// `$FRESIDENTS` (39102): population file names below `<Temp>/Population/`
 /// used by `GETMAXRES($POPNUM)`; index 0 = Farmer … 12 = Grand Hotel (trailing
-/// empty slots of the 32-element AutoIt array omitted).
-pub const RESIDENT_POPULATION_FILES: [&str; 13] = [
+/// empty slots of the 32-element AutoIt array omitted), and the artistas, whom
+/// the original does not know.
+pub const RESIDENT_POPULATION_FILES: [&str; 14] = [
     "1010343 [Bauernhaus].xml",
     "1010344 [Arbeiterhaus].xml",
     "1010345 [Handwerkerhaus].xml",
@@ -237,7 +238,19 @@ pub const RESIDENT_POPULATION_FILES: [&str; 13] = [
     "114436 [Hirtenhaus].xml",
     "114437 [Aeltestenhaus].xml",
     "601445 [Grand Hotel].xml",
+    ARTISTA_HOUSE_FILE,
 ];
+
+pub const ARTISTA_HOUSE_FILE: &str = "5405 [Artista-Wohnung].xml";
+
+/// The file of the artistas' house in the form of the shipped ones, which
+/// ModTool does not bring along.
+pub const ARTISTA_HOUSE: &str = r#"<ModOps>
+  <ModOp GUID="5405" Type="replace" Path="//Residence7/ResidentMax">
+    <ResidentMax>40</ResidentMax>
+  </ModOp>
+</ModOps>
+"#;
 
 fn first_resident_max(doc: &Document, modop: NodeId) -> Option<String> {
     doc.child(modop, "ResidentMax")

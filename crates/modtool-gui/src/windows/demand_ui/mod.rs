@@ -18,6 +18,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 use modtool_core::asset_xml::{Document, NodeId};
+use modtool_features::editors::{ARTISTA_HOUSE, ARTISTA_HOUSE_FILE};
 use modtool_features::icons::IconLibrary;
 
 use crate::data::texts::GameTexts;
@@ -114,12 +115,12 @@ pub const ICON_BUTTON_VARS_LUXURY: [&str; PREVIEW_GRID_SLOTS] = [
 
 /// `$POPPOPULATIONGUIDS[32]` (38144): the 13 population asset GUIDs in index
 /// order.
-pub const POPULATION_GUIDS: [&str; 13] = [
+pub const POPULATION_GUIDS: [&str; 14] = [
     "15000000", "15000001", "15000002", "15000003", "15000004", "118745", "601379", "15000005",
-    "15000006", "112642", "112643", "114329", "114330",
+    "15000006", "112642", "112643", "114329", "114330", "5403",
 ];
-/// `$POPBUILDINGSFILENAME[32]` (38143).
-pub const POPULATION_BUILDING_FILENAMES: [&str; 13] = [
+/// `$POPBUILDINGSFILENAME[32]` (38143), and the house of the artistas.
+pub const POPULATION_BUILDING_FILENAMES: [&str; 14] = [
     "1010343 [Bauernhaus].xml",
     "1010344 [Arbeiterhaus].xml",
     "1010345 [Handwerkerhaus].xml",
@@ -133,6 +134,7 @@ pub const POPULATION_BUILDING_FILENAMES: [&str; 13] = [
     "112652 [Techniker-Behausung].xml",
     "114436 [Hirtenhaus].xml",
     "114437 [Aeltestenhaus].xml",
+    ARTISTA_HOUSE_FILE,
 ];
 /// `$POP_XMLTAGS[32]` (38160): tag order of the `PopulationInputs/Item`
 /// fields.

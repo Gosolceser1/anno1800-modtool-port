@@ -443,6 +443,17 @@ fn farm_picker_arms_update_model_lists_and_trigger_state() {
     );
     assert!(app.test_form().is_checked("$CMODERATE"));
 
+    // The artistas, whom the original does not know.
+    app.test_select_participant(12);
+    {
+        let model = app.test_model().expect("model");
+        assert_eq!(model.participant, "SA_Resident_tier03_atWork");
+        assert_eq!(model.trigger.unlock_population.guid, "5403");
+        assert_eq!(model.maintenance[1].guid, "5406");
+        assert_eq!(model.build_menu_rows[0][3], "5466");
+        assert_eq!(model.regions, [false, true, false, false]);
+    }
+
     // $BTSHOWMYITEMS (SHOWRELATEDITEMS 43780–43793): catalog query → picker
     // → LOADOBJECT binds the second fixture farm.
     app.test_set_picker_result("1010268");

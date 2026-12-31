@@ -156,20 +156,14 @@ mod tests {
         assert_eq!(convert("1010117", "Africa"), ("114340".into(), Some(9)));
         assert_eq!(convert("1010117", "Moderate"), ("1010117".into(), Some(3)));
         assert_eq!(convert("5406", "Moderate"), ("1010052".into(), Some(0)));
-        assert_eq!(convert("5406", "Colony01"), ("5406".into(), None));
+        assert_eq!(convert("5406", "Colony01"), ("5406".into(), Some(12)));
         assert_eq!(convert("1010117", "Moderate;Africa"), (String::new(), None));
         assert_eq!(convert("1010017", "Africa"), ("1010017".into(), None));
         assert_eq!(convert("1010117", ""), ("1010117".into(), None));
     }
 
     #[test]
-    fn participant_tables_match_source_literals() {
-        assert_eq!(PARTICIPANTS.len(), 12);
-        assert_eq!(PARTICIPANTS[0].workforce, 1_010_052);
-        assert_eq!(PARTICIPANTS[9].workforce, 114_340);
-        assert_eq!(PARTICIPANTS[9].resident, 114_329);
-        assert_eq!(PARTICIPANTS[11].workforce, 124_478);
-        assert_eq!(Region::Moderate.participant_indices(), &[0, 1, 2, 3, 4, 11]);
+    fn workforce_of_the_regions() {
         assert_eq!(Region::Arctic.workforce(), &[112_653, 112_654]);
         assert_eq!(Region::Africa.workforce(), &[114_340, 114_341]);
     }

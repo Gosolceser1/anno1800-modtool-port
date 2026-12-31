@@ -5,7 +5,9 @@ use modtool_core::autoit::autoit_int;
 use modtool_features::editors::RESIDENT_POPULATION_FILES;
 
 /// Kinds of residents with a label and a checkbox (tourists have none).
-pub(crate) const KINDS: usize = 12;
+pub(crate) const KINDS: usize = 13;
+/// Place of each kind in the lists of populations and their houses.
+pub(crate) const POPULATION_OF_KIND: [usize; KINDS] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13];
 /// Index of the scholars, who have goods of their own.
 const SCHOLAR: usize = 5;
 
@@ -19,10 +21,10 @@ impl Residents {
     /// selection invalid).
     pub(crate) fn of(targets: &[String], max_of: impl Fn(usize) -> i64) -> Self {
         let mut found = Self::default();
-        for (kind, file) in RESIDENT_POPULATION_FILES.iter().take(KINDS).enumerate() {
-            let house = autoit_int(file);
+        for (kind, population) in POPULATION_OF_KIND.into_iter().enumerate() {
+            let house = autoit_int(RESIDENT_POPULATION_FILES[population]);
             if targets.iter().any(|guid| autoit_int(guid) == house) {
-                found.0[kind] = Some(max_of(kind));
+                found.0[kind] = Some(max_of(population));
             }
         }
         found

@@ -10,7 +10,7 @@ use modtool_gui::data::loader::{LoadedCatalog, load_assets_file};
 use modtool_gui::data::texts::GameTexts;
 use modtool_gui::editors::building::{
     BuildingKind, BuildingModel, fertility_combo_items, modops_wrapper, participant_combo_items,
-    participant_image, work_area_combo_items,
+    work_area_combo_items,
 };
 use modtool_gui::ui::form::Lang;
 
@@ -903,11 +903,11 @@ fn factory_model_maps_and_saves_with_slot_and_rail() {
 fn combo_items_follow_autoit_arrays() {
     let fixture = fixture();
     let participants = participant_combo_items(Lang::English);
-    assert_eq!(participants.len(), 12);
+    assert_eq!(participants.len(), 13);
     assert_eq!(participants[0], "Farmer");
     assert_eq!(participants[11], "Scholar");
+    assert_eq!(participants[12], "Artista");
     assert_eq!(participant_combo_items(Lang::German)[0], "Bauer");
-    assert_eq!(participant_image(0), "Resident_tier01_atWork.jpg");
     let fertility =
         fertility_combo_items(Some(&fixture.editor_files), &fixture.texts, Lang::English);
     assert_eq!(fertility.len(), 2);

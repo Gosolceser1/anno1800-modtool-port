@@ -6,7 +6,7 @@ use super::*;
 
 #[test]
 fn participant_tables_match_autoi_constants() {
-    assert_eq!(PARTICIPANTS.len(), 12);
+    assert_eq!(PARTICIPANTS.len(), 13);
     assert_eq!(PARTICIPANTS[0].key, "Resident_tier01_atWork");
     assert_eq!(PARTICIPANTS[0].friendly, "Farmer");
     assert_eq!(PARTICIPANTS[0].friendly_german, "Bauer");
@@ -30,6 +30,7 @@ fn participant_tables_match_autoi_constants() {
         ParticipantRegion::Africa,
         ParticipantRegion::Africa,
         ParticipantRegion::Moderate,
+        ParticipantRegion::Colony01,
     ];
     for (index, region) in expected_regions.into_iter().enumerate() {
         assert_eq!(
@@ -57,11 +58,11 @@ fn participant_tables_match_autoi_constants() {
     let mut keys: Vec<&str> = PARTICIPANTS.iter().map(|p| p.key).collect();
     keys.sort_unstable();
     keys.dedup();
-    assert_eq!(keys.len(), 12);
+    assert_eq!(keys.len(), 13);
     let mut residents: Vec<u32> = PARTICIPANTS.iter().map(|p| p.residents.value()).collect();
     residents.sort_unstable();
     residents.dedup();
-    assert_eq!(residents.len(), 12);
+    assert_eq!(residents.len(), 13);
 }
 
 #[test]
@@ -75,6 +76,7 @@ fn participant_num_for_name_is_case_insensitive_substring_lookup() {
     );
     assert_eq!(participant_num_for_name("Arctic_Resident_tier01"), Some(7));
     assert_eq!(participant_num_for_name("Africa_Resident_tier03"), Some(11));
+    assert_eq!(participant_num_for_name("SA_Resident_tier03"), Some(12));
     assert_eq!(participant_num_for_name("tier01"), Some(0));
     assert_eq!(participant_num_for_name("Resident"), Some(0));
     assert_eq!(participant_num_for_name("Void_Trader"), None);

@@ -5,6 +5,7 @@ use std::path::Path;
 
 use modtool_core::asset_xml::{Document, NodeId};
 use modtool_features::costs::shown_cost;
+use modtool_features::triggers::PARTICIPANTS;
 
 use super::lists::*;
 use crate::data::guid_allocator::free_guid;
@@ -355,9 +356,9 @@ impl BuildingModel {
         let participant_index = if participant.is_empty() {
             None
         } else {
-            PARTICIPANT_ARCHETYPES
+            PARTICIPANTS
                 .iter()
-                .position(|entry| entry.contains(participant.as_str()))
+                .position(|entry| entry.key.contains(participant.as_str()))
         };
 
         // The ground of a harbour building.

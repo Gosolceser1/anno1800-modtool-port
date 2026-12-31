@@ -142,10 +142,8 @@ impl BuildingApp {
         if !self.form.is_checked("$CPARTICIPANTSQUICK") {
             return;
         }
-        let participant = PARTICIPANT_ARCHETYPES
-            .get(index)
-            .and_then(|name| participant_for_key(name));
-        let (Some(model), Some(participant)) = (self.model.as_mut(), participant) else {
+        let (Some(model), Some(participant)) = (self.model.as_mut(), PARTICIPANTS.get(index))
+        else {
             return;
         };
         let residents = participant.residents.to_string();

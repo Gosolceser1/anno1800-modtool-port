@@ -48,7 +48,7 @@ use crate::editors::trigger_state::TriggerState;
 use crate::editors::vehicle::{is_mod_guid, modops_wrapper_after};
 use crate::program::app::{APP_TITLE, EditorKind, LaunchOptions, open_external_xml_editor};
 use crate::program::resources::Resources;
-use crate::tables::item::{ITEM_CONTROLS, ITEM_MENUS, ITEM_WINDOW};
+use crate::tables::item::{ITEM_MENUS, ITEM_WINDOW};
 use crate::ui::form::{COL_BACKCOLOR, Kind, Lang, translate};
 use crate::ui::native::{
     CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages, status,
@@ -60,7 +60,7 @@ use crate::windows::popups::{YesNoOptions, YesNoResult, yes_no};
 use crate::windows::quickload::QuickRequest;
 use crate::windows::search::{FilterXmlResult, find_by_xml};
 
-use booster::{KINDS, Offer, Residents};
+use booster::{KINDS, Offer, POPULATION_OF_KIND, Residents};
 use form::{OBJECT_BUTTONS, RARITIES, RESIDENT_CHECKBOXES};
 
 /// Item of the first start: the Writing Machine.
@@ -86,6 +86,7 @@ const RESIDENT_LABELS: [&str; KINDS] = [
     "$LBLTECHNICIAN",
     "$LBLSHEPHERD",
     "$LBLELDER",
+    "$LBLARTISTA",
 ];
 /// Page of the residents on `$TAB1`.
 const RESIDENTS_PAGE: usize = 2;
@@ -179,7 +180,7 @@ impl ItemApp {
         window.title = APP_TITLE;
         let form = NativeForm::create(
             &window,
-            ITEM_CONTROLS,
+            form::controls(),
             ITEM_MENUS,
             &resources,
             lang,
@@ -251,7 +252,7 @@ impl ItemApp {
         for (kind, label) in RESIDENT_LABELS.into_iter().enumerate() {
             let tip = format!(
                 "{} {} max.\r\n{}",
-                get_max_res_for_population(&folder, kind),
+                get_max_res_for_population(&folder, POPULATION_OF_KIND[kind]),
                 translate(lang, "Residents"),
                 translate(lang, "Click for information")
             );

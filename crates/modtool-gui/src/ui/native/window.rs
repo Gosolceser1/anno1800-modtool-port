@@ -269,7 +269,6 @@ unsafe fn focus_control(form: HWND) {
             return;
         }
         SetFocus(control);
-        make_default(control);
     }
 }
 

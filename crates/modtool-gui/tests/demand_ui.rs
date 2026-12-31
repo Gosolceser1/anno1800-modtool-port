@@ -694,7 +694,8 @@ fn demands_database_reads_shipped_population_fixture() {
     assert!(copy.copied);
     let db = DemandsDatabase::load(&fixture.layout.working_demands_path()).unwrap();
     assert_eq!(db.len(), 13);
-    for guid in POPULATION_GUIDS {
+    // The table of 2022 does not know the last one, the artistas.
+    for guid in &POPULATION_GUIDS[..13] {
         assert!(!db.inputs(guid).is_empty(), "{guid}");
     }
     assert_eq!(population_index("15000000"), Some(0));
@@ -742,6 +743,7 @@ fn demands_database_reads_shipped_population_fixture() {
     assert_eq!(residents_max(&fixture.layout, "15000000"), 10);
     assert_eq!(residents_max(&fixture.layout, "15000001"), 20);
     assert_eq!(residents_max(&fixture.layout, "601379"), 500);
+    assert_eq!(residents_max(&fixture.layout, "5403"), 40);
     assert_eq!(residents_max(&fixture.layout, "99999999"), 0);
     assert_eq!(
         population_building_path(&fixture.layout, "15000000"),

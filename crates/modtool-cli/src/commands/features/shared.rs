@@ -899,8 +899,8 @@ pub(super) fn settings_json(settings: &Settings) -> Value {
 /// Resident tier aliases accepted by `features pop-max-res --population`;
 /// each index matches [`RESIDENT_POPULATION_FILES`] (`$FRESIDENTS`, 39102):
 /// Farmer, Worker, Artisan, Engineer, Investor, Scholar, Jornalero, Obrero,
-/// Explorer, Technician, Herder, Elder, Grand Hotel.
-pub(super) const POPULATION_ALIASES: [&[&str]; 13] = [
+/// Explorer, Technician, Herder, Elder, Grand Hotel, Artista.
+pub(super) const POPULATION_ALIASES: [&[&str]; 14] = [
     &["farmer", "bauern", "bauernhaus"],
     &["worker", "arbeiter", "arbeiterhaus"],
     &["artisan", "handwerker", "handwerkerhaus"],
@@ -914,6 +914,7 @@ pub(super) const POPULATION_ALIASES: [&[&str]; 13] = [
     &["herder", "hirte", "hirtenhaus"],
     &["elder", "aeltester", "aelteste", "aeltestenhaus"],
     &["grandhotel", "hotel"],
+    &["artista", "artistawohnung"],
 ];
 
 pub(super) enum PopulationSelection {

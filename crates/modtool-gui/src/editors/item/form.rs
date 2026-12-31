@@ -2,6 +2,8 @@
 //! the controls hold the item: loading writes them ([`show`]), saving reads
 //! them ([`read`]). What no control shows is taken from the loaded item.
 
+use std::sync::OnceLock;
+
 use modtool_core::autoit::autoit_int;
 use modtool_features::item::{
     ALLOCATIONS, ExpeditionAttribute, InputAmount, InputBenefit, ItemModel, NeedProvideNeed,
@@ -11,7 +13,8 @@ use super::lists;
 use crate::data::texts::GameTexts;
 use crate::editors::product::expedition_label;
 use crate::program::resources::Resources;
-use crate::ui::form::{Lang, translate};
+use crate::tables::item::ITEM_CONTROLS;
+use crate::ui::form::{ControlSpec, Lang, translate};
 use crate::ui::native::NativeForm;
 
 /// `$ARRRARITIES` (39319).
@@ -63,7 +66,7 @@ const ACTION_TAB_CONTROLS: [&str; 12] = [
     "$IACTIONACTIONDISTANCE",
 ];
 /// The hidden boxes of the kinds of residents (72763).
-pub(crate) const RESIDENT_CHECKBOXES: [&str; 12] = [
+pub(crate) const RESIDENT_CHECKBOXES: [&str; 13] = [
     "$CFARMER",
     "$CWORKER",
     "$CARTISAN",
@@ -76,7 +79,43 @@ pub(crate) const RESIDENT_CHECKBOXES: [&str; 12] = [
     "$CTECHNICIAN",
     "$CSHEPHERD",
     "$CELDER",
+    "$CARTISTA",
 ];
+
+/// The controls of the original, with the artistas in a seventh row of
+/// residents. The rows are one pixel closer together for it.
+pub(crate) fn controls() -> &'static [ControlSpec] {
+    static CONTROLS: OnceLock<Vec<ControlSpec>> = OnceLock::new();
+    CONTROLS.get_or_init(|| {
+        let mut controls = Vec::with_capacity(ITEM_CONTROLS.len() + 2);
+        for spec in ITEM_CONTROLS {
+            let mut spec = *spec;
+            let row = (spec.rect.y - 166) / 20;
+            if super::RESIDENT_LABELS.contains(&spec.var) {
+                spec.rect.y -= row;
+            }
+            controls.push(spec);
+            let var = match spec.var {
+                "$LBLELDER" => "$LBLARTISTA",
+                "$CELDER" => "$CARTISTA",
+                _ => continue,
+            };
+            let mut artista = ControlSpec {
+                var,
+                text_key: "Artista",
+                text_en: "Artista",
+                text_de: "Artistas",
+                ..spec
+            };
+            artista.rect.y += 19;
+            if var == "$LBLARTISTA" {
+                artista.rect.x = 636;
+            }
+            controls.push(artista);
+        }
+        controls
+    })
+}
 /// Simple text inputs mapped 1:1 to an `Option<String>` model field.
 const OPTION_INPUT_VARS: &[&str] = &[
     "$IPRODUCTIVITY",

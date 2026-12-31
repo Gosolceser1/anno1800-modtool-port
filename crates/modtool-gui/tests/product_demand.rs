@@ -697,8 +697,8 @@ fn needs_follow_arrneedfiles_order_and_line_scanner() {
         return;
     };
     ensure_population_copy(&f.layout).unwrap();
-    assert_eq!(NEED_FILES.len(), 13);
-    assert_eq!(NEED_POPULATION_GUIDS.len(), 13);
+    assert_eq!(NEED_FILES.len(), 14);
+    assert_eq!(NEED_POPULATION_GUIDS.len(), 14);
     assert_eq!(NEED_POPULATION_GUIDS[12], "601379");
     assert_eq!(demand::NEED_FILES[6], "15000005 [Jornaleros].xml");
     assert_eq!(demand::NEED_FILES[12], "601379 [Touristen].xml");

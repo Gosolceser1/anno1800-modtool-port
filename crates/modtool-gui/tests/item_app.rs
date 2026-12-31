@@ -637,6 +637,14 @@ fn residents_and_automatic_calculation() {
     app.test_click("$BTCALC");
     // Several kinds: 100 * 5 / 10
     check_texts(&app, &[("$IBASE", "10"), ("$IRESIDENTSMAX", "50")]);
+
+    // The artistas, whom the original does not know.
+    app.test_click("$BTCLEARTARGET");
+    app.test_set_picker_result("5405");
+    app.test_click("$BTADDTARGETGROUP");
+    assert_eq!(app.test_residents(), (1, true));
+    check_texts(&app, &[("$IBASE", "40")]);
+    check_enabled(&app, &["$LBLARTISTA"], &["$LBLOBRERO", "$LBLELDER"]);
 }
 
 /// Origins, crafters and own effect lists of a saved mod.

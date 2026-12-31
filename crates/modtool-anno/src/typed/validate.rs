@@ -146,7 +146,7 @@ impl ValidationReport {
 pub fn workforce_region_for_product(product_guid: &str) -> Option<&'static str> {
     match product_guid.trim() {
         "1010052" | "1010115" | "1010116" | "1010117" | "1010128" | "124478" => Some("Moderate"),
-        "1010366" | "1010367" => Some("Colony01"),
+        "1010366" | "1010367" | "5406" => Some("Colony01"),
         "112653" | "112654" => Some("Arctic"),
         "114340" | "114341" => Some("Africa"),
         _ => None,

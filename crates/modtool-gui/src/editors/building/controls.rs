@@ -177,11 +177,11 @@ impl BuildingApp {
             model.model_guid = shown;
         }
         model.participant_index = form.combo_selected("$CBPARTICIPANTS");
-        if let Some(name) = model
+        if let Some(participant) = model
             .participant_index
-            .and_then(|index| PARTICIPANT_ARCHETYPES.get(index))
+            .and_then(|index| PARTICIPANTS.get(index))
         {
-            (*name).clone_into(&mut model.participant);
+            participant.key.clone_into(&mut model.participant);
         }
         model.terrain_index = form.combo_selected("$CBTERRAINTYPE").unwrap_or(0).min(3);
         model.fertility_index = form.combo_selected("$CBFERTILITY").unwrap_or(0);
@@ -225,9 +225,8 @@ impl BuildingApp {
     }
 
     pub(super) fn show_participant(&self, index: usize) {
-        let picture = participant_image(index);
-        if !picture.is_empty() {
-            self.icons().set_res_png(&self.form, "$BTPARTIMG", picture);
+        if let Some(participant) = PARTICIPANTS.get(index) {
+            (self.icons()).set_portrait(&self.form, "$BTPARTIMG", participant.image);
         }
     }
 
