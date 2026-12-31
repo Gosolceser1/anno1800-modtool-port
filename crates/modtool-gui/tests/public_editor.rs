@@ -342,6 +342,63 @@ fn loads_changes_and_saves_buildings() {
 }
 
 #[test]
+fn city_institution_building_advanced_opens_finds_and_saves() {
+    let dir = tempfile::tempdir().expect("temp folder");
+    let assets = dir.path().join("assets.xml");
+    std::fs::write(
+        &assets,
+        r#"<?xml version="1.0" encoding="utf-8"?><AssetList><Assets>
+<Asset><Template>Guildhouse</Template><Values><Standard><GUID>1010516</GUID><Name>Union</Name><InfoDescription>1400000001</InfoDescription></Standard><Building><AssociatedRegions>Moderate</AssociatedRegions></Building><ItemContainer><SocketScopeRadius>15</SocketScopeRadius><SocketCount>3</SocketCount></ItemContainer></Values></Asset>
+<Asset><Template>CityInstitutionBuildingAdvanced</Template><Values><Standard><GUID>6353</GUID><Name>Police HQ</Name><InfoDescription>1400000002</InfoDescription></Standard><Building><AssociatedRegions>Colony01</AssociatedRegions></Building><IncidentResolver><ResolverUnitCount>2</ResolverUnitCount><ResolverUnit>100583</ResolverUnit></IncidentResolver></Values></Asset>
+</Assets></AssetList>"#,
+    )
+    .expect("write assets");
+    let texts = dir.path().join("texts_english.xml");
+    std::fs::write(
+        &texts,
+        "<TextExport><Texts><Text><GUID>1010516</GUID><Text>Union</Text></Text><Text><GUID>6353</GUID><Text>Police HQ</Text></Text><Text><GUID>1400000001</GUID><Text>Union text</Text></Text><Text><GUID>1400000002</GUID><Text>Police text</Text></Text></Texts></TextExport>",
+    )
+    .expect("write texts");
+    let editor_files = dir.path().join("EditorFiles");
+    std::fs::create_dir_all(&editor_files).expect("folder");
+    let opts = LaunchOptions {
+        assets: Some(assets),
+        texts: Some(texts),
+        editor_files: Some(editor_files),
+        guid: Some("1010516".to_owned()),
+        exit_after_bind: true,
+        ..options()
+    };
+    let mut app = PublicApp::new(opts).expect("window");
+    app.run_loop();
+    assert_eq!(app.test_model().expect("model").guid, "1010516");
+    app.test_load_finder_result("6353");
+    assert_eq!(app.test_model().expect("model").guid, "6353");
+    assert_eq!(
+        app.test_model().expect("model").template,
+        "CityInstitutionBuildingAdvanced"
+    );
+    assert_eq!(
+        app.test_form().text("$BTTEMPLATE"),
+        "CityInstitutionBuildingAdvanced"
+    );
+    let file = dir.path().join("export.xml");
+    let status = app.test_export_to(&file).expect("status");
+    assert!(status.contains("export_ok: true"), "{status}");
+    let xml = std::fs::read_to_string(&file).expect("exported");
+    assert!(
+        xml.contains("<Template>CityInstitutionBuildingAdvanced</Template>"),
+        "{xml}"
+    );
+    assert!(xml.contains("<GUID>6353</GUID>"), "{xml}");
+    assert!(
+        xml.contains("<ResolverUnitCount>2</ResolverUnitCount>"),
+        "{xml}"
+    );
+    assert!(xml.contains("<ResolverUnit>100583</ResolverUnit>"), "{xml}");
+}
+
+#[test]
 fn saved_building_is_a_complete_mod() {
     let mut opts = options();
     opts.guid = Some("1010371".to_owned());

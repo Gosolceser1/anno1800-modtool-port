@@ -83,6 +83,7 @@ pub(crate) const EDITOR_TEMPLATES: [&[&str]; 6] = [
         "PublicServiceBuildingWithBus",
         "CityInstitutionBuilding",
         "CityInstitutionBuilding_Africa",
+        "CityInstitutionBuildingAdvanced",
         "CultureBuilding",
         "HarborDepot",
         "HarborWarehouseStrategic",

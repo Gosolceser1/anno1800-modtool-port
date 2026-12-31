@@ -181,6 +181,43 @@ mod tests {
     }
 
     #[test]
+    fn city_institution_building_advanced_is_added_to_public_lists() {
+        let dir = tempfile::tempdir().unwrap();
+        let write = |file: &str, text: &[u8]| {
+            let path = dir.path().join(file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        };
+        let houses = [
+            ("6258", "institution_colony01_01"),
+            ("6259", "institution_colony01_02"),
+            ("6260", "institution_colony01_03"),
+            ("6353", "institution_moderate_01"),
+            ("6354", "institution_moderate_02"),
+            ("6355", "institution_moderate_03"),
+        ];
+        for (guid, name) in houses {
+            write(&format!("_tAll/{guid} [{name}].xml"), b"");
+        }
+        write("_tPublicAll/xml.list", b"5062 [Old].xml\r\n");
+        write(
+            "_tPublicCityInstitution/xml.list",
+            b"1010462 [Police].xml\r\n",
+        );
+        complete_lists(dir.path()).unwrap();
+        for folder in ["_tPublicAll", "_tPublicCityInstitution"] {
+            let list = fs::read_to_string(dir.path().join(folder).join("xml.list")).unwrap();
+            for (guid, name) in houses {
+                assert!(
+                    list.contains(&format!("{guid} [{name}].xml")),
+                    "{folder}: {list}"
+                );
+            }
+            assert_eq!(list.matches("institution_").count(), 6, "{folder}: {list}");
+        }
+    }
+
+    #[test]
     fn the_table_names_folders_and_numbers() {
         for line in NEWER.lines().filter(|line| !line.starts_with('#')) {
             let (folder, guids) = line.split_once(": ").unwrap();
