@@ -8,6 +8,7 @@
 //! complete, and texts are escaped where they are written.
 
 mod add_file;
+mod anno1800;
 mod build;
 mod files;
 // Not used by `build_mod` until every reader of the port understands a list of GUIDs.

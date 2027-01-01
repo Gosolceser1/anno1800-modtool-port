@@ -76,7 +76,7 @@ show today (existing tests plus a comparison of old and new index).
 
 ### Only what Anno 1800 has
 
-The port writes for Anno 1800 alone. Nothing that only the loader of Anno 117 knows is written: the short way of writing an operation, `Property=`, `MaxRepeat`, `SkipParent`, `ModValue`, and the option words in paths. `crates/modtool-modloader` keeps the two games apart (`Which`), and what the port writes is tried with it as Anno 1800.
+The port writes for Anno 1800 alone. Nothing that only the loader of Anno 117 knows is written: the short way of writing an operation, `Property=`, `MaxRepeat`, `SkipParent`, `ModValue`, and the option words in paths. `crates/modtool-modloader` keeps the two games apart (`Which`), and what the port writes is tried with it as Anno 1800. Saving refuses a mod that holds any of it (`export/anno1800.rs`, test `a_mod_with_what_only_anno_117_reads_is_not_written`).
 
 Proved for Anno 1800 on the real game file: one operation with a list of GUIDs (`GUID="1,2,3"`) gives the same game, byte for byte, as one operation for each (`two_ways_of_writing_give_the_same_game`, the mod `_wood_shortage`: 58 operations and 13,307 bytes become 3 operations and 4,397 bytes).
 
