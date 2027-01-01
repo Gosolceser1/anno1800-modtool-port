@@ -133,6 +133,8 @@ original that would lose work or show something wrong. Numbers are lines of
 ## Item and Ship
 
 - Item: the type "None" and the action "SONARPING" of the game can be chosen, too (62478, 72736).
+- Item: an item for airships is saved with `Allocation` `AirShip`, as every object of the game spells it. The list of the original has `Airship` (39103, written at 56409), which no object of the game has; such a value of an older mod is saved in the spelling of the game.
+- Item: the Music Pavilion (`Pavilion`) can be chosen as the place an item fits; the sheet music of the game uses it, the list of the original does not have it (39103).
 - Item: the propaganda and care-package buffs of the airship goods (FlyersBuff 1284-1289, CareBuff 1292-1299) can be chosen as the action buff of an item; the original's `_tBuffGuildhouse` and `_tBuffTownhall` lists miss them [72924-72931].
 - Item, Farm, Factory, Public: the lists of the town hall can be chosen. The buff picker of an item has the kind "Townhall" (its list ships with 286 buffs), and the picker of effect targets has "Townhall" with the residences. The original leaves out every folder whose name ends in "All", without regard to case, and so also `_tBuffTownhall` and `_lEffectsTownhall` (46996); for the items its author went around that with the folder `_iItemsTownhall_`, which the original shows as "Townhall_" in English. The port leaves out only the real "All" folders and shows "Townhall" [46994-47000, 72926, 68194, 71964, 72462].
 - Item: no trigger is written for objects of the game (56382).
