@@ -5,24 +5,30 @@ use std::collections::HashMap;
 use std::io::{ErrorKind, Read};
 
 /// What every Portrait asset begins with, and what every asset ends with.
-const BEGINS: &str = "<Template>Portrait</Template>";
-const ENDS: &str = "</Asset>";
+const BEGINS: &[u8] = b"<Template>Portrait</Template>";
+const ENDS: &[u8] = b"</Asset>";
 /// How much of the file is read at a time.
 pub(super) const PIECE: usize = 1 << 20;
 /// An asset that has not ended after so much is none: the portraits of the
 /// game have some 3000 bytes each.
 const LONGEST: usize = 8 << 20;
 
-/// Where `wanted` begins in `text`. The text is searched as what it is, a
-/// text: the parts of it that are no UTF-8 cannot belong to `wanted`, which
-/// has only plain letters and signs.
-fn find(text: &[u8], wanted: &str) -> Option<usize> {
-    let mut before = 0;
-    for part in text.utf8_chunks() {
-        if let Some(at) = part.valid().find(wanted) {
-            return Some(before + at);
+/// Where `wanted` begins in `text`. Most of the text is never looked at: the
+/// byte at the place of the last one of `wanted` says how far the search may
+/// jump (Horspool's search). For a tag of 29 bytes that is some ten times
+/// faster than reading the file as text and searching that.
+fn find(text: &[u8], wanted: &[u8]) -> Option<usize> {
+    let last = wanted.len().checked_sub(1)?;
+    let mut jumps = [wanted.len(); 256];
+    for (at, &byte) in wanted[..last].iter().enumerate() {
+        jumps[usize::from(byte)] = last - at;
+    }
+    let mut at = 0;
+    while let Some(&seen) = text.get(at + last) {
+        if seen == wanted[last] && text[at..at + last] == wanted[..last] {
+            return Some(at);
         }
-        before += part.valid().len() + part.invalid().len();
+        at += jumps[usize::from(seen)];
     }
     None
 }
@@ -31,53 +37,58 @@ fn find(text: &[u8], wanted: &str) -> Option<usize> {
 /// its GUID. `piece` bytes are read at a time; only what is left of an asset
 /// that goes on in the next piece is kept.
 pub(super) fn models(mut file: impl Read, piece: usize) -> std::io::Result<HashMap<i64, String>> {
+    let piece = piece.max(1);
     let mut found = HashMap::new();
     let mut take = |asset: &[u8]| {
         let (all, _) = anno_portrait::assets::portraits(&String::from_utf8_lossy(asset));
         found.extend(all.into_iter().map(|own| (own.guid, own.cfg)));
     };
-    // What is kept of the pieces before, and the piece that was read last.
+    // What is kept of the pieces before, and after it the piece read last.
     let mut held: Vec<u8> = Vec::new();
+    let mut kept = 0;
     loop {
-        let kept = held.len();
-        held.resize(kept + piece.max(1), 0);
+        if held.len() < kept + piece {
+            held.resize(kept + piece, 0);
+        }
         let read = loop {
-            match file.read(&mut held[kept..]) {
+            match file.read(&mut held[kept..kept + piece]) {
                 Err(why) if why.kind() == ErrorKind::Interrupted => {}
                 read => break read?,
             }
         };
-        held.truncate(kept + read);
         let ended = read == 0;
-        // How much of what is held is done with.
+        let text = &held[..kept + read];
+        // How much of the text is done with.
         let mut done = 0;
         loop {
-            let Some(begins) = find(&held[done..], BEGINS).map(|at| done + at) else {
+            let Some(begins) = find(&text[done..], BEGINS).map(|at| done + at) else {
                 // No portrait begins here; the last bytes may be the
                 // beginning of one that goes on in the next piece.
-                done = done.max(held.len().saturating_sub(BEGINS.len() - 1));
+                done = done.max(text.len().saturating_sub(BEGINS.len() - 1));
                 break;
             };
-            let ends = find(&held[begins..], ENDS).map(|at| begins + at + ENDS.len());
+            let ends = find(&text[begins..], ENDS).map(|at| begins + at + ENDS.len());
             match ends {
                 Some(ends) => {
-                    take(&held[begins..ends]);
+                    take(&text[begins..ends]);
                     done = ends;
                 }
                 // It goes on in the next piece.
-                None if !ended && held.len() - begins < LONGEST => {
+                None if !ended && text.len() - begins < LONGEST => {
                     done = begins;
                     break;
                 }
                 // The file ends inside it, or it is no asset at all.
                 None => {
-                    take(&held[begins..]);
-                    done = held.len();
+                    take(&text[begins..]);
+                    done = text.len();
                     break;
                 }
             }
         }
-        held.drain(..done);
+        let filled = text.len();
+        held.copy_within(done..filled, 0);
+        kept = filled - done;
         if ended {
             return Ok(found);
         }
@@ -146,6 +157,26 @@ mod tests {
             assert_eq!(found, expected(), "read {piece} bytes at a time");
         }
         assert!(models(&b""[..], 7).expect("read").is_empty());
+    }
+
+    #[test]
+    fn a_tag_is_found_wherever_it_stands() {
+        let wanted = b"</Asset>";
+        assert_eq!(find(b"</Asset>", wanted), Some(0));
+        assert_eq!(find(b"<Asset></Asset>", wanted), Some(7));
+        assert_eq!(find(b"</Asse</Asset</Asset>>", wanted), Some(13));
+        assert_eq!(find(b"</Asset", wanted), None);
+        assert_eq!(find(b"", wanted), None);
+        assert_eq!(find(b"aaaa", b"a"), Some(0));
+        assert_eq!(find(b"abab", b""), None, "nothing is not looked for");
+        // Every place in a longer text, before and after other tags.
+        for before in 0..40 {
+            let mut text = "<e>t</e>".repeat(before).into_bytes();
+            let at = text.len();
+            text.extend(BEGINS);
+            text.extend(b"<Values>");
+            assert_eq!(find(&text, BEGINS), Some(at), "after {before} tags");
+        }
     }
 
     #[test]
