@@ -43,7 +43,7 @@ fn make_json_writes_valid_escaped_metadata() {
     let info = make_json(assets, "my \"mod\"", "Author \"A\"", &dictionary).unwrap();
     assert_eq!(info.version, "1");
     // Trigger GUID 1400000404 is not localized -> only 0401 and 0403.
-    assert_eq!(info.mod_id, "modtool_1400000401_1400000403");
+    assert_eq!(info.mod_id, "modtool_my_mod_1400000401_1400000403");
     let expected_description = "Quoted \"Name\" \\ slash\nsecond line,Chain \"text\"";
     assert_eq!(
         info.category.english.as_deref(),
@@ -85,7 +85,7 @@ fn make_json_writes_valid_escaped_metadata() {
     let json = info.to_json().unwrap();
     let value: serde_json::Value = serde_json::from_str(&json).expect("valid JSON");
     assert_eq!(value["Version"], "1");
-    assert_eq!(value["ModID"], "modtool_1400000401_1400000403");
+    assert_eq!(value["ModID"], "modtool_my_mod_1400000401_1400000403");
     assert_eq!(
         value["Category"]["English"],
         "PublicBuilding,ProductionChain,Trigger"
@@ -115,7 +115,7 @@ fn make_json_category_null_empty_and_no_guid_errors() {
     let info = make_json(assets, "NoTemplates", "Author", &dictionary(&[])).unwrap();
     assert!(info.category.english.is_none());
     assert!(info.description.english.is_none());
-    assert_eq!(info.mod_id, "modtool");
+    assert_eq!(info.mod_id, "modtool_notemplates");
     // All eleven entries are null.
     for (language, category) in info.category.entries() {
         assert!(category.is_none(), "{language}");
@@ -126,6 +126,36 @@ fn make_json_category_null_empty_and_no_guid_errors() {
     assert!(matches!(error, ExportError::InvalidInput(_)));
     let error = make_json("<NotModOps/>", "X", "Y", &GameTextDictionary::new()).unwrap_err();
     assert!(matches!(error, ExportError::InvalidInput(_)));
+}
+
+#[test]
+fn generated_mod_id_is_unique_per_mod() {
+    let assets = r#"<ModOps><ModOp GUID="114341" Type="addNextSibling"><Asset><Template>Product</Template><Values><Standard><GUID>1400000401</GUID></Standard></Values></Asset></ModOp></ModOps>"#;
+    let dict = dictionary(&[("1400000401", "Widget")]);
+    let info_a = make_json(assets, "Mod A", "Author", &dict).unwrap();
+    let info_b = make_json(assets, "Mod B", "Author", &dict).unwrap();
+    assert_ne!(
+        info_a.mod_id, info_b.mod_id,
+        "two mods must not share a ModID: {}",
+        info_a.mod_id
+    );
+    assert_eq!(info_a.mod_id, "modtool_mod_a_1400000401");
+    assert_eq!(info_b.mod_id, "modtool_mod_b_1400000401");
+}
+
+#[test]
+fn export_modinfo_accepts_documented_minimal_json() {
+    let json = r#"{"Anno":7,"Version":"1.0.0","ModID":"first-mod-jakob","Category":{"English":"Gameplay"},"ModName":{"English":"First Mod"}}"#;
+    let info = ModInfo::from_json(json).expect("documented minimal 1800 modinfo parses");
+    assert_eq!(info.version, "1.0.0");
+    assert_eq!(info.mod_id, "first-mod-jakob");
+    assert_eq!(info.category.english.as_deref(), Some("Gameplay"));
+    assert_eq!(info.mod_name.english, "First Mod");
+    let json = info.to_json().unwrap();
+    let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(value["Anno"], 7);
+    assert_eq!(value["ModName"]["English"], "First Mod");
+    assert_eq!(value["Category"]["English"], "Gameplay");
 }
 
 #[test]
@@ -207,7 +237,10 @@ fn make_json_on_shipped_zzz_trigger_assets() {
         ]),
     )
     .unwrap();
-    assert_eq!(info.mod_id, "modtool_2100000001_2100000002");
+    assert_eq!(
+        info.mod_id,
+        "modtool_salama_die_seherin_2100000001_2100000002"
+    );
     assert_eq!(info.category.english.as_deref(), Some("Trigger,Trigger"));
     assert_eq!(
         info.description.english.as_deref(),

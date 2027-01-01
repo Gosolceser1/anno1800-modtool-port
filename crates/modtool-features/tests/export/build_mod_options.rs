@@ -35,7 +35,7 @@ fn build_mod_public_writes_default_modinfo_and_vehicle_skips_build_blocker() {
     assert_eq!(result.folder_name, "_test_public_aw");
     assert_eq!(result.mod_dir, layout.new_mods_dir.join("_test_public_aw"));
     let modinfo = result.modinfo.as_ref().expect("Public must write MAKEJSON");
-    assert_eq!(modinfo.info.mod_id, "modtool_1400001100");
+    assert_eq!(modinfo.info.mod_id, "modtool_test_public_aw_1400001100");
     assert_eq!(
         modinfo.info.description.english.as_deref(),
         Some("Test Public")
@@ -108,6 +108,36 @@ fn build_mod_public_writes_default_modinfo_and_vehicle_skips_build_blocker() {
             &result.mod_dir.join("data/config/gui/texts_english.xml")
         )),
         vec![("1400001200".to_owned(), "Test Ship".to_owned())]
+    );
+}
+
+#[test]
+fn build_mod_never_writes_invalid_version_override() {
+    let temp = tempfile::TempDir::new().unwrap();
+    let app = test_app(&temp);
+    let layout = layout_for(&app, &temp.path().join("new_mods"));
+    let save = save_with_asset(
+        "1400001300",
+        &asset_body("1400001300", "PublicBuilding", "Test Public", "0"),
+    );
+    let request = ExportRequest::new(
+        layout.clone(),
+        LegacyEditor::Public,
+        "Test Public",
+        "1400001300",
+    )
+    .with_save_xml(save)
+    .with_modinfo(ModInfoRequest {
+        version: Some("1".to_owned()),
+        ..ModInfoRequest::default()
+    });
+    let error = build_mod(&request).expect_err("Version 1 must not be written");
+    assert!(!layout.new_mods_dir.exists(), "{error}");
+    assert!(
+        !layout
+            .new_mods_dir
+            .join("_test_public_aw/data/config/export/main/asset/modinfo.json")
+            .exists()
     );
 }
 

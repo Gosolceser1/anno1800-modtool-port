@@ -6,10 +6,13 @@ impl ModInfo {
     /// Validate the documented Anno 1800 `modinfo.json` rules.
     ///
     /// Returns the first problem found. `Anno`, when present, must be
-    /// [`ANNO_1800`]; `Version` needs three numeric parts; localized objects
-    /// must include a non-empty `English` entry and only use the Anno 1800
-    /// language keys; lists and DLC names must not be empty; DLC names must
-    /// not repeat; `Dependant` must be one of the three documented values;
+    /// [`ANNO_1800`]; `Version` needs two or three numeric parts;
+    /// `Category`, `ModName` and `Description` must contain the `English`
+    /// key (its value may be null; other languages are not required or
+    /// checked for empty text), localized objects may only use the Anno 1800
+    /// language keys (`KnownIssues` entries have no required or empty
+    /// checks); lists and DLC names must not be empty; DLC names must not
+    /// repeat; `Dependant` must be one of the three documented values;
     /// `Development` lists must not contain empty entries; `GuidRanges`
     /// declarations must have a non-empty reservation name and an ordered
     /// range. Unknown DLC identifiers are *not* rejected here: the 2026
@@ -35,13 +38,13 @@ impl ModInfo {
             return Err(ModInfoError::EmptyModId);
         }
         validate_version(&self.version)?;
-        validate_localized("Category", &self.category)?;
-        validate_localized("ModName", &self.mod_name)?;
+        validate_localized("Category", &self.category, true)?;
+        validate_localized("ModName", &self.mod_name, true)?;
         if let Some(description) = &self.description {
-            validate_localized("Description", description)?;
+            validate_localized("Description", description, true)?;
         }
         for issue in &self.known_issues {
-            validate_localized("KnownIssues", issue)?;
+            validate_localized("KnownIssues", issue, false)?;
         }
         validate_id_list("ModDependencies", &self.mod_dependencies)?;
         validate_id_list("LoadAfterIds", &self.load_after_ids)?;
@@ -119,8 +122,9 @@ impl ModInfo {
     /// Unknown localized-language keys are reported separately as metadata
     /// errors by [`Self::validate`].
     pub fn unknown_fields(json: &str) -> Result<Vec<String>, ModInfoError> {
-        let value: serde_json::Value = serde_json::from_str(strip_bom(json))
-            .map_err(|error| ModInfoError::Json(error.to_string()))?;
+        let json = without_jsonc_comments(strip_bom(json));
+        let value: serde_json::Value =
+            serde_json::from_str(&json).map_err(|error| ModInfoError::Json(error.to_string()))?;
         let Some(object) = value.as_object() else {
             return Ok(Vec::new());
         };
@@ -165,8 +169,9 @@ impl ModInfo {
     /// `Dependant`, unknown Anno 1800 DLC identifiers (including Anno 117-only
     /// DLCs), invalid `Dependant` values, empty DLC names and duplicate DLCs.
     pub fn dlc_declaration_warnings(json: &str) -> Result<Vec<String>, ModInfoError> {
-        let value: serde_json::Value = serde_json::from_str(strip_bom(json))
-            .map_err(|error| ModInfoError::Json(error.to_string()))?;
+        let json = without_jsonc_comments(strip_bom(json));
+        let value: serde_json::Value =
+            serde_json::from_str(&json).map_err(|error| ModInfoError::Json(error.to_string()))?;
         let Some(object) = value.as_object() else {
             return Ok(Vec::new());
         };
@@ -233,7 +238,7 @@ impl ModInfo {
 
 fn validate_version(version: &str) -> Result<(), ModInfoError> {
     let parts: Vec<&str> = version.split('.').collect();
-    let valid = parts.len() == 3
+    let valid = (parts.len() == 2 || parts.len() == 3)
         && parts
             .iter()
             .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()));
@@ -244,20 +249,17 @@ fn validate_version(version: &str) -> Result<(), ModInfoError> {
     }
 }
 
-fn validate_localized(field: &'static str, value: &LocalizedText) -> Result<(), ModInfoError> {
-    match value.english_text() {
-        Some(text) if !text.trim().is_empty() => {}
-        _ => return Err(ModInfoError::MissingEnglish { field }),
+fn validate_localized(
+    field: &'static str,
+    value: &LocalizedText,
+    require_english: bool,
+) -> Result<(), ModInfoError> {
+    if require_english && !value.0.contains_key("English") {
+        return Err(ModInfoError::MissingEnglish { field });
     }
-    for (language, text) in &value.0 {
+    for language in value.0.keys() {
         if language != "English" && !ANNO_1800_LANGUAGE_KEYS.contains(&language.as_str()) {
             return Err(ModInfoError::UnknownLanguage {
-                field,
-                key: language.clone(),
-            });
-        }
-        if text.trim().is_empty() {
-            return Err(ModInfoError::EmptyEntry {
                 field,
                 key: language.clone(),
             });

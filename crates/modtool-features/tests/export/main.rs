@@ -3,6 +3,7 @@
 
 mod build_mod;
 mod build_mod_checks;
+mod build_mod_dependencies;
 mod build_mod_options;
 mod joined_real_data;
 mod make_json;

@@ -75,6 +75,9 @@ use crate::guidranges::{
 use crate::modinfo::{MODINFO_FILE, ModInfo, ModInfoError};
 use crate::modops::{IssueCode, ModOpsDocument, ModOpsError, Severity};
 
+/// JSONC variant of the top-level metadata file name.
+const MODINFO_JSONC_FILE: &str = "modinfo.jsonc";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum CheckSeverity {
@@ -167,13 +170,41 @@ const IGNORED_DIRS: [&str; 7] = [
 /// Top-level folders whose file paths must be lowercase without spaces.
 const RESOURCE_ROOTS: [&str; 3] = ["data", "addondata", "scripts"];
 
+fn is_modinfo_file_name(name: &str) -> bool {
+    name.eq_ignore_ascii_case(MODINFO_FILE) || name.eq_ignore_ascii_case(MODINFO_JSONC_FILE)
+}
+
+/// Find `modinfo.jsonc` or `modinfo.json` directly inside `root`,
+/// case-insensitively, preferring the JSONC file.
+fn find_modinfo(root: &Path) -> Option<PathBuf> {
+    let entries = std::fs::read_dir(root).ok()?;
+    let mut json = None;
+    let mut jsonc = None;
+    for entry in entries.flatten() {
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        if !file_type.is_file() || file_type.is_symlink() {
+            continue;
+        }
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.eq_ignore_ascii_case(MODINFO_JSONC_FILE) {
+            jsonc = Some(entry.path());
+        } else if name.eq_ignore_ascii_case(MODINFO_FILE) {
+            json = Some(entry.path());
+        }
+    }
+    jsonc.or(json)
+}
+
 fn resolve_paths(path: &Path) -> (PathBuf, Option<PathBuf>, PathBuf) {
     if path.is_file() {
         let file_name = path
             .file_name()
-            .map(|name| name.to_string_lossy().to_ascii_lowercase())
+            .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();
-        if file_name == MODINFO_FILE {
+        if is_modinfo_file_name(&file_name) {
             let root = path.parent().unwrap_or(path).to_path_buf();
             let assets = root.join(ASSETS_XML_RELATIVE_PATH);
             return (root, Some(path.to_path_buf()), assets);
@@ -196,13 +227,11 @@ fn resolve_paths(path: &Path) -> (PathBuf, Option<PathBuf>, PathBuf) {
         } else {
             path.parent().unwrap_or(path).to_path_buf()
         };
-        let candidate = root.join(MODINFO_FILE);
-        let modinfo_path = candidate.is_file().then_some(candidate);
+        let modinfo_path = find_modinfo(&root);
         return (root, modinfo_path, path.to_path_buf());
     }
     let root = path.to_path_buf();
-    let modinfo_candidate = root.join(MODINFO_FILE);
-    let modinfo_path = modinfo_candidate.is_file().then_some(modinfo_candidate);
+    let modinfo_path = find_modinfo(&root);
     let assets = root.join(ASSETS_XML_RELATIVE_PATH);
     (root, modinfo_path, assets)
 }
@@ -235,8 +264,7 @@ fn walk_dir(root: &Path, dir: &Path, files: &mut Vec<String>) {
             if IGNORED_DIRS.contains(&name.as_str()) {
                 continue;
             }
-            let nested_mod =
-                path.join("modinfo.json").is_file() || path.join("modinfo.jsonc").is_file();
+            let nested_mod = find_modinfo(&path).is_some();
             if nested_mod {
                 continue;
             }
@@ -451,8 +479,8 @@ fn has_asset_definitions(document: &Document) -> bool {
 
 const SHARED_POOLS_MOD_ID: &str = "shared-pools-and-definitions";
 
-/// Check a mod folder (or `modinfo.json` / `assets.xml` path) and return the
-/// report. Never fails hard: unreadable/missing files become findings.
+/// Check a mod folder (or `modinfo.json(c)` / `assets.xml` path) and return
+/// the report. Never fails hard: unreadable/missing files become findings.
 ///
 /// `registry`:
 /// * `Some(live)` → current-registry checks (unknown declarations/GUIDs are
@@ -475,7 +503,12 @@ pub fn check_mod_path(path: &Path, registry: Option<&GuidRangeRegistry>) -> ModC
         report.skip("guid-snapshot (reservations absent from bundled snapshot are not rejected)");
     }
 
-    // ---- modinfo.json -----------------------------------------------------
+    // ---- modinfo.json / modinfo.jsonc -------------------------------------
+    let info_label = modinfo_path
+        .as_ref()
+        .and_then(|path| path.file_name())
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| MODINFO_FILE.to_owned());
     let mut metadata_usable = true;
     match &modinfo_path {
         Some(info_path) => match std::fs::read(info_path) {
@@ -485,7 +518,9 @@ pub fn check_mod_path(path: &Path, registry: Option<&GuidRangeRegistry>) -> ModC
                     // metadata-dependent checks are skipped.
                     report.findings.push(CheckFinding::warning(
                         "modinfo_non_utf8",
-                        "modinfo.json is not valid UTF-8; metadata-dependent checks were skipped",
+                        format!(
+                            "{info_label} is not valid UTF-8; metadata-dependent checks were skipped"
+                        ),
                     ));
                     report.skip("metadata (non-UTF-8)");
                     metadata_usable = false;
@@ -493,27 +528,39 @@ pub fn check_mod_path(path: &Path, registry: Option<&GuidRangeRegistry>) -> ModC
                 Ok(text) => match ModInfo::from_json_str(text) {
                     Ok(info) => {
                         if let Err(error) = info.validate_without_dlc_errors() {
-                            let (code, message) = match &error {
-                                ModInfoError::InvalidGuidRange(_) => (
-                                    "guid_range_declaration",
-                                    format!("modinfo.json: {error}"),
-                                ),
-                                _ => ("modinfo_invalid", format!("modinfo.json: {error}")),
-                            };
-                            report.findings.push(CheckFinding::error(code, message));
+                            match &error {
+                                ModInfoError::InvalidGuidRange(_) => {
+                                    report.findings.push(CheckFinding::error(
+                                        "guid_range_declaration",
+                                        format!("{info_label}: {error}"),
+                                    ));
+                                }
+                                ModInfoError::UnknownLanguage { .. } => {
+                                    report.findings.push(CheckFinding::warning(
+                                        "modinfo_unknown_field",
+                                        format!("{info_label}: {error}"),
+                                    ));
+                                }
+                                _ => {
+                                    report.findings.push(CheckFinding::error(
+                                        "modinfo_invalid",
+                                        format!("{info_label}: {error}"),
+                                    ));
+                                }
+                            }
                         }
                         match ModInfo::unknown_fields(text) {
                             Ok(unknown) => {
                                 for property in unknown {
                                     report.findings.push(CheckFinding::warning(
                                         "modinfo_unknown_field",
-                                        format!("modinfo.json: unknown property {property:?}"),
+                                        format!("{info_label}: unknown property {property:?}"),
                                     ));
                                 }
                             }
                             Err(error) => report.findings.push(CheckFinding::error(
                                 "modinfo_invalid",
-                                format!("modinfo.json: {error}"),
+                                format!("{info_label}: {error}"),
                             )),
                         }
                         match ModInfo::dlc_declaration_warnings(text) {
@@ -521,13 +568,13 @@ pub fn check_mod_path(path: &Path, registry: Option<&GuidRangeRegistry>) -> ModC
                                 for warning in warnings {
                                     report.findings.push(CheckFinding::warning(
                                         "modinfo_dlc_invalid",
-                                        format!("modinfo.json: {warning}"),
+                                        format!("{info_label}: {warning}"),
                                     ));
                                 }
                             }
                             Err(error) => report.findings.push(CheckFinding::error(
                                 "modinfo_invalid",
-                                format!("modinfo.json: {error}"),
+                                format!("{info_label}: {error}"),
                             )),
                         }
                         // GuidRanges declarations checked against the loaded
@@ -553,7 +600,7 @@ pub fn check_mod_path(path: &Path, registry: Option<&GuidRangeRegistry>) -> ModC
                     Err(error) => {
                         report.findings.push(CheckFinding::error(
                             "modinfo_invalid",
-                            format!("modinfo.json: {error}"),
+                            format!("{info_label}: {error}"),
                         ));
                         metadata_usable = false;
                     }
@@ -562,7 +609,7 @@ pub fn check_mod_path(path: &Path, registry: Option<&GuidRangeRegistry>) -> ModC
             Err(error) => {
                 report.findings.push(CheckFinding::error(
                     "modinfo_invalid",
-                    format!("modinfo.json: I/O error: {error}"),
+                    format!("{info_label}: I/O error: {error}"),
                 ));
                 metadata_usable = false;
             }

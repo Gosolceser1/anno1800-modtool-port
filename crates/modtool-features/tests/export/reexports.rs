@@ -66,7 +66,7 @@ fn make_json_deduplicates_guids_and_keeps_template_duplicates() {
     )
     .unwrap();
     // The repeated Standard/GUID contributes one ID suffix and one text.
-    assert_eq!(info.mod_id, "modtool_1400000601_1400000602");
+    assert_eq!(info.mod_id, "modtool_dedupe_1400000601_1400000602");
     assert_eq!(
         info.description.english.as_deref(),
         Some("Name One,Name Two")
@@ -248,10 +248,11 @@ fn build_mod_modinfo_overrides() {
     .with_modinfo(ModInfoRequest {
         mod_name: Some("Custom Name".to_owned()),
         author: Some("Custom Author".to_owned()),
-        version: Some("2".to_owned()),
+        version: Some("2.0.0".to_owned()),
         file_name: Some("modinfo.json".to_owned()),
         dictionary: Some(dictionary(&[("1400001700", "Custom Object")])),
         extra_texts: vec![("1400001700".to_owned(), "Overridden Name".to_owned())],
+        ..ModInfoRequest::default()
     });
     request.mirror_icon_to_app = false;
     let result = build_mod(&request).unwrap();
@@ -261,8 +262,8 @@ fn build_mod_modinfo_overrides() {
     // On Windows `modinfo.json` and `modinfo.json` are the same file; the
     // report path and the file list keep the requested spelling.
     assert!(result.files.contains(&"modinfo.json".to_owned()));
-    assert_eq!(report.info.version, "2");
-    assert_eq!(report.info.mod_id, "modtool_1400001700");
+    assert_eq!(report.info.version, "2.0.0");
+    assert_eq!(report.info.mod_id, "modtool_custom_name_1400001700");
     assert_eq!(report.info.mod_name.english, "Custom Name");
     assert_eq!(report.info.creator_name, "Custom Author");
     // extra_texts are applied after OBJTOLANGDICT and win over the language

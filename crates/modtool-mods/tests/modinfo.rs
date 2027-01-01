@@ -131,7 +131,7 @@ fn validation_reports_the_documented_rules() {
     let mut info = ModInfo::new("id-creator", "1.0.0", "Gameplay", "Name");
     info.mod_id = "  ".into();
     assert_eq!(info.validate(), Err(ModInfoError::EmptyModId));
-    for bad in ["1.0", "1.0.0.0", "v1.0.0", "1.0.x", "", "1..0"] {
+    for bad in ["1", "1.0.0.0", "v1.0", "1.0.x", "", "1..0"] {
         let info = ModInfo::new("id-creator", bad, "Gameplay", "Name");
         assert_eq!(
             info.validate(),
@@ -139,7 +139,7 @@ fn validation_reports_the_documented_rules() {
             "version {bad:?}"
         );
     }
-    for good in ["0.0.1", "1.0.0", "12.34.56"] {
+    for good in ["1.0263", "1.0", "0.0.1", "1.0.0", "12.34.56"] {
         ModInfo::new("id-creator", good, "Gameplay", "Name")
             .validate()
             .unwrap();
@@ -223,6 +223,153 @@ fn validation_reports_the_documented_rules() {
         vec!["FutureField".to_string()]
     );
     assert!(ModInfo::from_json_str(json).is_ok());
+}
+
+#[test]
+fn version_accepts_two_or_three_numeric_parts() {
+    for good in ["1.0263", "1.0", "0.0.1", "1.0.0", "12.34.56"] {
+        ModInfo::new("id-creator", good, "Gameplay", "Name")
+            .validate()
+            .unwrap_or_else(|error| panic!("version {good:?} must be valid: {error}"));
+    }
+    for bad in ["1", "1.0.0.0", "v1.0", "1.0.x", "", "1..0"] {
+        let info = ModInfo::new("id-creator", bad, "Gameplay", "Name");
+        assert_eq!(
+            info.validate(),
+            Err(ModInfoError::InvalidVersion(bad.to_owned())),
+            "version {bad:?}"
+        );
+    }
+    let message = ModInfoError::InvalidVersion("1".into()).to_string();
+    assert!(
+        message.contains("two or three") && message.contains("numeric parts"),
+        "{message}"
+    );
+}
+
+#[test]
+fn real_modinfo_null_localized_entries_parse_and_validate() {
+    // Shape of a real installed 1800 modinfo: 2-part version, null localized
+    // entries, KnownIssues with a null English value, unknown top-level key.
+    let json = r#"{
+        "Version": "1.0263",
+        "ModID": "Community_Patch",
+        "IncompatibleIds": null,
+        "ModDependencies": null,
+        "LoadAfterIds": ["*", "1_TextBugfixes"],
+        "DeprecateIds": ["old-mod"],
+        "Category": {"English": "Fix", "German": null},
+        "ModName": {"English": "Community Bugfixes", "French": null},
+        "Description": {"English": "Fixes things.", "Chinese": null},
+        "KnownIssues": [{"English": null}],
+        "CreatorName": null,
+        "changelog": "Fixes listed in the forum thread."
+    }"#;
+    let info = ModInfo::from_json_str(json).expect("null localized entries must parse");
+    info.validate()
+        .expect("real modinfo with null localized entries must validate");
+    assert_eq!(info.category.english_text(), Some("Fix"));
+    assert_eq!(info.category.get("German"), None);
+    assert_eq!(info.mod_name.english_text(), Some("Community Bugfixes"));
+    assert_eq!(info.mod_name.get("French"), None);
+    assert_eq!(
+        info.description
+            .as_ref()
+            .and_then(LocalizedText::english_text),
+        Some("Fixes things.")
+    );
+    assert_eq!(info.known_issues.len(), 1);
+    assert!(info.known_issues[0].0.contains_key("English"));
+    assert_eq!(info.known_issues[0].english_text(), None);
+    assert_eq!(info.known_issues[0].get("English"), None);
+    assert_eq!(
+        ModInfo::unknown_top_level_fields(json).unwrap(),
+        vec!["changelog".to_string()]
+    );
+
+    // English key with a null value is allowed for Category, ModName and
+    // Description; other languages and KnownIssues have no required/empty
+    // checks, and unknown top-level keys stay warnings (not parse errors).
+    let null_english = r#"{
+        "Version": "1.0.0",
+        "ModID": "null-english",
+        "Category": {"English": null, "German": ""},
+        "ModName": {"English": null},
+        "Description": {"English": null},
+        "KnownIssues": [{"English": null}, {"German": ""}, {}],
+        "changelog": {"anything": true}
+    }"#;
+    let parsed = ModInfo::from_json_str(null_english).expect("null English values parse");
+    parsed
+        .validate()
+        .expect("English key present with null is allowed");
+    assert_eq!(parsed.category.english_text(), None);
+    assert_eq!(parsed.mod_name.english_text(), None);
+    assert_eq!(
+        parsed
+            .description
+            .as_ref()
+            .and_then(LocalizedText::english_text),
+        None
+    );
+    assert_eq!(
+        ModInfo::unknown_top_level_fields(null_english).unwrap(),
+        vec!["changelog".to_string()]
+    );
+    let serialized = parsed.to_json_string().unwrap();
+    let value: serde_json::Value = serde_json::from_str(&serialized).unwrap();
+    assert_eq!(value["Category"]["English"], serde_json::Value::Null);
+    assert_eq!(value["Category"]["German"], "");
+    assert_eq!(
+        value["KnownIssues"],
+        json!([{"English": null}, {"German": ""}, {}])
+    );
+
+    // The English key itself is still required for the three required
+    // localized fields.
+    for field in ["Category", "ModName", "Description"] {
+        let missing = match field {
+            "Category" => {
+                r#"{"Version":"1.0.0","ModID":"missing","Category":{"German":"x"},"ModName":{"English":"N"}}"#
+            }
+            "ModName" => {
+                r#"{"Version":"1.0.0","ModID":"missing","Category":{"English":"A"},"ModName":{"German":"x"}}"#
+            }
+            _ => {
+                r#"{"Version":"1.0.0","ModID":"missing","Category":{"English":"A"},"ModName":{"English":"N"},"Description":{"German":"x"}}"#
+            }
+        };
+        let parsed = ModInfo::from_json_str(missing).unwrap();
+        assert_eq!(
+            parsed.validate(),
+            Err(ModInfoError::MissingEnglish { field }),
+            "{field}"
+        );
+    }
+
+    // Legacy shipped shape: null entries and KnownIssues: null parse; the
+    // 1-part version is rejected by validate (covered by the version test).
+    let legacy_json = r#"{
+        "Version": "1",
+        "ModID": "Spice_LanguageFilter",
+        "ModDependencies": null,
+        "Category": {"Chinese": null, "English": "Adjustments", "German": "Anpassung"},
+        "ModName": {"English": "Bad Language Filter removed", "Polish": null},
+        "KnownIssues": null
+    }"#;
+    let legacy =
+        ModInfo::from_json_str(legacy_json).expect("legacy modinfo with null entries parses");
+    assert_eq!(legacy.category.english_text(), Some("Adjustments"));
+    assert_eq!(legacy.category.get("Chinese"), None);
+    assert_eq!(
+        legacy.mod_name.english_text(),
+        Some("Bad Language Filter removed")
+    );
+    assert!(legacy.known_issues.is_empty());
+
+    let null_entry = LocalizedText::english("A").with_null("German");
+    assert_eq!(null_entry.get("German"), None);
+    assert!(null_entry.0.contains_key("German"));
 }
 
 #[test]
@@ -524,7 +671,7 @@ fn store_install_rejects_invalid_modinfo_before_touching_disk() {
     let assets = source.join(ASSETS_XML_RELATIVE_PATH);
     fs::create_dir_all(assets.parent().unwrap()).unwrap();
     fs::write(&assets, "<ModOps></ModOps>").unwrap();
-    let bad = ModInfo::new("id-vadim", "1.0", "Gameplay", "Name");
+    let bad = ModInfo::new("id-vadim", "1", "Gameplay", "Name");
     let mods = dir.path().join("mods");
     let store = ModStore::new(&mods);
     let error = store
@@ -535,6 +682,104 @@ fn store_install_rejects_invalid_modinfo_before_touching_disk() {
         modtool_mods::StoreError::ModInfo(ModInfoError::InvalidVersion(_))
     ));
     assert!(!mods.join("SourceMod").exists());
+}
+
+#[test]
+fn store_install_replaces_legacy_capital_j_modinfo() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("LegacyJsonMod");
+    let assets = source.join(ASSETS_XML_RELATIVE_PATH);
+    fs::create_dir_all(assets.parent().unwrap()).unwrap();
+    fs::write(&assets, "<ModOps></ModOps>").unwrap();
+    fs::write(
+        source.join("modinfo.Json"),
+        "{\"Version\":\"1\",\"ModID\":\"stale\"}",
+    )
+    .unwrap();
+
+    let info = ModInfo::new(
+        "legacy-replaced-vadim",
+        "2.0.0",
+        "Buildings",
+        "Replaced Mod",
+    );
+    let mods = dir.path().join("mods");
+    let store = ModStore::new(&mods);
+    let outcome = store
+        .install(&InstallRequest::new(&source).with_modinfo(info.clone()))
+        .expect("install succeeds");
+    let modinfo_files: Vec<_> = outcome
+        .files
+        .iter()
+        .filter(|file| file.relative_path.eq_ignore_ascii_case("modinfo.json"))
+        .collect();
+    assert_eq!(modinfo_files.len(), 1, "{:?}", outcome.files);
+    assert_eq!(modinfo_files[0].relative_path, "modinfo.json");
+    assert_eq!(modinfo_files[0].kind, ModFileKind::ModInfo);
+    let installed_dir = mods.join("LegacyJsonMod");
+    assert_eq!(
+        fs::read_to_string(installed_dir.join("modinfo.json")).unwrap(),
+        info.to_json_string().unwrap()
+    );
+    let installed_names: Vec<String> = fs::read_dir(&installed_dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert!(
+        installed_names.iter().any(|name| name == "modinfo.json"),
+        "{installed_names:?}"
+    );
+    assert!(
+        !installed_names
+            .iter()
+            .any(|name| name != "modinfo.json" && name.eq_ignore_ascii_case("modinfo.json")),
+        "{installed_names:?}"
+    );
+
+    // Without generated modinfo the legacy capital-J file is copied and
+    // classified as ModInfo; mods check recognizes it too.
+    let copied_source = dir.path().join("LegacyJsonCopied");
+    let copied_assets = copied_source.join(ASSETS_XML_RELATIVE_PATH);
+    fs::create_dir_all(copied_assets.parent().unwrap()).unwrap();
+    fs::write(&copied_assets, "<ModOps></ModOps>").unwrap();
+    let legacy_info = ModInfo::new("legacy-json-vadim", "1.0.0", "Items", "Legacy JSON");
+    fs::write(
+        copied_source.join("modinfo.Json"),
+        legacy_info.to_json_string().unwrap(),
+    )
+    .unwrap();
+    let outcome = store
+        .install(&InstallRequest::new(&copied_source))
+        .expect("install succeeds");
+    let modinfo_files: Vec<_> = outcome
+        .files
+        .iter()
+        .filter(|file| file.relative_path.eq_ignore_ascii_case("modinfo.json"))
+        .collect();
+    assert_eq!(modinfo_files.len(), 1, "{:?}", outcome.files);
+    assert_eq!(modinfo_files[0].relative_path, "modinfo.Json");
+    assert_eq!(modinfo_files[0].kind, ModFileKind::ModInfo);
+    let report = modtool_mods::check_mod_path(&copied_source, None);
+    assert_eq!(
+        report.modinfo.as_ref().map(|info| info.mod_id.as_str()),
+        Some("legacy-json-vadim")
+    );
+    assert_eq!(
+        report
+            .modinfo_path
+            .as_ref()
+            .and_then(|path| path.file_name())
+            .map(|name| name.to_string_lossy().into_owned()),
+        Some("modinfo.Json".to_string())
+    );
+    assert!(
+        !report
+            .findings
+            .iter()
+            .any(|finding| finding.code == "modinfo_missing" || finding.code == "modinfo_invalid"),
+        "{:?}",
+        report.findings
+    );
 }
 
 #[test]

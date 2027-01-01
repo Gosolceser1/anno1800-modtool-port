@@ -12,7 +12,7 @@
 //!   CLI checks. The file must be UTF-8 without comments for the game loader;
 //!   `annomod check` reports non-UTF-8 metadata as a warning and skips the
 //!   metadata-dependent checks.
-//! * Mandatory for 1800: `ModID`, `Version` (three numeric parts),
+//! * Mandatory for 1800: `ModID`, `Version` (two or three numeric parts),
 //!   `Category` and `ModName`, both localized objects containing `English`.
 //!   `Anno: 7` is optional but recommended for tool support.
 //! * Loading order: mods load in two phases. `LoadAfterIds` lists ModIDs
@@ -159,7 +159,8 @@ pub struct ModInfo {
     /// `Anno`: `7` for Anno 1800. Optional for 1800 but recommended for tools.
     #[serde(rename = "Anno", skip_serializing_if = "Option::is_none")]
     pub anno: Option<u32>,
-    /// `Version`: `MAJOR.Minor.patch` (three numeric parts).
+    /// `Version`: `MAJOR.Minor.patch` or `Minor.patch` (two or three numeric
+    /// parts).
     #[serde(rename = "Version")]
     pub version: String,
     /// `ModID`: unique identifier (e.g. `modname-creatorname`).
@@ -477,14 +478,16 @@ impl ModInfo {
         Ok(json)
     }
 
-    /// Parse `modinfo.json` text (a leading UTF-8 BOM is ignored). The caller
-    /// still has to call [`Self::validate`].
+    /// Parse `modinfo.json` / `modinfo.jsonc` text (a leading UTF-8 BOM is
+    /// ignored and JSONC `//` / `/* */` comments outside strings are stripped).
+    /// The caller still has to call [`Self::validate`].
     ///
     /// `DLCDependencies` entries are parsed leniently so invalid DLC
     /// declarations can be reported as warnings by `annomod`-style checks
     /// instead of rejecting the whole file.
     pub fn from_json_str(json: &str) -> Result<Self, ModInfoError> {
-        serde_json::from_str(strip_bom(json)).map_err(|error| ModInfoError::Json(error.to_string()))
+        let json = without_jsonc_comments(strip_bom(json));
+        serde_json::from_str(&json).map_err(|error| ModInfoError::Json(error.to_string()))
     }
 
     /// Read and parse a `modinfo.json` file.
@@ -508,9 +511,9 @@ pub enum ModInfoError {
     UnsupportedAnno(u32),
     #[error("ModID must not be empty")]
     EmptyModId,
-    #[error("Version must have three numeric parts MAJOR.Minor.patch (got {0:?})")]
+    #[error("Version must have two or three numeric parts MAJOR[.Minor].patch (got {0:?})")]
     InvalidVersion(String),
-    #[error("{field} must contain a non-empty English text")]
+    #[error("{field} must contain an English entry")]
     MissingEnglish { field: &'static str },
     #[error("{field} has unknown Anno 1800 language key {key:?}")]
     UnknownLanguage { field: &'static str, key: String },

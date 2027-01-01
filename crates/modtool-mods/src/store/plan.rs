@@ -99,14 +99,18 @@ impl ModStore {
             if metadata.is_some() && desc_bytes.is_some() && relative_path == MODTOOL_DESC_FILE {
                 continue;
             }
-            if modinfo_bytes.is_some() && relative_path == MODINFO_FILE {
+            let is_modinfo = relative_path.eq_ignore_ascii_case(MODINFO_FILE);
+            if modinfo_bytes.is_some() && is_modinfo {
                 continue;
             }
-            let kind = match relative_path.as_str() {
-                MODTOOL_TAG_FILE => ModFileKind::ModToolTag,
-                MODTOOL_DESC_FILE => ModFileKind::ModToolDesc,
-                MODINFO_FILE => ModFileKind::ModInfo,
-                _ => ModFileKind::Resource,
+            let kind = if relative_path == MODTOOL_TAG_FILE {
+                ModFileKind::ModToolTag
+            } else if relative_path == MODTOOL_DESC_FILE {
+                ModFileKind::ModToolDesc
+            } else if is_modinfo {
+                ModFileKind::ModInfo
+            } else {
+                ModFileKind::Resource
             };
             writes.push(PendingWrite {
                 relative_path,
