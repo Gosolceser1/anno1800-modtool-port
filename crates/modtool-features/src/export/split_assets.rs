@@ -239,8 +239,13 @@ pub struct SplitAssetsOptions {
     /// Template filter list.
     pub template_list: SplitTemplateList,
     /// Delete a non-empty `<target_dir>/Assets` before writing (`DirRemove`,
-    /// 68709).  Default `true`, matching the original unconditional delete.
+    /// 68709).  Default `true`: what the Asset Splitter wrote before is written anew.
     pub replace_output: bool,
+    /// Whether that also holds for a folder that the Asset Splitter did not write
+    /// ([`foreign_output`]).  Default `false`: the original deletes such a folder with
+    /// everything in it, unasked, and the target it offers is the desktop.  Set it after the
+    /// user has said so.
+    pub replace_foreign: bool,
 }
 
 impl SplitAssetsOptions {
@@ -260,8 +265,23 @@ impl SplitAssetsOptions {
             comments: true,
             template_list: SplitTemplateList::Default,
             replace_output: true,
+            replace_foreign: false,
         }
     }
+}
+
+/// The file in `<target>/Assets` that says the Asset Splitter wrote the folder.  Such a folder
+/// is written anew without a question.
+pub const SPLIT_MARK_FILE: &str = "_AssetSplitter.txt";
+const SPLIT_MARK_TEXT: &str =
+    "The Asset Splitter of ModTool wrote this folder and writes it anew the next time.\r\n";
+
+/// `<target_dir>/Assets`, if it holds something and the Asset Splitter did not write it: a
+/// folder that [`split_assets`] does not replace unless the user has said so.
+pub fn foreign_output(target_dir: &Path) -> Option<PathBuf> {
+    let assets_dir = target_dir.join("Assets");
+    let holds_something = fs::read_dir(&assets_dir).ok()?.next().is_some();
+    (holds_something && !assets_dir.join(SPLIT_MARK_FILE).is_file()).then_some(assets_dir)
 }
 
 /// Result of [`split_assets`].
@@ -317,9 +337,9 @@ pub fn restore_standard_template_filter(app_dir: &Path) -> Result<PathBuf, Expor
 /// (68691–68743), backed by the Rust `AssetSplit.exe` port
 /// (`modtool_anno::legacy_split`).
 ///
-/// The output goes to `<target_dir>/Assets`; an existing non-empty folder is
-/// replaced (the original `DirRemove($TARGETDIR, 1)`); after the run the
-/// `BaseAssetGUID` folder is deleted.  Template selection uses the splitter
+/// The output goes to `<target_dir>/Assets`; what an earlier run wrote there is
+/// replaced (the original `DirRemove($TARGETDIR, 1)`, which deletes whatever is
+/// there); after the run the `BaseAssetGUID` folder is deleted.  Template selection uses the splitter
 /// GUI's `bin/assetsplit.txt` by default — see [`SplitTemplateList::Default`]
 /// and deviation 6 in the module docs.  No external process is started, so the
 /// `bin/fixer.txt` progress handshake and the progress bar are GUI-only.
@@ -330,6 +350,12 @@ pub fn split_assets(options: &SplitAssetsOptions) -> Result<SplitAssetsReport, E
             "target folder is a file: {}",
             options.target_dir.display()
         )));
+    }
+    if options.replace_output
+        && !options.replace_foreign
+        && let Some(folder) = foreign_output(&options.target_dir)
+    {
+        return Err(ExportError::ForeignFolder(folder));
     }
     let (templates, template_list_file) = match &options.template_list {
         SplitTemplateList::Default => {
@@ -364,6 +390,9 @@ pub fn split_assets(options: &SplitAssetsOptions) -> Result<SplitAssetsReport, E
         modtool: None,
     };
     let summary = legacy_split::run_legacy_split(&legacy_options)?;
+    // Only now: a run that failed may not have touched what was there.
+    let mark = assets_dir.join(SPLIT_MARK_FILE);
+    fs::write(&mark, SPLIT_MARK_TEXT).map_err(|source| io_error(&mark, source))?;
 
     let warnings = Vec::new();
     // 68741: `DirRemove` without the flag for its content, so a folder that

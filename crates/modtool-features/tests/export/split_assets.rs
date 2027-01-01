@@ -266,3 +266,57 @@ fn split_assets_real_retail_guildhouse_item_subset() {
         files[0].display()
     );
 }
+
+/// 68709 `DirRemove($TARGETDIR, 1)`: the original deletes `<target>\Assets` with everything
+/// in it, whatever it is, and the target it offers is the desktop. A folder that the Asset
+/// Splitter did not write is left alone until the user has said so.
+#[test]
+fn split_assets_never_deletes_a_folder_it_did_not_write() {
+    let temp = tempfile::TempDir::new().unwrap();
+    let app = test_app(&temp);
+    write_file(&app.join("bin/assetsplit.txt"), "Guildhouse\n");
+    let source = split_fixture(&temp, SPLIT_ASSETS);
+    let target = temp.path().join("desktop");
+    let assets = target.join("Assets");
+    let mine = assets.join("my game/level.unity");
+    write_file(&mine, "mine");
+
+    let mut options = SplitAssetsOptions::new(app.clone(), target.clone(), source.clone());
+    assert_eq!(foreign_output(&target), Some(assets.clone()));
+    let refused = split_assets(&options);
+    assert!(
+        matches!(&refused, Err(ExportError::ForeignFolder(folder)) if *folder == assets),
+        "{refused:?}"
+    );
+    assert_eq!(fs::read_to_string(&mine).unwrap(), "mine");
+
+    // A run that fails before it writes leaves the folder as it is, and nobody's.
+    let mut broken = options.clone();
+    broken.replace_foreign = true;
+    broken.source.assets = temp.path().join("no such file.xml");
+    assert!(split_assets(&broken).is_err());
+    assert_eq!(fs::read_to_string(&mine).unwrap(), "mine");
+    assert_eq!(foreign_output(&target), Some(assets.clone()));
+
+    // The user has said so: it is replaced, and from now on it is the Asset Splitter's own.
+    options.replace_foreign = true;
+    split_assets(&options).unwrap();
+    assert!(!mine.exists());
+    assert!(assets.join(SPLIT_MARK_FILE).is_file());
+    assert_eq!(foreign_output(&target), None);
+    options.replace_foreign = false;
+    write_file(&assets.join("old.xml"), "old");
+    split_assets(&options).unwrap();
+    assert!(!assets.join("old.xml").exists(), "its own is written anew");
+    assert!(assets.join(SPLIT_MARK_FILE).is_file());
+
+    // An empty folder and a missing one are nobody's.
+    let fresh = temp.path().join("fresh");
+    fs::create_dir_all(fresh.join("Assets")).unwrap();
+    assert_eq!(foreign_output(&fresh), None);
+    assert_eq!(foreign_output(&temp.path().join("nowhere")), None);
+    let mut options = SplitAssetsOptions::new(app, fresh.clone(), source);
+    options.replace_output = false;
+    split_assets(&options).unwrap();
+    assert!(fresh.join("Assets").join(SPLIT_MARK_FILE).is_file());
+}

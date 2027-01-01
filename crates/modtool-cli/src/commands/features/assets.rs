@@ -131,6 +131,8 @@ pub(super) fn split(args: &SplitAssetsArgs) -> Result<()> {
     options.comments = !*no_comments;
     options.template_list = template_selection;
     options.replace_output = *overwrite;
+    // `--overwrite` on the command line is the user's word for whatever is there.
+    options.replace_foreign = *overwrite;
     let report =
         split_assets(&options).with_context(|| format!("cannot split {}", assets.display()))?;
     if *json {

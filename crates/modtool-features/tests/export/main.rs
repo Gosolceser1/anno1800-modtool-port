@@ -31,13 +31,13 @@ use modtool_features::export::{
     AssetType, ChainOutputRequest, ExportError, ExportLayout, ExportOutputs, ExportPlan,
     ExportRequest, ExportTemplatesOptions, ExtraResource, InstallOptions, LanguagesRequest,
     ModInfo, ModInfoRequest, ModToolData, ModelDimensions, ModelRequest, OverwritePolicy,
-    PRODUCT_STORAGE_LIST_GUID, SaveXml, SplitAssetsOptions, SplitTemplateList,
+    PRODUCT_STORAGE_LIST_GUID, SPLIT_MARK_FILE, SaveXml, SplitAssetsOptions, SplitTemplateList,
     TriggerExportRequest, add_file_documents, asset_type, build_mod, build_modinfo,
-    derive_export_names, export_templates, find_t_all_wrapper, fix_model, modtool_xml, plan_export,
-    product_icon_filename, product_list_modops, region_string, region_suffix,
-    render_export_outputs, restore_standard_template_filter, scan_duplicate_guids, sorter_prefix,
-    split_assets, split_template_filter_path, vehicle_skin_language_entries, write_modinfo_file,
-    write_modtool_data,
+    derive_export_names, export_templates, find_t_all_wrapper, fix_model, foreign_output,
+    modtool_xml, plan_export, product_icon_filename, product_list_modops, region_string,
+    region_suffix, render_export_outputs, restore_standard_template_filter, scan_duplicate_guids,
+    sorter_prefix, split_assets, split_template_filter_path, vehicle_skin_language_entries,
+    write_modinfo_file, write_modtool_data,
 };
 use modtool_features::translation::{GameTextDictionary, MOD_GUI_DIR};
 use modtool_features::triggers::{

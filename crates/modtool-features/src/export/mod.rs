@@ -289,6 +289,12 @@ pub enum ExportError {
     /// The target mod folder exists and overwriting was not confirmed.
     #[error("mod folder already exists (overwrite was not confirmed): {0}")]
     ModExists(PathBuf),
+    /// `<target>/Assets` holds something that the Asset Splitter did not write, and the user
+    /// has not said that it may be replaced.
+    #[error(
+        "the folder holds files that the Asset Splitter did not write and is not replaced: {0}"
+    )]
+    ForeignFolder(PathBuf),
     /// `modtool-mods` metadata validation failed.
     #[error(transparent)]
     Metadata(#[from] MetadataError),
