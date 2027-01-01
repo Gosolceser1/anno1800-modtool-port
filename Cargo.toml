@@ -11,6 +11,7 @@ members = [
     "crates/modtool-features",
     "crates/modtool-gameindex",
     "crates/modtool-modloader",
+    "crates/modtool-research",
 ]
 exclude = ["crates/viewer"]
 default-members = ["crates/modtool-cli"]
@@ -35,6 +36,11 @@ serde_json = "1.0"
 sha2 = "0.10"
 tempfile = "3.20"
 thiserror = "2.0"
+
+# The research tool reads up to 14 MB of text in one run (the original,
+# and for some commands the port): built fast also in a debug build.
+[profile.dev.package.modtool-research]
+opt-level = 3
 
 [profile.release]
 strip = "symbols"
