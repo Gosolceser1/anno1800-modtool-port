@@ -73,6 +73,21 @@ const TOGETHER: &[(&str, &[&str])] = &[
     ("$CSPECIALMOVEMENTTYPE", &["Mesh/", "Walking/"]),
     ("$ATTACKERPROPERTIES[3]", &["Attacker/"]),
     ("$LBFRESHPRODCHAIN", &[""]),
+    // A chosen trigger of a building of the game is written: the ModToolTrigger
+    // store line (48756-48766) and both new Trigger assets of OUTPUTTRIGGERS
+    // (54791-54812): header 54717-54728, population body 54937-54997, footer
+    // 54705-54715. Nothing else of the building may change.
+    (
+        "$ITRIGGER",
+        &[
+            "/ModOp/Asset/ModTool/ModToolTrigger=",
+            "/ModOp/Asset/Template=Trigger",
+            "/ModOp/Asset/Values/Standard/GUID=1400000",
+            "/ModOp/Asset/Values/Standard/Name=MOD Trigger",
+            "/ModOp/Asset/Values/Trigger/",
+            "/ModOp/Asset/Values/TriggerSetup=",
+        ],
+    ),
 ];
 
 /// A region brings its workforce, materials, tractors and fertilizer.
