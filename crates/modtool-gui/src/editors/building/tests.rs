@@ -1165,8 +1165,12 @@ fn a_cloned_field_becomes_a_mod_and_the_field_of_the_farm() {
     assert!(xml.contains(&format!("<GUID>{guid}</GUID>")), "{xml}");
     assert!(xml.contains("Moderate;Colony01;Africa;Arctic"));
     assert!(xml.contains("<RequiresIrrigation>0</RequiresIrrigation>"));
+    // CREATEMODTAG (69447): the type and the numbers of the mod's objects.
     let tag = fs::read_to_string(folder.join("modtool.tag")).unwrap();
-    assert!(tag.contains("Farm Field"), "{tag}");
+    assert_eq!(
+        tag,
+        format!("[ModTool]\r\nFarm Field\r\n\r\nGUIDs used:\r\n{guid}\r\n")
+    );
     assert!(app.clone_farm_field(&files, "5", "X").is_err());
 }
 

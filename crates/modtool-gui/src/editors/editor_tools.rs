@@ -439,6 +439,11 @@ pub(crate) fn model_guid_for_file(
 /// `CREATEMODROOT` (55975–55984), `assets.xml`, `modtool.tag` and the language files
 /// with its name and `texts`. An older mod of that name is replaced. Returns
 /// the files written.
+///
+/// The tag is the one `CREATEMODTAG` (69447) writes: the type and the numbers
+/// of the mod's objects. The original's call (57941) leaves out the `SORTER()`
+/// of the folder it has just made (57912), so with "ModTool first" on its tag
+/// stays without both.
 pub(crate) fn write_object_mod(
     mod_dir: &Path,
     mod_type: &str,
@@ -478,7 +483,13 @@ pub(crate) fn write_into_object_mod(
         let folder = mod_dir.join(folder);
         fs::create_dir_all(&folder).map_err(|error| failed(&folder, error))?;
     }
-    let tag = format!("[ModTool]\r\n{mod_type}\r\n\r\n");
+    let mut tag = format!("[ModTool]\r\n{mod_type}\r\n\r\nGUIDs used:\r\n");
+    if let Ok(document) = Document::parse_bytes(xml) {
+        for used in modtool_features::export::standard_guids_in_document(&document) {
+            tag.push_str(&used);
+            tag.push_str("\r\n");
+        }
+    }
     let mut files = vec![
         ASSETS_XML_RELATIVE_PATH.to_owned(),
         MODTOOL_TAG_FILE.to_owned(),

@@ -81,7 +81,10 @@ fn trade_settings_and_cloned_skins_reach_their_mods() {
     let clone = app.form.listview_cell("$LSKINS", 1, 1);
     let skin_mod = root.join("new_mods/_skin_blue___white");
     let tag = fs::read_to_string(skin_mod.join("modtool.tag")).unwrap();
-    assert!(tag.contains("Skin"), "{tag}");
+    assert_eq!(
+        tag,
+        format!("[ModTool]\r\nSkin\r\n\r\nGUIDs used:\r\n{clone}\r\n")
+    );
     let asset = "data/config/export/main/asset/assets.xml";
     let xml = fs::read_to_string(skin_mod.join(asset)).unwrap();
     assert!(xml.contains(&format!("<GUID>{clone}</GUID>")), "{xml}");
