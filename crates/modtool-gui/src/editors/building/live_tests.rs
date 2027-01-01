@@ -1,6 +1,7 @@
-//! The live portrait of the participant in the running editor.
+//! The live portrait of the participant in the running editor, and the one
+//! worker that all editors share.
 //!
-//! The test with the game needs `MODTOOL_ASSETS_XML` (its unpacked assets.xml)
+//! The tests with the game need `MODTOOL_ASSETS_XML` (its unpacked assets.xml)
 //! and `MODTOOL_LIVE_PORTRAITS_GAME` (its folder, which is only read).
 
 use std::path::PathBuf;
@@ -10,7 +11,9 @@ use image::RgbaImage;
 
 use super::tests::{building_fixture, load_building_app, real_factory_app};
 use super::*;
-use crate::editors::live_portrait::GAME_ENV;
+use crate::editors::live_portrait::{
+    EndOnExit, GAME_ENV, test_alone as alone, test_idle_time, test_stats,
+};
 
 const VAR: &str = "$BTPARTIMG";
 /// Three kinds of residents from three parts of the world.
@@ -18,7 +21,7 @@ const FARMER: usize = 0;
 const EXPLORER: usize = 7;
 const ELDER: usize = 10;
 /// How long a portrait is waited for. The first one is there after 1 to 1.5
-/// seconds and the next ones after 0.1 (the test prints what it took); a
+/// seconds and the next ones after 0.1 (the tests print what it took); a
 /// computer that is busy with other work was seen to need 14 seconds.
 const PATIENCE: Duration = Duration::from_secs(60);
 
@@ -28,13 +31,18 @@ fn shown(app: &BuildingApp) -> RgbaImage {
     crate::ui::pictures::pixels(handle as _).expect("its pixels")
 }
 
-/// Let the editor's loop come round for `long`, as it does while it is open.
-fn run_for(app: &BuildingApp, long: Duration) {
+/// Let the loops of these editors come round for `long`, as they do while
+/// they are open.
+fn run_all(apps: &[&BuildingApp], long: Duration) {
     let begins = Instant::now();
     while begins.elapsed() < long {
-        app.test_tick_portrait();
+        apps.iter().for_each(|app| app.test_tick_portrait());
         crate::ui::native::pump_messages(5);
     }
+}
+
+fn run_for(app: &BuildingApp, long: Duration) {
+    run_all(&[app], long);
 }
 
 /// Run the loop until the control shows another picture than `before`; how
@@ -63,6 +71,22 @@ fn arrives_within(app: &BuildingApp, index: usize, limit: Duration) -> Option<Du
     None
 }
 
+/// Wait, with the loop of `app` running if there is one, until the worker is
+/// gone; how long that took.
+fn worker_ends_within(app: Option<&BuildingApp>, limit: Duration) -> Option<Duration> {
+    let begins = Instant::now();
+    while begins.elapsed() < limit {
+        if !test_stats().alive {
+            return Some(begins.elapsed());
+        }
+        match app {
+            Some(app) => run_for(app, Duration::from_millis(10)),
+            None => std::thread::sleep(Duration::from_millis(10)),
+        }
+    }
+    None
+}
+
 /// The still picture of a participant, as the editor shows it without a game.
 fn still_picture(app: &mut BuildingApp, index: usize) -> RgbaImage {
     app.test_live().test_source(None, None);
@@ -82,8 +106,9 @@ fn processor_seconds() -> f64 {
     (ticks(times[2]) + ticks(times[3])) as f64 / 1e7
 }
 
-/// The megabytes of this process that are in memory now.
-fn memory_megabytes() -> f64 {
+/// The megabytes of this process that are in memory now, and the most that
+/// ever were.
+pub(crate) fn memory_megabytes() -> (f64, f64) {
     #[repr(C)]
     #[derive(Default)]
     struct Counters {
@@ -107,7 +132,8 @@ fn memory_megabytes() -> f64 {
     };
     let process = unsafe { windows_sys::Win32::System::Threading::GetCurrentProcess() };
     unsafe { K32GetProcessMemoryInfo(process, &mut own, own.size) };
-    own.working_set as f64 / 1_048_576.0
+    let megabytes = |bytes: usize| bytes as f64 / 1_048_576.0;
+    (megabytes(own.working_set), megabytes(own.peak_working_set))
 }
 
 /// The editor's own loop for `long`; the share of one processor that the
@@ -126,27 +152,38 @@ fn frames_of(app: &BuildingApp) -> u64 {
     app.test_live().frames
 }
 
-fn real_game() -> Option<PathBuf> {
+/// The folder of the game and its unpacked assets.xml, if the test was given both.
+fn real_game() -> Option<(PathBuf, PathBuf)> {
     let game = std::env::var_os(GAME_ENV).map(PathBuf::from)?;
-    modtool_features::settings::is_valid_game_folder(&game).then_some(game)
+    let assets = std::env::var_os("MODTOOL_ASSETS_XML").map(PathBuf::from)?;
+    modtool_features::settings::is_valid_game_folder(&game).then_some((game, assets))
+}
+
+/// An editor with a factory of the game, which draws its portraits from the game.
+fn real_editor((game, assets): &(PathBuf, PathBuf)) -> BuildingApp {
+    let app = real_factory_app("1010284").expect("a factory of the game");
+    app.test_live()
+        .test_source(Some(game.clone()), Some(assets.clone()));
+    app
 }
 
 #[test]
-fn the_participant_is_shown_alive_and_the_thread_ends_with_the_editor() {
-    let (Some(game), Some(assets)) = (real_game(), std::env::var_os("MODTOOL_ASSETS_XML")) else {
+fn the_participant_is_shown_alive() {
+    let Some(game) = real_game() else {
         eprintln!("SKIP: {GAME_ENV} and MODTOOL_ASSETS_XML name no game");
         return;
     };
+    let _alone = alone();
     let mut app = real_factory_app("1010284").expect("a factory of the game");
     let stills = [FARMER, EXPLORER, ELDER].map(|index| still_picture(&mut app, index));
     // What the program costs with the portrait alive and with the still one:
     // `MODTOOL_LIVE_PORTRAITS_MEASURE` is the seconds to watch each.
     let measure = std::env::var("MODTOOL_LIVE_PORTRAITS_MEASURE").ok();
     let measure = measure.and_then(|seconds| seconds.parse().ok().map(Duration::from_secs));
-    let memory_before = memory_megabytes();
+    let memory_before = memory_megabytes().0;
 
     app.test_live()
-        .test_source(Some(game), Some(PathBuf::from(assets)));
+        .test_source(Some(game.0.clone()), Some(game.1.clone()));
     app.test_select_participant(FARMER);
     assert_eq!(shown(&app), stills[0], "the still picture comes first");
     // The first one opens the game and the graphics card as well.
@@ -184,7 +221,7 @@ fn the_participant_is_shown_alive_and_the_thread_ends_with_the_editor() {
         let (frames, spent) = counted(&app);
         let share = processor_share(&app, long);
         let (drawn, took) = (counted(&app).0 - frames, counted(&app).1 - spent);
-        let memory = memory_megabytes();
+        let (memory, peak) = memory_megabytes();
         // The same editor with the control hidden: nothing is drawn, the
         // game stays open.
         app.test_form().set_visible_var(VAR, false);
@@ -194,7 +231,8 @@ fn the_participant_is_shown_alive_and_the_thread_ends_with_the_editor() {
         eprintln!(
             "live portrait, measured for {long:?}: {share:.2} % of one processor with it, \
              {still_share:.2} % while it is not drawn; {:.1} frames a second, {:.3} ms to put \
-             one on the control; memory {memory:.0} MB with it, {memory_before:.0} MB before",
+             one on the control; memory {memory:.0} MB with it, {memory_before:.0} MB before, \
+             {peak:.0} MB at most",
             drawn as f64 / long.as_secs_f64(),
             took.as_secs_f64() * 1000.0 / drawn.max(1) as f64,
         );
@@ -239,37 +277,224 @@ fn the_participant_is_shown_alive_and_the_thread_ends_with_the_editor() {
          frames put on the control in {:.3} ms each",
         spent.as_secs_f64() * 1000.0 / frames.max(1) as f64
     );
-    let over = app.test_live().test_thread().expect("a thread was started");
-    assert!(!over(), "it draws as long as the editor is open");
+    assert!(test_stats().alive, "it draws as long as the editor is open");
     let closes = Instant::now();
     drop(app);
-    let closed = closes.elapsed();
-    while !over() && closes.elapsed() < PATIENCE {
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    assert!(over(), "the thread ends when the editor closes");
+    eprintln!("live portrait: the editor closed in {:?}", closes.elapsed());
+}
+
+/// The user goes from one editor to the next: the one before is closed, the
+/// next one opens.
+#[test]
+fn the_next_editor_gets_its_first_frame_without_the_game_being_opened_again() {
+    let Some(game) = real_game() else {
+        eprintln!("SKIP: {GAME_ENV} and MODTOOL_ASSETS_XML name no game");
+        return;
+    };
+    let _alone = alone();
+    let before = test_stats();
+    let mut first = real_editor(&game);
+    first.test_select_participant(FARMER);
+    let took_first = arrives_within(&first, FARMER, PATIENCE).expect("the first editor's frame");
+    let opened = test_stats();
+    drop(first);
+
+    let mut second = real_editor(&game);
+    second.test_select_participant(EXPLORER);
+    let took_second =
+        arrives_within(&second, EXPLORER, PATIENCE).expect("the second editor's frame");
+    let now = test_stats();
     eprintln!(
-        "live portrait: the editor closed in {closed:?}, the thread was gone after {:?}",
-        closes.elapsed()
+        "live portrait: the first frame of the first editor after {took_first:?}, of the second \
+         after {took_second:?}; threads started: {}, games opened: {}",
+        now.runs - before.runs,
+        now.openings - before.openings
+    );
+    assert_eq!(
+        (opened.runs - before.runs, opened.openings - before.openings),
+        (1, 1),
+        "the first wish starts the worker, which opens the game once"
+    );
+    assert_eq!(
+        (now.runs, now.openings),
+        (opened.runs, opened.openings),
+        "the second editor shares the worker and the game it has open"
+    );
+    let one = shown(&second);
+    assert!(
+        changes_within(&second, &one, PATIENCE).is_some(),
+        "it moves"
+    );
+}
+
+/// While one editor closes and the next one opens, both are there.
+#[test]
+fn the_newest_wish_wins_and_no_editor_shows_a_frame_of_another() {
+    let Some(game) = real_game() else {
+        eprintln!("SKIP: {GAME_ENV} and MODTOOL_ASSETS_XML name no game");
+        return;
+    };
+    let _alone = alone();
+    let mut first = real_editor(&game);
+    first.test_select_participant(FARMER);
+    arrives_within(&first, FARMER, PATIENCE).expect("the first editor's frame");
+    let opened = test_stats();
+
+    let mut second = real_editor(&game);
+    second.test_select_participant(EXPLORER);
+    let begins = Instant::now();
+    let explorer = PARTICIPANTS[EXPLORER].portrait.value();
+    while !second.test_live().shows(VAR, explorer) && begins.elapsed() < PATIENCE {
+        run_all(&[&first, &second], Duration::from_millis(10));
+    }
+    assert!(second.test_live().shows(VAR, explorer), "the second one");
+    // The first editor's picture stands still from the moment of the second
+    // wish: every frame since then is the second editor's.
+    let (stood, frames) = (shown(&first), frames_of(&first));
+    let moving = (shown(&second), frames_of(&second));
+    run_all(&[&first, &second], Duration::from_secs(1));
+    assert_eq!(frames_of(&first), frames, "no frame for the older wish");
+    assert_eq!(shown(&first), stood, "its picture stands still");
+    assert!(frames_of(&second) > moving.1 && shown(&second) != moving.0);
+    assert_ne!(shown(&first), shown(&second));
+
+    // The older editor closes last, as the program does it: the newer one
+    // loses nothing by that.
+    drop(first);
+    let one = shown(&second);
+    assert!(
+        changes_within(&second, &one, PATIENCE).is_some(),
+        "the end of the older editor takes nothing from the newer one"
+    );
+
+    // And when the newer one closes while the older one is still open, the
+    // older one's picture is alive again.
+    let mut first = real_editor(&game);
+    first.test_select_participant(ELDER);
+    arrives_within(&first, ELDER, PATIENCE).expect("the third editor's frame");
+    let frames = frames_of(&second);
+    drop(first);
+    let begins = Instant::now();
+    while frames_of(&second) == frames && begins.elapsed() < PATIENCE {
+        run_for(&second, Duration::from_millis(10));
+    }
+    assert!(
+        frames_of(&second) > frames,
+        "the one that is left moves again"
+    );
+    let now = test_stats();
+    assert_eq!(
+        (now.runs, now.openings),
+        (opened.runs, opened.openings),
+        "all of them shared one worker and one opened game"
     );
 }
 
 #[test]
+fn the_worker_ends_when_nobody_wants_a_portrait_and_the_next_wish_starts_it_again() {
+    let Some(game) = real_game() else {
+        eprintln!("SKIP: {GAME_ENV} and MODTOOL_ASSETS_XML name no game");
+        return;
+    };
+    let _alone = alone();
+    let idle = Duration::from_millis(1500);
+    test_idle_time(idle);
+    let memory_before = memory_megabytes().0;
+    let mut app = real_editor(&game);
+    app.test_select_participant(FARMER);
+    arrives_within(&app, FARMER, PATIENCE).expect("a frame");
+    let busy = test_stats();
+    assert!(busy.alive);
+    // As long as it is looked at, it stays.
+    run_for(&app, idle * 2);
+    assert!(test_stats().alive, "it draws for as long as it is watched");
+    let memory_with = memory_megabytes().0;
+
+    // An object without residents is loaded: nothing is wanted any more.
+    app.test_live().stop();
+    run_for(&app, idle / 3);
+    assert!(test_stats().alive, "not before its time");
+    let gone = worker_ends_within(Some(&app), PATIENCE).expect("the worker ends by itself");
+    let memory_after = memory_megabytes().0;
+    eprintln!(
+        "live portrait: with an idle time of {idle:?} the worker was gone {gone:?} after a third \
+         of it; memory {memory_before:.0} MB before, {memory_with:.0} MB with the worker, \
+         {memory_after:.0} MB after it"
+    );
+
+    // The next wish starts it again.
+    app.test_select_participant(EXPLORER);
+    let again = arrives_within(&app, EXPLORER, PATIENCE).expect("a frame of the new worker");
+    let now = test_stats();
+    assert!(now.alive);
+    assert_eq!(
+        (now.runs - busy.runs, now.openings - busy.openings),
+        (1, 1),
+        "one new thread, which opened the game again"
+    );
+    eprintln!(
+        "live portrait: the first frame of the worker that was started again after {again:?}"
+    );
+
+    // A picture that nobody sees for that long is not wanted either; the
+    // worker comes back when it is seen again, with the same wish.
+    app.test_form().set_visible_var(VAR, false);
+    worker_ends_within(Some(&app), PATIENCE).expect("the worker ends while nobody looks");
+    let frames = frames_of(&app);
+    app.test_form().set_visible_var(VAR, true);
+    let begins = Instant::now();
+    while frames_of(&app) == frames && begins.elapsed() < PATIENCE {
+        run_for(&app, Duration::from_millis(10));
+    }
+    assert!(
+        frames_of(&app) > frames,
+        "frames again when it is looked at"
+    );
+    assert_eq!(test_stats().runs - now.runs, 1);
+}
+
+#[test]
+fn the_worker_ends_when_the_program_ends() {
+    let Some(game) = real_game() else {
+        eprintln!("SKIP: {GAME_ENV} and MODTOOL_ASSETS_XML name no game");
+        return;
+    };
+    let _alone = alone();
+    let mut app = real_editor(&game);
+    app.test_select_participant(FARMER);
+    arrives_within(&app, FARMER, PATIENCE).expect("a frame");
+    assert!(test_stats().alive);
+    // The program's last editor closes, then the program lets go of this.
+    drop(app);
+    assert!(test_stats().alive, "it waits for the next editor");
+    let ends = Instant::now();
+    drop(EndOnExit);
+    let ended = ends.elapsed();
+    assert!(!test_stats().alive, "the program has waited for the worker");
+    eprintln!("live portrait: the end of the program waited {ended:?} for the worker");
+
+    // A program that is run again in the same process draws again.
+    let mut app = real_editor(&game);
+    app.test_select_participant(EXPLORER);
+    arrives_within(&app, EXPLORER, PATIENCE).expect("a frame after the end");
+}
+
+#[test]
 fn without_a_game_the_still_picture_stays() {
+    let _alone = alone();
     let fixture = building_fixture();
     let mut app = load_building_app(&fixture, BuildingKind::Farm, "1010262");
+    let before = test_stats();
     let still = still_picture(&mut app, FARMER);
     run_for(&app, Duration::from_millis(300));
     assert_eq!(shown(&app), still);
-    assert!(
-        app.test_live().test_thread().is_none(),
-        "no thread without a game"
-    );
+    assert_eq!(test_stats().runs, before.runs, "no thread without a game");
     assert_eq!(app.test_live().frames, 0);
 }
 
 #[test]
 fn a_game_that_cannot_be_read_leaves_the_still_picture() {
+    let _alone = alone();
     let fixture = building_fixture();
     let mut app = load_building_app(&fixture, BuildingKind::Farm, "1010262");
     let still = still_picture(&mut app, FARMER);
@@ -282,29 +507,40 @@ fn a_game_that_cannot_be_read_leaves_the_still_picture() {
         b"no archive",
     )
     .expect("data0");
+    let before = test_stats();
     app.test_live()
         .test_source(Some(game.path().to_path_buf()), None);
     app.test_select_participant(FARMER);
-    let over = app.test_live().test_thread().expect("a thread was started");
     let begins = Instant::now();
-    // It has its turn only after the thread of another test that runs now.
-    while !over() && begins.elapsed() < 3 * PATIENCE {
+    while test_stats().runs == before.runs && begins.elapsed() < PATIENCE {
         run_for(&app, Duration::from_millis(10));
     }
-    assert!(over(), "the thread gives up by itself");
+    assert_eq!(test_stats().runs, before.runs + 1, "a thread was started");
+    worker_ends_within(Some(&app), PATIENCE).expect("the thread gives up by itself");
     run_for(&app, Duration::from_millis(100));
     assert_eq!(shown(&app), still, "the still picture is what is shown");
     assert_eq!(app.test_live().frames, 0);
 
     // It is not tried again, and the editor goes on as ever.
     app.test_select_participant(EXPLORER);
-    run_for(&app, Duration::from_millis(100));
+    run_for(&app, Duration::from_millis(300));
     assert!(
         !app.test_live()
             .shows(VAR, PARTICIPANTS[EXPLORER].portrait.value())
     );
+    assert_eq!(test_stats().runs, before.runs + 1, "it is not tried again");
     assert_eq!(
         app.test_model().expect("model").participant_index,
         Some(EXPLORER)
     );
+
+    // Nor by the next editor: the same folder is not opened a second time.
+    let mut next = load_building_app(&fixture, BuildingKind::Farm, "1010262");
+    next.test_live()
+        .test_source(Some(game.path().to_path_buf()), None);
+    let before = test_stats().runs;
+    next.test_select_participant(FARMER);
+    run_for(&next, Duration::from_millis(300));
+    assert_eq!(test_stats().runs, before, "nor by the next editor");
+    assert_eq!(shown(&next), still);
 }
