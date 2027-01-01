@@ -25,7 +25,9 @@ fn collect_guid_mod_wrappers(
         Err(error) => return Err(io_error(dir, error)),
     };
     let mut entries: Vec<_> = entries.filter_map(Result::ok).collect();
-    entries.sort_by_key(|entry| entry.file_name());
+    entries.sort_by_cached_key(|entry| {
+        modtool_core::files::windows_order_key(&entry.file_name().to_string_lossy())
+    });
     for entry in entries {
         let path = entry.path();
         let Ok(metadata) = fs::symlink_metadata(&path) else {
@@ -265,4 +267,28 @@ pub fn underscore_mods(
     let mut report = underscore_mods_dir(&anno_path.join("mods"), modtool_first, dry_run)?;
     report.merge(underscore_mods_dir(new_mods_dir, modtool_first, dry_run)?);
     Ok(report)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mod_delete_lists_wrappers_in_windows_order() {
+        let temp = tempfile::tempdir().unwrap();
+        let editor_files = temp.path().join("EditorFiles");
+        fs::create_dir_all(&editor_files).unwrap();
+        let names = ["-m", "1", "a", "B1", "b10", "b9", "k", "_u"]
+            .map(|name| format!("1 [{name} _MOD].xml"));
+        for name in &names {
+            fs::write(editor_files.join(name), "<ModOps/>").unwrap();
+        }
+        let report = mod_delete(&editor_files, None, "1", false).unwrap();
+        let deleted: Vec<String> = report
+            .deleted_editor_files
+            .iter()
+            .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(deleted, names);
+    }
 }

@@ -287,7 +287,9 @@ pub(super) fn list_mod_files(root: &Path) -> Result<Vec<String>, ExportError> {
         let mut entries: Vec<_> = entries
             .collect::<Result<Vec<_>, _>>()
             .map_err(|error| io_error(&dir, error))?;
-        entries.sort_by_key(|entry| entry.file_name());
+        entries.sort_by_cached_key(|entry| {
+            modtool_core::files::windows_order_key(&entry.file_name().to_string_lossy())
+        });
         for entry in entries {
             let file_type = entry
                 .file_type()
@@ -301,6 +303,10 @@ pub(super) fn list_mod_files(root: &Path) -> Result<Vec<String>, ExportError> {
             }
         }
     }
+    // The relative paths ("data/x/y.xml") are a set of files, not a folder
+    // listing: `ExportResult.files` is counted by the GUI/CLI and searched
+    // with `contains` by tests, and `copy_extra_resource` compares before/after
+    // sets. The raw byte order stays as it was before the Windows folder sort.
     files.sort();
     Ok(files)
 }
@@ -620,4 +626,29 @@ pub fn build_mod(request: &ExportRequest) -> Result<ExportResult, ExportError> {
         duplicate_guids,
         created: true,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn list_mod_files_keeps_byte_order_of_relative_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let names = ["-m", "1", "a", "B1", "b10", "b9", "k", "_u"];
+        for name in names {
+            fs::write(dir.path().join(name), b"x").unwrap();
+        }
+        let expected = vec![
+            "-m".to_owned(),
+            "1".to_owned(),
+            "B1".to_owned(),
+            "_u".to_owned(),
+            "a".to_owned(),
+            "b10".to_owned(),
+            "b9".to_owned(),
+            "k".to_owned(),
+        ];
+        assert_eq!(list_mod_files(dir.path()).unwrap(), expected);
+    }
 }

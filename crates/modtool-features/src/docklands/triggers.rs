@@ -171,7 +171,7 @@ pub(super) fn trigger_template_path(directory: &Path) -> Result<PathBuf, Docklan
             // Deterministic choice: the shipped template is
             // `1620000105 [ImportTrader_Trigger_Unlock0].xml`; if several
             // candidates exist, prefer the stable sorted first one.
-            matches.sort_by(|left, right| left.0.cmp(&right.0));
+            matches.sort_by_cached_key(|(name, _)| modtool_core::files::windows_order_key(name));
             Ok(matches.remove(0).1)
         }
     }
@@ -232,5 +232,25 @@ pub(super) fn docklands_trigger_fragments(
                 TriggerRole::Unlock,
             ),
         ],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn trigger_template_first_match_uses_windows_order() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["a", "B1", "b10", "b9", "k", "_u"] {
+            let file = format!("{NEW_TRADE_TRIGGER_TEMPLATE_GUID} [ImportTrader_{name}].xml");
+            std::fs::write(dir.path().join(&file), b"").unwrap();
+        }
+        assert_eq!(
+            trigger_template_path(dir.path()).unwrap(),
+            dir.path().join(format!(
+                "{NEW_TRADE_TRIGGER_TEMPLATE_GUID} [ImportTrader_a].xml"
+            ))
+        );
     }
 }

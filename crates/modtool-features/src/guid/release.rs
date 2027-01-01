@@ -88,7 +88,7 @@ pub fn release_unused_guids(previous: &GuidRegistry, roots: &ReleaseRoots) -> Re
                     .filter(modtool_core::files::is_file)
                     .map(|entry| entry.path())
                     .collect();
-                files.sort();
+                modtool_core::files::sort_paths_as_windows(&mut files);
                 for path in files {
                     let name = path
                         .file_name()
@@ -156,7 +156,8 @@ pub fn release_unused_guids(previous: &GuidRegistry, roots: &ReleaseRoots) -> Re
                         )
                     })
                     .collect();
-                children.sort_by_key(|child| child.0.to_ascii_lowercase());
+                children
+                    .sort_by_cached_key(|(name, _)| modtool_core::files::windows_order_key(name));
                 let prefix = roots.target_prefix.as_deref().unwrap_or("");
                 for (name, child) in children {
                     let root = resolve_mod_folder(dir, &name, prefix).unwrap_or(child);
@@ -223,5 +224,72 @@ fn collect_release_guids(doc: &Document, registry: &mut GuidRegistry, base: u32,
         if value >= base {
             registry.insert(Guid::new(value), label.clone());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn release_editor_files_scan_in_windows_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let t_all = dir.path().join("EditorFiles/_tAll");
+        fs::create_dir_all(&t_all).unwrap();
+        let names = ["-m", "1", "a", "B1", "b10", "b9", "k", "_u"];
+        for name in names {
+            let file = format!("1400000001 {name} _MOD].xml");
+            fs::write(t_all.join(file), "<Assets><Asset>").unwrap();
+        }
+        let previous = GuidRegistry::with_legacy_reservations();
+        let roots = ReleaseRoots {
+            modtool_xml_dir: Some(t_all),
+            ..ReleaseRoots::default()
+        };
+        let report = release_unused_guids(&previous, &roots);
+        let actual: Vec<String> = report
+            .warnings
+            .iter()
+            .filter_map(|warning| {
+                names
+                    .iter()
+                    .find(|name| warning.contains(&format!(" {name} _MOD].xml")))
+                    .map(|name| (*name).to_owned())
+            })
+            .collect();
+        let expected: Vec<String> = names.iter().map(|name| (*name).to_owned()).collect();
+        assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn release_target_mod_folders_scan_in_windows_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("new_mods");
+        let names = ["-m", "1", "a", "B1", "b10", "b9", "k", "_u"];
+        for name in names {
+            let path = target
+                .join(name)
+                .join("data/config/export/main/asset/assets.xml");
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, "<ModOps><ModOp>").unwrap();
+        }
+        let previous = GuidRegistry::with_legacy_reservations();
+        let roots = ReleaseRoots {
+            target_mods_dir: Some(target.clone()),
+            ..ReleaseRoots::default()
+        };
+        let report = release_unused_guids(&previous, &roots);
+        let expected: Vec<String> = names.iter().map(|name| (*name).to_owned()).collect();
+        let actual: Vec<String> = report
+            .warnings
+            .iter()
+            .filter_map(|warning| {
+                names
+                    .iter()
+                    .find(|name| warning.contains(&target.join(name).display().to_string()))
+                    .map(|name| (*name).to_owned())
+            })
+            .collect();
+        assert_eq!(actual, expected);
     }
 }

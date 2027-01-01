@@ -38,7 +38,8 @@ pub enum SortedDirError {
     InvalidName(String),
 }
 
-/// Read a directory as `(file name, path)` pairs sorted by name.
+/// Read a directory as `(file name, path)` pairs in the order Windows keeps the
+/// folder ([`windows_order_key`]).
 pub fn sorted_entries(dir: &Path) -> Result<Vec<(String, PathBuf)>, SortedDirError> {
     let io = |source| SortedDirError::Io(dir.to_path_buf(), source);
     let mut entries: Vec<(String, PathBuf)> = fs::read_dir(dir)
@@ -51,7 +52,7 @@ pub fn sorted_entries(dir: &Path) -> Result<Vec<(String, PathBuf)>, SortedDirErr
             Ok((name, entry.path()))
         })
         .collect::<Result<_, _>>()?;
-    entries.sort_by(|a, b| a.0.cmp(&b.0));
+    entries.sort_by_cached_key(|entry| windows_order_key(&entry.0));
     Ok(entries)
 }
 
@@ -59,8 +60,7 @@ pub fn sorted_entries(dir: &Path) -> Result<Vec<(String, PathBuf)>, SortedDirErr
 /// So `_x` comes after `Zebra`, and `[`, `]`, `^`, `_` lie between the capitals and the small
 /// letters: sorting by the name in small letters gives another order for exactly these.
 /// `FileFindFirstFile` and `_FileListToArray` of the original give files in this order, so
-/// "the first file found" and the order of a list are decided by it. Use it as
-/// `names.sort_by_cached_key(|name| windows_order_key(name))`.
+/// "the first file found" and the order of a list are decided by it.
 pub fn windows_order_key(name: &str) -> Vec<u16> {
     let mut key = Vec::with_capacity(name.len());
     let mut units = [0u16; 2];
@@ -74,6 +74,18 @@ pub fn windows_order_key(name: &str) -> Vec<u16> {
         key.extend_from_slice(capital.encode_utf16(&mut units));
     }
     key
+}
+
+/// Sort file or folder names in the order Windows keeps a folder in.
+pub fn sort_names_as_windows<T: AsRef<str>>(names: &mut [T]) {
+    names.sort_by_cached_key(|name| windows_order_key(name.as_ref()));
+}
+
+/// Sort paths by their file name in the order Windows keeps a folder in.
+pub fn sort_paths_as_windows(paths: &mut [PathBuf]) {
+    paths.sort_by_cached_key(|path| {
+        windows_order_key(&path.file_name().unwrap_or_default().to_string_lossy())
+    });
 }
 
 /// Whether an entry of a folder is a file, links followed like `Path::is_file`. Windows tells it
@@ -147,14 +159,34 @@ mod tests {
     #[test]
     fn sorted_entries_reads_names_in_order() {
         let folder = tempfile::tempdir().unwrap();
-        fs::write(folder.path().join("b"), b"").unwrap();
-        fs::write(folder.path().join("a"), b"").unwrap();
+        for name in ["-m", "1", "a", "B1", "b10", "b9", "k", "_u"] {
+            fs::write(folder.path().join(name), b"").unwrap();
+        }
         let names: Vec<String> = sorted_entries(folder.path())
             .unwrap()
             .into_iter()
             .map(|(name, _)| name)
             .collect();
-        assert_eq!(names, ["a", "b"]);
+        assert_eq!(names, ["-m", "1", "a", "B1", "b10", "b9", "k", "_u"]);
+    }
+
+    #[test]
+    fn the_sort_helpers_use_windows_folder_order() {
+        let mut names = vec!["k", "_u", "b9", "B1", "a", "1", "-m", "b10"];
+        sort_names_as_windows(&mut names);
+        let expected = ["-m", "1", "a", "B1", "b10", "b9", "k", "_u"];
+        assert_eq!(names, expected);
+        let mut paths: Vec<PathBuf> = expected
+            .iter()
+            .rev()
+            .map(|name| PathBuf::from("root").join(name))
+            .collect();
+        sort_paths_as_windows(&mut paths);
+        let names: Vec<String> = paths
+            .into_iter()
+            .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, expected);
     }
 
     #[test]

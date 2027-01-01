@@ -128,7 +128,7 @@ fn template_from_tall(editor_files: Option<&Path>, guid: &str) -> Option<String>
         .filter(|name| name.ends_with(".xml"))
         .map(|name| dir.join(name))
         .collect();
-    paths.sort();
+    modtool_core::files::sort_paths_as_windows(&mut paths);
     for path in paths {
         let Ok(contents) = modtool_core::autoit::read_text(&path) else {
             continue;
@@ -657,6 +657,27 @@ mod tests {
         assert_eq!(
             editor_after_close(EditorKind::Farm, Some(EditorKind::Farm)),
             None
+        );
+    }
+
+    #[test]
+    fn template_from_tall_takes_first_file_in_windows_order() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let all = dir.path().join("_tAll");
+        std::fs::create_dir_all(&all).expect("_tAll");
+        std::fs::write(
+            all.join("100 [a].xml"),
+            "<Asset><Template>A</Template></Asset>",
+        )
+        .expect("write");
+        std::fs::write(
+            all.join("100 [_u].xml"),
+            "<Asset><Template>U</Template></Asset>",
+        )
+        .expect("write");
+        assert_eq!(
+            template_from_tall(Some(dir.path()), "100").as_deref(),
+            Some("A")
         );
     }
 }

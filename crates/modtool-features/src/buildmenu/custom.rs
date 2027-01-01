@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use modtool_core::asset_xml::{Document, NodeId, NodeKind};
+use modtool_core::asset_xml::{Document, NodeId, NodeKind, apply_source_edits};
 use modtool_mods::{guid_list, names_guid};
 use serde::Serialize;
 
@@ -447,25 +447,6 @@ enum ModOpEdit {
     Keep,
     Remove,
     RewriteGuid(String),
-}
-
-/// Apply non-overlapping source edits (start, end, replacement), leaving every
-/// byte outside them untouched.
-fn apply_source_edits(text: &str, edits: &[(usize, usize, String)]) -> String {
-    let mut sorted: Vec<&(usize, usize, String)> = edits.iter().collect();
-    sorted.sort_by_key(|edit| edit.0);
-    let mut out = String::with_capacity(text.len());
-    let mut last = 0usize;
-    for (start, end, replacement) in sorted {
-        if *start < last || *end > text.len() || *start > *end {
-            continue;
-        }
-        out.push_str(&text[last..*start]);
-        out.push_str(replacement);
-        last = *end;
-    }
-    out.push_str(&text[last..]);
-    out
 }
 
 /// When a removed operation stands alone on its lines (only indentation before

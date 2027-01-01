@@ -1,6 +1,6 @@
 //! "Numbers used by two mods, and changing them."
 
-use modtool_core::asset_xml::NodeKind;
+use modtool_core::asset_xml::{NodeKind, apply_source_edits};
 use modtool_core::xml::read_xml_document;
 
 use super::*;
@@ -456,23 +456,6 @@ fn apply_global_renames(text: &mut String, renames: &[(u32, u32)]) -> usize {
         }
     }
     places
-}
-
-fn apply_source_edits(text: &str, edits: &[(usize, usize, String)]) -> String {
-    let mut sorted: Vec<&(usize, usize, String)> = edits.iter().collect();
-    sorted.sort_by_key(|edit| edit.0);
-    let mut out = String::with_capacity(text.len());
-    let mut last = 0usize;
-    for (start, end, replacement) in sorted {
-        if *start < last || *end > text.len() || *start > *end {
-            continue;
-        }
-        out.push_str(&text[last..*start]);
-        out.push_str(replacement);
-        last = *end;
-    }
-    out.push_str(&text[last..]);
-    out
 }
 
 /// `GUIDCHECK($CHECKARR)` (56219-56237, dead in 5.5): scan each mod folder in

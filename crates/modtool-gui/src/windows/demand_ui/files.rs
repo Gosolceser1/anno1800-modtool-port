@@ -65,7 +65,7 @@ fn find_child_ci(parent: &Path, name: &str) -> Option<PathBuf> {
         })
         .map(|entry| entry.path())
         .collect();
-    matches.sort();
+    modtool_core::files::sort_paths_as_windows(&mut matches);
     matches.into_iter().next()
 }
 
@@ -287,4 +287,24 @@ fn copy_dir_report(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn child_matches_sort_like_windows_folder() {
+        let names = ["-m", "1", "a", "B1", "b10", "b9", "k", "_u"];
+        let mut paths: Vec<PathBuf> = names
+            .iter()
+            .map(|name| Path::new("Population").join(name))
+            .collect();
+        modtool_core::files::sort_paths_as_windows(&mut paths);
+        let sorted: Vec<&str> = paths
+            .iter()
+            .filter_map(|path| path.file_name().and_then(|name| name.to_str()))
+            .collect();
+        assert_eq!(sorted, names);
+    }
 }

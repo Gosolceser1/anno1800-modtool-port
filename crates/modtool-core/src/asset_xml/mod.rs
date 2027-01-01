@@ -135,6 +135,7 @@ pub use config::{
 };
 pub use error::XmlError;
 pub use model::{Attribute, Document, DocumentStats, NodeId, NodeKind};
+pub use read::apply_source_edits;
 
 // ---------------------------------------------------------------------------
 // Module-level conveniences

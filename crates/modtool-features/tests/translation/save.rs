@@ -716,3 +716,57 @@ fn text_files_the_game_cannot_show_are_kept_in_step_where_they_exist() {
     );
     assert!(!gui.join("texts_portuguese.xml").exists());
 }
+
+#[test]
+fn update_text_all_languages_uses_windows_folder_order() {
+    let temp = scratch_dir();
+    let gui = temp.path().join("gui");
+    let names = [
+        "texts_-m.xml",
+        "texts_1.xml",
+        "texts_a.xml",
+        "texts_B1.xml",
+        "texts_b10.xml",
+        "texts_b9.xml",
+        "texts_k.xml",
+        "texts__u.xml",
+    ];
+    for name in names {
+        write_file(&gui.join(name), "<ModOps></ModOps>");
+    }
+    let mut dictionary = GameTextDictionary::new();
+    dictionary.add_text("1400000600", "Session One");
+    let report = dictionary
+        .update_text_in_all_language_files(&gui, "1400000600")
+        .unwrap();
+    let updated: Vec<String> = report
+        .updated_files
+        .iter()
+        .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(updated, names);
+}
+
+#[test]
+fn other_text_files_lists_in_windows_folder_order() {
+    let temp = scratch_dir();
+    let gui = temp.path().join("gui");
+    let names = [
+        "texts_-m.xml",
+        "texts_1.xml",
+        "texts_a.xml",
+        "texts_B1.xml",
+        "texts_b10.xml",
+        "texts_b9.xml",
+        "texts_k.xml",
+        "texts__u.xml",
+    ];
+    for name in names {
+        write_file(&gui.join(name), "<ModOps></ModOps>");
+    }
+    let found: Vec<String> = other_text_files(&gui)
+        .into_iter()
+        .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(found, names);
+}
