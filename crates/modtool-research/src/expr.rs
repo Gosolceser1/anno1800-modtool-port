@@ -233,6 +233,11 @@ impl Arms {
         &self.arms[a as usize]
     }
 
+    /// Every arm, the root first.
+    pub fn all(&self) -> &[Arm] {
+        &self.arms
+    }
+
     /// Is arm `inner` the arm `outer` or inside it?
     pub fn within(&self, mut inner: u32, outer: u32) -> bool {
         loop {
@@ -574,6 +579,10 @@ pub struct Scope {
     /// caller handed in.
     fills: RefCell<HashMap<u32, (usize, usize, usize)>>,
 }
+
+/// How the line that declares a global is the only one that gives it a
+/// value.
+pub const DECLARED: &str = "declared there, no line writes it again";
 
 /// What a global holds, when one line says so.
 #[derive(Clone, Debug)]
@@ -926,7 +935,7 @@ impl<'a> World<'a> {
                     item_end(st, j)
                 };
                 let how = if is_decl {
-                    "declared there, no line writes it again"
+                    DECLARED
                 } else {
                     "its only assignment"
                 };

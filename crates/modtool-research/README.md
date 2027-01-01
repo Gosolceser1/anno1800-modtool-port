@@ -2,9 +2,9 @@
 
 A command-line tool for the port of Anno 1800 ModTool 5.5. It answers, in one
 command each, the questions that were answered by hand with `sed` and `grep`:
-what does a function of the original do, who calls it, where is a global
-written, what mod XML does the original write, and where do the Rust sources
-cite which lines of the original.
+what does a function of the original do, who calls it, can it run at all,
+where is a global written, what mod XML does the original write, and where do
+the Rust sources cite which lines of the original.
 
 It reads two things and changes nothing:
 
@@ -152,9 +152,13 @@ outline has 40 % of the lines.
 ### `callers <NAME>` and `callees <NAME>`
 
 With line numbers and the function each call stands in. A name handed over as
-a text or as a bare name (`HotKeySet`, `AdlibRegister`, `GUICtrlSetOnEvent`,
-`GUIRegisterMsg`, `Call`, ...) is marked `by name`; `by name?` is the same
-word as a text somewhere else, which may or may not mean the function.
+a text or as a bare name at a place where a function is taken is marked `by
+name`: the function argument of `HotKeySet`, `AdlibRegister`,
+`GUIRegisterMsg`, `Call`, ... or a parameter of a function of the file that
+ends in one of them (`NMAIN("mainloop")`; `reach --takers` lists them).
+`by name?` is the same word as a text anywhere else (`DirRemove($APPTEMP &
+"splitmods", 1)` for SPLITMODS): nothing takes a function there, and `reach`
+does not count it. `callees` lists such texts apart (`not counted`).
 
 ```
 > modtool_research callers MENUSUSING
@@ -202,6 +206,157 @@ CREATEMOD (53064-53283) calls 24 own functions and 11 library functions
   DESATURATEGUI_ON               74559-74581 x1   at 53065
   STATUS                         53406-53412 x6   at 53075 53162 53258 53264 53271 53278
 ```
+
+### `reach`, `reach --dead`, `reach <NAME>`, `reach --never`, `reach --takers`
+
+Which functions of the original can run at all. A function is **reachable**
+when a way leads to it from the top-level code (the lines outside every
+function); every other function is **dead**. "Has a caller" is not "can
+run": INTEGRATEMOD is called by SCANALIENFOLDER, which nothing calls.
+
+```
+> modtool_research reach
+own functions (from line 38141): 779   reachable 612   dead 167 (5377 lines)
+  of the dead: 124 that nothing calls, 43 that only dead functions call   (`reach --dead` lists them with the reason)
+library functions: 2690   reachable 326   dead 2364
+A WAY IS
+   14929  a call `NAME(`
+       4  the bare name of a function used as a value
+      41  a name in a text where a function is taken: by a built-in that runs it (AdlibRegister 1, DllCallbackRegister 17, GUIRegisterMsg 10, HotKeySet 2, ObjEvent 4), or by a parameter or variable of the file that ends in one (7). `reach --takers` lists what takes a function.
+NOT A WAY
+     207  a text that only equals a name (`callers` marks it "by name?")
+       1  a name handed to AdlibUnRegister, OnAutoItExitUnRegister, IsFunc, FuncName: they do not run it
+REACHABLE ONLY BEHIND A CONDITION THAT IS NEVER TRUE: none
+  (5 calls in reachable code never run for such a reason; `reach --never` lists them.)
+TEXTS THAT EQUAL THE NAME OF A DEAD FUNCTION: 3 places for own functions, 179 for library functions
+  74382  SPLITMODS                in SPLITMODS                DirRemove($APPTEMP & "splitmods", 1)   [handed to DirRemove, which takes no function]
+NAMES THAT ARE NOT IN THE TEXT: 5 places (UNSURE: what runs through them cannot be read)
+  38265  NMAIN                    Local $FN = DllStructGetData($S, 1)
+         the value given to $FN (NMAIN hands $FN to Call (38266)) comes out of DllStructGetData(..)
+```
+
+```
+> modtool_research reach --dead
+DEAD: 167 of the 779 own functions (5377 lines). No way leads to them from the top-level code.
+range        lines cited  name                         why
+43360-43410     51    51  FIXMODTAGS                   nothing calls it
+48065-48103     39     0  SCANALIENFOLDER              nothing calls it
+48104-48198     95     0  INTEGRATEMOD                 called only from SCANALIENFOLDER (48099), which nothing calls
+48199-48225     27     0  INTEGRATEGETTARGETFOLDER     called only from INTEGRATEMOD (48184), which is called only from SCANALIENFOLDER (48099), which nothing calls
+74378-74392     15     0  SPLITMODS                    nothing calls it; 1 text below
+9 of them have lines the port cites (106 lines in all).
+```
+
+`cited` is the number of its lines the port points at (as `cover` counts
+them): a dead function with cited lines is a place where the port may carry
+code for something that never ran. The column is left out when the port is
+not found.
+
+```
+> modtool_research reach OUTPUTBUILDMENU
+OUTPUTBUILDMENU (54533-54612, 80 lines): reachable, 5 steps from the top-level code
+  top -> MAINLOOP (78572) -> _MAINLOOP (43282) -> FACTORY7_EDITOR (43289) -> SAVEFACTORY7 (72428) -> OUTPUTBUILDMENU (53492)
+  78572  <top level>                  NMAIN("mainloop")   [by name: NMAIN hands $EP to Call (38261)]
+  43282  MAINLOOP                     _MAINLOOP()
+  43289  _MAINLOOP                    FACTORY7_EDITOR($G_LOAD_NOW)
+  72428  FACTORY7_EDITOR              Local $SAVERES = SAVEFACTORY7($SAVENAME)
+  53492  SAVEFACTORY7                 $MENUSTRING = OUTPUTBUILDMENU($OUTFILE, $GUID, $CHAINGUID)
+  one shortest way. 3 places name it in all, 3 of them in reachable code (`callers OUTPUTBUILDMENU`).
+> modtool_research reach SPLITMODS
+SPLITMODS (74378-74392, 15 lines): DEAD - nothing calls it
+  not counted: 74382 in SPLITMODS: `DirRemove($APPTEMP & "splitmods", 1)` - the text equals the name; handed to DirRemove, which takes no function
+```
+
+The number after each name in the chain is the line that names it. It is one
+shortest way, not the only one.
+
+**What is a way.** The start is every top-level line. From a function that
+is reachable, every place in it that names another function leads on:
+
+* a call `NAME(`;
+* the bare name of a function used as a value (`HotKeySet("^k", KEYPROC1)`
+  at 38282, `__ARRAY_GREATERTHAN` handed on at 5328);
+* a name in a text, **only where a function is taken**:
+  * as the function argument of a built-in that runs what it is handed.
+    These are read, each with the argument that is the function (from the
+    AutoIt help): `AdlibRegister` (1st), `Call` (1st), `DllCallbackRegister`
+    (1st), `GUICtrlRegisterListViewSort` (2nd), `GUICtrlSetOnEvent` (2nd),
+    `GUIRegisterMsg` (2nd), `GUISetOnEvent` (2nd), `HotKeySet` (2nd),
+    `ObjEvent` (2nd: one name with `"AutoIt.Error"`, else a prefix, and
+    every function whose name starts with it), `OnAutoItExitRegister` (1st),
+    `TrayItemSetOnEvent` (2nd), `TraySetOnEvent` (2nd); the directive
+    `#OnAutoItStartRegister`; and in the text of an `Execute` expression
+    every name of a function that `(` follows. The same text at another
+    argument of these (`HotKeySet("SAVE")`) is a text. `Eval` names a
+    variable, never a function;
+  * handed to a parameter, or given to a variable, of the file that ends in
+    one of these: the function hands it to such a built-in, calls it
+    (`$P(..)`), asks `IsFunc` or `FuncName` about it, or hands it on to such
+    a parameter of another function; also as the default value of such a
+    parameter, and as an item of an array whose elements are taken
+    (`Call($HANDLERS[$I])`). This is how the callbacks of the libraries are
+    covered without a list of their names: the compare function of
+    `__ARRAY_MINMAXINDEX` (called as `$FUCOMPARISON(..)`), the sort callbacks
+    `DllCallbackRegister($SSORT_CALLBACK, ..)` and `($SPRIVATECALLBACK, ..)`
+    with their default values, `_IEERRORHANDLERREGISTER("CheckError")` at
+    68419 (handed on to `ObjEvent`). And the program's own start: the last
+    line `NMAIN("mainloop")` (NMAIN hands `$EP` to `Call` at 38261) and
+    `NRUN("_createImageList", ..)` at 43281. `reach --takers` lists all 20
+    such variables with the line that shows it.
+
+**What is not a way.** A text that only equals the name of a function, at a
+place where nothing takes a function: the name of a folder, of a field of a
+structure, of a function in a DLL (207 places; `callers` marks them `by
+name?`). And a name handed to `AdlibUnRegister`, `OnAutoItExitUnRegister`,
+`IsFunc` or `FuncName`: they name a function and do not run it. The texts
+that equal the name of a **dead** function are printed at the end of `reach`
+and `reach --dead`, each with what it is handed to, so that a reader can
+judge them; in the original they are three for the own code
+(`"GetObjectType"` and `"FullName"` in library calls, `"splitmods"` in
+`DirRemove`).
+
+**A condition that is never true.** A function that is reached only through
+a flag that never gets the needed value is still reachable here. But a call
+that stands behind a condition decided by globals that only ever hold one
+value never runs, and a function that has no other way is listed under
+`REACHABLE ONLY BEHIND A CONDITION THAT IS NEVER TRUE` with the place, the
+line that decides and the global. A global holds one value only when it is an
+Enum member, when no line gives it a value (it holds `""`), or when the line
+that declares it at the top level gives it a literal and no line writes it
+again (what `global` prints as "no line writes it again"; a write through a
+`ByRef` parameter counts as a write). Looked at are the one-line `If` a call
+stands behind, every `If`, `ElseIf`, `Else`, `Case` and `While` around it (a
+later branch never runs when an earlier one is always taken), and a
+`Return`/`Exit` above it that always leaves. `reach --never` lists every such
+call in reachable code:
+
+```
+> modtool_research reach --never
+CALLS THAT NEVER RUN: 5 in reachable code (4 in own code, 1 in library code)
+line 59594 is never true: `If $DLCLIST.Count <> 0 And $G_DLC_WARNING = 1 Then` - $G_DLC_WARNING is 0 (declared 39614, no line writes it again) in SAVEVEHICLE
+    never runs: SHOWINFOMSG (59599), GT (59599)
+line 70561 is never true: `If $_XMLVERBOSE = 1 Then SHOWINFOMSG("", "XMLGetValueFile: " & @error & " / " & @extend...` - $_XMLVERBOSE is 0 (declared 38495, no line writes it again) in _XMLGETVALUEFILE
+    never runs: SHOWINFOMSG (70561)
+```
+
+In the original no function is reachable only behind such a line.
+
+**What stays unsure**, and is printed as such (`NAMES THAT ARE NOT IN THE
+TEXT`): a place where a function is taken and the source does not spell out
+its name. There are five: the two `Execute` lines of the IE library (the
+expression is put together; only its texts are read), `Call($FN, $L)` at
+38266 (the name comes out of `DllStructGetData`; by the lines around it, it
+is most likely the name a thread was started with through `NRUN`, and the
+names handed to `NRUN` are read as calls by name, but the native code
+between the two is not in the file), and two places where the list view
+library takes an array of user functions out of its data. A function that
+runs only through such a name would show as dead.
+
+Limits: a name given to a variable counts from the line that gives it, also
+when the only line that runs what the variable holds stands in a dead
+function. `IsFunc`/`FuncName` are weak signs: the line only tests the value.
+A function of the libraries that is dead for this program is dead here too,
+though another program could call it.
 
 ### `global <NAME>`
 
@@ -314,7 +469,7 @@ Type spellings, as written (- = the write gives no Type; "" = an empty text; {..
      6  addnextSibling
 ```
 
-### `cover [--uncited] [--func NAME] [--no-names]`
+### `cover [--uncited [--reachable]] [--func NAME] [--no-names]`
 
 How much of the original's own code the port points at with a line number.
 
@@ -355,8 +510,31 @@ them that only a table row names, `sites` the comments that cite a line of
 the function, `~names` the places that only name it.
 
 `--uncited` lists the functions nothing points at, largest first, with the
-number of places that name them. `--func NAME` lists the lines of one function
-that only a table row names and the line ranges nothing points at.
+number of places that name them, and says how many of them can never run.
+`--uncited --reachable` leaves those out: it is the list that matters for the
+port (see `reach`).
+
+```
+> modtool_research cover --uncited --reachable
+REACHABLE only: left out 158 functions that can never run (5118 lines; `reach --dead` lists them with the reason). Left: 119 functions, 1678 lines
+29 of them (601 lines) have a name that starts with `_`: most likely library code kept among the program's own. Without them: 90 functions, 1077 lines
+never cited, largest first:
+lines  range        ~named  name
+  119  39876-39994          _GUILISTVIEWEX_RETURNARRAY
+   63  74315-74377          SPLITMOD
+  ...
+cited by table rows only: 10 functions, 252 lines, 66 of them named by a row. No comment of the port points into them: a row names a control they make, and their other lines are as open as those above.
+lines  range        by row  name
+  103  59690-59792      22  CREATEEXPEDITIONGUI
+   28  66160-66187       8  FARMCREATEEFFECTSLIST
+```
+
+The second list (with `--uncited`, with or without `--reachable`) holds the
+functions that only rows of the port's data point into: the port has their
+controls in a table, and no comment says that their code was read.
+
+`--func NAME` lists the lines of one function that only a table row names
+and the line ranges nothing points at.
 The own code starts after the last library function (all 2,690 functions
 before line 38141 have a name that starts with `_`); `--own-from <n>` sets
 another start.
@@ -695,7 +873,7 @@ counts them.
 
 | dump | columns |
 |------|---------|
-| `functions` | NAME, first line, last line, direct calls, places that name it as a text for a call by name (`HotKeySet`, `GUIRegisterMsg`, `Call`, ...), places that hand the bare name on as a value, places where the same word stands as a text elsewhere (`by name?`) |
+| `functions` | NAME, first line, last line, direct calls, places that name it as a text for a call by name (`HotKeySet`, `GUIRegisterMsg`, `Call`, ..., or a parameter of the file that takes a function), places that hand the bare name on as a value, places where the same word stands as a text elsewhere (`by name?`) |
 | `globals` | $NAME, declaring line (0: none), kind (`global`, `const`, `enum`, `implicit`), writer lines (assignments and ByRef writes), reader lines, the value when it is a constant, how many of the writer lines change it through a ByRef parameter, how many assign to it themselves (a line can do both: `$A[0] = _ARRAYADD($A, $V)`) |
 | `calls` | CALLER (or `<top>`), line, CALLEE: one line for each direct call of a function of the file, own or library |
 | `controls` | $NAME or $NAME[index] as written, creating line, creating function (or `<top>`), kind, the text argument as written |
@@ -732,7 +910,12 @@ Remembers where the original is, for later runs from any folder.
 ## What it does not know
 
 * A function called through a text that is put together at run time
-  (`Call("SAVE" & $KIND)`, `Execute`) has no caller here.
+  (`Call("SAVE" & $KIND)`, `Execute`) has no caller here. `reach` lists the
+  places where that can happen (five in the original) under `NAMES THAT ARE
+  NOT IN THE TEXT`.
+* `reach` decides conditions only from globals that hold one value for the
+  whole run. A parameter that gets the same value at every call, or a local
+  variable, does not rule a call out.
 * A `ByRef` write is "the called function has a line that writes the
   parameter". Whether that line runs for the values of this call is not
   judged.
@@ -757,12 +940,19 @@ The parser, the ModOp table, the citation scanner, the reader of Rust
 sources (strings, comments, struct literals), the rows of the port's data and
 the by-name places, the message-loop reading (`idle`, `at`), the blocks
 around a line, the `ByRef` writers, the `Global` line inside a function, the
-calls of built-ins, the dumps, the value and path reading and `effects` are
-tested on small sources written for the tests; `cover`, `port`, `about
+calls of built-ins, the dumps, the value and path reading, `effects`, the
+texts that are calls by name (each built-in at the right and at the wrong
+argument, a parameter handed to `Call`, a default value, a global, an array
+of names, an `Execute` text, an `ObjEvent` prefix, a name that is not in the
+text), the conditions decided by constants and `reach` (dead chains, rings,
+a text that keeps nothing alive, a call behind `If $G = 1` with `Global $G =
+0`) are tested on small sources written for the tests; `cover`, `port`, `about
 <line>` and `cites --tables` on a small original with a small port made up
-for them. Four tests check facts of the real original (function ranges, the
+for them. Five tests check facts of the real original (function ranges, the
 first line of the own code, that `If`/`For`/`Select` blocks pair up in all
 3,469 functions; known rows of `effects` for eight functions; the calls of
 `Run`, `RunWait` and `ShellExecute` and the writers of `$AGLVEX_DATA` and
-`$RFSARRAY`; the blocks around six lines); they are skipped on a machine
-that does not have the file.
+`$RFSARRAY`; the blocks around six lines; the ways to MAINLOOP, KEYPROC1,
+`_CREATEIMAGELIST` and CHECKERROR, ten functions that have callers and are
+dead, the totals of `reach` and the call behind `$G_DLC_WARNING`); they are
+skipped on a machine that does not have the file.

@@ -8,6 +8,7 @@ macro_rules! w {
 
 mod au3;
 mod cmd;
+mod cond;
 mod dump;
 mod effects;
 mod expr;
@@ -15,7 +16,9 @@ mod flow;
 mod loops;
 mod modops;
 mod port;
+mod reach;
 mod rust;
+mod takes;
 
 use std::cell::OnceCell;
 use std::io::Write;
@@ -56,12 +59,30 @@ modtool_research - look things up in the decompiled original and in the port
                          node made with _XMLCREATECHILDWATTR, an attribute set on a ModOp;
                          with Type, GUID and Path as written
                            modtool_research writes OUTPUTBUILDMENU
-  cover [--uncited] [--func NAME] [--no-names]
+  cover [--uncited [--reachable]] [--func NAME] [--no-names]
                          how much of the original the port points at: line numbers in
                          comments, and line numbers in the port's data (`line: N` in a
                          ControlSpec row; kind `table`). A function that is only named,
-                         without a line number, is marked `~`; --no-names leaves that out
-                           modtool_research cover --uncited
+                         without a line number, is marked `~`; --no-names leaves that out.
+                         --uncited: the functions no line of which is cited, then those
+                         that only table rows point into; with --reachable only those
+                         of them that can run (see `reach`)
+                           modtool_research cover --uncited --reachable
+  reach                  which functions can run at all: counts of reachable and dead ones,
+                         what counts as a way into a function and what does not, the
+                         functions reachable only behind a condition that is never true,
+                         and the texts that only equal the name of a dead function
+  reach --dead           the dead functions: range, lines, the lines the port cites all
+                         the same, and why (nothing calls it; called only from X, which
+                         nothing calls)
+  reach <NAME>           one shortest way from the top-level code to the function, every
+                         step with its line; or DEAD with the reason
+                           modtool_research reach SETTRADETRIGGER
+  reach --never          the calls in reachable code that never run: a condition around
+                         them is decided by a global that only ever holds one value
+  reach --takers         what takes a function: the built-ins, and the parameters and
+                         variables of the file that end in one; the places where the name
+                         of the function is not in the text
   port <FUNC> [--no-names]
                          every place of the port that points at a line of the function:
                          file:line, the cited lines and the comment, by crate; then the
@@ -165,6 +186,8 @@ pub struct Ctx {
     rows: OnceCell<Vec<port::Row>>,
     named: OnceCell<Vec<port::Named>>,
     facts: OnceCell<flow::Facts>,
+    reach: OnceCell<reach::Reach>,
+    strict: OnceCell<reach::Strict>,
 }
 
 impl Ctx {
@@ -179,6 +202,8 @@ impl Ctx {
             rows: OnceCell::new(),
             named: OnceCell::new(),
             facts: OnceCell::new(),
+            reach: OnceCell::new(),
+            strict: OnceCell::new(),
         }
     }
     /// A context with made-up sources and docs of a port, for tests.
@@ -200,6 +225,16 @@ impl Ctx {
     /// Facts about the whole original that several commands share.
     pub fn facts(&self) -> &flow::Facts {
         self.facts.get_or_init(|| flow::Facts::new(&self.ix))
+    }
+    /// Which functions a way leads to from the top-level code.
+    pub fn reach(&self) -> &reach::Reach {
+        self.reach.get_or_init(|| reach::Reach::new(&self.ix))
+    }
+    /// The places in reachable code that never run, and what is reached
+    /// without them.
+    pub fn strict(&self) -> &reach::Strict {
+        self.strict
+            .get_or_init(|| self.reach().strict(&self.ix, self.facts()))
     }
     fn root(&self) -> &Path {
         match &self.root {
@@ -414,8 +449,17 @@ fn run(cx: &Ctx, command: &str, mut args: Vec<String>, out: &mut String) -> Resu
             let no_names = flag(&mut args, "--no-names");
             cmd::port_func(cx, &need(&args, "a function name")?, no_names, out)
         }
+        "reach" => {
+            let opts = reach::Opts {
+                dead: flag(&mut args, "--dead"),
+                takers: flag(&mut args, "--takers"),
+                never: flag(&mut args, "--never"),
+            };
+            reach::reach(cx, args.first().map(String::as_str), &opts, out)
+        }
         "cover" => {
             let uncited = flag(&mut args, "--uncited");
+            let reachable = flag(&mut args, "--reachable");
             let no_names = flag(&mut args, "--no-names");
             let mut one = None;
             if let Some(at) = args.iter().position(|a| a == "--func") {
@@ -424,7 +468,15 @@ fn run(cx: &Ctx, command: &str, mut args: Vec<String>, out: &mut String) -> Resu
                 }
                 one = Some(args[at + 1].clone());
             }
-            cmd::cover(cx, uncited, no_names, one.as_deref(), out)
+            if reachable && !uncited {
+                return Err("--reachable goes with --uncited: cover --uncited --reachable".into());
+            }
+            let list = match (uncited, reachable) {
+                (false, _) => cmd::Uncited::No,
+                (true, false) => cmd::Uncited::All,
+                (true, true) => cmd::Uncited::Reachable,
+            };
+            cmd::cover(cx, list, no_names, one.as_deref(), out)
         }
         "cites" => {
             let bad = flag(&mut args, "--bad");

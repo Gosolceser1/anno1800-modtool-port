@@ -12,7 +12,7 @@ use crate::modops::{self, ModOpRow, Trouble, kind_of};
 use crate::port::{self, SrcFile};
 use crate::{Ctx, clip, find_ci, has_word_ci};
 
-fn need_func<'a>(cx: &'a Ctx, name: &str, out: &mut String) -> Option<(u32, &'a Func)> {
+pub fn need_func<'a>(cx: &'a Ctx, name: &str, out: &mut String) -> Option<(u32, &'a Func)> {
     if let Some(f) = cx.ix.find_func(name) {
         return Some((f, &cx.ix.funcs[f as usize]));
     }
@@ -41,7 +41,7 @@ pub fn count(n: usize, word: &str) -> String {
     }
 }
 
-fn lines_list(lines: &[u32], max: usize) -> String {
+pub fn lines_list(lines: &[u32], max: usize) -> String {
     let mut s: Vec<String> = lines.iter().take(max).map(u32::to_string).collect();
     if lines.len() > max {
         s.push(format!("+{} more", lines.len() - max));
@@ -49,7 +49,7 @@ fn lines_list(lines: &[u32], max: usize) -> String {
     s.join(" ")
 }
 
-fn more(out: &mut String, shown: usize, total: usize) {
+pub fn more(out: &mut String, shown: usize, total: usize) {
     if total > shown {
         w!(
             out,
@@ -1282,17 +1282,27 @@ pub fn callees(cx: &Ctx, name: &str, out: &mut String) {
     let Some((fi, f)) = need_func(cx, name, out) else {
         return;
     };
-    let mut own: Vec<(u32, Vec<u32>, bool)> = Vec::new();
+    // Own functions by how they are named: a call, by name, as a value.
+    let mut own: Vec<(u32, Vec<u32>, CallKind)> = Vec::new();
     let mut lib: BTreeMap<&str, usize> = BTreeMap::new();
+    // What names a function and does not run it.
+    let mut not_run: Vec<String> = Vec::new();
     for c in ix.calls.iter().filter(|c| c.caller == Some(fi)) {
-        if !ix.is_own(c.callee) {
-            *lib.entry(&ix.funcs[c.callee as usize].name).or_default() += 1;
+        let callee = &ix.funcs[c.callee as usize].name;
+        if !c.runs() {
+            not_run.push(match c.kind {
+                CallKind::ByNameMaybe => format!("{callee} ({}, a text)", c.line),
+                _ => format!("{callee} ({}, handed to {})", c.line, c.via),
+            });
             continue;
         }
-        let by_name = c.kind != CallKind::Call;
-        match own.iter_mut().find(|o| o.0 == c.callee && o.2 == by_name) {
+        if !ix.is_own(c.callee) {
+            *lib.entry(callee).or_default() += 1;
+            continue;
+        }
+        match own.iter_mut().find(|o| o.0 == c.callee && o.2 == c.kind) {
             Some(o) => o.1.push(c.line),
-            None => own.push((c.callee, vec![c.line], by_name)),
+            None => own.push((c.callee, vec![c.line], c.kind)),
         }
     }
     w!(
@@ -1304,9 +1314,13 @@ pub fn callees(cx: &Ctx, name: &str, out: &mut String) {
         own.iter().map(|o| o.0).collect::<BTreeSet<_>>().len(),
         lib.len()
     );
-    for (callee, lines, by_name) in &own {
+    for (callee, lines, kind) in &own {
         let g = &ix.funcs[*callee as usize];
-        let how = if *by_name { "  by name" } else { "" };
+        let how = match kind {
+            CallKind::Call => "",
+            CallKind::ByRef => "  as a value",
+            _ => "  by name",
+        };
         w!(
             out,
             "  {:<30} {:>5}-{:<5} x{:<3} at {}{how}",
@@ -1320,6 +1334,13 @@ pub fn callees(cx: &Ctx, name: &str, out: &mut String) {
     if !lib.is_empty() {
         let list: Vec<String> = lib.iter().map(|(n, c)| format!("{n} x{c}")).collect();
         w!(out, "  library: {}", list.join(", "));
+    }
+    if !not_run.is_empty() {
+        w!(
+            out,
+            "  not counted (names a function, does not run it): {}",
+            not_run.join(", ")
+        );
     }
 }
 
@@ -2057,8 +2078,19 @@ fn spans(lines: impl Iterator<Item = u32>) -> String {
     out.join(" ")
 }
 
-pub fn cover(cx: &Ctx, uncited: bool, no_names: bool, one: Option<&str>, out: &mut String) {
+/// Which list of never cited functions `cover` is asked for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Uncited {
+    No,
+    All,
+    /// Only the functions that can run.
+    Reachable,
+}
+
+pub fn cover(cx: &Ctx, list: Uncited, no_names: bool, one: Option<&str>, out: &mut String) {
     let ix = &cx.ix;
+    let list_kind = list;
+    let uncited = list_kind != Uncited::No;
     if let Some(name) = one {
         let Some((fi, f)) = need_func(cx, name, out) else {
             return;
@@ -2195,7 +2227,33 @@ pub fn cover(cx: &Ctx, uncited: bool, no_names: bool, one: Option<&str>, out: &m
         w!(out, "{NAMES_NOTE}");
     }
     if uncited {
+        let reach = cx.reach();
+        let dead: Vec<u32> = never
+            .iter()
+            .filter(|(i, _)| !reach.live(*i as u32))
+            .map(|(_, f)| f.len())
+            .collect();
+        let dead_lines: u32 = dead.iter().sum();
         let mut list = never;
+        let mut never_lines = never_lines;
+        if list_kind == Uncited::Reachable {
+            list.retain(|(i, _)| reach.live(*i as u32));
+            never_lines -= dead_lines;
+            w!(
+                out,
+                "REACHABLE only: left out {} that can never run ({dead_lines} lines; `reach --dead` \
+                 lists them with the reason). Left: {}, {never_lines} lines",
+                count(dead.len(), "function"),
+                count(list.len(), "function")
+            );
+        } else if !dead.is_empty() {
+            w!(
+                out,
+                "{} of these ({dead_lines} lines) can never run: no way leads there from the \
+                 top-level code. `cover --uncited --reachable` lists only the others.",
+                count(dead.len(), "function")
+            );
+        }
         list.sort_by_key(|(_, f)| (std::cmp::Reverse(f.len()), f.start));
         // Library code that stands among the program's own functions.
         let lib: Vec<u32> = list
@@ -2243,6 +2301,44 @@ pub fn cover(cx: &Ctx, uncited: bool, no_names: bool, one: Option<&str>, out: &m
             );
         }
         more(out, max.min(list.len()), list.len());
+        // The functions that only rows of the port's data point into.
+        let mut rows_only: Vec<(&Func, u32)> = own
+            .iter()
+            .filter(|(i, _)| list_kind != Uncited::Reachable || reach.live(*i as u32))
+            .map(|(_, f)| (*f, count_of(f)))
+            .filter(|(f, c)| *c > 0 && *c == table_only(f))
+            .collect();
+        if !rows_only.is_empty() {
+            rows_only.sort_by_key(|(f, c)| (std::cmp::Reverse(f.len() - c), f.start));
+            let lines: u32 = rows_only.iter().map(|(f, _)| f.len()).sum();
+            let named: u32 = rows_only.iter().map(|(_, c)| c).sum();
+            w!(
+                out,
+                "cited by table rows only: {}, {lines} lines, {named} of them named by a row. No \
+                 comment of the port points into them: a row names a control they make, and \
+                 their other lines are as open as those above.",
+                count(rows_only.len(), "function")
+            );
+            w!(
+                out,
+                "{:>5}  {:<11}  {:>6}  name",
+                "lines",
+                "range",
+                "by row"
+            );
+            let max = cx.max.unwrap_or(rows_only.len());
+            for (f, c) in rows_only.iter().take(max) {
+                w!(
+                    out,
+                    "{:>5}  {:>5}-{:<5}  {c:>6}  {}",
+                    f.len(),
+                    f.start,
+                    f.end,
+                    f.name
+                );
+            }
+            more(out, max.min(rows_only.len()), rows_only.len());
+        }
         return;
     }
     w!(
@@ -2936,6 +3032,7 @@ EndFunc
             "$G = 3",
             "$G = 4",
             "EndFunc",
+            "HELP()",
         ];
         let mut src = String::new();
         for (k, l) in lines.iter().enumerate() {
@@ -2988,11 +3085,11 @@ EndFunc
     fn cover_counts_comments_rows_and_marks_names() {
         let cx = ported();
         let mut out = String::new();
-        cover(&cx, false, false, None, &mut out);
+        cover(&cx, Uncited::No, false, None, &mut out);
         lines_in(
             &out,
             &[
-                "COVERAGE of the original's own code (lines 50003-50030) by the line numbers the \
+                "COVERAGE of the original's own code (lines 50003-50031) by the line numbers the \
                  port gives",
                 // 10 lines by comments (SAVE whole, 2 of START), 4 only by
                 // rows of the table (the window, two buttons, a line that
@@ -3001,7 +3098,7 @@ EndFunc
                  more by table rows only   never cited: 2 functions, 5 lines",
                 // The made-up row of the test file (`line: 1`) is not read
                 // as a line of the original.
-                "top level (globals, start-up): 1 lines, 0 cited   read: 4 citations in comments, \
+                "top level (globals, start-up): 2 lines, 0 cited   read: 4 citations in comments, \
                  5 line numbers in 4 table rows, in 4 files",
                 "by name: of the 2 never cited functions, 1 is named in the port all the same.",
                 "range        lines cited    % table sites ~names  name",
@@ -3014,7 +3111,7 @@ EndFunc
         );
         // Without the names: no mark, no column, no sentence about them.
         let mut out = String::new();
-        cover(&cx, false, true, None, &mut out);
+        cover(&cx, Uncited::No, true, None, &mut out);
         assert!(!out.contains('~') && !out.contains("by name"), "{out}");
         lines_in(
             &out,
@@ -3025,18 +3122,41 @@ EndFunc
             ],
         );
         let mut out = String::new();
-        cover(&cx, true, false, None, &mut out);
+        cover(&cx, Uncited::All, false, None, &mut out);
         lines_in(
             &out,
             &[
+                // Only HELP is called from the top-level code (50031).
+                "1 function of these (3 lines) can never run: no way leads there from the top-level \
+                 code. `cover --uncited --reachable` lists only the others.",
                 "never cited, largest first:",
                 "lines  range        ~named  name",
                 "3  50020-50022          NEVER",
                 "2  50018-50019      ~1  HELP",
+                // BUILD: rows name its window and two buttons, no comment
+                // points into it.
+                "cited by table rows only: 1 function, 6 lines, 4 of them named by a row. No \
+                 comment of the port points into them: a row names a control they make, and their \
+                 other lines are as open as those above.",
+                "lines  range        by row  name",
+                "6  50004-50009       4  BUILD",
             ],
         );
         let mut out = String::new();
-        cover(&cx, false, false, Some("BUILD"), &mut out);
+        cover(&cx, Uncited::Reachable, false, None, &mut out);
+        lines_in(
+            &out,
+            &[
+                "REACHABLE only: left out 1 function that can never run (3 lines; `reach --dead` \
+                 lists them with the reason). Left: 1 function, 2 lines",
+                "never cited, largest first:",
+                "2  50018-50019      ~1  HELP",
+            ],
+        );
+        // Nothing calls NEVER and BUILD: not in the list of what can run.
+        assert!(!out.contains("NEVER") && !out.contains("BUILD"), "{out}");
+        let mut out = String::new();
+        cover(&cx, Uncited::No, false, Some("BUILD"), &mut out);
         lines_in(
             &out,
             &[
