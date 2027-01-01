@@ -1327,8 +1327,6 @@ fn a_deleted_game_menu_row_is_removed_by_saving() {
         app.test_form().listview_count("$LBUILDMENULIST"),
         before - 1
     );
-<<<<<<< HEAD
-=======
     let xml = exported_xml(&mut app);
     assert!(
         xml.contains(
@@ -1365,7 +1363,6 @@ fn a_menu_removal_spares_clones_own_objects_and_moved_rows() {
     // The rows in another order: every baseline row is still there.
     app.model.as_mut().unwrap().build_menu_rows = rows.iter().rev().cloned().collect();
     app.sync_form_from_model();
->>>>>>> port-D
     let xml = exported_xml(&mut app);
     assert!(!xml.contains("ConstructionCategory/BuildingList"), "{xml}");
     assert!(!xml.contains("<ModToolMenu>"), "{xml}");
@@ -1426,10 +1423,7 @@ fn deleting_one_of_two_game_menu_rows_removes_only_that_row() {
         .iter()
         .map(|row| (row[3].as_str(), row[4].as_str()))
         .collect();
-    assert_eq!(
-        pairs,
-        [("25000", "500100"), ("25000200", "500100")]
-    );
+    assert_eq!(pairs, [("25000", "500100"), ("25000200", "500100")]);
     app.test_form().listview_select("$LBUILDMENULIST", 0);
     app.test_click("$BTREMOVEBUILDMENU");
     let xml = exported_xml(&mut app);
@@ -1480,12 +1474,11 @@ fn a_written_menu_removal_takes_the_row_out_of_a_game_file() {
         .collect();
     assert_eq!(removals.len(), 1, "{exported}");
     let modops = format!("<ModOps>\n{}\n</ModOps>\n", removals.join("\n"));
-    let item = |guid: &str| {
-        format!("<Item>\n          <Building>{guid}</Building>\n        </Item>\n")
-    };
+    let item =
+        |guid: &str| format!("<Item>\n          <Building>{guid}</Building>\n        </Item>\n");
     let items = [
-        "8528", "112792", "112684", "112678", "117268", "112711", "116034", "112714",
-        "117075", "116029", "112690", "117556",
+        "8528", "112792", "112684", "112678", "117268", "112711", "116034", "112714", "117075",
+        "116029", "112690", "117556",
     ];
     let list: String = items.iter().map(|guid| item(guid)).collect();
     let game = format!(
@@ -1542,8 +1535,8 @@ fn a_written_menu_removal_takes_the_row_out_of_a_game_file() {
     assert_eq!(
         buildings,
         [
-            "8528", "112792", "112684", "112678", "117268", "112711", "116034", "112714",
-            "116029", "112690", "117556"
+            "8528", "112792", "112684", "112678", "117268", "112711", "116034", "112714", "116029",
+            "112690", "117556"
         ]
     );
 }
