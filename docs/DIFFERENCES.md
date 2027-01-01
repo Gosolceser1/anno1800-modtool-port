@@ -71,6 +71,7 @@ original that would lose work or show something wrong. Numbers are lines of
 
 ## Menus, chains, fertility and farm fields
 
+- Chains: an object the tool does not support (`res\unsupported.guid`: test buildings of the game such as 668 "TreePlanter_GGJ_TEST", which says it makes wood, and 131 more) is never a maker and is never followed, whatever the lists were made from. The original leaves them out where it reads its caches and the working files [44455-44475, 44837-44848], but lets the asset of an installed mod through [44642]; the port also made its lists from the game data when there were no caches yet, and then offered those test buildings.
 - New menu: an object that is no menu stays on the first tile. The original clears the tile and saves an empty `BuildingList` (75315).
 - Production chains: a building lists each chain once and uses the current file from `_tAll` instead of an old-named leftover; the original appends every file found by `GETPRODCHAIN`, so 23 old leftovers list the same chain twice (47567-47586).
 - Icon paths of menus and chains use `/`, as in the game files.
@@ -192,7 +193,7 @@ original that would lose work or show something wrong. Numbers are lines of
 - The translation window also lists the four texts with `|`; the original leaves them out.
 - "Create icon library" says "Success." when it is done; the original says nothing (52234).
 - "Create icon library" also writes the icons of nine kinds of buildings that the editors open but the groups of the original leave out (38230, 38234): electrifiable farms, the two farms for build permits, the electric and the heated institutions, the cultural buildings of the New World, the Docklands main building and pier, the music pavilion.
-- Started without a console, the program writes its warnings to `warnings.log` in its data folder, new at every start. The original has no such file.
+- Started without a console, the program writes its warnings, and the reason of a crash, to `warnings.log` in its data folder, new at every start; the steps of a start with their seconds are in `Temp\start-times.log`. The original writes notes only with `g_debug=1` in its settings: 21 lines (steps of the start, failed steps of the extraction) to `debug.txt` [74495], and five notices as windows [55413]. The port has no such mode (the setting is read and written back, nothing depends on it): its notes are always written, and a mod folder that cannot be deleted is always named with the reason - "Success." is then not said, as the original does [46885-46888].
 
 - `modinfo.json` follows the mod loader of today (3.x): `"Version": "1.0.0"` instead of `"1"` (three numbers are asked for), `"IncompatibleIds": []` instead of `[null]` (a list with an entry that is no mod), and `"Anno": 7` in front. The file is named `modinfo.json`, not `modinfo.Json` (68484). Original: `MAKEJSON` 68486-68536 wrote the 2022 form.
 

@@ -33,6 +33,26 @@ impl FactoryIndex {
         }
     }
 
+    /// `MODCHECKCOMPATIBILITY` wherever the original fills these lists (44455–44475,
+    /// 44837–44848): an object the tool does not support (`res\unsupported.guid`: test
+    /// buildings of the game such as 668 "TreePlanter_GGJ_TEST", which says it makes
+    /// wood) takes no part in a chain. It makes nothing, nothing makes it, and a building
+    /// that needs it is not followed further.
+    ///
+    /// The original drops a whole line of a cache for one such number - its own caches
+    /// hold none - and lets the asset of an installed mod through (44642). Here the rule
+    /// holds for every source, also for the lists made from the game data when there are
+    /// no caches yet.
+    pub fn keep_supported(&mut self, supported: impl Fn(&str) -> bool) {
+        self.outputs.retain(|good, makers| {
+            makers.retain(|maker| supported(maker));
+            supported(good) && !makers.is_empty()
+        });
+        self.inputs.retain(|building, goods| {
+            supported(building) && goods.iter().all(|good| supported(good))
+        });
+    }
+
     /// `CREATEDICTIONARIES` cache loading (44448–44477): `inputs.cache` and
     /// `outputs.cache` lines of the form `KEY->VALUE`; `VALUE` is `;`-joined.
     pub fn from_cache_text(inputs_cache: &str, outputs_cache: &str, regions_cache: &str) -> Self {
