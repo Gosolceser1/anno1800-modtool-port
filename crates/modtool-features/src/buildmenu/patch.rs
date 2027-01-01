@@ -3,6 +3,7 @@
 use std::collections::HashSet;
 
 use modtool_core::asset_xml::{Document, NodeId, NodeKind};
+use modtool_mods::guid_list;
 use serde::Serialize;
 
 use super::*;
@@ -231,17 +232,6 @@ pub(super) fn eval_path(doc: &Document, scope: NodeId, path: &str) -> Option<Vec
     Some(current)
 }
 
-pub(super) fn parse_guid_list(raw: &str) -> Vec<String> {
-    let mut result = Vec::new();
-    for part in raw.split(',') {
-        let value = strip_quotes(part.trim());
-        if !value.is_empty() && !result.iter().any(|existing| existing == value) {
-            result.push(value.to_owned());
-        }
-    }
-    result
-}
-
 pub(super) fn apply_asset_modop(
     base: &mut Document,
     patch: &Document,
@@ -252,15 +242,19 @@ pub(super) fn apply_asset_modop(
 ) -> OpOutcome {
     match op_type {
         "replace" => {
-            let target_guid = if guid_attr.is_empty() {
-                asset_elems
+            let targets: Vec<NodeId> = if guid_attr.is_empty() {
+                let embedded = asset_elems
                     .first()
                     .and_then(|asset| asset_standard_guid(patch, *asset))
-                    .unwrap_or_default()
+                    .unwrap_or_default();
+                find_assets(base, &embedded)
             } else {
-                guid_attr.to_owned()
+                let mut found = Vec::new();
+                for target_guid in guid_list(guid_attr) {
+                    found.extend(find_assets(base, target_guid));
+                }
+                found
             };
-            let targets = find_assets(base, &target_guid);
             if targets.is_empty() {
                 return OpOutcome::NoMatch;
             }
@@ -301,7 +295,10 @@ pub(super) fn apply_asset_modop(
                 ));
                 return OpOutcome::Unsupported;
             }
-            let anchors = find_assets(base, guid_attr);
+            let mut anchors = Vec::new();
+            for guid in guid_list(guid_attr) {
+                anchors.extend(find_assets(base, guid));
+            }
             if anchors.is_empty() {
                 return OpOutcome::NoMatch;
             }
@@ -404,8 +401,8 @@ pub(super) fn apply_path_modop(
         vec![base_root]
     } else {
         let mut nodes = Vec::new();
-        for guid in parse_guid_list(guid_attr) {
-            nodes.extend(find_assets(base, &guid));
+        for guid in guid_list(guid_attr) {
+            nodes.extend(find_assets(base, guid));
         }
         if nodes.is_empty() {
             return OpOutcome::NoMatch;
@@ -712,9 +709,11 @@ pub(super) fn menu_patch_relevant(
     if modop_has_guid_path(mod_doc, modop, "ConstructionCategory") {
         return true;
     }
-    let op_guid_matches = mod_doc
-        .attr(modop, "GUID")
-        .is_some_and(|value| base_guids.contains(value.trim()));
+    let op_guid_matches = mod_doc.attr(modop, "GUID").is_some_and(|value| {
+        guid_list(&value)
+            .iter()
+            .any(|guid| base_guids.contains(*guid))
+    });
     if op_guid_matches {
         return true;
     }
@@ -736,10 +735,11 @@ pub(super) fn population_patch_relevant(
     if modop_has_guid_path(mod_doc, modop, "PopulationInputs") {
         return true;
     }
-    if mod_doc
-        .attr(modop, "GUID")
-        .is_some_and(|value| base_guids.contains(value.trim()))
-    {
+    if mod_doc.attr(modop, "GUID").is_some_and(|value| {
+        guid_list(&value)
+            .iter()
+            .any(|guid| base_guids.contains(*guid))
+    }) {
         return true;
     }
     child_elements_named(mod_doc, modop, "Asset")

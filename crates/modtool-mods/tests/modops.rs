@@ -178,19 +178,19 @@ fn guid_list_splits_canonical_single_and_comma_lists() {
     assert_eq!(guid_list(""), Vec::<&str>::new());
     assert_eq!(guid_list("10"), vec!["10"]);
     assert_eq!(guid_list("10,11"), vec!["10", "11"]);
-    // Readers trim blanks; the game's loader splits at commas without trimming.
-    assert_eq!(guid_list("10, 11"), vec!["10", "11"]);
+    // The game's loader splits at commas without trimming: " 11" is not 11.
+    assert_eq!(guid_list("10, 11"), vec!["10", " 11"]);
 }
 
 #[test]
-fn guid_list_is_tolerant_of_spaces_quotes_and_empty_tokens() {
+fn guid_list_keeps_spaces_quotes_and_empty_tokens_as_the_loader_does() {
     assert_eq!(guid_list("10,"), vec!["10"]);
     assert_eq!(guid_list(",10"), vec!["10"]);
     assert_eq!(guid_list("10,,11"), vec!["10", "11"]);
-    assert_eq!(guid_list(" 10 , 11 "), vec!["10", "11"]);
-    assert_eq!(guid_list("'10', \"11\""), vec!["10", "11"]);
+    assert_eq!(guid_list(" 10 , 11 "), vec![" 10 ", " 11 "]);
+    assert_eq!(guid_list("'10', \"11\""), vec!["'10'", " \"11\""]);
     assert_eq!(guid_list(","), Vec::<&str>::new());
-    assert_eq!(guid_list("  "), Vec::<&str>::new());
+    assert_eq!(guid_list("  "), vec!["  "]);
 }
 
 #[test]
@@ -203,8 +203,10 @@ fn guid_list_keeps_duplicates_and_non_numeric_tokens() {
 #[test]
 fn names_guid_matches_exact_tokens_never_substrings_or_empty() {
     assert!(names_guid("10,11", "10"));
-    assert!(names_guid("10,11", " 10 "));
-    assert!(names_guid("10, 11", "11"));
+    assert!(!names_guid("10,11", " 10 "));
+    assert!(names_guid("10, 11", "10"));
+    assert!(!names_guid("10, 11", "11"));
+    assert!(names_guid("10,11", "11"));
     assert!(!names_guid("100,101", "10"));
     assert!(!names_guid("10,11", ""));
     assert!(!names_guid("", ""));

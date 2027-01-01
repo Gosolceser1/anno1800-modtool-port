@@ -4,6 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use modtool_core::asset_xml::{Document, NodeId, NodeKind};
+use modtool_mods::{guid_list, names_guid};
 use serde::Serialize;
 
 use super::*;
@@ -304,13 +305,19 @@ pub fn host_menus(menu_xml: &Path, guid: &str) -> Result<Vec<String>, BuildMenuE
     let doc = parse_document(menu_xml)?;
     let mut hosts: Vec<String> = Vec::new();
     for modop in doc.descendants_named(doc.root(), "ModOp") {
-        if modop_item_buildings(&doc, modop)
+        if !modop_item_buildings(&doc, modop)
             .iter()
             .any(|item| item == guid)
-            && let Some(host) = doc.attr(modop, "GUID").map(|host| host.trim().to_owned())
-            && !hosts.contains(&host)
         {
-            hosts.push(host);
+            continue;
+        }
+        let Some(host_attr) = doc.attr(modop, "GUID") else {
+            continue;
+        };
+        for host in guid_list(&host_attr) {
+            if !hosts.iter().any(|existing| existing == host) {
+                hosts.push(host.to_owned());
+            }
         }
     }
     Ok(hosts)
@@ -330,7 +337,8 @@ pub struct UnhookReport {
 /// Removes the insertion operations that reference `mod_guid`.
 ///
 /// * `host_menu = Some(host)` restricts removal to ModOps whose `GUID`
-///   attribute equals `host` (the original `$HOSTMENU` branch).
+///   attribute names `host` as one token of a single or comma-separated list
+///   (the original `$HOSTMENU` branch).
 /// * `host_menu = None` removes every matching insertion (the original
 ///   interactive `QUICKCHOICE` with all menus selected).
 ///
@@ -357,7 +365,9 @@ pub fn unhook_menu(
             continue;
         }
         if let Some(host) = host_menu
-            && doc.attr(modop, "GUID").as_deref() != Some(host.trim())
+            && !doc
+                .attr(modop, "GUID")
+                .is_some_and(|value| names_guid(&value, host.trim()))
         {
             continue;
         }

@@ -605,40 +605,20 @@ fn requires_path(value: &str) -> bool {
         .any(|known| value.eq_ignore_ascii_case(known))
 }
 
-/// One GUID-list token: trim whitespace, then remove a matching pair of
-/// surrounding quotes (single or double), trimming again inside. Borrowed from
-/// `part`.
-fn guid_token(part: &str) -> &str {
-    let value = part.trim();
-    let bytes = value.as_bytes();
-    if bytes.len() >= 2 {
-        let first = bytes[0];
-        let last = bytes[bytes.len() - 1];
-        if (first == b'\'' && last == b'\'') || (first == b'"' && last == b'"') {
-            return value[1..value.len() - 1].trim();
-        }
-    }
-    value
-}
-
-/// Split a `<ModOp GUID="…">` attribute into comma-separated targets for
-/// tolerant readers. Trims tokens (and matching inner quotes), drops empty
-/// tokens, keeps order and duplicates; does not validate numbers and never
-/// matches substrings. The game's loader splits at commas without trimming
-/// (`modtool-modloader/src/patch/ops.rs`); readers may be tolerant, writers
-/// must not put blanks into a GUID list.
+/// Split a `<ModOp GUID="…">` attribute into comma-separated targets as the
+/// game's loader reads it: split at commas, no trimming, no quote stripping
+/// (whitespace and quotes inside the attribute are characters of the token).
+/// Empty tokens are dropped (they match no object in the game either); order
+/// and duplicates are kept; does not validate numbers and never matches
+/// substrings. Writers must not put blanks into a GUID list.
 pub fn guid_list(raw: &str) -> Vec<&str> {
-    raw.split(',')
-        .map(guid_token)
-        .filter(|token| !token.is_empty())
-        .collect()
+    raw.split(',').filter(|token| !token.is_empty()).collect()
 }
 
 /// True when a ModOp `GUID` attribute names `guid` as one comma-separated
-/// token.
+/// token (exact, as the game's loader reads it).
 pub fn names_guid(raw: &str, guid: &str) -> bool {
-    let wanted = guid_token(guid);
-    !wanted.is_empty() && raw.split(',').map(guid_token).any(|token| token == wanted)
+    !guid.is_empty() && raw.split(',').any(|token| token == guid)
 }
 
 /// Parse a `<ModOp GUID="…">` attribute. Anno ModOps allow a comma-separated

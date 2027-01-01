@@ -228,3 +228,49 @@ fn custom_mods_listing_pairs_assets_and_marks_usage() {
     let chains = custom_assets(&layout, CustomAssetKind::Chain).unwrap();
     assert_eq!(chains, [entry("1400000003", true)]);
 }
+
+#[test]
+fn host_menus_splits_comma_separated_host_guids() {
+    let temp = tempfile::TempDir::new().unwrap();
+    let layout = temp_layout(&temp);
+    let menu_path = layout.custom_assets_path(CustomAssetKind::Menu);
+    write_file(
+        &menu_path,
+        r#"<ModOps>
+  <ModOp Type="addPrevSibling" GUID="10,20" Path="/Values/ConstructionCategory/BuildingList">
+    <Item><Building>999</Building></Item>
+  </ModOp>
+  <ModOp Type="addPrevSibling" GUID="20,30" Path="/Values/ConstructionCategory/BuildingList">
+    <Item><Building>999</Building></Item>
+  </ModOp>
+</ModOps>"#,
+    );
+    assert_eq!(
+        host_menus(&menu_path, "999").unwrap(),
+        vec!["10".to_owned(), "20".to_owned(), "30".to_owned()]
+    );
+}
+
+#[test]
+fn unhook_menu_matches_host_guid_from_comma_list() {
+    let temp = tempfile::TempDir::new().unwrap();
+    let layout = temp_layout(&temp);
+    let menu_path = layout.custom_assets_path(CustomAssetKind::Menu);
+    write_file(
+        &menu_path,
+        r#"<ModOps>
+  <ModOp Type="addPrevSibling" GUID="10,20" Path="/Values/ConstructionCategory/BuildingList">
+    <Item><Building>999</Building></Item>
+  </ModOp>
+  <ModOp Type="addPrevSibling" GUID="30" Path="/Values/ConstructionCategory/BuildingList">
+    <Item><Building>999</Building></Item>
+  </ModOp>
+</ModOps>"#,
+    );
+    let report = unhook_menu(&menu_path, "999", Some("20")).unwrap();
+    assert_eq!(report.removed, 1);
+    assert!(report.changed);
+    let doc = parse_file(&menu_path);
+    assert_eq!(modops(&doc).len(), 1);
+    assert_eq!(doc.attr(modops(&doc)[0], "GUID").as_deref(), Some("30"));
+}
