@@ -316,8 +316,10 @@ impl BuildingApp {
                 self.show_effects(&rows);
             }
             "$BTADDTARGETGROUP" => {
-                for guid in self.quick_load(&QuickRequest::new("#_lEffects", -1).multi()) {
-                    let row = [self.text_for(&guid), guid];
+                let picked = self.quick_load(&QuickRequest::new("#_lEffects", -1).multi());
+                let files = self.resources.editor_files.as_deref();
+                for guid in picked {
+                    let row = [effect_list_name(files, &guid, &self.texts), guid];
                     self.form.listview_add_row("$LTARGETLIST", &row);
                 }
             }

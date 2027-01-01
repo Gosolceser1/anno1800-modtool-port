@@ -4,6 +4,32 @@ use super::*;
 // Defect fixes over the original CreateCache.exe behaviour
 // ---------------------------------------------------------------------------
 
+/// The English file of the game has 1,013 entries like this one: a text never written.
+#[test]
+fn the_mark_for_a_text_never_written_is_not_stored() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    write_str(
+        root,
+        "texts_english.xml",
+        "<TextExport><Texts>\
+         <Text><GUID>192423</GUID><Text>\u{c2}\u{a7}--192423--\u{c2}\u{a7}</Text></Text>\
+         <Text><GUID>192424</GUID><Text>All Production Buildings</Text></Text>\
+         </Texts></TextExport>",
+    );
+    let mut cache = EditorCache::new("english");
+    let mut log = BuildLog::default();
+    let unique = cache
+        .integrate_anno_lang(&root.join("texts_english.xml"), &mut log)
+        .unwrap();
+    assert_eq!(unique, 1);
+    assert_eq!(
+        cache.text_original_cache,
+        ["192424->All Production Buildings"]
+    );
+    assert_eq!(cache.translate("192423"), "");
+}
+
 #[test]
 fn text_cache_deduplicates_keys_and_mod_texts_override_game_texts() {
     let temp = tempfile::tempdir().unwrap();

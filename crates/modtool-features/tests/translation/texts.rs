@@ -30,6 +30,41 @@ fn a_text_table_keeps_numbered_lines_and_the_first_text() {
     );
 }
 
+/// The English file of the game has 1,013 of these; object 192423 is a list of buildings.
+#[test]
+fn the_mark_for_a_text_never_written_is_no_text() {
+    let temp = scratch_dir();
+    let table = temp.path().join("texts_English.cache");
+    write_file(
+        &table,
+        "192423->\u{c2}\u{a7}--192423--\u{c2}\u{a7}\r\n192424->All Production Buildings\r\n",
+    );
+    let texts = read_text_table(&table).unwrap();
+    assert_eq!(texts.len(), 1);
+    assert_eq!(
+        texts.get("192424").map(String::as_str),
+        Some("All Production Buildings")
+    );
+
+    let xml_path = temp.path().join("texts_english.xml");
+    write_file(
+        &xml_path,
+        "<TextExport><Texts>\
+         <Text><GUID>192423</GUID><Text>\u{c2}\u{a7}--192423--\u{c2}\u{a7}</Text></Text>\
+         <Text><GUID>192424</GUID><Text>All Production Buildings</Text></Text>\
+         </Texts></TextExport>",
+    );
+    let mut dictionary = GameTextDictionary::new();
+    let report = dictionary.load_game_texts_xml(&xml_path).unwrap();
+    assert_eq!(
+        (report.entries_read, report.skipped, report.never_written),
+        (1, 0, 1)
+    );
+    assert_eq!(dictionary.get("192423"), None);
+    assert_eq!(dictionary.original_text("192423"), None);
+    assert_eq!(dictionary.text_for_id("192423"), "192423");
+}
+
 #[test]
 fn game_text_xml_cleanup_lookups_and_dictionary_updates() {
     let temp = scratch_dir();

@@ -12,6 +12,9 @@ pub struct GameTextXmlRead {
     pub entries_read: usize,
     /// `<Text>` entries missing one of the two children or an empty GUID.
     pub skipped: usize,
+    /// Entries whose text is the game's mark for a text never written
+    /// ([`modtool_core::game_text::is_placeholder`]); they are no texts.
+    pub never_written: usize,
 }
 
 /// Result of [`GameTextDictionary::read_mod_lang_text_file`].
@@ -95,7 +98,12 @@ impl GameTextDictionary {
                     report.skipped += 1;
                     continue;
                 }
-                let cleaned = clean_game_text(&text_of(&document, text_node));
+                let text = text_of(&document, text_node);
+                if modtool_core::game_text::is_placeholder(&text) {
+                    report.never_written += 1;
+                    continue;
+                }
+                let cleaned = clean_game_text(&text);
                 self.original_texts.replace(guid, &cleaned);
                 self.texts.replace(guid, &cleaned);
                 report.entries_read += 1;

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use modtool_anno::kept_files::KeptFiles;
 use modtool_core::autoit::autoit_int;
-use modtool_features::object_files::find_by_id;
+use modtool_features::object_files::{find_by_id, find_by_id_or_in};
 
 use crate::data::loader::LoadedCatalog;
 use crate::data::texts::GameTexts;
@@ -131,6 +131,44 @@ pub fn effect_lists_of(editor_files: Option<&Path>, object_guid: &str) -> Vec<St
         }
     }
     lists
+}
+
+/// The name of an effect list for its row in a list of the editors: the text of the game, and
+/// for a list that has none the text it carries itself, else its internal name.
+///
+/// The game has no English text for 1,013 of its objects: their own text is marked
+/// `<Status>ToBeDeleted</Status>` and the text file holds a mark in its place
+/// ([`modtool_core::game_text::is_placeholder`]). List 192423 is one of them; the original
+/// shows the mark as its name.
+pub fn effect_list_name(editor_files: Option<&Path>, guid: &str, texts: &GameTexts) -> String {
+    let text = texts.text_for_id(guid);
+    if text != guid {
+        return text;
+    }
+    // Its file among the effect lists, else among all objects; a list of a mod is there too.
+    editor_files
+        .and_then(|files| {
+            find_by_id_or_in(&files.join("_lEffects"), guid, &files.join("_tAll"), true)
+        })
+        .and_then(|file| own_name_in_file(&file))
+        .unwrap_or(text)
+}
+
+/// What the file of an object says its name is: the English text that the object carries
+/// itself, else its internal name.
+pub fn own_name_in_file(file: &Path) -> Option<String> {
+    let document = modtool_core::asset_xml::Document::parse_bytes(&fs::read(file).ok()?).ok()?;
+    let asset = modtool_anno::catalog::asset_definition_nodes(&document)
+        .into_iter()
+        .next()?;
+    let text = |path: &[&str]| {
+        let node = document.find_path(asset, path)?;
+        let text = document.text_content(node)?.trim().to_owned();
+        (!text.is_empty()).then_some(text)
+    };
+    text(&["Values", "Text", "LocaText", "English", "Text"])
+        .filter(|text| !modtool_core::game_text::is_placeholder(text))
+        .or_else(|| text(&["Values", "Standard", "Name"]))
 }
 
 #[cfg(test)]

@@ -340,6 +340,13 @@ impl<'a> Lists<'a> {
                 let mut name = self.icons.texts.text_for_id(&guid);
                 if name == guid {
                     name = fallback;
+                    // A file made before the port knew the game's mark for "no text" has
+                    // the mark in its name: then what the object says of itself.
+                    if modtool_core::game_text::is_placeholder(&name) {
+                        let file = self.editor_files.join(folder).join(&line);
+                        name = crate::data::load_helpers::own_name_in_file(&file)
+                            .unwrap_or_else(|| guid.clone());
+                    }
                 }
                 // Without a mod folder a changed game object looks like the
                 // original.
@@ -580,6 +587,60 @@ mod tests {
             ["1500000001"]
         );
         assert_eq!(find_assets(editor_files, &texts, "1", ""), [""; 0]);
+    }
+
+    /// The game's English text file holds a mark in the place of 1,013 texts that were never
+    /// written, and the files of such objects were named after the mark: a row shows what the
+    /// object says of itself, and never the mark.
+    #[test]
+    fn a_row_never_shows_the_mark_for_a_text_never_written() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let editor_files = dir.path();
+        let object = |guid: &str, name: &str, own: &str| {
+            format!(
+                "<ModOps><ModOp GUID=\"{guid}\" Type=\"Replace\" Path=\"/\"><Asset>\
+                 <Template>ItemEffectTargetPool</Template><Values><Standard><GUID>{guid}</GUID>\
+                 <Name>{name}</Name></Standard>{own}</Values></Asset></ModOp></ModOps>"
+            )
+        };
+        let english = "<Text><LocaText><English><Text>Ships &amp; Boats</Text>\
+                       <Status>ToBeDeleted</Status></English></LocaText></Text>";
+        let mark =
+            |guid: &str| format!("_lEffects/{guid} [\u{c2}\u{a7}--{guid}--\u{c2}\u{a7}].xml");
+        write(
+            editor_files,
+            &mark("192423"),
+            &object("192423", "all ships", english),
+        );
+        write(
+            editor_files,
+            &mark("192424"),
+            &object("192424", "all of it", ""),
+        );
+        write(editor_files, &mark("192425"), "");
+        write(
+            editor_files,
+            &mark("192426"),
+            &object("192426", "mills", ""),
+        );
+        let texts = GameTexts::default();
+        texts.insert("192426", "All Mills");
+        let mut resources = Resources::default();
+        resources.editor_files = Some(editor_files.to_path_buf());
+        let icons = IconContext {
+            loaded: None,
+            resources: &resources,
+            texts: &texts,
+            lang: Lang::English,
+        };
+        let lists = Lists::new(editor_files.to_path_buf(), icons);
+        let folders = folders_of(editor_files, "_lEffects");
+        let mut names: Vec<String> = (lists.rows(&folders, 0, false, ""))
+            .into_iter()
+            .map(|row| row.name)
+            .collect();
+        names.sort();
+        assert_eq!(names, ["192425", "All Mills", "Ships & Boats", "all of it"]);
     }
 
     /// `$BTACTIONBUFF` (72926) offers the buffs by kind. Those of the town

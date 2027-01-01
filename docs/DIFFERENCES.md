@@ -30,6 +30,7 @@ original that would lose work or show something wrong. Numbers are lines of
 - Save is disabled for names that cannot be a folder name.
 - The own mod is not reported as a second user of its own GUID.
 - ModOps are written with the six `Type` spellings of the Anno 1800 loader documentation (`add`, `addNextSibling`, `addPrevSibling`, `remove`, `replace`, `merge`). The original also wrote `Replace`, `Add`, `AddNextSibling`, `addnextsibling`, `addnextSibling` and `addprevsibling`; mods with those spellings are still read, as the loader ignores case and so do the port's readers. Text that the port passes on from a shipped file gets the same spelling on the way: the intro mod (the shipped one says `AddNextSibling`), the emergency trigger and the production chain templates; the shipped files themselves are not changed.
+- The game's English text file holds a mark in the place of 1,013 texts that were never written (`Â§--192423--Â§`, a `§--GUID--§` encoded twice); the German file has none. The original shows the mark as the name of such an object, for example in "Effects lists" of the building editors (`GETEFFECTLISTS`, 47450-47471), and names the split file of the object after it. For the port the mark is no text: a list shows the text that the object carries itself, else its internal name, and a newly split file is named after the object (`modtool_core::game_text::is_placeholder`).
 
 ## Product, Farm, Factory, Public
 

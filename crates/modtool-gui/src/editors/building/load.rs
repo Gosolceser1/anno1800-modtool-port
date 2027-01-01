@@ -198,7 +198,7 @@ impl BuildingApp {
             model.effect_rows.clear();
             for list in &data.effect_lists {
                 if !model.effect_rows.iter().any(|row| row[1] == *list) {
-                    let name = self.texts.text_for_id(list);
+                    let name = effect_list_name(editor_files, list, &self.texts);
                     model.effect_rows.push([name, list.clone()]);
                 }
             }

@@ -24,7 +24,7 @@ use windows_sys::Win32::Foundation::{HWND, POINT};
 use windows_sys::Win32::UI::WindowsAndMessaging::ChildWindowFromPoint;
 
 use crate::data::guid_allocator::{GuidAllocator, free_guid_with_extra};
-use crate::data::load_helpers::{effect_lists_of, show_guid};
+use crate::data::load_helpers::{effect_list_name, effect_lists_of, show_guid};
 use crate::data::loader::{CatalogLoader, LoadTarget, LoadedCatalog, LoaderEvent, load_object};
 use crate::data::mod_export::{base_modtool_data, modtool_author};
 use crate::data::quick_files;

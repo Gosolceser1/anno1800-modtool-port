@@ -60,7 +60,8 @@ impl GameTexts {
                 Ok(Event::End(element)) => {
                     if element.name().as_ref() == b"Text" && entry(&stack) {
                         let g = guid.trim().to_owned();
-                        if !g.is_empty() {
+                        // A text the game never wrote is no name (192423: "Â§--192423--Â§").
+                        if !g.is_empty() && !modtool_core::game_text::is_placeholder(&text) {
                             // First occurrence wins, like the original cache load
                             // (`If Not $ODICTIONARY.Exists($ARR[1]) Then Add`,
                             // 44243) and `TXTCORRECTSTRANGEHEX` (44215–44219)
@@ -236,6 +237,26 @@ mod tests {
         assert_eq!(texts.text_for_id("302"), "Goods & Production Buildings");
         assert_eq!(texts.text_for_id("999"), "ZeroWidth");
         assert_eq!(texts.text_for_id("1000"), "CData & Text");
+    }
+
+    /// "Effects lists" of the factory editor showed `Â§--192423--Â§` as the name of a list
+    /// (the owner's picture of 2027-01-01): the game's mark for a text never written.
+    #[test]
+    fn the_mark_for_a_text_never_written_is_no_name() {
+        let (_temp, path) = write_texts(
+            "texts_english.xml",
+            "<TextExport><Texts>\
+             <Text><GUID>192423</GUID><Text>\u{c2}\u{a7}--192423--\u{c2}\u{a7}</Text></Text>\
+             <Text><GUID>192424</GUID><Text>All Production Buildings</Text></Text>\
+             </Texts></TextExport>",
+        );
+        let texts = GameTexts::load(&path).expect("load texts");
+        assert_eq!(texts.len(), 1);
+        assert!(!texts.contains("192423"));
+        assert_eq!(texts.text_for_id("192423"), "192423");
+        // The list of the tool may name it then.
+        texts.insert_missing("192423", "all engineer production");
+        assert_eq!(texts.text_for_id("192423"), "all engineer production");
     }
 
     /// A mod adds its texts below `ModOp`; a text without a number is a change
