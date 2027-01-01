@@ -1299,21 +1299,192 @@ fn unchanged_factory_without_chain_writes_no_chain_or_trigger() {
 
 /// Original `OUTPUTBUILDMENU` (54533-54612) loops only over the rows that are
 /// in the list now; a row the user deleted is simply absent and gets no remove
-/// ModOp, so the game keeps it. The port does the same.
+/// ModOp, so the game keeps it. The port writes a remove ModOp for a row of
+/// the game's own baseline that is gone from the list.
 #[test]
-fn a_deleted_game_menu_row_is_not_removed_by_saving() {
+fn a_deleted_game_menu_row_is_removed_by_saving() {
     let Some(mut app) = real_factory_app("101252") else {
         eprintln!("SKIP: MODTOOL_ASSETS_XML is not set");
         return;
     };
+    let baseline = app
+        .test_model()
+        .expect("model")
+        .menu_baseline
+        .clone()
+        .expect("game menu baseline");
+    assert_eq!(baseline.rows.len(), 6);
     let before = app.test_form().listview_count("$LBUILDMENULIST");
-    assert!(before > 0, "game menus of 101252");
+    assert_eq!(before, baseline.rows.len());
+    let deleted = baseline.rows[0].clone();
+    assert_eq!(
+        (deleted[3].as_str(), deleted[4].as_str()),
+        ("112791", "117075")
+    );
     app.test_form().listview_select("$LBUILDMENULIST", 0);
     app.test_click("$BTREMOVEBUILDMENU");
-    assert_eq!(app.test_form().listview_count("$LBUILDMENULIST"), before - 1);
+    assert_eq!(
+        app.test_form().listview_count("$LBUILDMENULIST"),
+        before - 1
+    );
+    let xml = exported_xml(&mut app);
+    assert!(
+        xml.contains(
+            "<ModOp Type=\"remove\" GUID='112791' Path=\"/Values/ConstructionCategory/BuildingList/Item[Building='117075']\" />"
+        ),
+        "{xml}"
+    );
+    assert_eq!(xml.matches("Type=\"remove\"").count(), 1, "{xml}");
+    assert_eq!(
+        xml.matches("ConstructionCategory/BuildingList").count(),
+        1,
+        "{xml}"
+    );
+    assert!(!xml.contains("<ModToolMenu>"), "{xml}");
+}
+
+/// A menu removal is written only for a row of the game's own baseline that is
+/// gone: a row in another place of the list, a clone, an object with an own
+/// GUID and a row that was never of the baseline get no remove ModOp.
+#[test]
+fn a_menu_removal_spares_clones_own_objects_and_moved_rows() {
+    let Some(mut app) = real_factory_app("101252") else {
+        eprintln!("SKIP: MODTOOL_ASSETS_XML is not set");
+        return;
+    };
+    let rows = app
+        .test_model()
+        .expect("model")
+        .menu_baseline
+        .clone()
+        .expect("game menu baseline")
+        .rows;
+    assert_eq!(rows.len(), 6);
+    // The rows in another order: every baseline row is still there.
+    app.model.as_mut().unwrap().build_menu_rows = rows.iter().rev().cloned().collect();
+    app.sync_form_from_model();
     let xml = exported_xml(&mut app);
     assert!(!xml.contains("ConstructionCategory/BuildingList"), "{xml}");
     assert!(!xml.contains("<ModToolMenu>"), "{xml}");
+    // A clone writes all its rows before the game's chains and removes none.
+    {
+        let model = app.model.as_mut().unwrap();
+        model.cloned = true;
+        model.build_menu_rows = rows[1..].to_vec();
+        for row in &mut model.build_menu_rows {
+            row[1] = "before".to_owned();
+            row[5] = "0".to_owned();
+        }
+    }
+    app.sync_form_from_model();
+    let xml = exported_xml(&mut app);
+    assert!(!xml.contains("Type=\"remove\""), "{xml}");
+    assert!(!xml.contains("GUID='112791'"), "{xml}");
+    // An own object never removes rows of the game's menus, also not cloned off.
+    {
+        let model = app.model.as_mut().unwrap();
+        model.cloned = false;
+        model.guid = "1400000001".to_owned();
+        model.build_menu_rows = rows[1..].to_vec();
+        for row in &mut model.build_menu_rows {
+            row[1] = "before".to_owned();
+            row[5] = "0".to_owned();
+        }
+    }
+    app.sync_form_from_model();
+    let xml = exported_xml(&mut app);
+    assert!(!xml.contains("Type=\"remove\""), "{xml}");
+    assert!(!xml.contains("GUID='112791'"), "{xml}");
+}
+
+/// The remove ModOp written for a deleted game menu row is applied with the
+/// mod loader of today's game (`Which::Anno1800`): the row is gone, its
+/// neighbours stay in order, and another menu is untouched.
+#[test]
+fn a_written_menu_removal_takes_the_row_out_of_a_game_file() {
+    let fixture = menu_fixture();
+    let mut app = load_building_app(&fixture, BuildingKind::Factory, "1010304");
+    let baseline = app
+        .test_model()
+        .expect("model")
+        .menu_baseline
+        .clone()
+        .expect("game menu baseline");
+    assert_eq!(baseline.rows.len(), 1);
+    assert_eq!(
+        (baseline.rows[0][3].as_str(), baseline.rows[0][4].as_str()),
+        ("25000", "500100")
+    );
+    app.test_form().listview_select("$LBUILDMENULIST", 0);
+    app.test_click("$BTREMOVEBUILDMENU");
+    let exported = exported_xml(&mut app);
+    assert!(
+        exported.contains(
+            "<ModOp Type=\"remove\" GUID='25000' Path=\"/Values/ConstructionCategory/BuildingList/Item[Building='500100']\" />"
+        ),
+        "{exported}"
+    );
+    let removals: Vec<&str> = exported
+        .lines()
+        .filter(|line| line.contains("ConstructionCategory/BuildingList"))
+        .collect();
+    assert_eq!(removals.len(), 1, "{exported}");
+    let modops = format!("<ModOps>\n{}\n</ModOps>\n", removals.join("\n"));
+    const GAME: &str = "<AssetList><Assets>\
+        <Asset><Template>ConstructionCategory</Template><Values><Standard><GUID>25000</GUID></Standard>\
+        <ConstructionCategory><BuildingList>\
+        <Item><Building>1010262</Building></Item>\
+        <Item><Building>500100</Building></Item>\
+        <Item><Building>1010268</Building></Item>\
+        </BuildingList></ConstructionCategory></Values></Asset>\
+        <Asset><Template>ConstructionCategory</Template><Values><Standard><GUID>25000189</GUID></Standard>\
+        <ConstructionCategory><BuildingList>\
+        <Item><Building>1010262</Building></Item>\
+        <Item><Building>1010268</Building></Item>\
+        </BuildingList></ConstructionCategory></Values></Asset>\
+        </Assets></AssetList>";
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("menu_removal");
+    let at = folder.join("data/config/export/main/asset");
+    fs::create_dir_all(&at).unwrap();
+    fs::write(
+        folder.join("modinfo.json"),
+        r#"{"ModID":"menu_removal","Version":"1.0.0"}"#,
+    )
+    .unwrap();
+    fs::write(at.join("assets.xml"), &modops).unwrap();
+    let installed = modtool_modloader::applied::installed_in(dir.path()).unwrap();
+    let applied = installed
+        .applied("data/config/export/main/asset/assets.xml", GAME.as_bytes())
+        .unwrap();
+    assert_eq!(applied.told.len(), 1);
+    for (title, told) in &applied.told {
+        assert!(told.problems.is_empty(), "{title}: {:?}", told.problems);
+        assert_eq!(told.unmet, 0, "{title}");
+        assert_eq!(told.made, 1, "{title}");
+    }
+    let text = String::from_utf8(applied.bytes).unwrap();
+    let buildings = |guid: &str| -> Vec<String> {
+        let document = modtool_core::asset_xml::Document::parse(&text).unwrap();
+        let menu = document
+            .descendants_named(document.root(), "Asset")
+            .find(|asset| {
+                document
+                    .path_text(*asset, &["Values", "Standard", "GUID"])
+                    .is_some_and(|value| value.trim() == guid)
+            })
+            .expect("menu");
+        let list = document
+            .find_path(menu, &["Values", "ConstructionCategory", "BuildingList"])
+            .expect("BuildingList");
+        document
+            .children_named(list, "Item")
+            .filter_map(|item| document.child_text(item, "Building"))
+            .map(|text| text.trim().to_owned())
+            .collect()
+    };
+    assert_eq!(buildings("25000"), ["1010262", "1010268"]);
+    assert_eq!(buildings("25000189"), ["1010262", "1010268"]);
 }
 
 /// A missing editor-files folder does not remove the game baseline; a model

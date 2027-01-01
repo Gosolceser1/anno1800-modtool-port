@@ -7,7 +7,7 @@ use modtool_core::asset_xml::Document;
 use modtool_features::buildmenu::{
     BuildMenuError, BuildMenuLayout, BuildMenuList, BuildMenuRow, FactoryTierData, InsertMode,
     NameTable, PoolListRow, ProductionChainExport, Tier1Branch, Tier2Branch, clean_string,
-    output_build_menu, output_pool_lists, output_production_chain,
+    output_build_menu, output_pool_lists, output_production_chain, output_removed_menu_rows,
 };
 use modtool_features::editors::{
     ChainSelection, FactoryIndex, RegionSet, autoit_int, copy_sound_emitter, create_tiers,
@@ -218,12 +218,24 @@ pub fn building_outputs(
     } else {
         None
     };
+    let mut removed_menus: Vec<(&str, &str)> = Vec::new();
     let menu_rows: Vec<[String; 7]> = if kind == BuildingKind::Factory
         && !model.cloned
+        && !is_own(&model.guid)
         && let Some(base) = &model.menu_baseline
         && model.guid == base.guid
         && model.chain_guid == base.chain_guid
     {
+        for known in &base.rows {
+            let menu = known[3].trim();
+            if !model
+                .build_menu_rows
+                .iter()
+                .any(|row| row[3].trim() == menu)
+            {
+                removed_menus.push((menu, known[4].trim()));
+            }
+        }
         model
             .build_menu_rows
             .iter()
@@ -248,6 +260,12 @@ pub fn building_outputs(
     )
     .map_err(|error| format!("build menu: {error}"))?;
     out.xml.push_str(&menu.xml);
+    if !removed_menus.is_empty() {
+        out.xml.push_str(
+            &output_removed_menu_rows(&removed_menus)
+                .map_err(|error| format!("build menu: {error}"))?,
+        );
+    }
     if !menu.menu_string.is_empty() {
         out.menu_string = Some(menu.menu_string);
     }

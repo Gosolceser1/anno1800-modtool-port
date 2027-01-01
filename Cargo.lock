@@ -556,6 +556,7 @@ dependencies = [
  "modtool-core",
  "modtool-features",
  "modtool-formats",
+ "modtool-modloader",
  "modtool-mods",
  "modtool-tools",
  "quick-xml",

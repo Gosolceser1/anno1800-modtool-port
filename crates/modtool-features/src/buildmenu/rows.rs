@@ -257,6 +257,24 @@ pub fn output_build_menu(
     Ok(output)
 }
 
+/// Remove ModOps for rows of the game's own build menus that the user deleted.
+///
+/// Original `OUTPUTBUILDMENU` (54533-54612) loops only over the rows still in
+/// the list and writes no remove ModOp for an absent row, so the game keeps
+/// it. The port writes the remove ModOp of the replace branch (54603) for
+/// each `(menu GUID, position GUID)` pair whose menu is no longer listed.
+pub fn output_removed_menu_rows(removed: &[(&str, &str)]) -> Result<String, BuildMenuError> {
+    let mut xml = String::new();
+    for (menu_id, position_id) in removed {
+        let menu_id = validate_token(menu_id, "menu GUID")?;
+        let position_id = validate_token(position_id, "position GUID")?;
+        xml.push_str(&format!(
+            "<ModOp Type=\"remove\" GUID='{menu_id}' Path=\"/Values/ConstructionCategory/BuildingList/Item[Building='{position_id}']\" />\n"
+        ));
+    }
+    Ok(xml)
+}
+
 /// `OUTPUTPOOLLISTS($OUTFILE, $GUID)` (54474–54493).
 ///
 /// `rows` are the `LTARGETLIST` rows; the third list-view column
