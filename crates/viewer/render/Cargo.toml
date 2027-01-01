@@ -1,0 +1,14 @@
+[package]
+name = "anno_render"
+version = "0.1.0"
+edition = "2024"
+description = "Draws a model into the current OpenGL context"
+
+# Draws beside the Python program in its own context, to compare the two pictures
+# (tests/test_rust_render.py); no part of the program.
+[[example]]
+name = "beside_python"
+crate-type = ["cdylib"]
+
+[dependencies]
+anno_files = { path = "../files" }

@@ -1,0 +1,8 @@
+[package]
+name = "anno_bridge"
+version = "0.1.0"
+edition = "2024"
+description = "The guard between Python and every crate of this folder"
+
+[lib]
+crate-type = ["rlib"]

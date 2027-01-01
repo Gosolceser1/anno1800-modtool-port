@@ -1,0 +1,81 @@
+#version 430 core
+// Which part of the sun's map each caster goes into, as both games sort them on the card: IsInShadowPartition and
+// AdjustShadowCullMinMaxZVS (Anno 117, functions_shadow_cull.fxh), csModelCull (Anno 1800, model_culler.fx).
+layout(local_size_x = 64) in;
+layout(std140) uniform SunFound {
+    vec4 u_sun_place[4];
+    vec4 u_sun_range[4];            // the last: where the part ends
+    mat4 u_sun_into[4];
+};
+struct Thing { vec4 low, high; };   // the last of low: 0: nobody knows where it is; the last of high: its run
+layout(std430, binding = 4) readonly buffer Things { Thing things[]; };
+layout(std430, binding = 7) readonly buffer Given { uint given[]; };    // the draw of each thing, five words
+layout(std430, binding = 5) writeonly buffer Draws { uint draws[]; };  // those that are left, room for all for each part
+// How many are left of each run in each part, and behind that where each run begins.
+layout(std430, binding = 3) buffer Counts { uint counts[]; };
+layout(std430, binding = 6) readonly buffer Cells { uint cells[]; };   // sun_cells.comp
+uniform bool u_has_cells;           // Anno 117 alone
+uniform int u_cells;                // across, and down
+uniform vec4 u_pieces[4];           // left, top, width and height of each part in the map
+uniform int u_count, u_parts, u_runs;
+uniform int u_most;                 // corners of a draw: all, but for the measurement of `sun_sort::Costs`
+uniform vec4 u_ahead;               // how far a point is before the camera
+uniform float u_lowest;             // how much of the way to the ground the light goes down
+uniform float u_overlap;
+uniform vec2 u_rise;                // what is added to the depth of a thing, and what for each metre that it is high
+uniform bool u_last_holds_all;      // Anno 117: the last part is the one of the air
+// Whether the picture shows something that lies behind the box in the light: the second half of IsInShadowPartition.
+bool is_seen(int part, vec3 low, vec3 high) {
+    vec2 from = u_pieces[part].xy, room = u_pieces[part].zw;
+    vec2 first = vec2(0.5 + 0.5 * low.x, 0.5 - 0.5 * high.y) * room + from;
+    vec2 last = vec2(0.5 + 0.5 * high.x, 0.5 - 0.5 * low.y) * room + from;
+    uvec2 begin = uvec2(float(u_cells) * max(first, from));
+    uvec2 end = uvec2(float(u_cells) * max(min(last, from + room), vec2(0.0)));
+    end = min(max(end, begin + 1u), uvec2(u_cells - 1));
+    for (uint x = begin.x; x <= end.x; ++x) for (uint y = begin.y; y <= end.y; ++y) {
+        uint value = cells[x + y * uint(u_cells)];
+        if (value != 0xFFFFFFFFu && uintBitsToFloat(value ^ 0x80000000u) < high.z) return true;
+    }
+    return false;
+}
+bool is_in(int part, vec3 middle, vec3 half_size, vec2 depth) {
+    bool is_last = part == u_parts - 1;
+    float from = part > 0 && !(is_last && u_last_holds_all) ? u_sun_range[part - 1].w : 0.0;
+    float to = u_sun_range[part].w * (is_last ? 1.0 : u_overlap);
+    if (depth.y < from || depth.x > to) return false;
+    vec3 low = vec3(99999.0), high = vec3(-99999.0);
+    for (int at = 0; at < 8; at++) {
+        vec3 side = vec3(at & 1, at >> 1 & 1, at >> 2) * 2.0 - 1.0;
+        vec4 own = u_sun_into[part] * vec4(middle + half_size * side, 1.0);
+        own.xyz /= own.w;
+        own.z = clamp(0.5 - 0.5 * own.z, 0.0, 1.0);     // so it is never before or behind the map
+        low = min(low, own.xyz);
+        high = max(high, own.xyz);
+    }
+    float around = length(0.5 * (high - low));
+    vec2 at = abs(0.5 * (high.xy + low.xy)) - around;
+    return max(at.x, at.y) <= 1.0 && (!u_has_cells || is_seen(part, low, high));
+}
+// The draws that are left stand one behind the other: an empty one costs the card time too. Anno 117 packs them as well
+// (cModelGPUCulledInstanceData, one draw for a group).
+void draws_in(int part, int at) {
+    int run = int(things[at].high.w);
+    uint to = uint(part * u_count) + counts[u_parts * u_runs + run] + atomicAdd(counts[part * u_runs + run], 1u);
+    for (int word = 0; word < 5; word++) draws[5u * to + uint(word)] = given[5 * at + word];
+    draws[5u * to] = min(given[5 * at], uint(u_most));
+}
+void main() {
+    int at = int(gl_GlobalInvocationID.x);
+    if (at >= u_count) return;
+    if (things[at].low.w == 0.0) {
+        for (int part = 0; part < u_parts; part++) draws_in(part, at);
+        return;
+    }
+    vec3 middle = 0.5 * (things[at].high.xyz + things[at].low.xyz);
+    vec3 half_size = 0.5 * (things[at].high.xyz - things[at].low.xyz);
+    float depth = dot(u_ahead, vec4(middle, 1.0)), deep = dot(abs(u_ahead.xyz), half_size);
+    deep += (u_rise.x + u_rise.y * max(things[at].high.y, 0.0)) / u_lowest;
+    for (int part = 0; part < u_parts; part++) {
+        if (is_in(part, middle, half_size, vec2(depth - deep, depth + deep))) draws_in(part, at);
+    }
+}

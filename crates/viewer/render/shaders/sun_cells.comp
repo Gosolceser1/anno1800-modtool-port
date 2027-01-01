@@ -1,0 +1,57 @@
+#version 430 core
+// Where in the sun's map a shadow can be seen: csMarkShadowRegions of Anno 117 (shadow.fx). One map of u_cells x u_cells
+// for all parts together; a cell keeps the smallest depth in the light of all that the picture shows there.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(std140) uniform SunFound {
+    vec4 u_sun_place[4];
+    vec4 u_sun_range[4];
+    mat4 u_sun_into[4];
+};
+layout(std430, binding = 6) buffer Cells { uint cells[]; };
+uniform sampler2D u_depth;      // the solid scene
+uniform sampler2D u_after;      // with the see-through parts
+uniform mat4 u_to_view, u_to_world;
+uniform float u_empty;
+uniform int u_parts;
+uniform int u_cells;
+uniform vec4 u_pieces[4];       // left, top, width and height of each part in the map
+uniform vec3 u_eye;
+uniform float u_plane_limit;
+// SampleDepth, as in sun_bounds.frag; the game counts the rows from the top.
+float depth_at(ivec2 at, ivec2 size) {
+    if ((at.x & 1) == 1 && (at.y & 1) == 1) {
+        at -= 1;
+        return texelFetch(u_after, ivec2(at.x, size.y - 1 - at.y), 0).r;
+    }
+    return texelFetch(u_depth, ivec2(at.x, size.y - 1 - at.y), 0).r;
+}
+void mark(vec3 world) {
+    for (int part = 0; part < u_parts; ++part) {
+        vec4 own = u_sun_into[part] * vec4(world, 1.0);
+        own.xyz /= own.w;
+        vec2 at = vec2(0.5 + 0.5 * own.x, 0.5 - 0.5 * own.y) * u_pieces[part].zw + u_pieces[part].xy;
+        ivec2 cell = ivec2(floor(at * float(u_cells)));
+        // Beside the map: the game's store goes nowhere or into another cell.
+        if (any(lessThan(cell, ivec2(0))) || any(greaterThan(cell, ivec2(u_cells - 1)))) continue;
+        uint value = floatBitsToUint(clamp(0.5 - 0.5 * own.z, 0.0, 1.0)) ^ 0x80000000u;
+        int place = cell.x + cell.y * u_cells;
+        if (cells[place] > value) atomicMin(cells[place], value);
+    }
+}
+void main() {
+    ivec2 at = ivec2(gl_GlobalInvocationID.xy), size = textureSize(u_depth, 0);
+    if (at.x >= size.x || at.y >= size.y) return;
+    float depth = depth_at(at, size);
+    bool nothing = depth >= u_empty;
+    vec2 screen = (vec2(at) + 0.5) / vec2(size);
+    screen.y = 1.0 - screen.y;
+    vec4 seen = u_to_view * vec4(vec3(screen, nothing ? 0.0 : depth) * 2.0 - 1.0, 1.0);
+    vec3 world = (u_to_world * vec4(seen.xyz / seen.w, 1.0)).xyz;
+    if (!nothing) mark(world);
+    // The viewer's own: its ground at height 0 is not in the depth, and shadows fall on it. In the game the land is.
+    vec3 back = normalize(u_eye - world);
+    if (back.y >= u_plane_limit) {
+        vec3 ground = world - world.y / back.y * back;
+        if (nothing || world.y < 0.0) mark(ground);
+    }
+}

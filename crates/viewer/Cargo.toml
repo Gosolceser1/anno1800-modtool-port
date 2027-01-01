@@ -1,0 +1,5 @@
+# The drawing of the owner's Anno asset viewer (state 230203c8): render, files, bridge.
+# A workspace of its own: it is built only by what uses it, not with every check of the port.
+[workspace]
+resolver = "2"
+members = ["bridge", "files", "render"]

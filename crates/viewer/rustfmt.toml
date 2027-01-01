@@ -1,0 +1,3 @@
+# Lines of at most 100 characters, as in the Python code.
+max_width = 100
+use_small_heuristics = "Max"

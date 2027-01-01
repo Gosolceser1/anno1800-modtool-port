@@ -12,6 +12,7 @@ members = [
     "crates/modtool-gameindex",
     "crates/modtool-modloader",
 ]
+exclude = ["crates/viewer"]
 default-members = ["crates/modtool-cli"]
 
 [workspace.package]
