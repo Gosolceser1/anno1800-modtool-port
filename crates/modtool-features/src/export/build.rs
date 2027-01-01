@@ -341,6 +341,8 @@ pub fn build_mod(request: &ExportRequest) -> Result<ExportResult, ExportError> {
     if request.editor == LegacyEditor::Item {
         effect_lists = add_effect_lists(&request.layout, &mut rendered.assets_xml)?;
     }
+    // One operation for all objects it is the same for (see `joined`).
+    rendered.assets_xml = super::joined::join_alike(&rendered.assets_xml);
     write_atomic(
         &stage.path.join(ASSETS_XML_RELATIVE_PATH),
         rendered.assets_xml.as_bytes(),

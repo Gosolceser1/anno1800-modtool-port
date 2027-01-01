@@ -10,6 +10,7 @@
 mod add_file;
 mod build;
 mod files;
+mod joined;
 mod model;
 mod modinfo;
 mod modtool_data;

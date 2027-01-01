@@ -1310,7 +1310,10 @@ fn a_deleted_game_menu_row_is_not_removed_by_saving() {
     assert!(before > 0, "game menus of 101252");
     app.test_form().listview_select("$LBUILDMENULIST", 0);
     app.test_click("$BTREMOVEBUILDMENU");
-    assert_eq!(app.test_form().listview_count("$LBUILDMENULIST"), before - 1);
+    assert_eq!(
+        app.test_form().listview_count("$LBUILDMENULIST"),
+        before - 1
+    );
     let xml = exported_xml(&mut app);
     assert!(!xml.contains("ConstructionCategory/BuildingList"), "{xml}");
     assert!(!xml.contains("<ModToolMenu>"), "{xml}");
@@ -1345,6 +1348,9 @@ fn a_factory_without_game_baseline_writes_its_chain() {
     assert!(app.test_model().expect("model").chain_baseline.is_some());
     app.model.as_mut().expect("model").chain_baseline = None;
     let xml = exported_xml(&mut app);
-    assert!(xml.contains("<Template>ProductionChain</Template>"), "{xml}");
+    assert!(
+        xml.contains("<Template>ProductionChain</Template>"),
+        "{xml}"
+    );
     assert!(xml.contains("<Template>Trigger</Template>"), "{xml}");
 }
