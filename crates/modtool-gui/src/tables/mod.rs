@@ -112,4 +112,31 @@ mod tests {
         );
         assert_eq!((power.image, power.images), ("", &[][..]));
     }
+
+    /// 61976, 61999, 62054, 62083: the original writes the column heads of these four lists in
+    /// German and hands them to no translation, so every language sees "Produkt" and "Menge".
+    #[test]
+    fn the_lists_of_the_item_window_have_english_heads_outside_german() {
+        use crate::ui::form::Lang;
+        let heads = [
+            (
+                "$LGUILDHOUSEACTIONS",
+                "Product|Ratio|ID",
+                "Produkt|Ratio|ID",
+            ),
+            ("$LCRAFTITEMS", "Object|Amount|ID", "Objekt|Menge|ID"),
+            ("$LPASSIVELIST", "Product|ID", "Produkt|ID"),
+            ("$LRESIDENTBONUS", "Product|.|.", "Produkt|.|."),
+        ];
+        for (var, english, german) in heads {
+            let list = super::item::ITEM_CONTROLS
+                .iter()
+                .find(|control| control.var == var)
+                .unwrap_or_else(|| panic!("{var}"));
+            assert_eq!(list.kind, Kind::ListView, "{var}");
+            assert_eq!(list.text(Lang::English), english, "{var}");
+            assert_eq!(list.text(Lang::Russian), english, "{var}");
+            assert_eq!(list.text(Lang::German), german, "{var}");
+        }
+    }
 }

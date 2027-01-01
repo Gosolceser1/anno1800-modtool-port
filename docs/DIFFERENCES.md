@@ -7,6 +7,7 @@ original that would lose work or show something wrong. Numbers are lines of
 ## All editors
 
 - "GUID is in use by" has a German text (its first translation in the original is empty).
+- Six texts with a spelling mistake are shown corrected: "menus" (64343 "menues"), "object" (68137 "oject"), "percentage" (62563 "percental"), "Electricity" (57535 "Elektricity"), "setting" (62565 "settign") and the Jornaleros of the item window (39255, 62099 "Journalero"; German "Jornaleros"). A translation file, also a user's own, still finds each text by the spelling of the original.
 - A text with `|` or a line break is not kept for the next start. The original writes a file that it cannot read again (75151).
 - The trigger question at the start is asked once and is always visible, and its answer is used. The original asks twice, and with the Research window open it takes the first trigger whatever was chosen (63447-63451); its question for the unhide trigger lists the unlock triggers (63463).
 - An object whose trigger has another condition (for example `ConditionIsCreativeMode`) shows "Always active". The original shows and saves the trigger of the object that was open before.
@@ -134,6 +135,7 @@ original that would lose work or show something wrong. Numbers are lines of
 ## Item and Ship
 
 - Item: the type "None" and the action "SONARPING" of the game can be chosen, too (62478, 72736).
+- Item: the four lists of actions, crafting costs, passive goods and resident bonuses have English column heads in every language but German; the original writes "Produkt", "Objekt" and "Menge" for all languages, as these heads go through no translation (61976, 61999, 62054, 62083).
 - Item: an item for airships is saved with `Allocation` `AirShip`, as every object of the game spells it. The list of the original has `Airship` (39103, written at 56409), which no object of the game has; such a value of an older mod is saved in the spelling of the game.
 - Item: the Music Pavilion (`Pavilion`) can be chosen as the place an item fits; the sheet music of the game uses it, the list of the original does not have it (39103).
 - Item: the propaganda and care-package buffs of the airship goods (FlyersBuff 1284-1289, CareBuff 1292-1299) can be chosen as the action buff of an item; the original's `_tBuffGuildhouse` and `_tBuffTownhall` lists miss them [72924-72931].

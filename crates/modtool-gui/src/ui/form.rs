@@ -281,10 +281,10 @@ impl ControlSpec {
         if let Some(text) = user_translation(lang, self.text_en) {
             return text;
         }
-        match lang {
+        spelled(match lang {
             Lang::German => self.text_de,
             _ => self.text_en,
-        }
+        })
     }
 
     /// Tooltip text in `lang`.
@@ -292,10 +292,10 @@ impl ControlSpec {
         if let Some(text) = user_translation(lang, self.tooltip_en) {
             return text;
         }
-        match lang {
+        spelled(match lang {
             Lang::German => self.tooltip_de,
             _ => self.tooltip_en,
-        }
+        })
     }
 
     /// Resolved initial image filename for the language.
@@ -516,12 +516,45 @@ pub fn translate(lang: Lang, key: &str) -> String {
     }
     match lang {
         Lang::German => match lookup_de(key) {
-            Some(value) => value.replace("\\n", "\r\n"),
+            Some(value) => spelled(value).replace("\\n", "\r\n"),
             None => strip_angle_wrapper(key),
         },
-        _ if has_user_translations(lang) => strip_angle_wrapper(key),
-        _ => key.to_owned(),
+        _ if has_user_translations(lang) => strip_angle_wrapper(spelled(key)),
+        _ => spelled(key).to_owned(),
     }
+}
+
+/// Texts of the original with a spelling mistake, and how they are shown. The English ones stay
+/// what a translation is looked up by (the `<gui>` of `trans_*.xml`, also in a user's own file);
+/// the last one is a `<trans>` of `trans_ger.xml`. A text that a user wrote is not touched.
+const SPELLING: [(&str, &str); 7] = [
+    // 64343
+    ("Add asset group from menues", "Add asset group from menus"),
+    // 68137
+    ("Add oject to current list", "Add object to current list"),
+    // 62563
+    (
+        "Calculate necessary percental increase based on number of residents",
+        "Calculate necessary percentage increase based on number of residents",
+    ),
+    // 57535
+    ("Elektricity mandatory", "Electricity mandatory"),
+    // 62565
+    (
+        "Influence settign only works with engineers and investors as targets",
+        "Influence setting only works with engineers and investors as targets",
+    ),
+    // 39255, 62099, 62170: the game calls them Jornaleros, in German too.
+    ("Journalero", "Jornalero"),
+    ("Journaleros", "Jornaleros"),
+];
+
+/// A built-in text as it is shown.
+fn spelled(text: &str) -> &str {
+    SPELLING
+        .iter()
+        .find(|(original, _)| *original == text)
+        .map_or(text, |(_, right)| right)
 }
 
 /// Interface texts the user changed in the translator (`local\trans_*.xml`),
@@ -870,11 +903,77 @@ mod tests {
             "<Translations><Item><gui>Test only key</gui><trans>Klucz\\n2</trans></Item></Translations>",
         )
         .unwrap();
+        std::fs::write(
+            dir.path().join("local/trans_kor.xml"),
+            "<Translations><Item><gui>Elektricity mandatory</gui><trans>Own text</trans></Item></Translations>",
+        )
+        .unwrap();
         load_user_translations(dir.path());
+        // The text of the original stays the key of a user's file, mistake and all.
+        assert_eq!(translate(Lang::Korean, "Elektricity mandatory"), "Own text");
+        assert_eq!(
+            translate(Lang::Polish, "Elektricity mandatory"),
+            "Electricity mandatory"
+        );
         assert_eq!(translate(Lang::Polish, "Test only key"), "Klucz\r\n2");
         assert_eq!(translate(Lang::Polish, "<<perk>>"), "perk");
         assert_eq!(translate(Lang::Spanish, "Test only key"), "Test only key");
         assert_eq!(translate(Lang::Spanish, "<<perk>>"), "<<perk>>");
         *USER_TRANSLATIONS.write().unwrap() = None;
+    }
+
+    /// The six texts of the original with a spelling mistake (64343, 68137, 62563, 57535, 62565,
+    /// 39255) are shown corrected; the mistaken text stays what a translation is looked up by.
+    #[test]
+    fn a_spelling_mistake_of_the_original_is_not_shown() {
+        let shown = [
+            ("Add asset group from menues", "Add asset group from menus"),
+            ("Add oject to current list", "Add object to current list"),
+            (
+                "Calculate necessary percental increase based on number of residents",
+                "Calculate necessary percentage increase based on number of residents",
+            ),
+            ("Elektricity mandatory", "Electricity mandatory"),
+            (
+                "Influence settign only works with engineers and investors as targets",
+                "Influence setting only works with engineers and investors as targets",
+            ),
+            ("Journalero", "Jornalero"),
+        ];
+        for (original, right) in shown {
+            assert_eq!(translate(Lang::English, original), right);
+            assert_eq!(translate(Lang::French, original), right);
+            assert!(translation_de(original).is_some(), "{original}");
+        }
+        // German: the text of trans_ger.xml, but for the name of the residents.
+        assert_eq!(
+            translate(Lang::German, "Elektricity mandatory"),
+            "Braucht Elektrizität"
+        );
+        assert_eq!(translate(Lang::German, "Journalero"), "Jornaleros");
+        assert_eq!(
+            translate(Lang::English, "Electricity optional"),
+            "Electricity optional"
+        );
+
+        let tip = |var: &str, lang| {
+            let all = [
+                crate::tables::buildings::FARM_CONTROLS,
+                crate::tables::item::ITEM_CONTROLS,
+            ];
+            let spec = all
+                .iter()
+                .flat_map(|controls| controls.iter())
+                .find(|spec| spec.var == var)
+                .unwrap_or_else(|| panic!("{var}"));
+            (spec.text(lang), spec.tooltip(lang))
+        };
+        assert_eq!(
+            tip("$CELECTRICITY", Lang::English).1,
+            "Electricity mandatory"
+        );
+        assert_eq!(tip("$LBLJOURNALERO", Lang::English).0, "Jornalero");
+        assert_eq!(tip("$LBLJOURNALERO", Lang::German).0, "Jornaleros");
+        assert_eq!(tip("$CJOURNALERO", Lang::Italian).0, "Jornalero");
     }
 }
