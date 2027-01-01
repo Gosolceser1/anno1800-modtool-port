@@ -485,4 +485,121 @@ mod tests {
             assert!(guids.split(' ').all(|guid| guid.parse::<u32>().is_ok()));
         }
     }
+
+    fn collect_rs(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                collect_rs(&path, out);
+            } else if path.extension().is_some_and(|ext| ext == "rs") {
+                out.push(path);
+            }
+        }
+    }
+
+    /// Double-quoted string literals of production code, without comments or
+    /// `#[cfg(test)]` tails.
+    fn string_literals(text: &str) -> Vec<String> {
+        let bytes = text.as_bytes();
+        let mut out = Vec::new();
+        let mut i = 0;
+        while i < bytes.len() {
+            if bytes[i..].starts_with(b"//") {
+                while i < bytes.len() && bytes[i] != b'\n' {
+                    i += 1;
+                }
+            } else if bytes[i..].starts_with(b"/*") {
+                i += 2;
+                while i + 1 < bytes.len() && !bytes[i..].starts_with(b"*/") {
+                    i += 1;
+                }
+                i = (i + 2).min(bytes.len());
+            } else if bytes[i] == b'"' {
+                i += 1;
+                let mut literal = String::new();
+                while i < bytes.len() && bytes[i] != b'"' {
+                    if bytes[i] == b'\\' && i + 1 < bytes.len() {
+                        i += 1;
+                    }
+                    literal.push(bytes[i] as char);
+                    i += 1;
+                }
+                i += 1;
+                out.push(literal);
+            } else if bytes[i] == b'\'' {
+                if i + 2 < bytes.len() && bytes[i + 2] == b'\'' {
+                    i += 3;
+                } else if i + 3 < bytes.len() && bytes[i + 1] == b'\\' && bytes[i + 3] == b'\'' {
+                    i += 4;
+                } else {
+                    i += 1;
+                }
+            } else {
+                i += 1;
+            }
+        }
+        out
+    }
+
+    /// Every list folder the table completes must be named by some picker or
+    /// matched by a `#prefix` folder filter in the production code.
+    #[test]
+    fn every_table_list_is_offered_by_some_picker() {
+        let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("..")
+            .join("crates");
+        let mut files = Vec::new();
+        for crate_name in ["modtool-gui", "modtool-features", "modtool-anno"] {
+            collect_rs(&crates.join(crate_name).join("src"), &mut files);
+        }
+        let mut literals = Vec::new();
+        for path in files {
+            if path
+                .file_name()
+                .is_some_and(|name| name == "newer_objects.rs")
+            {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            let production = text.split("#[cfg(test)]").next().unwrap_or("");
+            literals.extend(string_literals(production));
+        }
+        let literals: Vec<String> = literals.iter().map(|lit| lit.to_lowercase()).collect();
+        let mut unread = Vec::new();
+        for line in NEWER.lines().filter(|line| !line.starts_with('#')) {
+            let Some((folder, _)) = line.split_once(": ") else {
+                continue;
+            };
+            let folder = folder.to_lowercase();
+            let read = literals.iter().any(|literal| {
+                if literal.contains(&folder) {
+                    return true;
+                }
+                let mut rest = literal.as_str();
+                while let Some(at) = rest.find('#') {
+                    rest = &rest[at + 1..];
+                    let end = rest
+                        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                        .unwrap_or(rest.len());
+                    let prefix = &rest[..end];
+                    if !prefix.is_empty() && folder.starts_with(prefix) {
+                        return true;
+                    }
+                    rest = &rest[end..];
+                }
+                false
+            });
+            if !read {
+                unread.push(folder);
+            }
+        }
+        assert!(
+            unread.is_empty(),
+            "lists the newer table writes but no picker reads: {unread:?}"
+        );
+    }
 }

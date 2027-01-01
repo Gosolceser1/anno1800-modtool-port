@@ -170,7 +170,9 @@ pub(super) fn copy_directory_tree(
             .map_err(|error| io_error(&dir, error))?
             .collect::<Result<Vec<_>, _>>()
             .map_err(|error| io_error(&dir, error))?;
-        entries.sort_by_key(|entry| entry.file_name());
+        entries.sort_by_cached_key(|entry| {
+            modtool_core::files::windows_order_key(&entry.file_name().to_string_lossy())
+        });
         for entry in entries {
             let name = entry.file_name().to_string_lossy().into_owned();
             let child_relative = if relative.as_os_str().is_empty() {
@@ -235,6 +237,32 @@ pub(super) fn copy_extra_resource(
                 .into_iter()
                 .filter(|file| !before.contains(file) && file.starts_with(&prefix))
                 .collect())
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn copy_directory_tree_visits_entries_in_windows_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("source");
+        let destination = dir.path().join("destination");
+        fs::create_dir_all(&source).unwrap();
+        fs::create_dir_all(&destination).unwrap();
+        for name in ["-m", "1", "a", "B1", "b10", "b9", "k", "_u"] {
+            fs::write(source.join(name), b"x").unwrap();
+        }
+        // Existing directories make write_atomic fail at the first of these
+        // two names in traversal order.
+        fs::create_dir_all(destination.join("a")).unwrap();
+        fs::create_dir_all(destination.join("B1")).unwrap();
+        let mut warnings = Vec::new();
+        match copy_directory_tree(&source, &destination, &mut warnings) {
+            Err(ExportError::Io { path, .. }) => assert_eq!(path, destination.join("a")),
+            other => panic!("expected an I/O error at the first conflicting name, got {other:?}"),
         }
     }
 }

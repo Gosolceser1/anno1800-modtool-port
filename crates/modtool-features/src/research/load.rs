@@ -44,10 +44,7 @@ fn copy_xml_dir(
                 .is_some_and(|extension| extension.eq_ignore_ascii_case("xml"))
         })
         .collect();
-    files.sort_by_key(|path| {
-        path.file_name()
-            .map(|name| name.to_string_lossy().to_ascii_lowercase())
-    });
+    modtool_core::files::sort_paths_as_windows(&mut files);
     for file in files {
         let Some(name) = file.file_name() else {
             continue;
@@ -400,4 +397,33 @@ pub fn update_research_state(
     }
     report.center_file = find_research_center_file(layout)?;
     Ok(report)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn copy_xml_dir_lists_files_in_windows_order() {
+        let temp = tempfile::tempdir().unwrap();
+        let source = temp.path().join("source");
+        let destination = temp.path().join("destination");
+        fs::create_dir_all(&source).unwrap();
+        for name in ["-m", "1", "a", "B1", "b10", "b9", "k", "_u"] {
+            fs::write(source.join(format!("{name}.xml")), "<ModOps/>").unwrap();
+        }
+        let mut report = RestoreReport::default();
+        copy_xml_dir(&source, &destination, true, &mut report).unwrap();
+        let copied: Vec<String> = report
+            .copied_files
+            .iter()
+            .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            copied,
+            [
+                "-m.xml", "1.xml", "a.xml", "B1.xml", "b10.xml", "b9.xml", "k.xml", "_u.xml"
+            ]
+        );
+    }
 }

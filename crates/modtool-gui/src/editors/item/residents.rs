@@ -4,6 +4,9 @@ use super::*;
 
 impl ItemApp {
     pub(super) fn population_folder(&self) -> PathBuf {
+        if let Some(root) = &self.population_root_override {
+            return root.clone();
+        }
         let layout = demand_layout(&self.resources);
         if let Err(error) = crate::windows::demand_ui::ensure_population_copy(&layout) {
             eprintln!("warning: {error}");
@@ -17,14 +20,22 @@ impl ItemApp {
 
     /// `$TABREFRESH = 1` (73059-73108): which residents the targets contain.
     pub(super) fn refresh_residents(&mut self) {
-        let form = &self.form;
-        let targets: Vec<String> = (0..form.listview_count("$LTARGETLIST"))
-            .map(|row| form.listview_cell("$LTARGETLIST", row, 1))
+        let targets: Vec<String> = (0..self.form.listview_count("$LTARGETLIST"))
+            .map(|row| self.form.listview_cell("$LTARGETLIST", row, 1))
             .collect();
         let files = self.resources.editor_files.as_deref();
         let targets = crate::windows::effectlist_ui::trace_guid_rows(&targets, files);
         let folder = self.population_folder();
-        let residents = Residents::of(&targets, |file| get_max_res(&folder, file));
+        let failures = std::cell::RefCell::new(Vec::<MaxResError>::new());
+        let residents = Residents::of(&targets, |file| match try_get_max_res(&folder, file) {
+            Ok(max) => max,
+            Err(error) => {
+                failures.borrow_mut().push(error);
+                0
+            }
+        });
+        let failures = failures.into_inner();
+        let form = &self.form;
         for (kind, label) in RESIDENT_LABELS.into_iter().enumerate() {
             let found = residents.0[kind].is_some();
             form.set_enabled_var(label, found);
@@ -38,6 +49,15 @@ impl ItemApp {
         };
         form.set_bk_color_var("$BTBOOSTER", Some(color));
         self.residents = residents;
+        if self.notices_ready && !failures.is_empty() {
+            let text = failures
+                .iter()
+                .map(MaxResError::notice)
+                .collect::<Vec<_>>()
+                .join("\n\n");
+            let hwnd = self.form.hwnd;
+            self.messages.info(hwnd, &text, 0, COL_BACKCOLOR);
+        }
     }
 
     /// `ITEMHANDLECALC` (66764). Without a supply or known residents the

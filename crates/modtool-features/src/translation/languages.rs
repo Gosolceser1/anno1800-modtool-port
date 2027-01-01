@@ -366,8 +366,8 @@ pub struct RefreshTextsReport {
 /// `missing_files` (the source `READMODLANGTEXT` returned `0`); parse/read
 /// errors are collected in `errors` and do not abort the remaining folders.
 /// Later mods override earlier entries (the source removes and re-adds the
-/// key); folder names are visited in case-insensitive sorted order while
-/// AutoIt's `_FILELISTTOARRAY` order is OS dependent. Read-only; no files
+/// key); folder names are visited in the order Windows keeps the folder
+/// (`_FILELISTTOARRAY`). Read-only; no files
 /// are written. The second `DOREFRESH` loop (icon/input/output/region scans,
 /// 44573–44651) is not part of this translation helper.
 pub fn refresh_texts(
@@ -404,11 +404,7 @@ pub fn refresh_texts(
             }
             names.push(name);
         }
-        names.sort_by(|left, right| {
-            left.to_ascii_lowercase()
-                .cmp(&right.to_ascii_lowercase())
-                .then_with(|| left.cmp(right))
-        });
+        modtool_core::files::sort_names_as_windows(&mut names);
         names.into_iter().map(|name| folder.join(name)).collect()
     };
 

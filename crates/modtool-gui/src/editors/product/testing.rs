@@ -20,6 +20,11 @@ impl ProductApp {
         &self.form
     }
 
+    /// Messages shown so far.
+    pub fn test_messages(&self) -> &crate::ui::messages::Messages {
+        &self.messages
+    }
+
     /// Go on with a copy called `name`.
     pub fn test_clone(&mut self, name: &str) {
         self.picker_seam.picked = Some(name.to_owned());

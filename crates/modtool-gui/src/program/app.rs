@@ -128,7 +128,7 @@ fn template_from_tall(editor_files: Option<&Path>, guid: &str) -> Option<String>
         .filter(|name| name.ends_with(".xml"))
         .map(|name| dir.join(name))
         .collect();
-    paths.sort();
+    modtool_core::files::sort_paths_as_windows(&mut paths);
     for path in paths {
         let Ok(contents) = modtool_core::autoit::read_text(&path) else {
             continue;
@@ -512,9 +512,12 @@ fn keep_warnings(home: &std::path::Path) {
     if !current.is_null() && current != windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE {
         return;
     }
-    if let Ok(file) = std::fs::File::create(home.join("warnings.log")) {
+    let log = home.join("warnings.log");
+    if let Ok(file) = std::fs::File::create(&log) {
         // The handle stays open until the program ends.
         unsafe { SetStdHandle(STD_ERROR_HANDLE, file.into_raw_handle().cast()) };
+        // Without a console nobody would see why the program ended.
+        crate::program::crash::tell_of_a_crash(log);
     }
 }
 
@@ -658,6 +661,27 @@ mod tests {
         assert_eq!(
             editor_after_close(EditorKind::Farm, Some(EditorKind::Farm)),
             None
+        );
+    }
+
+    #[test]
+    fn template_from_tall_takes_first_file_in_windows_order() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let all = dir.path().join("_tAll");
+        std::fs::create_dir_all(&all).expect("_tAll");
+        std::fs::write(
+            all.join("100 [a].xml"),
+            "<Asset><Template>A</Template></Asset>",
+        )
+        .expect("write");
+        std::fs::write(
+            all.join("100 [_u].xml"),
+            "<Asset><Template>U</Template></Asset>",
+        )
+        .expect("write");
+        assert_eq!(
+            template_from_tall(Some(dir.path()), "100").as_deref(),
+            Some("A")
         );
     }
 }

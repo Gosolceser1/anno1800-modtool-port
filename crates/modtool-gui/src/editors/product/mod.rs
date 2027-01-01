@@ -34,6 +34,7 @@ use crate::program::resources::Resources;
 use crate::program::session::remember_editor_session;
 use crate::tables::product::{PRODUCT_CONTROLS, PRODUCT_MENUS, PRODUCT_WINDOW};
 use crate::ui::form::{Lang, translate};
+use crate::ui::messages::Messages;
 use crate::ui::native::{
     CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages, status,
 };
@@ -52,6 +53,7 @@ pub struct ProductApp {
     resources: Resources,
     lang: Lang,
     form: NativeForm,
+    messages: Messages,
     loader: CatalogLoader,
     loaded: Option<crate::data::loader::LoadedCatalog>,
     texts: GameTexts,
@@ -111,6 +113,8 @@ impl ProductApp {
         let allocator = guid_allocator_from_options(&opts)?;
         let texts = resources.load_texts(lang).unwrap_or_default();
         let form = form::create_product_form(&resources, lang, opts.manual_guid, opts.x, opts.y)?;
+        let silent = opts.auto_close_ms.is_some() || opts.exit_after_bind;
+        let messages = Messages::new(&resources, lang, silent);
         // 63092: until a population is chosen
         form.set_text(
             "$PRODPOPLABELS[0]",
@@ -123,6 +127,7 @@ impl ProductApp {
             resources,
             lang,
             form,
+            messages,
             loader: CatalogLoader::new(),
             loaded: None,
             texts,

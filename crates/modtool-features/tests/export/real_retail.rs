@@ -212,7 +212,7 @@ fn real_retail_item_build_mod_end_to_end() {
 
     // --- modinfo.json: category pattern matches the shipped trigger mod -----
     let modinfo = result.modinfo.as_ref().expect("modinfo written");
-    assert_eq!(modinfo.info.mod_id, "modtool_1400001900");
+    assert_eq!(modinfo.info.mod_id, "modtool_real_retail_item_1400001900");
     assert_eq!(
         modinfo.info.description.english.as_deref(),
         Some("Real Retail Item")
@@ -223,7 +223,7 @@ fn real_retail_item_build_mod_end_to_end() {
     );
     assert_eq!(modinfo.info.mod_name.english, "real_retail_item");
     let json: serde_json::Value = serde_json::from_str(&read_text(&modinfo.path)).unwrap();
-    assert_eq!(json["ModID"], "modtool_1400001900");
+    assert_eq!(json["ModID"], "modtool_real_retail_item_1400001900");
     assert_eq!(
         json["Category"]["English"],
         "GuildhouseItem,Trigger,Trigger"

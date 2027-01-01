@@ -203,6 +203,51 @@ fn scan_detects_cross_mod_same_mod_and_skips_separator_folders() {
 }
 
 #[test]
+fn double_guid_scan_and_fix_skip_disabled_mods() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("mods");
+    let disabled = root.join("-disabled");
+    mod_assets(
+        &disabled,
+        &[
+            (1_500_000_001, 1_500_000_002),
+            (1_500_000_001, 1_500_000_003),
+        ],
+    );
+    let original = read(&disabled.join(ASSETS));
+
+    let scan = scan_double_guids(&root);
+    assert_eq!(scan.mods_scanned, 0);
+    assert!(
+        scan.duplicate_guids.is_empty(),
+        "{:#?}",
+        scan.duplicate_guids
+    );
+
+    let mut registry = GuidRegistry::new();
+    let report = fix_double_guids(&root, &mut registry).unwrap();
+    assert!(report.assignments.is_empty(), "{:#?}", report.assignments);
+    assert!(
+        report.rewritten_assets.is_empty(),
+        "{:#?}",
+        report.rewritten_assets
+    );
+    assert_eq!(read(&disabled.join(ASSETS)), original);
+
+    let check = guid_check(&root, &[1_500_000_001]);
+    assert_eq!(check.scanned, 1);
+    assert_eq!(
+        check.matches,
+        vec![modtool_features::guid::GuidCheckMatch {
+            guid: 1_500_000_001,
+            mod_name: "-disabled".to_owned(),
+        }],
+        "{:#?}",
+        check.matches
+    );
+}
+
+#[test]
 fn fix_renumbers_cross_mod_and_same_mod_duplicates() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("mods");

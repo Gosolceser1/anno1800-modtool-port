@@ -115,17 +115,7 @@ pub(super) fn list_xml_files(dir: &Path) -> Result<Vec<PathBuf>, CacheError> {
                 .unwrap_or(false)
         })
         .collect();
-    files.sort_by(|left, right| {
-        let left_name = left
-            .file_name()
-            .map(|name| name.to_string_lossy().to_lowercase())
-            .unwrap_or_default();
-        let right_name = right
-            .file_name()
-            .map(|name| name.to_string_lossy().to_lowercase())
-            .unwrap_or_default();
-        left_name.cmp(&right_name).then_with(|| left.cmp(right))
-    });
+    modtool_core::files::sort_paths_as_windows(&mut files);
     Ok(files)
 }
 
@@ -473,4 +463,31 @@ pub(super) fn write_bytes_file(path: &Path, bytes: &[u8]) -> Result<(), CacheErr
         fs::create_dir_all(parent).map_err(|source| CacheError::io(parent, source))?;
     }
     fs::write(path, bytes).map_err(|source| CacheError::io(path, source))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn list_xml_files_returns_windows_folder_order() {
+        let temp = tempfile::tempdir().unwrap();
+        let names = [
+            "-m.xml", "1.xml", "a.xml", "B1.xml", "b10.xml", "b9.xml", "k.xml", "_u.xml",
+        ];
+        for name in names {
+            fs::write(temp.path().join(name), "<ModOps/>").unwrap();
+        }
+        let mut expected = names;
+        expected.sort_by_cached_key(|name| modtool_core::files::windows_order_key(name));
+        assert_eq!(expected, names, "test names are in Windows folder order");
+
+        let files = list_xml_files(temp.path()).unwrap();
+        let actual: Vec<String> = files
+            .iter()
+            .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        let expected: Vec<String> = names.iter().map(|name| (*name).to_owned()).collect();
+        assert_eq!(actual, expected);
+    }
 }

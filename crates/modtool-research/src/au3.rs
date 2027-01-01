@@ -3,6 +3,8 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crate::takes::is_registrar;
+
 /// Kind of a token.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum K {
@@ -63,7 +65,7 @@ pub fn unquote(raw: &str) -> String {
     inner.replace(&two, &q.to_string())
 }
 
-fn is_id(c: u8) -> bool {
+pub fn is_id(c: u8) -> bool {
     c.is_ascii_alphanumeric() || c == b'_'
 }
 
@@ -267,8 +269,26 @@ pub struct CallSite {
     pub caller: Option<u32>,
     pub callee: u32,
     pub kind: CallKind,
-    /// For by-name uses: the call the string stands in.
+    /// For by-name uses: the call the string stands in, or the variable
+    /// it is given to.
     pub via: String,
+    /// The statement and the token of the name; `u32::MAX` for a name
+    /// that stands in a directive.
+    pub at: (u32, u32),
+}
+
+impl CallSite {
+    /// Can the function run through this place? A call, the bare name as
+    /// a value, a name handed to something that runs it. Not: a text that
+    /// only equals the name, and a name handed to a built-in that does
+    /// not run it (`AdlibUnRegister`, `IsFunc` ...).
+    pub fn runs(&self) -> bool {
+        match self.kind {
+            CallKind::Call | CallKind::ByRef => true,
+            CallKind::ByName => !crate::takes::only_names(&self.via),
+            CallKind::ByNameMaybe => false,
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -285,6 +305,13 @@ pub struct VarRef {
     pub func: Option<u32>,
     pub write: bool,
     pub decl: Decl,
+    /// The write changes what the variable holds. False only for a
+    /// declaring word without a value and without dimensions (`Global $A`,
+    /// `Dim $A`): "Declaring a variable with a simple value in the same
+    /// scope will not change the value in the variable" (AutoIt help,
+    /// keyword Dim). With dimensions the array is made anew, and the
+    /// members of an `Enum` get the values it counts out.
+    pub sets: bool,
 }
 
 pub struct StrLit {
@@ -319,37 +346,18 @@ pub struct Index {
     pub own_from: u32,
     /// `#OnAutoItStartRegister "NAME"` lines: (line, name).
     start_registers: Vec<(u32, String)>,
+    /// For a text that is a call by name because a function of the file or
+    /// a variable takes it there: how that is known, by (statement, token).
+    pub taking: HashMap<(u32, u32), String>,
+    /// The variables of the file that take a function.
+    pub takers: Vec<crate::takes::Taker>,
+    /// The places where a function is taken and its name is not in the
+    /// text.
+    pub unread: Vec<crate::takes::Unread>,
 }
-
-/// The built-in functions that take a user function, as a name in a string
-/// or as the bare name. From the function list of the AutoIt help
-/// (<https://www.autoitscript.com/autoit3/docs/functions.htm>).
-const REGISTRARS: &[&str] = &[
-    "ADLIBREGISTER",
-    "ADLIBUNREGISTER",
-    "CALL",
-    "DLLCALLBACKREGISTER",
-    "EXECUTE",
-    "FUNCNAME",
-    "GUICTRLREGISTERLISTVIEWSORT",
-    "GUICTRLSETONEVENT",
-    "GUIREGISTERMSG",
-    "GUISETONEVENT",
-    "HOTKEYSET",
-    "ISFUNC",
-    "OBJEVENT",
-    "ONAUTOITEXITREGISTER",
-    "ONAUTOITEXITUNREGISTER",
-    "TRAYITEMSETONEVENT",
-    "TRAYSETONEVENT",
-];
 
 /// The directive that names a function to run at the start.
 const START_REGISTER: &str = "#ONAUTOITSTARTREGISTER";
-
-fn is_registrar(name: &str) -> bool {
-    REGISTRARS.iter().any(|r| name.eq_ignore_ascii_case(r))
-}
 
 /// The name of the innermost call a token stands in; `stack` holds, for
 /// each open bracket, the name token before it.
@@ -779,9 +787,13 @@ impl Index {
             makers: HashMap::new(),
             own_from: 1,
             start_registers: Vec::new(),
+            taking: HashMap::new(),
+            takers: Vec::new(),
+            unread: Vec::new(),
         };
         ix.read_stmts();
         ix.read_uses();
+        crate::takes::classify(&mut ix);
         ix.read_makers();
         ix.own_from = ix.guess_own_from();
         if numbered && first != usize::MAX {
@@ -1152,6 +1164,7 @@ impl Index {
                                 callee,
                                 kind,
                                 via,
+                                at: (si as u32, i as u32),
                             });
                         }
                     }
@@ -1173,6 +1186,7 @@ impl Index {
                                         CallKind::ByNameMaybe
                                     },
                                     via,
+                                    at: (si as u32, i as u32),
                                 });
                             }
                         }
@@ -1204,6 +1218,7 @@ impl Index {
                                     func: st.func,
                                     write: false,
                                     decl: Decl::None,
+                                    sets: false,
                                 });
                             }
                             continue;
@@ -1222,12 +1237,23 @@ impl Index {
                             }
                             _ => {}
                         }
+                        let sets = match w {
+                            Some(_) if decl == Decl::None => true,
+                            Some(&(p, _)) => {
+                                let j = skip_index(st, p + 1);
+                                j != p + 1
+                                    || st.is_op(j, "=")
+                                    || (0..p).any(|k| st.is(k, K::Ident, "ENUM"))
+                            }
+                            None => false,
+                        };
                         self.refs.push(VarRef {
                             var,
                             line: st.line,
                             func: st.func,
                             write: w.is_some(),
                             decl,
+                            sets,
                         });
                     }
                     _ => {}
@@ -1257,7 +1283,8 @@ impl Index {
                     caller: None,
                     callee,
                     kind: CallKind::ByName,
-                    via: "#OnAutoItStartRegister".to_string(),
+                    via: crate::takes::START_REGISTER.to_string(),
+                    at: (u32::MAX, 0),
                 });
             }
         }

@@ -134,6 +134,15 @@ impl ItemApp {
         self.export_root_override = Some(root.to_path_buf());
     }
 
+    /// Use `root` as `Temp/Population` for the resident lookup.
+    pub fn test_set_population_root(&mut self, root: &Path) {
+        self.population_root_override = Some(root.to_path_buf());
+    }
+
+    pub fn test_messages(&self) -> &Messages {
+        &self.messages
+    }
+
     pub fn test_set_current_icon(&mut self, icon: &str) {
         self.current_icon = Some(icon.to_owned());
     }

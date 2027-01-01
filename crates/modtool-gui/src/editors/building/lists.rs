@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use crate::data::load_helpers::effect_lists_of;
+use crate::data::load_helpers::{effect_list_name, effect_lists_of};
 use modtool_features::triggers::{PARTICIPANTS, Participant};
 
 use super::model::BuildingKind;
@@ -245,7 +245,7 @@ pub fn effect_rows_for(
 ) -> Vec<[String; 2]> {
     effect_lists_of(editor_files, object_guid)
         .into_iter()
-        .map(|id| [texts.text_for_id(&id), id])
+        .map(|id| [effect_list_name(editor_files, &id, texts), id])
         .collect()
 }
 
@@ -279,6 +279,49 @@ pub fn modops_wrapper(kind: BuildingKind, guid: &str, author: &str, asset_xml: &
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// "Effects lists" of the factory editor named a list `Â§--192423--Â§` (the owner's picture
+    /// of 2027-01-01). The game has no English text for it; the list carries one itself.
+    #[test]
+    fn an_effect_list_without_a_text_of_the_game_has_its_own_name() {
+        let home = tempfile::tempdir().unwrap();
+        let folder = home.path().join("_lEffects");
+        std::fs::create_dir_all(&folder).unwrap();
+        let list = |guid: &str, name: &str, own: &str| {
+            format!(
+                "<ModOps>\r\n  <ModOp GUID=\"{guid}\" Type=\"Replace\" Path=\"/\">\r\n<Asset>\
+                 <Template>ItemEffectTargetPool</Template><Values><Standard><GUID>{guid}</GUID>\
+                 <Name>{name}</Name></Standard>{own}<ItemEffectTargetPool><EffectTargetGUIDs>\
+                 <Item><GUID>1010324</GUID></Item></EffectTargetGUIDs></ItemEffectTargetPool>\
+                 </Values></Asset></ModOp></ModOps>"
+            )
+        };
+        let english = "<Text><LocaText><English><Text>All Buildings employing Engineers</Text>\
+                       <Status>ToBeDeleted</Status></English></LocaText></Text>";
+        for (file, contents) in [
+            (
+                "192423 [\u{c2}\u{a7}--192423--\u{c2}\u{a7}].xml",
+                list("192423", "all engineer production", english),
+            ),
+            ("192424 [192424].xml", list("192424", "all of it", "")),
+            ("192425 [Mills].xml", list("192425", "mills", english)),
+        ] {
+            std::fs::write(folder.join(file), contents).unwrap();
+        }
+        let texts = GameTexts::default();
+        texts.insert("192425", "All Mills");
+        let mut rows = effect_rows_for(Some(home.path()), "1010324", &texts, Lang::English);
+        rows.sort();
+        assert_eq!(
+            rows,
+            [
+                ["All Buildings employing Engineers", "192423"],
+                ["All Mills", "192425"],
+                ["all of it", "192424"],
+            ]
+            .map(|row| row.map(str::to_owned))
+        );
+    }
 
     #[test]
     fn constants_match_the_original_arrays() {

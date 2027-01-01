@@ -1,6 +1,6 @@
 //! "Numbers used by two mods, and changing them."
 
-use modtool_core::asset_xml::NodeKind;
+use modtool_core::asset_xml::{NodeKind, apply_source_edits};
 use modtool_core::xml::read_xml_document;
 
 use super::*;
@@ -71,12 +71,21 @@ pub fn resolve_mod_folder(root: &Path, name: &str, prefix: &str) -> Option<PathB
     None
 }
 
+/// Mod folders the game loads: hidden `.` and loader-disabled `-` folders
+/// are skipped (`modtool-modloader/src/mods.rs:237-244`).
+fn list_enabled_mod_folders(folder: &Path) -> Result<Vec<(String, PathBuf, PathBuf)>, String> {
+    Ok(list_mod_folders(folder)?
+        .into_iter()
+        .filter(|(name, _, _)| !name.starts_with('.') && !name.starts_with('-'))
+        .collect())
+}
+
 /// `SCANDOUBLEGUIDS($FOLDER)` (68018-68053): find GUIDs (in
 /// `$G_GUID_MIN..=$G_GUID_MAX`) that appear more than once across the mods in
 /// `folder`, looking at `//Standard/GUID` and `//Standard/InfoDescription`.
 pub fn scan_double_guids(folder: &Path) -> DoubleGuidScan {
     let mut scan = DoubleGuidScan::default();
-    let mods = match list_mod_folders(folder) {
+    let mods = match list_enabled_mod_folders(folder) {
         Ok(mods) => mods,
         Err(message) => {
             scan.warnings.push(message);
@@ -176,7 +185,7 @@ pub fn fix_double_guids(
         warnings: scan.warnings.clone(),
         ..FixReport::default()
     };
-    let mods = list_mod_folders(folder).map_err(|_| GuidManagerError::Io {
+    let mods = list_enabled_mod_folders(folder).map_err(|_| GuidManagerError::Io {
         path: folder.to_path_buf(),
         source: io::Error::new(io::ErrorKind::NotFound, "mod folder is not readable"),
     })?;
@@ -456,23 +465,6 @@ fn apply_global_renames(text: &mut String, renames: &[(u32, u32)]) -> usize {
         }
     }
     places
-}
-
-fn apply_source_edits(text: &str, edits: &[(usize, usize, String)]) -> String {
-    let mut sorted: Vec<&(usize, usize, String)> = edits.iter().collect();
-    sorted.sort_by_key(|edit| edit.0);
-    let mut out = String::with_capacity(text.len());
-    let mut last = 0usize;
-    for (start, end, replacement) in sorted {
-        if *start < last || *end > text.len() || *start > *end {
-            continue;
-        }
-        out.push_str(&text[last..*start]);
-        out.push_str(replacement);
-        last = *end;
-    }
-    out.push_str(&text[last..]);
-    out
 }
 
 /// `GUIDCHECK($CHECKARR)` (56219-56237, dead in 5.5): scan each mod folder in

@@ -489,3 +489,28 @@ fn output_names_follow_localization_fallback_truncation_and_sanitizing() {
         format!("2000 [{}].xml", "X".repeat(64))
     );
 }
+
+/// The game's English text file holds a mark in the place of 1,013 texts that were never
+/// written (`Â§--192423--Â§`, the owner's picture of 2027-01-01): it names no file.
+#[test]
+fn the_mark_for_a_text_never_written_names_no_file() {
+    let texts = Document::parse_bytes(
+        "<TextExport><Texts>\
+         <Text><GUID>192423</GUID><Text>\u{c2}\u{a7}--192423--\u{c2}\u{a7}</Text></Text>\
+         <Text><GUID>192424</GUID><Text>\u{a7}--192424--\u{a7}</Text></Text>\
+         <Text><GUID>192425</GUID><Text>All Mills</Text></Text>\
+         </Texts></TextExport>"
+            .as_bytes(),
+    )
+    .unwrap();
+    let translator = read_translator(&texts);
+    assert_eq!(translator.len(), 1);
+    assert_eq!(
+        make_file_name("192423", "all engineer production", Some(&translator)),
+        "192423 [all engineer production].xml"
+    );
+    assert_eq!(
+        make_file_name("192425", "mills", Some(&translator)),
+        "192425 [All Mills].xml"
+    );
+}

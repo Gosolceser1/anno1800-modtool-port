@@ -72,6 +72,27 @@ fn find_attr_value_span(tag: &str, name: &str, expected: &str) -> Option<Range<u
     None
 }
 
+/// Apply non-overlapping source edits `(start, end, replacement)` to `text`,
+/// leaving every byte outside them untouched. Edits may be given in any order;
+/// an edit that overlaps a previously applied one or reaches past the end of
+/// `text` is skipped.
+pub fn apply_source_edits(text: &str, edits: &[(usize, usize, String)]) -> String {
+    let mut sorted: Vec<&(usize, usize, String)> = edits.iter().collect();
+    sorted.sort_by_key(|edit| edit.0);
+    let mut out = String::with_capacity(text.len());
+    let mut last = 0usize;
+    for (start, end, replacement) in sorted {
+        if *start < last || *end > text.len() || *start > *end {
+            continue;
+        }
+        out.push_str(&text[last..*start]);
+        out.push_str(replacement);
+        last = *end;
+    }
+    out.push_str(&text[last..]);
+    out
+}
+
 impl Document {
     // -- Introspection ------------------------------------------------------
 

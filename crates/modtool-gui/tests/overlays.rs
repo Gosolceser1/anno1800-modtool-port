@@ -3,7 +3,7 @@
 
 use std::path::Path;
 use std::ptr::null_mut;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use image::RgbaImage;
 use modtool_gui::program::app::EditorKind;
@@ -72,12 +72,26 @@ fn shot(window: HWND) -> RgbaImage {
     }
 }
 
+/// Whether the window shows the colour at the point. Other tests may keep the computer busy,
+/// so the window is given two seconds to be drawn; a colour that never comes is printed.
 fn shows(window: HWND, (x, y): (u32, u32), expected: [u8; 3]) -> bool {
-    let colour = shot(window).get_pixel(x, y).0;
-    colour
-        .iter()
-        .zip(expected)
-        .all(|(shown, expected)| shown.abs_diff(expected) <= 3)
+    let end = Instant::now() + Duration::from_secs(2);
+    loop {
+        let colour = shot(window).get_pixel(x, y).0;
+        if colour
+            .iter()
+            .zip(expected)
+            .all(|(shown, expected)| shown.abs_diff(expected) <= 3)
+        {
+            return true;
+        }
+        if Instant::now() >= end {
+            eprintln!("shows: {expected:?} expected at {x},{y}, {colour:?} seen");
+            return false;
+        }
+        pump_messages(0);
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
 
 fn place(window: HWND) -> (i32, i32, i32, i32) {

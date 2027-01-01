@@ -114,7 +114,7 @@ pub fn scan_duplicate_guids(
         }
         names.push(name);
     }
-    names.sort();
+    modtool_core::files::sort_names_as_windows(&mut names);
     let mut affected = Vec::new();
     for name in names {
         let assets = mods_root.join(&name).join(ASSETS_XML_RELATIVE_PATH);
@@ -578,4 +578,28 @@ pub fn render_export_outputs(request: &ExportRequest) -> Result<RenderedExport, 
         duplicate_guids,
         warnings,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scan_duplicate_guids_lists_in_windows_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let mods = dir.path().join("new_mods");
+        let names = ["-m", "1", "a", "B1", "b10", "b9", "k", "_u"];
+        for name in names {
+            let path = mods.join(name).join(ASSETS_XML_RELATIVE_PATH);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(
+                &path,
+                "<ModOps><ModOp><Asset><Values><Standard><GUID>1400009999</GUID></Standard></Values></Asset></ModOp></ModOps>",
+            )
+            .unwrap();
+        }
+        let affected = scan_duplicate_guids(&mods, &["1400009999".to_owned()], None).unwrap();
+        let expected: Vec<String> = names.iter().map(|name| (*name).to_owned()).collect();
+        assert_eq!(affected, expected);
+    }
 }

@@ -337,6 +337,30 @@ fn choice_row<'a>(var: &str, values: &[&str], value: Option<&'a str>) -> (usize,
     }
 }
 
+/// The value behind the chosen row of a combo box. While the row of the loaded
+/// value is chosen, nothing is written that was not there; a known value gets
+/// the spelling of the list, as the original writes the entry of its list
+/// (56407-56409), so `Airship` of a mod of the original becomes `AirShip`.
+fn chosen_value(
+    var: &str,
+    values: &[&str],
+    loaded: Option<&str>,
+    selected: usize,
+) -> Option<String> {
+    let Some(entry) = values.get(selected) else {
+        // The row behind the known ones is the loaded value itself.
+        return loaded.map(str::to_owned);
+    };
+    if selected == choice_row(var, values, loaded).0 {
+        return match loaded {
+            Some(text) if entry.eq_ignore_ascii_case(text.trim()) => Some((*entry).to_owned()),
+            _ => loaded.map(str::to_owned),
+        };
+    }
+    // " - " is no action, target or scope.
+    (entry.trim() != "-").then(|| (*entry).to_owned())
+}
+
 /// What an input shows for a missing value.
 fn default_text(var: &str) -> &'static str {
     match var {
@@ -562,14 +586,8 @@ pub(crate) fn read(form: &NativeForm, loaded: &ItemModel) -> ItemModel {
     let mut model = loaded.clone();
     for (var, values, value) in choices(&mut model) {
         let selected = form.combo_selected(var).unwrap_or(0);
-        // The row behind the known ones is the loaded value itself.
-        if selected < values.len() && selected != choice_row(var, values, value.as_deref()).0 {
-            // " - " is no action, target or scope.
-            *value = values
-                .get(selected)
-                .filter(|entry| entry.trim() != "-")
-                .map(|entry| (*entry).to_owned());
-        }
+        let chosen = chosen_value(var, values, value.as_deref(), selected);
+        *value = chosen;
     }
     for var in OPTION_INPUT_VARS.iter().copied().chain(["$IACTIONBUFF"]) {
         let value = match var {
@@ -747,5 +765,51 @@ mod tests {
         assert_eq!(row("$CBRARITY", Some("Quest")), (5, Some("Quest")));
         assert_eq!(row("$CBRARITY", None), (0, None));
         assert_eq!(row("$CBITEMTYPE", Some("")), (1, None));
+    }
+
+    #[test]
+    fn a_chosen_row_is_saved_in_the_spelling_of_the_game() {
+        let chosen =
+            |loaded, selected| chosen_value("$CBALLOCATION", &ALLOCATIONS, loaded, selected);
+        // A mod of the original has `Airship` (39103); the game has `AirShip`.
+        assert_eq!(chosen(Some("Airship"), 7).as_deref(), Some("AirShip"));
+        assert_eq!(chosen(Some(" AirShip "), 7).as_deref(), Some("AirShip"));
+        // The music pavilion can be chosen; the list of the original ends before it.
+        assert_eq!(chosen(Some("Museum"), 13).as_deref(), Some("Pavilion"));
+        assert_eq!(
+            ALLOCATIONS
+                .iter()
+                .filter(|name| **name == "Airship")
+                .count(),
+            0
+        );
+    }
+
+    #[test]
+    fn an_untouched_choice_writes_nothing_new() {
+        let chosen =
+            |var, values: &[&str], loaded, selected| chosen_value(var, values, loaded, selected);
+        // Nothing loaded and the first row still chosen: nothing is written.
+        assert_eq!(chosen("$CBALLOCATION", &ALLOCATIONS, None, 0), None);
+        assert_eq!(chosen("$CBITEMTYPE", &ITEM_TYPES, None, 1), None);
+        assert_eq!(
+            chosen("$IACTIONSCOPE", &SCOPE_COMBO, Some("-"), 0).as_deref(),
+            Some("-")
+        );
+        // A value the list does not know stays while its own row is chosen.
+        assert_eq!(
+            chosen("$CBRARITY", &RARITIES, Some("Quest"), 5).as_deref(),
+            Some("Quest")
+        );
+        assert_eq!(
+            chosen("$CBRARITY", &RARITIES, Some("Quest"), 2).as_deref(),
+            Some("Rare")
+        );
+        // " - " takes the action, target or scope away.
+        assert_eq!(chosen("$IACTIONSCOPE", &SCOPE_COMBO, Some("Self"), 0), None);
+        assert_eq!(
+            chosen("$IACTIONSCOPE", &SCOPE_COMBO, Some("Self"), 2).as_deref(),
+            Some("Self")
+        );
     }
 }

@@ -622,3 +622,50 @@ fn get_max_res_reads_population_files_and_rejects_traversal() {
     assert_eq!(get_max_res_xml("not xml at all"), 0);
     assert_eq!(get_max_res_xml(""), 0);
 }
+
+#[test]
+fn max_res_keeps_file_and_xml_errors_apart() {
+    let temp = tempfile::TempDir::new().unwrap();
+    let population = temp.path().join("Population");
+    fs::create_dir_all(&population).unwrap();
+    let write = |name: &str, text: &str| fs::write(population.join(name), text).unwrap();
+    write(
+        "1 [Good].xml",
+        "<ModOps><ModOp><ResidentMax>12</ResidentMax></ModOp></ModOps>",
+    );
+    write("2 [Broken].xml", "not xml");
+    write(
+        "3 [NoMax].xml",
+        "<ModOps><ModOp><Other>1</Other></ModOp></ModOps>",
+    );
+    write(
+        "4 [Word].xml",
+        "<ModOps><ModOp><ResidentMax>abc</ResidentMax></ModOp></ModOps>",
+    );
+    assert_eq!(try_get_max_res(&population, "1 [Good].xml"), Ok(12));
+    // A non-numeric value counts as AutoIt Int() 0, not as a missing value.
+    assert_eq!(try_get_max_res(&population, "4 [Word].xml"), Ok(0));
+
+    let missing = try_get_max_res(&population, "5 [Missing].xml").unwrap_err();
+    assert!(
+        matches!(&missing, MaxResError::File { path, .. } if path.ends_with("5 [Missing].xml"))
+    );
+    assert!(missing.notice().starts_with("File error\n"));
+    assert!(missing.notice().contains("5 [Missing].xml"));
+
+    let broken = try_get_max_res(&population, "2 [Broken].xml").unwrap_err();
+    assert!(matches!(&broken, MaxResError::Xml { path, .. } if path.ends_with("2 [Broken].xml")));
+    assert!(broken.notice().starts_with("XML File error\n"));
+    assert!(broken.notice().contains("2 [Broken].xml"));
+
+    let no_max = try_get_max_res(&population, "3 [NoMax].xml").unwrap_err();
+    assert!(matches!(&no_max, MaxResError::Xml { .. }));
+    assert!(no_max.notice().contains("ResidentMax"));
+
+    assert_eq!(get_max_res(&population, "5 [Missing].xml"), 0);
+    assert_eq!(get_max_res(&population, "2 [Broken].xml"), 0);
+    assert_eq!(get_max_res(&population, "3 [NoMax].xml"), 0);
+    assert_eq!(get_max_res(&population, "../outside.xml"), 0);
+    let traversal = try_get_max_res(&population, "../outside.xml").unwrap_err();
+    assert!(matches!(traversal, MaxResError::File { .. }));
+}

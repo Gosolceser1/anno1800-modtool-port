@@ -35,6 +35,11 @@ pub fn read_translator(texts: &Document) -> HashMap<String, String> {
         };
         let guid = csharp_inner_text(texts, guid_node);
         let value = csharp_inner_text(texts, text_node);
+        // The game's mark for a text that was never written is no name: the file of such
+        // an object is named after the object, as the files of all objects without a text.
+        if modtool_core::game_text::is_placeholder(&value) {
+            continue;
+        }
         translator.insert(guid, value);
     }
     translator

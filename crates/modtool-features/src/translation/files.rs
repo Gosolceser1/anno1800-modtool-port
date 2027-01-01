@@ -387,7 +387,9 @@ pub(super) fn read_deduplicated_seed_guis(seed: &Path) -> Result<Vec<String>, Tr
 }
 
 /// The `GUID->text` lines of a text table (`CREATELANGUAGE`, 44247): only lines
-/// that start with a number, and the first text of a GUID counts.
+/// that start with a number, and the first text of a GUID counts. A table made
+/// before 2027 still holds the game's marks for texts never written
+/// ([`modtool_core::game_text::is_placeholder`]); they are left out.
 pub fn read_text_table(path: &Path) -> std::io::Result<HashMap<String, String>> {
     let bytes = fs::read(path)?;
     let mut texts = HashMap::new();
@@ -398,6 +400,7 @@ pub fn read_text_table(path: &Path) -> std::io::Result<HashMap<String, String>> 
         let start: String = line.chars().take(2).collect();
         if autoit_int(&start) > 0
             && let Some((guid, text)) = line.split_once("->")
+            && !modtool_core::game_text::is_placeholder(text)
         {
             texts
                 .entry(guid.to_owned())

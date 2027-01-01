@@ -258,7 +258,9 @@ fn copy_tree(source: &Path, destination: &Path) -> Result<(), SettingsError> {
         .map_err(|error| io_error(source, error))?
         .collect::<Result<Vec<_>, _>>()
         .map_err(|error| io_error(source, error))?;
-    entries.sort_by_key(|entry| entry.file_name());
+    entries.sort_by_cached_key(|entry| {
+        modtool_core::files::windows_order_key(&entry.file_name().to_string_lossy())
+    });
     for entry in entries {
         let from = entry.path();
         let to = destination.join(entry.file_name());
@@ -283,4 +285,31 @@ fn copy_tree(source: &Path, destination: &Path) -> Result<(), SettingsError> {
 /// Format a GUID as its canonical 10-digit decimal string.
 fn guid_text(guid: u32) -> String {
     guid.to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn copy_tree_visits_entries_in_windows_order() {
+        let temp = tempfile::tempdir().unwrap();
+        let source = temp.path().join("source");
+        let destination = temp.path().join("destination");
+        let names = ["-m", "1", "a", "B1", "b10", "b9", "k", "_u"];
+        fs::create_dir_all(&source).unwrap();
+        fs::create_dir_all(&destination).unwrap();
+        for name in names {
+            fs::create_dir(source.join(name)).unwrap();
+        }
+        for name in ["a", "B1", "b10", "b9", "k", "_u"] {
+            fs::write(destination.join(name), b"block").unwrap();
+        }
+        let error = copy_tree(&source, &destination).unwrap_err();
+        let expected = destination.join("a");
+        match error {
+            SettingsError::Io { path, .. } => assert_eq!(path, expected),
+            other => panic!("unexpected error: {other:?}"),
+        }
+    }
 }

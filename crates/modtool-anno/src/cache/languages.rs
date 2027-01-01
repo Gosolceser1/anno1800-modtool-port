@@ -67,6 +67,10 @@ pub(super) fn collect_text_entries(
         };
         let value = text_of(document, guid);
         let mut text = text_of(document, text_node);
+        if modtool_core::game_text::is_placeholder(&text) {
+            // A text the game never wrote: the object has no name.
+            continue;
+        }
         text = text.replace("<br/>", "").replace("<br>", "");
         entries.push((value, text));
     }

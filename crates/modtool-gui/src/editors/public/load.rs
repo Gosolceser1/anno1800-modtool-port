@@ -373,8 +373,9 @@ impl PublicApp {
     }
 
     pub(super) fn add_effects(&self, guids: &[String]) {
+        let files = self.resources.editor_files.as_deref();
         for guid in guids {
-            let row = [self.texts.text_for_id(guid), guid.clone()];
+            let row = [effect_list_name(files, guid, &self.texts), guid.clone()];
             self.form.listview_add_row("$LTARGETLIST", &row);
         }
     }

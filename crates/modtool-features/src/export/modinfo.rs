@@ -1,43 +1,43 @@
-//! `modinfo.Json` (`MAKEJSON` 68480).
+//! `modinfo.json` (`MAKEJSON` 68480).
 
 use super::*;
 
-/// Localized string map used by `modinfo.Json`: the eleven language keys in
+/// Localized string map used by `modinfo.json`: the eleven language keys in
 /// the exact order written by `MAKEJSON` (68492–68530).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ModInfoLanguageMap<T> {
     /// `Chinese`
-    #[serde(rename = "Chinese")]
+    #[serde(rename = "Chinese", default)]
     pub chinese: T,
     /// `English`
-    #[serde(rename = "English")]
+    #[serde(rename = "English", default)]
     pub english: T,
     /// `French`
-    #[serde(rename = "French")]
+    #[serde(rename = "French", default)]
     pub french: T,
     /// `German`
-    #[serde(rename = "German")]
+    #[serde(rename = "German", default)]
     pub german: T,
     /// `Italian`
-    #[serde(rename = "Italian")]
+    #[serde(rename = "Italian", default)]
     pub italian: T,
     /// `Japanese`
-    #[serde(rename = "Japanese")]
+    #[serde(rename = "Japanese", default)]
     pub japanese: T,
     /// `Korean`
-    #[serde(rename = "Korean")]
+    #[serde(rename = "Korean", default)]
     pub korean: T,
     /// `Polish`
-    #[serde(rename = "Polish")]
+    #[serde(rename = "Polish", default)]
     pub polish: T,
     /// `Russian`
-    #[serde(rename = "Russian")]
+    #[serde(rename = "Russian", default)]
     pub russian: T,
     /// `Spanish`
-    #[serde(rename = "Spanish")]
+    #[serde(rename = "Spanish", default)]
     pub spanish: T,
     /// `Taiwanese`
-    #[serde(rename = "Taiwanese")]
+    #[serde(rename = "Taiwanese", default)]
     pub taiwanese: T,
 }
 
@@ -78,7 +78,7 @@ impl<T: Clone> ModInfoLanguageMap<T> {
     }
 }
 
-/// `modinfo.Json` document written by `MAKEJSON` (68444–68538).
+/// `modinfo.json` document written by `MAKEJSON` (68444–68538).
 ///
 /// The field order, the eleven-language maps and the null defaults match the
 /// original.  Serialization goes through `serde_json`, which fixes the
@@ -87,42 +87,50 @@ impl<T: Clone> ModInfoLanguageMap<T> {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ModInfo {
     /// `Version` (string `"1"` in the original).
-    #[serde(rename = "Version")]
+    #[serde(rename = "Version", default)]
     pub version: String,
-    /// `ModID`: `modtool` plus one `_<guid>` per localized GUID.
-    #[serde(rename = "ModID")]
+    /// `ModID`: `modtool` plus the cleaned mod name and one `_<guid>` per
+    /// localized GUID.
+    #[serde(rename = "ModID", default)]
     pub mod_id: String,
     /// `IncompatibleIds`: the original always wrote `[null]`.
-    #[serde(rename = "IncompatibleIds")]
+    #[serde(rename = "IncompatibleIds", default)]
     pub incompatible_ids: Vec<Option<String>>,
     /// `ModDependencies`: always `null` in the original.
-    #[serde(rename = "ModDependencies")]
+    #[serde(rename = "ModDependencies", default)]
     pub mod_dependencies: Option<serde_json::Value>,
+    /// `LoadAfterIds`: mods that must load before this one.
+    #[serde(
+        rename = "LoadAfterIds",
+        default,
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub load_after_ids: Vec<String>,
     /// `Category`: comma-joined `<Template>` values of every asset, or `null`
     /// when the document has no template.
-    #[serde(rename = "Category")]
+    #[serde(rename = "Category", default)]
     pub category: ModInfoLanguageMap<Option<String>>,
     /// `ModName`: the cleaned mod name in all eleven languages.
-    #[serde(rename = "ModName")]
+    #[serde(rename = "ModName", default)]
     pub mod_name: ModInfoLanguageMap<String>,
     /// `Description`: comma-joined localized texts of the localized GUIDs, or
     /// `null` when no GUID has a dictionary text.
-    #[serde(rename = "Description")]
+    #[serde(rename = "Description", default)]
     pub description: ModInfoLanguageMap<Option<String>>,
     /// `KnownIssues`: always `null` in the original.
-    #[serde(rename = "KnownIssues")]
+    #[serde(rename = "KnownIssues", default)]
     pub known_issues: Option<serde_json::Value>,
     /// `DLCDependencies`: always `null` in the original.
-    #[serde(rename = "DLCDependencies")]
+    #[serde(rename = "DLCDependencies", default)]
     pub dlc_dependencies: Option<serde_json::Value>,
     /// `CreatorName`: `$G_MOD_AUTHOR`.
-    #[serde(rename = "CreatorName")]
+    #[serde(rename = "CreatorName", default)]
     pub creator_name: String,
     /// `CreatorContact`: always `null` in the original.
-    #[serde(rename = "CreatorContact")]
+    #[serde(rename = "CreatorContact", default)]
     pub creator_contact: Option<String>,
     /// `Image`: always `null` in the original.
-    #[serde(rename = "Image")]
+    #[serde(rename = "Image", default)]
     pub image: Option<String>,
 }
 
@@ -148,7 +156,7 @@ impl ModInfo {
             .map(serde_json::to_string)
             .collect::<Result<_, _>>()?;
         let field = |name: &str, value: String| format!("\t\"{name}\": {value}");
-        let fields = [
+        let mut fields = vec![
             // Anno 1800, for the mod loader and the tools around it.
             field("Anno", "7".to_owned()),
             field("Version", serde_json::to_string(&self.version)?),
@@ -164,6 +172,14 @@ impl ModInfo {
                 "ModDependencies",
                 serde_json::to_string(&self.mod_dependencies)?,
             ),
+        ];
+        if !self.load_after_ids.is_empty() {
+            fields.push(field(
+                "LoadAfterIds",
+                serde_json::to_string(&self.load_after_ids)?,
+            ));
+        }
+        fields.extend([
             map("Category", &self.category)?,
             map("ModName", &self.mod_name)?,
             map("Description", &self.description)?,
@@ -178,20 +194,20 @@ impl ModInfo {
                 serde_json::to_string(&self.creator_contact)?,
             ),
             field("Image", serde_json::to_string(&self.image)?),
-        ];
+        ]);
         Ok(format!("{{\n{}\n}}\n", fields.join(",\n")).replace('\n', "\r\n"))
     }
 
-    /// Parse a `modinfo.Json` document (used by tests and by the mod manager).
+    /// Parse a `modinfo.json` document (used by tests and by the mod manager).
     pub fn from_json(json: &str) -> Result<Self, ExportError> {
         Ok(serde_json::from_str(json)?)
     }
 }
 
-/// Report of a written `modinfo.Json`.
+/// Report of a written `modinfo.json`.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ModInfoReport {
-    /// Path of the written file (normally `<mod>/modinfo.Json`).
+    /// Path of the written file (normally `<mod>/modinfo.json`).
     pub path: PathBuf,
     /// The serialized metadata.
     pub info: ModInfo,
@@ -200,16 +216,18 @@ pub struct ModInfoReport {
 }
 
 /// Options of the `MAKEJSON` step inside [`build_mod`].
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct ModInfoRequest {
     /// `$MOD`: defaults to the cleaned mod name of the export (without the
     /// sorter prefix), like `$MODNAME` in `SAVEPUBLIC`.
     pub mod_name: Option<String>,
     /// `$G_MOD_AUTHOR`: defaults to [`ExportLayout::author`].
     pub author: Option<String>,
+    /// `ModID` override; defaults to the unique generated ID.
+    pub mod_id: Option<String>,
     /// `Version` field; defaults to [`MODINFO_VERSION`].
     pub version: Option<String>,
-    /// Output file name; defaults to [`MODINFO_FILE_NAME`] (`modinfo.Json`).
+    /// Output file name; defaults to [`MODINFO_FILE_NAME`] (`modinfo.json`).
     pub file_name: Option<String>,
     /// Text dictionary used for the localized GUID scan; defaults to the
     /// dictionary of the [`LanguagesRequest`] (after `OBJTOLANGDICT`), or a
@@ -218,14 +236,74 @@ pub struct ModInfoRequest {
     /// Extra `(GUID, text)` dictionary entries applied before the scan (e.g.
     /// texts added by `ADDGUITEXT` or `SAVETRIGGERS`).
     pub extra_texts: Vec<(String, String)>,
+    /// Explicit `LoadAfterIds` entries merged with the inferred ones.
+    pub load_after_ids: Vec<String>,
+    /// Explicit `ModDependencies` entries merged with the inferred ones.
+    pub mod_dependencies: Vec<String>,
+    /// Infer `LoadAfterIds`/`ModDependencies` from other mods (default true).
+    pub detect_dependencies: bool,
+}
+
+impl Default for ModInfoRequest {
+    fn default() -> Self {
+        Self {
+            mod_name: None,
+            author: None,
+            mod_id: None,
+            version: None,
+            file_name: None,
+            dictionary: None,
+            extra_texts: Vec::new(),
+            load_after_ids: Vec::new(),
+            mod_dependencies: Vec::new(),
+            detect_dependencies: true,
+        }
+    }
 }
 
 /// Default `Version` string of `MAKEJSON` (68448).
-/// The original wrote `"1"`; the mod loader asks for three numbers
-/// (`MAJOR.Minor.patch`) and its checking tools refuse anything else.
+/// The original wrote `"1"`; the port writes three numbers
+/// (`MAJOR.Minor.patch`). Reading accepts two numbers as well, as many real
+/// mods have them.
 pub const MODINFO_VERSION: &str = "1.0.0";
 
-/// Build the `modinfo.Json` model from an `assets.xml` document (`MAKEJSON`,
+/// Whether `version` is a valid modinfo version: three numbers
+/// (`MAJOR.Minor.patch`); two numbers are accepted as well, as many real mods
+/// have them.
+pub(super) fn valid_modinfo_version(version: &str) -> bool {
+    let parts: Vec<&str> = version.split('.').collect();
+    (parts.len() == 2 || parts.len() == 3)
+        && parts
+            .iter()
+            .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))
+}
+
+fn clean_mod_id_part(text: &str) -> String {
+    let mut out = String::new();
+    for letter in text.chars() {
+        if letter.is_ascii_alphanumeric() || letter == '-' {
+            out.push(letter.to_ascii_lowercase());
+        } else if letter == '_' || letter.is_whitespace() {
+            if !out.ends_with('_') && !out.is_empty() {
+                out.push('_');
+            }
+        } else if !out.ends_with('_') && !out.is_empty() {
+            out.push('_');
+        }
+    }
+    out.trim_matches('_').to_owned()
+}
+
+fn fnv1a32(bytes: &[u8]) -> u32 {
+    let mut hash = 0x811c_9dc5u32;
+    for &byte in bytes {
+        hash ^= u32::from(byte);
+        hash = hash.wrapping_mul(0x0100_0193);
+    }
+    hash
+}
+
+/// Build the `modinfo.json` model from an `assets.xml` document (`MAKEJSON`,
 /// 68444–68538).
 ///
 /// The original read `//Standard/GUID` (every `Standard/GUID` descendant, in
@@ -248,7 +326,7 @@ pub fn build_modinfo(
     version: &str,
 ) -> Result<ModInfo, ExportError> {
     let document = Document::parse(assets_xml)?;
-    build_modinfo_from_document(&document, mod_name, author, dictionary, version)
+    build_modinfo_from_document(&document, mod_name, author, dictionary, version, None)
 }
 
 pub(super) fn build_modinfo_from_document(
@@ -257,6 +335,7 @@ pub(super) fn build_modinfo_from_document(
     author: &str,
     dictionary: &GameTextDictionary,
     version: &str,
+    mod_id_override: Option<&str>,
 ) -> Result<ModInfo, ExportError> {
     if document.root_element().is_none() {
         return Err(ExportError::InvalidInput(
@@ -294,13 +373,29 @@ pub(super) fn build_modinfo_from_document(
         ));
     }
 
-    let mut mod_id = String::from("modtool");
+    let overridden = mod_id_override
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .map(str::to_owned);
+    let mut mod_id = overridden.clone().unwrap_or_else(|| {
+        let mut id = String::from("modtool");
+        let clean = clean_mod_id_part(mod_name);
+        if !clean.is_empty() {
+            id.push('_');
+            id.push_str(&clean);
+        } else {
+            id.push_str(&format!("_x{:08x}", fnv1a32(mod_name.as_bytes())));
+        }
+        id
+    });
     let mut description_parts: Vec<String> = Vec::new();
     for guid in &guids {
         let text = dictionary.text_for_id(guid);
         if text != *guid {
-            mod_id.push('_');
-            mod_id.push_str(guid);
+            if overridden.is_none() {
+                mod_id.push('_');
+                mod_id.push_str(guid);
+            }
             description_parts.push(text);
         }
     }
@@ -315,6 +410,7 @@ pub(super) fn build_modinfo_from_document(
         mod_id,
         incompatible_ids: Vec::new(),
         mod_dependencies: None,
+        load_after_ids: Vec::new(),
         category: ModInfoLanguageMap::uniform(category),
         mod_name: ModInfoLanguageMap::uniform(mod_name.to_owned()),
         description: ModInfoLanguageMap::uniform(description),
@@ -326,8 +422,8 @@ pub(super) fn build_modinfo_from_document(
     })
 }
 
-/// Write a `modinfo.Json` into `mod_dir`; the file name must be a single safe
-/// path component (the original concatenated `modinfo.Json` directly).
+/// Write a `modinfo.json` into `mod_dir`; the file name must be a single safe
+/// path component (the original concatenated `modinfo.json` directly).
 pub fn write_modinfo_file(
     mod_dir: &Path,
     info: &ModInfo,

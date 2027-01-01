@@ -232,7 +232,7 @@ fn check_mod_folder_applies_modinfo_modops_and_guid_rules() {
     write_mod(
         &broken,
         Some(
-            r#"{"Version":"1.0","ModID":"x","Category":{"English":"A"},"ModName":{"English":"B"},"FutureField":1}"#,
+            r#"{"Version":"1","ModID":"x","Category":{"English":"A"},"ModName":{"English":"B"},"FutureField":1}"#,
         ),
         "<ModOps></ModOps>",
     );
@@ -410,6 +410,113 @@ fn check_reports_2026_warnings_without_failing() {
             .findings
             .iter()
             .all(|finding| finding.severity == CheckSeverity::Warning)
+    );
+}
+
+#[test]
+fn check_reads_modinfo_jsonc_with_comments() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("JsoncMod");
+    let assets = root.join(ASSETS_XML_RELATIVE_PATH);
+    fs::create_dir_all(assets.parent().unwrap()).unwrap();
+    fs::write(&assets, "<ModOps></ModOps>").unwrap();
+    let jsonc = r#"{
+        // line comment with "quotes" and /* not a block start */
+        "Version": "1.0.0", /* block comment with " and // inside */
+        "ModID": "jsonc-mod-vadim",
+        "Category": {"English": "Items // not a comment"},
+        "ModName": {"English": "JSONC Mod /* kept */"},
+        "Description": {"English": "says \"//\" and /* */ stays"}
+    }"#;
+    fs::write(root.join("modinfo.jsonc"), jsonc).unwrap();
+    let report = check_mod_path(&root, None);
+    let info = report.modinfo.as_ref().expect("modinfo.jsonc is read");
+    assert_eq!(info.mod_id, "jsonc-mod-vadim");
+    assert_eq!(info.category.english_text(), Some("Items // not a comment"));
+    assert_eq!(info.mod_name.english_text(), Some("JSONC Mod /* kept */"));
+    assert_eq!(
+        info.description
+            .as_ref()
+            .and_then(|text| text.english_text()),
+        Some("says \"//\" and /* */ stays")
+    );
+    assert_eq!(
+        report
+            .modinfo_path
+            .as_ref()
+            .and_then(|path| path.file_name())
+            .map(|name| name.to_string_lossy().into_owned()),
+        Some("modinfo.jsonc".to_string())
+    );
+    assert!(
+        !report
+            .findings
+            .iter()
+            .any(|finding| finding.code == "modinfo_missing" || finding.code == "modinfo_invalid"),
+        "{:?}",
+        report.findings
+    );
+    assert!(
+        report
+            .findings
+            .iter()
+            .all(|finding| finding.code != "modinfo_invalid")
+    );
+
+    // Direct file path to modinfo.jsonc works too.
+    let direct = check_mod_path(&root.join("modinfo.jsonc"), None);
+    assert_eq!(direct.root, root);
+    assert!(direct.modinfo.is_some(), "{:?}", direct.findings);
+    assert_eq!(
+        direct.modinfo.as_ref().map(|info| info.mod_id.as_str()),
+        Some("jsonc-mod-vadim")
+    );
+
+    // modinfo.jsonc is preferred over modinfo.json (case-insensitive).
+    let both = temp.path().join("BothMod");
+    let both_assets = both.join(ASSETS_XML_RELATIVE_PATH);
+    fs::create_dir_all(both_assets.parent().unwrap()).unwrap();
+    fs::write(&both_assets, "<ModOps></ModOps>").unwrap();
+    fs::write(
+        both.join("modinfo.json"),
+        r#"{"Version":"1.0.0","ModID":"from-json","Category":{"English":"Items"},"ModName":{"English":"JSON"}}"#,
+    )
+    .unwrap();
+    fs::write(
+        both.join("modinfo.jsonc"),
+        "// comment\n{\"Version\":\"1.0.0\",\"ModID\":\"from-jsonc\",\"Category\":{\"English\":\"Items\"},\"ModName\":{\"English\":\"JSONC\"}}",
+    )
+    .unwrap();
+    let report = check_mod_path(&both, None);
+    assert_eq!(
+        report.modinfo.as_ref().map(|info| info.mod_id.as_str()),
+        Some("from-jsonc")
+    );
+    assert!(report.modinfo_path.as_ref().is_some_and(|path| {
+        path.file_name()
+            .is_some_and(|name| name.eq_ignore_ascii_case("modinfo.jsonc"))
+    }));
+
+    // Upper-case file names are found case-insensitively.
+    let upper = temp.path().join("UpperMod");
+    let upper_assets = upper.join(ASSETS_XML_RELATIVE_PATH);
+    fs::create_dir_all(upper_assets.parent().unwrap()).unwrap();
+    fs::write(&upper_assets, "<ModOps></ModOps>").unwrap();
+    fs::write(
+        upper.join("MODINFO.JSON"),
+        r#"{"Version":"1.0.0","ModID":"upper-mod","Category":{"English":"Items"},"ModName":{"English":"Upper"}}"#,
+    )
+    .unwrap();
+    let report = check_mod_path(&upper, None);
+    assert_eq!(
+        report.modinfo.as_ref().map(|info| info.mod_id.as_str()),
+        Some("upper-mod")
+    );
+    assert!(
+        !report
+            .findings
+            .iter()
+            .any(|finding| finding.code == "modinfo_missing")
     );
 }
 
@@ -781,6 +888,76 @@ fn check_modops_malformed_xml_and_invalid_modop_are_warnings() {
     );
     assert!(!report.complete);
     assert!(report.skipped.iter().any(|reason| reason.contains("xml")));
+}
+
+#[test]
+fn check_reports_unknown_language_as_warning() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("UnknownLangMod");
+    let modinfo = r#"{"Anno":7,"Version":"1.0.0","ModID":"unknown-lang-vadim","Category":{"English":"Items"},"ModName":{"English":"Unknown Lang","Klingon":"Qapla'"}}"#;
+    write_mod(&root, Some(modinfo), "<ModOps></ModOps>");
+    let report = check_mod_path(&root, None);
+    assert!(report.is_ok(), "{:?}", report.findings);
+    let unknown: Vec<_> = report
+        .findings
+        .iter()
+        .filter(|finding| {
+            finding.code == "modinfo_unknown_field" && finding.severity == CheckSeverity::Warning
+        })
+        .collect();
+    assert_eq!(unknown.len(), 1, "{:?}", report.findings);
+    assert!(
+        unknown[0].message.contains("Klingon") && unknown[0].message.contains("ModName"),
+        "{}",
+        unknown[0].message
+    );
+    assert!(
+        !report
+            .findings
+            .iter()
+            .any(|finding| finding.code == "modinfo_invalid"),
+        "{:?}",
+        report.findings
+    );
+
+    // Strict ModInfo::validate still rejects the unknown language key.
+    let info = ModInfo::from_json_str(modinfo).unwrap();
+    assert_eq!(
+        info.validate(),
+        Err(modtool_mods::ModInfoError::UnknownLanguage {
+            field: "ModName",
+            key: "Klingon".into(),
+        })
+    );
+}
+
+#[test]
+fn check_reports_unknown_language_and_a_second_fault() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("UnknownLangAndEmptyLoadAfter");
+    let modinfo = r#"{"Anno":7,"Version":"1.0.0","ModID":"unknown-lang-second","Category":{"English":"Items"},"ModName":{"English":"Unknown Lang","Klingon":"Qapla'"},"LoadAfterIds":[""]}"#;
+    write_mod(&root, Some(modinfo), "<ModOps></ModOps>");
+    let report = check_mod_path(&root, None);
+    assert!(!report.is_ok(), "{:?}", report.findings);
+    assert!(
+        report.findings.iter().any(|finding| {
+            finding.code == "modinfo_unknown_field"
+                && finding.severity == CheckSeverity::Warning
+                && finding.message.contains("Klingon")
+                && finding.message.contains("ModName")
+        }),
+        "{:?}",
+        report.findings
+    );
+    assert!(
+        report.findings.iter().any(|finding| {
+            finding.code == "modinfo_invalid"
+                && finding.severity == CheckSeverity::Error
+                && finding.message.contains("LoadAfterIds")
+        }),
+        "{:?}",
+        report.findings
+    );
 }
 
 #[test]

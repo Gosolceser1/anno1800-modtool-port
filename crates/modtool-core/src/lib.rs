@@ -8,6 +8,7 @@
 pub mod asset_xml;
 pub mod autoit;
 pub mod files;
+pub mod game_text;
 pub mod hash;
 pub mod manifest;
 pub mod modop_type;

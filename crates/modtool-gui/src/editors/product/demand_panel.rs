@@ -2,6 +2,20 @@
 
 use super::*;
 
+/// `SHOWINFOMSG("", "err: saveDemandValues() " & $SFILE)` (50100): the
+/// original's first line, then the file and reason of the port error.
+fn save_demand_error_notice(error: &str) -> String {
+    let detail = error
+        .strip_prefix("err: saveDemandValues()")
+        .unwrap_or(error)
+        .trim_start_matches([':', ' ']);
+    if detail.is_empty() {
+        "err: saveDemandValues()".to_owned()
+    } else {
+        format!("err: saveDemandValues()\r\n{detail}")
+    }
+}
+
 impl ProductApp {
     /// `LOADPRODUCTXML` → `REFRESHDEMAND(0)` (50421) + `REFRESHDEMANDVALUES`
     /// (50199–50270): rebuild the demand editor for the current model.
@@ -152,14 +166,35 @@ impl ProductApp {
 
     /// `SAVEDEMANDVALUES` (50093): store the values and show the new sums.
     pub(super) fn save_demand_values(&mut self) {
-        let Some(demand) = self.demand.as_mut() else {
-            return;
+        let result = {
+            let Some(demand) = self.demand.as_mut() else {
+                return;
+            };
+            demand.save_demand_values()
         };
-        // Fails without a selected population.
-        let Ok(report) = demand.save_demand_values() else {
-            return;
+        let report = match result {
+            Ok(report) => report,
+            Err(error) => {
+                // 50099-50101: the original names the file it could not open.
+                let show = self.demand.as_ref().is_some_and(|demand| {
+                    demand.selected_population().is_some()
+                        && !demand.product_guid().trim().is_empty()
+                });
+                if show {
+                    self.messages.info(
+                        self.form.hwnd,
+                        &save_demand_error_notice(&error),
+                        0,
+                        demand::COL_BACKCOLOR as u32,
+                    );
+                }
+                return;
+            }
         };
-        let colour = demand.amount_colour();
+        let colour = self
+            .demand
+            .as_ref()
+            .map_or(demand::COL_BACKCOLOR, |demand| demand.amount_colour());
         let form = &self.form;
         form.set_text("$PRODPOPLABELS[0]", &report.category.label(self.lang));
         form.set_bk_color_var("$PRODPOPVALUES[1]", Some(colour as u32));

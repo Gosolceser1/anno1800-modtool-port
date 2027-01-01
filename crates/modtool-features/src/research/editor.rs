@@ -164,7 +164,7 @@ impl ResearchEditor {
                             })
                     })
                     .collect();
-                files.sort();
+                modtool_core::files::sort_paths_as_windows(&mut files);
                 for file in files {
                     let Some(name) = file.file_name() else {
                         continue;
@@ -201,7 +201,7 @@ impl ResearchEditor {
                             })
                     })
                     .collect();
-                files.sort();
+                modtool_core::files::sort_paths_as_windows(&mut files);
                 for file in files {
                     fs::remove_file(&file).map_err(|source| io_error(&file, source))?;
                     report.removed_files.push(file);

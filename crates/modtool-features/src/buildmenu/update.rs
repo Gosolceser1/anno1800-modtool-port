@@ -149,7 +149,7 @@ pub fn update_build_menus_with_progress(
                     .filter(modtool_core::files::is_dir)
                     .filter_map(|entry| entry.file_name().into_string().ok())
                     .collect();
-                crate::modmanager::sort_names(&mut names);
+                modtool_core::files::sort_names_as_windows(&mut names);
                 candidates = names;
             }
             Err(error) => add_warning(

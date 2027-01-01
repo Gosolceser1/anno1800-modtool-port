@@ -224,7 +224,7 @@ impl Resources {
                         .is_some_and(|file| file.to_string_lossy().to_lowercase() == key)
             })
             .collect();
-        matches.sort();
+        modtool_core::files::sort_paths_as_windows(&mut matches);
         matches.into_iter().next()
     }
 
@@ -546,5 +546,20 @@ mod tests {
         let text = |lang| res.load_texts(lang).unwrap().text_for_id("1");
         assert_eq!(text(Lang::Polish), "Zboze");
         assert_eq!(text(Lang::Korean), "Grain");
+    }
+
+    #[test]
+    fn fallback_scan_sorts_like_windows_folder() {
+        let names = ["-m", "1", "a", "B1", "b10", "b9", "k", "_u"];
+        let mut paths: Vec<PathBuf> = names
+            .iter()
+            .map(|name| Path::new("res").join(name))
+            .collect();
+        modtool_core::files::sort_paths_as_windows(&mut paths);
+        let sorted: Vec<&str> = paths
+            .iter()
+            .filter_map(|path| path.file_name().and_then(|name| name.to_str()))
+            .collect();
+        assert_eq!(sorted, names);
     }
 }

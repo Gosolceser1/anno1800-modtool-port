@@ -90,3 +90,53 @@ pub const FORMS: &[FormSpec] = &[
 pub fn form(id: &str) -> Option<&'static FormSpec> {
     FORMS.iter().find(|form| form.id == id)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::public::PUBLIC_CONTROLS;
+    use crate::ui::form::Kind;
+
+    /// 74768–74770: the original creates the checkbox and then repeats the two lines that gave
+    /// the button above it (74765–74767) its picture and its tip "Scroll down".
+    #[test]
+    fn the_power_checkbox_of_the_shipyard_has_no_tip_of_the_scroll_button() {
+        let power = PUBLIC_CONTROLS
+            .iter()
+            .find(|control| control.var == "$CNEEDSPOWER")
+            .expect("the checkbox of the shipyard");
+        assert_eq!(power.kind, Kind::Checkbox);
+        assert_eq!(power.text_en, "Electricity mandatory");
+        assert_eq!(
+            (power.tooltip_key, power.tooltip_en, power.tooltip_de),
+            ("", "", "")
+        );
+        assert_eq!((power.image, power.images), ("", &[][..]));
+    }
+
+    /// 61976, 61999, 62054, 62083: the original writes the column heads of these four lists in
+    /// German and hands them to no translation, so every language sees "Produkt" and "Menge".
+    #[test]
+    fn the_lists_of_the_item_window_have_english_heads_outside_german() {
+        use crate::ui::form::Lang;
+        let heads = [
+            (
+                "$LGUILDHOUSEACTIONS",
+                "Product|Ratio|ID",
+                "Produkt|Ratio|ID",
+            ),
+            ("$LCRAFTITEMS", "Object|Amount|ID", "Objekt|Menge|ID"),
+            ("$LPASSIVELIST", "Product|ID", "Produkt|ID"),
+            ("$LRESIDENTBONUS", "Product|.|.", "Produkt|.|."),
+        ];
+        for (var, english, german) in heads {
+            let list = super::item::ITEM_CONTROLS
+                .iter()
+                .find(|control| control.var == var)
+                .unwrap_or_else(|| panic!("{var}"));
+            assert_eq!(list.kind, Kind::ListView, "{var}");
+            assert_eq!(list.text(Lang::English), english, "{var}");
+            assert_eq!(list.text(Lang::Russian), english, "{var}");
+            assert_eq!(list.text(Lang::German), german, "{var}");
+        }
+    }
+}
