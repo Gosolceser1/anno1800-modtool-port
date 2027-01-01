@@ -23,7 +23,9 @@ use std::time::{Duration, Instant};
 use modtool_anno::splitter::serialize_asset_xml;
 use modtool_core::asset_xml::Document;
 use modtool_core::autoit::autoit_int;
-use modtool_features::editors::{get_max_res, get_max_res_for_population, refresh_tab_residents};
+use modtool_features::editors::{
+    MaxResError, get_max_res_for_population, refresh_tab_residents, try_get_max_res,
+};
 use modtool_features::export::{ExportRequest, ModToolData, product_icon_filename};
 use modtool_features::item::{
     ITEM_ANCHOR_GUID, ItemModel, OriginRow, item_handle_calc, read_reward_pool_items,
@@ -50,6 +52,7 @@ use crate::program::app::{APP_TITLE, EditorKind, LaunchOptions, open_external_xm
 use crate::program::resources::Resources;
 use crate::tables::item::{ITEM_MENUS, ITEM_WINDOW};
 use crate::ui::form::{COL_BACKCOLOR, Kind, Lang, translate};
+use crate::ui::messages::Messages;
 use crate::ui::native::{
     CreateOptions, NativeForm, UiEvent, drain_events, message_box, pump_messages, status,
 };
@@ -142,6 +145,11 @@ pub struct ItemApp {
     picker_seam: PickerSeam,
     quick_root_override: Option<PathBuf>,
     export_root_override: Option<PathBuf>,
+    /// Tests: `Temp/Population` replaced by a folder of the test.
+    population_root_override: Option<PathBuf>,
+    messages: Messages,
+    /// Notices during the quiet load at the start are kept back.
+    notices_ready: bool,
     last_create_request: Option<crate::windows::createmod_ui::CreateModRequest>,
     allocator: Option<GuidAllocator>,
     quit: bool,
@@ -196,6 +204,8 @@ impl ItemApp {
             },
         )?;
         let allocator = crate::data::guid_allocator::guid_allocator_from_options(&opts)?;
+        let silent = opts.auto_close_ms.is_some() || opts.exit_after_bind;
+        let messages = Messages::new(&resources, lang, silent);
         let mut app = Self {
             opts,
             resources,
@@ -217,6 +227,9 @@ impl ItemApp {
             picker_seam: PickerSeam::default(),
             quick_root_override: None,
             export_root_override: None,
+            population_root_override: None,
+            messages,
+            notices_ready: false,
             last_create_request: None,
             allocator,
             quit: false,
@@ -338,6 +351,9 @@ impl ItemApp {
             .map(|ms| self.started + Duration::from_millis(ms));
         loop {
             self.poll_loader();
+            if self.bound_once {
+                self.notices_ready = true;
+            }
             let bound = self.opts.exit_after_bind && self.bound_once;
             if self.quit || bound || deadline.is_some_and(|deadline| Instant::now() >= deadline) {
                 break;

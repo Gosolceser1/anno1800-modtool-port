@@ -20,7 +20,7 @@ use windows_sys::Win32::Foundation::HWND;
 
 use crate::data::packaging::{ASSETS_XML_RELATIVE_PATH, sanitize_mod_folder_name};
 use crate::program::resources::Resources;
-use crate::ui::form::{COL_BLUE, COL_RED, ControlSpec, Lang, translate};
+use crate::ui::form::{COL_BACKCOLOR, COL_BLUE, COL_RED, ControlSpec, Lang, translate};
 use crate::ui::messages::Messages;
 use crate::ui::native::{CreateOptions, NativeForm, UiEvent, status};
 use crate::ui::tool_dialog::{EN_CHANGE, ToolDialog, run};
@@ -336,12 +336,12 @@ impl<'a> ExportWindow<'a> {
         {
             forget_object(&export.layout, guid);
         }
-        let saved = match build_mod(&export) {
+        let mut saved = match build_mod(&export) {
             Ok(saved) => saved,
             Err(error) => return self.failed(&error.to_string()),
         };
         self.messages.hide();
-        let mut warnings = saved.warnings;
+        let mut warnings = std::mem::take(&mut saved.warnings);
         let install = self.form.is_checked(INSTALL);
         if install {
             // AUTOINSTALL (54390)
@@ -350,12 +350,13 @@ impl<'a> ExportWindow<'a> {
                 self.messages
                     .info(self.parent, "MOD installed.", 1000, COL_BLUE);
             } else {
-                warnings.extend(saved.install_error);
+                warnings.extend(saved.install_error.take());
                 status(&translate(self.lang, "MOD NOT installed."), 2000);
                 self.messages
                     .info(self.parent, "Error installing MOD!", 1600, COL_RED);
             }
         }
+        report_missing_factory_icon(&export, &saved, &mut self.messages, self.parent);
         for warning in &warnings {
             eprintln!("warning: {warning}");
         }
@@ -377,6 +378,40 @@ impl<'a> ExportWindow<'a> {
         self.form.show();
         self.messages.error(self.form.hwnd, error);
         false
+    }
+}
+
+/// `ADDICON($CG, $CURRENTICON, 1, 1)` (53725, 60678): after a factory save
+/// the chain icon has to be in the preview cache. The original told the user
+/// when it was missing and went on.
+fn report_missing_factory_icon(
+    export: &ExportRequest,
+    saved: &modtool_features::export::ExportResult,
+    messages: &mut Messages,
+    parent: HWND,
+) {
+    if export.editor != LegacyEditor::Factory || !saved.created {
+        return;
+    }
+    let chain = saved
+        .rendered
+        .modtool
+        .production_chain
+        .as_deref()
+        .unwrap_or_default();
+    if chain.is_empty() || modtool_core::autoit::autoit_int(chain) == 0 {
+        return;
+    }
+    let icon = export
+        .layout
+        .modgraphics_dir()
+        .join("data")
+        .join("modgraphics")
+        .join("icons")
+        .join(format!("icon_{}.png", saved.plan.icon_name));
+    if !icon.is_file() {
+        let text = format!("Error: File not found: \r\n{chain}\r\n{}", icon.display());
+        messages.info(parent, &text, 0, COL_BACKCOLOR);
     }
 }
 
@@ -625,8 +660,47 @@ mod tests {
     }
 
     #[test]
+    fn factory_save_without_icon_file_reports_it_and_continues() {
+        let folders = Folders::new();
+        let request = folders.request();
+        let mut window = folders.window(&request);
+        assert!(window.click_on(SAVE));
+        assert!(window.result.is_some(), "the save continues like ADDICON");
+        let icon = folders
+            .path("app")
+            .join("modgraphics")
+            .join("data")
+            .join("modgraphics")
+            .join("icons")
+            .join("icon_my_mill.png");
+        let notice = format!(
+            "Error: File not found: \r\n1400001000\r\n{}",
+            icon.display()
+        );
+        let history = window.messages.history();
+        let notices: Vec<&String> = history
+            .iter()
+            .filter(|text| text.starts_with("Error: File not found:"))
+            .collect();
+        assert_eq!(notices.len(), 1, "{history:?}");
+        assert_eq!(notices[0], &notice);
+        assert_eq!(history.last(), Some(&notice));
+    }
+
+    #[test]
     fn a_mod_is_saved_installed_and_replaced() {
         let folders = Folders::new();
+        let missing_icon = format!(
+            "Error: File not found: \r\n1400001000\r\n{}",
+            folders
+                .path("app")
+                .join("modgraphics")
+                .join("data")
+                .join("modgraphics")
+                .join("icons")
+                .join("icon_my_mill.png")
+                .display()
+        );
         let model = "app/modgraphics/data/graphics/mill/mill";
         folders.write(&format!("{model}.cfg"), "<Model></Model>");
         folders.write(&format!("{model}.ifo"), "<Info></Info>");
@@ -641,7 +715,10 @@ mod tests {
         });
         then_click("$_OK");
         assert!(window.click_on(SAVE));
-        assert_eq!(window.messages.history(), ["Saving...", "MOD installed."]);
+        assert_eq!(
+            window.messages.history(),
+            ["Saving...", "MOD installed.", missing_icon.as_str()]
+        );
         let result = window.result.take().expect("saved");
         assert_eq!(result.folder_name, "_my_mill_aw");
         assert!(result.auto_install_models);
@@ -675,7 +752,13 @@ mod tests {
         let result = window.result.take().expect("saved");
         assert!(!result.mod_dir.join("old.txt").exists());
         assert!(!folders.path(&object).exists());
-        assert_eq!(window.messages.last(), Some("Error installing MOD!"));
+        assert!(
+            window
+                .messages
+                .history()
+                .contains(&"Error installing MOD!".to_owned())
+        );
+        assert_eq!(window.messages.last(), Some(missing_icon.as_str()));
 
         // Without installing there is no second message.
         let mut window = folders.window(&request);
@@ -683,7 +766,10 @@ mod tests {
         window.form.set_checked(INSTALL, false);
         window.click_on(INSTALL);
         assert!(window.click_on(SAVE));
-        assert_eq!(window.messages.history(), ["Saving..."]);
+        assert_eq!(
+            window.messages.history(),
+            ["Saving...", missing_icon.as_str()]
+        );
         assert!(folders.path("app/new_mods/_other/modtool.tag").is_file());
     }
 }

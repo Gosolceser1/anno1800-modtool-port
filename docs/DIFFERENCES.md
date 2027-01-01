@@ -223,3 +223,9 @@ original that would lose work or show something wrong. Numbers are lines of
 
 - Help pages without an English version show the German one.
 - The help uses the Windows browser control. "Back" can lose the chapter.
+
+- Build menu windows: a menu whose asset has a BuildingList but no `Standard/IconFilename` shows an "Error" / "IconFilename" notice (one box, the two texts on two lines) and stops loading; the original showed the same two texts as header and body (75331).
+- A factory save whose production-chain icon file is missing says "Error: File not found: " with the chain GUID and icon path once after the export, like `ADDICON` with `$VB=1`; it is a port notice with one OK button instead of the original native OK/Cancel message box and the save goes on (60678-60687, 53725).
+- Item editor: when a target's population file cannot be read, one notice says `File error` with the file and reason; the original showed one box per target (`SHOWINFOMSG("File error", $WFILE)`) [73077].
+- Item editor: when a target's population file is not XML or has no `ResidentMax`, one notice says `XML File error` with the file and reason; the original showed one box per target (`SHOWINFOMSG("XML File error", $WFILE)`) [73083].
+- Product editor: when saving the demand values fails, one notice shows the original first line `err: saveDemandValues()` and the file and reason on a second line; the original showed the file on one line and only when `Temp\Population\000000 [Demands].xml` could not be opened (50097-50101).

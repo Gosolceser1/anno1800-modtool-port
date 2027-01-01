@@ -273,50 +273,139 @@ fn first_resident_max(doc: &Document, modop: NodeId) -> Option<String> {
         .map(|text| text.trim().to_owned())
 }
 
+/// Why `GETMAXRES` could not read a population file: an unreadable file
+/// (`SHOWINFOMSG("File error", $WFILE)`, 73077) or a file that is not XML /
+/// has no `ResidentMax` (`SHOWINFOMSG("XML File error", $WFILE)`, 73083).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MaxResError {
+    /// The file could not be read.
+    File {
+        /// The file that was tried.
+        path: PathBuf,
+        /// OS error or rejected name.
+        reason: String,
+    },
+    /// The document is not XML or has no `ResidentMax` element.
+    Xml {
+        /// The file that was tried.
+        path: PathBuf,
+        /// Parse error or missing element.
+        reason: String,
+    },
+}
+
+impl MaxResError {
+    /// Headline of the original message (73077 or 73083).
+    pub fn headline(&self) -> &'static str {
+        match self {
+            Self::File { .. } => "File error",
+            Self::Xml { .. } => "XML File error",
+        }
+    }
+
+    /// The file named in the message.
+    pub fn path(&self) -> &Path {
+        match self {
+            Self::File { path, .. } | Self::Xml { path, .. } => path,
+        }
+    }
+
+    /// What went wrong with the file, shown after the path.
+    pub fn reason(&self) -> &str {
+        match self {
+            Self::File { reason, .. } | Self::Xml { reason, .. } => reason,
+        }
+    }
+
+    /// Text of one notice: the original headline, the file and the reason.
+    pub fn notice(&self) -> String {
+        format!(
+            "{}\n{}: {}",
+            self.headline(),
+            self.path().display(),
+            self.reason()
+        )
+    }
+}
+
+fn max_res_xml_text(xml: &str) -> Result<Option<String>, XmlError> {
+    let document = Document::parse(xml)?;
+    let root = document.root();
+    if document.name(root) == Some("ModOp")
+        && let Some(text) = first_resident_max(&document, root)
+    {
+        return Ok(Some(text));
+    }
+    for modop in document.descendants_named(root, "ModOp") {
+        if let Some(text) = first_resident_max(&document, modop) {
+            return Ok(Some(text));
+        }
+    }
+    Ok(None)
+}
+
 /// `GETMAXRES($POPNUM)` XML part (62962–62970): text of the first
 /// `//ModOp/ResidentMax` element parsed with AutoIt `Int()` semantics
 /// (`0` when the document is invalid, the node is absent or the text is not
 /// numeric — the legacy returned `0` when `_XMLGETVALUEFILE` did not return an
 /// array, otherwise the raw string).
 pub fn get_max_res_xml(xml: &str) -> i64 {
-    let Ok(document) = Document::parse(xml) else {
-        return 0;
+    max_res_xml_text(xml)
+        .ok()
+        .flatten()
+        .map_or(0, |text| autoit_int(&text))
+}
+
+/// `GETMAXRES($POPNUM)` file part (62962–62970) with the failure kept:
+/// `File` when the file cannot be read (73077), `Xml` when it is not XML or
+/// has no `ResidentMax` (73083). Names that are not one portable path
+/// component (traversal rejected) are a `File` error. Read-only.
+pub fn try_get_max_res(population_dir: &Path, population_file: &str) -> Result<i64, MaxResError> {
+    let file = population_file.trim();
+    let path = population_dir.join(file);
+    if file.is_empty() {
+        return Err(MaxResError::File {
+            path,
+            reason: "empty file name".to_owned(),
+        });
+    }
+    let Ok(relative) = SafeRelativePath::parse(file) else {
+        return Err(MaxResError::File {
+            path,
+            reason: "not a safe relative path".to_owned(),
+        });
     };
-    let root = document.root();
-    if document.name(root) == Some("ModOp")
-        && let Some(text) = first_resident_max(&document, root)
-    {
-        return autoit_int(&text);
+    if relative.components().len() != 1 {
+        return Err(MaxResError::File {
+            path,
+            reason: "must be a single file name".to_owned(),
+        });
     }
-    for modop in document.descendants_named(root, "ModOp") {
-        if let Some(text) = first_resident_max(&document, modop) {
-            return autoit_int(&text);
-        }
-    }
-    0
+    let bytes = fs::read(&path).map_err(|error| MaxResError::File {
+        path: path.clone(),
+        reason: error.to_string(),
+    })?;
+    let xml = String::from_utf8_lossy(&bytes);
+    let text = max_res_xml_text(&xml)
+        .map_err(|error| MaxResError::Xml {
+            path: path.clone(),
+            reason: format!("not well-formed XML: {error}"),
+        })?
+        .ok_or_else(|| MaxResError::Xml {
+            path: path.clone(),
+            reason: "no ResidentMax element".to_owned(),
+        })?;
+    Ok(autoit_int(&text))
 }
 
 /// `GETMAXRES($POPNUM)` file part (62962–62970): reads
 /// `<population_dir>/<population_file>` (normally `<Temp>/Population/<file>`,
 /// `$APPTEMP & "Population\" & $FRESIDENTS[$POPNUM]`) and returns
 /// [`get_max_res_xml`]. Missing files, unreadable files and names that are
-/// not one portable path component (traversal rejected) return `0`. Read-only.
+/// not one portable path component (traversal rejected) return `0`; use
+/// [`try_get_max_res`] to tell those cases apart. Read-only.
 pub fn get_max_res(population_dir: &Path, population_file: &str) -> i64 {
-    let file = population_file.trim();
-    if file.is_empty() {
-        return 0;
-    }
-    let Ok(relative) = SafeRelativePath::parse(file) else {
-        return 0;
-    };
-    if relative.components().len() != 1 {
-        return 0;
-    }
-    let path = population_dir.join(file);
-    let Ok(bytes) = fs::read(&path) else {
-        return 0;
-    };
-    get_max_res_xml(&String::from_utf8_lossy(&bytes))
+    try_get_max_res(population_dir, population_file).unwrap_or(0)
 }
 
 /// `GETMAXRES($POPNUM)` (62962–62970) with `$FRESIDENTS[$POPNUM]` (39102);

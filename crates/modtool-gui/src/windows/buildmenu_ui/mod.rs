@@ -36,6 +36,7 @@ use crate::editors::trigger_state::TriggerState;
 use crate::program::resources::Resources;
 use crate::tables;
 use crate::ui::form::translate;
+use crate::ui::messages::Messages;
 use crate::ui::native::{
     CreateOptions, ModalParentGuard, NativeForm, UiEvent, pump_modal_messages, test_popup_ms,
 };
@@ -95,7 +96,7 @@ pub(crate) fn open_custom_window(
     let Some(context) = BuildMenuContext::new(objects, allocator) else {
         return false;
     };
-    match CustomWindow::open(context, parent, options) {
+    match CustomWindow::open(context, parent, options, false) {
         Ok(Some(mut window)) => {
             window.run(parent);
             window.changed
@@ -170,6 +171,7 @@ fn tile_number(name: &str) -> Option<usize> {
 
 pub struct CustomWindow<'a> {
     pub form: NativeForm,
+    pub messages: Messages,
     context: BuildMenuContext<'a>,
     options: CustomWindowOptions,
     /// `$CGUID` with its name and icon.
@@ -190,10 +192,12 @@ pub struct CustomWindow<'a> {
 
 impl<'a> CustomWindow<'a> {
     /// `None` when the object to start with was not exported yet.
+    /// `silent` records messages instead of showing them (tests).
     pub fn open(
         context: BuildMenuContext<'a>,
         parent: HWND,
         options: CustomWindowOptions,
+        silent: bool,
     ) -> Result<Option<Self>, String> {
         buildmenu::create_custom_mod(&context.layout, options.kind)
             .map_err(|error| error.to_string())?;
@@ -201,8 +205,11 @@ impl<'a> CustomWindow<'a> {
             CustomAssetKind::Menu => "F58",
             CustomAssetKind::Chain => "F59",
         };
+        let form = create_form(id, parent, &context.objects)?;
+        let messages = Messages::new(context.objects.resources, context.objects.lang, silent);
         let mut window = Self {
-            form: create_form(id, parent, &context.objects)?,
+            form,
+            messages,
             context,
             options,
             guid: String::new(),
@@ -317,9 +324,18 @@ impl<'a> CustomWindow<'a> {
     /// `NEWMENUBTN_LOAD` (75315) / `NEWPRODCHAIN_LOAD` (75354)
     fn load(&mut self, guid: &str) -> bool {
         let objects = self.context.object(guid);
+        let mut missing_icon = false;
         let found = match self.options.kind {
-            CustomAssetKind::Menu => buildmenu::new_menu_btn_load(objects, guid, &mut self.tiles)
-                .is_ok_and(|menu| menu.loaded_guid.is_some()),
+            CustomAssetKind::Menu => {
+                match buildmenu::new_menu_btn_load(objects, guid, &mut self.tiles) {
+                    Ok(menu) if menu.loaded_guid.is_some() => true,
+                    Ok(menu) => {
+                        missing_icon = menu.missing_icon_filename;
+                        false
+                    }
+                    Err(_) => false,
+                }
+            }
             CustomAssetKind::Chain => match buildmenu::new_prodchain_load(objects, guid) {
                 Ok(chain) if chain.loaded_guid.is_some() => {
                     self.tiers = chain.slots;
@@ -328,6 +344,10 @@ impl<'a> CustomWindow<'a> {
                 _ => false,
             },
         };
+        if missing_icon {
+            // `NEWMENUBTN_LOAD` 75329-75333: SHOWINFOMSG("Error", "IconFilename").
+            self.messages.error(self.form.hwnd, "Error\r\nIconFilename");
+        }
         if found {
             self.guid = guid.to_owned();
             self.name = self.context.text(guid);
@@ -615,9 +635,8 @@ impl<'a> CustomWindow<'a> {
             .filter(|text| !text.is_empty())
     }
 
-    fn message(&self, text: &str, ms: u32, color: u32) {
-        let resources = self.context.objects.resources;
-        show_message(self.form.hwnd, resources, "", &self.gt(text), ms, color);
+    fn message(&mut self, text: &str, ms: u32, color: u32) {
+        self.messages.info(self.form.hwnd, text, ms, color);
     }
 
     /// `icon_item.png`, copied to where the pictures of the mods are: an icon

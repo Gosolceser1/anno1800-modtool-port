@@ -820,3 +820,60 @@ fn triggers_quick_files_and_other_editors() {
     assert_eq!(app.run_loop(), Some(EditorKind::Farm));
     assert_eq!(take_pending_load_guid().as_deref(), Some("1010262"));
 }
+
+/// 73077/73083: a target whose population file cannot be read or parsed is named once per refresh.
+#[test]
+fn resident_population_file_errors_are_shown_as_one_notice() {
+    let Some(mut app) = open(DEFAULT_ITEM_GUID, None) else {
+        return;
+    };
+    let folder = tempfile::tempdir().expect("temp folder");
+    let population = folder.path().join("Population");
+    fs::create_dir_all(&population).expect("folder");
+    app.test_set_population_root(&population);
+    app.test_click("$BTCLEARTARGET");
+    assert_eq!(app.test_messages().history().len(), 0);
+    app.test_set_picker_result("1010344");
+    app.test_click("$BTADDTARGETGROUP");
+    let history = app.test_messages().history();
+    assert_eq!(history.len(), 1, "{history:?}");
+    assert!(history[0].starts_with("File error\n"), "{history:?}");
+    assert!(
+        history[0].contains("1010344 [Arbeiterhaus].xml"),
+        "{history:?}"
+    );
+    check_texts(&app, &[("$IBASE", "0")]);
+
+    let worker = population.join("1010344 [Arbeiterhaus].xml");
+    fs::write(&worker, "not xml").expect("file");
+    app.test_click("$BTCLEARTARGET");
+    app.test_set_picker_result("1010344");
+    app.test_click("$BTADDTARGETGROUP");
+    let history = app.test_messages().history();
+    assert_eq!(history.len(), 2, "{history:?}");
+    assert!(history[1].starts_with("XML File error\n"), "{history:?}");
+    assert!(
+        history[1].contains("1010344 [Arbeiterhaus].xml"),
+        "{history:?}"
+    );
+
+    fs::write(&worker, "<ModOps><ModOp><Other>1</Other></ModOp></ModOps>").expect("file");
+    app.test_click("$BTCLEARTARGET");
+    app.test_set_picker_result("1010344");
+    app.test_click("$BTADDTARGETGROUP");
+    let history = app.test_messages().history();
+    assert_eq!(history.len(), 3, "{history:?}");
+    assert!(history[2].starts_with("XML File error\n"), "{history:?}");
+    assert!(history[2].contains("ResidentMax"), "{history:?}");
+
+    fs::write(
+        &worker,
+        "<ModOps><ModOp><ResidentMax>25</ResidentMax></ModOp></ModOps>",
+    )
+    .expect("file");
+    app.test_click("$BTCLEARTARGET");
+    app.test_set_picker_result("1010344");
+    app.test_click("$BTADDTARGETGROUP");
+    assert_eq!(app.test_messages().history().len(), 3);
+    check_texts(&app, &[("$IBASE", "25")]);
+}
