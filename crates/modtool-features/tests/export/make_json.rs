@@ -144,6 +144,19 @@ fn generated_mod_id_is_unique_per_mod() {
 }
 
 #[test]
+fn mod_id_of_name_without_ascii_letters_uses_stable_hash() {
+    let assets = r#"<ModOps><ModOp GUID="114341" Type="addNextSibling"><Asset><Template>Product</Template><Values><Standard><GUID>1400000401</GUID></Standard></Values></Asset></ModOp></ModOps>"#;
+    let empty = GameTextDictionary::new();
+    let bakery = make_json(assets, "面包店", "Author", &empty).unwrap();
+    let mill = make_json(assets, "磨坊", "Author", &empty).unwrap();
+    let again = make_json(assets, "面包店", "Author", &empty).unwrap();
+    assert_ne!(bakery.mod_id, mill.mod_id, "{}", bakery.mod_id);
+    assert_eq!(bakery.mod_id, "modtool_xb428353b");
+    assert_eq!(mill.mod_id, "modtool_xe04400a7");
+    assert_eq!(bakery.mod_id, again.mod_id);
+}
+
+#[test]
 fn export_modinfo_accepts_documented_minimal_json() {
     let json = r#"{"Anno":7,"Version":"1.0.0","ModID":"first-mod-jakob","Category":{"English":"Gameplay"},"ModName":{"English":"First Mod"}}"#;
     let info = ModInfo::from_json(json).expect("documented minimal 1800 modinfo parses");

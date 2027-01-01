@@ -12,7 +12,8 @@
 //!   CLI checks. The file must be UTF-8 without comments for the game loader;
 //!   `annomod check` reports non-UTF-8 metadata as a warning and skips the
 //!   metadata-dependent checks.
-//! * Mandatory for 1800: `ModID`, `Version` (two or three numeric parts),
+//! * Mandatory for 1800: `ModID`, `Version` (three numbers `MAJOR.Minor.patch`;
+//!   reading accepts two as well, as many real mods have them),
 //!   `Category` and `ModName`, both localized objects containing `English`.
 //!   `Anno: 7` is optional but recommended for tool support.
 //! * Loading order: mods load in two phases. `LoadAfterIds` lists ModIDs
@@ -159,8 +160,8 @@ pub struct ModInfo {
     /// `Anno`: `7` for Anno 1800. Optional for 1800 but recommended for tools.
     #[serde(rename = "Anno", skip_serializing_if = "Option::is_none")]
     pub anno: Option<u32>,
-    /// `Version`: `MAJOR.Minor.patch` or `Minor.patch` (two or three numeric
-    /// parts).
+    /// `Version`: `MAJOR.Minor.patch` (three numbers); reading accepts two
+    /// numbers as well, as many real mods have them.
     #[serde(rename = "Version")]
     pub version: String,
     /// `ModID`: unique identifier (e.g. `modname-creatorname`).
@@ -511,7 +512,9 @@ pub enum ModInfoError {
     UnsupportedAnno(u32),
     #[error("ModID must not be empty")]
     EmptyModId,
-    #[error("Version must have two or three numeric parts MAJOR[.Minor].patch (got {0:?})")]
+    #[error(
+        "Version must have three numbers MAJOR.Minor.patch (two numbers are accepted as well, as many real mods have them) (got {0:?})"
+    )]
     InvalidVersion(String),
     #[error("{field} must contain an English entry")]
     MissingEnglish { field: &'static str },

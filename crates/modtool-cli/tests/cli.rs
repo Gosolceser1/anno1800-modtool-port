@@ -788,7 +788,7 @@ fn mods_compile_generates_updated_modinfo_and_checks_guid_ranges() {
     assert!(!bad.status.success());
     assert!(
         String::from_utf8_lossy(&bad.stderr)
-            .contains("Version must have two or three numeric parts"),
+            .contains("Version must have three numbers MAJOR.Minor.patch"),
         "{}",
         String::from_utf8_lossy(&bad.stderr)
     );

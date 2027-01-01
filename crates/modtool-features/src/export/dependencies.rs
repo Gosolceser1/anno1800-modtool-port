@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 
-use modtool_core::asset_xml::{Document, NodeId, NodeKind};
+use modtool_core::asset_xml::{Document, NodeKind};
 
 use super::*;
 
@@ -17,14 +17,24 @@ pub(super) struct InferredDependencies {
     pub(super) late_phase: bool,
 }
 
-/// What another mod creates or changes and how its metadata reads.
-struct OtherMod {
-    id: String,
-    new_assets: BTreeSet<u32>,
-    targets: BTreeSet<u32>,
+/// What one other mod is needed for.
+#[derive(Debug, Clone, Copy, Default)]
+struct OtherUse {
+    load_after: bool,
+    required: bool,
+    late_phase: bool,
 }
 
 /// Infer the mods this export must load after and depend on.
+///
+/// Only numbers of new objects (>= 1.4e9) count. `TARGETS` are the GUID
+/// attributes and the Path/Condition attributes of the own ModOps: a patch on
+/// an object another mod creates needs that object to exist and to be loaded
+/// first, so it writes `LoadAfterIds` and `ModDependencies`. `MENTIONS` are
+/// numbers in text and other attributes: using such an object only needs the
+/// other mod to be there (`ModDependencies`), not to load first. Mods that only
+/// patch the same game object do not depend on each other, and a mod never
+/// depends on a GUID it defines itself.
 pub(super) fn infer_mod_dependencies(
     assets_xml: &str,
     new_mods_dir: &Path,
@@ -35,12 +45,17 @@ pub(super) fn infer_mod_dependencies(
     let Ok(document) = Document::parse(assets_xml) else {
         return InferredDependencies::default();
     };
-    let own_refs = collect_own_refs(&document);
-    if own_refs.is_empty() {
+    let (targets, mentions) = own_references(&document);
+    if targets.is_empty() && mentions.is_empty() {
         return InferredDependencies::default();
     }
+    let wanted: Vec<Vec<u8>> = targets
+        .iter()
+        .chain(mentions.iter())
+        .map(|number| number.to_string().into_bytes())
+        .collect();
 
-    let mut found: BTreeMap<String, (bool, bool, bool)> = BTreeMap::new();
+    let mut found: BTreeMap<String, OtherUse> = BTreeMap::new();
     let mut roots: Vec<&Path> = vec![new_mods_dir];
     if let Some(game) = game_mods_dir
         && game != new_mods_dir
@@ -77,41 +92,46 @@ pub(super) fn infer_mod_dependencies(
             let Ok(bytes) = fs::read(&assets_path) else {
                 continue;
             };
+            // Cheap plain-text check before the XML parser: only a mod that
+            // names one of the wanted numbers can matter.
+            if !wanted.iter().any(|needle| contains_bytes(&bytes, needle)) {
+                continue;
+            }
             let Ok(other_document) = Document::parse_bytes(&bytes) else {
                 continue;
             };
+            let new_assets = standard_guids(&other_document);
+            let needs_first = targets.iter().any(|guid| new_assets.contains(guid));
+            let needs_exist = mentions.iter().any(|guid| new_assets.contains(guid));
+            if !needs_first && !needs_exist {
+                continue;
+            }
             let (id, late_phase) = other_mod_identity(&path, &name);
             if id.is_empty() || id == own_mod_id {
                 continue;
             }
-            let other = OtherMod {
-                id,
-                new_assets: standard_guids(&other_document),
-                targets: modop_targets(&other_document),
-            };
-            let required = own_refs.iter().any(|guid| other.new_assets.contains(guid));
-            let load_after = required || own_refs.iter().any(|guid| other.targets.contains(guid));
-            if !load_after && !required {
-                continue;
-            }
-            let entry = found.entry(other.id).or_insert((false, false, false));
-            entry.0 |= load_after;
-            entry.1 |= required;
-            entry.2 |= late_phase && load_after;
+            let entry = found.entry(id).or_default();
+            entry.load_after |= needs_first;
+            entry.required |= needs_first || needs_exist;
+            entry.late_phase |= late_phase && needs_first;
         }
     }
 
     let mut inferred = InferredDependencies::default();
-    for (id, (load_after, required, late_phase)) in found {
-        if load_after {
+    for (id, used) in found {
+        if used.load_after {
             inferred.load_after.push(id.clone());
         }
-        if required {
+        if used.required {
             inferred.required.push(id);
         }
-        inferred.late_phase |= late_phase;
+        inferred.late_phase |= used.late_phase;
     }
     inferred
+}
+
+fn contains_bytes(bytes: &[u8], needle: &[u8]) -> bool {
+    !needle.is_empty() && bytes.windows(needle.len()).any(|window| window == needle)
 }
 
 /// Merge explicit request lists with the inferred ones: `"*"` first when the
@@ -157,49 +177,60 @@ pub(super) fn merge_dependencies(
     (load_after, required)
 }
 
-fn collect_own_refs(document: &Document) -> BTreeSet<u32> {
-    let mut refs = BTreeSet::new();
-    let mut defined_guids: BTreeSet<NodeId> = BTreeSet::new();
+fn own_references(document: &Document) -> (BTreeSet<u32>, BTreeSet<u32>) {
+    const NEW_OBJECT_MIN: u32 = 1_400_000_000;
+    let mut targets = BTreeSet::new();
+    let mut mentions = BTreeSet::new();
+    let mut defined = BTreeSet::new();
     for asset in document.descendants_named(document.root(), "Asset") {
-        if let Some(guid) = document.find_path(asset, &["Values", "Standard", "GUID"]) {
-            defined_guids.insert(guid);
+        if let Some(guid) = document.find_path(asset, &["Values", "Standard", "GUID"])
+            && let Some(text) = document.text_content(guid)
+            && let Ok(value) = text.trim().parse::<u32>()
+        {
+            defined.insert(value);
         }
     }
     for modop in document.descendants_named(document.root(), "ModOp") {
         if let Some(raw) = document.attr(modop, "GUID") {
             for token in raw.split(',') {
                 let token = token.trim().trim_matches(['"', '\'']);
-                if let Ok(value) = token.parse::<u32>() {
-                    refs.insert(value);
+                if let Ok(value) = token.parse::<u32>()
+                    && value >= NEW_OBJECT_MIN
+                {
+                    targets.insert(value);
                 }
+            }
+        }
+        for name in ["Path", "Condition"] {
+            if let Some(raw) = document.attr(modop, name) {
+                collect_numbers(&raw, NEW_OBJECT_MIN, &mut targets);
             }
         }
     }
     for node in document.descendants(document.root()) {
         match document.node_kind(node) {
             Some(NodeKind::Element) => {
+                let is_modop = document.name(node) == Some("ModOp");
                 for attribute in document.attrs(node) {
-                    if document.name(node) == Some("ModOp") && attribute.name() == "GUID" {
+                    if is_modop && matches!(attribute.name(), "GUID" | "Path" | "Condition") {
                         continue;
                     }
-                    collect_numbers(&attribute.value(), 1_400_000_000, &mut refs);
+                    collect_numbers(&attribute.value(), NEW_OBJECT_MIN, &mut mentions);
                 }
             }
             Some(NodeKind::Text | NodeKind::CData) => {
-                if document
-                    .parent(node)
-                    .is_some_and(|parent| defined_guids.contains(&parent))
-                {
-                    continue;
-                }
                 if let Some(text) = document.text_content(node) {
-                    collect_numbers(&text, 1_400_000_000, &mut refs);
+                    collect_numbers(&text, NEW_OBJECT_MIN, &mut mentions);
                 }
             }
             _ => {}
         }
     }
-    refs
+    for guid in &defined {
+        targets.remove(guid);
+        mentions.remove(guid);
+    }
+    (targets, mentions)
 }
 
 fn standard_guids(document: &Document) -> BTreeSet<u32> {
@@ -214,21 +245,6 @@ fn standard_guids(document: &Document) -> BTreeSet<u32> {
         }
     }
     guids
-}
-
-fn modop_targets(document: &Document) -> BTreeSet<u32> {
-    let mut targets = BTreeSet::new();
-    for modop in document.descendants_named(document.root(), "ModOp") {
-        if let Some(raw) = document.attr(modop, "GUID") {
-            for token in raw.split(',') {
-                let token = token.trim().trim_matches(['"', '\'']);
-                if let Ok(value) = token.parse::<u32>() {
-                    targets.insert(value);
-                }
-            }
-        }
-    }
-    targets
 }
 
 fn collect_numbers(text: &str, minimum: u32, out: &mut BTreeSet<u32>) {
@@ -281,7 +297,7 @@ fn other_mod_identity(folder: &Path, folder_name: &str) -> (String, bool) {
     };
     let text = String::from_utf8_lossy(&bytes);
     let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
-    let clean = without_remarks(text);
+    let clean = modtool_mods::modinfo::without_jsonc_comments(text);
     let Ok(value) = serde_json::from_str::<serde_json::Value>(&clean) else {
         return (folder_name.to_owned(), false);
     };
@@ -299,29 +315,96 @@ fn other_mod_identity(folder: &Path, folder_name: &str) -> (String, bool) {
     (id, late_phase)
 }
 
-/// JSON text without its remarks (`// ...` and `/* ... */`), string-aware.
-fn without_remarks(text: &str) -> String {
-    let (mut found, mut rest) = (String::with_capacity(text.len()), text);
-    let mut quoted = false;
-    while let Some(letter) = rest.chars().next() {
-        let remark = match rest {
-            _ if quoted => None,
-            own if own.starts_with("//") => Some(own.find('\n').unwrap_or(own.len())),
-            own if own.starts_with("/*") => Some(own.find("*/").map_or(own.len(), |at| at + 2)),
-            _ => None,
-        };
-        let mut takes = letter.len_utf8();
-        if let Some(size) = remark {
-            rest = &rest[size..];
-            continue;
-        }
-        if quoted && letter == '\\' {
-            takes += rest[takes..].chars().next().map_or(0, char::len_utf8);
-        } else if letter == '"' {
-            quoted = !quoted;
-        }
-        found.push_str(&rest[..takes]);
-        rest = &rest[takes..];
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn write_other(root: &Path, folder: &str, mod_id: &str, assets: &str) {
+        let dir = root.join(folder);
+        let asset_dir = dir.join("data/config/export/main/asset");
+        fs::create_dir_all(&asset_dir).unwrap();
+        fs::write(asset_dir.join("assets.xml"), assets).unwrap();
+        fs::write(
+            dir.join("modinfo.json"),
+            format!(
+                r#"{{"Anno":7,"Version":"1.0.0","ModID":"{mod_id}","Category":{{"English":"Items"}},"ModName":{{"English":"Other"}}}}"#
+            ),
+        )
+        .unwrap();
     }
-    found
+
+    #[test]
+    fn copy_of_own_mod_is_not_a_dependency() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("new_mods");
+        let assets = r#"<ModOps><ModOp GUID="114341" Type="addNextSibling"><Asset><Template>Product</Template><Values><Standard><GUID>1400000401</GUID><Name>Own</Name></Standard><Item><Ref>1400000401</Ref></Item></Values></Asset></ModOp></ModOps>"#;
+        write_other(&root, "copy-of-own", "copy-of-own-creator", assets);
+        let inferred = infer_mod_dependencies(assets, &root, None, "own", "own-creator");
+        assert_eq!(inferred, InferredDependencies::default());
+    }
+
+    #[test]
+    fn shared_target_of_game_object_is_not_a_dependency() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("new_mods");
+        let other = r#"<ModOps><ModOp GUID="1010516" Type="replace" Path="/Values/Standard/Name"><Name>B</Name></ModOp></ModOps>"#;
+        write_other(&root, "other-mod", "other-mod-creator", other);
+        let own = r#"<ModOps><ModOp GUID="1010516" Type="replace" Path="/Values/Standard/Name"><Name>A</Name></ModOp></ModOps>"#;
+        let inferred = infer_mod_dependencies(own, &root, None, "own", "own-creator");
+        assert_eq!(inferred, InferredDependencies::default());
+    }
+
+    #[test]
+    fn mention_of_other_new_asset_is_dependency_only() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("new_mods");
+        let other = r#"<ModOps><ModOp GUID="114341" Type="addNextSibling"><Asset><Template>Product</Template><Values><Standard><GUID>1400000480</GUID><Name>Other</Name></Standard></Values></Asset></ModOp></ModOps>"#;
+        write_other(&root, "other-mod", "other-mod-creator", other);
+        let own = r#"<ModOps><ModOp GUID="114341" Type="addNextSibling"><Asset><Template>Product</Template><Values><Standard><GUID>1400000401</GUID><Name>Own</Name></Standard><Item><Product>1400000480</Product></Item></Values></Asset></ModOp></ModOps>"#;
+        let inferred = infer_mod_dependencies(own, &root, None, "own", "own-creator");
+        assert!(inferred.load_after.is_empty(), "{inferred:?}");
+        assert_eq!(inferred.required, ["other-mod-creator"]);
+    }
+
+    #[test]
+    fn mention_of_late_phase_mod_does_not_load_after_it() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("new_mods");
+        let other = r#"<ModOps><ModOp GUID="114341" Type="addNextSibling"><Asset><Template>Product</Template><Values><Standard><GUID>1400000490</GUID><Name>Late</Name></Standard></Values></Asset></ModOp></ModOps>"#;
+        write_other(&root, "late-mod", "late-mod-creator", other);
+        fs::write(
+            root.join("late-mod/modinfo.json"),
+            r#"{"Anno":7,"Version":"1.0.0","ModID":"late-mod-creator","Category":{"English":"Items"},"ModName":{"English":"Late"},"LoadAfterIds":["*"]}"#,
+        )
+        .unwrap();
+        let own = r#"<ModOps><ModOp GUID="114341" Type="addNextSibling"><Asset><Template>Product</Template><Values><Standard><GUID>1400000401</GUID><Name>Own</Name></Standard><Item><Product>1400000490</Product></Item></Values></Asset></ModOp></ModOps>"#;
+        let inferred = infer_mod_dependencies(own, &root, None, "own", "own-creator");
+        assert!(inferred.load_after.is_empty(), "{inferred:?}");
+        assert_eq!(inferred.required, ["late-mod-creator"]);
+        assert!(!inferred.late_phase, "{inferred:?}");
+    }
+
+    #[test]
+    fn condition_target_of_other_new_asset_loads_after_and_depends() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("new_mods");
+        let other = r#"<ModOps><ModOp GUID="114341" Type="addNextSibling"><Asset><Template>Product</Template><Values><Standard><GUID>1400000491</GUID><Name>Other</Name></Standard></Values></Asset></ModOp></ModOps>"#;
+        write_other(&root, "other-mod", "other-mod-creator", other);
+        let own = r#"<ModOps><ModOp GUID="114341" Type="replace" Path="/Values/Standard/Name" Condition="1400000491 != 0"><Name>Changed</Name></ModOp></ModOps>"#;
+        let inferred = infer_mod_dependencies(own, &root, None, "own", "own-creator");
+        assert_eq!(inferred.load_after, ["other-mod-creator"]);
+        assert_eq!(inferred.required, ["other-mod-creator"]);
+    }
+
+    #[test]
+    fn path_target_of_other_new_asset_loads_after_and_depends() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("new_mods");
+        let other = r#"<ModOps><ModOp GUID="114341" Type="addNextSibling"><Asset><Template>Product</Template><Values><Standard><GUID>1400000481</GUID><Name>Other</Name></Standard></Values></Asset></ModOp></ModOps>"#;
+        write_other(&root, "other-mod", "other-mod-creator", other);
+        let own = r#"<ModOps><ModOp GUID="114341" Type="replace" Path="/Values/Item[Product='1400000481']"><Item><Amount>1</Amount></Item></ModOp></ModOps>"#;
+        let inferred = infer_mod_dependencies(own, &root, None, "own", "own-creator");
+        assert_eq!(inferred.load_after, ["other-mod-creator"]);
+        assert_eq!(inferred.required, ["other-mod-creator"]);
+    }
 }

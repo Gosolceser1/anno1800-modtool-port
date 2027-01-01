@@ -370,7 +370,7 @@ pub fn build_mod(request: &ExportRequest) -> Result<ExportResult, ExportError> {
         && !valid_modinfo_version(version)
     {
         return Err(ExportError::InvalidInput(format!(
-            "modinfo Version must have two or three numeric parts (got {version:?})"
+            "modinfo Version must have three numbers MAJOR.Minor.patch (two numbers are accepted as well, as many real mods have them) (got {version:?})"
         )));
     }
 

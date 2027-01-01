@@ -473,7 +473,7 @@ fn apply_global_renames(text: &mut String, renames: &[(u32, u32)]) -> usize {
 pub fn guid_check(target_root: &Path, check: &[u32]) -> GuidCheckReport {
     let mut report = GuidCheckReport::default();
     let wanted: BTreeSet<u32> = check.iter().copied().collect();
-    let mods = match list_enabled_mod_folders(target_root) {
+    let mods = match list_mod_folders(target_root) {
         Ok(mods) => mods,
         Err(message) => {
             report.warnings.push(message);

@@ -12,7 +12,7 @@ fn build_mod_writes_load_after_for_other_mod_asset() {
     );
     write_file(
         &other.join("modinfo.json"),
-        r#"{"Anno":7,"Version":"1.0.0","ModID":"other-mod-vadim","Category":{"English":"Items"},"ModName":{"English":"Other"}}"#,
+        r#"{"Anno":7,"Version":"1.0.0","ModID":"other-mod-creator","Category":{"English":"Items"},"ModName":{"English":"Other"}}"#,
     );
     let layout = layout_for(&app, &new_mods);
     let save = save_with_asset(
@@ -28,17 +28,20 @@ fn build_mod_writes_load_after_for_other_mod_asset() {
         .with_modinfo(ModInfoRequest::default());
     let result = build_mod(&request).expect("build");
     let info = &result.modinfo.as_ref().expect("modinfo written").info;
-    assert_eq!(info.load_after_ids, vec!["other-mod-vadim".to_owned()]);
+    assert_eq!(info.load_after_ids, vec!["other-mod-creator".to_owned()]);
     assert_eq!(
         info.mod_dependencies,
-        Some(serde_json::json!(["other-mod-vadim"]))
+        Some(serde_json::json!(["other-mod-creator"]))
     );
     let json: serde_json::Value =
         serde_json::from_str(&read_text(&result.modinfo.as_ref().unwrap().path)).unwrap();
-    assert_eq!(json["LoadAfterIds"], serde_json::json!(["other-mod-vadim"]));
+    assert_eq!(
+        json["LoadAfterIds"],
+        serde_json::json!(["other-mod-creator"])
+    );
     assert_eq!(
         json["ModDependencies"],
-        serde_json::json!(["other-mod-vadim"])
+        serde_json::json!(["other-mod-creator"])
     );
 }
 
@@ -54,7 +57,7 @@ fn build_mod_merges_explicit_dependencies_and_late_phase() {
     );
     write_file(
         &other.join("modinfo.json"),
-        r#"{"Anno":7,"Version":"1.0.0","ModID":"late-mod-vadim","Category":{"English":"Items"},"ModName":{"English":"Late"},"LoadAfterIds":["*"]}"#,
+        r#"{"Anno":7,"Version":"1.0.0","ModID":"late-mod-creator","Category":{"English":"Items"},"ModName":{"English":"Late"},"LoadAfterIds":["*"]}"#,
     );
     let layout = layout_for(&app, &new_mods);
     let save = save_with_asset(
@@ -81,11 +84,11 @@ fn build_mod_merges_explicit_dependencies_and_late_phase() {
         vec![
             "*".to_owned(),
             "explicit-mod".to_owned(),
-            "late-mod-vadim".to_owned()
+            "late-mod-creator".to_owned()
         ]
     );
     assert_eq!(
         info.mod_dependencies,
-        Some(serde_json::json!(["explicit-dep", "late-mod-vadim"]))
+        Some(serde_json::json!(["explicit-dep", "late-mod-creator"]))
     );
 }

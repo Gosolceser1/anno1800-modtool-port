@@ -235,8 +235,16 @@ fn double_guid_scan_and_fix_skip_disabled_mods() {
     assert_eq!(read(&disabled.join(ASSETS)), original);
 
     let check = guid_check(&root, &[1_500_000_001]);
-    assert_eq!(check.scanned, 0);
-    assert!(check.matches.is_empty(), "{:#?}", check.matches);
+    assert_eq!(check.scanned, 1);
+    assert_eq!(
+        check.matches,
+        vec![modtool_features::guid::GuidCheckMatch {
+            guid: 1_500_000_001,
+            mod_name: "-disabled".to_owned(),
+        }],
+        "{:#?}",
+        check.matches
+    );
 }
 
 #[test]

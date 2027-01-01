@@ -6,7 +6,8 @@ impl ModInfo {
     /// Validate the documented Anno 1800 `modinfo.json` rules.
     ///
     /// Returns the first problem found. `Anno`, when present, must be
-    /// [`ANNO_1800`]; `Version` needs two or three numeric parts;
+    /// [`ANNO_1800`]; `Version` must be three numbers `MAJOR.Minor.patch`; two
+    /// numbers are accepted as well, as many real mods have them;
     /// `Category`, `ModName` and `Description` must contain the `English`
     /// key (its value may be null; other languages are not required or
     /// checked for empty text), localized objects may only use the Anno 1800
@@ -104,6 +105,27 @@ impl ModInfo {
             }
         }
         Ok(())
+    }
+
+    /// A copy without unknown localized language keys. `mods check` reports
+    /// those as warnings and validates the rest of the copy again, so a second
+    /// fault is not hidden behind the warning.
+    pub(crate) fn without_unknown_languages(&self) -> Self {
+        fn retain_known(value: &mut LocalizedText) {
+            value.0.retain(|language, _| {
+                language == "English" || ANNO_1800_LANGUAGE_KEYS.contains(&language.as_str())
+            });
+        }
+        let mut cleaned = self.clone();
+        retain_known(&mut cleaned.category);
+        retain_known(&mut cleaned.mod_name);
+        if let Some(description) = &mut cleaned.description {
+            retain_known(description);
+        }
+        for issue in &mut cleaned.known_issues {
+            retain_known(issue);
+        }
+        cleaned
     }
 
     /// Top-level JSON keys not documented for Anno 1800 (the loader and the

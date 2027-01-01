@@ -120,6 +120,7 @@ fn build_mod_never_writes_invalid_version_override() {
         "1400001300",
         &asset_body("1400001300", "PublicBuilding", "Test Public", "0"),
     );
+    fs::create_dir_all(&layout.new_mods_dir).unwrap();
     let request = ExportRequest::new(
         layout.clone(),
         LegacyEditor::Public,
@@ -132,13 +133,10 @@ fn build_mod_never_writes_invalid_version_override() {
         ..ModInfoRequest::default()
     });
     let error = build_mod(&request).expect_err("Version 1 must not be written");
-    assert!(!layout.new_mods_dir.exists(), "{error}");
-    assert!(
-        !layout
-            .new_mods_dir
-            .join("_test_public_aw/data/config/export/main/asset/modinfo.json")
-            .exists()
-    );
+    let target = layout.new_mods_dir.join("_test_public_aw");
+    assert!(!target.exists(), "{error}");
+    assert!(!target.join("modinfo.json").exists());
+    assert_eq!(fs::read_dir(&layout.new_mods_dir).unwrap().count(), 0);
 }
 
 #[test]

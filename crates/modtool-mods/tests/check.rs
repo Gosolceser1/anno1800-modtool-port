@@ -932,6 +932,35 @@ fn check_reports_unknown_language_as_warning() {
 }
 
 #[test]
+fn check_reports_unknown_language_and_a_second_fault() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("UnknownLangAndEmptyLoadAfter");
+    let modinfo = r#"{"Anno":7,"Version":"1.0.0","ModID":"unknown-lang-second","Category":{"English":"Items"},"ModName":{"English":"Unknown Lang","Klingon":"Qapla'"},"LoadAfterIds":[""]}"#;
+    write_mod(&root, Some(modinfo), "<ModOps></ModOps>");
+    let report = check_mod_path(&root, None);
+    assert!(!report.is_ok(), "{:?}", report.findings);
+    assert!(
+        report.findings.iter().any(|finding| {
+            finding.code == "modinfo_unknown_field"
+                && finding.severity == CheckSeverity::Warning
+                && finding.message.contains("Klingon")
+                && finding.message.contains("ModName")
+        }),
+        "{:?}",
+        report.findings
+    );
+    assert!(
+        report.findings.iter().any(|finding| {
+            finding.code == "modinfo_invalid"
+                && finding.severity == CheckSeverity::Error
+                && finding.message.contains("LoadAfterIds")
+        }),
+        "{:?}",
+        report.findings
+    );
+}
+
+#[test]
 fn old_type_spellings_pass_the_1800_lint() {
     let document = ModOpsDocument::parse(
         r#"<ModOps>

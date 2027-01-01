@@ -540,6 +540,23 @@ pub fn check_mod_path(path: &Path, registry: Option<&GuidRangeRegistry>) -> ModC
                                         "modinfo_unknown_field",
                                         format!("{info_label}: {error}"),
                                     ));
+                                    let cleaned = info.without_unknown_languages();
+                                    if let Err(error) = cleaned.validate_without_dlc_errors() {
+                                        match &error {
+                                            ModInfoError::InvalidGuidRange(_) => {
+                                                report.findings.push(CheckFinding::error(
+                                                    "guid_range_declaration",
+                                                    format!("{info_label}: {error}"),
+                                                ));
+                                            }
+                                            _ => {
+                                                report.findings.push(CheckFinding::error(
+                                                    "modinfo_invalid",
+                                                    format!("{info_label}: {error}"),
+                                                ));
+                                            }
+                                        }
+                                    }
                                 }
                                 _ => {
                                     report.findings.push(CheckFinding::error(

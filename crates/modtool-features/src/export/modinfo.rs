@@ -262,11 +262,14 @@ impl Default for ModInfoRequest {
 }
 
 /// Default `Version` string of `MAKEJSON` (68448).
-/// The original wrote `"1"`; the mod loader accepts two or three numbers
-/// (`MAJOR.Minor[.patch]`).
+/// The original wrote `"1"`; the port writes three numbers
+/// (`MAJOR.Minor.patch`). Reading accepts two numbers as well, as many real
+/// mods have them.
 pub const MODINFO_VERSION: &str = "1.0.0";
 
-/// Whether `version` is a valid modinfo version: two or three numeric parts.
+/// Whether `version` is a valid modinfo version: three numbers
+/// (`MAJOR.Minor.patch`); two numbers are accepted as well, as many real mods
+/// have them.
 pub(super) fn valid_modinfo_version(version: &str) -> bool {
     let parts: Vec<&str> = version.split('.').collect();
     (parts.len() == 2 || parts.len() == 3)
@@ -289,6 +292,15 @@ fn clean_mod_id_part(text: &str) -> String {
         }
     }
     out.trim_matches('_').to_owned()
+}
+
+fn fnv1a32(bytes: &[u8]) -> u32 {
+    let mut hash = 0x811c_9dc5u32;
+    for &byte in bytes {
+        hash ^= u32::from(byte);
+        hash = hash.wrapping_mul(0x0100_0193);
+    }
+    hash
 }
 
 /// Build the `modinfo.json` model from an `assets.xml` document (`MAKEJSON`,
@@ -371,6 +383,8 @@ pub(super) fn build_modinfo_from_document(
         if !clean.is_empty() {
             id.push('_');
             id.push_str(&clean);
+        } else {
+            id.push_str(&format!("_x{:08x}", fnv1a32(mod_name.as_bytes())));
         }
         id
     });

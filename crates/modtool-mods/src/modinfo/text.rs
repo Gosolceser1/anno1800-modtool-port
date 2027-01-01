@@ -60,9 +60,10 @@ pub(super) fn strip_bom(text: &str) -> &str {
     text.strip_prefix('\u{feff}').unwrap_or(text)
 }
 
-/// Strip JSONC remarks (`// ...` and `/* ... */`) outside quoted strings,
-/// mirroring `modtool-modloader/src/mods.rs::without_remarks`.
-pub(super) fn without_jsonc_comments(text: &str) -> String {
+/// Strip JSONC remarks (`// ...` and `/* ... */`) outside quoted strings.
+/// Shared by modinfo parsing, `mods check` and the export's dependency
+/// inference; the viewer keeps its own copy.
+pub fn without_jsonc_comments(text: &str) -> String {
     let (mut found, mut rest) = (String::with_capacity(text.len()), text);
     let mut is_quoted = false;
     while let Some(letter) = rest.chars().next() {

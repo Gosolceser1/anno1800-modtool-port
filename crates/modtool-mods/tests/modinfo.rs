@@ -242,7 +242,9 @@ fn version_accepts_two_or_three_numeric_parts() {
     }
     let message = ModInfoError::InvalidVersion("1".into()).to_string();
     assert!(
-        message.contains("two or three") && message.contains("numeric parts"),
+        message.contains("three numbers")
+            && message.contains("MAJOR.Minor.patch")
+            && message.contains("two numbers are accepted"),
         "{message}"
     );
 }
