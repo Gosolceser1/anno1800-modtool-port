@@ -192,8 +192,6 @@ original that would lose work or show something wrong. Numbers are lines of
 
 - A changed game and changed mods are noticed at the start. The original reads the game only when its copy of `assets.xml` is missing and renews its lists only after a crash, with Shift, or when a cache file is gone (`_STARTUP` 42903-43040), so after a game update it went on with the old game, and a mod installed in the game did not appear. The port keeps a note of the game's archives and of the files in `mods` (`bin\made-of.txt`: name, size, time) and at a start reads the game anew, or makes the lists anew, when the note no longer fits. The first start with this version takes the game as changed when one of its archives is newer than the copy that was read from it.
 
-- One operation for all objects it is the same for. The original writes one `ModOp` for each object, 56 alike for an item in 56 reward pools. The mod loader of Anno 1800 takes a list (`GUID="1,2,3"`), and the port writes neighbouring operations that differ only in the GUID as one (`export/joined.rs`). The game made of both is the same byte for byte (`two_ways_of_writing_give_the_same_game` on the real game file). Mods of the original are read as before.
-
 ## Help
 
 - Help pages without an English version show the German one.

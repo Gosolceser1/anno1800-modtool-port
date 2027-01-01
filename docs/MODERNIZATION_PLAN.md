@@ -80,6 +80,8 @@ The port writes for Anno 1800 alone. Nothing that only the loader of Anno 117 kn
 
 Proved for Anno 1800 on the real game file: one operation with a list of GUIDs (`GUID="1,2,3"`) gives the same game, byte for byte, as one operation for each (`two_ways_of_writing_give_the_same_game`, the mod `_wood_shortage`: 58 operations and 13,307 bytes become 3 operations and 4,397 bytes).
 
+The joining (`export/joined.rs`) is written and tried, but not switched on: twelve places of the port that read a mod back take `GUID="1,2"` for one number (menus of other mods, custom menus, farm fields, Docklands, shipyard, changing a GUID, sessions of the world map). They are made to read lists first; then the joining is switched on in `build_mod` and the written file checked once more after it.
+
 ## 5. No faults carried over
 
 1. Finish the hunt for unchanged-save writers (factories are the last group).

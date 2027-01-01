@@ -80,7 +80,9 @@ fn next_op<'a>(text: &'a str, newline: &str) -> Option<(&'a str, &'a str)> {
         return None;
     }
     let first = text.find(newline)?;
-    if text[..first].trim_end().ends_with("/>") {
+    // An operation on one line, with or without content, ends with that line.
+    let line = text[..first].trim_end();
+    if line.ends_with("/>") || line.ends_with("</ModOp>") {
         return Some(text.split_at(first + newline.len()));
     }
     let close = format!("{newline}{CLOSE}");
@@ -95,6 +97,11 @@ fn next_op<'a>(text: &'a str, newline: &str) -> Option<(&'a str, &'a str)> {
 
 fn parse<'a>(whole: &'a str, newline: &str) -> Option<Op<'a>> {
     let (first, rest) = whole.split_once(newline)?;
+    // Only an operation that is written over several lines, as the port writes them, and says
+    // its GUID once.
+    if first.contains("</ModOp>") || first.matches(" GUID=\"").count() != 1 {
+        return None;
+    }
     let at = first.find(" GUID=\"")?;
     let from = at + " GUID=\"".len();
     let len = first[from..].find('"')?;
@@ -150,6 +157,33 @@ mod tests {
             op("1", "50"),
             op("2", "50")
         );
+        assert_eq!(join_alike(&text), text);
+    }
+
+    /// An operation on one line with content once made the next operations part of it, and two
+    /// such pairs became one: operations were lost.
+    #[test]
+    fn an_operation_on_one_line_takes_no_other_with_it() {
+        let line = |guid: &str| {
+            format!(
+                "  <ModOp Type=\"add\" GUID=\"{guid}\" Path=\"/Values/X\">text<Item /></ModOp>\r\n"
+            )
+        };
+        let text = format!(
+            "<ModOps>\r\n{}{}{}{}</ModOps>\r\n",
+            line("1"),
+            op("9", "50"),
+            line("2"),
+            op("9", "50")
+        );
+        assert_eq!(join_alike(&text), text);
+        assert_eq!(join_alike(&text).matches("<ModOp ").count(), 4);
+    }
+
+    #[test]
+    fn a_guid_said_twice_is_left_alone() {
+        let twice = "  <ModOp GUID=\"1\" GUID=\"2\" Type=\"remove\" Path=\"/Values/X\" />\r\n";
+        let text = format!("<ModOps>\r\n{twice}{twice}</ModOps>\r\n");
         assert_eq!(join_alike(&text), text);
     }
 

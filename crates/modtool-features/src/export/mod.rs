@@ -10,6 +10,8 @@
 mod add_file;
 mod build;
 mod files;
+// Not used by `build_mod` until every reader of the port understands a list of GUIDs.
+#[allow(dead_code)]
 mod joined;
 mod model;
 mod modinfo;

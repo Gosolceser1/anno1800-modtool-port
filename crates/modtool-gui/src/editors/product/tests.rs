@@ -656,7 +656,6 @@ fn product_clone_export_matches_the_original_tool() {
         })
         .collect();
     assert_eq!(apart, expected);
-    assert!(exported.contains("GUID=\"502037,501959\""), "{exported}");
     let icon_line = "<IconFilename>data/modgraphics/icons/icon_beweis_getreide.png</IconFilename>";
     assert!(original.contains(icon_line));
     assert!(exported.contains(icon_line), "{exported}");
