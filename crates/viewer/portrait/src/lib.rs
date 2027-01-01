@@ -21,6 +21,7 @@ use anno_files::rdm;
 use anno_files::sequence::{Play, Sequences};
 use anno_files::skeleton::{Bound, Layer, Matrix, Rule, Skeleton, UNMOVED, product};
 use anno_files::surface_rules::SurfaceRules;
+use anno_files::surface_shader::SurfaceShader;
 use anno_files::water::Waters;
 use anno_render::scene::Block;
 
@@ -150,6 +151,9 @@ pub struct Portrait {
     pub pictures: HashMap<String, Vec<u8>>,
     /// Rules that all materials of the game share.
     pub rules: SurfaceRules,
+    /// Numbers from the game's own shader texts that the scene shader is built with. Without them
+    /// a texture's stored colours are taken for light as they are, and everything is pale.
+    pub surface: SurfaceShader,
     pub waters: Waters,
     /// The lowest and the highest corner of the unposed meshes, in the space they are drawn in.
     pub bounds: [[f64; 3]; 2],
@@ -209,6 +213,7 @@ impl Portrait {
             looks: Vec::new(),
             pictures: HashMap::new(),
             rules: SurfaceRules::read(game),
+            surface: SurfaceShader::read(game),
             waters: Waters::default(),
             bounds: [[f64::INFINITY; 3], [f64::NEG_INFINITY; 3]],
             notes: Vec::new(),
@@ -216,6 +221,9 @@ impl Portrait {
             sequences: Vec::new(),
         };
         own.notes.extend(found.missing.iter().map(|name| format!("not found: {name}")));
+        let missing = own.surface.missing.clone();
+        own.notes
+            .extend(missing.iter().map(|what| format!("not found in the game's shaders: {what}")));
         own.notes.extend(found.not_drawn.iter().map(|name| format!("not drawn: {name}")));
         // Without the numbers from the game's program the clips cannot be timed: it stands still.
         let animations = Animations::open(game)

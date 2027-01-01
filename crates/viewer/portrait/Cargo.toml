@@ -16,5 +16,5 @@ anno_files = { path = "../files" }
 anno_render = { path = "../render" }
 
 [[bin]]
-name = "probe_tmp"
-path = "src/bin/probe_tmp.rs"
+name = "portrait_all"
+path = "src/bin/portrait_all.rs"

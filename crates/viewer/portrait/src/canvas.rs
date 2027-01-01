@@ -119,6 +119,7 @@ impl Canvas {
             more,
             copies: &[],
         };
+        self.renderer.surface_shader = Some(portrait.surface.clone());
         self.renderer.model(&corners, portrait.blocks.clone(), materials)?;
         self.renderer.has_skin(portrait.rules.skin.clone());
         (self.skinned, self.bones) = (true, portrait.bone_count());
