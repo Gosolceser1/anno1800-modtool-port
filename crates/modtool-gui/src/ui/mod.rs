@@ -8,6 +8,7 @@ pub mod form;
 pub(crate) mod list_order;
 pub mod messages;
 pub mod native;
+mod own_texts;
 pub mod pictures;
 pub(crate) mod strong_rows;
 pub mod text_size;

@@ -623,16 +623,18 @@ fn strip_angle_wrapper(key: &str) -> String {
 
 /// German translation for a source key, if the original `trans_ger.xml` has
 /// one (raw `<trans>` value; use [`translate`] for AutoIt's `\n` → CRLF
-/// conversion and `<<...>>` fallback).
+/// conversion and `<<...>>` fallback) or the port has one of its own.
 pub fn translation_de(key: &str) -> Option<&'static str> {
     lookup_de(key)
 }
 
+/// The line of the original first, then the port's own ([`super::own_texts`]).
 fn lookup_de(key: &str) -> Option<&'static str> {
     TR_DE
         .binary_search_by(|(en, _)| en.cmp(&key))
         .ok()
         .map(|index| TR_DE[index].1)
+        .or_else(|| super::own_texts::own_de(key))
 }
 
 /// `GT()` is the same translation helper used with short keys.
