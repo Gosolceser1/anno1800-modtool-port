@@ -440,7 +440,8 @@ impl TriggerCacheStore {
         Ok(Some(TriggerCacheRestore { state, warnings }))
     }
 
-    /// `FILENAMEWILD` (48414) in `Trigger`, then in `_tAll` (63489).
+    /// `FILENAMEWILD` (48414) in `Trigger`, then in `_tAll` (63489) - for the whole number,
+    /// not for a file whose number only begins with it.
     pub fn find_trigger_definition_file(
         &self,
         trigger_id: &str,
@@ -448,7 +449,7 @@ impl TriggerCacheStore {
         if trigger_id.is_empty() || !trigger_id.bytes().all(|byte| byte.is_ascii_digit()) {
             return Err(TriggerError::InvalidTriggerId(trigger_id.to_owned()));
         }
-        Ok(crate::object_files::find_by_start(
+        Ok(crate::object_files::find_by_id_or_in(
             &self.definitions_dir(),
             trigger_id,
             &self.root.join("_tAll"),

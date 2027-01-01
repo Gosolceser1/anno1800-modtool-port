@@ -129,3 +129,26 @@ fn find_triggers_imports_the_selected_file_not_the_mod_variant() {
     assert!(imported.file.ends_with("222 [A_MOD].xml"));
     assert_eq!(imported.info.expect("info").amount, 222);
 }
+
+/// `FILENAMEWILD` looks for `<number>*` (63489, 48418), so the trigger 444 that is not there
+/// was "found" in the file of 4445. A number is the whole number.
+#[test]
+fn a_trigger_is_not_found_by_the_start_of_a_longer_number() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let root = temp.path().join("EditorFiles");
+    for folder in ["Trigger", "_tAll"] {
+        fs::create_dir_all(root.join(folder)).expect("folder");
+    }
+    fs::write(root.join("Trigger/4445 [Other].xml"), "<ModOps/>").expect("write");
+    fs::write(root.join("_tAll/44456 [Another].xml"), "<ModOps/>").expect("write");
+    let store = TriggerCacheStore::new(&root);
+    assert_eq!(
+        store.find_trigger_definition_file("444").expect("find"),
+        None
+    );
+    assert_eq!(store.find_trigger_definition_file("4").expect("find"), None);
+    let found = store.find_trigger_definition_file("4445").expect("find");
+    assert!(found.is_some_and(|file| file.ends_with("Trigger/4445 [Other].xml")));
+    let found = store.find_trigger_definition_file("44456").expect("find");
+    assert!(found.is_some_and(|file| file.ends_with("_tAll/44456 [Another].xml")));
+}

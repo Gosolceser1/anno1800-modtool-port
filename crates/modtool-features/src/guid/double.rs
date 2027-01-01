@@ -51,33 +51,7 @@ pub struct DoubleGuidScan {
     pub warnings: Vec<String>,
 }
 
-/// `ISSEPMOD($MODFOLDER)` (63590-63615): recognizes the special output folders
-/// (`_yard_*`, `0fert_*`, `trade_*`, `lst_*`, `pub_*`, `dock_*`, `res_*`,
-/// `0pop_*`, `field_*`, ignoring leading underscores) that are not mods.
-pub fn is_sep_mod(folder_name: &str) -> Option<&'static str> {
-    let stripped = folder_name.trim_start_matches('_');
-    if stripped.starts_with("yard_") {
-        Some("Ship yard")
-    } else if stripped.starts_with("0fert_") {
-        Some("Fertility")
-    } else if stripped.starts_with("trade_") {
-        Some("Trade route")
-    } else if stripped.starts_with("lst_") {
-        Some("Effect list")
-    } else if stripped.starts_with("pub_") {
-        Some("Global")
-    } else if stripped.starts_with("dock_") {
-        Some("Docklands, Trade")
-    } else if stripped.starts_with("res_") {
-        Some("Research")
-    } else if stripped.starts_with("0pop_") {
-        Some("Population")
-    } else if stripped.starts_with("field_") {
-        Some("Farm Field")
-    } else {
-        None
-    }
-}
+pub use crate::modmanager::is_sep_mod;
 
 /// Resolve a mod folder under `root` the way `RELEASEUNUSEDGUIDS` intends
 /// (47957-47989): either `root/<name>` or, when `$G_MODTOOL_FIRST = 1`,

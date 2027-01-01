@@ -180,6 +180,9 @@ original that would lose work or show something wrong. Numbers are lines of
 
 ## Files
 
+- A file is looked up by its whole number. The original looks for `<number>*` [48418, 47268, 63489], so a number that has no file was "found" in the file of a longer number beginning with the same figures: trigger 444 in the file of 4445, a region of 101001 in that of 1010017. Now such a number has no file.
+- Of two files of one number the game's comes before a mod's unless mods are preferred; the original takes the first that Windows lists, which is a mod's when its name sorts first [48409]. Among equals the first in the order Windows keeps a folder in is taken, as before (names compared in capitals).
+- The kind of a tool-made folder (`yard_`, `0fert_`, `trade_`, ...) is told in any case everywhere, as the original does [63595]; the list of double GUIDs looked at the case and took `_YARD_x` for an ordinary mod.
 - The search field of the load window starts 0.3 seconds after the last key, not one second (46751).
 - The first start unpacks only the game data and the icons before the program opens. The models (22 GB) follow in the background; a model that is needed earlier is unpacked at once. The list of the open ones is `modgraphics\not_unpacked.txt`. As in the original, a mod's model does not replace one of the game.
 - The split of the game files keeps values that `AssetSplit.exe` loses: it replaces the first `<Item>` instead of the numbered one, for example the first accuracy of 62 ships.

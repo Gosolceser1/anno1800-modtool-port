@@ -552,6 +552,9 @@ fn prefix_resolution_and_separator_detection() {
     assert_eq!(is_sep_mod("_pub_global"), Some("Global"));
     assert_eq!(is_sep_mod("_0fert_farm"), Some("Fertility"));
     assert_eq!(is_sep_mod("_normal_mod"), None);
+    // `StringLeft(...) = "yard_"` (63595) does not look at the case, and neither does Windows.
+    assert_eq!(is_sep_mod("_YARD_x"), Some("Ship yard"));
+    assert_eq!(is_sep_mod("__Field_x"), Some("Farm Field"));
     assert_eq!(GUID_MIN, 1_400_000_000);
 }
 
