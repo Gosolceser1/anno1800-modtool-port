@@ -143,6 +143,24 @@ fn collects_objects_and_writes_the_trigger_mod() {
 }
 
 #[test]
+fn a_trigger_mod_gets_the_documented_type_spelling() {
+    let temp = tempfile::tempdir().unwrap();
+    let template = temp.path().join("res/zzzTrigger");
+    fs::create_dir_all(template.join(ASSETS).parent().unwrap()).unwrap();
+    fs::write(
+        template.join(ASSETS),
+        "<ModOps>\r\n<ModOp Type=\"addnextSibling\" GUID='130248'>\r\n<Asset><Values><Trigger><UnlockAssets>\r\n</UnlockAssets></Trigger></Values></Asset>\r\n</ModOp>\r\n</ModOps>\r\n",
+    )
+    .unwrap();
+    let target = temp.path().join("mods/_zzzTrigger");
+    write_trigger_mod(&template, &target, &list(&["7"])).unwrap();
+    assert_eq!(
+        fs::read_to_string(target.join(ASSETS)).unwrap(),
+        "<ModOps>\r\n<ModOp Type=\"addNextSibling\" GUID='130248'>\r\n<Asset><Values><Trigger><UnlockAssets>\r\n<Item><Asset>7</Asset></Item>\r\n</UnlockAssets></Trigger></Values></Asset>\r\n</ModOp>\r\n</ModOps>\r\n"
+    );
+}
+
+#[test]
 fn a_new_trigger_mod_replaces_the_last_one() {
     let temp = tempfile::tempdir().unwrap();
     let template = Resources::discover(None, None, None, None, None)

@@ -24,7 +24,7 @@ original that would lose work or show something wrong. Numbers are lines of
 - An object of the game is shown as it is in the game, unless the changed one is chosen. The original takes the first file of the folder (48409), which is the changed one when its name comes first in the alphabet.
 - Save is disabled for names that cannot be a folder name.
 - The own mod is not reported as a second user of its own GUID.
-- ModOps are written with the six `Type` spellings of the Anno 1800 loader documentation (`add`, `addNextSibling`, `addPrevSibling`, `remove`, `replace`, `merge`). The original also wrote `Replace`, `Add`, `AddNextSibling`, `addnextsibling`, `addnextSibling` and `addprevsibling`; mods with those spellings are still read, as the loader ignores case and so do the port's readers.
+- ModOps are written with the six `Type` spellings of the Anno 1800 loader documentation (`add`, `addNextSibling`, `addPrevSibling`, `remove`, `replace`, `merge`). The original also wrote `Replace`, `Add`, `AddNextSibling`, `addnextsibling`, `addnextSibling` and `addprevsibling`; mods with those spellings are still read, as the loader ignores case and so do the port's readers. Text that the port passes on from a shipped file gets the same spelling on the way: the intro mod (the shipped one says `AddNextSibling`), the emergency trigger and the production chain templates; the shipped files themselves are not changed.
 
 ## Product, Farm, Factory, Public
 

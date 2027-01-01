@@ -143,6 +143,42 @@ fn exit_and_restart_plans_save_config_remove_marker_and_honour_use_cache() {
 // Intro mod: INSTALLINTRO / UNINSTALLINTRO
 // ---------------------------------------------------------------------------
 
+/// The first lines of the intro the original ships: it says `AddNextSibling`.
+const SHIPPED_INTRO: &str = "<?xml version=\"1.0\"?>\r\n<ModOps>\r\n  <ModOp GUID=\"300015\" Type=\"AddNextSibling\" Path=\"/\">\r\n    <Asset>\r\n      <Template>Video</Template>\r\n    </Asset>\r\n  </ModOp>\r\n  <ModOp Type=\"add\" GUID=\"140501\" Path=\"/Values\"><X/></ModOp>\r\n</ModOps>\r\n";
+
+#[test]
+fn the_intro_in_the_game_has_the_documented_type_spelling() {
+    let temp = scratch();
+    let app = app_with_intro(temp.path());
+    let game = game_dir(temp.path());
+    let shipped = app.join("res/ModToolLogo/data/config/export/main/asset/assets.xml");
+    let installed = game.join("mods/ModToolLogo/data/config/export/main/asset/assets.xml");
+    let documented = SHIPPED_INTRO.replace("AddNextSibling", "addNextSibling");
+    write_file(&shipped, SHIPPED_INTRO);
+
+    assert!(install_intro(&app, &game).expect("install").copied);
+    assert_eq!(fs::read_to_string(&installed).unwrap(), documented);
+    // The shipped file itself is not touched.
+    assert_eq!(fs::read_to_string(&shipped).unwrap(), SHIPPED_INTRO);
+
+    // One that the original or an older version installed is respelled too, and only that.
+    write_file(&installed, SHIPPED_INTRO);
+    assert!(
+        !install_intro(&app, &game)
+            .expect("installed already")
+            .copied
+    );
+    assert_eq!(fs::read_to_string(&installed).unwrap(), documented);
+
+    // Nothing to respell: the file is not written again.
+    let before = fs::metadata(&installed).unwrap().modified().unwrap();
+    install_intro(&app, &game).expect("again");
+    assert_eq!(
+        fs::metadata(&installed).unwrap().modified().unwrap(),
+        before
+    );
+}
+
 #[test]
 fn intro_install_repairs_partial_copies_and_uninstall_removes_video() {
     let temp = scratch();

@@ -27,8 +27,9 @@ use crate::compiler::CLONE_ANCHOR_GUID;
 use crate::guid::{Guid, GuidError, GuidRegistry};
 use crate::modops::parse_utf8_document;
 
-/// Canonical operation type written by `MODCLONE`
-/// (`_XMLSETATTRIB(…, "Type", …)` uses the canonical `addNextSibling`).
+/// Operation type written by `MODCLONE`. The original writes it in small letters
+/// (`_XMLSETATTRIB(…, "Type", "addnextsibling")`); the port writes the spelling of the
+/// loader's documentation, which the loader reads the same.
 pub const CLONE_MODOP_TYPE: &str = modtool_core::modop_type::ADD_NEXT_SIBLING;
 
 /// Options for cloning a ModOps wrapper.

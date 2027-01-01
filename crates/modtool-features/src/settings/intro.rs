@@ -120,6 +120,7 @@ pub fn install_intro(app_dir: &Path, game_dir: &Path) -> Result<IntroOutcome, Se
         copy_tree(&paths.source_dir, &paths.installed_dir)?;
         true
     };
+    spell_types(&paths.installed_assets)?;
     Ok(IntroOutcome {
         action: IntroAction::Install,
         installed_dir: paths.installed_dir,
@@ -127,6 +128,25 @@ pub fn install_intro(app_dir: &Path, game_dir: &Path) -> Result<IntroOutcome, Se
         removed,
         video_removed: false,
     })
+}
+
+/// The intro the original ships says `Type="AddNextSibling"`; the one in the game gets the
+/// spelling of the loader's documentation, like everything the port writes - also one that an
+/// older version installed. Nothing else in the file changes; a file that is no text, or a
+/// link, is left alone.
+fn spell_types(assets: &Path) -> Result<(), SettingsError> {
+    let is_plain_file = fs::symlink_metadata(assets).is_ok_and(|entry| entry.is_file());
+    let Some(text) = is_plain_file
+        .then(|| fs::read_to_string(assets).ok())
+        .flatten()
+    else {
+        return Ok(());
+    };
+    match modtool_core::modop_type::with_canonical_types(&text) {
+        Some(spelled) => modtool_core::files::atomic_write(assets, spelled.as_bytes())
+            .map_err(|error| io_error(assets, error)),
+        None => Ok(()),
+    }
 }
 
 /// `UNINSTALLINTRO` (74490–74494): remove `mods\_ModToolLogo`,

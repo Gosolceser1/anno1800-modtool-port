@@ -53,7 +53,8 @@ fn assert_all_xml_in_dir_canonical(label: &str, dir: &Path) {
 
 /// Every existing export fixture: all six editors, the factory fixture with
 /// its chain, pool lists, build menu, triggers, reset trigger and language
-/// files, plus the templates copied from `res`.
+/// files. What the port passes on from a shipped template is respelled where it is
+/// passed on (the intro, the chain templates, the emergency trigger) and tested there.
 #[test]
 fn every_editor_export_emits_only_canonical_types() {
     // Rich Factory export fixture (chain trace, build menu, pools, triggers,
@@ -82,25 +83,5 @@ fn every_editor_export_emits_only_canonical_types() {
         request.languages = Some(LanguagesRequest::new(dictionary(&[(guid, "Spelling")])));
         let result = build_mod(&request).unwrap();
         assert_all_xml_in_dir_canonical(&format!("{editor:?} export"), &result.mod_dir);
-    }
-
-    // Templates in res that production reaches (ModToolLogo, chains, zzz).
-    let local = workspace_root().map(|root| root.join("ModTool_5.5/ModTool/res"));
-    let Some(res) = local.filter(|dir| dir.is_dir()).or_else(|| {
-        std::env::var_os("MODTOOL_DIR")
-            .map(PathBuf::from)
-            .map(|dir| dir.join("res"))
-            .filter(|dir| dir.is_dir())
-    }) else {
-        eprintln!("SKIP templates: no res folder");
-        return;
-    };
-    for relative in [
-        "chain_add.xml",
-        "chain_replace.xml",
-        "ModToolLogo/data/config/export/main/asset/assets.xml",
-        "zzzTrigger/data/config/export/main/asset/assets.xml",
-    ] {
-        assert_xml_file_types_canonical(relative, &res.join(relative));
     }
 }
