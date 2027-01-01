@@ -126,8 +126,8 @@ pub use modinfo::{
     MODINFO_FILE, ModInfo, ModInfoError, PERSONAL_GUID_RANGE, is_anno_1800_dlc,
 };
 pub use modops::{
-    EmbeddedAsset, IssueCode, ModOp, ModOpsDocument, ModOpsError, ModOpsIssue, Severity,
-    summarize_issues,
+    EmbeddedAsset, IssueCode, ModOp, ModOpsDocument, ModOpsError, ModOpsIssue, Severity, guid_list,
+    names_guid, summarize_issues,
 };
 pub use store::{
     BACKUP_SLOT_MAX, BACKUP_SLOT_MIN, CollisionPolicy, InstallAction, InstallOutcome,

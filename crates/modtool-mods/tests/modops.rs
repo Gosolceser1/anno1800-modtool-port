@@ -1,4 +1,4 @@
-use modtool_mods::{Guid, IssueCode, ModOpsDocument, Severity};
+use modtool_mods::{Guid, IssueCode, ModOpsDocument, Severity, guid_list, names_guid};
 
 const COMPACT: &str = "<ModOps><ModOp GUID=\"400002\" Type=\"Replace\" Path=\"/\"><Asset><Template>Achievement</Template><Values><Standard><GUID>400002</GUID><Name>Winter</Name></Standard><Data><Text>A &amp; B</Text></Data></Values></Asset></ModOp></ModOps>";
 
@@ -171,6 +171,44 @@ fn accepts_comma_separated_guid_lists_for_multi_asset_ops() {
         assert!(doc.ops()[0].guid.is_none());
         assert!(doc.ops()[0].guids.is_empty());
     }
+}
+
+#[test]
+fn guid_list_splits_canonical_single_and_comma_lists() {
+    assert_eq!(guid_list(""), Vec::<&str>::new());
+    assert_eq!(guid_list("10"), vec!["10"]);
+    assert_eq!(guid_list("10,11"), vec!["10", "11"]);
+    // Readers trim blanks; the game's loader splits at commas without trimming.
+    assert_eq!(guid_list("10, 11"), vec!["10", "11"]);
+}
+
+#[test]
+fn guid_list_is_tolerant_of_spaces_quotes_and_empty_tokens() {
+    assert_eq!(guid_list("10,"), vec!["10"]);
+    assert_eq!(guid_list(",10"), vec!["10"]);
+    assert_eq!(guid_list("10,,11"), vec!["10", "11"]);
+    assert_eq!(guid_list(" 10 , 11 "), vec!["10", "11"]);
+    assert_eq!(guid_list("'10', \"11\""), vec!["10", "11"]);
+    assert_eq!(guid_list(","), Vec::<&str>::new());
+    assert_eq!(guid_list("  "), Vec::<&str>::new());
+}
+
+#[test]
+fn guid_list_keeps_duplicates_and_non_numeric_tokens() {
+    assert_eq!(guid_list("10,10"), vec!["10", "10"]);
+    assert_eq!(guid_list("10,abc"), vec!["10", "abc"]);
+    assert_eq!(guid_list("pool1,pool2"), vec!["pool1", "pool2"]);
+}
+
+#[test]
+fn names_guid_matches_exact_tokens_never_substrings_or_empty() {
+    assert!(names_guid("10,11", "10"));
+    assert!(names_guid("10,11", " 10 "));
+    assert!(names_guid("10, 11", "11"));
+    assert!(!names_guid("100,101", "10"));
+    assert!(!names_guid("10,11", ""));
+    assert!(!names_guid("", ""));
+    assert!(!names_guid("", "10"));
 }
 
 #[test]

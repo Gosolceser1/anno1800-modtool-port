@@ -187,6 +187,42 @@ mod tests {
         assert_eq!(join_alike(&text), text);
     }
 
+    /// Nothing the port writes may put a blank into a GUID list: the game's
+    /// loader splits at commas without trimming, so `"1, 2"` would target `" 2"`
+    /// and miss. Joined lists contain only the plain GUIDs of the operations.
+    #[test]
+    fn joined_guid_lists_contain_no_blanks() {
+        let text = format!(
+            "<ModOps>\r\n{}{}{}</ModOps>",
+            op("1", "50"),
+            op("2", "50"),
+            op("3", "50")
+        );
+        let joined = join_alike(&text);
+        assert!(joined.contains("GUID=\"1,2,3\""), "{joined}");
+        assert!(
+            !joined.contains("1, 2") && !joined.contains("2, 3"),
+            "{joined}"
+        );
+        assert!(!joined.contains(" 2") && !joined.contains(" 3"), "{joined}");
+        for line in joined.lines().filter(|line| line.contains("GUID=\"")) {
+            let Some(start) = line.find("GUID=\"") else {
+                continue;
+            };
+            let value = &line[start + 6..];
+            let Some(end) = value.find('"') else {
+                continue;
+            };
+            let list = &value[..end];
+            for token in list.split(',') {
+                assert!(
+                    !token.is_empty() && token.bytes().all(|byte| byte.is_ascii_digit()),
+                    "GUID list {list:?} has a blank or non-digit token: {line}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn what_is_no_plain_operation_is_left_alone() {
         let asset = "  <ModOp GUID=\"191388\" Type=\"addNextSibling\">\r\n    <Asset>\r\n      <!-- note -->\r\n    </Asset>\r\n  </ModOp>\r\n";
