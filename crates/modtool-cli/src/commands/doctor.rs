@@ -161,7 +161,7 @@ fn local_install_report(path: &Path) -> Result<Value> {
             );
         }
     }
-    rdas.sort_by_cached_key(|name| modtool_core::files::windows_order_key(name));
+    modtool_core::files::sort_names_as_windows(&mut rdas);
     Ok(json!({
         "game_root": path.display().to_string(),
         "maindata": maindata.display().to_string(),

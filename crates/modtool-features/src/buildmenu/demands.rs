@@ -24,11 +24,7 @@ pub fn game_demands(editor_files: &Path) -> Result<Option<String>, BuildMenuErro
     if let Ok(entries) = fs::read_dir(editor_files.join("PopulationLevel7/org")) {
         let mut files: Vec<_> = entries.flatten().map(|entry| entry.path()).collect();
         files.retain(|path| path.extension().is_some_and(|ext| ext == "xml"));
-        files.sort_by_cached_key(|path| {
-            modtool_core::files::windows_order_key(
-                &path.file_name().unwrap_or_default().to_string_lossy(),
-            )
-        });
+        modtool_core::files::sort_paths_as_windows(&mut files);
         for file in files {
             if let Ok(game) = Document::parse(&read_text_lossy(&file)?) {
                 populations.extend(operations(&game));

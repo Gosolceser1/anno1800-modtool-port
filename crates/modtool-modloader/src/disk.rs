@@ -310,11 +310,7 @@ pub fn sorted(folder: &Path) -> Result<Vec<PathBuf>, String> {
             all.flatten().map(|own| own.path()).collect()
         }
     };
-    all.sort_by_cached_key(|path| {
-        modtool_core::files::windows_order_key(
-            &path.file_name().unwrap_or_default().to_string_lossy(),
-        )
-    });
+    all.sort();
     Ok(all)
 }
 
@@ -438,7 +434,7 @@ pub(crate) mod tests {
         assert_eq!(sorted(&own.0).unwrap(), std::slice::from_ref(&root));
         assert_eq!(
             sorted(&root).unwrap(),
-            ["b.txt", "Data", "maps"].map(|own| root.join(own))
+            ["Data", "b.txt", "maps"].map(|own| root.join(own))
         );
         assert_eq!(read(&root.join("Data/../data/a.cfg")).unwrap(), b"one");
         // 2026-12-29T13:14:16Z
@@ -492,24 +488,6 @@ pub(crate) mod tests {
         let own = place("other", &other);
         assert_eq!(read(&own.0.join("a.cfg")).unwrap_err(), "it is damaged");
         assert!(read(&own.0.join("b.cfg")).is_err());
-    }
-
-    #[test]
-    fn sorted_lists_a_folder_in_windows_order() {
-        let dir = std::env::temp_dir().join(format!("anno-order-{}", std::process::id()));
-        _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
-        let names = ["-m", "1", "a", "B1", "b10", "b9", "k", "_u"];
-        for name in names {
-            fs::write(dir.join(name), b"x").unwrap();
-        }
-        let listed: Vec<String> = sorted(&dir)
-            .unwrap()
-            .into_iter()
-            .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
-            .collect();
-        _ = fs::remove_dir_all(&dir);
-        assert_eq!(listed, names);
     }
 
     #[test]

@@ -128,11 +128,7 @@ fn template_from_tall(editor_files: Option<&Path>, guid: &str) -> Option<String>
         .filter(|name| name.ends_with(".xml"))
         .map(|name| dir.join(name))
         .collect();
-    paths.sort_by_cached_key(|path| {
-        modtool_core::files::windows_order_key(
-            &path.file_name().unwrap_or_default().to_string_lossy(),
-        )
-    });
+    modtool_core::files::sort_paths_as_windows(&mut paths);
     for path in paths {
         let Ok(contents) = modtool_core::autoit::read_text(&path) else {
             continue;

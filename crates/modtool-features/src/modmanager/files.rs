@@ -97,12 +97,6 @@ pub(super) fn is_link_or_reparse(metadata: &fs::Metadata) -> bool {
     false
 }
 
-/// The order in which Windows lists a folder (and `_FILELISTTOARRAY` with it):
-/// upper case letters are compared, so `_` comes after `Z`.
-pub(crate) fn sort_names(names: &mut [String]) {
-    names.sort_by_cached_key(|name| modtool_core::files::windows_order_key(name));
-}
-
 /// Immediate directory names of `dir` in folder order, excluding
 /// symlinks/reparse points. Missing directories yield an empty list.
 pub fn list_child_dirs(dir: &Path) -> Vec<String> {
@@ -120,12 +114,12 @@ pub fn list_child_dirs(dir: &Path) -> Vec<String> {
         .filter_map(|entry| entry.file_name().into_string().ok())
         .filter(|name| validate_mod_folder_name(name).is_ok())
         .collect();
-    sort_names(&mut names);
+    modtool_core::files::sort_names_as_windows(&mut names);
     names
 }
 
-/// Immediate entry names (files and directories, excluding symlinks) sorted
-/// case-insensitively; `_FILELISTTOARRAY` order is OS dependent in AutoIt.
+/// Immediate entry names (files and directories, excluding symlinks) in
+/// Windows folder order.
 pub(super) fn list_child_entries(dir: &Path) -> Vec<String> {
     let Ok(entries) = fs::read_dir(dir) else {
         return Vec::new();
@@ -140,7 +134,7 @@ pub(super) fn list_child_entries(dir: &Path) -> Vec<String> {
         })
         .filter_map(|entry| entry.file_name().into_string().ok())
         .collect();
-    sort_names(&mut names);
+    modtool_core::files::sort_names_as_windows(&mut names);
     names
 }
 

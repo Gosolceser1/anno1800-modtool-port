@@ -136,11 +136,7 @@ pub(super) fn gui_texts_files(gui_dir: &Path) -> Vec<PathBuf> {
                 name.starts_with("texts_") && name.ends_with(".xml")
             })
             .collect();
-        extra.sort_by_cached_key(|path| {
-            modtool_core::files::windows_order_key(
-                &path.file_name().unwrap_or_default().to_string_lossy(),
-            )
-        });
+        modtool_core::files::sort_paths_as_windows(&mut extra);
         for path in extra {
             if !found.iter().any(|existing| existing == &path) {
                 found.push(path);

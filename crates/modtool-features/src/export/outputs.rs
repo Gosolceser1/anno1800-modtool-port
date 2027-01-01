@@ -114,7 +114,7 @@ pub fn scan_duplicate_guids(
         }
         names.push(name);
     }
-    names.sort_by_cached_key(|name| modtool_core::files::windows_order_key(name));
+    modtool_core::files::sort_names_as_windows(&mut names);
     let mut affected = Vec::new();
     for name in names {
         let assets = mods_root.join(&name).join(ASSETS_XML_RELATIVE_PATH);

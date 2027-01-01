@@ -297,7 +297,7 @@ pub fn list_mods(mods_root: &Path, prefix: &str) -> Vec<String> {
                 .is_some_and(|start| start.eq_ignore_ascii_case(prefix))
         })
         .collect();
-    crate::modmanager::sort_names(&mut names);
+    modtool_core::files::sort_names_as_windows(&mut names);
     names
 }
 

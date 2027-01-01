@@ -222,11 +222,7 @@ pub(super) fn xml_files_in(directory: &Path) -> Result<Vec<PathBuf>, TriggerErro
         .map(|(_, path)| path)
         .filter(|path| path.is_file())
         .collect();
-    files.sort_by_cached_key(|path| {
-        modtool_core::files::windows_order_key(
-            &path.file_name().unwrap_or_default().to_string_lossy(),
-        )
-    });
+    modtool_core::files::sort_paths_as_windows(&mut files);
     Ok(files)
 }
 

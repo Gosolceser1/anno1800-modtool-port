@@ -65,16 +65,8 @@ fn find_child_ci(parent: &Path, name: &str) -> Option<PathBuf> {
         })
         .map(|entry| entry.path())
         .collect();
-    sort_windows_order(&mut matches);
+    modtool_core::files::sort_paths_as_windows(&mut matches);
     matches.into_iter().next()
-}
-
-fn sort_windows_order(matches: &mut [PathBuf]) {
-    matches.sort_by_cached_key(|path| {
-        modtool_core::files::windows_order_key(
-            &path.file_name().unwrap_or_default().to_string_lossy(),
-        )
-    });
 }
 
 pub(super) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
@@ -308,7 +300,7 @@ mod tests {
             .iter()
             .map(|name| Path::new("Population").join(name))
             .collect();
-        sort_windows_order(&mut paths);
+        modtool_core::files::sort_paths_as_windows(&mut paths);
         let sorted: Vec<&str> = paths
             .iter()
             .filter_map(|path| path.file_name().and_then(|name| name.to_str()))

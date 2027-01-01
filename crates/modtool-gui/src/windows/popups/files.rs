@@ -107,7 +107,7 @@ impl FileWindow {
             })
             .filter_map(|path| Some(path.file_name()?.to_str()?.to_owned()))
             .collect();
-        names.sort_by_cached_key(|name| modtool_core::files::windows_order_key(name));
+        modtool_core::files::sort_names_as_windows(&mut names);
         for name in names {
             self.form.listview_add_row(LIST, &[name]);
         }

@@ -115,11 +115,7 @@ pub(super) fn list_xml_files(dir: &Path) -> Result<Vec<PathBuf>, CacheError> {
                 .unwrap_or(false)
         })
         .collect();
-    files.sort_by_cached_key(|path| {
-        path.file_name()
-            .map(|name| modtool_core::files::windows_order_key(&name.to_string_lossy()))
-            .unwrap_or_default()
-    });
+    modtool_core::files::sort_paths_as_windows(&mut files);
     Ok(files)
 }
 

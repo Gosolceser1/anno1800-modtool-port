@@ -86,7 +86,7 @@ fn folders_starting_with(editor_files: &Path, start: &str) -> Vec<String> {
         .filter_map(|entry| entry.file_name().into_string().ok())
         .filter(|name| starts_with(name, start))
         .collect();
-    found.sort_by_cached_key(|name| modtool_core::files::windows_order_key(name));
+    modtool_core::files::sort_names_as_windows(&mut found);
     found
 }
 

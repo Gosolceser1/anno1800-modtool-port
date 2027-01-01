@@ -99,7 +99,7 @@ impl AssetFiles {
 pub(super) fn find_file_with_prefix(dir: &Path, prefix: &str) -> Option<PathBuf> {
     let mut names = crate::object_files::names_starting_with(dir, prefix);
     names.retain(|name| name.starts_with(prefix));
-    names.sort_by_cached_key(|name| modtool_core::files::windows_order_key(name));
+    modtool_core::files::sort_names_as_windows(&mut names);
     names.first().map(|name| dir.join(name.as_str()))
 }
 
@@ -117,11 +117,7 @@ pub(super) fn xml_files_in(dir: &Path) -> Result<Vec<PathBuf>, BuildMenuError> {
                 .is_some_and(|ext| ext.eq_ignore_ascii_case("xml"))
         })
         .collect();
-    files.sort_by_cached_key(|path| {
-        modtool_core::files::windows_order_key(
-            &path.file_name().unwrap_or_default().to_string_lossy(),
-        )
-    });
+    modtool_core::files::sort_paths_as_windows(&mut files);
     Ok(files)
 }
 

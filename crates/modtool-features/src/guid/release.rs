@@ -88,11 +88,7 @@ pub fn release_unused_guids(previous: &GuidRegistry, roots: &ReleaseRoots) -> Re
                     .filter(modtool_core::files::is_file)
                     .map(|entry| entry.path())
                     .collect();
-                files.sort_by_cached_key(|path| {
-                    modtool_core::files::windows_order_key(
-                        &path.file_name().unwrap_or_default().to_string_lossy(),
-                    )
-                });
+                modtool_core::files::sort_paths_as_windows(&mut files);
                 for path in files {
                     let name = path
                         .file_name()

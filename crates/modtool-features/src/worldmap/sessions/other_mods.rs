@@ -32,7 +32,7 @@ pub fn find_alien_sessions(layout: &WorldMapLayout) -> Result<Vec<String>, World
             sessions.push(name);
         }
     }
-    sessions.sort_by_cached_key(|name| modtool_core::files::windows_order_key(name));
+    modtool_core::files::sort_names_as_windows(&mut sessions);
     Ok(sessions)
 }
 

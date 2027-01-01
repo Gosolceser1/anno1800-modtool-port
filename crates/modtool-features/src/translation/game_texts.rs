@@ -493,11 +493,7 @@ impl GameTextDictionary {
                 paths.push(path);
             }
         }
-        paths.sort_by_cached_key(|path| {
-            modtool_core::files::windows_order_key(
-                &path.file_name().unwrap_or_default().to_string_lossy(),
-            )
-        });
+        modtool_core::files::sort_paths_as_windows(&mut paths);
         if paths.is_empty() {
             // No language file exists: nothing to update, and no dictionary
             // lookup is needed for a no-op file operation.
@@ -872,11 +868,7 @@ pub fn other_text_files(gui_dir: &Path) -> Vec<PathBuf> {
                 && !GAME_TEXT_FILES.contains(&name.as_str())
         })
         .collect();
-    found.sort_by_cached_key(|path| {
-        modtool_core::files::windows_order_key(
-            &path.file_name().unwrap_or_default().to_string_lossy(),
-        )
-    });
+    modtool_core::files::sort_paths_as_windows(&mut found);
     found
 }
 
