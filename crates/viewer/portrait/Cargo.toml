@@ -14,3 +14,7 @@ path = "src/bin/portrait_shot.rs"
 [dependencies]
 anno_files = { path = "../files" }
 anno_render = { path = "../render" }
+
+[[bin]]
+name = "probe_tmp"
+path = "src/bin/probe_tmp.rs"

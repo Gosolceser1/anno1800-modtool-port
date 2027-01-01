@@ -1,7 +1,11 @@
 //! Draws one portrait of Anno 1800 at one moment of one of its sequences and saves it as a PNG.
 //!
 //! `portrait_shot <game folder> <cfg path inside the game> <sequence id> <seconds> <width>
-//! <height> <out.png> [degrees around]`
+//! <height> <out.png> [degrees around] [camera file inside the game | -] [ambient name | -] [follow]`
+//!
+//! With a camera file the game's own framing is used, and with an ambient name the game's own
+//! light ("Portrait Light " is the game's default for portraits); `-` leaves one out. `follow`
+//! lets the sun of that light turn with the camera, as it does in a session of the game.
 //!
 //! The window that carries the OpenGL context is never shown. The game's folder is only read.
 use std::path::Path;
@@ -11,10 +15,11 @@ use std::time::Instant;
 use anno_files::game::Game;
 use anno_files::png;
 use anno_portrait::context::{Hidden, find};
-use anno_portrait::{Canvas, Portrait};
+use anno_portrait::{Canvas, Lighting, Portrait, PortraitCam};
 
 const USAGE: &str = "usage: portrait_shot <game folder> <cfg path inside the game> <sequence id> \
-                     <seconds> <width> <height> <out.png> [degrees around]";
+                     <seconds> <width> <height> <out.png> [degrees around] [camera file | -] \
+                     [ambient name | -] [follow]";
 
 /// What the command line asks for.
 struct Asked {
@@ -25,6 +30,9 @@ struct Asked {
     size: [u32; 2],
     out: String,
     around: f64,
+    camera: Option<String>,
+    ambient: Option<String>,
+    follows: bool,
 }
 
 fn asked(words: &[String]) -> Result<Asked, String> {
@@ -53,6 +61,9 @@ fn asked(words: &[String]) -> Result<Asked, String> {
         size: [side("the width", wide)?, side("the height", high)?],
         out: out.clone(),
         around: rest.first().map_or(Ok(0.0), |word| number("degrees around", word))?,
+        camera: rest.get(1).filter(|word| *word != "-").cloned(),
+        ambient: rest.get(2).filter(|word| *word != "-").cloned(),
+        follows: rest.get(3).is_some_and(|word| word == "follow"),
     })
 }
 
@@ -65,6 +76,21 @@ fn run(words: &[String]) -> Result<String, String> {
 
     let begins = Instant::now();
     let portrait = Portrait::load(&game, &asked.cfg)?;
+    let camera = match &asked.camera {
+        Some(file) => Some(
+            game.bytes(file)
+                .and_then(|bytes| PortraitCam::read(&bytes))
+                .map_err(|why| format!("the camera {file}: {why}"))?,
+        ),
+        None => None,
+    };
+    let lighting = match &asked.ambient {
+        Some(name) => Some(Lighting::read(&game, name)?),
+        None => None,
+    };
+    for note in lighting.iter().flat_map(|own| &own.notes) {
+        eprintln!("note: the light: {note}");
+    }
     let loaded = begins.elapsed();
     for note in &portrait.notes {
         eprintln!("note: {note}");
@@ -89,6 +115,9 @@ fn run(words: &[String]) -> Result<String, String> {
     // canvas has given back what it had.
     let mut canvas = unsafe { Canvas::new(&find) }?;
     canvas.yaw = asked.around.to_radians();
+    canvas.camera = camera;
+    canvas.sun_follows = asked.follows;
+    canvas.lit(lighting.as_ref());
     let drawn = canvas.take(&portrait).and_then(|left_out| {
         left_out.iter().for_each(|name| eprintln!("note: texture not usable: {name}"));
         let bones = portrait.bones(asked.sequence, asked.seconds);

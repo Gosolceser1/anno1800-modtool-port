@@ -24,10 +24,15 @@ use anno_files::surface_rules::SurfaceRules;
 use anno_files::water::Waters;
 use anno_render::scene::Block;
 
+pub mod assets;
+pub mod cam;
 pub mod canvas;
 pub mod context;
+pub mod lighting;
 
+pub use cam::PortraitCam;
 pub use canvas::Canvas;
+pub use lighting::Lighting;
 
 /// Numbers of one vertex in `Portrait::numbers`: position 3, texture place 2, normal 3, four
 /// joints, four weights.

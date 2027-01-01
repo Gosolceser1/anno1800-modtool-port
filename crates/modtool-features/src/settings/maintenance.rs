@@ -118,6 +118,7 @@ fn absolute_path(path: &Path) -> PathBuf {
 }
 
 /// Component-wise case-insensitive containment (`path` is `base` or below it).
+#[cfg(debug_assertions)]
 fn path_within(path: &Path, base: &Path) -> bool {
     let path_abs = absolute_path(path);
     let base_abs = absolute_path(base);
@@ -156,11 +157,16 @@ pub fn path_in_shipped_distribution(path: &Path) -> bool {
             return true;
         }
     }
-    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
-    if let Some(workspace) = manifest.parent().and_then(Path::parent) {
-        let shipped = workspace.join("ModTool_5.5");
-        if path_within(&absolute, &shipped) {
-            return true;
+    // The folder the program was built in, for the tests only: a finished program knows no
+    // folder of the computer that built it.
+    #[cfg(debug_assertions)]
+    {
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+        if let Some(workspace) = manifest.parent().and_then(Path::parent) {
+            let shipped = workspace.join("ModTool_5.5");
+            if path_within(&absolute, &shipped) {
+                return true;
+            }
         }
     }
     false

@@ -1,19 +1,23 @@
 //! Draws a loaded portrait into an off-screen picture, with whatever OpenGL context is current.
 use std::ffi::c_void;
 
+use anno_render::finish::Extras;
 use anno_render::finish::{self, Finish};
 use anno_render::gl::{
     CLAMP_TO_EDGE, COLOR_PLACE, FRAMEBUFFER, FRAMEBUFFER_BINDING, FRAMEBUFFER_COMPLETE, NEAREST,
     RGBA, RGBA8, TEXTURE_2D, TEXTURE_MAG_FILTER, TEXTURE_MIN_FILTER, UNSIGNED_BYTE, WRAP_S, WRAP_T,
 };
-use anno_render::light;
+use anno_render::light::{self, Light, Model, side_of};
 use anno_render::looks::{Looks, Shared};
-use anno_render::matrix::{Matrix, times};
+use anno_render::matrix::{Matrix, look_along, times};
 use anno_render::renderer::{Frame, Renderer};
 use anno_render::scene::{Corners, Settings, Stream};
+use anno_render::sky_cubes::SkyCubes;
 use anno_render::studio::Studio;
 
 use crate::Portrait;
+use crate::cam::PortraitCam;
+use crate::lighting::Lighting;
 
 /// The camera's whole angle from bottom to top, in radians.
 const FIELD: f64 = std::f64::consts::FRAC_PI_4;
@@ -38,10 +42,17 @@ pub struct Canvas {
     finish: Finish,
     target: Target,
     studio: Studio,
+    /// The light of the game and its sky that shines back, if one was taken (`lit`).
+    light: Option<Light>,
+    sky: Option<SkyCubes>,
     /// The portrait that was taken last: whether it has bones, how many, and its corners.
     skinned: bool,
     bones: usize,
     bounds: [[f64; 3]; 2],
+    /// The game's camera; None: one that shows the whole portrait from the front.
+    pub camera: Option<PortraitCam>,
+    /// Whether the sun of the game's light turns with the camera, as in a session of the game.
+    pub sun_follows: bool,
     /// The colour behind the portrait.
     pub background: [f32; 3],
     /// How far the camera goes around the portrait, in radians; 0: it looks from the front.
@@ -67,6 +78,10 @@ impl Canvas {
             finish,
             target: Target::default(),
             studio,
+            light: None,
+            sky: None,
+            camera: None,
+            sun_follows: false,
             skinned: false,
             bones: 0,
             bounds: [[-1.0; 3], [1.0; 3]],
@@ -111,32 +126,70 @@ impl Canvas {
         Ok(std::mem::take(&mut self.looks.left_out))
     }
 
-    /// The camera for a picture of that *size*: projection and view. It looks at the middle of the
-    /// portrait from so far away that all of it is in the picture.
-    pub fn camera(&self, [wide, high]: [u32; 2]) -> (Matrix, Matrix) {
+    /// Show the portrait in that light of the game from now on; None: in the studio's again.
+    pub fn lit(&mut self, lighting: Option<&Lighting>) {
+        let gl = self.renderer.gl();
+        if let Some(mut sky) = self.sky.take() {
+            sky.forget(gl);
+        }
+        self.light = lighting.map(|own| own.light.clone());
+        self.sky = lighting.and_then(|own| Some(SkyCubes::new(gl, own.environment.as_ref()?)));
+        let extras = lighting.map(|own| Extras {
+            model: Model::Anno1800,
+            curves: own.curves.clone(),
+            table: own.table.as_ref(),
+            bloom: None,
+            dirt: None,
+            sharpen: None,
+            air: None,
+            flare: None,
+            eye: None,
+        });
+        self.finish.take(gl, extras);
+    }
+
+    /// The camera for a picture of that *size*: projection and view. The game's camera if one is
+    /// set (`camera`); else one that looks at the middle of the portrait from so far away that
+    /// all of it is in the picture.
+    pub fn matrices(&self, [wide, high]: [u32; 2]) -> (Matrix, Matrix) {
         let [low, top] = self.bounds;
         let middle: [f64; 3] = std::array::from_fn(|axis| (low[axis] + top[axis]) / 2.0);
         let half: [f64; 3] = std::array::from_fn(|axis| (top[axis] - low[axis]) / 2.0);
-        let (wide, high) = (f64::from(wide.max(1)), f64::from(high.max(1)));
-        let tangent = (0.5 * FIELD).tan();
-        // Far enough for its height, and for its width in a narrow picture; the depth comes on top.
-        let across = half[0].max(half[2]);
-        let needed = (half[1] / tangent).max(across * high / (tangent * wide));
-        let distance = needed / self.fill.clamp(0.05, 1.0) + across;
         let radius = (half[0] * half[0] + half[1] * half[1] + half[2] * half[2]).sqrt();
-        let near = (distance - radius * 1.5).max(distance * 0.02).max(0.001);
-        let far = distance + radius * 4.0;
-        let mut projection = [0.0; 16];
-        projection[0] = high / (tangent * wide);
-        projection[5] = 1.0 / tangent;
-        projection[10] = (far + near) / (near - far);
-        projection[11] = -1.0;
-        projection[14] = 2.0 * far * near / (near - far);
+        let (wide, high) = (f64::from(wide.max(1)), f64::from(high.max(1)));
         let shift = |[x, y, z]: [f64; 3]| {
             let mut own = anno_render::matrix::UNTURNED;
             own[12..15].copy_from_slice(&[x, y, z]);
             own
         };
+        // *tangent*: of half the angle from the bottom of the picture to its top.
+        let projection = |tangent: f64, distance: f64| {
+            let near = (distance - radius * 2.0).max(distance * 0.02).max(0.001);
+            let far = distance + radius * 4.0;
+            let mut own = [0.0; 16];
+            own[0] = high / (tangent * wide);
+            own[5] = 1.0 / tangent;
+            own[10] = (far + near) / (near - far);
+            own[11] = -1.0;
+            own[14] = 2.0 * far * near / (near - far);
+            own
+        };
+        if let Some(camera) = &self.camera {
+            // The scene is the game's with x mirrored, and so is its camera.
+            let there = |[x, y, z]: [f64; 3]| [-x, y, z];
+            let (from, at, up) = (there(camera.from), there(camera.at), there(camera.up));
+            let way = std::array::from_fn(|axis| at[axis] - from[axis]);
+            let view = times(&look_along(way, up), &shift(from.map(|value| -value)));
+            let away: [f64; 3] = std::array::from_fn(|axis| middle[axis] - from[axis]);
+            let distance = away.iter().map(|own| own * own).sum::<f64>().sqrt();
+            // Its angle is the one from the left of the picture to its right.
+            return (projection((0.5 * camera.fov).tan() * high / wide, distance), view);
+        }
+        let tangent = (0.5 * FIELD).tan();
+        // Far enough for its height, and for its width in a narrow picture; the depth comes on top.
+        let across = half[0].max(half[2]);
+        let needed = (half[1] / tangent).max(across * high / (tangent * wide));
+        let distance = needed / self.fill.clamp(0.05, 1.0) + across;
         // A portrait of the game looks along -z, away from a camera that stands on +z.
         let (spin, turn) = (self.yaw + std::f64::consts::PI).sin_cos();
         #[rustfmt::skip]
@@ -147,7 +200,8 @@ impl Canvas {
             0.0, 0.0, 0.0, 1.0,
         ];
         let model = shift(middle.map(|value| -value));
-        (projection, times(&shift([0.0, 0.0, -distance]), &times(&about_y, &model)))
+        let view = times(&shift([0.0, 0.0, -distance]), &times(&about_y, &model));
+        (projection(tangent, distance), view)
     }
 
     /// Draw the portrait that was taken, posed by *bones* (`Portrait::bones`), into a picture of
@@ -160,9 +214,21 @@ impl Canvas {
             }
             self.renderer.pose(bones);
         }
-        let (projection, view) = self.camera(size);
-        let light = self.studio.light(&view);
-        let settings = light::settings(&projection, &view, &light, true);
+        let (projection, view) = self.matrices(size);
+        // The sun of the game's sessions turns with the camera; that of a portrait stands still.
+        let light = match &self.light {
+            Some(own) if self.sun_follows => {
+                own.goes_with(&view, side_of(&view)).unwrap_or_else(|| own.clone())
+            }
+            Some(own) => own.clone(),
+            None => self.studio.light(&view),
+        };
+        let mut settings = light::settings(&projection, &view, &light, true);
+        if let Some(sky) = &self.sky {
+            sky.bind(self.renderer.gl());
+        }
+        let sky = self.sky.as_ref();
+        settings.extend(sky.map_or_else(|| SkyCubes::default().settings(), SkyCubes::settings));
         let frame = Frame { settings: &settings, scrolled: 0.0 };
         let mut before = 0;
         // SAFETY: the context is current on this thread (`new`); the driver writes one number.
@@ -246,6 +312,9 @@ impl Canvas {
         gl.deletes_frame(self.target.frame);
         gl.deletes_texture(self.target.texture);
         self.target = Target::default();
+        if let Some(mut sky) = self.sky.take() {
+            sky.forget(gl);
+        }
         self.looks.textures.forget(gl);
         self.finish.forget(gl);
         self.renderer.forget();
