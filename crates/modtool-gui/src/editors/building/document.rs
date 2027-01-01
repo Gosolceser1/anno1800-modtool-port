@@ -226,6 +226,9 @@ pub fn building_outputs(
         && model.guid == base.guid
         && model.chain_guid == base.chain_guid
     {
+        // A baseline row's column 4 is the factory's entry in that menu: its
+        // ProductionChain GUID, or its own GUID when it has no chain
+        // (MENUSUSING / GETPRODCHAIN 47590-47601, 51020-51029).
         for known in &base.rows {
             let menu = known[3].trim();
             if !model

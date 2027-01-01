@@ -262,14 +262,18 @@ pub fn output_build_menu(
 /// Original `OUTPUTBUILDMENU` (54533-54612) loops only over the rows still in
 /// the list and writes no remove ModOp for an absent row, so the game keeps
 /// it. The port writes the remove ModOp of the replace branch (54603) for
-/// each `(menu GUID, position GUID)` pair whose menu is no longer listed.
+/// each `(menu GUID, factory entry GUID)` pair whose menu is no longer listed.
+/// The entry is the asset that stands for the factory in that menu: its
+/// ProductionChain GUID, or the factory's own GUID when it has no chain
+/// (`MENUSUSING` / `GETPRODCHAIN` 47590-47601, row built at 51020-51029). It
+/// is not a position marker or another building.
 pub fn output_removed_menu_rows(removed: &[(&str, &str)]) -> Result<String, BuildMenuError> {
     let mut xml = String::new();
-    for (menu_id, position_id) in removed {
+    for (menu_id, entry_id) in removed {
         let menu_id = validate_token(menu_id, "menu GUID")?;
-        let position_id = validate_token(position_id, "position GUID")?;
+        let entry_id = validate_token(entry_id, "factory entry GUID")?;
         xml.push_str(&format!(
-            "<ModOp Type=\"remove\" GUID='{menu_id}' Path=\"/Values/ConstructionCategory/BuildingList/Item[Building='{position_id}']\" />\n"
+            "<ModOp Type=\"remove\" GUID='{menu_id}' Path=\"/Values/ConstructionCategory/BuildingList/Item[Building='{entry_id}']\" />\n"
         ));
     }
     Ok(xml)

@@ -1397,30 +1397,77 @@ fn a_menu_removal_spares_clones_own_objects_and_moved_rows() {
     assert!(!xml.contains("GUID='112791'"), "{xml}");
 }
 
+/// Two game menus list the factory's production-chain entry 500100: deleting
+/// one row removes only that menu's entry, the other baseline row stays. Menu
+/// 25000189 has no row because it lists only the two farms, not 500100.
+#[test]
+fn deleting_one_of_two_game_menu_rows_removes_only_that_row() {
+    let fixture = menu_fixture();
+    let assets = fs::read_to_string(&fixture.assets).unwrap();
+    let second = "<Asset><Template>ConstructionCategory</Template><Values><Standard><GUID>25000200</GUID><Name>m</Name><IconFilename>data/icon_m.png</IconFilename></Standard><ConstructionCategory><BuildingList><Item><Building>1010262</Building></Item><Item><Building>500100</Building></Item><Item><Building>1010268</Building></Item></BuildingList></ConstructionCategory></Values></Asset>";
+    fs::write(
+        &fixture.assets,
+        assets.replace("</Assets>", &format!("{second}</Assets>")),
+    )
+    .unwrap();
+    let mut app = load_building_app(&fixture, BuildingKind::Factory, "1010304");
+    let rows = app
+        .test_model()
+        .expect("model")
+        .menu_baseline
+        .clone()
+        .expect("game menu baseline")
+        .rows;
+    assert_eq!(rows.len(), 2);
+    let pairs: Vec<(&str, &str)> = rows
+        .iter()
+        .map(|row| (row[3].as_str(), row[4].as_str()))
+        .collect();
+    assert_eq!(
+        pairs,
+        [("25000", "500100"), ("25000200", "500100")]
+    );
+    app.test_form().listview_select("$LBUILDMENULIST", 0);
+    app.test_click("$BTREMOVEBUILDMENU");
+    let xml = exported_xml(&mut app);
+    assert!(
+        xml.contains(
+            "<ModOp Type=\"remove\" GUID='25000' Path=\"/Values/ConstructionCategory/BuildingList/Item[Building='500100']\" />"
+        ),
+        "{xml}"
+    );
+    assert_eq!(xml.matches("Type=\"remove\"").count(), 1, "{xml}");
+    assert!(!xml.contains("25000200"), "{xml}");
+    assert!(!xml.contains("<ModToolMenu>"), "{xml}");
+}
+
 /// The remove ModOp written for a deleted game menu row is applied with the
-/// mod loader of today's game (`Which::Anno1800`): the row is gone, its
-/// neighbours stay in order, and another menu is untouched.
+/// mod loader of today's game (`Which::Anno1800`) to the real Arctic
+/// Technicians menu 112791 of factory 101252: the factory's entry 117075 is
+/// gone, its neighbours 112714 and 116029 stay byte for byte in order.
 #[test]
 fn a_written_menu_removal_takes_the_row_out_of_a_game_file() {
-    let fixture = menu_fixture();
-    let mut app = load_building_app(&fixture, BuildingKind::Factory, "1010304");
+    let Some(mut app) = real_factory_app("101252") else {
+        eprintln!("SKIP: MODTOOL_ASSETS_XML is not set");
+        return;
+    };
     let baseline = app
         .test_model()
         .expect("model")
         .menu_baseline
         .clone()
         .expect("game menu baseline");
-    assert_eq!(baseline.rows.len(), 1);
+    assert_eq!(baseline.rows.len(), 6);
     assert_eq!(
         (baseline.rows[0][3].as_str(), baseline.rows[0][4].as_str()),
-        ("25000", "500100")
+        ("112791", "117075")
     );
     app.test_form().listview_select("$LBUILDMENULIST", 0);
     app.test_click("$BTREMOVEBUILDMENU");
     let exported = exported_xml(&mut app);
     assert!(
         exported.contains(
-            "<ModOp Type=\"remove\" GUID='25000' Path=\"/Values/ConstructionCategory/BuildingList/Item[Building='500100']\" />"
+            "<ModOp Type=\"remove\" GUID='112791' Path=\"/Values/ConstructionCategory/BuildingList/Item[Building='117075']\" />"
         ),
         "{exported}"
     );
@@ -1430,19 +1477,24 @@ fn a_written_menu_removal_takes_the_row_out_of_a_game_file() {
         .collect();
     assert_eq!(removals.len(), 1, "{exported}");
     let modops = format!("<ModOps>\n{}\n</ModOps>\n", removals.join("\n"));
-    const GAME: &str = "<AssetList><Assets>\
-        <Asset><Template>ConstructionCategory</Template><Values><Standard><GUID>25000</GUID></Standard>\
-        <ConstructionCategory><BuildingList>\
-        <Item><Building>1010262</Building></Item>\
-        <Item><Building>500100</Building></Item>\
-        <Item><Building>1010268</Building></Item>\
-        </BuildingList></ConstructionCategory></Values></Asset>\
-        <Asset><Template>ConstructionCategory</Template><Values><Standard><GUID>25000189</GUID></Standard>\
-        <ConstructionCategory><BuildingList>\
-        <Item><Building>1010262</Building></Item>\
-        <Item><Building>1010268</Building></Item>\
-        </BuildingList></ConstructionCategory></Values></Asset>\
-        </Assets></AssetList>";
+    let item = |guid: &str| {
+        format!("<Item>\n          <Building>{guid}</Building>\n        </Item>\n")
+    };
+    let items = [
+        "8528", "112792", "112684", "112678", "117268", "112711", "116034", "112714",
+        "117075", "116029", "112690", "117556",
+    ];
+    let list: String = items.iter().map(|guid| item(guid)).collect();
+    let game = format!(
+        "<AssetList><Assets><Asset><Template>ConstructionCategory</Template><Values>\
+         <Standard><GUID>112791</GUID><Name>arctic construction menu 2 (tier)</Name></Standard>\
+         <ConstructionCategory><BuildingList>\n{list}</BuildingList></ConstructionCategory>\
+         </Values></Asset></Assets></AssetList>"
+    );
+    let before = item("112714");
+    let after = item("116029");
+    let entry = item("117075");
+    assert!(game.contains(&format!("{before}{entry}{after}")));
     let dir = tempfile::tempdir().unwrap();
     let folder = dir.path().join("menu_removal");
     let at = folder.join("data/config/export/main/asset");
@@ -1455,7 +1507,7 @@ fn a_written_menu_removal_takes_the_row_out_of_a_game_file() {
     fs::write(at.join("assets.xml"), &modops).unwrap();
     let installed = modtool_modloader::applied::installed_in(dir.path()).unwrap();
     let applied = installed
-        .applied("data/config/export/main/asset/assets.xml", GAME.as_bytes())
+        .applied("data/config/export/main/asset/assets.xml", game.as_bytes())
         .unwrap();
     assert_eq!(applied.told.len(), 1);
     for (title, told) in &applied.told {
@@ -1464,27 +1516,33 @@ fn a_written_menu_removal_takes_the_row_out_of_a_game_file() {
         assert_eq!(told.made, 1, "{title}");
     }
     let text = String::from_utf8(applied.bytes).unwrap();
-    let buildings = |guid: &str| -> Vec<String> {
-        let document = modtool_core::asset_xml::Document::parse(&text).unwrap();
-        let menu = document
-            .descendants_named(document.root(), "Asset")
-            .find(|asset| {
-                document
-                    .path_text(*asset, &["Values", "Standard", "GUID"])
-                    .is_some_and(|value| value.trim() == guid)
-            })
-            .expect("menu");
-        let list = document
-            .find_path(menu, &["Values", "ConstructionCategory", "BuildingList"])
-            .expect("BuildingList");
-        document
-            .children_named(list, "Item")
-            .filter_map(|item| document.child_text(item, "Building"))
-            .map(|text| text.trim().to_owned())
-            .collect()
-    };
-    assert_eq!(buildings("25000"), ["1010262", "1010268"]);
-    assert_eq!(buildings("25000189"), ["1010262", "1010268"]);
+    assert!(text.contains(&before), "{text}");
+    assert!(text.contains(&after), "{text}");
+    assert!(!text.contains(&entry), "{text}");
+    let document = modtool_core::asset_xml::Document::parse(&text).unwrap();
+    let menu = document
+        .descendants_named(document.root(), "Asset")
+        .find(|asset| {
+            document
+                .path_text(*asset, &["Values", "Standard", "GUID"])
+                .is_some_and(|value| value.trim() == "112791")
+        })
+        .expect("menu 112791");
+    let list = document
+        .find_path(menu, &["Values", "ConstructionCategory", "BuildingList"])
+        .expect("BuildingList");
+    let buildings: Vec<String> = document
+        .children_named(list, "Item")
+        .filter_map(|item| document.child_text(item, "Building"))
+        .map(|text| text.trim().to_owned())
+        .collect();
+    assert_eq!(
+        buildings,
+        [
+            "8528", "112792", "112684", "112678", "117268", "112711", "116034", "112714",
+            "116029", "112690", "117556"
+        ]
+    );
 }
 
 /// A missing editor-files folder does not remove the game baseline; a model
