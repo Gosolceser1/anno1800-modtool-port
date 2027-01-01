@@ -164,7 +164,8 @@ fn real_retail_game_texts_clean_br_and_zero_width_spaces() {
     }
     let english_dictionary =
         GameTextDictionary::from_game_texts_xml(&english).expect("load retail texts_english.xml");
-    assert_eq!(english_dictionary.original_len(), 58_682);
+    // 58,682 entries, of which 1,013 are the game's mark for a text that was never written.
+    assert_eq!(english_dictionary.original_len(), 57_669);
     assert_eq!(
         english_dictionary.text_for_id("1010052"),
         "Farmer Workforce"
