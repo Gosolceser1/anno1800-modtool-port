@@ -1,6 +1,10 @@
 //! German for the texts the port shows that the original has no German line for: its own new
 //! notices, and texts the original hands to its translation without a line in `trans_ger.xml`
 //! (`program/translations_data.rs` is made from that file and is not edited by hand).
+//!
+//! A text that also stands on a button or a label has no line here: a control takes its German
+//! text from the table of its window, and the same words must read the same everywhere
+//! ("Import" and "History" are such texts, and German as they are).
 
 /// (English, German), in the order of the English texts. The English text is what the code
 /// hands to [`translate`](super::form::translate); parts that vary (names, paths, reasons) are
@@ -16,9 +20,7 @@ pub(crate) const OWN_DE: &[(&str, &str)] = &[
     ),
     ("Error!", "Fehler!"),
     ("Extracting...", "Entpacke..."),
-    ("History", "Verlauf"),
     ("Illegal name:", "Ungültiger Name:"),
-    ("Import", "Importieren"),
     ("Influence Cost Type", "Art der Einflusskosten"),
     ("Invalid output folder.", "Ungültiger Ausgabeordner."),
     ("Select output folder", "Ausgabeordner wählen"),
@@ -61,14 +63,51 @@ mod tests {
         }
     }
 
+    /// The round of 2027-01-01 01:28 failed on this: "Import" had a line here, so the chooser of
+    /// the ship editor said "Importieren" and the button beside it "Import".
+    #[test]
+    fn no_text_of_a_button_or_a_label_has_a_line_here() {
+        use crate::tables::{FORMS, buildings, item, product, public, vehicle};
+        let editors = [
+            buildings::FARM_CONTROLS,
+            buildings::FARM_EXTRAS_CONTROLS,
+            buildings::FACTORY_CONTROLS,
+            buildings::FACTORY_EXTRAS_CONTROLS,
+            item::ITEM_CONTROLS,
+            product::PRODUCT_CONTROLS,
+            public::PUBLIC_CONTROLS,
+            vehicle::VEHICLE_CONTROLS,
+        ];
+        let controls = FORMS
+            .iter()
+            .map(|form| form.controls)
+            .chain(editors)
+            .flatten();
+        let mut seen = 0;
+        for control in controls {
+            seen += 1;
+            for text in [
+                control.text_key,
+                control.text_en,
+                control.tooltip_key,
+                control.tooltip_en,
+            ] {
+                assert_eq!(own_de(text), None, "{} {text:?}", control.instance);
+            }
+        }
+        assert!(seen > 2000, "{seen} controls");
+    }
+
     #[test]
     fn a_text_of_the_port_is_shown_in_german() {
         assert_eq!(translate(Lang::German, "Choose image"), "Bild wählen");
         assert_eq!(translate(Lang::German, "invalid"), "ungültig");
         // Other languages keep the English text, and the original's own lines come first.
         assert_eq!(translate(Lang::English, "Choose image"), "Choose image");
-        assert_eq!(translate(Lang::French, "History"), "History");
+        assert_eq!(translate(Lang::French, "Shipyard"), "Shipyard");
         assert_eq!(translate(Lang::German, "Saving..."), "Speichern...");
         assert_eq!(own_de("Saving..."), None);
+        // A text of a button stays what the button says.
+        assert_eq!(translate(Lang::German, "Import"), "Import");
     }
 }
