@@ -73,6 +73,8 @@ const TOGETHER: &[(&str, &[&str])] = &[
     ("$CSPECIALMOVEMENTTYPE", &["Mesh/", "Walking/"]),
     ("$ATTACKERPROPERTIES[3]", &["Attacker/"]),
     ("$LBFRESHPRODCHAIN", &[""]),
+    // A chosen trigger of a building of the game is written (public, item, vehicle).
+    ("$ITRIGGER", &["ModTool/ModToolTrigger", "ModOp/Asset"]),
 ];
 
 /// A region brings its workforce, materials, tractors and fertilizer.
