@@ -379,11 +379,140 @@ fn replace_guids_in_file(path: &Path, renames: &[(u32, u32)]) -> Result<usize, G
             places += text.matches(&old).count();
             text = text.replace(&old, &format!("{open}{new}{close}"));
         }
+        places += replace_guid_in_guid_lists(&mut text, &old.to_string(), &new.to_string());
     }
     if places > 0 {
         atomic_write(path, text.as_bytes()).map_err(fail)?;
     }
     Ok(places)
+}
+
+/// Replace exact comma-separated targets of `GUID` start-tag attributes (both
+/// quote styles), preserving every other byte of the file, including comments,
+/// CDATA, prefixes and whitespace. Tokens are compared as the game's loader
+/// reads them: split at commas, no trimming. Returns the number of tokens
+/// replaced.
+fn replace_guid_in_guid_lists(text: &mut String, old: &str, new: &str) -> usize {
+    let len = text.len();
+    let bytes = text.as_bytes();
+    let mut out = String::with_capacity(len);
+    let mut last = 0usize;
+    let mut places = 0usize;
+    let mut i = 0usize;
+    while i < len {
+        if bytes[i] == b'<' {
+            if bytes[i..].starts_with(b"<!--") {
+                i += 4;
+                while i < len && !bytes[i..].starts_with(b"-->") {
+                    i += 1;
+                }
+                i = (i + 3).min(len);
+                continue;
+            }
+            if bytes[i..].starts_with(b"<![CDATA[") {
+                i += 9;
+                while i < len && !bytes[i..].starts_with(b"]]>") {
+                    i += 1;
+                }
+                i = (i + 3).min(len);
+                continue;
+            }
+            if i + 1 < len && !matches!(bytes[i + 1], b'!' | b'?' | b'/') {
+                i += 1;
+                while i < len
+                    && !bytes[i].is_ascii_whitespace()
+                    && !matches!(bytes[i], b'>' | b'/' | b'=')
+                {
+                    i += 1;
+                }
+                while i < len {
+                    while i < len && bytes[i].is_ascii_whitespace() {
+                        i += 1;
+                    }
+                    if i >= len {
+                        break;
+                    }
+                    if bytes[i] == b'>' {
+                        i += 1;
+                        break;
+                    }
+                    if bytes[i] == b'/' && i + 1 < len && bytes[i + 1] == b'>' {
+                        i += 2;
+                        break;
+                    }
+                    let name_start = i;
+                    while i < len
+                        && !bytes[i].is_ascii_whitespace()
+                        && !matches!(bytes[i], b'=' | b'>' | b'/')
+                    {
+                        i += 1;
+                    }
+                    if i == name_start {
+                        i += 1;
+                        continue;
+                    }
+                    let name = &bytes[name_start..i];
+                    while i < len && bytes[i].is_ascii_whitespace() {
+                        i += 1;
+                    }
+                    if i >= len || bytes[i] != b'=' {
+                        continue;
+                    }
+                    i += 1;
+                    while i < len && bytes[i].is_ascii_whitespace() {
+                        i += 1;
+                    }
+                    if i >= len || (bytes[i] != b'"' && bytes[i] != b'\'') {
+                        continue;
+                    }
+                    let quote = bytes[i];
+                    let value_start = i + 1;
+                    i = value_start;
+                    while i < len && bytes[i] != quote {
+                        i += 1;
+                    }
+                    if i >= len {
+                        break;
+                    }
+                    let value_end = i;
+                    i += 1;
+                    if name != b"GUID" {
+                        continue;
+                    }
+                    let value = &text[value_start..value_end];
+                    if !value.contains(',') {
+                        continue;
+                    }
+                    let mut rebuilt = String::with_capacity(value.len());
+                    let mut replaced = 0usize;
+                    for (index, token) in value.split(',').enumerate() {
+                        if index > 0 {
+                            rebuilt.push(',');
+                        }
+                        if token == old {
+                            rebuilt.push_str(new);
+                            replaced += 1;
+                        } else {
+                            rebuilt.push_str(token);
+                        }
+                    }
+                    if replaced > 0 {
+                        out.push_str(&text[last..value_start]);
+                        out.push_str(&rebuilt);
+                        last = value_end;
+                        places += replaced;
+                    }
+                }
+                continue;
+            }
+        }
+        i += 1;
+    }
+    if places > 0 {
+        out.push_str(&text[last..]);
+        *text = out;
+    }
+    places
 }
 
 /// `GUIDCHECK($CHECKARR)` (56219-56237, dead in 5.5): scan each mod folder in

@@ -268,9 +268,79 @@ fn unhook_menu_matches_host_guid_from_comma_list() {
 </ModOps>"#,
     );
     let report = unhook_menu(&menu_path, "999", Some("20")).unwrap();
+    assert_eq!(report.removed, 0);
+    assert!(report.changed);
+    let doc = parse_file(&menu_path);
+    assert_eq!(modops(&doc).len(), 2);
+    assert_eq!(doc.attr(modops(&doc)[0], "GUID").as_deref(), Some("10"));
+    assert_eq!(doc.attr(modops(&doc)[1], "GUID").as_deref(), Some("30"));
+    assert_eq!(
+        host_menus(&menu_path, "999").unwrap(),
+        vec!["10".to_owned(), "30".to_owned()]
+    );
+}
+
+#[test]
+fn unhook_menu_keeps_other_hosts_byte_for_byte_first_middle_last() {
+    let temp = tempfile::TempDir::new().unwrap();
+    let layout = temp_layout(&temp);
+    let menu_path = layout.custom_assets_path(CustomAssetKind::Menu);
+    let xml = "<ModOps>\r\n  <ModOp Type=\"addPrevSibling\" GUID=\"20,10\" Path=\"/Values/ConstructionCategory/BuildingList\">\r\n    <Item><Building>999</Building></Item>\r\n  </ModOp>\r\n  <ModOp Type=\"addPrevSibling\" GUID=\"10,20,30\" Path=\"/Values/ConstructionCategory/BuildingList\">\r\n    <Item><Building>999</Building></Item>\r\n  </ModOp>\r\n  <ModOp Type='addPrevSibling' GUID='10,30,20' Path='/Values/ConstructionCategory/BuildingList'>\r\n    <Item><Building>999</Building></Item>\r\n  </ModOp>\r\n  <ModOp Type=\"addPrevSibling\" GUID=\"10,30\" Path=\"/Values/ConstructionCategory/BuildingList\">\r\n    <Item><Building>999</Building></Item>\r\n  </ModOp>\r\n</ModOps>\r\n";
+    write_file(&menu_path, xml);
+    let report = unhook_menu(&menu_path, "999", Some("20")).unwrap();
+    assert_eq!(report.removed, 0);
+    assert!(report.changed);
+    let expected = xml
+        .replace("GUID=\"20,10\"", "GUID=\"10\"")
+        .replace("GUID=\"10,20,30\"", "GUID=\"10,30\"")
+        .replace("GUID='10,30,20'", "GUID='10,30'");
+    let after = std::fs::read_to_string(&menu_path).unwrap();
+    assert_eq!(after, expected, "only the host token may leave the file");
+    let doc = parse_file(&menu_path);
+    assert_eq!(modops(&doc).len(), 4);
+    assert_eq!(
+        host_menus(&menu_path, "999").unwrap(),
+        vec!["10".to_owned(), "30".to_owned()]
+    );
+}
+
+#[test]
+fn unhook_menu_removes_only_token_operation_and_keeps_the_rest() {
+    let temp = tempfile::TempDir::new().unwrap();
+    let layout = temp_layout(&temp);
+    let menu_path = layout.custom_assets_path(CustomAssetKind::Menu);
+    let xml = "<ModOps>\r\n  <ModOp Type=\"addPrevSibling\" GUID=\"20\" Path=\"/Values/ConstructionCategory/BuildingList\">\r\n    <Item><Building>999</Building></Item>\r\n  </ModOp>\r\n  <ModOp Type=\"addPrevSibling\" GUID=\"10,20\" Path=\"/Values/ConstructionCategory/BuildingList\">\r\n    <Item><Building>999</Building></Item>\r\n  </ModOp>\r\n</ModOps>\r\n";
+    write_file(&menu_path, xml);
+    let report = unhook_menu(&menu_path, "999", Some("20")).unwrap();
     assert_eq!(report.removed, 1);
     assert!(report.changed);
     let doc = parse_file(&menu_path);
     assert_eq!(modops(&doc).len(), 1);
-    assert_eq!(doc.attr(modops(&doc)[0], "GUID").as_deref(), Some("30"));
+    assert_eq!(doc.attr(modops(&doc)[0], "GUID").as_deref(), Some("10"));
+    let after = std::fs::read_to_string(&menu_path).unwrap();
+    assert!(
+        after.contains("<Item><Building>999</Building></Item>"),
+        "{after}"
+    );
+    assert_eq!(
+        host_menus(&menu_path, "999").unwrap(),
+        vec!["10".to_owned()]
+    );
+}
+
+#[test]
+fn unhook_menu_absent_host_leaves_file_byte_for_byte() {
+    let temp = tempfile::TempDir::new().unwrap();
+    let layout = temp_layout(&temp);
+    let menu_path = layout.custom_assets_path(CustomAssetKind::Menu);
+    let xml = "<ModOps>\r\n  <ModOp Type=\"addPrevSibling\" GUID=\"10,30\" Path=\"/Values/ConstructionCategory/BuildingList\">\r\n    <Item><Building>999</Building></Item>\r\n  </ModOp>\r\n  <ModOp Type=\"addPrevSibling\" GUID=\"20,50\" Path=\"/Values/ConstructionCategory/BuildingList\">\r\n    <Item><Building>888</Building></Item>\r\n  </ModOp>\r\n</ModOps>\r\n";
+    write_file(&menu_path, xml);
+    let report = unhook_menu(&menu_path, "999", Some("20")).unwrap();
+    assert_eq!(report.removed, 0);
+    assert!(!report.changed);
+    assert_eq!(std::fs::read_to_string(&menu_path).unwrap(), xml);
+    assert_eq!(
+        host_menus(&menu_path, "999").unwrap(),
+        vec!["10".to_owned(), "30".to_owned()]
+    );
 }

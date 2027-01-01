@@ -787,15 +787,24 @@ fn build_op(
     };
 
     if op.is_type("replace")
-        && let [target] = op.guids.as_slice()
         && let Some(asset_guid) = op.asset_guid()
-        && *target != asset_guid
     {
-        issues.push(ModOpsIssue::warning(
-            IssueCode::ReplaceTargetMismatch,
-            Some(index),
-            format!("ModOp {index}: Replace targets GUID {target} but embeds asset {asset_guid}"),
-        ));
+        let mismatched: Vec<String> = op
+            .guids
+            .iter()
+            .filter(|target| **target != asset_guid)
+            .map(ToString::to_string)
+            .collect();
+        if !mismatched.is_empty() {
+            issues.push(ModOpsIssue::warning(
+                IssueCode::ReplaceTargetMismatch,
+                Some(index),
+                format!(
+                    "ModOp {index}: Replace targets GUID {} but embeds asset {asset_guid}",
+                    mismatched.join(", ")
+                ),
+            ));
+        }
     }
 
     op

@@ -524,3 +524,81 @@ fn cache_save_reports_io_error_for_invalid_directory() {
     let missing = GuidCache::load(&blocker.join(CACHE_FILE_NAME)).unwrap();
     assert!(missing.is_none());
 }
+
+#[test]
+fn a_changed_guid_is_replaced_inside_guid_lists() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("_ListMod");
+    let xml = "<ModOps>\n  <ModOp Type=\"add\" GUID=\"1400000001,1400000002\" Path=\"/Values\">\n    <Asset>\n      <Template>Product</Template>\n      <Values>\n        <Standard>\n          <GUID>1400000001</GUID>\n        </Standard>\n      </Values>\n    </Asset>\n  </ModOp>\n</ModOps>\n";
+    write(&folder.join(ASSETS), xml);
+    assert_eq!(
+        change_mod_guid(&folder, 1_400_000_001, 1_400_000_099).unwrap(),
+        2,
+        "Standard/GUID plus one list token"
+    );
+    let after = read(&folder.join(ASSETS));
+    assert!(after.contains("<GUID>1400000099</GUID>"));
+    assert!(
+        after.contains("GUID=\"1400000099,1400000002\""),
+        "joined GUID list must be rewritten:\n{after}"
+    );
+}
+
+#[test]
+fn fix_renumbers_guid_lists_in_a_later_mod() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("mods");
+    let a = root.join("aaa_mod");
+    let b = root.join("bbb_mod");
+    mod_assets(&a, &[(1_500_000_000, 1_500_000_001)]);
+    write(
+        &b.join(ASSETS),
+        "<ModOps>\n  <ModOp Type=\"replace\" GUID=\"1500000000,1500000002\" Path=\"/\">\n    <Asset>\n      <Template>Product</Template>\n      <Values>\n        <Standard>\n          <GUID>1500000000</GUID>\n          <InfoDescription>1500000003</InfoDescription>\n        </Standard>\n      </Values>\n    </Asset>\n  </ModOp>\n</ModOps>\n",
+    );
+    let mut registry = GuidRegistry::new();
+    let report = fix_double_guids(&root, &mut registry).unwrap();
+    assert_eq!(report.assignments.len(), 1);
+    let b_text = read(&b.join(ASSETS));
+    assert_eq!(b_text.matches("<GUID>1400000000</GUID>").count(), 1);
+    assert!(
+        b_text.contains("GUID=\"1400000000,1500000002\""),
+        "cross-mod whole-mod rename must rewrite the list token:\n{b_text}"
+    );
+}
+
+#[test]
+fn guid_lists_rewrite_first_middle_last_and_both_quotes_keeping_other_bytes() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("_Lists");
+    let xml = "<ModOps>\r\n  <!-- comment GUID=\"111,222\" and 111 stay -->\r\n  <ModOp Type=\"add\" GUID=\"111,222,333\" Path=\"/Values\"/>\r\n  <ModOp Type=\"add\" GUID=\"222,111,333\" Path=\"/Values\"/>\r\n  <ModOp Type=\"add\" GUID=\"222,333,111\" Path=\"/Values\"/>\r\n  <ModOp Type=\"add\" GUID='111,444' Path=\"/Values\"/>\r\n  <ModOp Type=\"add\" GUID = \"111,555\" Path=\"/Values\"/>\r\n</ModOps>\r\n";
+    write(&folder.join(ASSETS), xml);
+    assert_eq!(change_mod_guid(&folder, 111, 999).unwrap(), 5);
+    let expected = xml
+        .replace("GUID=\"111,222,333\"", "GUID=\"999,222,333\"")
+        .replace("GUID=\"222,111,333\"", "GUID=\"222,999,333\"")
+        .replace("GUID=\"222,333,111\"", "GUID=\"222,333,999\"")
+        .replace("GUID='111,444'", "GUID='999,444'")
+        .replace("GUID = \"111,555\"", "GUID = \"999,555\"");
+    assert_eq!(read(&folder.join(ASSETS)), expected);
+}
+
+#[test]
+fn guid_list_rewrite_keeps_prefixes_values_paths_attributes_and_comments() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("_Prefix");
+    let xml = "<ModOps>\r\n  <!-- 111 stays; comment GUID=\"1111,1112\" stays -->\r\n  <ModOp Type=\"add\" GUID=\"111,1111,1112\" Path=\"/Values/Item[Product='111']\">\r\n    <Value>111</Value>\r\n    <Value>1111</Value>\r\n    <GUID>111</GUID>\r\n  </ModOp>\r\n  <Other Tag=\"111\" />\r\n</ModOps>\r\n";
+    write(&folder.join(ASSETS), xml);
+    assert_eq!(change_mod_guid(&folder, 111, 999).unwrap(), 5);
+    let expected = xml
+        .replace("GUID=\"111,1111,1112\"", "GUID=\"999,1111,1112\"")
+        .replace(
+            "Path=\"/Values/Item[Product='111']\"",
+            "Path=\"/Values/Item[Product='999']\"",
+        )
+        .replace("<Value>111</Value>", "<Value>999</Value>")
+        .replace("<GUID>111</GUID>", "<GUID>999</GUID>")
+        .replace("<Other Tag=\"111\" />", "<Other Tag=\"999\" />");
+    assert_eq!(read(&folder.join(ASSETS)), expected);
+    assert!(read(&folder.join(ASSETS)).contains("<Value>1111</Value>"));
+    assert!(read(&folder.join(ASSETS)).contains("comment GUID=\"1111,1112\""));
+}

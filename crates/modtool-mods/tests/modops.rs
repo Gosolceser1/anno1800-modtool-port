@@ -490,3 +490,33 @@ fn issue_serialization_is_stable() {
     // Severity ordering helper.
     assert!(Severity::Warning < Severity::Error);
 }
+
+#[test]
+fn replace_target_mismatch_checks_every_listed_guid() {
+    let multi = ModOpsDocument::parse(
+        "<ModOps><ModOp GUID=\"10,11\" Type=\"replace\" Path=\"/\"><Asset><Values><Standard><GUID>10</GUID></Standard></Values></Asset></ModOp></ModOps>",
+    )
+    .unwrap();
+    assert!(multi.is_valid(), "{:?}", multi.issues());
+    assert_eq!(warnings(&multi), vec![IssueCode::ReplaceTargetMismatch]);
+    assert!(multi.warnings().next().unwrap().message.contains("11"));
+
+    // order-independent and all-mismatch also warns
+    for raw in ["11,10", "10,12", "10,10,11", "11,12"] {
+        let xml = format!(
+            "<ModOps><ModOp GUID=\"{raw}\" Type=\"replace\" Path=\"/\"><Asset><Values><Standard><GUID>10</GUID></Standard></Values></Asset></ModOp></ModOps>"
+        );
+        let doc = ModOpsDocument::parse(&xml).unwrap();
+        assert_eq!(
+            warnings(&doc),
+            vec![IssueCode::ReplaceTargetMismatch],
+            "GUID={raw}"
+        );
+    }
+    // no false warning when every target matches
+    let ok = ModOpsDocument::parse(
+        "<ModOps><ModOp GUID=\"10\" Type=\"replace\" Path=\"/\"><Asset><Values><Standard><GUID>10</GUID></Standard></Values></Asset></ModOp></ModOps>",
+    )
+    .unwrap();
+    assert!(warnings(&ok).is_empty());
+}
