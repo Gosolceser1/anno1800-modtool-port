@@ -342,6 +342,34 @@ fn an_intro_switched_off_with_a_dash_stays_off() {
 }
 
 #[test]
+fn intro_uninstall_removes_loader_disabled_dash_folder() {
+    let temp = scratch();
+    let game = game_dir(temp.path());
+    let dash = game.join("mods/-ModToolLogo");
+    let legacy = game.join("mods/_ModToolLogo");
+    let installed = game.join("mods/ModToolLogo");
+    write_file(&dash.join("stale.txt"), "stale");
+    write_file(&legacy.join("stale.txt"), "legacy");
+    write_file(
+        &installed.join("data/config/export/main/asset/assets.xml"),
+        "<ModOps/>",
+    );
+
+    let outcome = uninstall_intro(&game).expect("uninstall intro");
+    assert_eq!(outcome.action, IntroAction::Uninstall);
+    assert!(
+        !dash.join("stale.txt").exists(),
+        "-ModToolLogo/stale.txt must be removed"
+    );
+    assert!(!dash.exists(), "loader-disabled dash folder removed");
+    assert!(!legacy.exists(), "legacy underscore folder removed");
+    assert!(!installed.exists(), "installed folder removed");
+    assert!(outcome.removed.contains(&dash));
+    assert!(outcome.removed.contains(&legacy));
+    assert!(outcome.removed.contains(&installed));
+}
+
+#[test]
 fn shipped_intro_source_installs_into_a_temp_game_folder() {
     let Some(modtool) = distribution_modtool_dir() else {
         eprintln!("distribution ModTool folder not present; skipping intro source check");

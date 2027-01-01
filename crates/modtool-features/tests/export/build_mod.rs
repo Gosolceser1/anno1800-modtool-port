@@ -502,7 +502,10 @@ fn build_mod_factory_full_pipeline_creates_complete_folder() {
     let modinfo = result.modinfo.as_ref().expect("modinfo report");
     assert_eq!(modinfo.path, result.mod_dir.join("modinfo.json"));
     assert_eq!(modinfo.info.version, "1.0.0");
-    assert_eq!(modinfo.info.mod_id, "modtool_1400001000_1400001001");
+    assert_eq!(
+        modinfo.info.mod_id,
+        "modtool_test_factory_aw_1400001000_1400001001"
+    );
     // OBJTOLANGDICT maps the chain GUID to the object name, so the description
     // of a chain-carrying mod lists the object name twice (legacy behavior).
     assert_eq!(
@@ -517,7 +520,10 @@ fn build_mod_factory_full_pipeline_creates_complete_folder() {
     assert_eq!(modinfo.info.creator_name, "Test Author");
     let parsed_json: serde_json::Value = serde_json::from_str(&read_text(&modinfo.path))
         .expect("generated modinfo.json is valid JSON");
-    assert_eq!(parsed_json["ModID"], "modtool_1400001000_1400001001");
+    assert_eq!(
+        parsed_json["ModID"],
+        "modtool_test_factory_aw_1400001000_1400001001"
+    );
     assert_eq!(
         parsed_json["Category"]["German"],
         "FactoryBuilding7,ProductionChain,Trigger,Trigger,Trigger"

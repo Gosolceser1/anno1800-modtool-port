@@ -15,6 +15,7 @@ use std::time::SystemTime;
 
 use modtool_core::asset_xml::{Document, NodeId};
 use modtool_gui::data::texts::GameTexts;
+use modtool_gui::editors::product::ProductApp;
 use modtool_gui::editors::product::demand::{
     self, COL_BACKCOLOR, COL_GREEN, COL_RED, COL_YELLOW, DemandCategory, DemandControlsState,
     DemandDataItem, DemandDataModOp, DemandDataPlan, DemandInputValues, GroupNeeds, IMAGE_DELETE,
@@ -22,8 +23,10 @@ use modtool_gui::editors::product::demand::{
     RATE_IMAGE_DOWN1, RATE_IMAGE_DOWN1_DISABLED, RATE_IMAGE_DOWN2, RATE_IMAGE_DOWN2_DISABLED,
     RATE_IMAGE_UP1, RATE_IMAGE_UP1_DISABLED, RATE_IMAGE_UP2, RATE_IMAGE_UP2_DISABLED,
 };
+use modtool_gui::program::app::{EditorKind, LaunchOptions};
 use modtool_gui::program::resources::Resources;
 use modtool_gui::ui::form::Lang;
+use modtool_gui::ui::native::UiEvent;
 use modtool_gui::windows::demand_ui::{
     self, DemandLayout, DemandsDatabase, POPVAL_AMOUNT, POPVAL_HAPPINESSVALUE, POPVAL_HEATVALUE,
     POPVAL_MONEYVALUE, POPVAL_NOWEIGHTPOPULATIONCOUNT, POPVAL_SUPPLYWEIGHT, PreviewHighlight,
@@ -2669,4 +2672,111 @@ fn a_changed_demand_keeps_its_other_values() {
     ] {
         assert!(xml.contains(part), "{part} is missing in {xml}");
     }
+}
+
+// ---------------------------------------------------------------------------
+// 13. A failed SAVEDEMANDVALUES is shown to the user
+// ---------------------------------------------------------------------------
+
+const PRODUCT_DEMAND_ASSETS: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+<AssetList>
+  <Assets>
+<Asset>
+  <Template>Product</Template>
+  <Values>
+    <Standard>
+      <GUID>1010200</GUID>
+      <Name>Fish</Name>
+      <IconFilename>data/ui/2kimages/main/3dicons/icon_fish.png</IconFilename>
+      <InfoDescription>11787</InfoDescription>
+    </Standard>
+    <Product>
+      <ProductCategory>11702</ProductCategory>
+      <BasePrice>5</BasePrice>
+      <CivLevel>1</CivLevel>
+      <AssociatedRegion>Moderate</AssociatedRegion>
+    </Product>
+  </Values>
+</Asset>
+<Asset>
+  <Template>Text</Template>
+  <Values>
+    <Standard><GUID>11787</GUID></Standard>
+    <Text><LocaText><English><Text>Fish description</Text></English></LocaText></Text>
+  </Values>
+</Asset>
+  </Assets>
+</AssetList>
+"#;
+
+#[test]
+fn product_editor_shows_failed_save_demand_values() {
+    let source = shipped_root().join("EditorFiles/Population");
+    let res = shipped_root().join("res");
+    if !source.is_dir() || !res.is_dir() {
+        return;
+    }
+    let temp = tempfile::tempdir().unwrap();
+    let app = temp.path().join("ModTool");
+    let editor_files = app.join("EditorFiles");
+    copy_dir_all(&source, &editor_files.join("Population"));
+    let texts_dir = temp.path().join("texts");
+    write_texts(&texts_dir);
+    let assets = app.join("assets.xml");
+    fs::write(&assets, PRODUCT_DEMAND_ASSETS).unwrap();
+    let previous_root = std::env::var_os("MODTOOL_APP_ROOT");
+    unsafe { std::env::set_var("MODTOOL_APP_ROOT", &app) };
+    let mut editor = ProductApp::new(LaunchOptions {
+        editor: EditorKind::Product,
+        assets: Some(assets),
+        res: Some(res),
+        editor_files: Some(editor_files),
+        texts: Some(texts_dir),
+        guid: Some("1010200".to_owned()),
+        exit_after_bind: true,
+        auto_close_ms: Some(30_000),
+        ..Default::default()
+    })
+    .expect("ProductApp::new");
+    assert_eq!(editor.run_loop(), None);
+    {
+        let form = editor.test_form();
+        assert!(form.listview_count("$PRODPOP_LRESIDENTSLIST") > 0);
+        assert!(form.listview_selected("$PRODPOP_LRESIDENTSLIST").is_some());
+    }
+    let working = app
+        .join("Temp")
+        .join("Population")
+        .join("000000 [Demands].xml");
+    assert!(working.is_file(), "{}", working.display());
+    fs::remove_file(&working).unwrap();
+    let form = editor.test_form();
+    let id = form
+        .control_id_for_var("$PRODPOP_BTRATEUP1")
+        .expect("rate button");
+    let window = form.hwnd as isize;
+    editor.test_event(UiEvent::Command {
+        window,
+        id,
+        code: 0,
+    });
+    match previous_root {
+        Some(value) => unsafe { std::env::set_var("MODTOOL_APP_ROOT", value) },
+        None => unsafe { std::env::remove_var("MODTOOL_APP_ROOT") },
+    }
+    let history = editor.test_messages().history();
+    assert_eq!(history.len(), 1, "{history:?}");
+    let notice = &history[0];
+    let lines: Vec<&str> = notice.split("\r\n").collect();
+    assert_eq!(
+        lines.first().copied(),
+        Some("err: saveDemandValues()"),
+        "{notice}"
+    );
+    assert_eq!(lines.len(), 2, "{notice}");
+    assert!(
+        lines[1].contains(&working.display().to_string()),
+        "{notice}"
+    );
+    assert!(lines[1].contains("os error 2"), "{notice}");
 }

@@ -354,6 +354,26 @@ pub fn build_mod(request: &ExportRequest) -> Result<ExportResult, ExportError> {
     }
     rendered.assets_xml = final_assets_xml;
 
+    // MAKEJSON runs for Public or on request; validate the requested Version
+    // before anything is staged or written.
+    let modinfo_request = request
+        .modinfo
+        .clone()
+        .or_else(|| (request.editor == LegacyEditor::Public).then(ModInfoRequest::default));
+    let info_version = modinfo_request.as_ref().map(|info_request| {
+        info_request
+            .version
+            .clone()
+            .unwrap_or_else(|| MODINFO_VERSION.to_owned())
+    });
+    if let Some(version) = &info_version
+        && !valid_modinfo_version(version)
+    {
+        return Err(ExportError::InvalidInput(format!(
+            "modinfo Version must have three numbers MAJOR.Minor.patch (two numbers are accepted as well, as many real mods have them) (got {version:?})"
+        )));
+    }
+
     let mut stage = StageGuard::create(&request.layout.new_mods_dir)?;
     write_atomic(
         &stage.path.join(ASSETS_XML_RELATIVE_PATH),
@@ -469,10 +489,6 @@ pub fn build_mod(request: &ExportRequest) -> Result<ExportResult, ExportError> {
         .save_languages_in_dir(&stage.path.join(translation::MOD_GUI_DIR), &language_input)?;
 
     // 6. MAKEJSON (SAVEPUBLIC always calls it; other editors only on request)
-    let modinfo_request = request
-        .modinfo
-        .clone()
-        .or_else(|| (request.editor == LegacyEditor::Public).then(ModInfoRequest::default));
     let mut modinfo_report = if let Some(info_request) = modinfo_request {
         let mut info_dictionary = info_request
             .dictionary
@@ -498,21 +514,39 @@ pub fn build_mod(request: &ExportRequest) -> Result<ExportResult, ExportError> {
             .author
             .clone()
             .unwrap_or_else(|| request.layout.author.clone());
-        let version = info_request
-            .version
-            .clone()
-            .unwrap_or_else(|| MODINFO_VERSION.to_owned());
+        let version = info_version.unwrap_or_else(|| MODINFO_VERSION.to_owned());
         let file_name = info_request
             .file_name
             .clone()
             .unwrap_or_else(|| MODINFO_FILE_NAME.to_owned());
-        let info = build_modinfo_from_document(
+        let mut info = build_modinfo_from_document(
             validated.document(),
             &mod_name,
             &author,
             &info_dictionary,
             &version,
+            info_request.mod_id.as_deref(),
         )?;
+        let inferred = if info_request.detect_dependencies {
+            super::dependencies::infer_mod_dependencies(
+                &rendered.assets_xml,
+                &request.layout.new_mods_dir,
+                request.install.target.as_deref(),
+                &plan.folder_name,
+                &info.mod_id,
+            )
+        } else {
+            super::dependencies::InferredDependencies::default()
+        };
+        let (load_after, required) = super::dependencies::merge_dependencies(
+            &info_request.load_after_ids,
+            &info_request.mod_dependencies,
+            &inferred,
+        );
+        info.load_after_ids = load_after;
+        if !required.is_empty() {
+            info.mod_dependencies = Some(serde_json::json!(required));
+        }
         Some(write_modinfo_file(&stage.path, &info, &file_name)?)
     } else {
         None

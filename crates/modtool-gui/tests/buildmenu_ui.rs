@@ -84,7 +84,7 @@ impl Fixture {
             lang: self.lang,
         };
         let context = BuildMenuContext::with_layout(objects, None, self.layout()).unwrap();
-        CustomWindow::open(context, std::ptr::null_mut(), options).unwrap()
+        CustomWindow::open(context, std::ptr::null_mut(), options, true).unwrap()
     }
 }
 
@@ -278,6 +278,36 @@ fn a_chain_is_loaded_changed_and_inserted() {
     assert_eq!(custom_assets(&fixture.layout(), chain).unwrap().len(), 1);
     click_all(&mut window, &[""], &["$BTMENUKILL"]);
     assert!(custom_assets(&fixture.layout(), chain).unwrap().is_empty());
+}
+
+/// `NEWMENUBTN_LOAD` (75329-75333): a menu with a BuildingList but no
+/// `Standard/IconFilename` shows the "Error" / "IconFilename" notice once and
+/// does not load the object.
+#[test]
+fn a_menu_without_its_icon_names_the_missing_icon_filename() {
+    let fixture = Fixture::new(Lang::English);
+    let kind = CustomAssetKind::Menu;
+    let broken = "1400000010";
+    let asset = format!(
+        r#"<ModOps><ModOp Type="addnextsibling" GUID="112790"><Asset>
+        <Template>ConstructionCategory</Template>
+        <Values><Standard><GUID>{broken}</GUID><Name>Broken menu</Name></Standard>
+        <ConstructionCategory><BuildingList><Item><Building>{FARM}</Building></Item></BuildingList></ConstructionCategory>
+        </Values></Asset></ModOp></ModOps>"#
+    );
+    let layout = fixture.layout();
+    let aggregate = layout.custom_assets_path(kind);
+    fs::create_dir_all(aggregate.parent().unwrap()).unwrap();
+    fs::write(&aggregate, &asset).unwrap();
+    let wrapper = layout
+        .menu_mods_dir()
+        .join(format!("{broken} [Broken menu_MOD].xml"));
+    fs::create_dir_all(wrapper.parent().unwrap()).unwrap();
+    fs::write(&wrapper, &asset).unwrap();
+
+    let window = fixture.open(options(kind, false)).unwrap();
+    assert_eq!(window.messages.history(), ["Error\r\nIconFilename"]);
+    assert_eq!(&window.tiles()[..1], [FARM]);
 }
 
 #[test]

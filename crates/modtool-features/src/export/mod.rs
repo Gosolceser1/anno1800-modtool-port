@@ -10,6 +10,7 @@
 mod add_file;
 mod anno1800;
 mod build;
+mod dependencies;
 mod files;
 mod joined;
 mod model;
