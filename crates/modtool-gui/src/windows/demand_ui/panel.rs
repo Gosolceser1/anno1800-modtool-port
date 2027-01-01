@@ -227,8 +227,8 @@ impl DemandPreviewPanel {
         Ok(panel)
     }
 
-    /// Show/raise the panel (`GUISetState(@SW_SHOW)` after
-    /// `CREATEDEMANDPREVIEW` in 71708) and re-apply
+    /// Show/raise the panel (`PRODUCT_EDITOR` 71708: `GUISetState(@SW_SHOW)`
+    /// after `CREATEDEMANDPREVIEW` 74999–75057) and re-apply
     /// `WinSetOnTop($DEMANDGUI, "", 1)` (75029).
     pub fn show(&self) {
         self.form.show();

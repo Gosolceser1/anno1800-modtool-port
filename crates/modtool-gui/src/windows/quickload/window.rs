@@ -1,4 +1,4 @@
-//! The window of `QUICKLOAD` (46485-46972).
+//! The window of `QUICKLOAD` (46485-46962) and `ENDQUICKLOAD` (46963-46972).
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;

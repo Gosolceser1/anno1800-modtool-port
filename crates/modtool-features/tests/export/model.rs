@@ -71,7 +71,7 @@ fn fix_model_copies_cfg_ifo_and_builds_blocker() {
     let ifo = read_text(&mod_dir.join("data/graphics/test/model.ifo"));
     assert_eq!(ifo.matches("<BuildBlocker>").count(), 1);
 
-    // Vehicle never gets a generated BuildBlocker (53277–53353 rule).
+    // Vehicle never gets a generated BuildBlocker (53315–53354 rule).
     write_file(&model_dir.join("model.ifo"), b"<Info>\n  <Foo/>\n</Info>\n");
     let report = fix_model(&layout, &mod_dir, &request, LegacyEditor::Vehicle).unwrap();
     assert!(!report.build_blocker_added);

@@ -80,7 +80,7 @@ pub struct ExportNames {
     pub folder_name: String,
 }
 
-/// `GETREGIONSTRING` suffix appended to the default mod name (53169–53174):
+/// `CREATEMOD` region suffix appended to the default mod name (53169–53174; from `GETREGIONSTRING`):
 /// `_aw` (Moderate), `_nw` (Colony01), `_ar` (Arctic), `_en` (Africa), in that
 /// order and only when the region string contains the region name.
 pub fn region_suffix(region: &str) -> String {

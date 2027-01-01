@@ -1,5 +1,7 @@
 //! Research editor: costs and working times of research objects, the
-//! population of the institute and its trigger (69535-69547, 69928-70585).
+//! population of the institute and its trigger (`LOADRESEARCH` 69535-69547,
+//! `CREATERESEARCHGUI` 69989-70245, `SAVERESEARCH` 70246-70331,
+//! `UPDATERESEARCH` 70332-70431).
 //!
 //! The files are copies of `EditorFiles\Godlike*`, `ProgressBalancing` and
 //! `ResearchFeature` in `Temp\Research`; an export packs them into one mod.

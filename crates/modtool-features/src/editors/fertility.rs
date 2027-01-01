@@ -6,7 +6,7 @@ use modtool_mods::names_guid;
 
 use super::*;
 
-/// Checkbox state returned by `_ISCHECKED` (44871–44878): 0 unchecked,
+/// Checkbox state returned by `_ISCHECKED` (44892–44900): 0 unchecked,
 /// 1 checked, 2 indeterminate. Only the Africa tab has 3-state boxes.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]

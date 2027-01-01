@@ -8,7 +8,8 @@
 //!   [`set_intro`]/[`apply_intro_setting`] keep the flag and the game files
 //!   in sync.
 //! * **Intro copy/removal** ignored missing source directories and only
-//!   checked whether the destination `assets.xml` existed (74484–74494),
+//!   checked whether the destination `assets.xml` existed (`INSTALLINTRO`
+//!   74484–74489, `UNINSTALLINTRO` 74490–74494),
 //!   so a partially copied or stale intro mod was never repaired.
 //!   [`install_intro`] validates the source, repairs unless both the mod
 //!   assets and `intro_vid.bik` are present, and never follows symlinks.

@@ -368,7 +368,7 @@ fn ammunition_goods_open_save_unchanged_and_keep_their_sections() {
 
 /// Wave 7a Product picker arms: `$BTOBJID` over `product_ids.cache`
 /// (71689–71693) and `$BTFINDPRODUCER` / `$BTFINDCONSUMER`
-/// (71667–71670 → `SHOWPRODUCER` / `SHOWCOSUMENTS`, 43794–43807).
+/// (71667–71670 → `SHOWPRODUCER` 43794–43802 / `SHOWCOSUMENTS` 43803–43807).
 #[test]
 fn product_picker_arms_update_object_id_and_load_related_assets() {
     let dir = tempfile::tempdir().expect("tempdir");

@@ -1,4 +1,5 @@
-//! Loading a building and showing it in the controls (60261-60575).
+//! Loading a building and showing it in the controls (`LOADPUBLICXML` 60261-60304,
+//! `__LOADPUBLICXML` 60305-60571, `SETFROMXML` 60572-60575).
 
 use super::*;
 
@@ -487,7 +488,7 @@ impl PublicApp {
         for index in 0..CELLS {
             form.set_visible_var(&format!("$SHIPYARD[{index}]"), yard);
         }
-        // FARMSHOWEFFECTSLIST (66140)
+        // FARMSHOWEFFECTSLIST 66150–66159 / FARMHIDEEFFECTSLIST 66140–66149
         show(
             family != Research,
             &[

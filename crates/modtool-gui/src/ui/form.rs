@@ -500,7 +500,7 @@ pub fn is_drag_handle(spec: &ControlSpec) -> bool {
     spec.kind == Kind::Pic && (spec.exstyle_value as u32 & 0x100000) != 0
 }
 
-/// `GUI_TRANSLATE`/`GT` (51879–51888) for runtime strings (QuickLoad labels,
+/// `GUI_TRANSLATE` (51879–51887) / `GT` (51888–51890) for runtime strings (QuickLoad labels,
 /// messages, tooltips, wrapped `<<attribute>>` names).
 ///
 /// * A dictionary hit returns the `<trans>` value with AutoIt's literal

@@ -10,7 +10,8 @@
 //!   `DirMove` failures that the source silently ignored are reported as
 //!   conflicts/rejections/errors, and paths inside the read-only shipped
 //!   distribution are refused with [`SettingsError::ShippedTree`].
-//! * **`RELEASEUNUSEDGUIDS` orchestration** (47921–47996):
+//! * **`RELEASEUNUSEDGUIDS` orchestration** (`RELEASEUNUSEDGUIDS_XMLGET`
+//!   47921–47947, `RELEASEUNUSEDGUIDS` 47948–47996):
 //!   [`execute_release_unused_guids`] builds the "before" registry from
 //!   `Temp\guids.cache` plus the legacy reservations and Docklands texts
 //!   (`GETUSEDGUIDSFROMCACHE` / `GETUSEDGUIDS`), rescans the three source
@@ -77,7 +78,7 @@ impl AboutToggle {
         }
     }
 
-    /// Current checkbox state (`_ISCHECKED`, 65572–65611).
+    /// Current checkbox state (`CREATEABOUTGUI`, 65572–65611).
     pub fn get(self, settings: &Settings) -> bool {
         match self {
             AboutToggle::AutoHandleMainFactory => settings.auto_handle_main_factory,
