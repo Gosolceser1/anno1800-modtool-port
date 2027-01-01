@@ -818,7 +818,7 @@ fn product_export_checks_final_aw_folder_overwrite_and_removes_old_guid_wrappers
         first.files
     );
     let texts = |file: &&String| file.starts_with("data/config/gui/texts_");
-    assert_eq!(first.files.iter().filter(texts).count(), 13);
+    assert_eq!(first.files.iter().filter(texts).count(), 11);
 
     // Mark the old folder + add MODDELETE-style wrappers for its GUID and
     // an unrelated decoy wrapper.

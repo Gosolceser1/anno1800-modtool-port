@@ -487,13 +487,13 @@ pub(crate) fn write_into_object_mod(
         extra_entries: texts,
         ..SaveLanguageInput::new("", name, "0", "0", guid, "0")
     };
-    GameTextDictionary::new()
+    let saved = GameTextDictionary::new()
         .save_languages_in_dir(&mod_dir.join("data/config/gui"), &input)
         .map_err(|error| error.to_string())?;
-    files.extend(
-        modtool_features::translation::GAME_TEXT_FILES
-            .map(|file| format!("data/config/gui/{file}")),
-    );
+    files.extend(saved.files.iter().filter_map(|path| {
+        let name = path.file_name()?.to_string_lossy();
+        Some(format!("data/config/gui/{name}"))
+    }));
     files.sort();
     Ok(files)
 }

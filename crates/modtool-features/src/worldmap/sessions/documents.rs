@@ -177,9 +177,10 @@ pub(super) fn remove_text_entry(
     Ok(removed)
 }
 
-/// Save the German text asset and copy the same bytes to all eleven other
-/// languages (all twelve [`TEXT_LANGUAGES`] plus German). Returns the written
-/// paths with the German file first.
+/// Save the German text asset and copy the same bytes to the ten other
+/// languages ([`TEXT_LANGUAGES`]) and to every other text file that lies
+/// there already (`other_text_files`). Returns the written paths with the
+/// German file first.
 pub(in crate::worldmap) fn write_all_text_languages(
     layout: &WorldMapLayout,
     document: &Document,
@@ -187,9 +188,16 @@ pub(in crate::worldmap) fn write_all_text_languages(
     let german = layout.texts_path("german");
     save_pretty(document, &german)?;
     let bytes = fs::read(&german).map_err(|source| io_error(&german, source))?;
+    let others = german
+        .parent()
+        .map(crate::translation::other_text_files)
+        .unwrap_or_default();
     let mut written = vec![german];
-    for language in TEXT_LANGUAGES {
-        let path = layout.texts_path(language);
+    for path in TEXT_LANGUAGES
+        .into_iter()
+        .map(|language| layout.texts_path(language))
+        .chain(others)
+    {
         write_atomic(&path, &bytes)?;
         written.push(path);
     }

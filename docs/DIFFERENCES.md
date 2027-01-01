@@ -164,6 +164,7 @@ original that would lose work or show something wrong. Numbers are lines of
 - World Map: saving without a route does nothing (the original says "Success.", 77405); "Show other" keeps the chosen session (77064).
 - World Map: a route that is thinned keeps its first and last point; the original can lose them, so the route ends before its goal (77155).
 - World Map: a single other session mod is asked about too. The original counts one too few (76818) and leaves both world maps active.
+- World Map: a session mod gets no text files for Brazilian and Portuguese. The game ships such files but cannot show these languages (its language table has eleven entries), so the two copies the original makes are never read [77526, 77540, 77827, 77841]. Where an older mod holds such a file it is still changed together with the others.
 - World Map, new session: the files of the chosen layout are taken as they lie. The original first copies them over the region's own files in its `res` folder and builds the session from those (78086-78088, 77557-77559), so it writes into its program folder with every click in the list. A layout without a map of its own gets the region's map, as it does there: the download holds the map of the Arctic layout "Drönland" under a damaged name, and it is the same file as the region's.
 - Docklands, Research: the main wharf and the research institute come from the installed game. The original exports them whole from files of 2022 (69924, 69947), so that every such mod turns them back: the institute counts as a ship for attacks, its finished-phase message and the texts of its events are missing, and both lose the names of their skins.
 - Docklands: Cancel in "Add new trader" keeps the chosen trader (69179); "Restore trigger" without a selection does nothing, the original copies an unrelated file into the mod (69903); a good without its trigger selects none, the original selects a wrong one that Delete then removes (69312); Good and Amount are grey while "AlwaysTrue" is chosen.
@@ -179,7 +180,6 @@ original that would lose work or show something wrong. Numbers are lines of
 
 ## Files
 
-- A mod gets its texts in all 13 languages of the game. The original leaves out Brazilian and Portuguese, which came later (38954).
 - The search field of the load window starts 0.3 seconds after the last key, not one second (46751).
 - The first start unpacks only the game data and the icons before the program opens. The models (22 GB) follow in the background; a model that is needed earlier is unpacked at once. The list of the open ones is `modgraphics\not_unpacked.txt`. As in the original, a mod's model does not replace one of the game.
 - The split of the game files keeps values that `AssetSplit.exe` loses: it replaces the first `<Item>` instead of the numbered one, for example the first accuracy of 62 ships.

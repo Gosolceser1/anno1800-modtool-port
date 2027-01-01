@@ -319,18 +319,16 @@ fn real_editor_add_rename_delete_session_full_cycle() {
         "2524"
     );
 
-    // Texts in all 13 languages.
+    // Texts in the eleven languages the game can show.
     for language in [
         "german",
         "english",
-        "brazilian",
         "chinese",
         "french",
         "italian",
         "japanese",
         "korean",
         "polish",
-        "portuguese",
         "spanish",
         "taiwanese",
         "russian",
@@ -347,6 +345,14 @@ fn real_editor_add_rename_delete_session_full_cycle() {
             "key-binding label in {language}"
         );
     }
+    // The game cannot show Brazilian or Portuguese, so there are no copies
+    // for them (the original makes both: 77526, 77540).
+    assert!(!layout.texts_path("brazilian").exists());
+    assert!(!layout.texts_path("portuguese").exists());
+    // A session mod made by the original already holds such a copy. It is
+    // kept in step from now on: the GUID checks read every text file, and a
+    // stale one would keep the numbers of a deleted session "in use".
+    fs::copy(layout.texts_path("german"), layout.texts_path("brazilian")).expect("old copy");
 
     // World map: group, dummy, spline clones and reverse placeholders.
     let map = read_xml(&layout.xml_path());
@@ -428,7 +434,7 @@ fn real_editor_add_rename_delete_session_full_cycle() {
     assert_eq!(report.new_name, "Renamed Colony");
     assert_eq!(report.clean_name, "renamed_colony");
     assert_eq!(report.keymap_guid.as_deref(), Some(keymap));
-    for language in ["german", "english", "russian"] {
+    for language in ["german", "english", "russian", "brazilian"] {
         let text_doc = read_xml(&layout.texts_path(language));
         assert_eq!(
             select(&text_doc, &format!("//ModOp/Text[GUID='{guid}']/Text")),
@@ -538,7 +544,7 @@ fn real_editor_add_rename_delete_session_full_cycle() {
         ),
         0
     );
-    for language in ["german", "english", "russian"] {
+    for language in ["german", "english", "russian", "brazilian"] {
         let text_doc = read_xml(&layout.texts_path(language));
         assert!(
             xml_select_value(&text_doc, &format!("//ModOp/Text[GUID='{guid}']"))
@@ -551,6 +557,12 @@ fn real_editor_add_rename_delete_session_full_cycle() {
                 .is_none()
         );
     }
+    assert_eq!(
+        fs::read(layout.texts_path("brazilian")).expect("old copy"),
+        fs::read(layout.texts_path("german")).expect("german"),
+        "the old copy holds what the German file holds"
+    );
+    assert!(!layout.texts_path("portuguese").exists());
     let map = read_xml(&layout.xml_path());
     assert_eq!(
         asset_modop_count(&map, "//DummyRoot/Groups/i"),

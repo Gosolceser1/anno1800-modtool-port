@@ -33,8 +33,13 @@ pub enum Language {
 }
 
 /// The text files of the game that a mod adds to: `$G_LANGUAGE_TEXTFILES`
-/// (38954) with Brazilian and Portuguese, which the game got later.
-pub const GAME_TEXT_FILES: [&str; 13] = [
+/// (38954), one for each language the game can show.
+///
+/// The game ships `texts_brazilian.xml` and `texts_portuguese.xml` too, but
+/// its language table has these eleven entries only, so it never opens the
+/// two and a mod gets no file for them. Where a mod already holds one,
+/// [`other_text_files`] keeps it in step.
+pub const GAME_TEXT_FILES: [&str; 11] = [
     "texts_english.xml",
     "texts_german.xml",
     "texts_french.xml",
@@ -46,8 +51,6 @@ pub const GAME_TEXT_FILES: [&str; 13] = [
     "texts_russian.xml",
     "texts_spanish.xml",
     "texts_taiwanese.xml",
-    "texts_brazilian.xml",
-    "texts_portuguese.xml",
 ];
 
 impl Language {

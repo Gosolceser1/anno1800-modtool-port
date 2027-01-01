@@ -119,22 +119,6 @@ pub const GODLIKE_COLORS: [u32; 4] = [15_794_160, 16_773_360, 15_790_335, 16_777
 /// `$G_BASEGUIDLOWEST` (source 38958).
 pub const BASE_GUID_LOWEST: u32 = 1_400_000_000;
 
-/// The twelve language suffixes the text file is copied to (source 700??).
-pub const TEXT_LANGUAGES: [&str; 12] = [
-    "english",
-    "brazilian",
-    "chinese",
-    "french",
-    "italian",
-    "japanese",
-    "korean",
-    "polish",
-    "portuguese",
-    "spanish",
-    "taiwanese",
-    "russian",
-];
-
 /// Errors from the research/GODLIKE backend.
 #[derive(Debug, thiserror::Error)]
 pub enum ResearchError {
