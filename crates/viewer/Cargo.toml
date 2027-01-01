@@ -2,4 +2,4 @@
 # A workspace of its own: it is built only by what uses it, not with every check of the port.
 [workspace]
 resolver = "2"
-members = ["bridge", "files", "render"]
+members = ["bridge", "files", "render", "portrait"]

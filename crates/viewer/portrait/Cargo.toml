@@ -1,0 +1,16 @@
+[package]
+name = "anno_portrait"
+version = "0.1.0"
+edition = "2024"
+description = "Draws one animated portrait of Anno 1800 off screen"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "portrait_shot"
+path = "src/bin/portrait_shot.rs"
+
+[dependencies]
+anno_files = { path = "../files" }
+anno_render = { path = "../render" }
