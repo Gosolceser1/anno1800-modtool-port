@@ -98,13 +98,18 @@ fn list_lines(folder: &Path) -> Option<Vec<String>> {
 /// The folders of a filter: names separated by `;`. `#x` stands for the
 /// folders that start with x, without the "All" ones, `*x` for the folders
 /// named in the list of x.
+///
+/// An "All" folder holds everything of its kind (`_iItemsAll`). The original
+/// compares the last three letters without regard to case (46996) and so also
+/// drops `_tBuffTownhall` and `_lEffectsTownhall`; its author got around that
+/// for the items alone, with the folder `_iItemsTownhall_`.
 pub(super) fn folders_of(editor_files: &Path, filter: &str) -> Vec<String> {
     let mut folders = Vec::new();
     let mut expanded = Vec::new();
     for part in filter.split(';').filter(|part| !part.is_empty()) {
         if let Some(start) = part.strip_prefix('#') {
             let mut found = folders_starting_with(editor_files, start);
-            found.retain(|name| !ends_with(name, "All"));
+            found.retain(|name| !name.ends_with("All"));
             expanded.extend(found);
         } else if let Some(start) = part.strip_prefix('*') {
             let found = list_lines(&editor_files.join(start))
@@ -146,6 +151,12 @@ pub(super) fn button_texts(folder: &str, lang: Lang) -> (String, String) {
     let name = match &folder[split..] {
         "" => after_letter(folder),
         name => name.to_owned(),
+    };
+    // `_iItemsTownhall_`: the line at the end only kept the folder out of the
+    // "All" rule of the original and is not part of the name.
+    let name = match name.strip_suffix('_') {
+        Some(plain) if !plain.is_empty() => plain.to_owned(),
+        _ => name,
     };
     let text = if name.eq_ignore_ascii_case("All") {
         format!("{} {kind}", translate(lang, "All"))
@@ -406,6 +417,70 @@ mod tests {
         );
     }
 
+    /// A `#` filter leaves out the folders that hold everything of a kind
+    /// ("...All", 46996). The town hall's folders end in "all" too and must
+    /// stay: the original lost them there.
+    #[test]
+    fn town_hall_lists_are_offered() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        for folder in [
+            "_tBuffFactory",
+            "_tBuffGuildhouse",
+            "_tBuffHarbourOffice",
+            "_tBuffTownhall",
+            "_tBuffVehicleBuff",
+            "_lEffects",
+            "_lEffectsFarms",
+            "_lEffectsGuildhouse",
+            "_lEffectsHeavy",
+            "_lEffectsMODs",
+            "_lEffectsPublic",
+            "_lEffectsTownhall",
+            "_lEffectsVehicle",
+            "_iItemsAll",
+            "_iItemsCulture",
+            "_iItemsTownhall_",
+            "_tAll",
+        ] {
+            write(dir.path(), &format!("{folder}/xml.list"), "");
+        }
+        let folders = |filter: &str| folders_of(dir.path(), filter);
+        assert_eq!(
+            folders("#_tBuff"),
+            [
+                "_tBuffFactory",
+                "_tBuffGuildhouse",
+                "_tBuffHarbourOffice",
+                "_tBuffTownhall",
+                "_tBuffVehicleBuff"
+            ]
+        );
+        assert_eq!(
+            folders("#_lEffects"),
+            [
+                "_lEffects",
+                "_lEffectsFarms",
+                "_lEffectsGuildhouse",
+                "_lEffectsHeavy",
+                "_lEffectsPublic",
+                "_lEffectsTownhall",
+                "_lEffectsVehicle",
+                "_lEffectsMODs"
+            ]
+        );
+        assert_eq!(folders("#_iItems"), ["_iItemsCulture", "_iItemsTownhall_"]);
+        assert_eq!(
+            folders("#_t"),
+            [
+                "_tBuffFactory",
+                "_tBuffGuildhouse",
+                "_tBuffHarbourOffice",
+                "_tBuffTownhall",
+                "_tBuffVehicleBuff"
+            ]
+        );
+    }
+
     #[test]
     fn folder_buttons() {
         for (folder, lang, text, tip) in [
@@ -417,7 +492,10 @@ mod tests {
                 "Products",
             ),
             ("_tFarms1Moderate", Lang::English, "1Moderate", "Farms"),
-            ("_iItemsTownhall_", Lang::English, "Townhall_", "Items"),
+            ("_iItemsTownhall_", Lang::English, "Townhall", "Items"),
+            ("_iItemsTownhall_", Lang::German, "Rathaus", "Items"),
+            ("_tBuffTownhall", Lang::English, "Townhall", "Buff"),
+            ("_lEffectsTownhall", Lang::German, "Rathaus", "Effekte"),
             (
                 "_lExpeditionAll",
                 Lang::English,
@@ -490,6 +568,49 @@ mod tests {
             ["1500000001"]
         );
         assert_eq!(find_assets(editor_files, &texts, "1", ""), [""; 0]);
+    }
+
+    /// `$BTACTIONBUFF` (72926) offers the buffs by kind. Those of the town
+    /// hall are a kind of their own and can be found and chosen.
+    #[test]
+    fn town_hall_buffs_are_offered_by_the_buff_picker() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let editor_files = dir.path();
+        write(
+            editor_files,
+            "_tBuffGuildhouse/xml.list",
+            "110980 [Riot].xml\r\n",
+        );
+        write(
+            editor_files,
+            "_tBuffTownhall/xml.list",
+            "120481 [Cordillera Park].xml\r\n110988 [Gas pipe].xml\r\n",
+        );
+        let texts = GameTexts::default();
+        texts.insert("110980", "Riot");
+        texts.insert("110988", "Gas pipe");
+        texts.insert("120481", "Cordillera Park");
+        let mut resources = Resources::default();
+        resources.editor_files = Some(editor_files.to_path_buf());
+        let icons = IconContext {
+            loaded: None,
+            resources: &resources,
+            texts: &texts,
+            lang: Lang::English,
+        };
+        let lists = Lists::new(editor_files.to_path_buf(), icons);
+        let folders = folders_of(editor_files, "#_tBuff");
+        assert_eq!(folders, ["_tBuffGuildhouse", "_tBuffTownhall"]);
+        let names = |tag: usize| -> Vec<String> {
+            let rows = lists.rows(&folders, tag, false, "");
+            rows.into_iter().map(|row| row.name).collect()
+        };
+        assert_eq!(names(2), ["Cordillera Park", "Gas pipe"]);
+        assert_eq!(names(0), ["Cordillera Park", "Gas pipe", "Riot"]);
+        assert_eq!(
+            find_assets(editor_files, &texts, "1204", "#_tBuff"),
+            ["120481"]
+        );
     }
 
     #[test]

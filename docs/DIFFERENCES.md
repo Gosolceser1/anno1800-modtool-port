@@ -126,6 +126,7 @@ original that would lose work or show something wrong. Numbers are lines of
 
 - Item: the type "None" and the action "SONARPING" of the game can be chosen, too (62478, 72736).
 - Item: the propaganda and care-package buffs of the airship goods (FlyersBuff 1284-1289, CareBuff 1292-1299) can be chosen as the action buff of an item; the original's `_tBuffGuildhouse` and `_tBuffTownhall` lists miss them [72924-72931].
+- Item, Farm, Factory, Public: the lists of the town hall can be chosen. The buff picker of an item has the kind "Townhall" (its list ships with 286 buffs), and the picker of effect targets has "Townhall" with the residences. The original leaves out every folder whose name ends in "All", without regard to case, and so also `_tBuffTownhall` and `_lEffectsTownhall` (46996); for the items its author went around that with the folder `_iItemsTownhall_`, which the original shows as "Townhall_" in English. The port leaves out only the real "All" folders and shows "Townhall" [46994-47000, 72926, 68194, 71964, 72462].
 - Item: no trigger is written for objects of the game (56382).
 - Item: the chances of the trade goods of the game are kept (the original sets them all to 20); values without a field in the window are kept, too.
 - Item: "Old Nate" is not listed as an origin of the items he crafts; his two boxes show it. The original lists him by mistake (the list of 50059 is not emptied before 50069) and then saves an entry for a reward pool that he (117422) does not have.
