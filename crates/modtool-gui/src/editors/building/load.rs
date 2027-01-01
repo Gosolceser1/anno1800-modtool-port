@@ -3,7 +3,7 @@
 use super::*;
 
 impl BuildingApp {
-    /// `LOADFARMXML` (50839) and `LOADFACTORYXML` (51291); `quiet` at the start
+    /// `LOADFARMXML` (51257) and `LOADFACTORYXML` (50800); `quiet` at the start
     /// of the program.
     pub(super) fn load_record(&mut self, record: usize, quiet: bool) {
         let _wait = WaitCursor::new();

@@ -4,6 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use modtool_core::asset_xml::{Document, NodeId, NodeKind};
+use modtool_mods::{guid_list, names_guid};
 use serde::Serialize;
 
 use super::*;
@@ -304,13 +305,19 @@ pub fn host_menus(menu_xml: &Path, guid: &str) -> Result<Vec<String>, BuildMenuE
     let doc = parse_document(menu_xml)?;
     let mut hosts: Vec<String> = Vec::new();
     for modop in doc.descendants_named(doc.root(), "ModOp") {
-        if modop_item_buildings(&doc, modop)
+        if !modop_item_buildings(&doc, modop)
             .iter()
             .any(|item| item == guid)
-            && let Some(host) = doc.attr(modop, "GUID").map(|host| host.trim().to_owned())
-            && !hosts.contains(&host)
         {
-            hosts.push(host);
+            continue;
+        }
+        let Some(host_attr) = doc.attr(modop, "GUID") else {
+            continue;
+        };
+        for host in guid_list(&host_attr) {
+            if !hosts.iter().any(|existing| existing == host) {
+                hosts.push(host.to_owned());
+            }
         }
     }
     Ok(hosts)
@@ -330,7 +337,11 @@ pub struct UnhookReport {
 /// Removes the insertion operations that reference `mod_guid`.
 ///
 /// * `host_menu = Some(host)` restricts removal to ModOps whose `GUID`
-///   attribute equals `host` (the original `$HOSTMENU` branch).
+///   attribute names `host` as one token of a single or comma-separated list
+///   (the original `$HOSTMENU` branch). When the attribute names other hosts
+///   too, only the `host` token leaves the attribute; the operation and its
+///   content stay for the other hosts, and every other byte of the file stays
+///   as it was. An operation whose only host is `host` is removed.
 /// * `host_menu = None` removes every matching insertion (the original
 ///   interactive `QUICKCHOICE` with all menus selected).
 ///
@@ -348,32 +359,140 @@ pub fn unhook_menu(
         return Ok(UnhookReport::default());
     }
     let mut doc = parse_document(menu_xml)?;
-    let mut removals = Vec::new();
+    let mut ops = Vec::new();
+    let mut removed = 0usize;
     for modop in doc.descendants_named(doc.root(), "ModOp") {
         let references_mod = modop_item_buildings(&doc, modop)
             .iter()
             .any(|building| building == mod_guid);
-        if !references_mod {
+        let mut edit = ModOpEdit::Keep;
+        if references_mod {
+            match host_menu {
+                Some(host) => {
+                    let host = host.trim();
+                    if let Some(raw) = doc.attr(modop, "GUID")
+                        && names_guid(&raw, host)
+                    {
+                        let remaining: Vec<&str> = guid_list(&raw)
+                            .into_iter()
+                            .filter(|token| *token != host)
+                            .collect();
+                        if remaining.is_empty() {
+                            edit = ModOpEdit::Remove;
+                            removed += 1;
+                        } else {
+                            edit = ModOpEdit::RewriteGuid(remaining.join(","));
+                        }
+                    }
+                }
+                None => {
+                    edit = ModOpEdit::Remove;
+                    removed += 1;
+                }
+            }
+        }
+        ops.push((modop, edit));
+    }
+    let changed = ops.iter().any(|(_, edit)| !matches!(edit, ModOpEdit::Keep));
+    if changed {
+        let mut span_edits: Vec<(usize, usize, String)> = Vec::new();
+        let mut fallback = false;
+        for (modop, edit) in &ops {
+            match edit {
+                ModOpEdit::Keep => {}
+                ModOpEdit::Remove => {
+                    if let Some(span) = doc.element_source_span(*modop) {
+                        let (start, end) =
+                            standalone_line_span(doc.source().as_bytes(), span.start, span.end);
+                        span_edits.push((start, end, String::new()));
+                    } else {
+                        fallback = true;
+                    }
+                }
+                ModOpEdit::RewriteGuid(value) => {
+                    if let Some(span) = doc.attr_value_source_span(*modop, "GUID") {
+                        span_edits.push((span.start, span.end, value.clone()));
+                    } else {
+                        fallback = true;
+                    }
+                }
+            }
+        }
+        let bytes = if fallback {
+            // A needed span is missing: this file takes the Document route
+            // (`remove` / `set_attr` + `to_bytes`) instead of guessing bytes.
+            for (modop, edit) in ops {
+                match edit {
+                    ModOpEdit::Keep => {}
+                    ModOpEdit::Remove => doc.remove(modop)?,
+                    ModOpEdit::RewriteGuid(value) => {
+                        doc.set_attr(modop, "GUID", &value)?;
+                    }
+                }
+            }
+            doc.to_bytes()
+        } else {
+            let new_text = apply_source_edits(doc.source(), &span_edits);
+            doc.encode_text(&new_text)
+        };
+        fs::write(menu_xml, bytes).map_err(|source| BuildMenuError::Io {
+            path: menu_xml.to_path_buf(),
+            source,
+        })?;
+    }
+    Ok(UnhookReport { removed, changed })
+}
+
+enum ModOpEdit {
+    Keep,
+    Remove,
+    RewriteGuid(String),
+}
+
+/// Apply non-overlapping source edits (start, end, replacement), leaving every
+/// byte outside them untouched.
+fn apply_source_edits(text: &str, edits: &[(usize, usize, String)]) -> String {
+    let mut sorted: Vec<&(usize, usize, String)> = edits.iter().collect();
+    sorted.sort_by_key(|edit| edit.0);
+    let mut out = String::with_capacity(text.len());
+    let mut last = 0usize;
+    for (start, end, replacement) in sorted {
+        if *start < last || *end > text.len() || *start > *end {
             continue;
         }
-        if let Some(host) = host_menu
-            && doc.attr(modop, "GUID").as_deref() != Some(host.trim())
-        {
-            continue;
-        }
-        removals.push(modop);
+        out.push_str(&text[last..*start]);
+        out.push_str(replacement);
+        last = *end;
     }
-    let removed = removals.len();
-    for modop in removals {
-        doc.remove(modop)?;
+    out.push_str(&text[last..]);
+    out
+}
+
+/// When a removed operation stands alone on its lines (only indentation before
+/// it on its first line and only indentation plus a line end after its last
+/// line), take the whole line(s) so no empty indented line is left behind.
+fn standalone_line_span(bytes: &[u8], start: usize, end: usize) -> (usize, usize) {
+    let mut line_start = start;
+    while line_start > 0 && matches!(bytes[line_start - 1], b' ' | b'\t') {
+        line_start -= 1;
     }
-    if removed > 0 {
-        write_document(menu_xml, &doc)?;
+    if line_start > 0 && bytes[line_start - 1] != b'\n' {
+        return (start, end);
     }
-    Ok(UnhookReport {
-        removed,
-        changed: removed > 0,
-    })
+    let mut after = end;
+    while after < bytes.len() && matches!(bytes[after], b' ' | b'\t') {
+        after += 1;
+    }
+    if after + 1 < bytes.len() && bytes[after] == b'\r' && bytes[after + 1] == b'\n' {
+        return (line_start, after + 2);
+    }
+    if after < bytes.len() && bytes[after] == b'\n' {
+        return (line_start, after + 1);
+    }
+    if after == bytes.len() {
+        return (line_start, after);
+    }
+    (start, end)
 }
 
 /// True when a `ModOp` defines the asset `guid`

@@ -3,8 +3,8 @@
 use super::*;
 
 /// Production-index dictionaries (`$ODICTINPUTS` / `$ODICTOUTPUTS`, built by
-/// `DOREFRESH` 44448–44650 and used by `GETOUTPUT`, `RECURSETIERS`,
-/// `CREATETIERS`, `FIXMAINFACTORY`, `PC_CHOOSE_DOUBLE`).
+/// `CREATEDICTIONARIES` 44448–44477 and `DOREFRESH` 44559–44652 and used by
+/// `GETOUTPUT`, `RECURSETIERS`, `CREATETIERS`, `FIXMAINFACTORY`, `PC_CHOOSE_DOUBLE`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct FactoryIndex {
     /// `$ODICTOUTPUTS`: output product GUID → producing building GUIDs (in
@@ -33,7 +33,7 @@ impl FactoryIndex {
         }
     }
 
-    /// `DOREFRESH` cache loading (44448–44477): `inputs.cache` and
+    /// `CREATEDICTIONARIES` cache loading (44448–44477): `inputs.cache` and
     /// `outputs.cache` lines of the form `KEY->VALUE`; `VALUE` is `;`-joined.
     pub fn from_cache_text(inputs_cache: &str, outputs_cache: &str, regions_cache: &str) -> Self {
         let mut index = Self::new();

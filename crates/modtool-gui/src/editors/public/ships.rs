@@ -1,4 +1,5 @@
-//! The ships of a shipyard (60249-60276, 61486, 73951-73990).
+//! The ships of a shipyard (`MODGETALLBYTYPE` 60249-60260, `LOADPUBLICXML`
+//! 60273-60278, `SHIPYARDDRAW` 61486, `PUBLIC_EDITOR` 73951-73990).
 
 use super::*;
 

@@ -50,8 +50,8 @@ const SCOPE_COMBO: [&str; 5] = [" - ", "SelfRadius", "Self", "TargetRadius", "Ta
 const TARGET_COMBO: [&str; 7] = [
     " - ", "2001744", "501575", "2001747", "501232", "2001748", "500659",
 ];
-/// Controls disabled by `DELETEACTIONITEMTAB` / enabled by
-/// `CREATEACTIONITEMTAB` (74804–74831).
+/// Controls disabled by `DELETEACTIONITEMTAB` (74804–74817) / enabled by
+/// `CREATEACTIONITEMTAB` (74818–74831).
 const ACTION_TAB_CONTROLS: [&str; 12] = [
     "$BTACTIONBUFF",
     "$BTACTIONBUFFPEEK",

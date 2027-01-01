@@ -323,3 +323,30 @@ fn open_applies_the_601470_trigger_cache_like_findtriggers() {
     assert_eq!(controller.state().selected_trader, Some(0));
     assert_eq!(controller.state().goods.len(), 14);
 }
+
+#[test]
+fn collect_workspace_guids_registers_every_guid_of_a_list() {
+    let fixture = Fixture::new();
+    let mut controller = fixture.open_controller();
+    assert!(
+        !controller.registry().contains(Guid::new(1_400_000_001)),
+        "first listed GUID starts unregistered"
+    );
+    assert!(
+        !controller.registry().contains(Guid::new(1_400_000_002)),
+        "second listed GUID starts unregistered"
+    );
+    write_text(
+        &fixture.workspace_file("joined_guid_list.xml"),
+        "<ModOps>\n  <ModOp Type=\"add\" GUID=\"1400000001,1400000002\" Path=\"/Values\"><Item><ItemLink>1400000000</ItemLink></Item></ModOp>\n</ModOps>\n",
+    );
+    controller.collect_workspace_guids();
+    assert!(
+        controller.registry().contains(Guid::new(1_400_000_001)),
+        "first listed GUID must be registered"
+    );
+    assert!(
+        controller.registry().contains(Guid::new(1_400_000_002)),
+        "second listed GUID must be registered"
+    );
+}

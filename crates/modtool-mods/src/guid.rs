@@ -44,7 +44,7 @@ pub const GUID_RANGE_HIGH: u32 = 2_100_000_000;
 pub const LEGACY_SOURCE: &str = "legacy-builtin";
 
 /// IDs hard-coded as "used" by `GETUSEDGUIDS` (decoded 5.55 script lines
-/// 57416–57434). They are absent from the retail `assets.xml` sample, so a
+/// 57430–57448). They are absent from the retail `assets.xml` sample, so a
 /// migration that only scans files would otherwise hand them out to new mods.
 pub const LEGACY_RESERVED_GUIDS: &[u32] = &[
     1_700_009_001,

@@ -34,7 +34,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use modtool_core::asset_xml::{Document, NodeId};
-use modtool_mods::{Guid, GuidError, GuidRegistry};
+use modtool_mods::{Guid, GuidError, GuidRegistry, guid_list, names_guid};
 use modtool_tools::beautify::write_modops;
 use modtool_tools::common::{
     copy_tree, csharp_inner_text, import_children, read_document, write_atomic,

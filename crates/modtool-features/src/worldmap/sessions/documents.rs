@@ -56,6 +56,42 @@ pub(in crate::worldmap) fn append_fragments(
     Ok(document.child_elements(root).count().saturating_sub(before))
 }
 
+/// Delete ModOps whose `GUID` attribute names `guid` as one comma-separated
+/// token. A ModOp that also names other GUIDs keeps them: only `guid` leaves
+/// its attribute, and the operation with its content stays; a ModOp that names
+/// only `guid` is removed.
+pub(in crate::worldmap) fn delete_modops_with_guid(
+    document: &mut Document,
+    guid: &str,
+) -> Result<usize, WorldMapError> {
+    let root = require_modops(document, "assets.xml")?;
+    let modops: Vec<NodeId> = document
+        .descendants_named(root, "ModOp")
+        .filter(|&modop| {
+            document
+                .attr(modop, "GUID")
+                .is_some_and(|raw| names_guid(&raw, guid))
+        })
+        .collect();
+    let mut changed = 0usize;
+    for modop in modops {
+        let Some(raw) = document.attr(modop, "GUID") else {
+            continue;
+        };
+        let remaining: Vec<&str> = guid_list(&raw)
+            .into_iter()
+            .filter(|token| *token != guid)
+            .collect();
+        if remaining.is_empty() {
+            document.remove(modop)?;
+        } else {
+            document.set_attr(modop, "GUID", &remaining.join(","))?;
+        }
+        changed += 1;
+    }
+    Ok(changed)
+}
+
 pub(super) fn comment_text(raw: &str) -> String {
     xml_comment_text(raw)
 }

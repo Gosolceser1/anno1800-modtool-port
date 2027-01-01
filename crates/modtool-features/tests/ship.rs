@@ -159,6 +159,22 @@ fn a_ship_takes_its_place_in_the_shipyard() {
     assert_eq!(yards[3..5], ["635", "636"]);
 }
 
+#[test]
+fn a_shipyard_guid_list_does_not_leak_a_comma() {
+    let list = Document::parse(
+        "<ModOps><ModOp GUID=\"1010520,1010521\"><AssemblyOptions><Item><Vehicle>100438</Vehicle></Item><Item><Vehicle>100437</Vehicle></Item></AssemblyOptions></ModOp></ModOps>",
+    )
+    .unwrap();
+    let yard = Shipyard::read(&list, "").unwrap();
+    assert_eq!(yard.guid, "1010520");
+    let (modops, text) = yard.placement("100438").unwrap();
+    assert_eq!(
+        modops[0].to_xml(),
+        "<ModOp Type=\"add\" GUID=\"1010520\" Path=\"/Values/Shipyard/AssemblyOptions\"><Item><Vehicle>100438</Vehicle></Item></ModOp>"
+    );
+    assert_eq!(text, "1010520;1004380;100437;");
+}
+
 /// Saving a second time changes nothing, for every ship of the game.
 /// The sections of the first asset without the head.
 fn sections(document: &Document) -> Vec<String> {

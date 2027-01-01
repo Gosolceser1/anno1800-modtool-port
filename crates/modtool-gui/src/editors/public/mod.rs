@@ -1,4 +1,4 @@
-//! Editor of public buildings (`PUBLIC_EDITOR`, 73862-74319).
+//! Editor of public buildings (`PUBLIC_EDITOR`, 73862-74314).
 //!
 //! As in the original the controls hold the building: loading writes them,
 //! saving reads them. Only what no control holds is kept in [`Building`].

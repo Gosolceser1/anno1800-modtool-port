@@ -4,6 +4,7 @@
 
 use modtool_core::asset_xml::{Document, XmlError};
 use modtool_core::autoit::{autoit_int, autoit_number, number_text, typed_number};
+use modtool_mods::guid_list;
 
 use crate::costs::{CostSlot, shown_cost};
 use crate::expedition::ExpeditionText;
@@ -389,7 +390,14 @@ impl Shipyard {
             .select("//ModOp[@GUID]")
             .first()
             .and_then(|&node| document.attr(node, "GUID"))
-            .map_or_else(|| guid.to_owned(), |guid| guid.trim().to_owned());
+            .map_or_else(
+                || guid.to_owned(),
+                |raw| {
+                    guid_list(&raw)
+                        .first()
+                        .map_or_else(String::new, |token| (*token).to_owned())
+                },
+            );
         (!ships.is_empty() && !guid.is_empty()).then_some(Self { guid, ships })
     }
 

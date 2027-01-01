@@ -192,6 +192,8 @@ original that would lose work or show something wrong. Numbers are lines of
 
 - `modinfo.json` follows the mod loader of today (3.x): `"Version": "1.0.0"` instead of `"1"` (three numbers are asked for), `"IncompatibleIds": []` instead of `[null]` (a list with an entry that is no mod), and `"Anno": 7` in front. The file is named `modinfo.json`, not `modinfo.Json` (68484). Original: `MAKEJSON` 68486-68536 wrote the 2022 form.
 
+- A mod writes neighbouring alike operations on different objects as one `<ModOp GUID="1,2,3">` operation; the game does them in that order (the original writes one operation for each object). Item effect lists and this joining are applied before the final `assets.xml` is checked, and the mod folder is created only when the finished text is a valid ModOps document without Anno 117-only syntax (`Property`, `MaxRepeat`, `SkipParent`, `ModValue`).
+
 - "Show ModTool intro" (About window) is remembered. In the original the switch lives only in the variable `$G_INTRO`, which starts as 1 at every start (38487) and is never read from or written to the settings file, so the mod `ModToolLogo` came back into the game's `mods` folder at every start (43048-43049). The port keeps the choice in `AssetEditor.ini` (`intro=0`) and removes the mod at the start when it is off.
 - The intro can also be switched off the mod loader's way: a folder `-ModToolLogo` in the game's `mods` is not loaded, and the start of the program leaves it alone and makes no second copy beside it (the original copies the intro again at every start, 43048-43052 with 74484-74489). Ticking "Show ModTool intro" brings the intro back; switching it off there removes every copy, also a switched-off one.
 

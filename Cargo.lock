@@ -506,6 +506,7 @@ dependencies = [
  "modtool-anno",
  "modtool-core",
  "modtool-formats",
+ "modtool-modloader",
  "modtool-mods",
  "modtool-tools",
  "serde",

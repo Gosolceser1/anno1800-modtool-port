@@ -107,7 +107,7 @@ pub const APP_RUNNING_CONTENT: &str = "app is running\r\n";
 pub const WELCOME_HINT_GERMAN: &str = "Lösch mich, um die Willkommen-Seite wieder zu zeigen.";
 /// Line 3 of `no_welcome` (55003).
 pub const WELCOME_HINT_ENGLISH: &str = "Delete me to show welcome screen again.";
-/// Intro mod directory name in the game `mods` folder (74485–74492).
+/// Intro mod directory name in the game `mods` folder (`INSTALLINTRO` 74486–74487, `UNINSTALLINTRO` 74492).
 pub const INTRO_MOD_NAME: &str = "ModToolLogo";
 /// Folder of the intro in older versions of the program, removed whenever the
 /// intro is installed or removed (74485, 74491). The line in front does not

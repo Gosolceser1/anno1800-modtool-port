@@ -139,8 +139,8 @@ pub(crate) fn apply_create_mod_install_defaults(
     request.install.mods_dir = crate::program::paths::install_dir(resources);
 }
 
-/// Model file of asset `guid` (`OUTPUTMODEL` / `XGETMODELSTRING`,
-/// 54613–54667): the loaded catalog first, then the `EditorFiles/_tAll` cache.
+/// Model file of asset `guid` (`OUTPUTMODEL` 54613–54642 / `XGETMODELSTRING`
+/// 54643–54667): the loaded catalog first, then the `EditorFiles/_tAll` cache.
 pub(crate) fn model_path_for_guid(
     loaded: Option<&LoadedCatalog>,
     editor_files: Option<&Path>,
@@ -171,7 +171,7 @@ pub(crate) fn model_path_for_guid(
         .or_else(|| cached_model_file(editor_files, guid))
 }
 
-/// `OUTPUTMODEL`/`XGETMODELSTRING` 54613–54667: the first
+/// `OUTPUTMODEL` 54613–54642 / `XGETMODELSTRING` 54643–54667: the first
 /// `Object/Variations/Item/Filename` in an `EditorFiles/_tAll/<GUID> [*` cache
 /// file for a selected model GUID.
 fn cached_model_file(editor_files: Option<&Path>, model_guid: &str) -> Option<String> {

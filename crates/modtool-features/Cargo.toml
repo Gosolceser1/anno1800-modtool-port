@@ -22,4 +22,5 @@ windows-sys = { version = "0.61", features = [
 ] }
 
 [dev-dependencies]
+modtool-modloader = { path = "../modtool-modloader" }
 tempfile.workspace = true

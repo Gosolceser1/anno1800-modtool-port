@@ -50,7 +50,7 @@ pub struct Property {
     description: String,
 }
 
-/// `ITEMFILLDICT` (72666)
+/// `ITEMFILLDICT` (72670–72689)
 pub fn load_properties(resources: &Resources) -> Vec<Property> {
     let bytes = resources
         .res_file("item_dict.txt")

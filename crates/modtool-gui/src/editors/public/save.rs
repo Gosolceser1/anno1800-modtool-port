@@ -183,7 +183,7 @@ impl PublicApp {
             .collect();
         insert_modops(&mut output, &companions)?;
 
-        // SAVEMODTOOLDATA (61057)
+        // SAVEMODTOOLDATA (48733–48851), called from SAVEPUBLIC (61058)
         let modtool = ModToolData {
             menu_string: Some(menu.menu_string).filter(|menu| !menu.is_empty()),
             effect_lists: pools.into_iter().map(|pool| pool.guid).collect(),

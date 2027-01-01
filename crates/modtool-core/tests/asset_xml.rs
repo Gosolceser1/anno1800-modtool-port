@@ -1707,3 +1707,158 @@ fn retail_assets_xml_counts_navigation_and_roundtrip() {
         51_261
     );
 }
+
+#[test]
+fn encode_text_uses_the_documents_encoding_and_bom_is_not_in_source() {
+    let text = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Root>ä ö €</Root>";
+    let utf8 = text.as_bytes().to_vec();
+    let mut utf8_bom = vec![0xEF, 0xBB, 0xBF];
+    utf8_bom.extend_from_slice(text.as_bytes());
+    for (bytes, encoding) in [
+        (utf8, Encoding::Utf8 { bom: false }),
+        (utf8_bom, Encoding::Utf8 { bom: true }),
+    ] {
+        let doc = Document::parse_bytes(&bytes).unwrap();
+        assert_eq!(doc.encoding(), encoding);
+        assert!(
+            !doc.source().starts_with('\u{feff}'),
+            "BOM is bytes, not source text"
+        );
+        assert_eq!(doc.source(), text);
+        assert_eq!(doc.encode_text(doc.source()), bytes);
+        let edited = doc.source().replace("ä", "ü");
+        let encoded = doc.encode_text(&edited);
+        let mut expected_text = edited.as_bytes().to_vec();
+        if matches!(encoding, Encoding::Utf8 { bom: true }) {
+            expected_text.splice(0..0, [0xEF, 0xBB, 0xBF]);
+        }
+        assert_eq!(encoded, expected_text);
+        assert_eq!(Document::parse_bytes(&encoded).unwrap().source(), edited);
+    }
+    for (little_endian, bom) in [(true, true), (false, true), (true, false), (false, false)] {
+        let bytes = utf16_bytes(text, little_endian, bom);
+        let doc = Document::parse_bytes(&bytes).unwrap();
+        let encoding = if little_endian {
+            Encoding::Utf16Le { bom }
+        } else {
+            Encoding::Utf16Be { bom }
+        };
+        assert_eq!(doc.encoding(), encoding);
+        assert!(!doc.source().starts_with('\u{feff}'));
+        assert_eq!(doc.source(), text);
+        assert_eq!(doc.encode_text(doc.source()), bytes);
+        assert_eq!(doc.to_bytes(), bytes);
+    }
+}
+
+#[test]
+fn encode_text_round_trips_every_windows1252_high_byte() {
+    let mut bytes = b"<Root><!--".to_vec();
+    bytes.extend(0x80u8..=0xFF);
+    bytes.extend_from_slice(b"--></Root>");
+    let doc = Document::parse_bytes(&bytes).unwrap();
+    assert_eq!(doc.encoding(), Encoding::Windows1252);
+    assert_eq!(doc.encode_text(doc.source()), bytes);
+    assert_eq!(doc.to_bytes(), bytes);
+    assert_eq!(
+        doc.encode_text("Grüße € Ÿ ö ÿ"),
+        vec![
+            b'G', b'r', 0xFC, 0xDF, b'e', b' ', 0x80, b' ', 0x9F, b' ', 0xF6, b' ', 0xFF
+        ]
+    );
+}
+
+#[test]
+fn element_source_span_covers_start_and_close_tags() {
+    let text = "<Root><A /><B>one<B>two</B></B><C></C><D></></Root>";
+    let doc = Document::parse(text).unwrap();
+    let root = doc.root_element().unwrap();
+    let slice = |id| doc.element_source_span(id).map(|range| &text[range]);
+    assert_eq!(slice(root), Some(text));
+    assert_eq!(doc.element_source_span(doc.root()), None);
+    let a = doc.children_named(root, "A").next().unwrap();
+    assert_eq!(slice(a), Some("<A />"));
+    let b = doc.children_named(root, "B").next().unwrap();
+    assert_eq!(slice(b), Some("<B>one<B>two</B></B>"));
+    let inner_b = doc.children_named(b, "B").next().unwrap();
+    assert_eq!(slice(inner_b), Some("<B>two</B>"));
+    let c = doc.children_named(root, "C").next().unwrap();
+    assert_eq!(slice(c), Some("<C></C>"));
+    let d = doc.children_named(root, "D").next().unwrap();
+    assert_eq!(
+        slice(d),
+        None,
+        "Anno-empty close tag has no stored close span"
+    );
+}
+
+#[test]
+fn attr_value_source_span_walks_only_the_start_tag() {
+    let text = "<Root guid='lower' Note=\"<ModOp GUID='fake'> > <\" GUID = \"10,11\" Path='A>B<ModOp' Empty=\"\" Tail=\"z\" />";
+    let doc = Document::parse(text).unwrap();
+    let root = doc.root_element().unwrap();
+    let slice = |name: &str| {
+        doc.attr_value_source_span(root, name)
+            .map(|range| &text[range])
+    };
+    assert_eq!(slice("GUID"), Some("10,11"));
+    assert_eq!(slice("guid"), Some("lower"));
+    assert_eq!(slice("Note"), Some("<ModOp GUID='fake'> > <"));
+    assert_eq!(slice("Path"), Some("A>B<ModOp"));
+    assert_eq!(slice("Empty"), Some(""));
+    assert_eq!(slice("Tail"), Some("z"));
+    assert_eq!(slice("Missing"), None);
+    assert_eq!(doc.attr_value_source_span(doc.root(), "GUID"), None);
+    for attr in doc.attrs(root) {
+        let range = doc.attr_value_source_span(root, attr.name()).unwrap();
+        assert_eq!(&text[range], attr.raw_value(), "{}", attr.name());
+    }
+    let two = "<Root GUID=\"UP\" guid=\"low\"/>";
+    let doc = Document::parse(two).unwrap();
+    let root = doc.root_element().unwrap();
+    assert_eq!(
+        doc.attr_value_source_span(root, "GUID").map(|r| &two[r]),
+        Some("UP")
+    );
+    assert_eq!(
+        doc.attr_value_source_span(root, "guid").map(|r| &two[r]),
+        Some("low")
+    );
+}
+
+#[test]
+fn source_spans_are_none_for_edited_and_unclosed_elements() {
+    let mut doc = Document::parse("<Root><A x=\"1\">t</A><B /></Root>").unwrap();
+    let root = doc.root_element().unwrap();
+    let a = doc.children_named(root, "A").next().unwrap();
+    assert!(doc.element_source_span(a).is_some());
+    assert!(doc.attr_value_source_span(a, "x").is_some());
+    doc.set_attr(a, "x", "2").unwrap();
+    assert_eq!(doc.element_source_span(a), None);
+    assert_eq!(doc.attr_value_source_span(a, "x"), None);
+    let created = doc.new_element("C").unwrap();
+    assert_eq!(doc.element_source_span(created), None);
+
+    let text = "<ModOps><Broken><Good /><Also /></ModOps>";
+    let tolerant = Document::parse(text).unwrap();
+    assert!(!tolerant.diagnostics().is_empty());
+    let root = tolerant.root_element().unwrap();
+    let broken = tolerant.children_named(root, "Broken").next().unwrap();
+    assert_eq!(tolerant.element_source_span(broken), None);
+    let good = tolerant.children_named(broken, "Good").next().unwrap();
+    assert_eq!(
+        tolerant.element_source_span(good).map(|r| &text[r]),
+        Some("<Good />")
+    );
+    let also = tolerant.children_named(broken, "Also").next().unwrap();
+    assert_eq!(
+        tolerant.element_source_span(also).map(|r| &text[r]),
+        Some("<Also />")
+    );
+
+    let unclosed = "<ModOps><ModOp GUID=\"1\" Type=\"add\">";
+    let tolerant = Document::parse(unclosed).unwrap();
+    let root = tolerant.root_element().unwrap();
+    let modop = tolerant.children_named(root, "ModOp").next().unwrap();
+    assert_eq!(tolerant.element_source_span(modop), None);
+}

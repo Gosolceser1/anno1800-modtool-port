@@ -625,3 +625,66 @@ fn peer_z(guid: &str) -> f64 {
         other => panic!("unexpected peer {other}"),
     }
 }
+
+#[test]
+fn remove_session_removes_joined_session_switch_modop() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let layout = WorldMapLayout::new(temp.path().join("Anno1800"), app_root());
+    let asset_path = layout.asset_path();
+    fs::create_dir_all(asset_path.parent().unwrap()).expect("asset dir");
+    fs::write(
+        &asset_path,
+        "<?xml version=\"1.0\"?>\r\n<ModOps>\r\n  <ModOp Type=\"add\" GUID=\"140011,501680\" Path=\"//RouteAlchemy/SessionSwitch\">\r\n    <Item>\r\n      <LeavingSession>1999807000</LeavingSession>\r\n      <LoadedGood>535</LoadedGood>\r\n      <UpgradedGood>2524</UpgradedGood>\r\n    </Item>\r\n  </ModOp>\r\n  <ModOp Type=\"add\" GUID=\"140011\" Path=\"//RouteAlchemy/SessionSwitch\">\r\n    <Item>\r\n      <LeavingSession>1999807002</LeavingSession>\r\n      <LoadedGood>535</LoadedGood>\r\n      <UpgradedGood>2524</UpgradedGood>\r\n    </Item>\r\n  </ModOp>\r\n</ModOps>\r\n",
+    )
+    .expect("write fixture");
+    let remaining = vec![SessionPeer {
+        guid: "1999807001".to_owned(),
+        name: "Other".to_owned(),
+    }];
+    modtool_features::worldmap::remove_session(
+        &layout,
+        "1999807000",
+        &base_names(),
+        Some(&remaining),
+    )
+    .expect("remove session");
+    let saved = modtool_mods::ModOpsDocument::parse_bytes(
+        &fs::read(&asset_path).expect("saved assets.xml"),
+    )
+    .expect("parse saved assets.xml");
+    let switch_ops: Vec<_> = saved
+        .ops()
+        .iter()
+        .filter(|op| op.guids.contains(&modtool_mods::Guid::new(140011)))
+        .collect();
+    assert_eq!(
+        switch_ops.len(),
+        1,
+        "stale joined SessionSwitch survived: {}",
+        saved.source()
+    );
+    assert_eq!(switch_ops[0].guid_raw.as_deref(), Some("140011"));
+    assert!(saved.source().contains("1999807001"));
+    assert!(
+        !saved.source().contains("140011,501680"),
+        "joined attribute must drop 140011: {}",
+        saved.source()
+    );
+    assert!(
+        !saved.source().contains("1999807002"),
+        "only-token old op must be removed: {}",
+        saved.source()
+    );
+    let other_ops: Vec<_> = saved
+        .ops()
+        .iter()
+        .filter(|op| op.guids.contains(&modtool_mods::Guid::new(501680)))
+        .collect();
+    assert_eq!(other_ops.len(), 1, "{}", saved.source());
+    assert_eq!(other_ops[0].guid_raw.as_deref(), Some("501680"));
+    assert!(
+        saved.source().contains("1999807000"),
+        "other token keeps its content: {}",
+        saved.source()
+    );
+}

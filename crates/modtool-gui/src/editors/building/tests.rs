@@ -568,7 +568,7 @@ fn farm_picker_arms_update_model_lists_and_trigger_state() {
         assert_eq!(model.regions, [false, true, false, false]);
     }
 
-    // $BTSHOWMYITEMS (SHOWRELATEDITEMS 43780–43793): catalog query → picker
+    // $BTSHOWMYITEMS (SHOWRELATEDITEMS 43757–43779): catalog query → picker
     // → LOADOBJECT binds the second fixture farm.
     app.test_set_picker_result("1010268");
     app.test_click("$BTSHOWMYITEMS");

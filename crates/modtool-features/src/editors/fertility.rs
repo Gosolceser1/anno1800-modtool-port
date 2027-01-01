@@ -2,9 +2,11 @@
 
 use std::io::{BufRead, BufReader};
 
+use modtool_mods::names_guid;
+
 use super::*;
 
-/// Checkbox state returned by `_ISCHECKED` (44871–44878): 0 unchecked,
+/// Checkbox state returned by `_ISCHECKED` (44892–44900): 0 unchecked,
 /// 1 checked, 2 indeterminate. Only the Africa tab has 3-state boxes.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -128,7 +130,10 @@ fn farm_fix_requires_irrigation(farm_fix: Option<&Document>, field_guid: &str) -
         return false;
     };
     for modop in doc.descendants_named(doc.root(), "ModOp") {
-        if doc.attr(modop, "GUID").as_deref() != Some(field_guid) {
+        let Some(raw) = doc.attr(modop, "GUID") else {
+            continue;
+        };
+        if !names_guid(&raw, field_guid) {
             continue;
         }
         if doc.attr(modop, "Type").as_deref() != Some("add") {

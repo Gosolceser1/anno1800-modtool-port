@@ -75,7 +75,7 @@ fn real_retail_item_build_mod_end_to_end() {
     for guid in ["1400001900", "1400001901"] {
         registry.insert_str(guid, "test fixture").unwrap();
     }
-    // SAVEITEM uses the item anchor 191388 for new assets (57266-57290).
+    // SAVEITEM uses the item anchor 191388 for new assets (56365-56369).
     let save = save_with_asset_anchor("1400001900", &real_item, "191388");
     let mut request = ExportRequest::new(
         layout.clone(),

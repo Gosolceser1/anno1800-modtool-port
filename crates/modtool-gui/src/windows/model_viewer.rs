@@ -1,4 +1,5 @@
-//! Model Viewer (76595–76643). The original starts `bin\ModelView.exe`; here
+//! Model Viewer (`SETNEXTMODEL` 76595–76606, `TOGGLEMODELVIEWER` 76607–76609,
+//! `MODELVIEWER` 76610–76643). The original starts `bin\ModelView.exe`; here
 //! the same window belongs to the program: one for all editors, it stays open
 //! when the editor changes and always shows the model of the last object.
 

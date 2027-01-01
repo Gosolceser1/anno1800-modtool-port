@@ -5,7 +5,10 @@
 //! `modtool-modloader`). The original wrote one operation for each object, 56 alike for an item
 //! in 56 reward pools.
 //!
-//! Only neighbours are joined, so the order of the operations stays what it was.
+//! Only neighbours are joined: no operation, comment or other line lies between two joined
+//! operations, and the loader runs the GUID list in the order it is written.  A sequence
+//! `A(g1), X(g2), A(g2)` therefore stays three operations; joining the two `A` across `X`
+//! would run `A(g2)` before `X(g2)` and change the game.
 
 /// One operation at the top of a beautified `<ModOps>` text.
 struct Op<'a> {
@@ -124,7 +127,84 @@ fn parse<'a>(whole: &'a str, newline: &str) -> Option<Op<'a>> {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+    use std::time::{Duration, Instant};
+
     use super::join_alike;
+
+    const ASSETS: &str = "data/config/export/main/asset/assets.xml";
+    const GAME: &str = "<AssetList><Assets>\
+<Asset><Template>Product</Template><Values><Standard><GUID>100</GUID><Name>One</Name></Standard><Count>0</Count></Values></Asset>\
+<Asset><Template>Product</Template><Values><Standard><GUID>101</GUID><Name>Two</Name></Standard><Count>0</Count></Values></Asset>\
+<Asset><Template>Product</Template><Values><Standard><GUID>102</GUID><Name>Three</Name></Standard><Count>0</Count></Values></Asset>\
+<Asset><Template>Product</Template><Values><Standard><GUID>103</GUID><Name>Four</Name></Standard><Count>0</Count></Values></Asset>\
+</Assets></AssetList>";
+
+    /// The game's loader (`Which::Anno1800`: `installed_in` orders and applies for 1800) on
+    /// the small game document above, with one mod folder on disk reused for every call.
+    struct Engine {
+        dir: tempfile::TempDir,
+        list: std::path::PathBuf,
+    }
+
+    impl Engine {
+        fn new() -> Self {
+            let dir = tempfile::tempdir().expect("tempdir");
+            let folder = dir.path().join("joined_test");
+            let at = folder.join("data/config/export/main/asset");
+            fs::create_dir_all(&at).unwrap();
+            fs::write(
+                folder.join("modinfo.json"),
+                r#"{"ModID":"joined_test","Version":"1.0.0"}"#,
+            )
+            .unwrap();
+            let list = at.join("assets.xml");
+            Self { dir, list }
+        }
+
+        fn applied_all(&self, mod_ops: &str) -> modtool_modloader::applied::Applied {
+            fs::write(&self.list, mod_ops).unwrap();
+            let installed = modtool_modloader::applied::installed_in(self.dir.path()).unwrap();
+            assert!(installed.mods.len() == 1);
+            installed.applied(ASSETS, GAME.as_bytes()).unwrap()
+        }
+
+        fn applied(&self, mod_ops: &str) -> Vec<u8> {
+            let result = self.applied_all(mod_ops);
+            for (title, told) in &result.told {
+                assert!(
+                    told.problems.is_empty(),
+                    "{title}: {:?}\n{mod_ops}",
+                    told.problems
+                );
+            }
+            result.bytes
+        }
+    }
+
+    fn name_of(applied: &[u8], guid: &str) -> String {
+        let document =
+            modtool_core::asset_xml::Document::parse_bytes(applied).expect("parse applied game");
+        let asset = document
+            .descendants_named(document.root(), "Asset")
+            .find(|asset| {
+                document
+                    .path_text(*asset, &["Values", "Standard", "GUID"])
+                    .is_some_and(|value| value.trim() == guid)
+            })
+            .expect("asset");
+        document
+            .path_text(asset, &["Values", "Standard", "Name"])
+            .unwrap_or_default()
+            .trim()
+            .to_owned()
+    }
+
+    fn replace_name(guid: &str, value: &str) -> String {
+        format!(
+            "  <ModOp GUID=\"{guid}\" Type=\"replace\" Path=\"/Values/Standard/Name\">\r\n    <Name>{value}</Name>\r\n  </ModOp>\r\n"
+        )
+    }
 
     fn op(guid: &str, weight: &str) -> String {
         format!(
@@ -187,11 +267,155 @@ mod tests {
         assert_eq!(join_alike(&text), text);
     }
 
+    /// Nothing the port writes may put a blank into a GUID list: the game's
+    /// loader splits at commas without trimming, so `"1, 2"` would target `" 2"`
+    /// and miss. Joined lists contain only the plain GUIDs of the operations.
+    #[test]
+    fn joined_guid_lists_contain_no_blanks() {
+        let text = format!(
+            "<ModOps>\r\n{}{}{}</ModOps>",
+            op("1", "50"),
+            op("2", "50"),
+            op("3", "50")
+        );
+        let joined = join_alike(&text);
+        assert!(joined.contains("GUID=\"1,2,3\""), "{joined}");
+        assert!(
+            !joined.contains("1, 2") && !joined.contains("2, 3"),
+            "{joined}"
+        );
+        assert!(!joined.contains(" 2") && !joined.contains(" 3"), "{joined}");
+        for line in joined.lines().filter(|line| line.contains("GUID=\"")) {
+            let Some(start) = line.find("GUID=\"") else {
+                continue;
+            };
+            let value = &line[start + 6..];
+            let Some(end) = value.find('"') else {
+                continue;
+            };
+            let list = &value[..end];
+            for token in list.split(',') {
+                assert!(
+                    !token.is_empty() && token.bytes().all(|byte| byte.is_ascii_digit()),
+                    "GUID list {list:?} has a blank or non-digit token: {line}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn what_is_no_plain_operation_is_left_alone() {
         let asset = "  <ModOp GUID=\"191388\" Type=\"addNextSibling\">\r\n    <Asset>\r\n      <!-- note -->\r\n    </Asset>\r\n  </ModOp>\r\n";
         let text = format!("<ModOps>\r\n{asset}{asset}  <Group />\r\n</ModOps>\r\n");
         assert_eq!(join_alike(&text), text);
         assert_eq!(join_alike(""), "");
+    }
+
+    /// `A(g1), X(g2), A(g2)`: joining the two `A` across `X` would run `A(g2)` before `X(g2)`.
+    /// Only neighbours are joined, so the engine gives the same game bytes, and the naive
+    /// order really differs.
+    #[test]
+    fn alike_operations_around_another_stay_in_order_in_the_engine() {
+        let unjoined = format!(
+            "<ModOps>\r\n{}{}{}</ModOps>\r\n",
+            replace_name("100", "A"),
+            replace_name("102", "X"),
+            replace_name("102", "A")
+        );
+        let joined = join_alike(&unjoined);
+        assert_eq!(joined, unjoined, "A(g1), X(g2), A(g2) must not join");
+        assert_eq!(joined.matches("<ModOp ").count(), 3);
+        let engine = Engine::new();
+        let from_unjoined = engine.applied(&unjoined);
+        let from_joined = engine.applied(&joined);
+        assert_eq!(from_joined, from_unjoined);
+        assert_eq!(name_of(&from_joined, "102"), "A");
+        assert_eq!(name_of(&from_joined, "100"), "A");
+
+        let naive = format!(
+            "<ModOps>\r\n  <ModOp GUID=\"100,102\" Type=\"replace\" Path=\"/Values/Standard/Name\">\r\n    <Name>A</Name>\r\n  </ModOp>\r\n{}</ModOps>\r\n",
+            replace_name("102", "X"),
+        );
+        let naive_bytes = engine.applied(&naive);
+        assert_ne!(
+            naive_bytes, from_unjoined,
+            "the naive join would give a different game"
+        );
+        assert_eq!(name_of(&naive_bytes, "102"), "X");
+    }
+
+    /// Some hundred random sequences over four objects: the engine gives the same bytes for
+    /// the joined and the unjoined text, and the whole test stays under ten seconds.
+    #[test]
+    fn random_sequences_give_the_same_game_joined_and_unjoined() {
+        let started = Instant::now();
+        let engine = Engine::new();
+        let mut state: u64 = 0x4D59_5DF4_D0F3_3173;
+        let mut next = || {
+            state = state
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (state >> 33) as u32
+        };
+        let mut joined_cases = 0usize;
+        for case in 0..100 {
+            let length = 1 + (next() % 12) as usize;
+            let mut ops = String::new();
+            for _ in 0..length {
+                let guid = 100 + (next() % 4);
+                let value = next() % 4;
+                match next() % 5 {
+                    0 | 1 => ops.push_str(&replace_name(&guid.to_string(), &format!("n{value}"))),
+                    2 => ops.push_str(&format!(
+                        "  <ModOp GUID=\"{guid}\" Type=\"replace\" Path=\"/Values/Count\">\r\n    <Count>{value}</Count>\r\n  </ModOp>\r\n"
+                    )),
+                    3 => ops.push_str(&format!(
+                        "  <ModOp GUID=\"{guid}\" Type=\"add\" Path=\"/Values\">\r\n    <Extra>{value}</Extra>\r\n  </ModOp>\r\n"
+                    )),
+                    _ => ops.push_str(&format!(
+                        "  <ModOp GUID=\"{guid}\" Type=\"remove\" Path=\"/Values/Count\" />\r\n"
+                    )),
+                }
+            }
+            let unjoined = format!("<ModOps>\r\n{ops}</ModOps>\r\n");
+            let joined = join_alike(&unjoined);
+            assert!(
+                modtool_mods::ModOpsDocument::parse(&joined)
+                    .unwrap()
+                    .is_valid(),
+                "case {case}: joined text is not valid:\n{joined}"
+            );
+            let from_unjoined = engine.applied_all(&unjoined);
+            let from_joined = engine.applied_all(&joined);
+            assert_eq!(
+                from_joined.bytes, from_unjoined.bytes,
+                "case {case}: joined game differs:\nunjoined:\n{unjoined}\njoined:\n{joined}"
+            );
+            let counts = |result: &modtool_modloader::applied::Applied| {
+                result
+                    .told
+                    .iter()
+                    .map(|(_, told)| (told.made, told.unmet, told.touched.clone()))
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(
+                counts(&from_joined),
+                counts(&from_unjoined),
+                "case {case}: joined result counts differ"
+            );
+            if joined != unjoined {
+                joined_cases += 1;
+            }
+        }
+        let elapsed = started.elapsed();
+        eprintln!(
+            "random sequences: 100 cases, {joined_cases} joined, {:.2?}",
+            elapsed
+        );
+        assert!(joined_cases > 10, "too few joined cases: {joined_cases}");
+        assert!(
+            elapsed < Duration::from_secs(10),
+            "property test took {elapsed:.2?}"
+        );
     }
 }

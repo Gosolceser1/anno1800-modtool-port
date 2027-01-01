@@ -181,7 +181,7 @@ pub fn remove_session(
     // SessionSwitch list.
     match remaining_custom_sessions {
         Some(remaining) => {
-            xml_delete_nodes(&mut asset, "//ModOp[@GUID=\"140011\"]")?;
+            let _ = delete_modops_with_guid(&mut asset, SESSION_SWITCH_ANCHOR_GUID)?;
             let mut fragments = String::new();
             for peer in remaining {
                 let value = peer.guid.parse::<u64>().map_err(|_| {

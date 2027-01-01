@@ -2,10 +2,10 @@
 //!
 //! Recovered legacy behavior:
 //!
-//! * `AUTOINSTALL` (5.5 lines 54376–54393) copies `new_mods\<sorter><name>`
+//! * `AUTOINSTALL` (5.5 lines 54390–54407) copies `new_mods\<sorter><name>`
 //!   to `<game>\mods\<sorter><name>`, optionally calling `MODBACKUP` first and
 //!   otherwise deleting the existing target (`DirRemove` + `DirCopy`).
-//! * `MODBACKUP` (5.5 lines 54366–54375) renames the existing target to
+//! * `MODBACKUP` (5.5 lines 54380–54389) renames the existing target to
 //!   `-<name>.NNNN` using the first free four-digit slot starting at `0001`.
 //! * `FIXMODTAGS` (5.5 lines 43360–43410) ensures generated tags with more
 //!   than two lines get a `<!-- ModTool <tag line 2> -->` comment in

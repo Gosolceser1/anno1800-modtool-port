@@ -431,7 +431,7 @@ pub(crate) fn model_guid_for_file(
 }
 
 /// A mod with one cloned object (`MODCLONE` 57907): the folders of
-/// `CREATEMODROOT` (69417), `assets.xml`, `modtool.tag` and the language files
+/// `CREATEMODROOT` (55975–55984), `assets.xml`, `modtool.tag` and the language files
 /// with its name and `texts`. An older mod of that name is replaced. Returns
 /// the files written.
 pub(crate) fn write_object_mod(

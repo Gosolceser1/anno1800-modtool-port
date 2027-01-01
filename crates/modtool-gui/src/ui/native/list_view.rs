@@ -746,7 +746,7 @@ impl NativeForm {
     }
 
     /// Alias of [`Self::listview_enable_icons`] for the raw RGBA ImageList
-    /// plumbing (`ADDTOIMAGELIST` / `_CREATEIMAGELIST`, 43185–43254): creates
+    /// plumbing (`ADDTOIMAGELIST` 43185–43200 / `_CREATEIMAGELIST` 43201–43255): creates
     /// the shared `LVSIL_SMALL` 32bpp `HIMAGELIST` at `size×size` (clamped
     /// `8..=64`, default auto-enable size 16) used by both the file-based and
     /// RGBA icon APIs. Same size is a no-op; a different size recreates the

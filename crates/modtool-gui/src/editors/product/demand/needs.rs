@@ -1,4 +1,4 @@
-//! What a population needs (`GETBASICNEEDS` 72669, `GETLUXURYNEEDS` 72582).
+//! What a population needs (`GETBASICNEEDS` 72623–72663, `GETLUXURYNEEDS` 72582–72622).
 
 use super::*;
 
@@ -139,8 +139,9 @@ pub fn parse_need_file(content: &str) -> GroupNeeds {
     needs
 }
 
-/// `GETBASICNEEDS`/`GETLUXURYNEEDS`/`GETBOTHNEEDS($POPULATION)` where
-/// `$POPULATION` is the 0-based `$ARRNEEDFILES` index (72582–72669).
+/// `GETLUXURYNEEDS` 72582–72622 / `GETBASICNEEDS` 72623–72663 /
+/// `GETBOTHNEEDS($POPULATION)` 72664–72669 where `$POPULATION` is the 0-based
+/// `$ARRNEEDFILES` index.
 ///
 /// If `EditorFiles/PopulationLevel7/<file>` exists in `layout`, it is parsed
 /// with the exact line scanner ([`parse_need_file`]); otherwise the rules are

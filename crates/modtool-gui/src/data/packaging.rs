@@ -1,5 +1,5 @@
 //! File names inside a mod, checks of mod names and ModOps, and the shipped
-//! 7-Zip (`ZIPPACK`/`ZIPUNPACK` 63616-63624).
+//! 7-Zip (`ZIPPACK` 63622-63625, `ZIPUNPACK` 63616-63621).
 
 use std::ffi::OsStr;
 use std::fs;

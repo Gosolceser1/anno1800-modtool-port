@@ -152,7 +152,7 @@ pub fn create_session(
     // Load the asset and text documents and construct the new content in
     // memory before writing.
     let (mut asset, _asset_existed) = load_asset_document(layout)?;
-    xml_delete_nodes(&mut asset, "//ModOp[@GUID=\"140011\"]")?;
+    let _ = delete_modops_with_guid(&mut asset, SESSION_SWITCH_ANCHOR_GUID)?;
     xml_delete_nodes(
         &mut asset,
         &format!("//ModOp[Asset/Values/Standard/GUID=\"{MAP_TEMPLATE_ANCHOR_GUID}\"]"),

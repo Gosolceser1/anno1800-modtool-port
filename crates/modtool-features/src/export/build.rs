@@ -311,12 +311,13 @@ pub(super) fn list_mod_files(root: &Path) -> Result<Vec<String>, ExportError> {
 ///
 /// 1. Preflight ([`plan_export`]) and overwrite check (`OverwritePolicy`).
 /// 2. Render the outputs and the `ModTool` block ([`render_export_outputs`]).
-/// 3. Stage the mod folder: `assets.xml`, icon (and preview mirror), model
+/// 3. Add the item effect lists and join alike operations; validate the final
+///    `assets.xml` with `modtool-mods` and the Anno 1800 guard.
+/// 4. Stage the mod folder: `assets.xml`, icon (and preview mirror), model
 ///    (`FIXMODEL`), `modtool.tag`, eleven `texts_*.xml`, `modinfo.Json`
 ///    (`MAKEJSON`, Public or explicitly requested) and any
-///    [`ExtraResource`] files/directories.
-/// 4. Validate the final `assets.xml` with `modtool-mods` and swap the staged
-///    folder into `new_mods/<sorter><mod_name>` atomically.
+///    [`ExtraResource`] files/directories, then swap the staged folder into
+///    `new_mods/<sorter><mod_name>` atomically.
 /// 5. Mirror the icon into the app preview cache and optionally install the
 ///    folder with `ModStore` (`AUTOINSTALL`/`MODBACKUP`).
 ///
@@ -335,12 +336,19 @@ pub fn build_mod(request: &ExportRequest) -> Result<ExportResult, ExportError> {
     plan.collector_guids = rendered.collector.clone();
     let mut warnings = rendered.warnings.clone();
 
-    let mut stage = StageGuard::create(&request.layout.new_mods_dir)?;
-
-    // 1. assets.xml
+    // 1. assets.xml: item effect lists, joining and final validation before
+    //    anything is staged or written.
     if request.editor == LegacyEditor::Item {
         effect_lists = add_effect_lists(&request.layout, &mut rendered.assets_xml)?;
     }
+    let final_assets_xml = super::joined::join_alike(&rendered.assets_xml);
+    let validated = validate_assets_xml(&final_assets_xml)?;
+    if let Some(found) = super::anno1800::not_for_anno_1800(&final_assets_xml) {
+        return Err(ExportError::InvalidSaveXml(found));
+    }
+    rendered.assets_xml = final_assets_xml;
+
+    let mut stage = StageGuard::create(&request.layout.new_mods_dir)?;
     write_atomic(
         &stage.path.join(ASSETS_XML_RELATIVE_PATH),
         rendered.assets_xml.as_bytes(),
@@ -492,8 +500,8 @@ pub fn build_mod(request: &ExportRequest) -> Result<ExportResult, ExportError> {
             .file_name
             .clone()
             .unwrap_or_else(|| MODINFO_FILE_NAME.to_owned());
-        let info = build_modinfo(
-            &rendered.assets_xml,
+        let info = build_modinfo_from_document(
+            validated.document(),
             &mod_name,
             &author,
             &info_dictionary,

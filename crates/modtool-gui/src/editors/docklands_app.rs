@@ -1,4 +1,4 @@
-//! The Docklands window (`CREATEDOCKLANDSGUI` 68911-69257, form F51): modules,
+//! The Docklands window (`CREATEDOCKLANDSGUI` 68911-69253, form F51): modules,
 //! trade levels, the traders with their goods and the triggers unlocking them.
 //! The files are edited by `modtool_features::docklands`.
 

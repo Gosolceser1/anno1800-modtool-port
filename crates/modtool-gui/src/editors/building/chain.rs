@@ -82,8 +82,8 @@ impl BuildingApp {
         }
     }
 
-    /// `PC_CHOOSE_DOUBLE` (72262) and the buttons behind it (72509): another
-    /// building that makes the same good.
+    /// `PC_CHOOSE_DOUBLE` (72273–72297) and its use in `FACTORY7_EDITOR`
+    /// (72480, 72496, 72509): another building that makes the same good.
     pub(super) fn choose_producer(&mut self, var: &str) {
         let building = self.form.text(var).trim().to_owned();
         let producers = self
