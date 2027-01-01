@@ -235,4 +235,21 @@ mod tests {
         assert_eq!(applied.bytes, GAME.as_bytes());
         let _ = fs::remove_dir_all(&root);
     }
+
+    /// Two folders of mods that must give the same game: `MODLOADER_SAME_A` and `_B`.
+    #[test]
+    #[ignore = "needs two folders of mods and the game's file"]
+    fn two_ways_of_writing_give_the_same_game() {
+        let folder = |name: &str| std::path::PathBuf::from(std::env::var(name).unwrap());
+        let first = std::fs::read(folder("MODTOOL_ASSETS_XML")).unwrap();
+        let made = |name: &str| {
+            let mods = installed_in(&folder(name)).unwrap();
+            let done = mods
+                .applied("data/config/export/main/asset/assets.xml", &first)
+                .unwrap();
+            assert_ne!(done.bytes.len(), first.len(), "{name} changed nothing");
+            done.bytes
+        };
+        assert!(made("MODLOADER_SAME_A") == made("MODLOADER_SAME_B"));
+    }
 }

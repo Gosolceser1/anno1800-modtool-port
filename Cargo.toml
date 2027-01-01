@@ -39,3 +39,5 @@ thiserror = "2.0"
 strip = "symbols"
 lto = "thin"
 codegen-units = 1
+# No path of the computer it was built on goes into the program.
+trim-paths = "all"

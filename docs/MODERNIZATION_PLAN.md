@@ -74,6 +74,12 @@ show today (existing tests plus a comparison of old and new index).
 5. Decode what the game accepts for a mod's icon (PNG or DDS, which sizes).
 6. Every generated mod checked by the mod loader's own checking tool.
 
+### Only what Anno 1800 has
+
+The port writes for Anno 1800 alone. Nothing that only the loader of Anno 117 knows is written: the short way of writing an operation, `Property=`, `MaxRepeat`, `SkipParent`, `ModValue`, and the option words in paths. `crates/modtool-modloader` keeps the two games apart (`Which`), and what the port writes is tried with it as Anno 1800.
+
+Proved for Anno 1800 on the real game file: one operation with a list of GUIDs (`GUID="1,2,3"`) gives the same game, byte for byte, as one operation for each (`two_ways_of_writing_give_the_same_game`, the mod `_wood_shortage`: 58 operations and 13,307 bytes become 3 operations and 4,397 bytes).
+
 ## 5. No faults carried over
 
 1. Finish the hunt for unchanged-save writers (factories are the last group).
