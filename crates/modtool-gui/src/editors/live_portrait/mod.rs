@@ -36,7 +36,7 @@ mod worker;
 pub(crate) use front::said::{Front, set as test_front, windows_says as test_windows_front};
 use hub::{Found, Source};
 #[cfg(test)]
-pub(crate) use hub::{PARTS, test_alone, test_idle_time, test_spent, test_stats, test_thread_cost};
+pub(crate) use hub::{test_alone, test_idle_time, test_stats};
 pub(crate) use picture::Look;
 
 /// `MODTOOL_LIVE_PORTRAITS=0` keeps the still pictures.

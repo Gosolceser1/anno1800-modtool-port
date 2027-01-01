@@ -11,12 +11,10 @@ use image::RgbaImage;
 
 use super::tests::{building_fixture, load_building_app, real_factory_app};
 use super::*;
-use crate::editors::live_portrait::measure::{
-    cycles_a_second, memory_megabytes, process_cycles, process_seconds, this_thread, thread_cycles,
-};
+use crate::editors::live_portrait::measure::{Cost, memory_megabytes, start_told};
 use crate::editors::live_portrait::{
-    EndOnExit, Front, GAME_ENV, PARTS, test_alone as alone, test_front, test_idle_time,
-    test_real_game as real_game, test_spent, test_stats, test_thread_cost, test_windows_front,
+    EndOnExit, Front, GAME_ENV, test_alone as alone, test_front, test_idle_time,
+    test_real_game as real_game, test_stats, test_windows_front,
 };
 
 const VAR: &str = "$BTPARTIMG";
@@ -99,81 +97,13 @@ fn still_picture(app: &mut BuildingApp, index: usize) -> RgbaImage {
 }
 
 /// What a stretch of the editor's own loop cost.
-struct Cost {
-    /// The whole process in percent of one processor: by the processor's
-    /// count of cycles, and as Windows counts seconds.
-    process: (f64, f64),
-    /// Of that, by cycles: the thread that draws and the editor's own.
-    worker: f64,
-    editor: f64,
-    /// Frames put on the control in a second.
-    frames: f64,
-    /// Milliseconds of a frame on the thread that draws, for each of `PARTS`.
-    parts: [f64; 4],
-    /// Milliseconds that the editor needed to put a frame on the control.
-    put: f64,
-}
-
-/// Run the editor's own loop for `long` and say what it cost.
 fn cost_of(app: &BuildingApp, long: Duration) -> Cost {
-    let rate = cycles_a_second();
-    let counted = |app: &BuildingApp| {
+    let tick = |app: &mut &BuildingApp| app.test_tick_portrait();
+    let counted = |app: &mut &BuildingApp| {
         let live = app.test_live();
         (live.frames, live.spent)
     };
-    let worker = || test_thread_cost().map_or(0, |cost| cost.1);
-    let before = (process_cycles(), process_seconds(), worker());
-    let (own, put, spent) = (thread_cycles(this_thread()), counted(app), test_spent());
-    let begins = Instant::now();
-    while begins.elapsed() < long {
-        app.test_tick_portrait();
-        crate::ui::native::pump_messages(15);
-    }
-    let took = begins.elapsed().as_secs_f64();
-    let percent = |cycles: u64| cycles as f64 / rate * 100.0 / took;
-    let frames = counted(app).0 - put.0;
-    let drawn = (test_spent()[4] - spent[4]).max(1) as f64;
-    Cost {
-        process: (
-            percent(process_cycles() - before.0),
-            (process_seconds() - before.1) * 100.0 / took,
-        ),
-        worker: percent(worker().saturating_sub(before.2)),
-        editor: percent(thread_cycles(this_thread()) - own),
-        frames: frames as f64 / took,
-        parts: [0, 1, 2, 3].map(|part| (test_spent()[part] - spent[part]) as f64 / 1e6 / drawn),
-        put: (counted(app).1 - put.1).as_secs_f64() * 1000.0 / frames.max(1) as f64,
-    }
-}
-
-impl std::fmt::Display for Cost {
-    fn fmt(&self, text: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let Cost {
-            process,
-            worker,
-            editor,
-            frames,
-            parts,
-            put,
-        } = self;
-        write!(
-            text,
-            "{:.2} % of one processor ({:.2} % as Windows counts it): {worker:.2} % the thread \
-             that draws, {editor:.2} % the editor's thread, {:.2} % other threads; {frames:.1} \
-             frames a second",
-            process.0,
-            process.1,
-            process.0 - worker - editor
-        )?;
-        if *frames > 0.0 {
-            write!(text, "; a frame took")?;
-            for (part, took) in PARTS.iter().zip(parts) {
-                write!(text, " {took:.3} ms for {part},")?;
-            }
-            write!(text, " and {put:.3} ms to put it on the control")?;
-        }
-        Ok(())
-    }
+    Cost::of(&mut &*app, long, tick, counted)
 }
 
 /// How many frames the editor has put on the control.
@@ -263,6 +193,7 @@ fn the_participant_is_shown_alive() {
             "live portrait: memory {memory:.0} MB while it is drawn, {memory_before:.0} MB with \
              the editor open before it, {peak:.0} MB at most"
         );
+        eprintln!("live portrait, the thread's start: {}", start_told());
     }
 
     // Six frames from the control itself, 0.3 seconds apart, side by side.

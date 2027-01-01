@@ -5,6 +5,8 @@
 //! `MODTOOL_LIVE_PORTRAITS_PROOFS` names a folder for pictures of what the
 //! windows show: the still picture and a frame of the live one, side by side,
 //! and six frames of the live one, half a second apart.
+//! `MODTOOL_LIVE_PORTRAITS_MEASURE` is for how many seconds the cost of a
+//! portrait is measured, watched and not watched.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -13,6 +15,7 @@ use image::RgbaImage;
 
 use super::*;
 use crate::editors::docklands_app::DocklandsApp;
+use crate::editors::live_portrait::measure::{Cost, memory_megabytes, start_told};
 use crate::editors::live_portrait::{
     Front, GAME_ENV, test_alone as alone, test_front, test_real_game, test_stats,
 };
@@ -134,6 +137,7 @@ fn the_speaker_is_shown_alive(window: &mut FeatureWindow, game: &(PathBuf, PathB
     let still = shown(window);
     assert_eq!(still.dimensions(), (225, 269), "as the window shows it");
     let before = test_stats();
+    let memory_before = memory_megabytes().0;
 
     // Try other framings than the window's own: "1.2,0.05" is 1.2 times
     // nearer and a twentieth of the picture lower.
@@ -191,6 +195,35 @@ fn the_speaker_is_shown_alive(window: &mut FeatureWindow, game: &(PathBuf, PathB
         assert_eq!(now, bitmap, "every frame in the same bitmap");
     }
     assert!(window.test_live().frames >= frames + 10, "ten more frames");
+
+    // What the program costs while the portrait is watched and while the
+    // user works in another program; these windows are small, so the memory
+    // is that of the portrait.
+    let measure = std::env::var("MODTOOL_LIVE_PORTRAITS_MEASURE").ok();
+    let measure = measure.and_then(|seconds| seconds.parse().ok().map(Duration::from_secs));
+    if let Some(long) = measure {
+        let tick = |window: &mut &mut FeatureWindow| window.tick_speaker();
+        let counted = |window: &mut &mut FeatureWindow| {
+            let live = window.test_live();
+            (live.frames, live.spent)
+        };
+        let drawn = Cost::of(&mut &mut *window, long, tick, counted);
+        let (memory, peak) = memory_megabytes();
+        test_front(Front::Another);
+        run_for(window, Duration::from_millis(500));
+        let unwatched = Cost::of(&mut &mut *window, long, tick, counted);
+        test_front(Front::This);
+        eprintln!("live portrait of {name}, watched for {long:?}: {drawn}");
+        eprintln!("live portrait of {name}, another program in front for {long:?}: {unwatched}");
+        eprintln!(
+            "live portrait of {name}: memory {memory:.0} MB while it is drawn, \
+             {memory_before:.0} MB with the window open before it, {peak:.0} MB at most"
+        );
+        eprintln!(
+            "live portrait of {name}, the thread's start: {}",
+            start_told()
+        );
+    }
 
     if let Some(folder) = std::env::var_os("MODTOOL_LIVE_PORTRAITS_PROOFS") {
         let folder = PathBuf::from(folder);

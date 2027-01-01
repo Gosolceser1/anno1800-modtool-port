@@ -6,7 +6,8 @@ use anno_render::finish::Extras;
 use anno_render::finish::{self, Finish};
 use anno_render::gl::{
     CLAMP_TO_EDGE, COLOR_PLACE, FRAMEBUFFER, FRAMEBUFFER_BINDING, FRAMEBUFFER_COMPLETE, NEAREST,
-    RGBA, RGBA8, TEXTURE_2D, TEXTURE_MAG_FILTER, TEXTURE_MIN_FILTER, UNSIGNED_BYTE, WRAP_S, WRAP_T,
+    PIXEL_PACK_BUFFER, RGBA, RGBA8, STREAM_READ, TEXTURE_2D, TEXTURE_MAG_FILTER,
+    TEXTURE_MIN_FILTER, UNSIGNED_BYTE, WRAP_S, WRAP_T,
 };
 use anno_render::light::{self, Light, Model, side_of};
 use anno_render::looks::{Looks, Shared};
@@ -50,6 +51,10 @@ struct Target {
     frame: u32,
     texture: u32,
     size: [i32; 2],
+    /// Where the card puts the pixels by itself when it has drawn them, and whether it was asked
+    /// to (`ask`).
+    buffer: u32,
+    asked: bool,
 }
 
 /// What is on the graphics card to draw one portrait. It belongs to the context that was current
@@ -270,6 +275,8 @@ impl Canvas {
             }
             self.renderer.pose(bones);
         }
+        // What the card was asked to keep of the picture before is not this picture.
+        self.targets[which].asked = false;
         let (projection, view) = self.matrices(size);
         // The sun of the game's sessions turns with the camera; that of a portrait stands still.
         let light = match &self.light {
@@ -311,22 +318,66 @@ impl Canvas {
         Ok(())
     }
 
+    /// Ask the card to put the pixels of the picture *which* into a buffer of its own as soon as
+    /// it has drawn them. Nothing is waited for; `fetch` takes them out of that buffer.
+    ///
+    /// Reading a picture straight into the memory makes the driver ask the card and wait for its
+    /// answer, and it keeps the processor busy while it waits, even when the picture is long
+    /// finished: two such questions were most of what a frame of a live view cost.
+    fn ask(&mut self, which: usize) {
+        let gl = self.renderer.gl();
+        let target = &mut self.targets[which];
+        let [wide, high] = target.size;
+        if target.buffer == 0 {
+            gl.makes_buffer(&mut target.buffer);
+            gl.glBindBuffer(PIXEL_PACK_BUFFER, target.buffer);
+            gl.makes_room(PIXEL_PACK_BUFFER, wide as usize * high as usize * 4, STREAM_READ);
+        }
+        gl.glBindBuffer(PIXEL_PACK_BUFFER, target.buffer);
+        let mut before = 0;
+        // SAFETY: the context is current on this thread (`new`); the driver writes one number, and
+        // null says that the pixels go to the begin of the buffer that is bound, which has four
+        // bytes for each of them.
+        unsafe {
+            (gl.glGetIntegerv)(FRAMEBUFFER_BINDING, &mut before);
+            gl.glBindFramebuffer(FRAMEBUFFER, target.frame);
+            (gl.glReadPixels)(0, 0, wide, high, RGBA, UNSIGNED_BYTE, std::ptr::null_mut());
+        }
+        gl.glBindFramebuffer(FRAMEBUFFER, before as u32);
+        gl.glBindBuffer(PIXEL_PACK_BUFFER, 0);
+        target.asked = true;
+    }
+
     /// Bring back the pixels of the picture *which*, row by row from the top. This waits until
     /// the card has drawn it.
     fn fetch(&mut self, which: usize) -> Vec<u8> {
         let gl = self.renderer.gl();
+        let asked = std::mem::take(&mut self.targets[which].asked);
         let target = &self.targets[which];
         let [wide, high] = target.size;
         let mut pixels = vec![0_u8; wide as usize * high as usize * 4];
         let mut before = 0;
-        // SAFETY: the context is current on this thread (`new`); the driver writes one number, and
-        // `pixels` has four bytes for each pixel of the picture, which is what it writes there.
-        unsafe {
-            (gl.glGetIntegerv)(FRAMEBUFFER_BINDING, &mut before);
-            gl.glBindFramebuffer(FRAMEBUFFER, target.frame);
-            (gl.glReadPixels)(0, 0, wide, high, RGBA, UNSIGNED_BYTE, pixels.as_mut_ptr().cast());
+        if asked {
+            gl.glBindBuffer(PIXEL_PACK_BUFFER, target.buffer);
+            // SAFETY: the context is current on this thread (`new`); the buffer was made for this
+            // picture (`ask`, `ready`), and `pixels` has room for all of it.
+            unsafe {
+                let bytes = pixels.len() as isize;
+                (gl.glGetBufferSubData)(PIXEL_PACK_BUFFER, 0, bytes, pixels.as_mut_ptr().cast());
+            }
+            gl.glBindBuffer(PIXEL_PACK_BUFFER, 0);
+        } else {
+            // SAFETY: the context is current on this thread (`new`); the driver writes one
+            // number, and `pixels` has four bytes for each pixel of the picture, which is what it
+            // writes there.
+            unsafe {
+                (gl.glGetIntegerv)(FRAMEBUFFER_BINDING, &mut before);
+                gl.glBindFramebuffer(FRAMEBUFFER, target.frame);
+                let into = pixels.as_mut_ptr().cast();
+                (gl.glReadPixels)(0, 0, wide, high, RGBA, UNSIGNED_BYTE, into);
+            }
+            gl.glBindFramebuffer(FRAMEBUFFER, before as u32);
         }
-        gl.glBindFramebuffer(FRAMEBUFFER, before as u32);
         // OpenGL has the lowest row first.
         let row = (wide as usize * 4).max(1);
         let mut found = Vec::with_capacity(pixels.len());
@@ -348,7 +399,8 @@ impl Canvas {
         self.finish_cut_out().ok_or_else(|| "the card has no picture to give".to_owned())
     }
 
-    /// The first half of `draw_cut_out`: tell the card to draw, and do not wait for it.
+    /// The first half of `draw_cut_out`: tell the card to draw and to keep the pixels ready, and do
+    /// not wait for it.
     ///
     /// Waiting is what costs: a driver keeps the processor busy until the card is done. A caller
     /// that draws a frame every so often (a live view) fetches each frame with `finish_cut_out`
@@ -362,6 +414,8 @@ impl Canvas {
         let bright = self.paint(bones, size, 1);
         self.background = kept;
         dark.and(bright)?;
+        self.ask(0);
+        self.ask(1);
         self.renderer.gl().glFlush(); // or the card may not begin before it is asked for the pixels
         self.started = true;
         Ok(())
@@ -388,6 +442,7 @@ impl Canvas {
         let gl = self.renderer.gl();
         gl.deletes_frame(self.targets[which].frame);
         gl.deletes_texture(self.targets[which].texture);
+        gl.deletes_buffer(self.targets[which].buffer);
         self.targets[which] = Target { size, ..Target::default() };
         gl.makes_texture(&mut self.targets[which].texture);
         gl.glBindTexture(TEXTURE_2D, self.targets[which].texture);
@@ -439,6 +494,7 @@ impl Canvas {
         for own in std::mem::take(&mut self.targets) {
             gl.deletes_frame(own.frame);
             gl.deletes_texture(own.texture);
+            gl.deletes_buffer(own.buffer);
         }
         self.started = false;
         if let Some(mut sky) = self.sky.take() {

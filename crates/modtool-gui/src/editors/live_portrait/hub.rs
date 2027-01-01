@@ -300,10 +300,43 @@ pub(crate) fn test_thread_cost() -> Option<(f64, u64)> {
     Some((thread_seconds(thread), thread_cycles(thread)))
 }
 
+/// The number that Windows gives the thread, if there is one.
+#[cfg(test)]
+pub(crate) fn test_thread_id() -> Option<u32> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::System::Threading::GetThreadId;
+    let state = HUB.state();
+    let thread = state.thread.as_ref()?.as_raw_handle();
+    // SAFETY: the handle is the thread's for as long as `state` holds it.
+    Some(unsafe { GetThreadId(thread) })
+}
+
 /// Where the time of the thread goes, for the test that measures it: the
-/// nanoseconds that were spent on each part of a frame, and the frames.
+/// nanoseconds that passed during each part of a frame, and the frames.
 #[cfg(test)]
 pub(crate) static SPENT: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
+
+/// The cycles of the processor that the thread ran during each part of a
+/// frame: what a part costs, where `SPENT` is how long it lasted. A thread
+/// that waits for the card, or for its turn on a busy computer, lets time
+/// pass without running.
+#[cfg(test)]
+pub(crate) static WORKED: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
+
+#[cfg(test)]
+pub(crate) fn test_worked() -> [u64; 4] {
+    [0, 1, 2, 3].map(|part| WORKED[part].load(std::sync::atomic::Ordering::Relaxed))
+}
+
+/// How the thread started, for the test that prints it: each step that it
+/// has done, when, and the megabytes that the program had in memory then.
+#[cfg(test)]
+pub(crate) static STEPS: Mutex<Vec<(&'static str, Instant, f64)>> = Mutex::new(Vec::new());
+
+#[cfg(test)]
+pub(crate) fn test_steps() -> Vec<(&'static str, Instant, f64)> {
+    STEPS.lock().unwrap_or_else(PoisonError::into_inner).clone()
+}
 
 /// The parts of a frame that `SPENT` counts, and the count of frames.
 #[cfg(test)]
@@ -359,5 +392,6 @@ fn test_reset() {
     (state.source, state.broken, state.watched) = (None, None, false);
     state.bad.clear();
     state.idle = IDLE_TIME;
+    STEPS.lock().unwrap_or_else(PoisonError::into_inner).clear();
     super::front::said::set(super::front::said::Front::Windows);
 }

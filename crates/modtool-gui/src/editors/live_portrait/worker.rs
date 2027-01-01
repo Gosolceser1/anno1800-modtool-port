@@ -105,19 +105,24 @@ fn run(run: u64, source: &Source) -> Result<(), String> {
     }
     let folder = source.game.display();
     HUB.openings.fetch_add(1, Ordering::SeqCst);
+    step("the thread begins");
     let game = Game::open(&source.game)
         .map_err(|why| format!("the game in {folder} cannot be opened: {why}"))?;
+    step("the game is open");
     if !is_wanted(run) {
         return Ok(());
     }
     let light = Lighting::read(&game, lighting::DEFAULT)?;
+    step("its light is read");
     let hidden = Hidden::new()?;
+    step("the hidden window has its context");
     // SAFETY: the context of `hidden` is current on this thread until it is
     // dropped at the end of this function, after the canvas.
     let mut canvas = unsafe { Canvas::new(&find) }?;
     canvas.lit(Some(&light));
     let camera = PortraitCam::read(&game.bytes(DEFAULT_CAMERA)?)?;
     canvas.shape = Some(SHAPE);
+    step("the canvas is made");
     let done = frames(run, source, &game, &mut canvas, &camera);
     canvas.forget();
     drop(hidden);
@@ -148,13 +153,17 @@ fn taken(
 ) -> Result<Portrait, String> {
     let file = files.get(&i64::from(guid));
     let file = file.ok_or(format!("the game has no portrait {guid}"))?;
+    step("the portraits are listed");
     let mut portrait = Portrait::load(game, file)?;
+    step("a portrait is read");
     canvas.take(&portrait)?;
+    step("it is on the card");
     // The card has the meshes and the textures now. From here on only the
     // bones are asked for, and the files would lie in memory for nothing.
     portrait.pictures = HashMap::new();
     (portrait.numbers, portrait.more) = (Vec::new(), Vec::new());
     portrait.first_like = Vec::new();
+    step("its files are let go");
     Ok(portrait)
 }
 
@@ -213,18 +222,59 @@ impl Played {
     }
 }
 
-/// Tells the test that measures it where the time of a frame goes: that part
-/// of the frame took from `since` until now.
+/// Tells the test that prints it how the thread starts: it has done that
+/// step now, and this is what the program has in memory.
 #[cfg(test)]
-fn spent(part: usize, since: &mut Instant) {
-    let now = Instant::now();
-    let took = now.duration_since(*since).as_nanos() as u64;
-    super::hub::SPENT[part].fetch_add(took, Ordering::Relaxed);
-    *since = now;
+fn step(done: &'static str) {
+    let memory = super::measure::memory_megabytes().0;
+    let steps = super::hub::STEPS.lock();
+    let mut steps = steps.unwrap_or_else(std::sync::PoisonError::into_inner);
+    steps.push((done, Instant::now(), memory));
 }
 
 #[cfg(not(test))]
-fn spent(_: usize, _: &mut Instant) {}
+fn step(_: &'static str) {}
+
+/// Tells the test that measures it where the time of a frame goes: how long
+/// each part of it lasts, and how long the thread runs for it.
+#[cfg(test)]
+struct Lap {
+    at: Instant,
+    cycles: u64,
+}
+
+#[cfg(test)]
+impl Lap {
+    fn begin() -> Self {
+        use super::measure::{this_thread, thread_cycles};
+        Self {
+            at: Instant::now(),
+            cycles: thread_cycles(this_thread()),
+        }
+    }
+
+    /// That part of the frame went from the part before until now.
+    fn spent(&mut self, part: usize) {
+        let now = Self::begin();
+        let lasted = now.at.duration_since(self.at).as_nanos() as u64;
+        super::hub::SPENT[part].fetch_add(lasted, Ordering::Relaxed);
+        super::hub::WORKED[part].fetch_add(now.cycles - self.cycles, Ordering::Relaxed);
+        *self = now;
+    }
+}
+
+/// The program itself measures nothing.
+#[cfg(not(test))]
+struct Lap;
+
+#[cfg(not(test))]
+impl Lap {
+    fn begin() -> Self {
+        Self
+    }
+
+    fn spent(&mut self, _: usize) {}
+}
 
 /// Draw what is wanted until the thread is to end: the program ends, another
 /// thread has taken over, or nothing was there to draw for too long. An
@@ -313,22 +363,22 @@ fn frames(
         let Some((_, portrait, played)) = shown.as_mut() else {
             continue;
         };
-        let mut since = Instant::now();
+        let mut lap = Lap::begin();
         // The frame that the card was told to draw the last time round is
         // fetched now, when it has long finished it: waiting for the card
         // is what would cost the processor's time.
         let fetched = canvas
             .finish_cut_out()
             .filter(|_| begun == Some(wanted.number));
-        spent(0, &mut since);
+        lap.spent(0);
         let bones = portrait.bones(SEQUENCE, played.seconds());
-        spent(1, &mut since);
+        lap.spent(1);
         // Each wish has its own look at the portrait.
         let look = &*wanted.look;
         canvas.zoom = look.zoom;
         canvas.camera = Some(lowered(camera, look, &portrait.bounds));
         canvas.start_cut_out(&bones, [wanted.size.0, wanted.size.1])?;
-        spent(2, &mut since);
+        lap.spent(2);
         begun = Some(wanted.number);
         let fetched = fetched.filter(|pixels| pixels.len() == look.backdrop.len());
         let pixels = fetched.map(|mut pixels| {
@@ -338,7 +388,7 @@ fn frames(
             }
             pixels
         });
-        spent(3, &mut since);
+        lap.spent(3);
         #[cfg(test)]
         super::hub::SPENT[4].fetch_add(1, Ordering::Relaxed);
         let now = Instant::now();
