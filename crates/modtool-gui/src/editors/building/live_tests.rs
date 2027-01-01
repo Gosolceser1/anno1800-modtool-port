@@ -15,8 +15,8 @@ use crate::editors::live_portrait::measure::{
     cycles_a_second, memory_megabytes, process_cycles, process_seconds, this_thread, thread_cycles,
 };
 use crate::editors::live_portrait::{
-    EndOnExit, Front, GAME_ENV, PARTS, test_alone as alone, test_front, test_idle_time, test_spent,
-    test_stats, test_thread_cost, test_windows_front,
+    EndOnExit, Front, GAME_ENV, PARTS, test_alone as alone, test_front, test_idle_time,
+    test_real_game as real_game, test_spent, test_stats, test_thread_cost, test_windows_front,
 };
 
 const VAR: &str = "$BTPARTIMG";
@@ -179,13 +179,6 @@ impl std::fmt::Display for Cost {
 /// How many frames the editor has put on the control.
 fn frames_of(app: &BuildingApp) -> u64 {
     app.test_live().frames
-}
-
-/// The folder of the game and its unpacked assets.xml, if the test was given both.
-fn real_game() -> Option<(PathBuf, PathBuf)> {
-    let game = std::env::var_os(GAME_ENV).map(PathBuf::from)?;
-    let assets = std::env::var_os("MODTOOL_ASSETS_XML").map(PathBuf::from)?;
-    modtool_features::settings::is_valid_game_folder(&game).then_some((game, assets))
 }
 
 /// An editor with a factory of the game, which draws its portraits from the game.

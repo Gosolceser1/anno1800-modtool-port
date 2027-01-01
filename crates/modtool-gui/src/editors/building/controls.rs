@@ -241,9 +241,12 @@ impl BuildingApp {
         }
         let icons = self.icons();
         icons.set_portrait(&self.form, VAR, participant.image);
-        let backdrop = |size| icons.blended(None, DEFAULT_BACKDROP, size);
+        let look = |size| {
+            let backdrop = icons.blended(None, DEFAULT_BACKDROP, size);
+            backdrop.map(crate::editors::live_portrait::Look::before)
+        };
         let wanted = (portrait, participant.image);
-        live.show(&self.form, &self.resources, VAR, wanted, backdrop);
+        live.show(&self.form, &self.resources, VAR, wanted, look);
     }
 
     /// The next frame of the live portrait, or its still picture again.

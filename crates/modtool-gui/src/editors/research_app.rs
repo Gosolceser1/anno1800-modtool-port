@@ -12,7 +12,9 @@ use modtool_features::triggers::{TriggerCreateOptions, TriggerNames};
 use modtool_mods::Guid;
 
 use crate::editors::editor_tools::WaitCursor;
-use crate::editors::feature_window::{self, BACK_COMMON, Feature, FeatureEditor, FeatureWindow};
+use crate::editors::feature_window::{
+    self, BACK_COMMON, Feature, FeatureEditor, FeatureWindow, Speaker,
+};
 use crate::program::app::{EditorKind, LaunchOptions};
 use crate::ui::form::{COL_BACKCOLOR, COL_GREEN, translate};
 use crate::ui::messages::Messages;
@@ -25,6 +27,15 @@ const FEATURE: Feature = Feature {
     guid: RESEARCH_CENTER_GUID,
     prefix: "res_",
     name: "Research",
+    // A scholar: the game's portrait of the Scholars.
+    speaker: Speaker {
+        var: "$PICCAPTAIN",
+        still: "researcher.jpg",
+        portrait: 118_732,
+        wall: 7..13,
+        zoom: 1.02,
+        lower: 0.15,
+    },
 };
 const OBJECTS: &str = "$LGODLIKELIST";
 const SAVE_BUTTON: &str = "$BTSAVEGODLIKE";

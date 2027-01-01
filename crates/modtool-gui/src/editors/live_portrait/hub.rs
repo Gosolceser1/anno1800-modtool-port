@@ -12,6 +12,8 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use super::picture::Look;
+
 /// How long nothing has to be there to draw until the thread ends by itself.
 const IDLE_TIME: Duration = Duration::from_secs(60);
 
@@ -31,8 +33,8 @@ pub(super) struct Wanted {
     /// The GUID of the game's Portrait asset.
     pub portrait: u32,
     pub size: (u32, u32),
-    /// What is behind the portrait: red, green, blue, alpha of every pixel.
-    pub backdrop: Arc<Vec<u8>>,
+    /// What it is shown before, and how it is framed.
+    pub look: Arc<Look>,
 }
 
 pub(super) struct Frame {
@@ -123,7 +125,7 @@ pub(super) fn wish(
     source: &Source,
     portrait: u32,
     size: (u32, u32),
-    backdrop: Arc<Vec<u8>>,
+    look: Arc<Look>,
 ) -> Option<u64> {
     let mut state = HUB.state();
     if state.broken.as_ref() == Some(source) {
@@ -145,7 +147,7 @@ pub(super) fn wish(
         number,
         portrait,
         size,
-        backdrop,
+        look,
     });
     // Whether anybody looks at it, its editor says when its loop comes round.
     (state.watched, state.frame, state.failed) = (false, None, None);

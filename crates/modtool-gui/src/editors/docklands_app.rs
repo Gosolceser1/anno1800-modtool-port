@@ -17,7 +17,7 @@ use modtool_features::editors::autoit_int;
 use modtool_mods::Guid;
 
 use crate::editors::feature_window::{
-    self, BACK_COMMON, Feature, FeatureEditor, FeatureWindow, index_of,
+    self, BACK_COMMON, Feature, FeatureEditor, FeatureWindow, Speaker, index_of,
 };
 use crate::program::app::{EditorKind, LaunchOptions};
 use crate::ui::form::{COL_GREEN, translate};
@@ -31,6 +31,15 @@ const FEATURE: Feature = Feature {
     guid: "601470",
     prefix: "dock_",
     name: "Docklands",
+    // The captain: the game's "Export Captain Portrait".
+    speaker: Speaker {
+        var: "$PICCAPTAIN",
+        still: "captain_docks.jpg",
+        portrait: 132_104,
+        wall: 2..20,
+        zoom: 1.04,
+        lower: 0.1,
+    },
 };
 const TRADERS: &str = "$LTRADERLIST";
 const TRIGGERS: &str = "$LTRIGGERLIST";

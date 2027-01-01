@@ -37,6 +37,7 @@ pub(crate) use front::said::{Front, set as test_front, windows_says as test_wind
 use hub::{Found, Source};
 #[cfg(test)]
 pub(crate) use hub::{PARTS, test_alone, test_idle_time, test_spent, test_stats, test_thread_cost};
+pub(crate) use picture::Look;
 
 /// `MODTOOL_LIVE_PORTRAITS=0` keeps the still pictures.
 pub const SWITCH_ENV: &str = "MODTOOL_LIVE_PORTRAITS";
@@ -65,8 +66,8 @@ struct Showing {
     size: (u32, u32),
     /// The number of the wish; only frames with it are this editor's.
     number: u64,
-    /// What is behind the portrait, for a wish that has to be made again.
-    backdrop: Arc<Vec<u8>>,
+    /// How the portrait is shown, for a wish that has to be made again.
+    look: Arc<Look>,
     /// The still picture, for the day the portrait cannot be drawn.
     fallback: &'static str,
     /// Whether a frame of it has reached the control.
@@ -126,15 +127,16 @@ impl LivePortrait {
             .is_some_and(|own| own.arrived && own.var == var && own.portrait == portrait)
     }
 
-    /// Show the game's portrait `portrait` in the control `var` from now on, on
-    /// `backdrop`. `fallback` is the still picture that the control shows now.
+    /// Show the game's portrait `portrait` in the control `var` from now on, as
+    /// `look` says for a picture of the control's size. `fallback` is the still
+    /// picture that the control shows now.
     pub(crate) fn show(
         &mut self,
         form: &NativeForm,
         resources: &Resources,
         var: &str,
         (portrait, fallback): (u32, &'static str),
-        backdrop: impl FnOnce((u32, u32)) -> Option<RgbaImage>,
+        look: impl FnOnce((u32, u32)) -> Option<Look>,
     ) {
         if !self.decided {
             self.decided = true;
@@ -159,11 +161,13 @@ impl LivePortrait {
         let Some(source) = self.source.as_ref() else {
             return;
         };
-        let Some(backdrop) = backdrop(size) else {
+        // A look that is not made for a picture of that size shows nothing.
+        let pixels = size.0 as usize * size.1 as usize * 4;
+        let look = look(size).filter(|look| look.backdrop.len() == pixels);
+        let Some(look) = look.map(Arc::new) else {
             return;
         };
-        let backdrop = Arc::new(backdrop.into_raw());
-        let Some(number) = hub::wish(source, portrait, size, backdrop.clone()) else {
+        let Some(number) = hub::wish(source, portrait, size, look.clone()) else {
             self.refused.push(portrait);
             return;
         };
@@ -172,7 +176,7 @@ impl LivePortrait {
             portrait,
             size,
             number,
-            backdrop,
+            look,
             fallback,
             arrived: false,
         });
@@ -211,8 +215,8 @@ impl LivePortrait {
                 // The editor that made its wish after this one has closed,
                 // and this one is still open: its picture is wanted again.
                 let source = self.source.as_ref()?;
-                let (portrait, backdrop) = (showing.portrait, showing.backdrop.clone());
-                match hub::wish(source, portrait, showing.size, backdrop) {
+                let (portrait, look) = (showing.portrait, showing.look.clone());
+                match hub::wish(source, portrait, showing.size, look) {
                     Some(number) => showing.number = number,
                     None => return self.give_up(),
                 }
@@ -229,6 +233,15 @@ impl LivePortrait {
         self.refused.push(gone.portrait);
         Some(gone.fallback)
     }
+}
+
+/// The folder of the game and its unpacked assets.xml, if the tests were
+/// given both: `MODTOOL_LIVE_PORTRAITS_GAME` and `MODTOOL_ASSETS_XML`.
+#[cfg(test)]
+pub(crate) fn test_real_game() -> Option<(PathBuf, PathBuf)> {
+    let game = std::env::var_os(GAME_ENV).map(PathBuf::from)?;
+    let assets = std::env::var_os("MODTOOL_ASSETS_XML").map(PathBuf::from)?;
+    modtool_features::settings::is_valid_game_folder(&game).then_some((game, assets))
 }
 
 /// For the tests.
@@ -280,9 +293,10 @@ mod tests {
     fn the_newest_wish_counts_and_an_older_one_takes_nothing_from_it() {
         let _alone = test_alone();
         let before = test_stats().runs;
-        let (game, backdrop) = (source("no game"), Arc::new(vec![0; 4]));
-        let older = hub::wish(&game, 1, (1, 1), backdrop.clone()).expect("a wish");
-        let newer = hub::wish(&game, 2, (1, 1), backdrop.clone()).expect("a wish");
+        let look = || Arc::new(Look::before(RgbaImage::new(1, 1)));
+        let game = source("no game");
+        let older = hub::wish(&game, 1, (1, 1), look()).expect("a wish");
+        let newer = hub::wish(&game, 2, (1, 1), look()).expect("a wish");
         assert!(newer > older);
         assert!(matches!(hub::look(older, false), Found::Nothing));
         assert!(matches!(hub::look(newer, false), Found::Nothing));

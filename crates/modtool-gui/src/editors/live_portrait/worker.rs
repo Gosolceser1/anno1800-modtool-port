@@ -18,7 +18,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{DispatchMessageW, MSG, PM_REMO
 
 use super::hub::{Frame, HUB, Source};
 use super::list;
-use super::picture::over;
+use super::picture::{Look, over, veiled};
 
 /// The neutral idle of a portrait; it starts again when it has ended.
 const SEQUENCE: i64 = 10000;
@@ -26,9 +26,9 @@ const SEQUENCE: i64 = 10000;
 const FRAME: Duration = Duration::from_millis(33);
 /// How long the thread sleeps at a time while there is nothing to draw.
 const NAP: Duration = Duration::from_millis(200);
-/// The framing of the still pictures of 2022: the game's usual camera for a
-/// picture of 360 by 266, 1.3 times nearer, the top edge kept.
-const ZOOM: f64 = 1.3;
+/// The shape of the picture that the game's usual camera is meant for: the
+/// still pictures of the residents have 360 by 266 pixels. A `Look` says how
+/// much nearer than that camera a portrait is shown.
 const SHAPE: f64 = 360.0 / 266.0;
 /// Where the game keeps its list of assets.
 const ASSETS: &str = "data/config/export/main/asset/assets.xml";
@@ -116,9 +116,9 @@ fn run(run: u64, source: &Source) -> Result<(), String> {
     // dropped at the end of this function, after the canvas.
     let mut canvas = unsafe { Canvas::new(&find) }?;
     canvas.lit(Some(&light));
-    canvas.camera = Some(PortraitCam::read(&game.bytes(DEFAULT_CAMERA)?)?);
-    (canvas.zoom, canvas.shape) = (ZOOM, Some(SHAPE));
-    let done = frames(run, source, &game, &mut canvas);
+    let camera = PortraitCam::read(&game.bytes(DEFAULT_CAMERA)?)?;
+    canvas.shape = Some(SHAPE);
+    let done = frames(run, source, &game, &mut canvas, &camera);
     canvas.forget();
     drop(hidden);
     done
@@ -156,6 +156,38 @@ fn taken(
     (portrait.numbers, portrait.more) = (Vec::new(), Vec::new());
     portrait.first_like = Vec::new();
     Ok(portrait)
+}
+
+/// The game's camera, moved up so far that a portrait with those `bounds`
+/// stands lower in the picture by `look.lower` of the picture's height.
+fn lowered(usual: &PortraitCam, look: &Look, bounds: &[[f64; 3]; 2]) -> PortraitCam {
+    let dot = |one: [f64; 3], other: [f64; 3]| -> f64 {
+        (0..3).map(|axis| one[axis] * other[axis]).sum()
+    };
+    // The portrait stands in the viewer's space, which is the game's with x
+    // the other way round; the camera is in the game's.
+    let middle = [0, 1, 2].map(|axis| (bounds[0][axis] + bounds[1][axis]) / 2.0);
+    let away = [-middle[0], middle[1], middle[2]];
+    let away: [f64; 3] = std::array::from_fn(|axis| away[axis] - usual.from[axis]);
+    // How far away the portrait is, along the camera's look.
+    let far = dot(away, usual.direction);
+    // What is up in the picture: the camera's `up` without what of it lies
+    // along its look.
+    let along = dot(usual.up, usual.direction);
+    let up: [f64; 3] = std::array::from_fn(|axis| usual.up[axis] - along * usual.direction[axis]);
+    let length = dot(up, up).sqrt();
+    // The height of what the picture shows where the portrait stands.
+    let height = 2.0 * far * (0.5 * usual.fov).tan() / SHAPE / look.zoom;
+    let by = look.lower * height / length;
+    if look.lower == 0.0 || !by.is_finite() || far <= 0.0 {
+        return *usual;
+    }
+    let mut moved = *usual;
+    for axis in 0..3 {
+        moved.from[axis] += by * up[axis];
+        moved.at[axis] += by * up[axis];
+    }
+    moved
 }
 
 /// The time that a portrait has played. It stands still while nobody looks,
@@ -197,7 +229,13 @@ fn spent(_: usize, _: &mut Instant) {}
 /// Draw what is wanted until the thread is to end: the program ends, another
 /// thread has taken over, or nothing was there to draw for too long. An
 /// error here is one after which nothing can be drawn any more.
-fn frames(run: u64, source: &Source, game: &Game, canvas: &mut Canvas) -> Result<(), String> {
+fn frames(
+    run: u64,
+    source: &Source,
+    game: &Game,
+    canvas: &mut Canvas,
+    camera: &PortraitCam,
+) -> Result<(), String> {
     let mut files: Option<Result<HashMap<i64, String>, String>> = None;
     // The portrait on the card, by its GUID, and how long it has played. It
     // stays there while nothing is wanted: the next editor often shows the
@@ -285,12 +323,19 @@ fn frames(run: u64, source: &Source, game: &Game, canvas: &mut Canvas) -> Result
         spent(0, &mut since);
         let bones = portrait.bones(SEQUENCE, played.seconds());
         spent(1, &mut since);
+        // Each wish has its own look at the portrait.
+        let look = &*wanted.look;
+        canvas.zoom = look.zoom;
+        canvas.camera = Some(lowered(camera, look, &portrait.bounds));
         canvas.start_cut_out(&bones, [wanted.size.0, wanted.size.1])?;
         spent(2, &mut since);
         begun = Some(wanted.number);
-        let fetched = fetched.filter(|pixels| pixels.len() == wanted.backdrop.len());
+        let fetched = fetched.filter(|pixels| pixels.len() == look.backdrop.len());
         let pixels = fetched.map(|mut pixels| {
-            over(&mut pixels, &wanted.backdrop);
+            over(&mut pixels, &look.backdrop);
+            if look.veil.len() == pixels.len() {
+                veiled(&mut pixels, &look.veil);
+            }
             pixels
         });
         spent(3, &mut since);
@@ -305,5 +350,53 @@ fn frames(run: u64, source: &Source, game: &Game, canvas: &mut Canvas) -> Result
                 state.frame = Some(Frame { number, pixels });
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A camera two units before the portrait, which looks along -z with y
+    /// up; its angle shows 2 units from left to right there.
+    fn camera() -> PortraitCam {
+        PortraitCam {
+            fov: 2.0 * 0.5_f64.atan(),
+            from: [0.5, 1.0, 2.0],
+            at: [0.5, 1.0, 0.0],
+            up: [0.0, 1.0, 0.0],
+            direction: [0.0, 0.0, -1.0],
+        }
+    }
+
+    fn look(zoom: f64, lower: f64) -> Look {
+        Look {
+            backdrop: Vec::new(),
+            veil: Vec::new(),
+            zoom,
+            lower,
+        }
+    }
+
+    #[test]
+    fn a_portrait_is_moved_down_by_moving_the_camera_up() {
+        // The viewer has x the other way round: the portrait is at x 0.5.
+        let bounds = [[-1.0, 0.0, -0.5], [0.0, 2.0, 0.5]];
+        assert_eq!(lowered(&camera(), &look(1.3, 0.0), &bounds), camera());
+        // The picture of 360 by 266 shows 2 units across there, and so
+        // 2 * 266 / 360 from top to bottom; a tenth of that.
+        let moved = lowered(&camera(), &look(1.0, 0.1), &bounds);
+        let by = 0.1 * 2.0 * 266.0 / 360.0;
+        assert!((moved.from[1] - (1.0 + by)).abs() < 1e-9, "{moved:?}");
+        assert!((moved.at[1] - (1.0 + by)).abs() < 1e-9);
+        assert_eq!((moved.from[0], moved.from[2]), (0.5, 2.0));
+        assert_eq!((moved.at[0], moved.at[2]), (0.5, 0.0));
+        assert_eq!((moved.fov, moved.up), (camera().fov, camera().up));
+        // Twice as near, the picture shows half of it.
+        let nearer = lowered(&camera(), &look(2.0, 0.1), &bounds);
+        assert!((nearer.from[1] - (1.0 + by / 2.0)).abs() < 1e-9);
+        // A portrait behind the camera is left where it is.
+        let behind = [[-1.0, 0.0, 4.0], [0.0, 2.0, 5.0]];
+        assert_eq!(lowered(&camera(), &look(1.0, 0.1), &behind), camera());
     }
 }

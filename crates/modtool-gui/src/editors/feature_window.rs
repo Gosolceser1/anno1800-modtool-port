@@ -16,6 +16,7 @@ use crate::data::texts::GameTexts;
 use crate::editors::editor_tools::{
     Tools, trigger_output_state_from_ui, trigger_state_from_output,
 };
+use crate::editors::live_portrait::{LivePortrait, Look};
 use crate::editors::object_icon::IconContext;
 use crate::editors::object_picks::{PickerSeam, pick_quick};
 use crate::editors::trigger_output::AssetPoolScope;
@@ -45,6 +46,23 @@ pub(crate) struct Feature {
     pub prefix: &'static str,
     /// Default name of a mod and headline of the import list.
     pub name: &'static str,
+    pub speaker: Speaker,
+}
+
+/// Who the window shows beside its lists: a still picture of `res`, and the
+/// game's own portrait of them, which is shown alive in its place.
+pub(crate) struct Speaker {
+    pub var: &'static str,
+    pub still: &'static str,
+    /// The GUID of the game's Portrait asset.
+    pub portrait: u32,
+    /// The rows of the still picture in which nothing stands before the wall.
+    pub wall: std::ops::Range<u32>,
+    /// The framing that shows the portrait as the still picture shows it:
+    /// how much nearer than the game's usual camera, and how far lower, in
+    /// heights of the picture.
+    pub zoom: f64,
+    pub lower: f64,
 }
 
 pub(crate) struct FeatureWindow {
@@ -64,6 +82,8 @@ pub(crate) struct FeatureWindow {
     loading_message: bool,
     started: Instant,
     quit: bool,
+    /// The portrait of the speaker, drawn alive.
+    live: LivePortrait,
 }
 
 /// The parts that differ.
@@ -107,6 +127,7 @@ pub(crate) fn run_loop(editor: &mut impl FeatureEditor) {
             }
         }
         editor.idle();
+        editor.window().tick_speaker();
     }
     let window = editor.window();
     remember_editor_session(window.form.hwnd, window.lang);
@@ -199,7 +220,7 @@ impl FeatureWindow {
             }
             texts = resources.load_texts(lang).unwrap_or_default();
         }
-        Ok(Self {
+        let mut window = Self {
             feature,
             messages: Messages::new(&resources, lang, silent),
             opts,
@@ -215,7 +236,43 @@ impl FeatureWindow {
             loading_message: false,
             started: Instant::now(),
             quit: false,
-        })
+            live: LivePortrait::default(),
+        };
+        window.show_speaker();
+        Ok(window)
+    }
+
+    /// From now on the game's portrait of the speaker, alive, in the place of
+    /// the still picture that the window shows, if it can be drawn.
+    pub(crate) fn show_speaker(&mut self) {
+        let speaker = &self.feature.speaker;
+        let resources = &self.resources;
+        let look = |(width, height): (u32, u32)| {
+            let file = resources.res_file(speaker.still)?;
+            let still = crate::windows::icon_ui::decode_image(&file).ok()?;
+            // The rows of the wall are those of the picture file.
+            let high = still.height().max(1);
+            let wall = speaker.wall.start * height / high..speaker.wall.end * height / high;
+            let still = crate::ui::pictures::resized(&still, width, height);
+            Some(Look::of_still(&still, wall, speaker.zoom, speaker.lower))
+        };
+        let wanted = (speaker.portrait, speaker.still);
+        self.live
+            .show(&self.form, resources, speaker.var, wanted, look);
+    }
+
+    /// The next frame of the speaker's portrait, or the still picture again.
+    pub(crate) fn tick_speaker(&mut self) {
+        if let Some(still) = self.live.tick(&self.form) {
+            self.form
+                .set_image(self.feature.speaker.var, &self.resources, still);
+        }
+    }
+
+    /// The live portrait of the speaker, for the tests.
+    #[cfg(test)]
+    pub(crate) fn test_live(&mut self) -> &mut LivePortrait {
+        &mut self.live
     }
 
     /// Show the window once it is filled (66000).
@@ -566,3 +623,6 @@ pub(crate) fn ask_export(
     messages.busy(tools.hwnd, "exporting...", COL_BLUE);
     Some(folder)
 }
+
+#[cfg(test)]
+mod live_tests;
