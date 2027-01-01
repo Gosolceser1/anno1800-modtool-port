@@ -9,6 +9,8 @@
 //! operations, and the loader runs the GUID list in the order it is written.  A sequence
 //! `A(g1), X(g2), A(g2)` therefore stays three operations; joining the two `A` across `X`
 //! would run `A(g2)` before `X(g2)` and change the game.
+//!
+//! A list never names an object twice: `A(g1), A(g1)` stays two operations.
 
 /// One operation at the top of a beautified `<ModOps>` text.
 struct Op<'a> {
@@ -57,8 +59,12 @@ pub(super) fn join_alike(text: &str) -> String {
         };
         left = after;
         match (parse(whole, newline), &mut held) {
+            // An object is named once in a list: the same operation a second time for it
+            // does its work a second time, and stays an operation of its own.
             (Some(op), Some((first, guids)))
-                if op.opening == first.opening && op.rest == first.rest =>
+                if op.opening == first.opening
+                    && op.rest == first.rest
+                    && !guids.contains(&op.guid) =>
             {
                 guids.push(op.guid);
             }
@@ -270,6 +276,25 @@ mod tests {
     /// Nothing the port writes may put a blank into a GUID list: the game's
     /// loader splits at commas without trimming, so `"1, 2"` would target `" 2"`
     /// and miss. Joined lists contain only the plain GUIDs of the operations.
+    /// The same operation twice for the same object does its work twice (an item twice in
+    /// one pool). A list never names an object twice, so nothing rests on what a loader
+    /// does with `GUID="7,7"`.
+    #[test]
+    fn the_same_operation_twice_for_one_object_stays_two() {
+        let twice = format!("<ModOps>\r\n{}{}</ModOps>\r\n", op("7", "5"), op("7", "5"));
+        assert_eq!(join_alike(&twice), twice);
+        let mixed = format!(
+            "<ModOps>\r\n{}{}{}{}</ModOps>\r\n",
+            op("7", "5"),
+            op("8", "5"),
+            op("7", "5"),
+            op("9", "5")
+        );
+        let joined = join_alike(&mixed);
+        assert_eq!(joined.matches("<ModOp ").count(), 2, "{joined}");
+        assert!(joined.contains("GUID=\"7,8\"") && joined.contains("GUID=\"7,9\""));
+    }
+
     #[test]
     fn joined_guid_lists_contain_no_blanks() {
         let text = format!(

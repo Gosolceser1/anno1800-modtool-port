@@ -540,9 +540,6 @@ pub fn render_export_outputs(request: &ExportRequest) -> Result<RenderedExport, 
     if let Some(found) = super::anno1800::not_for_anno_1800(&assets_xml) {
         return Err(ExportError::InvalidSaveXml(found));
     }
-    if let Some(found) = super::anno1800::not_for_anno_1800(&assets_xml) {
-        return Err(ExportError::InvalidSaveXml(found));
-    }
     let mut collector: Vec<String> = Vec::new();
     let mut seen: BTreeSet<String> = BTreeSet::new();
     for guid in &request.guid_collector {
