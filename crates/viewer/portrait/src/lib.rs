@@ -194,6 +194,29 @@ fn pictures_of(looks: &[Material]) -> HashSet<String> {
     names
 }
 
+/// For every vertex of a skinned *mesh* whose weights are all 0, the nearest vertex that hangs on
+/// a bone. The shader leaves a vertex without weights where the mesh file has it, outside the
+/// place and size that the bones give all the others, and the triangles it belongs to then reach
+/// far out of the portrait (three vertices at the lower edge of Hannah Goode's bust).
+fn stand_ins(mesh: &rdm::Mesh) -> HashMap<usize, usize> {
+    let weight = |at: usize| {
+        let all = mesh.influences.iter().filter_map(|own| own.weights.get(at));
+        all.flatten().map(|&own| u32::from(own)).sum::<u32>()
+    };
+    let mut found = HashMap::new();
+    if mesh.influences.is_empty() {
+        return found;
+    }
+    for (at, here) in mesh.positions.iter().enumerate().filter(|own| weight(own.0) == 0) {
+        let apart =
+            |there: &[f32; 3]| (0..3).map(|axis| (there[axis] - here[axis]).powi(2)).sum::<f32>();
+        let held = mesh.positions.iter().enumerate().filter(|own| weight(own.0) > 0);
+        let nearest = held.min_by(|one, other| apart(one.1).total_cmp(&apart(other.1)));
+        found.extend(nearest.map(|own| (at, own.0)));
+    }
+    found
+}
+
 impl Portrait {
     /// Read the portrait that the .cfg file *cfg* of the *game* describes, with the clips of all its
     /// sequences. Only reads; the game's folder is never written to.
@@ -357,7 +380,17 @@ impl Portrait {
             if !others.is_empty() {
                 self.more.resize(before as usize * MORE, 0.0);
             }
+            let stand_ins = if skinned { stand_ins(mesh) } else { HashMap::new() };
+            if !stand_ins.is_empty() {
+                self.notes.push(format!(
+                    "{}: {} vertices hang on no bone and go with their nearest neighbour",
+                    part.mesh,
+                    stand_ins.len()
+                ));
+            }
             for (at, &[x, y, z]) in mesh.positions.iter().enumerate() {
+                // The vertex whose bones this one has: itself, but for one that hangs on none.
+                let by = stand_ins.get(&at).copied().unwrap_or(at);
                 let there: [f64; 3] = std::array::from_fn(|row| {
                     place[row] * f64::from(x)
                         + place[4 + row] * f64::from(y)
@@ -371,13 +404,13 @@ impl Portrait {
                 self.numbers.extend([x, y, z]);
                 self.numbers.extend(mesh.uvs.get(at).copied().unwrap_or([0.0; 2]));
                 self.numbers.extend(mesh.normals.get(at).copied().unwrap_or([0.0, 1.0, 0.0]));
-                let held = held.and_then(|own| Some((own.joints.get(at)?, own.weights.get(at)?)));
+                let held = held.and_then(|own| Some((own.joints.get(by)?, own.weights.get(by)?)));
                 let (joints, weights) =
                     held.map_or(([0; 4], [255, 0, 0, 0]), |own| (*own.0, *own.1));
                 let others = others
                     .iter()
                     .take(MORE / 8)
-                    .filter_map(|own| Some((*own.joints.get(at)?, *own.weights.get(at)?)));
+                    .filter_map(|own| Some((*own.joints.get(by)?, *own.weights.get(by)?)));
                 // All weights of a vertex together are 1.
                 let all = others.clone().flat_map(|own| own.1).chain(weights);
                 let sum = all.map(f32::from).sum::<f32>().max(1.0);

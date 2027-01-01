@@ -1,5 +1,6 @@
 //! Draws a loaded portrait into an off-screen picture, with whatever OpenGL context is current.
 use std::ffi::c_void;
+use std::time::Instant;
 
 use anno_render::finish::Extras;
 use anno_render::finish::{self, Finish};
@@ -25,6 +26,23 @@ const FIELD: f64 = std::f64::consts::FRAC_PI_4;
 const WORLD: &str = "Forest";
 /// The most samples of a pixel that are asked of the card to smooth the edges.
 const SMOOTHEST: i32 = 4;
+
+/// `glFenceSync`: when the card has done all that was asked of it so far; `glClientWaitSync`: hand
+/// it what is still waiting first.
+const COMMANDS_COMPLETE: u32 = 0x9117;
+const FLUSH_FIRST: u32 = 1;
+/// The longest that the card is waited for when a draw is timed, in nanoseconds.
+const PATIENCE: u64 = 5_000_000_000;
+
+/// The seconds that the last `Canvas::draw` took.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Spent {
+    /// Drawing. With `Canvas::timed` until the card has done it, else only until it was told.
+    pub draw: f64,
+    /// Bringing the pixels back from the card. Without `Canvas::timed` the wait for the card is in
+    /// here.
+    pub read: f64,
+}
 
 /// The picture that the finished scene is put into, to be read back.
 #[derive(Default)]
@@ -59,6 +77,15 @@ pub struct Canvas {
     pub yaw: f64,
     /// How much of the picture's height the portrait fills.
     pub fill: f64,
+    /// How much nearer than the game's camera shows it: 1.3 cuts the picture 1.3 times tighter. The
+    /// middle of the top edge stays where it is, so that no head or hat is cut off; the sides and
+    /// the bottom come in. Only with a game's camera (`camera`).
+    pub zoom: f64,
+    /// Whether `draw` waits for the card before it reads the pixels, so that `spent` tells drawing
+    /// and reading apart. It makes nothing faster or slower as a whole.
+    pub timed: bool,
+    /// How long the last `draw` took.
+    pub spent: Spent,
 }
 
 impl Canvas {
@@ -88,6 +115,9 @@ impl Canvas {
             background: [0.16, 0.17, 0.19],
             yaw: 0.0,
             fill: 0.9,
+            zoom: 1.0,
+            timed: false,
+            spent: Spent::default(),
         })
     }
 
@@ -184,7 +214,11 @@ impl Canvas {
             let away: [f64; 3] = std::array::from_fn(|axis| middle[axis] - from[axis]);
             let distance = away.iter().map(|own| own * own).sum::<f64>().sqrt();
             // Its angle is the one from the left of the picture to its right.
-            return (projection((0.5 * camera.fov).tan() * high / wide, distance), view);
+            let zoom = self.zoom.clamp(0.01, 100.0);
+            let mut nearer = projection((0.5 * camera.fov).tan() * high / wide / zoom, distance);
+            // Up by what the top edge would else lose.
+            nearer[9] = zoom - 1.0;
+            return (nearer, view);
         }
         let tangent = (0.5 * FIELD).tan();
         // Far enough for its height, and for its width in a narrow picture; the depth comes on top.
@@ -209,6 +243,7 @@ impl Canvas {
     /// that *size*. Gives its pixels as red, green, blue, alpha, row by row from the top.
     pub fn draw(&mut self, bones: &[[f32; 16]], size: [u32; 2]) -> Result<Vec<u8>, String> {
         let [wide, high] = size.map(|side| side.clamp(1, 16384) as i32);
+        let begins = Instant::now();
         if self.skinned {
             if bones.len() != self.bones {
                 return Err(format!("{} bones were given for {}", bones.len(), self.bones));
@@ -243,6 +278,16 @@ impl Canvas {
         self.renderer.draw_blended(&frame, &view, middle, |_gl| Settings::new(), None)?;
         let gl = self.renderer.gl();
         self.finish.end(gl, self.target.frame, self.background, None, &light)?;
+        if self.timed {
+            // SAFETY: the context is current on this thread (`new`); the fence is made, waited for
+            // and given back here, and a driver that makes none gives null, which the others take.
+            unsafe {
+                let fence = (gl.glFenceSync)(COMMANDS_COMPLETE, 0);
+                (gl.glClientWaitSync)(fence, FLUSH_FIRST, PATIENCE);
+                (gl.glDeleteSync)(fence);
+            }
+        }
+        let drawn = begins.elapsed().as_secs_f64();
         let mut pixels = vec![0_u8; wide as usize * high as usize * 4];
         gl.glBindFramebuffer(FRAMEBUFFER, self.target.frame);
         // SAFETY: the context is current on this thread (`new`); `pixels` has four bytes for each
@@ -257,6 +302,29 @@ impl Canvas {
         pixels.chunks_exact(row).rev().for_each(|own| found.extend_from_slice(own));
         // The alpha is of no use to a caller: the background is already behind the portrait.
         found.chunks_exact_mut(4).for_each(|own| own[3] = 255);
+        self.spent = Spent { draw: drawn, read: begins.elapsed().as_secs_f64() - drawn };
+        Ok(found)
+    }
+
+    /// The same picture without a background: where the portrait is not, the pixels are clear, and
+    /// its edges and its glass let through what a caller puts behind them. The colours are not
+    /// multiplied by the alpha.
+    ///
+    /// The drawing code itself has no alpha to give (its last step always writes an opaque pixel),
+    /// so the portrait is drawn twice, before black and before white; what differs between the two
+    /// pictures is background. That takes twice the time of `draw`.
+    pub fn draw_cut_out(&mut self, bones: &[[f32; 16]], size: [u32; 2]) -> Result<Vec<u8>, String> {
+        let kept = self.background;
+        self.background = [0.0; 3];
+        let dark = self.draw(bones, size);
+        self.background = [1.0; 3];
+        let bright = self.draw(bones, size);
+        self.background = kept;
+        let (mut found, bright) = (dark?, bright?);
+        for (own, bright) in found.chunks_exact_mut(4).zip(bright.chunks_exact(4)) {
+            let clear = cut_out([own[0], own[1], own[2]], [bright[0], bright[1], bright[2]]);
+            own.copy_from_slice(&clear);
+        }
         Ok(found)
     }
 
@@ -319,5 +387,30 @@ impl Canvas {
         self.looks.textures.forget(gl);
         self.finish.forget(gl);
         self.renderer.forget();
+    }
+}
+
+/// One pixel without its background, from what it is before black (*dark*) and before white
+/// (*bright*): before black it is colour times alpha, before white that plus what is left of white.
+fn cut_out(dark: [u8; 3], bright: [u8; 3]) -> [u8; 4] {
+    let through: i32 = (0..3).map(|at| i32::from(bright[at]) - i32::from(dark[at])).sum();
+    let alpha = (255 - through.clamp(0, 765) / 3) as u32;
+    if alpha == 0 {
+        return [0; 4];
+    }
+    let whole = |own: u8| ((u32::from(own) * 255 + alpha / 2) / alpha).min(255) as u8;
+    [whole(dark[0]), whole(dark[1]), whole(dark[2]), alpha as u8]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_differs_before_black_and_white_is_background() {
+        // Nothing of the portrait, all of it, and half of a pure red.
+        assert_eq!(cut_out([0, 0, 0], [255, 255, 255]), [0, 0, 0, 0]);
+        assert_eq!(cut_out([200, 100, 50], [200, 100, 50]), [200, 100, 50, 255]);
+        assert_eq!(cut_out([128, 0, 0], [255, 127, 127]), [255, 0, 0, 128]);
     }
 }

@@ -18,3 +18,7 @@ anno_render = { path = "../render" }
 [[bin]]
 name = "portrait_all"
 path = "src/bin/portrait_all.rs"
+
+[[bin]]
+name = "portrait_bench"
+path = "src/bin/portrait_bench.rs"
