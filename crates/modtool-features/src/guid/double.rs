@@ -407,50 +407,9 @@ fn replace_guids_in_file(path: &Path, renames: &[(u32, u32)]) -> Result<usize, G
     }
     let fallback = list_edits.iter().any(|edit| edit.2.is_none());
     if fallback {
-        // Missing attribute spans take the Document route; spans that exist
-        // keep their exact source edits.
-        let spans: Vec<(usize, usize, String)> = list_edits
-            .iter()
-            .filter_map(|(_, new_value, span)| {
-                let span = span.as_ref()?;
-                Some((span.start, span.end, new_value.clone()))
-            })
-            .collect();
-        let mut text = apply_source_edits(doc.source(), &spans);
-        let global = apply_global_renames(&mut text, renames);
-        let encoded = doc.encode_text(&text);
-        let mut next = match Document::parse_bytes(&encoded) {
-            Ok(next) => next,
-            Err(source) => {
-                return Err(GuidManagerError::Xml {
-                    path: path.to_path_buf(),
-                    source,
-                });
-            }
-        };
-        let mut next_elements = Vec::new();
-        collect_elements(&next, next.root(), &mut next_elements);
-        if next_elements.len() == elements.len() {
-            for (element, new_value, span) in &list_edits {
-                if span.is_some() {
-                    continue;
-                }
-                let position = elements
-                    .iter()
-                    .position(|original| original == element)
-                    .expect("element comes from the document");
-                next.set_attr(next_elements[position], "GUID", new_value)
-                    .map_err(|source| GuidManagerError::Xml {
-                        path: path.to_path_buf(),
-                        source,
-                    })?;
-            }
-            let bytes = next.to_bytes();
-            atomic_write(path, &bytes).map_err(fail)?;
-            return Ok(places + global);
-        }
-        // Serialization changed the element order/count: fall back to editing
-        // the Document for all list attributes.
+        // A needed attribute span is missing: this file takes the Document
+        // route for its list attributes (`set_attr` + `to_bytes`) before the
+        // global replacements.
         let mut doc = doc;
         for (element, new_value, _) in &list_edits {
             doc.set_attr(*element, "GUID", new_value)
@@ -618,5 +577,17 @@ mod tests {
             "unexpected error: {error:?}"
         );
         assert_eq!(fs::read_to_string(&path).unwrap(), original);
+    }
+
+    #[test]
+    fn replace_guids_in_file_ignores_truncated_markup_and_renames_the_parsed_operation() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("assets.xml");
+        let original = "<ModOps><ModOp GUID=\"111,222\" Type=\"add\" Path=\"/Values\"><Value>111</Value></ModOp><ModOp GUID=\"111,222\" Type=\"add\" Path=\"/Values\"";
+        fs::write(&path, original).unwrap();
+        assert_eq!(replace_guids_in_file(&path, &[(111, 333)]).unwrap(), 2);
+        let after = fs::read_to_string(&path).unwrap();
+        let expected = "<ModOps><ModOp GUID=\"333,222\" Type=\"add\" Path=\"/Values\"><Value>333</Value></ModOp><ModOp GUID=\"111,222\" Type=\"add\" Path=\"/Values\"";
+        assert_eq!(after, expected);
     }
 }

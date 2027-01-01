@@ -396,9 +396,8 @@ pub fn unhook_menu(
     let changed = ops.iter().any(|(_, edit)| !matches!(edit, ModOpEdit::Keep));
     if changed {
         let mut span_edits: Vec<(usize, usize, String)> = Vec::new();
-        let mut removed_by_span = vec![false; ops.len()];
-        let mut fallback = Vec::new();
-        for (index, (modop, edit)) in ops.iter().enumerate() {
+        let mut fallback = false;
+        for (modop, edit) in &ops {
             match edit {
                 ModOpEdit::Keep => {}
                 ModOpEdit::Remove => {
@@ -406,57 +405,35 @@ pub fn unhook_menu(
                         let (start, end) =
                             standalone_line_span(doc.source().as_bytes(), span.start, span.end);
                         span_edits.push((start, end, String::new()));
-                        removed_by_span[index] = true;
                     } else {
-                        fallback.push(index);
+                        fallback = true;
                     }
                 }
                 ModOpEdit::RewriteGuid(value) => {
                     if let Some(span) = doc.attr_value_source_span(*modop, "GUID") {
                         span_edits.push((span.start, span.end, value.clone()));
                     } else {
-                        fallback.push(index);
+                        fallback = true;
                     }
                 }
             }
         }
-        let bytes = if fallback.is_empty() {
+        let bytes = if fallback {
+            // A needed span is missing: this file takes the Document route
+            // (`remove` / `set_attr` + `to_bytes`) instead of guessing bytes.
+            for (modop, edit) in ops {
+                match edit {
+                    ModOpEdit::Keep => {}
+                    ModOpEdit::Remove => doc.remove(modop)?,
+                    ModOpEdit::RewriteGuid(value) => {
+                        doc.set_attr(modop, "GUID", &value)?;
+                    }
+                }
+            }
+            doc.to_bytes()
+        } else {
             let new_text = apply_source_edits(doc.source(), &span_edits);
             doc.encode_text(&new_text)
-        } else {
-            // Operations without a whole span take the Document route, while
-            // the operations that had spans keep their exact source edits.
-            let new_text = apply_source_edits(doc.source(), &span_edits);
-            let encoded = doc.encode_text(&new_text);
-            let mut next = Document::parse_bytes(&encoded)?;
-            let next_modops: Vec<NodeId> = next.descendants_named(next.root(), "ModOp").collect();
-            let expected = ops.len() - removed_by_span.iter().filter(|gone| **gone).count();
-            if next_modops.len() == expected {
-                for index in fallback {
-                    let target = (0..index)
-                        .filter(|earlier| !removed_by_span[*earlier])
-                        .count();
-                    match &ops[index].1 {
-                        ModOpEdit::Keep => {}
-                        ModOpEdit::Remove => next.remove(next_modops[target])?,
-                        ModOpEdit::RewriteGuid(value) => {
-                            next.set_attr(next_modops[target], "GUID", value)?;
-                        }
-                    }
-                }
-                next.to_bytes()
-            } else {
-                for (modop, edit) in ops {
-                    match edit {
-                        ModOpEdit::Keep => {}
-                        ModOpEdit::Remove => doc.remove(modop)?,
-                        ModOpEdit::RewriteGuid(value) => {
-                            doc.set_attr(modop, "GUID", &value)?;
-                        }
-                    }
-                }
-                doc.to_bytes()
-            }
         };
         fs::write(menu_xml, bytes).map_err(|source| BuildMenuError::Io {
             path: menu_xml.to_path_buf(),
