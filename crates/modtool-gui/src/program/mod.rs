@@ -1,6 +1,7 @@
 //! Start and end of the program, its settings, folders and pictures.
 
 pub mod app;
+pub(crate) mod crash;
 pub(crate) mod extract;
 pub(crate) mod game_models;
 pub(crate) mod language_ui;
