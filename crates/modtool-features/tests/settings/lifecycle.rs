@@ -268,6 +268,43 @@ fn intro_install_repairs_partial_copies_and_uninstall_removes_video() {
     assert!(settings.intro, "flag unchanged after a failed install");
 }
 
+/// The mod loader does not load a folder that starts with "-". A user who
+/// switched the intro off that way keeps it off: the start makes no second
+/// copy beside it. Ticking the box in the program brings the intro back, and
+/// switching it off in the program leaves no copy at all.
+#[test]
+fn an_intro_switched_off_with_a_dash_stays_off() {
+    let temp = scratch();
+    let app = app_with_intro(temp.path());
+    let game = game_dir(temp.path());
+    let off = game.join("mods/-ModToolLogo");
+    write_file(&off.join("data/ui/video/intro_vid.bik"), b"old");
+
+    // The start with the setting on: nothing is made, nothing is taken away.
+    let mut settings = Settings::default();
+    assert!(settings.intro);
+    let outcome = apply_intro_setting(&settings, &app, &game).expect("start");
+    assert!(!outcome.copied);
+    assert!(outcome.removed.is_empty());
+    assert!(!game.join("mods/ModToolLogo").exists());
+    assert!(off.is_dir());
+
+    // The box in the program: the intro is there again, once.
+    let outcome = set_intro(&mut settings, &app, &game, true).expect("tick");
+    assert!(outcome.copied);
+    assert!(intro_installed(&game));
+    assert!(!off.exists());
+    assert!(settings.intro);
+
+    // Switched off in the program: no copy is left, also not a switched-off one.
+    write_file(&off.join("stale.txt"), "stale");
+    let outcome = set_intro(&mut settings, &app, &game, false).expect("untick");
+    assert!(outcome.removed.contains(&off));
+    assert!(!off.exists());
+    assert!(!game.join("mods/ModToolLogo").exists());
+    assert!(!settings.intro);
+}
+
 #[test]
 fn shipped_intro_source_installs_into_a_temp_game_folder() {
     let Some(modtool) = distribution_modtool_dir() else {

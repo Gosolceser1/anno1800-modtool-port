@@ -109,8 +109,13 @@ pub const WELCOME_HINT_GERMAN: &str = "Lösch mich, um die Willkommen-Seite wied
 pub const WELCOME_HINT_ENGLISH: &str = "Delete me to show welcome screen again.";
 /// Intro mod directory name in the game `mods` folder (74485–74492).
 pub const INTRO_MOD_NAME: &str = "ModToolLogo";
-/// Temporarily disabled intro mod prefix (`_ModToolLogo`).
+/// Folder of the intro in older versions of the program, removed whenever the
+/// intro is installed or removed (74485, 74491). The line in front does not
+/// switch a mod off.
 pub const INTRO_DISABLED_MOD_NAME: &str = "_ModToolLogo";
+/// The intro switched off the mod loader's way: it loads no folder that
+/// starts with "-".
+pub const INTRO_SWITCHED_OFF_MOD_NAME: &str = "-ModToolLogo";
 /// `$G_ASSETXML` (38961), without the leading separator.
 pub const ASSET_XML_RELATIVE_PATH: &str = "data/config/export/main/asset/assets.xml";
 /// Intro video path relative to the mod root / game root.

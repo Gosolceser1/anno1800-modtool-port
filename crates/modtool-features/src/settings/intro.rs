@@ -78,9 +78,9 @@ pub struct IntroOutcome {
     pub video_removed: bool,
 }
 
-/// `INSTALLINTRO` (74484–74489): remove `mods\_ModToolLogo` and copy
-/// `res\ModToolLogo` to `<game>\mods\ModToolLogo` unless the intro is already
-/// fully installed.
+/// `INSTALLINTRO` (74484–74489): remove `mods\_ModToolLogo` and a copy
+/// switched off with "-", and copy `res\ModToolLogo` to
+/// `<game>\mods\ModToolLogo` unless the intro is already fully installed.
 ///
 /// Fixes over the original: the source tree is validated (a missing source
 /// used to be a silent no-op), and the destination is considered installed
@@ -106,8 +106,11 @@ pub fn install_intro(app_dir: &Path, game_dir: &Path) -> Result<IntroOutcome, Se
         return Err(SettingsError::UnsafeEntry(paths.installed_dir));
     }
     let mut removed = Vec::new();
-    if remove_tree(&paths.disabled_dir)? {
-        removed.push(paths.disabled_dir.clone());
+    let switched_off = switched_off_dir(game_dir);
+    for old in [&paths.disabled_dir, &switched_off] {
+        if remove_tree(old)? {
+            removed.push(old.clone());
+        }
     }
     let already_installed = paths.installed_assets.is_file() && paths.installed_video.is_file();
     let copied = if already_installed {
@@ -126,15 +129,18 @@ pub fn install_intro(app_dir: &Path, game_dir: &Path) -> Result<IntroOutcome, Se
 }
 
 /// `UNINSTALLINTRO` (74490–74494): remove `mods\_ModToolLogo`,
-/// `mods\ModToolLogo` and `<game>\data\ui\video\intro_vid.bik`.
+/// `mods\ModToolLogo`, a copy switched off with "-", and
+/// `<game>\data\ui\video\intro_vid.bik`.
 pub fn uninstall_intro(game_dir: &Path) -> Result<IntroOutcome, SettingsError> {
     let mods_dir = game_dir.join("mods");
     let installed_dir = mods_dir.join(INTRO_MOD_NAME);
     let disabled_dir = mods_dir.join(INTRO_DISABLED_MOD_NAME);
     let game_video = game_dir.join(INTRO_VIDEO_RELATIVE_PATH);
     let mut removed = Vec::new();
-    if remove_tree(&disabled_dir)? {
-        removed.push(disabled_dir);
+    for old in [disabled_dir, switched_off_dir(game_dir)] {
+        if remove_tree(&old)? {
+            removed.push(old);
+        }
     }
     if remove_tree(&installed_dir)? {
         removed.push(installed_dir.clone());
@@ -171,15 +177,31 @@ pub fn set_intro(
 }
 
 /// Startup hook (`_STARTUP` 43048–43052): install or uninstall the intro
-/// according to the persisted [`Settings::intro`] flag.
+/// according to the persisted [`Settings::intro`] flag. An intro that the
+/// user switched off with the mod loader's "-" is left as it is.
 pub fn apply_intro_setting(
     settings: &Settings,
     app_dir: &Path,
     game_dir: &Path,
 ) -> Result<IntroOutcome, SettingsError> {
-    if settings.intro {
-        install_intro(app_dir, game_dir)
-    } else {
-        uninstall_intro(game_dir)
+    if !settings.intro {
+        return uninstall_intro(game_dir);
     }
+    if switched_off_dir(game_dir).is_dir() {
+        // Switched off by the user with the mod loader's "-": the start makes
+        // no second copy beside it. The box in the program brings it back.
+        return Ok(IntroOutcome {
+            action: IntroAction::Install,
+            installed_dir: intro_paths(app_dir, game_dir).installed_dir,
+            copied: false,
+            removed: Vec::new(),
+            video_removed: false,
+        });
+    }
+    install_intro(app_dir, game_dir)
+}
+
+/// `<game>\mods\-ModToolLogo`: the intro, switched off the mod loader's way.
+fn switched_off_dir(game_dir: &Path) -> PathBuf {
+    game_dir.join("mods").join(INTRO_SWITCHED_OFF_MOD_NAME)
 }
