@@ -132,7 +132,7 @@ impl ProductApp {
         // 56062: the icon CREATEMOD copies. Without a file the old path stays.
         let icon = self
             .current_icon_path()
-            .filter(|path| Path::new(path).is_file())
+            .filter(|path| crate::program::game_files::fetch(Path::new(path)))
             .map(|_| product_icon_filename(&model.name));
         let loaded = self.loaded.as_ref()?;
         let mut notes: Vec<String> = Vec::new();

@@ -221,7 +221,7 @@ impl ItemApp {
     pub(super) fn icon_file(&self) -> Option<PathBuf> {
         self.current_icon_path()
             .map(PathBuf::from)
-            .filter(|path| path.is_file())
+            .filter(|path| crate::program::game_files::fetch(path))
     }
 
     pub(super) fn create_mod_request(

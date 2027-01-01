@@ -257,6 +257,7 @@ impl VehicleApp {
         crate::editors::object_icon::resolve_icon_path(&self.resources, icon).filter(|path| {
             path.extension()
                 .is_some_and(|extension| extension.eq_ignore_ascii_case("png"))
+                && crate::program::game_files::fetch(path)
         })
     }
 

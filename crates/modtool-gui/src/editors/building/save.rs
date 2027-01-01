@@ -347,7 +347,7 @@ impl BuildingApp {
         export.icon_source = self
             .current_icon_path()
             .map(PathBuf::from)
-            .filter(|path| path.is_file());
+            .filter(|path| crate::program::game_files::fetch(path));
         let mut request = CreateModRequest::new(export);
         request.collector.clone_from(&bundle.collector);
         crate::data::mod_export::apply_create_mod_install_defaults(

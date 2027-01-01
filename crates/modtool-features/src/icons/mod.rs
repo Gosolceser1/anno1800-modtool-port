@@ -4,6 +4,7 @@ mod caches;
 mod categories;
 mod dictionaries;
 mod export;
+pub mod on_demand;
 mod saved;
 
 use std::fs;

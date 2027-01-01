@@ -402,6 +402,8 @@ pub fn build_mod(request: &ExportRequest) -> Result<ExportResult, ExportError> {
             mirrored: false,
             bytes: 0,
         };
+        // A picture of the game that is not unpacked is written now.
+        crate::icons::on_demand::fetch(source);
         match fs::read(source) {
             Ok(bytes) => {
                 // ICONCOPY (74713-74723): a `.dds` picture becomes a PNG.

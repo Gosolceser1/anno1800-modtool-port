@@ -40,6 +40,13 @@ pub(crate) fn start(resources: &Resources) {
         let opening = std::thread::Builder::new().name("game files".to_owned());
         // Without the thread the game is opened by whoever asks for it first.
         let _ = opening.spawn(|| drop(game()));
+        // Who writes a mod asks here for the pictures that are not unpacked.
+        modtool_features::icons::on_demand::set_source(
+            modtool_features::icons::on_demand::Source {
+                known: has_file,
+                fetch,
+            },
+        );
     }
 }
 
@@ -131,6 +138,53 @@ pub(crate) fn picture(game: &Game, name: &str) -> Option<Result<RgbaImage, Strin
     Some(decoded)
 }
 
+/// Whether the game has the picture that this file of the unpacked copy stands for.
+pub(crate) fn has_file(path: &Path) -> bool {
+    let known = |name: String| game().is_some_and(|game| found(&game, &name).is_some());
+    is_picture(path) && game_name(path).is_some_and(known)
+}
+
+fn is_picture(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|kind| kind.eq_ignore_ascii_case("png"))
+}
+
+/// Makes sure that a picture is there as a file, for a mod that takes a copy of it: a
+/// picture of the game that is not unpacked is written now. Whether it is there.
+pub(crate) fn fetch(path: &Path) -> bool {
+    path.is_file() || game().is_some_and(|game| fetch_from(&game, path))
+}
+
+fn fetch_from(game: &Game, path: &Path) -> bool {
+    if path.is_file() {
+        return true;
+    }
+    if !is_picture(path) {
+        return false;
+    }
+    let shown = game_name(path).and_then(|name| picture(game, &name));
+    let Some(Ok(shown)) = shown else {
+        return false;
+    };
+    // Written beside it and renamed: nobody reads half a file.
+    let part = path.with_extension("png.part");
+    let written = path
+        .parent()
+        .is_some_and(|folder| std::fs::create_dir_all(folder).is_ok())
+        && shown
+            .save_with_format(&part, image::ImageFormat::Png)
+            .is_ok()
+        && std::fs::rename(&part, path).is_ok();
+    if !written {
+        let _ = std::fs::remove_file(&part);
+        eprintln!(
+            "warning: {} cannot be written out of the game",
+            path.display()
+        );
+    }
+    written
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -189,6 +243,25 @@ mod tests {
         assert!(shown.width() >= 64 && shown.height() >= 64);
         assert_eq!(shown, picture(&game, &first).unwrap().unwrap(), "kept");
         assert!(picture_of(&game, "data/ui/no such picture.png").is_none());
+
+        // For a mod that takes a copy, the picture is written at that moment and no sooner.
+        let empty = tempfile::tempdir().expect("a folder");
+        let wanted = empty
+            .path()
+            .join("modgraphics")
+            .join(first.replace('/', "\\"));
+        assert!(!wanted.exists());
+        assert!(fetch_from(&game, &wanted), "{}", wanted.display());
+        assert_eq!(image::open(&wanted).expect("a PNG").to_rgba8(), shown);
+        assert!(!wanted.with_extension("png.part").exists());
+        assert!(!fetch_from(
+            &game,
+            &wanted.with_file_name("no such picture.png")
+        ));
+        assert!(!fetch_from(
+            &game,
+            &empty.path().join("res").join("noicon.png")
+        ));
 
         let home = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
         let unpacked = home.map(|home| home.join("ModTool 5.5").join("modgraphics"));

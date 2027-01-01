@@ -287,7 +287,8 @@ pub(crate) fn show_picture(
 /// Existing file at `path`, or the `.dds` sibling when `path` names a
 /// missing `.png`.
 fn existing_icon_file(path: PathBuf) -> Option<PathBuf> {
-    if path.is_file() {
+    // A picture of the game need not be unpacked: it is read out of the game's archives.
+    if path.is_file() || crate::program::game_files::has_file(&path) {
         return Some(path);
     }
     if path

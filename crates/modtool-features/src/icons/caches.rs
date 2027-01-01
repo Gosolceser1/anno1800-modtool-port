@@ -145,7 +145,12 @@ impl IconLibrary {
             files.dedup();
             files
         };
-        let exists = parallel(&files, |_| {}, |file| file.exists());
+        // A picture that is not unpacked counts when the game has it.
+        let exists = parallel(
+            &files,
+            |_| {},
+            |file| file.exists() || super::on_demand::is_known(file),
+        );
         let known: HashSet<&PathBuf> = files
             .into_iter()
             .zip(exists)

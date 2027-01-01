@@ -430,7 +430,8 @@ pub(super) fn copy_icon_to_mod(
         Err(_) => return Ok((None, false)),
     };
     let source = resolve_icon_source(layout, raw);
-    if !source.is_file() {
+    // A picture of the game that is not unpacked is written now.
+    if !crate::icons::on_demand::fetch(&source) {
         return Ok((None, false));
     }
     let destination = layout.custom_mod_dir(kind).join(&relative);
