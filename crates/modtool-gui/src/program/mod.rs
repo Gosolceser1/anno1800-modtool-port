@@ -3,6 +3,7 @@
 pub mod app;
 pub(crate) mod crash;
 pub(crate) mod extract;
+pub(crate) mod game_files;
 pub(crate) mod game_models;
 pub(crate) mod language_ui;
 pub mod loading_screen;

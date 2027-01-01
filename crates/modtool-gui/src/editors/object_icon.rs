@@ -230,7 +230,13 @@ impl IconContext<'_> {
         let file = resolve_icon_path(self.resources, icon);
         self.blend(form, "$BTICON", file.as_deref(), backdrop);
         let shown = crate::windows::icon_ui::current_icon(self.resources, icon).unwrap_or_default();
-        form.update_tip("$BTICON", &shown);
+        // A picture of the game is read out of its archives: the tip names it as the game
+        // does, not a file of the unpacked copy.
+        let in_game = crate::program::game_files::ready().and_then(|game| {
+            let name = crate::program::game_files::game_name(Path::new(&shown))?;
+            crate::program::game_files::found(&game, &name).map(|_| name)
+        });
+        form.update_tip("$BTICON", &in_game.unwrap_or(shown));
     }
 }
 

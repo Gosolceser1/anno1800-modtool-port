@@ -299,6 +299,7 @@ pub fn run(options: LaunchOptions) -> Result<(), String> {
         );
         let home = crate::program::paths::home(&resources);
         keep_warnings(&home);
+        crate::program::game_files::start(&resources);
         let mut started = None;
         if startup_due(&options) {
             let keys = crate::program::startup::StartupKeys::pressed();

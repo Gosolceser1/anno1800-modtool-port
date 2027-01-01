@@ -578,6 +578,7 @@ dependencies = [
 name = "modtool-gui"
 version = "0.1.0"
 dependencies = [
+ "anno_files",
  "anno_portrait",
  "image",
  "modtool-anno",

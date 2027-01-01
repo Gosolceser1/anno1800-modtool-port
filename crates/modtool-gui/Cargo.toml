@@ -18,6 +18,8 @@ live-portraits = ["dep:anno_portrait"]
 
 [dependencies]
 tempfile.workspace = true
+# The reader of the game's archives: the files of the game are read where they are.
+anno_files = { path = "../viewer/files" }
 anno_portrait = { path = "../viewer/portrait", optional = true }
 image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png"] }
 modtool-anno = { path = "../modtool-anno" }

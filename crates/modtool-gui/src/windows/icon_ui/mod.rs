@@ -15,6 +15,7 @@ use windows_sys::Win32::Foundation::HWND;
 
 use crate::editors::editor_tools::ctrl_pressed;
 use crate::editors::object_icon::resize_bicubic;
+use crate::program::game_files;
 use crate::program::resources::Resources;
 use crate::ui::file_dialog::pick_file;
 use crate::ui::form::{Lang, translate};
@@ -29,6 +30,18 @@ const ICON_SIZE: u32 = 128;
 
 /// The first picture of a `.dds` file, or a PNG, BMP or JPG.
 pub fn decode_image(path: &Path) -> Result<RgbaImage, String> {
+    // A picture of the game comes out of the game's archives. Its unpacked copy is read only
+    // while the game is still being opened, and when there is no game to read.
+    if let Some(name) = game_files::game_name(path) {
+        let game = if path.is_file() {
+            game_files::ready()
+        } else {
+            game_files::game()
+        };
+        if let Some(picture) = game.and_then(|game| game_files::picture(&game, &name)) {
+            return picture;
+        }
+    }
     if path
         .extension()
         .is_some_and(|extension| extension.eq_ignore_ascii_case("dds"))

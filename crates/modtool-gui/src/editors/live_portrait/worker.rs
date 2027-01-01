@@ -106,7 +106,8 @@ fn run(run: u64, source: &Source) -> Result<(), String> {
     let folder = source.game.display();
     HUB.openings.fetch_add(1, Ordering::SeqCst);
     step("the thread begins");
-    let game = Game::open(&source.game)
+    // The game that the whole program reads: opened once (`program/game_files.rs`).
+    let game = Game::shared(&source.game)
         .map_err(|why| format!("the game in {folder} cannot be opened: {why}"))?;
     step("the game is open");
     if !is_wanted(run) {
