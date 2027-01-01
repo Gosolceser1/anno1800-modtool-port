@@ -9,8 +9,16 @@ publish.workspace = true
 name = "modtool-gui"
 path = "src/main.rs"
 
+[features]
+default = ["live-portraits"]
+# The portraits of the game, drawn live in the editors (crates/viewer/portrait).
+# Without it the program is built without the viewer's crates and shows the
+# pictures it always showed.
+live-portraits = ["dep:anno_portrait"]
+
 [dependencies]
 tempfile.workspace = true
+anno_portrait = { path = "../viewer/portrait", optional = true }
 image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png"] }
 modtool-anno = { path = "../modtool-anno" }
 modtool-core = { path = "../modtool-core" }

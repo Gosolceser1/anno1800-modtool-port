@@ -133,14 +133,14 @@ const TEST_FACTORY_ASSET: &str = r#"<Asset>
   </Values>
 </Asset>"#;
 
-struct BuildingFixture {
+pub(super) struct BuildingFixture {
     _dir: tempfile::TempDir,
     assets: PathBuf,
     editor_files: PathBuf,
     texts: PathBuf,
 }
 
-fn building_fixture() -> BuildingFixture {
+pub(super) fn building_fixture() -> BuildingFixture {
     let dir = tempfile::tempdir().expect("tempdir");
     let assets = format!(
         "<?xml version=\"1.0\" encoding=\"utf-8\"?><AssetList><Assets>{TEST_FARM_ASSET}{TEST_FARM_ASSET_2}{TEST_FACTORY_ASSET}<Asset><Template>GuildhouseItem</Template><Values><Standard><GUID>110936</GUID><Name>item</Name></Standard><Item><Rarity>Common</Rarity></Item></Values></Asset><Asset><Template>Text</Template><Values><Standard><GUID>11787</GUID></Standard><Text><LocaText><English><Text>Produces goods.</Text></English></LocaText></Text></Values></Asset></Assets></AssetList>"
@@ -168,7 +168,11 @@ fn building_fixture() -> BuildingFixture {
     }
 }
 
-fn load_building_app(fixture: &BuildingFixture, kind: BuildingKind, guid: &str) -> BuildingApp {
+pub(super) fn load_building_app(
+    fixture: &BuildingFixture,
+    kind: BuildingKind,
+    guid: &str,
+) -> BuildingApp {
     let editor = match kind {
         BuildingKind::Farm => EditorKind::Farm,
         BuildingKind::Factory => EditorKind::Factory,
@@ -1173,7 +1177,7 @@ fn boost_comes_from_the_own_mod_or_the_installed_game() {
 }
 
 /// A factory of the game's real data, when `MODTOOL_ASSETS_XML` is set.
-fn real_factory_app(guid: &str) -> Option<BuildingApp> {
+pub(super) fn real_factory_app(guid: &str) -> Option<BuildingApp> {
     let path = std::env::var_os("MODTOOL_ASSETS_XML").map(PathBuf::from)?;
     let opts = LaunchOptions {
         editor: EditorKind::Factory,

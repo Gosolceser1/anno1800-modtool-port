@@ -55,6 +55,8 @@ mod controls;
 mod document;
 mod events;
 mod lists;
+#[cfg(test)]
+mod live_tests;
 mod load;
 mod model;
 mod objects;
@@ -210,6 +212,8 @@ pub struct BuildingApp {
     load_error_reported: bool,
     export_status: Option<String>,
     allocator: Option<GuidAllocator>,
+    /// The portrait of the participant, drawn alive.
+    live: std::cell::RefCell<crate::editors::live_portrait::LivePortrait>,
 }
 
 /// `$G_ONLINE_BUILDMENU` (38332)
@@ -423,6 +427,7 @@ impl BuildingApp {
             load_error_reported: false,
             export_status: None,
             allocator,
+            live: Default::default(),
         };
         app.initialise_controls();
         app.start_loading();
@@ -507,6 +512,7 @@ impl BuildingApp {
                 break;
             }
             self.with_panel(|panel, host| panel.tick(host));
+            self.tick_portrait();
             if !pump_messages(15) {
                 break;
             }

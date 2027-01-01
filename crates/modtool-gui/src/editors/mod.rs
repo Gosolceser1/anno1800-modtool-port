@@ -5,6 +5,7 @@ pub mod docklands_app;
 pub(crate) mod editor_tools;
 pub(crate) mod feature_window;
 pub mod item;
+pub mod live_portrait;
 pub mod menu_panel;
 pub mod mouse;
 pub mod object_icon;

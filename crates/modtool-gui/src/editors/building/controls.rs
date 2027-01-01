@@ -46,7 +46,10 @@ impl BuildingApp {
                 form.combo_select("$CBPARTICIPANTS", index);
                 self.show_participant(index);
             }
-            None => form.combo_clear_selection("$CBPARTICIPANTS"),
+            None => {
+                form.combo_clear_selection("$CBPARTICIPANTS");
+                self.live.borrow_mut().stop();
+            }
         }
         for (var, ticked) in REGION_VARS.iter().zip(model.regions) {
             form.set_checked(var, ticked);
@@ -224,9 +227,30 @@ impl BuildingApp {
         }
     }
 
+    /// The picture of a kind of residents: their still picture at once, and
+    /// from then on the game's portrait of them, alive, if it can be drawn.
     pub(super) fn show_participant(&self, index: usize) {
-        if let Some(participant) = PARTICIPANTS.get(index) {
-            (self.icons()).set_portrait(&self.form, "$BTPARTIMG", participant.image);
+        const VAR: &str = "$BTPARTIMG";
+        let Some(participant) = PARTICIPANTS.get(index) else {
+            return;
+        };
+        let portrait = participant.portrait.value();
+        let mut live = self.live.borrow_mut();
+        if live.shows(VAR, portrait) {
+            return;
+        }
+        let icons = self.icons();
+        icons.set_portrait(&self.form, VAR, participant.image);
+        let backdrop = |size| icons.blended(None, DEFAULT_BACKDROP, size);
+        let wanted = (portrait, participant.image);
+        live.show(&self.form, &self.resources, VAR, wanted, backdrop);
+    }
+
+    /// The next frame of the live portrait, or its still picture again.
+    pub(super) fn tick_portrait(&self) {
+        let still = self.live.borrow_mut().tick(&self.form);
+        if let Some(still) = still {
+            (self.icons()).set_portrait(&self.form, "$BTPARTIMG", still);
         }
     }
 

@@ -42,3 +42,14 @@ lto = "thin"
 codegen-units = 1
 # No path of the computer it was built on goes into the program.
 trim-paths = "all"
+
+# The viewer's crates unpack the game's files and work out every bone of a
+# portrait: unoptimised they take seconds where the program takes a moment.
+[profile.dev.package.anno_bridge]
+opt-level = 3
+[profile.dev.package.anno_files]
+opt-level = 3
+[profile.dev.package.anno_render]
+opt-level = 3
+[profile.dev.package.anno_portrait]
+opt-level = 3

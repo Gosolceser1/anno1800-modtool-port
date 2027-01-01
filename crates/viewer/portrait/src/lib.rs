@@ -14,7 +14,6 @@ use std::sync::Arc;
 use anno_files::animation::Animations;
 use anno_files::cfg::Node;
 use anno_files::clip::Clip;
-use anno_files::game::Game;
 use anno_files::material::{Alpha, Dye, Material};
 use anno_files::parts::{Kind, Part, Wish, parts};
 use anno_files::rdm;
@@ -31,6 +30,8 @@ pub mod canvas;
 pub mod context;
 pub mod lighting;
 
+/// The opened game, for callers that have no use for the viewer's other crates.
+pub use anno_files::game::Game;
 pub use cam::PortraitCam;
 pub use canvas::Canvas;
 pub use lighting::Lighting;

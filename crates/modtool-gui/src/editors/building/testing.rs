@@ -40,6 +40,19 @@ impl BuildingApp {
         self.picker_seam.picked = Some(guid.to_owned());
     }
 
+    /// The live portrait of the participant.
+    #[cfg(test)]
+    pub(crate) fn test_live(
+        &self,
+    ) -> std::cell::RefMut<'_, crate::editors::live_portrait::LivePortrait> {
+        self.live.borrow_mut()
+    }
+
+    /// What the editor's loop does for the live portrait each time round.
+    pub fn test_tick_portrait(&self) {
+        self.tick_portrait();
+    }
+
     pub fn test_select_participant(&mut self, index: usize) {
         self.form.combo_select("$CBPARTICIPANTS", index);
         self.handle_combo("$CBPARTICIPANTS");

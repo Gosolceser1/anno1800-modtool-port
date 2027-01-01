@@ -81,6 +81,10 @@ pub struct Canvas {
     /// middle of the top edge stays where it is, so that no head or hat is cut off; the sides and
     /// the bottom come in. Only with a game's camera (`camera`).
     pub zoom: f64,
+    /// The shape (width by height) of the picture that `zoom` and the game's camera are meant
+    /// for. A picture of another shape then shows the same from top to bottom and more or less at
+    /// its sides, so that a flat picture cuts no head off. None: the shape of the picture itself.
+    pub shape: Option<f64>,
     /// Whether `draw` waits for the card before it reads the pixels, so that `spent` tells drawing
     /// and reading apart. It makes nothing faster or slower as a whole.
     pub timed: bool,
@@ -116,6 +120,7 @@ impl Canvas {
             yaw: 0.0,
             fill: 0.9,
             zoom: 1.0,
+            shape: None,
             timed: false,
             spent: Spent::default(),
         })
@@ -215,7 +220,8 @@ impl Canvas {
             let distance = away.iter().map(|own| own * own).sum::<f64>().sqrt();
             // Its angle is the one from the left of the picture to its right.
             let zoom = self.zoom.clamp(0.01, 100.0);
-            let mut nearer = projection((0.5 * camera.fov).tan() * high / wide / zoom, distance);
+            let shape = self.shape.filter(|own| *own > 0.0).unwrap_or(wide / high);
+            let mut nearer = projection((0.5 * camera.fov).tan() / shape / zoom, distance);
             // Up by what the top edge would else lose.
             nearer[9] = zoom - 1.0;
             return (nearer, view);
