@@ -2,6 +2,7 @@
 //! Skipped without `MODTOOL_ASSETS_XML`.
 
 use modtool_core::asset_xml::{Document, NodeId};
+use modtool_core::modop_type;
 use modtool_gui::editors::building::{BuildingApp, BuildingKind};
 use modtool_gui::editors::item::ItemApp;
 use modtool_gui::editors::product::ProductApp;
@@ -103,14 +104,14 @@ fn again(
         }
         None => true,
     });
+    let second_object = format!("ModOp{}130248/", modop_type::ADD_NEXT_SIBLING);
     for lines in [&mut old, &mut new] {
         // No button and "Always active" are the same (48937); a second new object gets the
         // next free number.
         lines.retain(|line| {
             !line.ends_with("/ModToolTrigger=0;;;;;;;;")
                 && !line.ends_with("/ModToolTrigger=3;;;;;;;;")
-                && !(line.contains("ModOpaddnextSibling130248/")
-                    && line.contains("/Standard/GUID="))
+                && !(line.contains(&second_object) && line.contains("/Standard/GUID="))
         });
     }
     assert!(

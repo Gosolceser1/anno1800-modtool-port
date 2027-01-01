@@ -25,6 +25,7 @@ pub use manifest::{
 };
 pub use modop_type::{
     ADD, ADD_NEXT_SIBLING, ADD_PREV_SIBLING, ALL as MODOP_TYPES, MERGE, REMOVE, REPLACE,
-    is_canonical as is_canonical_modop_type, is_type as is_modop_type,
+    canonical as canonical_modop_type, is_canonical as is_canonical_modop_type,
+    is_type as is_modop_type, with_canonical_types as with_canonical_modop_types,
 };
 pub use path::{SafePathError, SafeRelativePath};

@@ -288,6 +288,157 @@ docs; the counts first.
   crates/modtool-gui/src/data/save_tools.rs:285: title: &translate(lang, "Multiple triggers found"),
 ```
 
+### `effects <FUNC | line> [--deep] [--depth N]`
+
+What a function does, in six blocks, every row with its line. A block that
+has no row is not printed; a function that has none at all gets `none` in
+words. A line number can stand for the name: it means the function around
+that line.
+
+| block | rows |
+|-------|------|
+| `FILES` | every file or folder the function reads, writes, copies, moves, deletes, lists, looks for, runs or opens in the browser, with the verb, the path, and the line as written |
+| `INI/TXT` | the lines it writes into a file through a handle or a file name (grouped by file), `IniWrite`/`IniRead`/`IniDelete` with section and key, registry reads and writes, and what a settings reader looks for (`looks for "lang_gui=" -> sets $G_LANG`) |
+| `GLOBALS` | globals it changes, by assignment or through a `ByRef` parameter, that some other function reads |
+| `SCREEN` | controls it changes (`SetData`, `SetState`, `SetImage`, `SetTip`, `Delete`, list rows), windows it makes, shows, hides or deletes, and how many controls of which kind it makes |
+| `ASKS` | every message and question: `MsgBox`, `InputBox`, the file dialogs, and the program's own dialogs (`YESNO`, `SHOWINFOMSG`, `QUICKCHOICE`, `GETUSERVALUE`, ...) with the text as written |
+| `OTHER` | what ends the program or reaches out of it: `Exit`, `ProcessClose`, `HotKeySet`, `AdlibRegister`/`AdlibUnRegister`, `GUIRegisterMsg`, `OnAutoItExitRegister`, `Opt`, `ClipPut`, `EnvSet`, `Send`, `MouseClick`, `Shutdown`, `DllCall` |
+
+After the blocks: `CALLS` (every function of the program it calls, with what
+that function does itself and under which condition the call stands), the
+totals, and how many of the functions below it do something.
+
+```
+> modtool_research effects CREATEMODTAG
+EFFECTS of CREATEMODTAG (69447-69461)
+FILES  2 rows: 1 write, 1 open xml
+  69448  write          <app>\new_mods\<$PACKAGE>\modtool.tag   [mode 2, erases what was there, no encoding flag]
+                        $HFILEOPEN = FileOpen(@ScriptDir & "\new_mods\" & $PACKAGE & "\modtool.tag", $FO_OVERWRITE)
+                        5 writes through $HFILEOPEN (69449-69457); closed 69460
+  69453  open xml       <app>\new_mods\<$PACKAGE>\data\config\export\main\asset\assets.xml
+                        Local $GUIDS_USED = _XMLGETVALUEFILE($FNAME, "//Standard/GUID")
+                        _XMLGETVALUEFILE gets it as $FILE and does:
+                          open xml 70559
+  read with: $FNAME from line 69452 (the line that gives it its value there)
+INI/TXT  5 rows
+  in <app>\new_mods\<$PACKAGE>\modtool.tag  (through $HFILEOPEN, opened 69448)
+  69449  [ModTool]
+  69450  <$MODTYPE>
+  69451  
+  69454  GUIDs used:
+  69457  <$GUIDS_USED[$T]>
+CALLS  1 function of the program, 384 more below them; what each does itself:
+  69453  _XMLGETVALUEFILE             FILES 3, ASKS 1; 385 functions below it   [always]
+totals: FILES 2, INI/TXT 5, GLOBALS 0, SCREEN 0, ASKS 0, OTHER 0
+```
+
+**Paths.** A path is put together from what the source fixes: texts,
+`@ScriptDir` (shown as `<app>`), constants, globals that no line writes again
+after their declaration or that have one assignment in the whole file
+(`$APPSOURCE`, `$GGTARGET`), and locals with one assignment that reaches the
+line. What is not fixed stays open in pointed brackets: `<$PACKAGE>` is the
+parameter, `<SORTER()>` a call, `<$X [in F]>` a variable of the called
+function `F`, `<$P [changed at 12]>` a parameter that line 12 may have
+changed before. `read with:` under the block says which value was taken from
+which line, so that it can be checked. Nothing is guessed: a variable with
+two assignments that can both reach the line stays open.
+
+**What a called function does with the path.** When a path, or a part of
+one, is handed to a function, the rows under `F gets it as $P and does:`
+list what `F` and the functions it calls do with that parameter, three calls
+deep, each with its line and the condition it stands under. Defaults of the
+`Func` line are filled in, and `If $P = Default Then $P = ...` is read as
+what it is. `through F, which gets X as $P:` heads the rows when the
+argument is only a part of several paths. That is how this shows up:
+
+```
+> modtool_research effects MODCLONE
+  57912  remove folder  through CREATEMODROOT, which gets <app>\new_mods as $FOLDER:
+                          remove folder 55976 of <app>\new_mods\<SORTER()><$MODNAME> [with all that is in it]
+  ...
+  57941  write          through CREATEMODTAG, which gets <$MODNAME> as $PACKAGE:
+                          write 69448 (5 writes, 69449-69457) of <app>\new_mods\<$MODNAME>\modtool.tag [mode 2, erases what was there, no encoding flag]
+```
+
+The mod is made in `new_mods\<SORTER()><$MODNAME>` and its tag file is
+written into `new_mods\<$MODNAME>`: line 57941 hands the name on without
+`SORTER()`, the three other calls of `CREATEMODTAG` (58135, 69237, 70234)
+with it.
+
+**XML documents.** The XML library of the original keeps one open document.
+`_XMLFILEOPEN(file)` opens it, and the calls that change it
+(`_XMLCREATECHILDNODE`, `_XMLDELETENODE`, ...) save it at once. Each such
+call is counted under the `open xml` row of the file that is open at that
+line (`4 changes saved into it (59230-59235)`); before the first open of
+the function it is `the XML document that is open when this function is
+called`. `_XMLCREATEFILE` writes a file but does not set the name of the
+open document: changes after it, without an `_XMLFILEOPEN`, are listed as
+saved `under the name of the file opened before`.
+
+**Globals.** Only globals that another function reads are rows; the others
+are counted in `left out:`. A global that takes a window or a control made
+here stands in `SCREEN`.
+
+**Screen.** `-1` is resolved to the control made last, a global to the
+control it holds with kind, text and maker (`[Button T("Go"), made 96 in
+BUILD]`). A global that never gets a control says so (`[no control: this
+global is only ever 0 (39671)]`): such a line does nothing. Calls that only
+style what was made (font, colour, size) or hold back drawing are counted,
+not listed.
+
+**Asks.** `says` is a message, `asks` a question whose answer the function
+uses, `may show` a message inside a library function that the call can
+reach (conditions that the arguments of the call rule out are left away).
+For `MsgBox` the flag is spelled out (`flag 4097: buttons OK (1), Cancel
+(2), system modal`; the numbers are what `MsgBox` returns). For a question
+the lines that test the answer follow, each with the lines its branch runs
+and where the other answers go on, and for a dialog of the program the
+values it can give back with the Case that gives each:
+
+```
+> modtool_research effects ASKOVERWRITE
+ASKS  1 row
+  61279  asks  YESNO  text of a Label: "Mod exists. Overwrite?" (GUI_TRANSLATE)
+                the answer is kept in $CANCEL_JOB
+                  61281: If $CANCEL_JOB = $ANSYES Then  -> 61282-61286; otherwise: on at 61287
+                  61288: Return $CANCEL_JOB
+  YESNO (55523-55645) gives back:
+    0    at 55527; 55603 under `If ISPRESSED("1b") Then`; 55630 under `Case $GUI_EVENT_SECONDARYUP, $_CANCEL` [$_CANCEL: Button via _GUICTRLCREATEBUTTONTIP]
+    1    at 55608 under `ElseIf ISPRESSED("0d") Then`; ...; 55633 under `Case $_YES` [$_YES: Button via _GUICTRLCREATEBUTTONTIP]
+    2    at 55623 under `ElseIf ISPRESSED("4e") Then`; 55636 under `Case $_NO` [$_NO: Button via _GUICTRLCREATEBUTTONTIP]
+```
+
+The translation call around a text (`GT`, `GUI_TRANSLATE`) is taken off and
+named behind it.
+
+**`--deep`** prints the same for every function the function calls, to the
+end, each once, indented by depth, under a line that says where the call
+stands: `[always]`, ``[under 61278 `If ...`]``, `[after Then, in the same line]`,
+`[in the loop of L ..., which may run no time]`, with `again at L` for
+further calls and `line L may leave first` when a `Return` or `Exit` stands
+before it. The last line sums the blocks of all functions shown; what a
+called function does with an argument counts once, where it is done.
+**`--depth N`** goes N calls deep and names what it did not walk into. Every dialog of the original reaches
+about 385 functions through its keyboard check, so `--deep` on a function
+that shows one is long: `--depth 1` or `2` is the usual choice.
+
+`effects --dialogs` lists the functions the ASKS block reads as a message or
+a question: the ones that show a parameter in a window of their own (or
+hand it to such a function) and wait, with what they give back.
+
+What it does not do:
+
+* Follow a path through a called function by anything but the parameter's
+  name: a function that takes a path apart (`_PATHSPLIT`) and builds
+  another from the parts shows the new path with open parts.
+* Judge conditions. A row under `If` says so; whether the condition can be
+  true is not decided, apart from the defaults of library functions.
+* Follow a value through a global that is assigned more than once, or
+  through an array element.
+* Know a library function it has no table row for: the file, screen and
+  message built-ins of AutoIt and the UDF functions the original uses are
+  listed in `src/effects.rs`; an unknown library call is not a row.
+
 ### `idle [FUNC]`
 
 The message loops of the original read `GUIGetMsg`, which gives 0 when nothing
@@ -385,6 +536,8 @@ Remembers where the original is, for later runs from any folder.
   name.
 * `cover` and `cites` read comments. They say nothing about the code under
   the comment.
+* `effects` reads what a function can do, not what it does on a given run:
+  see the list under `effects`.
 
 ## Tests
 
@@ -393,8 +546,9 @@ cargo test --offline -p modtool-research
 ```
 
 The parser, the ModOp table, the citation scanner, the message-loop reading
-(`idle`, `at`), the `ByRef` writers and the dumps are tested on small sources
-written for the tests. One test checks facts of the real original
-(function ranges, the first line of the own code, that `If`/`For`/`Select`
-blocks pair up in all 3,469 functions); it is skipped on a machine that does
-not have the file.
+(`idle`, `at`), the `ByRef` writers, the dumps, the value and path reading
+and `effects` are tested on small sources written for the tests. Two tests
+check facts of the real original (function ranges, the first line of the own
+code, that `If`/`For`/`Select` blocks pair up in all 3,469 functions; known
+rows of `effects` for eight functions); they are skipped on a machine that
+does not have the file.

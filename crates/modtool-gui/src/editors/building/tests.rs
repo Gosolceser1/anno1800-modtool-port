@@ -997,6 +997,34 @@ fn chain_fixture() -> BuildingFixture {
     fixture
 }
 
+/// 668 is "TreePlanter_GGJ_TEST" of the game, listed in `res\unsupported.guid`.
+#[test]
+fn an_unsupported_test_building_is_no_maker() {
+    let fixture = chain_fixture();
+    let assets = fs::read_to_string(&fixture.assets).unwrap();
+    let planter = assets
+        .split("<Asset>")
+        .find(|asset| asset.contains("<GUID>1010266</GUID>"))
+        .map(|asset| format!("<Asset>{}", asset.replace("1010266", "668")))
+        .expect("the fixture's factory");
+    let planter = planter.split("</Assets>").next().unwrap().to_owned();
+    fs::write(
+        &fixture.assets,
+        assets.replace("</Assets>", &format!("{planter}</Assets>")),
+    )
+    .unwrap();
+    let mut app = load_building_app(&fixture, BuildingKind::Factory, "1010304");
+    assert!(
+        !app.resources.compatibility().is_compatible("668"),
+        "the list of unsupported objects is read"
+    );
+    let index = app.chain_index().expect("the lists of makers");
+    let makers: Vec<&String> = index.outputs.values().flatten().collect();
+    assert!(makers.iter().any(|maker| *maker == "1010266"), "{makers:?}");
+    assert!(makers.iter().all(|maker| *maker != "668"), "{makers:?}");
+    assert!(!index.inputs.contains_key("668"));
+}
+
 #[test]
 fn the_production_chain_follows_input_choice_and_region() {
     let fixture = chain_fixture();
@@ -1137,8 +1165,12 @@ fn a_cloned_field_becomes_a_mod_and_the_field_of_the_farm() {
     assert!(xml.contains(&format!("<GUID>{guid}</GUID>")), "{xml}");
     assert!(xml.contains("Moderate;Colony01;Africa;Arctic"));
     assert!(xml.contains("<RequiresIrrigation>0</RequiresIrrigation>"));
+    // CREATEMODTAG (69447): the type and the numbers of the mod's objects.
     let tag = fs::read_to_string(folder.join("modtool.tag")).unwrap();
-    assert!(tag.contains("Farm Field"), "{tag}");
+    assert_eq!(
+        tag,
+        format!("[ModTool]\r\nFarm Field\r\n\r\nGUIDs used:\r\n{guid}\r\n")
+    );
     assert!(app.clone_farm_field(&files, "5", "X").is_err());
 }
 

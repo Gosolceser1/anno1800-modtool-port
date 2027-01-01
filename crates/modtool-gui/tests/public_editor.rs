@@ -150,11 +150,26 @@ fn loads_changes_and_saves_buildings() {
         "<SocketScopeRadiusOverlapCategory>none</SocketScopeRadiusOverlapCategory>",
         "<ForwardEffectRange>25</ForwardEffectRange>",
         "<Name>Our Union</Name>",
-        "GUID=\"193400\"",
-        "193400</ModToolEffectList>",
     ] {
         assert!(xml.replace('\'', "\"").contains(part), "{part}\n{xml}");
     }
+    // The building is put into the chosen pool. Pools that get the same content share one
+    // operation with a list of GUIDs, so the pool may stand among others the building has
+    // from the files of the program.
+    let doc = Document::parse(&xml).expect("well-formed export");
+    let names =
+        |text: &str, separator: char| text.split(separator).any(|one| one.trim() == "193400");
+    let put_in = doc.descendants_named(doc.root(), "ModOp").any(|op| {
+        let to_pool = doc
+            .attr(op, "Path")
+            .is_some_and(|path| path.ends_with("EffectTargetGUIDs"));
+        to_pool && doc.attr(op, "GUID").is_some_and(|guids| names(&guids, ','))
+    });
+    assert!(put_in, "{xml}");
+    let listed = doc
+        .descendants_named(doc.root(), "ModToolEffectList")
+        .any(|list| names(&doc.text_content(list).unwrap_or_default(), ';'));
+    assert!(listed, "{xml}");
     let text_guid = app.test_form().text("$IGUID_D");
     assert_ne!(text_guid, "118031");
     export(&mut app, &file);

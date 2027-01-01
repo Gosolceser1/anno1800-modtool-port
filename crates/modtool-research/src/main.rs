@@ -9,6 +9,8 @@ macro_rules! w {
 mod au3;
 mod cmd;
 mod dump;
+mod effects;
+mod expr;
 mod flow;
 mod loops;
 mod modops;
@@ -51,6 +53,20 @@ modtool_research - look things up in the decompiled original and in the port
                            modtool_research cites --bad
   where <text>           the same text in the original, the port and the docs
                            modtool_research where Multiple triggers found
+  effects <FUNC|line> [--deep] [--depth N]
+                         what a function does, each row with its line: FILES (with the path
+                         as far as constants and never-rewritten globals fix it), INI/TXT
+                         (lines written into a file, settings, registry), GLOBALS it changes
+                         that another function reads, SCREEN (controls and windows changed),
+                         ASKS (messages and questions, with the branch each answer takes),
+                         OTHER (ends the program, timers, hotkeys, other programs); then the
+                         functions it calls and the totals, or `none` in words. --deep: the
+                         same for every function it calls, to the end, each once; --depth N:
+                         N calls deep
+                           modtool_research effects ASKOVERWRITE
+                           modtool_research effects SAVESHIPYARDS --depth 1
+  effects --dialogs      the functions that `effects` reads as a message or a question:
+                         they show a text of their caller in a window and wait
   idle [FUNC]            Cases that are true when the message is 0 (nothing happened): they
                          compare the message with a global that never gets a value; with the
                          handler, whether message 0 gets there, and the Cases it starves
@@ -349,6 +365,24 @@ fn run(cx: &Ctx, command: &str, mut args: Vec<String>, out: &mut String) -> Resu
         "idle" => loops::idle(cx, args.first().map(String::as_str), out),
         "at" => loops::at(cx, &need(&args, "a line number")?, out),
         "dump" => dump::dump(cx, &need(&args, &format!("one of: {}", dump::KINDS))?, out)?,
+        "effects" => {
+            let mut opts = effects::Opts {
+                deep: flag(&mut args, "--deep"),
+                dialogs: flag(&mut args, "--dialogs"),
+                depth: None,
+            };
+            if let Some(at) = args.iter().position(|a| a == "--depth") {
+                let n = args.get(at + 1).and_then(|n| n.parse().ok());
+                opts.depth = Some(n.ok_or("--depth needs a number")?);
+                args.drain(at..at + 2);
+            }
+            let name = if opts.dialogs {
+                String::new()
+            } else {
+                need(&args, "a function name or a line number")?
+            };
+            effects::effects(cx, &name, &opts, out)
+        }
         other => {
             return Err(format!(
                 "unknown command `{other}`; see `modtool_research help`"
@@ -365,6 +399,23 @@ mod tests {
     /// A context around a piece of AutoIt text, without a port.
     pub(crate) fn ctx(src: &str) -> Ctx {
         Ctx::new(Index::parse(src), None, None)
+    }
+
+    /// The real original, when it is on this machine and is the decode the
+    /// known answers of the tests were read from.
+    pub(crate) fn real() -> Option<Ctx> {
+        let root = find_root(None);
+        let Ok((path, _)) = locate_source(None, root.as_deref()) else {
+            eprintln!("skipped: the original is not on this machine");
+            return None;
+        };
+        let bytes = std::fs::read(&path).ok()?;
+        let ix = Index::parse(&String::from_utf8_lossy(&bytes));
+        if ix.last_line() != 78572 {
+            eprintln!("skipped: {} is another decode", path.display());
+            return None;
+        }
+        Some(Ctx::new(ix, root, None))
     }
 
     #[test]

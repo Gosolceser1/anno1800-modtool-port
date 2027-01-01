@@ -269,8 +269,10 @@ pub fn write_trigger_mod(template: &Path, target: &Path, guids: &[String]) -> Re
         .iter()
         .map(|guid| format!("<Item><Asset>{guid}</Asset></Item>\r\n"))
         .collect();
-    fs::write(&file, xml.replace(END, &(items + END)))
-        .map_err(|error| format!("cannot write {}: {error}", file.display()))
+    let xml = xml.replace(END, &(items + END));
+    // Whatever the shipped template says, the types get the documented spelling.
+    let xml = modtool_core::modop_type::with_canonical_types(&xml).unwrap_or(xml);
+    fs::write(&file, xml).map_err(|error| format!("cannot write {}: {error}", file.display()))
 }
 
 /// Run the window above `parent`.

@@ -3,7 +3,7 @@
 //! `merge` (exact case).
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use modtool_core::asset_xml::Document;
 use modtool_core::modop_type::ALL;
@@ -343,38 +343,4 @@ fn fertility_and_translation_writers_emit_only_canonical_types() {
         &[("1400000002".to_owned(), "1010017".to_owned())],
     );
     assert_canonical_types("product_list_modops", &product);
-}
-
-fn workspace_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .ancestors()
-        .nth(2)
-        .expect("workspace root")
-        .to_path_buf()
-}
-
-fn res_dir() -> Option<PathBuf> {
-    let res = workspace_root().join("ModTool_5.5/ModTool/res");
-    if res.is_dir() {
-        return Some(res);
-    }
-    let dir = std::env::var_os("MODTOOL_DIR")?;
-    let res = PathBuf::from(dir).join("res");
-    res.is_dir().then_some(res)
-}
-
-#[test]
-fn templates_in_res_have_only_canonical_types() {
-    let Some(res) = res_dir() else {
-        eprintln!("SKIP: no res folder (set MODTOOL_DIR or the bundled app tree)");
-        return;
-    };
-    for relative in [
-        "chain_add.xml",
-        "chain_replace.xml",
-        "ModToolLogo/data/config/export/main/asset/assets.xml",
-        "zzzTrigger/data/config/export/main/asset/assets.xml",
-    ] {
-        assert_file_canonical(relative, &res.join(relative));
-    }
 }

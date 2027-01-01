@@ -39,6 +39,9 @@ impl BuildingApp {
                     }
                 }
             }
+            // MODCHECKCOMPATIBILITY (44680): what the tool does not support makes nothing.
+            let compatible = self.resources.compatibility();
+            index.keep_supported(|guid| compatible.is_compatible(guid));
             self.chain_index = Some(index);
         }
         self.chain_index.as_ref()
