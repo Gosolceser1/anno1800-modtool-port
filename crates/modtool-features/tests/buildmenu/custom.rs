@@ -494,3 +494,94 @@ fn unhook_menu_removes_the_whole_line_and_ten_unhooks_restore_the_start() {
     }
     assert_eq!(std::fs::read_to_string(&menu_path).unwrap(), empty);
 }
+
+type ModOpFact = (Option<String>, Option<String>, Option<String>, String);
+
+fn modop_facts(xml: &str) -> Vec<ModOpFact> {
+    let doc = Document::parse(xml).expect("parse XML");
+    doc.descendants_named(doc.root(), "ModOp")
+        .map(|modop| {
+            let guid = doc.attr(modop, "GUID").map(|value| value.into_owned());
+            let op_type = doc.attr(modop, "Type").map(|value| value.into_owned());
+            let path = doc.attr(modop, "Path").map(|value| value.into_owned());
+            let inner: String = doc
+                .children(modop)
+                .map(|child| doc.subtree_to_string(child))
+                .collect();
+            (guid, op_type, path, inner)
+        })
+        .collect()
+}
+
+#[test]
+fn unhook_menu_ignores_modop_text_in_comment_cdata_and_attribute() {
+    let temp = tempfile::TempDir::new().unwrap();
+    let layout = temp_layout(&temp);
+    let menu_path = layout.custom_assets_path(CustomAssetKind::Menu);
+    let xml = "<ModOps>\n  <!-- <ModOp GUID=\"10\" Type=\"add\" Path=\"/fake1\"/> -->\n  <![CDATA[<ModOp GUID=\"10\" Type=\"add\" Path=\"/fake2\"/>]]>\n  <Other Note=\"<ModOp GUID='10' Type='add' Path='/fake3'>\" />\n  <ModOp GUID=\"10\" Type=\"add\" Path=\"/Values\"><Item><Building>999</Building></Item></ModOp>\n  <ModOp GUID=\"20\" Type=\"add\" Path=\"/Values\"><Item><Building>999</Building></Item></ModOp>\n</ModOps>\n";
+    write_file(&menu_path, xml);
+    let report = unhook_menu(&menu_path, "999", Some("10")).unwrap();
+    assert_eq!(report.removed, 1);
+    assert!(report.changed);
+    let after = std::fs::read_to_string(&menu_path).unwrap();
+    let expected = xml.replace(
+        "  <ModOp GUID=\"10\" Type=\"add\" Path=\"/Values\"><Item><Building>999</Building></Item></ModOp>\n",
+        "",
+    );
+    assert_eq!(modop_facts(&after), modop_facts(&expected));
+    assert_eq!(after, expected);
+    assert!(after.contains("<!-- <ModOp GUID=\"10\" Type=\"add\" Path=\"/fake1\"/> -->"));
+    assert!(after.contains("<![CDATA[<ModOp GUID=\"10\" Type=\"add\" Path=\"/fake2\"/>]]>"));
+    assert!(after.contains("<Other Note=\"<ModOp GUID='10' Type='add' Path='/fake3'>\" />"));
+}
+
+#[test]
+fn unhook_menu_unclosed_element_before_modop_still_removes_the_right_one() {
+    let temp = tempfile::TempDir::new().unwrap();
+    let layout = temp_layout(&temp);
+    let menu_path = layout.custom_assets_path(CustomAssetKind::Menu);
+    let xml = "<ModOps><Broken><ModOp GUID=\"10\" Type=\"add\" Path=\"/Values\"><Item><Building>999</Building></Item></ModOp><ModOp GUID=\"20\" Type=\"add\" Path=\"/Values\"><Item><Building>999</Building></Item></ModOp></ModOps>";
+    write_file(&menu_path, xml);
+    let report = unhook_menu(&menu_path, "999", Some("10")).unwrap();
+    assert_eq!(report.removed, 1);
+    let after = std::fs::read_to_string(&menu_path).unwrap();
+    let expected = xml.replace(
+        "<ModOp GUID=\"10\" Type=\"add\" Path=\"/Values\"><Item><Building>999</Building></Item></ModOp>",
+        "",
+    );
+    assert_eq!(modop_facts(&after), modop_facts(&expected));
+    assert_eq!(after, expected);
+}
+
+#[test]
+fn unhook_menu_nested_modop_removes_only_the_decided_operation() {
+    let temp = tempfile::TempDir::new().unwrap();
+    let layout = temp_layout(&temp);
+    let menu_path = layout.custom_assets_path(CustomAssetKind::Menu);
+    let xml = "<ModOps>\n  <ModOp GUID=\"10\" Type=\"add\" Path=\"/Outer\">\n    <Item><Building>999</Building></Item>\n    <ModOp GUID=\"11\" Type=\"add\" Path=\"/Inner\"><Item><Building>888</Building></Item></ModOp>\n  </ModOp>\n  <ModOp GUID=\"20\" Type=\"add\" Path=\"/Values\"><Item><Building>999</Building></Item></ModOp>\n</ModOps>\n";
+    write_file(&menu_path, xml);
+    let report = unhook_menu(&menu_path, "999", Some("10")).unwrap();
+    assert_eq!(report.removed, 1);
+    let after = std::fs::read_to_string(&menu_path).unwrap();
+    let expected = "<ModOps>\n  <ModOp GUID=\"20\" Type=\"add\" Path=\"/Values\"><Item><Building>999</Building></Item></ModOp>\n</ModOps>\n";
+    assert_eq!(modop_facts(&after), modop_facts(expected));
+    assert_eq!(after, expected);
+}
+
+#[test]
+fn unhook_menu_uses_document_route_when_the_operation_has_no_whole_span() {
+    let temp = tempfile::TempDir::new().unwrap();
+    let layout = temp_layout(&temp);
+    let menu_path = layout.custom_assets_path(CustomAssetKind::Menu);
+    let xml = "<ModOps><ModOp GUID=\"10\" Type=\"add\" Path=\"/Values\"><Item><Building>999</Building></Item></><ModOp GUID=\"20\" Type=\"add\" Path=\"/Values\"/></ModOps>";
+    write_file(&menu_path, xml);
+    let report = unhook_menu(&menu_path, "999", Some("10")).unwrap();
+    assert_eq!(report.removed, 1);
+    assert!(report.changed);
+    let after = std::fs::read_to_string(&menu_path).unwrap();
+    let facts = modop_facts(&after);
+    assert_eq!(facts.len(), 1, "{after}");
+    assert_eq!(facts[0].0.as_deref(), Some("20"));
+    assert_eq!(facts[0].1.as_deref(), Some("add"));
+    assert_eq!(facts[0].2.as_deref(), Some("/Values"));
+}

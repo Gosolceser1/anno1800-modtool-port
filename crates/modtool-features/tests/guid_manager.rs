@@ -663,3 +663,75 @@ fn change_mod_guid_keeps_ansi_and_utf16_encoding_and_bytes() {
         }
     }
 }
+
+type RenameModOpFact = (Option<String>, Option<String>, Option<String>, String);
+
+fn rename_modop_facts(xml: &str) -> Vec<RenameModOpFact> {
+    let document = modtool_core::asset_xml::Document::parse(xml).expect("parse XML");
+    document
+        .descendants_named(document.root(), "ModOp")
+        .map(|modop| {
+            let guid = document.attr(modop, "GUID").map(|value| value.into_owned());
+            let op_type = document.attr(modop, "Type").map(|value| value.into_owned());
+            let path = document.attr(modop, "Path").map(|value| value.into_owned());
+            let inner: String = document
+                .children(modop)
+                .map(|child| document.subtree_to_string(child))
+                .collect();
+            (guid, op_type, path, inner)
+        })
+        .collect()
+}
+
+#[test]
+fn guid_rename_ignores_modop_text_in_comment_cdata_and_attribute() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("_Edges");
+    let xml = "<ModOps>\n  <!-- <ModOp GUID=\"14000,14001\" Type=\"add\" Path=\"/fake1\"/> -->\n  <![CDATA[<ModOp GUID=\"14000,14001\" Type=\"add\" Path=\"/fake2\"/>]]>\n  <Other Note=\"<ModOp GUID='14000,14001' Type='add' Path='/fake3'>\" />\n  <ModOp GUID=\"14000,14001\" Type=\"add\" Path=\"/Values\"><Value>14000</Value></ModOp>\n</ModOps>\n";
+    write(&folder.join(ASSETS), xml);
+    assert_eq!(change_mod_guid(&folder, 14000, 99999).unwrap(), 2);
+    let after = read(&folder.join(ASSETS));
+    let expected = xml
+        .replace(
+            "<ModOp GUID=\"14000,14001\" Type=\"add\" Path=\"/Values\">",
+            "<ModOp GUID=\"99999,14001\" Type=\"add\" Path=\"/Values\">",
+        )
+        .replace("<Value>14000</Value>", "<Value>99999</Value>");
+    assert_eq!(rename_modop_facts(&after), rename_modop_facts(&expected));
+    assert_eq!(after, expected);
+    assert!(after.contains("<!-- <ModOp GUID=\"14000,14001\" Type=\"add\" Path=\"/fake1\"/> -->"));
+    assert!(
+        after.contains("<![CDATA[<ModOp GUID=\"14000,14001\" Type=\"add\" Path=\"/fake2\"/>]]>")
+    );
+    assert!(
+        after.contains("<Other Note=\"<ModOp GUID='14000,14001' Type='add' Path='/fake3'>\" />")
+    );
+}
+
+#[test]
+fn guid_rename_unclosed_element_before_modop_keeps_other_bytes() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("_Unclosed");
+    let xml = "<ModOps><Broken><ModOp GUID=\"14000,14001\" Type=\"add\" Path=\"/Values\"><Item><Building>1</Building></Item></ModOp></ModOps>";
+    write(&folder.join(ASSETS), xml);
+    assert_eq!(change_mod_guid(&folder, 14000, 99999).unwrap(), 1);
+    let after = read(&folder.join(ASSETS));
+    let expected = xml.replace("GUID=\"14000,14001\"", "GUID=\"99999,14001\"");
+    assert_eq!(rename_modop_facts(&after), rename_modop_facts(&expected));
+    assert_eq!(after, expected);
+}
+
+#[test]
+fn guid_rename_nested_modop_updates_every_listed_attribute() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("_Nested");
+    let xml = "<ModOps><ModOp GUID=\"14000,14001\" Type=\"add\" Path=\"/Outer\"><Item><ModOp GUID=\"14000,14002\" Type=\"add\" Path=\"/Inner\"><Item><Building>2</Building></Item></ModOp></Item></ModOp></ModOps>";
+    write(&folder.join(ASSETS), xml);
+    assert_eq!(change_mod_guid(&folder, 14000, 99999).unwrap(), 2);
+    let after = read(&folder.join(ASSETS));
+    let expected = xml
+        .replace("GUID=\"14000,14001\"", "GUID=\"99999,14001\"")
+        .replace("GUID=\"14000,14002\"", "GUID=\"99999,14002\"");
+    assert_eq!(rename_modop_facts(&after), rename_modop_facts(&expected));
+    assert_eq!(after, expected);
+}

@@ -358,8 +358,8 @@ pub fn unhook_menu(
     if mod_guid.is_empty() || !menu_xml.exists() {
         return Ok(UnhookReport::default());
     }
-    let doc = parse_document(menu_xml)?;
-    let mut edits = Vec::new();
+    let mut doc = parse_document(menu_xml)?;
+    let mut ops = Vec::new();
     let mut removed = 0usize;
     for modop in doc.descendants_named(doc.root(), "ModOp") {
         let references_mod = modop_item_buildings(&doc, modop)
@@ -391,13 +391,74 @@ pub fn unhook_menu(
                 }
             }
         }
-        edits.push(edit);
+        ops.push((modop, edit));
     }
-    let changed = edits.iter().any(|edit| !matches!(edit, ModOpEdit::Keep));
+    let changed = ops.iter().any(|(_, edit)| !matches!(edit, ModOpEdit::Keep));
     if changed {
-        let new_text = apply_modop_edits(doc.source(), &edits);
-        let encoded = doc.encode_text(&new_text);
-        fs::write(menu_xml, encoded).map_err(|source| BuildMenuError::Io {
+        let mut span_edits: Vec<(usize, usize, String)> = Vec::new();
+        let mut removed_by_span = vec![false; ops.len()];
+        let mut fallback = Vec::new();
+        for (index, (modop, edit)) in ops.iter().enumerate() {
+            match edit {
+                ModOpEdit::Keep => {}
+                ModOpEdit::Remove => {
+                    if let Some(span) = doc.element_source_span(*modop) {
+                        let (start, end) =
+                            standalone_line_span(doc.source().as_bytes(), span.start, span.end);
+                        span_edits.push((start, end, String::new()));
+                        removed_by_span[index] = true;
+                    } else {
+                        fallback.push(index);
+                    }
+                }
+                ModOpEdit::RewriteGuid(value) => {
+                    if let Some(span) = doc.attr_value_source_span(*modop, "GUID") {
+                        span_edits.push((span.start, span.end, value.clone()));
+                    } else {
+                        fallback.push(index);
+                    }
+                }
+            }
+        }
+        let bytes = if fallback.is_empty() {
+            let new_text = apply_source_edits(doc.source(), &span_edits);
+            doc.encode_text(&new_text)
+        } else {
+            // Operations without a whole span take the Document route, while
+            // the operations that had spans keep their exact source edits.
+            let new_text = apply_source_edits(doc.source(), &span_edits);
+            let encoded = doc.encode_text(&new_text);
+            let mut next = Document::parse_bytes(&encoded)?;
+            let next_modops: Vec<NodeId> = next.descendants_named(next.root(), "ModOp").collect();
+            let expected = ops.len() - removed_by_span.iter().filter(|gone| **gone).count();
+            if next_modops.len() == expected {
+                for index in fallback {
+                    let target = (0..index)
+                        .filter(|earlier| !removed_by_span[*earlier])
+                        .count();
+                    match &ops[index].1 {
+                        ModOpEdit::Keep => {}
+                        ModOpEdit::Remove => next.remove(next_modops[target])?,
+                        ModOpEdit::RewriteGuid(value) => {
+                            next.set_attr(next_modops[target], "GUID", value)?;
+                        }
+                    }
+                }
+                next.to_bytes()
+            } else {
+                for (modop, edit) in ops {
+                    match edit {
+                        ModOpEdit::Keep => {}
+                        ModOpEdit::Remove => doc.remove(modop)?,
+                        ModOpEdit::RewriteGuid(value) => {
+                            doc.set_attr(modop, "GUID", &value)?;
+                        }
+                    }
+                }
+                doc.to_bytes()
+            }
+        };
+        fs::write(menu_xml, bytes).map_err(|source| BuildMenuError::Io {
             path: menu_xml.to_path_buf(),
             source,
         })?;
@@ -411,80 +472,20 @@ enum ModOpEdit {
     RewriteGuid(String),
 }
 
-/// Apply per-`ModOp` edits to the raw text, leaving every byte not named by
-/// an edit untouched.
-fn apply_modop_edits(text: &str, edits: &[ModOpEdit]) -> String {
-    let bytes = text.as_bytes();
-    let len = bytes.len();
-    let mut spans: Vec<(usize, usize, String)> = Vec::new();
-    let mut op_index = 0usize;
-    let mut i = 0usize;
-    while i < len {
-        if bytes[i] == b'<' {
-            if bytes[i..].starts_with(b"<!--") {
-                i = skip_after(bytes, i + 4, b"-->");
-                continue;
-            }
-            if bytes[i..].starts_with(b"<![CDATA[") {
-                i = skip_after(bytes, i + 9, b"]]>");
-                continue;
-            }
-            if bytes[i..].starts_with(b"<?") {
-                i = skip_after(bytes, i + 2, b"?>");
-                continue;
-            }
-            if bytes[i..].starts_with(b"<!") {
-                i = skip_after(bytes, i + 2, b">");
-                continue;
-            }
-            if i + 1 < len && bytes[i + 1] == b'/' {
-                i = skip_after(bytes, i + 2, b">");
-                continue;
-            }
-            let tag_start = i;
-            i += 1;
-            let name_start = i;
-            while i < len && !bytes[i].is_ascii_whitespace() && !matches!(bytes[i], b'>' | b'/') {
-                i += 1;
-            }
-            let name = &bytes[name_start..i];
-            let (tag_end, self_closing, guid_span) = scan_start_tag(bytes, i);
-            i = tag_end;
-            if name == b"ModOp" {
-                let edit = edits.get(op_index).unwrap_or(&ModOpEdit::Keep);
-                op_index += 1;
-                match edit {
-                    ModOpEdit::Keep => {}
-                    ModOpEdit::RewriteGuid(value) => {
-                        if let Some((start, end)) = guid_span {
-                            spans.push((start, end, value.clone()));
-                        }
-                    }
-                    ModOpEdit::Remove => {
-                        let element_end = if self_closing {
-                            tag_end
-                        } else {
-                            modop_element_end(bytes, tag_end)
-                        };
-                        let (start, remove_end) =
-                            standalone_line_span(bytes, tag_start, element_end);
-                        spans.push((start, remove_end, String::new()));
-                        i = element_end;
-                    }
-                }
-            }
+/// Apply non-overlapping source edits (start, end, replacement), leaving every
+/// byte outside them untouched.
+fn apply_source_edits(text: &str, edits: &[(usize, usize, String)]) -> String {
+    let mut sorted: Vec<&(usize, usize, String)> = edits.iter().collect();
+    sorted.sort_by_key(|edit| edit.0);
+    let mut out = String::with_capacity(text.len());
+    let mut last = 0usize;
+    for (start, end, replacement) in sorted {
+        if *start < last || *end > text.len() || *start > *end {
             continue;
         }
-        i += 1;
-    }
-    let mut out = String::with_capacity(len);
-    let mut last = 0usize;
-    for (start, end, replacement) in spans {
-        if start >= last && end <= len {
-            out.push_str(&text[last..start]);
-            out.push_str(&replacement);
-            last = end;
-        }
+        out.push_str(&text[last..*start]);
+        out.push_str(replacement);
+        last = *end;
     }
     out.push_str(&text[last..]);
     out
@@ -515,95 +516,6 @@ fn standalone_line_span(bytes: &[u8], start: usize, end: usize) -> (usize, usize
         return (line_start, after);
     }
     (start, end)
-}
-
-fn skip_after(bytes: &[u8], from: usize, marker: &[u8]) -> usize {
-    let len = bytes.len();
-    let mut i = from;
-    while i < len && !bytes[i..].starts_with(marker) {
-        i += 1;
-    }
-    (i + marker.len()).min(len)
-}
-
-/// Scan a start tag beginning at `from` (just after its name): returns the
-/// position after `>`, whether it is self-closing, and the value span of its
-/// `GUID` attribute when present.
-fn scan_start_tag(bytes: &[u8], from: usize) -> (usize, bool, Option<(usize, usize)>) {
-    let len = bytes.len();
-    let mut i = from;
-    let mut guid_span = None;
-    while i < len {
-        while i < len && bytes[i].is_ascii_whitespace() {
-            i += 1;
-        }
-        if i >= len {
-            return (len, false, guid_span);
-        }
-        if bytes[i] == b'>' {
-            return (i + 1, false, guid_span);
-        }
-        if bytes[i] == b'/' && i + 1 < len && bytes[i + 1] == b'>' {
-            return (i + 2, true, guid_span);
-        }
-        let name_start = i;
-        while i < len && !bytes[i].is_ascii_whitespace() && !matches!(bytes[i], b'=' | b'>' | b'/')
-        {
-            i += 1;
-        }
-        if i == name_start {
-            i += 1;
-            continue;
-        }
-        let name = &bytes[name_start..i];
-        while i < len && bytes[i].is_ascii_whitespace() {
-            i += 1;
-        }
-        if i >= len || bytes[i] != b'=' {
-            continue;
-        }
-        i += 1;
-        while i < len && bytes[i].is_ascii_whitespace() {
-            i += 1;
-        }
-        if i >= len || (bytes[i] != b'"' && bytes[i] != b'\'') {
-            continue;
-        }
-        let quote = bytes[i];
-        let value_start = i + 1;
-        i = value_start;
-        while i < len && bytes[i] != quote {
-            i += 1;
-        }
-        if i >= len {
-            return (len, false, guid_span);
-        }
-        if name == b"GUID" {
-            guid_span = Some((value_start, i));
-        }
-        i += 1;
-    }
-    (len, false, guid_span)
-}
-
-fn modop_element_end(bytes: &[u8], from: usize) -> usize {
-    let len = bytes.len();
-    let mut i = from;
-    while i < len {
-        if bytes[i..].starts_with(b"<!--") {
-            i = skip_after(bytes, i + 4, b"-->");
-            continue;
-        }
-        if bytes[i..].starts_with(b"<![CDATA[") {
-            i = skip_after(bytes, i + 9, b"]]>");
-            continue;
-        }
-        if bytes[i..].starts_with(b"</ModOp") {
-            return skip_after(bytes, i + 7, b">");
-        }
-        i += 1;
-    }
-    len
 }
 
 /// True when a `ModOp` defines the asset `guid`

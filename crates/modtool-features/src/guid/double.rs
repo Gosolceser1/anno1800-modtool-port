@@ -1,5 +1,6 @@
 //! "Numbers used by two mods, and changing them."
 
+use modtool_core::asset_xml::NodeKind;
 use modtool_core::xml::read_xml_document;
 
 use super::*;
@@ -380,16 +381,106 @@ fn replace_guids_in_file(path: &Path, renames: &[(u32, u32)]) -> Result<usize, G
         path: path.to_path_buf(),
         source,
     })?;
-    let mut text = doc.source().to_owned();
-    let mut places = 0;
-    for (old, new) in renames {
-        for (open, close) in [('>', '<'), ('"', '"'), ('\'', '\'')] {
-            let old = format!("{open}{old}{close}");
-            places += text.matches(&old).count();
-            text = text.replace(&old, &format!("{open}{new}{close}"));
+    let mut elements = Vec::new();
+    collect_elements(&doc, doc.root(), &mut elements);
+    let mut list_edits: Vec<(NodeId, String, Option<std::ops::Range<usize>>)> = Vec::new();
+    let mut places = 0usize;
+    for &element in &elements {
+        let Some(attribute) = doc
+            .attrs(element)
+            .iter()
+            .find(|attribute| attribute.name() == "GUID")
+        else {
+            continue;
+        };
+        let raw = attribute.raw_value();
+        if !raw.contains(',') {
+            continue;
         }
-        places += replace_guid_in_guid_lists(&mut text, &old.to_string(), &new.to_string());
+        let (new_value, replaced) = replace_list_tokens(raw, renames);
+        if replaced == 0 {
+            continue;
+        }
+        places += replaced;
+        let span = doc.attr_value_source_span(element, "GUID");
+        list_edits.push((element, new_value, span));
     }
+    let fallback = list_edits.iter().any(|edit| edit.2.is_none());
+    if fallback {
+        // Missing attribute spans take the Document route; spans that exist
+        // keep their exact source edits.
+        let spans: Vec<(usize, usize, String)> = list_edits
+            .iter()
+            .filter_map(|(_, new_value, span)| {
+                let span = span.as_ref()?;
+                Some((span.start, span.end, new_value.clone()))
+            })
+            .collect();
+        let mut text = apply_source_edits(doc.source(), &spans);
+        let global = apply_global_renames(&mut text, renames);
+        let encoded = doc.encode_text(&text);
+        let mut next = match Document::parse_bytes(&encoded) {
+            Ok(next) => next,
+            Err(source) => {
+                return Err(GuidManagerError::Xml {
+                    path: path.to_path_buf(),
+                    source,
+                });
+            }
+        };
+        let mut next_elements = Vec::new();
+        collect_elements(&next, next.root(), &mut next_elements);
+        if next_elements.len() == elements.len() {
+            for (element, new_value, span) in &list_edits {
+                if span.is_some() {
+                    continue;
+                }
+                let position = elements
+                    .iter()
+                    .position(|original| original == element)
+                    .expect("element comes from the document");
+                next.set_attr(next_elements[position], "GUID", new_value)
+                    .map_err(|source| GuidManagerError::Xml {
+                        path: path.to_path_buf(),
+                        source,
+                    })?;
+            }
+            let bytes = next.to_bytes();
+            atomic_write(path, &bytes).map_err(fail)?;
+            return Ok(places + global);
+        }
+        // Serialization changed the element order/count: fall back to editing
+        // the Document for all list attributes.
+        let mut doc = doc;
+        for (element, new_value, _) in &list_edits {
+            doc.set_attr(*element, "GUID", new_value)
+                .map_err(|source| GuidManagerError::Xml {
+                    path: path.to_path_buf(),
+                    source,
+                })?;
+        }
+        let intermediate = doc.to_bytes();
+        let next =
+            Document::parse_bytes(&intermediate).map_err(|source| GuidManagerError::Xml {
+                path: path.to_path_buf(),
+                source,
+            })?;
+        let mut text = next.source().to_owned();
+        let global = apply_global_renames(&mut text, renames);
+        if places + global > 0 {
+            atomic_write(path, &next.encode_text(&text)).map_err(fail)?;
+        }
+        return Ok(places + global);
+    }
+    let spans: Vec<(usize, usize, String)> = list_edits
+        .iter()
+        .filter_map(|(_, new_value, span)| {
+            let span = span.as_ref()?;
+            Some((span.start, span.end, new_value.clone()))
+        })
+        .collect();
+    let mut text = apply_source_edits(doc.source(), &spans);
+    places += apply_global_renames(&mut text, renames);
     if places > 0 {
         let encoded = doc.encode_text(&text);
         atomic_write(path, &encoded).map_err(fail)?;
@@ -397,132 +488,58 @@ fn replace_guids_in_file(path: &Path, renames: &[(u32, u32)]) -> Result<usize, G
     Ok(places)
 }
 
-/// Replace exact comma-separated targets of `GUID` start-tag attributes (both
-/// quote styles), preserving every other byte of the file, including comments,
-/// CDATA, prefixes and whitespace. Tokens are compared as the game's loader
-/// reads them: split at commas, no trimming. Returns the number of tokens
-/// replaced.
-fn replace_guid_in_guid_lists(text: &mut String, old: &str, new: &str) -> usize {
-    let len = text.len();
-    let bytes = text.as_bytes();
-    let mut out = String::with_capacity(len);
-    let mut last = 0usize;
+fn collect_elements(document: &Document, node: NodeId, out: &mut Vec<NodeId>) {
+    for child in document.children(node) {
+        if document.node_kind(child) == Some(NodeKind::Element) {
+            out.push(child);
+        }
+        collect_elements(document, child, out);
+    }
+}
+
+fn replace_list_tokens(raw: &str, renames: &[(u32, u32)]) -> (String, usize) {
+    let mut tokens: Vec<String> = raw.split(',').map(str::to_owned).collect();
     let mut places = 0usize;
-    let mut i = 0usize;
-    while i < len {
-        if bytes[i] == b'<' {
-            if bytes[i..].starts_with(b"<!--") {
-                i += 4;
-                while i < len && !bytes[i..].starts_with(b"-->") {
-                    i += 1;
-                }
-                i = (i + 3).min(len);
-                continue;
-            }
-            if bytes[i..].starts_with(b"<![CDATA[") {
-                i += 9;
-                while i < len && !bytes[i..].starts_with(b"]]>") {
-                    i += 1;
-                }
-                i = (i + 3).min(len);
-                continue;
-            }
-            if i + 1 < len && !matches!(bytes[i + 1], b'!' | b'?' | b'/') {
-                i += 1;
-                while i < len
-                    && !bytes[i].is_ascii_whitespace()
-                    && !matches!(bytes[i], b'>' | b'/' | b'=')
-                {
-                    i += 1;
-                }
-                while i < len {
-                    while i < len && bytes[i].is_ascii_whitespace() {
-                        i += 1;
-                    }
-                    if i >= len {
-                        break;
-                    }
-                    if bytes[i] == b'>' {
-                        i += 1;
-                        break;
-                    }
-                    if bytes[i] == b'/' && i + 1 < len && bytes[i + 1] == b'>' {
-                        i += 2;
-                        break;
-                    }
-                    let name_start = i;
-                    while i < len
-                        && !bytes[i].is_ascii_whitespace()
-                        && !matches!(bytes[i], b'=' | b'>' | b'/')
-                    {
-                        i += 1;
-                    }
-                    if i == name_start {
-                        i += 1;
-                        continue;
-                    }
-                    let name = &bytes[name_start..i];
-                    while i < len && bytes[i].is_ascii_whitespace() {
-                        i += 1;
-                    }
-                    if i >= len || bytes[i] != b'=' {
-                        continue;
-                    }
-                    i += 1;
-                    while i < len && bytes[i].is_ascii_whitespace() {
-                        i += 1;
-                    }
-                    if i >= len || (bytes[i] != b'"' && bytes[i] != b'\'') {
-                        continue;
-                    }
-                    let quote = bytes[i];
-                    let value_start = i + 1;
-                    i = value_start;
-                    while i < len && bytes[i] != quote {
-                        i += 1;
-                    }
-                    if i >= len {
-                        break;
-                    }
-                    let value_end = i;
-                    i += 1;
-                    if name != b"GUID" {
-                        continue;
-                    }
-                    let value = &text[value_start..value_end];
-                    if !value.contains(',') {
-                        continue;
-                    }
-                    let mut rebuilt = String::with_capacity(value.len());
-                    let mut replaced = 0usize;
-                    for (index, token) in value.split(',').enumerate() {
-                        if index > 0 {
-                            rebuilt.push(',');
-                        }
-                        if token == old {
-                            rebuilt.push_str(new);
-                            replaced += 1;
-                        } else {
-                            rebuilt.push_str(token);
-                        }
-                    }
-                    if replaced > 0 {
-                        out.push_str(&text[last..value_start]);
-                        out.push_str(&rebuilt);
-                        last = value_end;
-                        places += replaced;
-                    }
-                }
-                continue;
+    for &(old, new) in renames {
+        let old = old.to_string();
+        let new = new.to_string();
+        for token in &mut tokens {
+            if *token == old {
+                *token = new.clone();
+                places += 1;
             }
         }
-        i += 1;
     }
-    if places > 0 {
-        out.push_str(&text[last..]);
-        *text = out;
+    (tokens.join(","), places)
+}
+
+fn apply_global_renames(text: &mut String, renames: &[(u32, u32)]) -> usize {
+    let mut places = 0usize;
+    for (old, new) in renames {
+        for (open, close) in [('>', '<'), ('"', '"'), ('\'', '\'')] {
+            let old = format!("{open}{old}{close}");
+            places += text.matches(&old).count();
+            *text = text.replace(&old, &format!("{open}{new}{close}"));
+        }
     }
     places
+}
+
+fn apply_source_edits(text: &str, edits: &[(usize, usize, String)]) -> String {
+    let mut sorted: Vec<&(usize, usize, String)> = edits.iter().collect();
+    sorted.sort_by_key(|edit| edit.0);
+    let mut out = String::with_capacity(text.len());
+    let mut last = 0usize;
+    for (start, end, replacement) in sorted {
+        if *start < last || *end > text.len() || *start > *end {
+            continue;
+        }
+        out.push_str(&text[last..*start]);
+        out.push_str(replacement);
+        last = *end;
+    }
+    out.push_str(&text[last..]);
+    out
 }
 
 /// `GUIDCHECK($CHECKARR)` (56219-56237, dead in 5.5): scan each mod folder in
