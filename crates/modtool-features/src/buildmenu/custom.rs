@@ -395,12 +395,9 @@ pub fn unhook_menu(
     }
     let changed = edits.iter().any(|edit| !matches!(edit, ModOpEdit::Keep));
     if changed {
-        let text = fs::read_to_string(menu_xml).map_err(|source| BuildMenuError::Io {
-            path: menu_xml.to_path_buf(),
-            source,
-        })?;
-        let new_text = apply_modop_edits(&text, &edits);
-        fs::write(menu_xml, new_text.as_bytes()).map_err(|source| BuildMenuError::Io {
+        let new_text = apply_modop_edits(doc.source(), &edits);
+        let encoded = doc.encode_text(&new_text);
+        fs::write(menu_xml, encoded).map_err(|source| BuildMenuError::Io {
             path: menu_xml.to_path_buf(),
             source,
         })?;
@@ -464,13 +461,15 @@ fn apply_modop_edits(text: &str, edits: &[ModOpEdit]) -> String {
                         }
                     }
                     ModOpEdit::Remove => {
-                        let end = if self_closing {
+                        let element_end = if self_closing {
                             tag_end
                         } else {
                             modop_element_end(bytes, tag_end)
                         };
-                        spans.push((tag_start, end, String::new()));
-                        i = end;
+                        let (start, remove_end) =
+                            standalone_line_span(bytes, tag_start, element_end);
+                        spans.push((start, remove_end, String::new()));
+                        i = element_end;
                     }
                 }
             }
@@ -489,6 +488,33 @@ fn apply_modop_edits(text: &str, edits: &[ModOpEdit]) -> String {
     }
     out.push_str(&text[last..]);
     out
+}
+
+/// When a removed operation stands alone on its lines (only indentation before
+/// it on its first line and only indentation plus a line end after its last
+/// line), take the whole line(s) so no empty indented line is left behind.
+fn standalone_line_span(bytes: &[u8], start: usize, end: usize) -> (usize, usize) {
+    let mut line_start = start;
+    while line_start > 0 && matches!(bytes[line_start - 1], b' ' | b'\t') {
+        line_start -= 1;
+    }
+    if line_start > 0 && bytes[line_start - 1] != b'\n' {
+        return (start, end);
+    }
+    let mut after = end;
+    while after < bytes.len() && matches!(bytes[after], b' ' | b'\t') {
+        after += 1;
+    }
+    if after + 1 < bytes.len() && bytes[after] == b'\r' && bytes[after + 1] == b'\n' {
+        return (line_start, after + 2);
+    }
+    if after < bytes.len() && bytes[after] == b'\n' {
+        return (line_start, after + 1);
+    }
+    if after == bytes.len() {
+        return (line_start, after);
+    }
+    (start, end)
 }
 
 fn skip_after(bytes: &[u8], from: usize, marker: &[u8]) -> usize {

@@ -344,3 +344,153 @@ fn unhook_menu_absent_host_leaves_file_byte_for_byte() {
         vec!["10".to_owned(), "30".to_owned()]
     );
 }
+
+#[derive(Clone, Copy, Debug)]
+enum TestEncoding {
+    Cp1252,
+    Utf8Bom,
+    Utf16LeBom,
+}
+
+impl TestEncoding {
+    fn expected(self) -> modtool_core::asset_xml::Encoding {
+        match self {
+            Self::Cp1252 => modtool_core::asset_xml::Encoding::Windows1252,
+            Self::Utf8Bom => modtool_core::asset_xml::Encoding::Utf8 { bom: true },
+            Self::Utf16LeBom => modtool_core::asset_xml::Encoding::Utf16Le { bom: true },
+        }
+    }
+}
+
+fn encode_test(text: &str, encoding: TestEncoding) -> Vec<u8> {
+    match encoding {
+        TestEncoding::Cp1252 => text
+            .chars()
+            .map(|ch| match ch {
+                'ö' => 0xF6,
+                ch if ch.is_ascii() => ch as u8,
+                other => panic!("not in fixture: {other:?}"),
+            })
+            .collect(),
+        TestEncoding::Utf8Bom => {
+            let mut bytes = vec![0xEF, 0xBB, 0xBF];
+            bytes.extend_from_slice(text.as_bytes());
+            bytes
+        }
+        TestEncoding::Utf16LeBom => {
+            let mut bytes = vec![0xFF, 0xFE];
+            for unit in text.encode_utf16() {
+                bytes.extend_from_slice(&unit.to_le_bytes());
+            }
+            bytes
+        }
+    }
+}
+
+fn line_template(line_end: &str) -> String {
+    format!(
+        "<ModOps>{line_end}  <!-- ö comment -->{line_end}  <ModOp Type=\"addPrevSibling\" GUID=\"{{guid}}\" Path=\"/Values/ConstructionCategory/BuildingList\">{line_end}    <Item><Building>999</Building><Value>ö</Value></Item>{line_end}  </ModOp>{line_end}</ModOps>{line_end}"
+    )
+}
+
+fn run_encoded_unhook(only_token: bool, encoding: TestEncoding, line_end: &str) {
+    let template = line_template(line_end);
+    let (original_text, expected_text, guid, removed) = if only_token {
+        let original = template.replace("{guid}", "20");
+        let expected =
+            format!("<ModOps>{line_end}  <!-- ö comment -->{line_end}</ModOps>{line_end}");
+        (original, expected, "20", 1)
+    } else {
+        let original = template.replace("{guid}", "10,20");
+        let expected = original.replace("GUID=\"10,20\"", "GUID=\"10\"");
+        (original, expected, "20", 0)
+    };
+    let temp = tempfile::TempDir::new().unwrap();
+    let menu_path = temp.path().join("menu.xml");
+    let original_bytes = encode_test(&original_text, encoding);
+    std::fs::write(&menu_path, &original_bytes).unwrap();
+    let report = unhook_menu(&menu_path, "999", Some(guid)).unwrap();
+    assert_eq!(report.removed, removed);
+    assert!(report.changed);
+    let after_bytes = std::fs::read(&menu_path).unwrap();
+    assert_eq!(
+        after_bytes,
+        encode_test(&expected_text, encoding),
+        "bytes for only_token={only_token} {encoding:?} line_end={line_end:?}"
+    );
+    let doc = modtool_core::asset_xml::Document::parse_bytes(&after_bytes).unwrap();
+    assert_eq!(doc.encoding(), encoding.expected());
+    assert_eq!(doc.source(), expected_text);
+    match encoding {
+        TestEncoding::Utf8Bom => assert!(after_bytes.starts_with(&[0xEF, 0xBB, 0xBF])),
+        TestEncoding::Utf16LeBom => assert!(after_bytes.starts_with(&[0xFF, 0xFE])),
+        TestEncoding::Cp1252 => {
+            assert!(after_bytes.contains(&0xF6), "ö stays one 0xF6 byte");
+            assert!(!after_bytes.windows(2).any(|pair| pair == [0xC3, 0xB6]));
+            assert!(!after_bytes.windows(3).any(|w| w == [0xEF, 0xBF, 0xBD]));
+        }
+    }
+}
+
+#[test]
+fn unhook_menu_rewriting_a_list_keeps_encoding_bom_and_bytes() {
+    for line_end in ["\r\n", "\n"] {
+        for encoding in [
+            TestEncoding::Cp1252,
+            TestEncoding::Utf8Bom,
+            TestEncoding::Utf16LeBom,
+        ] {
+            run_encoded_unhook(false, encoding, line_end);
+        }
+    }
+}
+
+#[test]
+fn unhook_menu_removing_the_only_token_keeps_encoding_bom_and_bytes() {
+    for line_end in ["\r\n", "\n"] {
+        for encoding in [
+            TestEncoding::Cp1252,
+            TestEncoding::Utf8Bom,
+            TestEncoding::Utf16LeBom,
+        ] {
+            run_encoded_unhook(true, encoding, line_end);
+        }
+    }
+}
+
+#[test]
+fn unhook_menu_removes_the_whole_line_and_ten_unhooks_restore_the_start() {
+    let empty = "<ModOps>\r\n</ModOps>\r\n";
+    let mut with_hooks = String::from("<ModOps>\r\n");
+    for index in 1..=10 {
+        with_hooks.push_str(&format!(
+            "  <ModOp Type=\"addPrevSibling\" GUID=\"{}\" Path=\"/Values/ConstructionCategory/BuildingList\">\r\n    <Item><Building>999</Building></Item>\r\n  </ModOp>\r\n",
+            100 + index
+        ));
+    }
+    with_hooks.push_str("</ModOps>\r\n");
+    let temp = tempfile::TempDir::new().unwrap();
+    let menu_path = temp.path().join("menu.xml");
+    std::fs::write(&menu_path, &with_hooks).unwrap();
+    // A middle operation leaves no blank line where it stood.
+    let guid = 105.to_string();
+    let report = unhook_menu(&menu_path, "999", Some(&guid)).unwrap();
+    assert_eq!(report.removed, 1);
+    assert!(report.changed);
+    let after_one = std::fs::read_to_string(&menu_path).unwrap();
+    let without_105 = with_hooks.replace(
+        "  <ModOp Type=\"addPrevSibling\" GUID=\"105\" Path=\"/Values/ConstructionCategory/BuildingList\">\r\n    <Item><Building>999</Building></Item>\r\n  </ModOp>\r\n",
+        "",
+    );
+    assert_eq!(after_one, without_105);
+    assert!(!after_one.contains("\r\n  \r\n"));
+    for index in 101..=110 {
+        if index == 105 {
+            continue;
+        }
+        let guid = index.to_string();
+        let report = unhook_menu(&menu_path, "999", Some(&guid)).unwrap();
+        assert_eq!(report.removed, 1);
+    }
+    assert_eq!(std::fs::read_to_string(&menu_path).unwrap(), empty);
+}

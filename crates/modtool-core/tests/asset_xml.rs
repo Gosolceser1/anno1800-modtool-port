@@ -1707,3 +1707,63 @@ fn retail_assets_xml_counts_navigation_and_roundtrip() {
         51_261
     );
 }
+
+#[test]
+fn encode_text_uses_the_documents_encoding_and_bom_is_not_in_source() {
+    let text = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Root>ä ö €</Root>";
+    let utf8 = text.as_bytes().to_vec();
+    let mut utf8_bom = vec![0xEF, 0xBB, 0xBF];
+    utf8_bom.extend_from_slice(text.as_bytes());
+    for (bytes, encoding) in [
+        (utf8, Encoding::Utf8 { bom: false }),
+        (utf8_bom, Encoding::Utf8 { bom: true }),
+    ] {
+        let doc = Document::parse_bytes(&bytes).unwrap();
+        assert_eq!(doc.encoding(), encoding);
+        assert!(
+            !doc.source().starts_with('\u{feff}'),
+            "BOM is bytes, not source text"
+        );
+        assert_eq!(doc.source(), text);
+        assert_eq!(doc.encode_text(doc.source()), bytes);
+        let edited = doc.source().replace("ä", "ü");
+        let encoded = doc.encode_text(&edited);
+        let mut expected_text = edited.as_bytes().to_vec();
+        if matches!(encoding, Encoding::Utf8 { bom: true }) {
+            expected_text.splice(0..0, [0xEF, 0xBB, 0xBF]);
+        }
+        assert_eq!(encoded, expected_text);
+        assert_eq!(Document::parse_bytes(&encoded).unwrap().source(), edited);
+    }
+    for (little_endian, bom) in [(true, true), (false, true), (true, false), (false, false)] {
+        let bytes = utf16_bytes(text, little_endian, bom);
+        let doc = Document::parse_bytes(&bytes).unwrap();
+        let encoding = if little_endian {
+            Encoding::Utf16Le { bom }
+        } else {
+            Encoding::Utf16Be { bom }
+        };
+        assert_eq!(doc.encoding(), encoding);
+        assert!(!doc.source().starts_with('\u{feff}'));
+        assert_eq!(doc.source(), text);
+        assert_eq!(doc.encode_text(doc.source()), bytes);
+        assert_eq!(doc.to_bytes(), bytes);
+    }
+}
+
+#[test]
+fn encode_text_round_trips_every_windows1252_high_byte() {
+    let mut bytes = b"<Root><!--".to_vec();
+    bytes.extend(0x80u8..=0xFF);
+    bytes.extend_from_slice(b"--></Root>");
+    let doc = Document::parse_bytes(&bytes).unwrap();
+    assert_eq!(doc.encoding(), Encoding::Windows1252);
+    assert_eq!(doc.encode_text(doc.source()), bytes);
+    assert_eq!(doc.to_bytes(), bytes);
+    assert_eq!(
+        doc.encode_text("Grüße € Ÿ ö ÿ"),
+        vec![
+            b'G', b'r', 0xFC, 0xDF, b'e', b' ', 0x80, b' ', 0x9F, b' ', 0xF6, b' ', 0xFF
+        ]
+    );
+}

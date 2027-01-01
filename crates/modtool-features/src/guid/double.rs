@@ -371,7 +371,16 @@ fn replace_guids_in_file(path: &Path, renames: &[(u32, u32)]) -> Result<usize, G
     if renames.is_empty() {
         return Ok(0);
     }
-    let mut text = fs::read_to_string(path).map_err(fail)?;
+    let olds: std::collections::HashSet<u32> = renames.iter().map(|&(old, _)| old).collect();
+    if let Some(&(_, new)) = renames.iter().find(|(_, new)| olds.contains(new)) {
+        return Err(GuidManagerError::RenameChain { guid: new });
+    }
+    let bytes = fs::read(path).map_err(fail)?;
+    let doc = Document::parse_bytes(&bytes).map_err(|source| GuidManagerError::Xml {
+        path: path.to_path_buf(),
+        source,
+    })?;
+    let mut text = doc.source().to_owned();
     let mut places = 0;
     for (old, new) in renames {
         for (open, close) in [('>', '<'), ('"', '"'), ('\'', '\'')] {
@@ -382,7 +391,8 @@ fn replace_guids_in_file(path: &Path, renames: &[(u32, u32)]) -> Result<usize, G
         places += replace_guid_in_guid_lists(&mut text, &old.to_string(), &new.to_string());
     }
     if places > 0 {
-        atomic_write(path, text.as_bytes()).map_err(fail)?;
+        let encoded = doc.encode_text(&text);
+        atomic_write(path, &encoded).map_err(fail)?;
     }
     Ok(places)
 }
@@ -573,4 +583,23 @@ pub struct GuidCheckReport {
     pub matches: Vec<GuidCheckMatch>,
     pub scanned: usize,
     pub warnings: Vec<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn replace_guids_in_file_refuses_a_new_guid_that_is_also_an_old_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("assets.xml");
+        let original = "<ModOps>\r\n  <ModOp GUID=\"111,222\" Type=\"add\" Path=\"/Values\"/>\r\n</ModOps>\r\n";
+        fs::write(&path, original).unwrap();
+        let error = replace_guids_in_file(&path, &[(111, 222), (222, 333)]).unwrap_err();
+        assert!(
+            matches!(error, GuidManagerError::RenameChain { guid: 222 }),
+            "unexpected error: {error:?}"
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), original);
+    }
 }

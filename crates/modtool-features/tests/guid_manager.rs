@@ -602,3 +602,64 @@ fn guid_list_rewrite_keeps_prefixes_values_paths_attributes_and_comments() {
     assert!(read(&folder.join(ASSETS)).contains("<Value>1111</Value>"));
     assert!(read(&folder.join(ASSETS)).contains("comment GUID=\"1111,1112\""));
 }
+
+fn encode_ansi(text: &str) -> Vec<u8> {
+    text.chars()
+        .map(|ch| match ch {
+            'ö' => 0xF6,
+            ch if ch.is_ascii() => ch as u8,
+            other => panic!("not in fixture: {other:?}"),
+        })
+        .collect()
+}
+
+fn encode_utf16_le_bom(text: &str) -> Vec<u8> {
+    let mut bytes = vec![0xFF, 0xFE];
+    for unit in text.encode_utf16() {
+        bytes.extend_from_slice(&unit.to_le_bytes());
+    }
+    bytes
+}
+
+#[test]
+fn change_mod_guid_keeps_ansi_and_utf16_encoding_and_bytes() {
+    let original_text = "<ModOps>\r\n  <!-- ö comment -->\r\n  <ModOp Type=\"add\" GUID=\"1400000001,1400000002\" Path=\"/Values\"><Value>ö</Value></ModOp>\r\n  <ModOp Type=\"add\" GUID=\"1400000001\" Path=\"/Values\"><Value>ö</Value></ModOp>\r\n</ModOps>\r\n";
+    let expected_text = original_text
+        .replace(
+            "GUID=\"1400000001,1400000002\"",
+            "GUID=\"1400000099,1400000002\"",
+        )
+        .replace("GUID=\"1400000001\"", "GUID=\"1400000099\"");
+    for (name, encoder, expected_encoding) in [
+        (
+            "ansi",
+            encode_ansi as fn(&str) -> Vec<u8>,
+            modtool_core::asset_xml::Encoding::Windows1252,
+        ),
+        (
+            "utf16",
+            encode_utf16_le_bom as fn(&str) -> Vec<u8>,
+            modtool_core::asset_xml::Encoding::Utf16Le { bom: true },
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join(name);
+        fs::create_dir_all(folder.join(ASSETS).parent().unwrap()).unwrap();
+        let original_bytes = encoder(original_text);
+        fs::write(folder.join(ASSETS), &original_bytes).unwrap();
+        assert_eq!(
+            change_mod_guid(&folder, 1_400_000_001, 1_400_000_099).unwrap(),
+            2,
+            "{name}"
+        );
+        let after = fs::read(folder.join(ASSETS)).unwrap();
+        assert_eq!(after, encoder(&expected_text), "{name}");
+        let doc = modtool_core::asset_xml::Document::parse_bytes(&after).unwrap();
+        assert_eq!(doc.encoding(), expected_encoding, "{name}");
+        if name == "ansi" {
+            assert!(after.contains(&0xF6));
+            assert!(!after.windows(2).any(|pair| pair == [0xC3, 0xB6]));
+            assert!(!after.windows(3).any(|w| w == [0xEF, 0xBF, 0xBD]));
+        }
+    }
+}
