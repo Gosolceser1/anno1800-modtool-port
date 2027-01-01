@@ -338,6 +338,11 @@ impl Resources {
             if let Some(texts) = table.and_then(|path| GameTexts::load_table(&path).ok()) {
                 return Some(texts);
             }
+            // No table of this language: its texts are read out of the game's archives. Only
+            // then the file of the unpacked copy, for when there is no game to read.
+            if let Some(texts) = crate::program::game_files::texts(lang) {
+                return Some(texts);
+            }
             GameTexts::load(&self.texts_path(lang)?)
                 .map_err(|error| eprintln!("warning: {error}"))
                 .ok()

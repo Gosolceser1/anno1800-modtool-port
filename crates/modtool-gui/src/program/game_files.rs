@@ -138,6 +138,21 @@ pub(crate) fn picture(game: &Game, name: &str) -> Option<Result<RgbaImage, Strin
     Some(decoded)
 }
 
+/// The texts of the game in one language, read out of its archives. None: there is no
+/// game to read, or it has no texts in that language.
+pub(crate) fn texts(lang: crate::ui::form::Lang) -> Option<crate::data::texts::GameTexts> {
+    let game = game()?;
+    texts_of(&game, lang.text_file_name())
+}
+
+fn texts_of(game: &Game, file: &str) -> Option<crate::data::texts::GameTexts> {
+    let name = format!("data/config/gui/{}", file.to_lowercase());
+    let bytes = game.bytes(&name).ok()?;
+    crate::data::texts::GameTexts::from_bytes(&bytes, &name)
+        .map_err(|error| eprintln!("warning: {error}"))
+        .ok()
+}
+
 /// Whether the game has the picture that this file of the unpacked copy stands for.
 pub(crate) fn has_file(path: &Path) -> bool {
     let known = |name: String| game().is_some_and(|game| found(&game, &name).is_some());
@@ -243,6 +258,15 @@ mod tests {
         assert!(shown.width() >= 64 && shown.height() >= 64);
         assert_eq!(shown, picture(&game, &first).unwrap().unwrap(), "kept");
         assert!(picture_of(&game, "data/ui/no such picture.png").is_none());
+
+        // The texts of a language come out of the archives too.
+        let started = std::time::Instant::now();
+        let german = texts_of(&game, "texts_german.xml").expect("the German texts");
+        eprintln!("the German texts are read after {:?}", started.elapsed());
+        assert_eq!(german.text_for_id("1010052"), "Bauern-Arbeitskaft", "as the game spells it");
+        let english = texts_of(&game, "texts_english.xml").expect("the English texts");
+        assert_eq!(english.text_for_id("1010052"), "Farmer Workforce");
+        assert!(texts_of(&game, "texts_klingon.xml").is_none());
 
         // For a mod that takes a copy, the picture is written at that moment and no sooner.
         let empty = tempfile::tempdir().expect("a folder");

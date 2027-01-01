@@ -28,7 +28,16 @@ impl GameTexts {
     pub fn load(path: &Path) -> Result<Self, String> {
         let file =
             File::open(path).map_err(|error| format!("cannot open {}: {error}", path.display()))?;
-        let mut reader = Reader::from_reader(BufReader::new(file));
+        Self::read(BufReader::new(file), path)
+    }
+
+    /// The same for a text file that was read out of an archive of the game.
+    pub fn from_bytes(bytes: &[u8], name: &str) -> Result<Self, String> {
+        Self::read(bytes, Path::new(name))
+    }
+
+    fn read(source: impl std::io::BufRead, path: &Path) -> Result<Self, String> {
+        let mut reader = Reader::from_reader(source);
         reader.config_mut().trim_text(false);
         let mut buffer = Vec::new();
         let mut map = HashMap::new();
