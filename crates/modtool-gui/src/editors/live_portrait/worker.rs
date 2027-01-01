@@ -8,12 +8,16 @@ use std::sync::atomic::Ordering;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use anno_portrait::assets::{DEFAULT_CAMERA, portraits};
+use anno_portrait::assets::DEFAULT_CAMERA;
 use anno_portrait::context::{Hidden, find};
 use anno_portrait::{Canvas, Game, Lighting, Portrait, PortraitCam, lighting};
+use windows_sys::Win32::System::Threading::{
+    GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::{DispatchMessageW, MSG, PM_REMOVE, PeekMessageW};
 
 use super::hub::{Frame, HUB, Source};
+use super::list;
 use super::picture::over;
 
 /// The neutral idle of a portrait; it starts again when it has ended.
@@ -42,6 +46,11 @@ fn told(fault: &(dyn std::any::Any + Send)) -> String {
 /// The whole life of the thread that was started as number `run`. No fault
 /// leaves it.
 pub(super) fn work(run: u64, source: &Source, before: Option<JoinHandle<()>>) {
+    // A portrait that moves is never as urgent as what the user does: the
+    // thread gives way to the editor and to every other program.
+    // SAFETY: a thread may always set its own priority; if Windows says no,
+    // the portrait is drawn at the usual one.
+    unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL) };
     // One thread at a time has the game and the graphics card: two opened
     // games are twice the memory, and no graphics driver is asked for two
     // contexts at once. The thread before was told to end.
@@ -116,22 +125,37 @@ fn run(run: u64, source: &Source) -> Result<(), String> {
 }
 
 /// The model file of every portrait of the game, by its GUID. The unpacked
-/// `assets.xml` of the program is read if it has the portraits (one file on
-/// the disk); else the game's own, out of its archives.
+/// `assets.xml` of the program is read if it has the portraits: one file on
+/// the disk, of which only a piece at a time is in memory. Else the game's
+/// own, out of its archives, which give a file only as a whole.
 fn models(source: &Source, game: &Game) -> Result<HashMap<i64, String>, String> {
-    let listed = |text: &[u8]| -> HashMap<i64, String> {
-        let (all, _) = portraits(&String::from_utf8_lossy(text));
-        all.into_iter().map(|own| (own.guid, own.cfg)).collect()
-    };
     let unpacked = source.assets.as_ref();
-    let unpacked = unpacked.and_then(|file| std::fs::read(file).ok());
-    match unpacked
-        .map(|text| listed(&text))
-        .filter(|all| !all.is_empty())
-    {
-        Some(all) => Ok(all),
-        None => Ok(listed(&game.bytes(ASSETS)?)),
+    let unpacked = unpacked.and_then(|file| std::fs::File::open(file).ok());
+    let unpacked = unpacked.and_then(|file| list::models(file, list::PIECE).ok());
+    if let Some(all) = unpacked.filter(|all| !all.is_empty()) {
+        return Ok(all);
     }
+    let whole = game.bytes(ASSETS)?;
+    list::models(&whole[..], list::PIECE).map_err(|why| format!("the list of assets: {why}"))
+}
+
+/// The portrait of that GUID, read from the game and put on the card.
+fn taken(
+    guid: u32,
+    files: &HashMap<i64, String>,
+    game: &Game,
+    canvas: &mut Canvas,
+) -> Result<Portrait, String> {
+    let file = files.get(&i64::from(guid));
+    let file = file.ok_or(format!("the game has no portrait {guid}"))?;
+    let mut portrait = Portrait::load(game, file)?;
+    canvas.take(&portrait)?;
+    // The card has the meshes and the textures now. From here on only the
+    // bones are asked for, and the files would lie in memory for nothing.
+    portrait.pictures = HashMap::new();
+    (portrait.numbers, portrait.more) = (Vec::new(), Vec::new());
+    portrait.first_like = Vec::new();
+    Ok(portrait)
 }
 
 /// The time that a portrait has played. It stands still while nobody looks,
@@ -156,6 +180,19 @@ impl Played {
         self.so_far.as_secs_f64()
     }
 }
+
+/// Tells the test that measures it where the time of a frame goes: that part
+/// of the frame took from `since` until now.
+#[cfg(test)]
+fn spent(part: usize, since: &mut Instant) {
+    let now = Instant::now();
+    let took = now.duration_since(*since).as_nanos() as u64;
+    super::hub::SPENT[part].fetch_add(took, Ordering::Relaxed);
+    *since = now;
+}
+
+#[cfg(not(test))]
+fn spent(_: usize, _: &mut Instant) {}
 
 /// Draw what is wanted until the thread is to end: the program ends, another
 /// thread has taken over, or nothing was there to draw for too long. An
@@ -216,13 +253,7 @@ fn frames(run: u64, source: &Source, game: &Game, canvas: &mut Canvas) -> Result
             shown = None;
             let read = catch_unwind(AssertUnwindSafe(|| {
                 let files = files.get_or_insert_with(|| models(source, game)).as_ref();
-                let files = files.map_err(Clone::clone)?;
-                let guid = wanted.portrait;
-                let file = files.get(&i64::from(guid));
-                let file = file.ok_or(format!("the game has no portrait {guid}"))?;
-                let portrait = Portrait::load(game, file)?;
-                canvas.take(&portrait)?;
-                Ok(portrait)
+                taken(wanted.portrait, files.map_err(Clone::clone)?, game, canvas)
             }));
             match read.unwrap_or_else(|fault| Err(told(&*fault))) {
                 Ok(portrait) => shown = Some((wanted.portrait, portrait, Played::default())),
@@ -244,20 +275,27 @@ fn frames(run: u64, source: &Source, game: &Game, canvas: &mut Canvas) -> Result
         let Some((_, portrait, played)) = shown.as_mut() else {
             continue;
         };
+        let mut since = Instant::now();
         // The frame that the card was told to draw the last time round is
         // fetched now, when it has long finished it: waiting for the card
         // is what would cost the processor's time.
         let fetched = canvas
             .finish_cut_out()
             .filter(|_| begun == Some(wanted.number));
+        spent(0, &mut since);
         let bones = portrait.bones(SEQUENCE, played.seconds());
+        spent(1, &mut since);
         canvas.start_cut_out(&bones, [wanted.size.0, wanted.size.1])?;
+        spent(2, &mut since);
         begun = Some(wanted.number);
         let fetched = fetched.filter(|pixels| pixels.len() == wanted.backdrop.len());
         let pixels = fetched.map(|mut pixels| {
             over(&mut pixels, &wanted.backdrop);
             pixels
         });
+        spent(3, &mut since);
+        #[cfg(test)]
+        super::hub::SPENT[4].fetch_add(1, Ordering::Relaxed);
         let now = Instant::now();
         due = (due + FRAME).max(now);
         if let Some(pixels) = pixels {

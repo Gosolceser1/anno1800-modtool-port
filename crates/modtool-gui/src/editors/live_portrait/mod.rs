@@ -22,14 +22,21 @@ use windows_sys::Win32::UI::WindowsAndMessaging::IsIconic;
 use crate::program::resources::Resources;
 use crate::ui::native::NativeForm;
 
+mod front;
 mod hub;
+#[cfg(feature = "live-portraits")]
+mod list;
+#[cfg(test)]
+pub(crate) mod measure;
 mod picture;
 #[cfg(feature = "live-portraits")]
 mod worker;
 
+#[cfg(test)]
+pub(crate) use front::said::{Front, set as test_front, windows_says as test_windows_front};
 use hub::{Found, Source};
 #[cfg(test)]
-pub(crate) use hub::{test_alone, test_idle_time, test_stats};
+pub(crate) use hub::{PARTS, test_alone, test_idle_time, test_spent, test_stats, test_thread_cost};
 
 /// `MODTOOL_LIVE_PORTRAITS=0` keeps the still pictures.
 pub const SWITCH_ENV: &str = "MODTOOL_LIVE_PORTRAITS";
@@ -183,15 +190,18 @@ impl LivePortrait {
     /// cannot be drawn after all.
     pub(crate) fn tick(&mut self, form: &NativeForm) -> Option<&'static str> {
         let showing = self.showing.as_mut()?;
-        // Nobody sees the picture of a hidden or minimised window.
-        let seen = form.is_visible_var(&showing.var) && unsafe { IsIconic(form.hwnd) } == 0;
+        // Nobody sees the picture of a hidden or minimised window, and a user
+        // who works in another program does not look at this one.
+        let visible = form.is_visible_var(&showing.var);
+        let minimised = unsafe { IsIconic(form.hwnd) } != 0;
+        let seen = front::is_watched(visible, minimised);
         match hub::look(showing.number, seen) {
             Found::Nothing => None,
             Found::Frame(pixels) => {
                 let (width, height) = showing.size;
                 if let Some(picture) = RgbaImage::from_raw(width, height, pixels) {
                     let begins = Instant::now();
-                    showing.arrived |= form.set_image_rgba(&showing.var, &picture);
+                    showing.arrived |= form.update_image_rgba(&showing.var, picture);
                     self.spent += begins.elapsed();
                     self.frames += 1;
                 }

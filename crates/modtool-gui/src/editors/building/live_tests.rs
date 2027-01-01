@@ -11,8 +11,12 @@ use image::RgbaImage;
 
 use super::tests::{building_fixture, load_building_app, real_factory_app};
 use super::*;
+use crate::editors::live_portrait::measure::{
+    cycles_a_second, memory_megabytes, process_cycles, process_seconds, this_thread, thread_cycles,
+};
 use crate::editors::live_portrait::{
-    EndOnExit, GAME_ENV, test_alone as alone, test_idle_time, test_stats,
+    EndOnExit, Front, GAME_ENV, PARTS, test_alone as alone, test_front, test_idle_time, test_spent,
+    test_stats, test_thread_cost, test_windows_front,
 };
 
 const VAR: &str = "$BTPARTIMG";
@@ -94,57 +98,82 @@ fn still_picture(app: &mut BuildingApp, index: usize) -> RgbaImage {
     shown(app)
 }
 
-/// The seconds of processor time that this process has used so far.
-fn processor_seconds() -> f64 {
-    use windows_sys::Win32::Foundation::FILETIME;
-    use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
-    let mut times = [FILETIME::default(); 4];
-    let [made, ended, kernel, user] = &mut times;
-    unsafe { GetProcessTimes(GetCurrentProcess(), made, ended, kernel, user) };
-    let ticks =
-        |time: FILETIME| (u64::from(time.dwHighDateTime) << 32) | u64::from(time.dwLowDateTime);
-    (ticks(times[2]) + ticks(times[3])) as f64 / 1e7
+/// What a stretch of the editor's own loop cost.
+struct Cost {
+    /// The whole process in percent of one processor: by the processor's
+    /// count of cycles, and as Windows counts seconds.
+    process: (f64, f64),
+    /// Of that, by cycles: the thread that draws and the editor's own.
+    worker: f64,
+    editor: f64,
+    /// Frames put on the control in a second.
+    frames: f64,
+    /// Milliseconds of a frame on the thread that draws, for each of `PARTS`.
+    parts: [f64; 4],
+    /// Milliseconds that the editor needed to put a frame on the control.
+    put: f64,
 }
 
-/// The megabytes of this process that are in memory now, and the most that
-/// ever were.
-pub(crate) fn memory_megabytes() -> (f64, f64) {
-    #[repr(C)]
-    #[derive(Default)]
-    struct Counters {
-        size: u32,
-        faults: u32,
-        peak_working_set: usize,
-        working_set: usize,
-        rest: [usize; 6],
-    }
-    #[link(name = "kernel32")]
-    unsafe extern "system" {
-        fn K32GetProcessMemoryInfo(
-            process: windows_sys::Win32::Foundation::HANDLE,
-            counters: *mut Counters,
-            size: u32,
-        ) -> i32;
-    }
-    let mut own = Counters {
-        size: size_of::<Counters>() as u32,
-        ..Counters::default()
+/// Run the editor's own loop for `long` and say what it cost.
+fn cost_of(app: &BuildingApp, long: Duration) -> Cost {
+    let rate = cycles_a_second();
+    let counted = |app: &BuildingApp| {
+        let live = app.test_live();
+        (live.frames, live.spent)
     };
-    let process = unsafe { windows_sys::Win32::System::Threading::GetCurrentProcess() };
-    unsafe { K32GetProcessMemoryInfo(process, &mut own, own.size) };
-    let megabytes = |bytes: usize| bytes as f64 / 1_048_576.0;
-    (megabytes(own.working_set), megabytes(own.peak_working_set))
-}
-
-/// The editor's own loop for `long`; the share of one processor that the
-/// whole process used meanwhile, in percent.
-fn processor_share(app: &BuildingApp, long: Duration) -> f64 {
-    let (begins, used) = (Instant::now(), processor_seconds());
+    let worker = || test_thread_cost().map_or(0, |cost| cost.1);
+    let before = (process_cycles(), process_seconds(), worker());
+    let (own, put, spent) = (thread_cycles(this_thread()), counted(app), test_spent());
+    let begins = Instant::now();
     while begins.elapsed() < long {
         app.test_tick_portrait();
         crate::ui::native::pump_messages(15);
     }
-    (processor_seconds() - used) * 100.0 / begins.elapsed().as_secs_f64()
+    let took = begins.elapsed().as_secs_f64();
+    let percent = |cycles: u64| cycles as f64 / rate * 100.0 / took;
+    let frames = counted(app).0 - put.0;
+    let drawn = (test_spent()[4] - spent[4]).max(1) as f64;
+    Cost {
+        process: (
+            percent(process_cycles() - before.0),
+            (process_seconds() - before.1) * 100.0 / took,
+        ),
+        worker: percent(worker().saturating_sub(before.2)),
+        editor: percent(thread_cycles(this_thread()) - own),
+        frames: frames as f64 / took,
+        parts: [0, 1, 2, 3].map(|part| (test_spent()[part] - spent[part]) as f64 / 1e6 / drawn),
+        put: (counted(app).1 - put.1).as_secs_f64() * 1000.0 / frames.max(1) as f64,
+    }
+}
+
+impl std::fmt::Display for Cost {
+    fn fmt(&self, text: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Cost {
+            process,
+            worker,
+            editor,
+            frames,
+            parts,
+            put,
+        } = self;
+        write!(
+            text,
+            "{:.2} % of one processor ({:.2} % as Windows counts it): {worker:.2} % the thread \
+             that draws, {editor:.2} % the editor's thread, {:.2} % other threads; {frames:.1} \
+             frames a second",
+            process.0,
+            process.1,
+            process.0 - worker - editor
+        )?;
+        if *frames > 0.0 {
+            write!(text, "; a frame took")?;
+            for (part, took) in PARTS.iter().zip(parts) {
+                write!(text, " {took:.3} ms for {part},")?;
+            }
+            write!(text, " and {put:.3} ms to put it on the control")?;
+        }
+        Ok(())
+    }
 }
 
 /// How many frames the editor has put on the control.
@@ -201,6 +230,19 @@ fn the_participant_is_shown_alive() {
     let other = shown(&app);
     assert_eq!(one.dimensions(), stills[0].dimensions());
 
+    // The frames are written into the one bitmap that the control shows: a
+    // new bitmap for each of them was most of what a frame cost the editor.
+    let bitmap = || app.test_form().image_bitmap_handle(VAR);
+    let (first_bitmap, frames) = (bitmap(), frames_of(&app));
+    let begins = Instant::now();
+    while frames_of(&app) < frames + 10 && begins.elapsed() < PATIENCE {
+        app.test_tick_portrait();
+        crate::ui::native::pump_messages(5);
+        assert_eq!(bitmap(), first_bitmap, "every frame in the same bitmap");
+    }
+    assert!(frames_of(&app) >= frames + 10, "ten more frames");
+    assert_ne!(shown(&app), other, "and the picture is another one");
+
     let mut last = other;
     let mut took = Vec::new();
     for (index, still) in [(EXPLORER, &stills[1]), (ELDER, &stills[2])] {
@@ -214,27 +256,19 @@ fn the_participant_is_shown_alive() {
     }
 
     if let Some(long) = measure {
-        let counted = |app: &BuildingApp| {
-            let live = app.test_live();
-            (live.frames, live.spent)
-        };
-        let (frames, spent) = counted(&app);
-        let share = processor_share(&app, long);
-        let (drawn, took) = (counted(&app).0 - frames, counted(&app).1 - spent);
+        let drawn = cost_of(&app, long);
         let (memory, peak) = memory_megabytes();
-        // The same editor with the control hidden: nothing is drawn, the
-        // game stays open.
-        app.test_form().set_visible_var(VAR, false);
+        // The user works in another program: nothing is drawn, the game
+        // stays open.
+        test_front(Front::Another);
         run_for(&app, Duration::from_millis(500));
-        let still_share = processor_share(&app, long);
-        app.test_form().set_visible_var(VAR, true);
+        let unwatched = cost_of(&app, long);
+        test_front(Front::This);
+        eprintln!("live portrait, watched for {long:?}: {drawn}");
+        eprintln!("live portrait, another program in front for {long:?}: {unwatched}");
         eprintln!(
-            "live portrait, measured for {long:?}: {share:.2} % of one processor with it, \
-             {still_share:.2} % while it is not drawn; {:.1} frames a second, {:.3} ms to put \
-             one on the control; memory {memory:.0} MB with it, {memory_before:.0} MB before, \
-             {peak:.0} MB at most",
-            drawn as f64 / long.as_secs_f64(),
-            took.as_secs_f64() * 1000.0 / drawn.max(1) as f64,
+            "live portrait: memory {memory:.0} MB while it is drawn, {memory_before:.0} MB with \
+             the editor open before it, {peak:.0} MB at most"
         );
     }
 
@@ -399,8 +433,8 @@ fn the_worker_ends_when_nobody_wants_a_portrait_and_the_next_wish_starts_it_agai
     let _alone = alone();
     let idle = Duration::from_millis(1500);
     test_idle_time(idle);
-    let memory_before = memory_megabytes().0;
     let mut app = real_editor(&game);
+    let memory_before = memory_megabytes().0;
     app.test_select_participant(FARMER);
     arrives_within(&app, FARMER, PATIENCE).expect("a frame");
     let busy = test_stats();
@@ -418,8 +452,8 @@ fn the_worker_ends_when_nobody_wants_a_portrait_and_the_next_wish_starts_it_agai
     let memory_after = memory_megabytes().0;
     eprintln!(
         "live portrait: with an idle time of {idle:?} the worker was gone {gone:?} after a third \
-         of it; memory {memory_before:.0} MB before, {memory_with:.0} MB with the worker, \
-         {memory_after:.0} MB after it"
+         of it; memory {memory_before:.0} MB with the editor open, {memory_with:.0} MB with the \
+         worker, {memory_after:.0} MB after it"
     );
 
     // The next wish starts it again.
@@ -451,6 +485,67 @@ fn the_worker_ends_when_nobody_wants_a_portrait_and_the_next_wish_starts_it_agai
         "frames again when it is looked at"
     );
     assert_eq!(test_stats().runs - now.runs, 1);
+}
+
+/// The desktop of the tests is never the one that the user sees, so the tests
+/// say which program is in front. What Windows itself says there is printed.
+#[test]
+fn the_portrait_stands_still_while_the_user_works_in_another_program() {
+    let Some(game) = real_game() else {
+        eprintln!("SKIP: {GAME_ENV} and MODTOOL_ASSETS_XML name no game");
+        return;
+    };
+    let _alone = alone();
+    let mut app = real_editor(&game);
+    app.test_select_participant(FARMER);
+    arrives_within(&app, FARMER, PATIENCE).expect("a frame");
+    let opened = test_stats();
+    assert_eq!(
+        opened.priority,
+        Some(windows_sys::Win32::System::Threading::THREAD_PRIORITY_BELOW_NORMAL),
+        "the thread that draws gives way to everything else"
+    );
+
+    // Frames while nobody looks, and frames again afterwards.
+    let stands_still = |app: &BuildingApp, why: &str| {
+        // The frame that was being drawn may still come.
+        run_for(app, Duration::from_secs(2));
+        let (frames, picture) = (frames_of(app), shown(app));
+        run_for(app, Duration::from_secs(1));
+        assert_eq!(frames_of(app), frames, "no frame while {why}");
+        assert_eq!(shown(app), picture, "the last frame stays");
+    };
+    let moves_again = |app: &BuildingApp| {
+        let frames = frames_of(app);
+        let begins = Instant::now();
+        while frames_of(app) == frames && begins.elapsed() < PATIENCE {
+            run_for(app, Duration::from_millis(10));
+        }
+        assert!(frames_of(app) > frames, "frames again");
+    };
+    test_front(Front::Another);
+    stands_still(&app, "another program is in front");
+    assert!(test_stats().alive, "the thread sleeps and keeps the game");
+    test_front(Front::This);
+    moves_again(&app);
+
+    // What Windows says here, where no window of the test can be in front.
+    let (front, own) = test_windows_front();
+    eprintln!(
+        "live portrait: Windows names process {front:?} as the one in front; the test is {own}"
+    );
+    if front != Some(own) {
+        test_front(Front::Windows);
+        stands_still(&app, "Windows says that this program is not in front");
+        test_front(Front::This);
+        moves_again(&app);
+    }
+    let now = test_stats();
+    assert_eq!(
+        (now.runs, now.openings),
+        (opened.runs, opened.openings),
+        "all of it with the one thread and the one opened game"
+    );
 }
 
 #[test]

@@ -38,6 +38,28 @@ impl NativeForm {
         }
     }
 
+    /// The next frame of a moving picture: shows it as `set_image_rgba` does,
+    /// but writes it into the bitmap that the control shows where that can
+    /// be done. A new bitmap for each frame is most of what a frame costs.
+    pub fn update_image_rgba(&self, var: &str, mut image: RgbaImage) -> bool {
+        let Some((_, control)) = self.active_control(var) else {
+            return false;
+        };
+        let shown = self.image_bitmap_handle(var).unwrap_or_default() as HBITMAP;
+        // Only a bitmap that this form put there, and frees, is its own.
+        let own = self
+            .pictures
+            .borrow()
+            .get(&(control as isize))
+            .map(Picture::handle);
+        if !shown.is_null() && own == Some(shown) && pictures::rewrite(shown, &mut image) {
+            // The control paints itself anew when its turn comes.
+            unsafe { InvalidateRect(control, std::ptr::null(), 0) };
+            return true;
+        }
+        self.set_image_rgba(var, &image)
+    }
+
     /// Current bitmap handle of a `Kind::Pic` (`STM_GETIMAGE`) or `Kind::Button`
     /// (`BM_GETIMAGE`), for tests/evidence; `None` when the control is not an
     /// image control or currently holds no bitmap.

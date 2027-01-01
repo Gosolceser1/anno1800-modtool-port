@@ -9,7 +9,7 @@ use image::imageops::{self, FilterType};
 use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
     BITMAP, BITMAPINFO, BITMAPINFOHEADER, CreateDIBSection, DIB_RGB_COLORS, DeleteObject, GetDC,
-    GetDIBits, GetObjectW, HBITMAP, HDC, ReleaseDC, SetDIBitsToDevice,
+    GetDIBits, GetObjectW, HBITMAP, HDC, ReleaseDC, SetDIBits, SetDIBitsToDevice,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     BM_GETIMAGE, BM_SETIMAGE, CopyImage, GetWindowRect, IMAGE_BITMAP, LR_CREATEDIBSECTION,
@@ -173,6 +173,51 @@ pub fn pixels(bitmap: HBITMAP) -> Option<RgbaImage> {
     (lines == height).then_some(image)
 }
 
+/// Writes another picture into a bitmap that is already on show, which spares
+/// a moving picture a new bitmap for each of its frames. That works for an
+/// opaque picture of the bitmap's size and a bitmap of 32 bits, as
+/// `Picture::new` makes them and as a picture control copies them. `false`:
+/// they are not such a pair, and the bitmap is as it was.
+///
+/// The picture is given up for it: its colours are put in the order of
+/// Windows where they lie, and are back in their own if it did not work.
+pub fn rewrite(bitmap: HBITMAP, image: &mut RgbaImage) -> bool {
+    let mut own: BITMAP = unsafe { std::mem::zeroed() };
+    let length = size_of::<BITMAP>() as i32;
+    let known = unsafe { GetObjectW(bitmap, length, (&raw mut own).cast()) } != 0;
+    let (width, height) = image.dimensions();
+    let fits = (own.bmWidth, own.bmHeight.abs()) == (width as i32, height as i32);
+    if !known || !fits || own.bmBitsPixel != 32 {
+        return false;
+    }
+    let swap = |image: &mut RgbaImage| {
+        let mut opaque = 255;
+        for pixel in image.as_chunks_mut::<4>().0 {
+            pixel.swap(0, 2);
+            opaque &= pixel[3];
+        }
+        opaque == 255
+    };
+    // Windows keeps the colours of a picture that is not opaque multiplied by
+    // its alpha; that is left to it.
+    let opaque = swap(image);
+    let info = bitmap_info(width as i32, height as i32);
+    // SAFETY: the size was compared above, so the picture has the four bytes
+    // for each pixel of the bitmap that Windows reads from it.
+    let written = opaque
+        && unsafe {
+            let screen = GetDC(null_mut());
+            let bits = image.as_ptr().cast();
+            let lines = SetDIBits(screen, bitmap, 0, height, bits, &info, DIB_RGB_COLORS);
+            ReleaseDC(null_mut(), screen);
+            lines == height as i32
+        };
+    if !written {
+        swap(image);
+    }
+    written
+}
+
 /// Draws straight onto a window, also from another thread. The window forgets
 /// it when it paints itself.
 pub fn draw(window: HWND, at: (i32, i32), image: &RgbaImage) {
@@ -239,5 +284,48 @@ mod tests {
         apply_bitmap_alpha(&path, &mut image);
         assert_eq!(image.get_pixel(0, 0).0, [6, 5, 4, 0]);
         assert_eq!(image.get_pixel(0, 1).0, [3, 2, 1, 40]);
+    }
+
+    /// Two rows of three pixels, each pixel another colour.
+    fn coloured(first: u8, alpha: u8) -> RgbaImage {
+        RgbaImage::from_fn(3, 2, |x, y| {
+            let own = first + (y * 3 + x) as u8 * 10;
+            image::Rgba([own, own + 1, own + 2, alpha])
+        })
+    }
+
+    #[test]
+    fn another_picture_is_written_into_a_bitmap_that_is_on_show() {
+        let (one, other) = (coloured(1, 255), coloured(100, 255));
+        let picture = Picture::new(&one).unwrap();
+        assert_eq!(pixels(picture.handle()), Some(one.clone()));
+        assert!(rewrite(picture.handle(), &mut other.clone()));
+        assert_eq!(pixels(picture.handle()), Some(other.clone()));
+
+        // A copy that Windows makes may have its lowest row first.
+        let copy = unsafe {
+            CopyImage(picture.handle(), IMAGE_BITMAP, 3, 2, LR_CREATEDIBSECTION) as HBITMAP
+        };
+        assert!(!copy.is_null());
+        let copy = Picture(copy);
+        assert!(rewrite(copy.handle(), &mut one.clone()));
+        assert_eq!(pixels(copy.handle()), Some(one));
+        assert_eq!(pixels(picture.handle()), Some(other), "each its own");
+    }
+
+    #[test]
+    fn only_an_opaque_picture_of_the_same_size_is_written_into_a_bitmap() {
+        let one = coloured(1, 255);
+        let picture = Picture::new(&one).unwrap();
+        let mut wider = RgbaImage::from_pixel(4, 2, image::Rgba([9, 8, 7, 255]));
+        assert!(!rewrite(picture.handle(), &mut wider));
+        let mut higher = RgbaImage::from_pixel(3, 3, image::Rgba([9, 8, 7, 255]));
+        assert!(!rewrite(picture.handle(), &mut higher));
+        let mut clear = coloured(100, 128);
+        assert!(!rewrite(picture.handle(), &mut clear));
+        assert_eq!(pixels(picture.handle()), Some(one), "it was left alone");
+        assert_eq!(clear, coloured(100, 128), "and so was the picture");
+        assert_eq!(wider.get_pixel(0, 0).0, [9, 8, 7, 255]);
+        assert!(!rewrite(null_mut(), &mut coloured(1, 255)), "no bitmap");
     }
 }

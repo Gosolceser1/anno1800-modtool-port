@@ -267,17 +267,54 @@ pub(crate) struct Stats {
     /// Whether a thread is there: one that draws or waits for something to
     /// draw, or one that is still giving back what it had.
     pub alive: bool,
+    /// The priority that Windows gives the thread, if there is one.
+    pub priority: Option<i32>,
 }
 
 #[cfg(test)]
 pub(crate) fn test_stats() -> Stats {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::System::Threading::GetThreadPriority;
     let state = HUB.state();
     let thread = state.thread.as_ref();
+    let thread = thread.filter(|thread| !thread.is_finished());
     Stats {
         runs: state.runs,
         openings: HUB.openings.load(std::sync::atomic::Ordering::SeqCst),
-        alive: thread.is_some_and(|thread| !thread.is_finished()),
+        alive: thread.is_some(),
+        // SAFETY: the handle is the thread's for as long as `state` holds it.
+        priority: thread.map(|thread| unsafe { GetThreadPriority(thread.as_raw_handle()) }),
     }
+}
+
+/// The processor time that the thread has used so far: in seconds as Windows
+/// counts them, and in cycles of the processor. None: there is no thread.
+#[cfg(test)]
+pub(crate) fn test_thread_cost() -> Option<(f64, u64)> {
+    use super::measure::{thread_cycles, thread_seconds};
+    use std::os::windows::io::AsRawHandle;
+    let state = HUB.state();
+    let thread = state.thread.as_ref()?.as_raw_handle();
+    Some((thread_seconds(thread), thread_cycles(thread)))
+}
+
+/// Where the time of the thread goes, for the test that measures it: the
+/// nanoseconds that were spent on each part of a frame, and the frames.
+#[cfg(test)]
+pub(crate) static SPENT: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
+
+/// The parts of a frame that `SPENT` counts, and the count of frames.
+#[cfg(test)]
+pub(crate) const PARTS: [&str; 4] = [
+    "fetching the picture from the card",
+    "the bones",
+    "telling the card to draw",
+    "the backdrop",
+];
+
+#[cfg(test)]
+pub(crate) fn test_spent() -> [u64; 5] {
+    [0, 1, 2, 3, 4].map(|part| SPENT[part].load(std::sync::atomic::Ordering::Relaxed))
 }
 
 /// How long nothing has to be there to draw until the thread ends by itself.
@@ -298,6 +335,8 @@ pub(crate) fn test_alone() -> Alone {
     static TURN: Mutex<()> = Mutex::new(());
     let turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
     test_reset();
+    // No window of a test is ever in front; the tests say that theirs is.
+    super::front::said::set(super::front::said::Front::This);
     Alone { _turn: turn }
 }
 
@@ -318,4 +357,5 @@ fn test_reset() {
     (state.source, state.broken, state.watched) = (None, None, false);
     state.bad.clear();
     state.idle = IDLE_TIME;
+    super::front::said::set(super::front::said::Front::Windows);
 }
