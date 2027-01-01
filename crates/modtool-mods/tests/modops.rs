@@ -1,4 +1,4 @@
-use modtool_mods::{Guid, IssueCode, ModOpsDocument, Severity};
+use modtool_mods::{Guid, IssueCode, ModOpsDocument, Severity, guid_list, names_guid};
 
 const COMPACT: &str = "<ModOps><ModOp GUID=\"400002\" Type=\"Replace\" Path=\"/\"><Asset><Template>Achievement</Template><Values><Standard><GUID>400002</GUID><Name>Winter</Name></Standard><Data><Text>A &amp; B</Text></Data></Values></Asset></ModOp></ModOps>";
 
@@ -171,6 +171,46 @@ fn accepts_comma_separated_guid_lists_for_multi_asset_ops() {
         assert!(doc.ops()[0].guid.is_none());
         assert!(doc.ops()[0].guids.is_empty());
     }
+}
+
+#[test]
+fn guid_list_splits_canonical_single_and_comma_lists() {
+    assert_eq!(guid_list(""), Vec::<&str>::new());
+    assert_eq!(guid_list("10"), vec!["10"]);
+    assert_eq!(guid_list("10,11"), vec!["10", "11"]);
+    // The game's loader splits at commas without trimming: " 11" is not 11.
+    assert_eq!(guid_list("10, 11"), vec!["10", " 11"]);
+}
+
+#[test]
+fn guid_list_keeps_spaces_quotes_and_empty_tokens_as_the_loader_does() {
+    assert_eq!(guid_list("10,"), vec!["10"]);
+    assert_eq!(guid_list(",10"), vec!["10"]);
+    assert_eq!(guid_list("10,,11"), vec!["10", "11"]);
+    assert_eq!(guid_list(" 10 , 11 "), vec![" 10 ", " 11 "]);
+    assert_eq!(guid_list("'10', \"11\""), vec!["'10'", " \"11\""]);
+    assert_eq!(guid_list(","), Vec::<&str>::new());
+    assert_eq!(guid_list("  "), vec!["  "]);
+}
+
+#[test]
+fn guid_list_keeps_duplicates_and_non_numeric_tokens() {
+    assert_eq!(guid_list("10,10"), vec!["10", "10"]);
+    assert_eq!(guid_list("10,abc"), vec!["10", "abc"]);
+    assert_eq!(guid_list("pool1,pool2"), vec!["pool1", "pool2"]);
+}
+
+#[test]
+fn names_guid_matches_exact_tokens_never_substrings_or_empty() {
+    assert!(names_guid("10,11", "10"));
+    assert!(!names_guid("10,11", " 10 "));
+    assert!(names_guid("10, 11", "10"));
+    assert!(!names_guid("10, 11", "11"));
+    assert!(names_guid("10,11", "11"));
+    assert!(!names_guid("100,101", "10"));
+    assert!(!names_guid("10,11", ""));
+    assert!(!names_guid("", ""));
+    assert!(!names_guid("", "10"));
 }
 
 #[test]
@@ -449,4 +489,68 @@ fn issue_serialization_is_stable() {
     );
     // Severity ordering helper.
     assert!(Severity::Warning < Severity::Error);
+}
+
+#[test]
+fn replace_target_mismatch_checks_every_listed_guid() {
+    let multi = ModOpsDocument::parse(
+        "<ModOps><ModOp GUID=\"10,11\" Type=\"replace\" Path=\"/\"><Asset><Values><Standard><GUID>10</GUID></Standard></Values></Asset></ModOp></ModOps>",
+    )
+    .unwrap();
+    assert!(multi.is_valid(), "{:?}", multi.issues());
+    assert_eq!(warnings(&multi), vec![IssueCode::ReplaceTargetMismatch]);
+    assert!(multi.warnings().next().unwrap().message.contains("11"));
+
+    // order-independent and all-mismatch also warns
+    for raw in ["11,10", "10,12", "10,10,11", "11,12"] {
+        let xml = format!(
+            "<ModOps><ModOp GUID=\"{raw}\" Type=\"replace\" Path=\"/\"><Asset><Values><Standard><GUID>10</GUID></Standard></Values></Asset></ModOp></ModOps>"
+        );
+        let doc = ModOpsDocument::parse(&xml).unwrap();
+        assert_eq!(
+            warnings(&doc),
+            vec![IssueCode::ReplaceTargetMismatch],
+            "GUID={raw}"
+        );
+    }
+    // no false warning when every target matches
+    let ok = ModOpsDocument::parse(
+        "<ModOps><ModOp GUID=\"10\" Type=\"replace\" Path=\"/\"><Asset><Values><Standard><GUID>10</GUID></Standard></Values></Asset></ModOp></ModOps>",
+    )
+    .unwrap();
+    assert!(warnings(&ok).is_empty());
+}
+
+#[test]
+fn old_type_spellings_read_like_the_loader() {
+    let xml = r#"<ModOps>
+  <ModOp GUID="1" Type="Replace" Path="/"><Asset><Template>T</Template><Values><Standard><GUID>1</GUID></Standard></Values></Asset></ModOp>
+  <ModOp GUID="2" Type="Add" Path="/Values"/>
+  <ModOp GUID="3" Type="Remove" Path="/Values"/>
+  <ModOp GUID="4" Type="AddNextSibling"/>
+  <ModOp GUID="5" Type="addnextsibling"/>
+  <ModOp GUID="6" Type="addnextSibling"/>
+  <ModOp GUID="7" Type="addprevsibling" Path="/Values"/>
+  <ModOp GUID="8" Type="Merge" Path="/Values"/>
+</ModOps>"#;
+    let doc = ModOpsDocument::parse(xml).unwrap();
+    assert!(doc.is_valid(), "{:?}", doc.issues());
+    assert!(doc.warnings().next().is_none(), "{:?}", doc.issues());
+    for (index, canonical) in [
+        "replace",
+        "add",
+        "remove",
+        "addNextSibling",
+        "addNextSibling",
+        "addNextSibling",
+        "addPrevSibling",
+        "merge",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert!(doc.ops()[index].is_type(canonical), "op {}", index + 1);
+    }
+    // `Replace` still counts its target GUID as defined, in any casing.
+    assert_eq!(doc.ops()[0].defined_guids(), vec![Guid::new(1)]);
 }

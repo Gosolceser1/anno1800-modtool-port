@@ -56,6 +56,42 @@ pub(in crate::worldmap) fn append_fragments(
     Ok(document.child_elements(root).count().saturating_sub(before))
 }
 
+/// Delete ModOps whose `GUID` attribute names `guid` as one comma-separated
+/// token. A ModOp that also names other GUIDs keeps them: only `guid` leaves
+/// its attribute, and the operation with its content stays; a ModOp that names
+/// only `guid` is removed.
+pub(in crate::worldmap) fn delete_modops_with_guid(
+    document: &mut Document,
+    guid: &str,
+) -> Result<usize, WorldMapError> {
+    let root = require_modops(document, "assets.xml")?;
+    let modops: Vec<NodeId> = document
+        .descendants_named(root, "ModOp")
+        .filter(|&modop| {
+            document
+                .attr(modop, "GUID")
+                .is_some_and(|raw| names_guid(&raw, guid))
+        })
+        .collect();
+    let mut changed = 0usize;
+    for modop in modops {
+        let Some(raw) = document.attr(modop, "GUID") else {
+            continue;
+        };
+        let remaining: Vec<&str> = guid_list(&raw)
+            .into_iter()
+            .filter(|token| *token != guid)
+            .collect();
+        if remaining.is_empty() {
+            document.remove(modop)?;
+        } else {
+            document.set_attr(modop, "GUID", &remaining.join(","))?;
+        }
+        changed += 1;
+    }
+    Ok(changed)
+}
+
 pub(super) fn comment_text(raw: &str) -> String {
     xml_comment_text(raw)
 }
@@ -108,18 +144,17 @@ fn ensure_text_anchor(document: &mut Document) -> Result<NodeId, WorldMapError> 
         if document.name(child) != Some("ModOp") {
             continue;
         }
-        let is_anchor = document
-            .attr(child, "Type")
-            .is_some_and(|value| value == "add")
-            && document
-                .attr(child, "Path")
-                .is_some_and(|value| value == "/TextExport/Texts");
+        let is_anchor = document.attr(child, "Type").is_some_and(|value| {
+            modtool_core::modop_type::is_type(&value, modtool_core::modop_type::ADD)
+        }) && document
+            .attr(child, "Path")
+            .is_some_and(|value| value == "/TextExport/Texts");
         if is_anchor {
             return Ok(child);
         }
     }
     let anchor = document.new_element("ModOp")?;
-    document.set_attr(anchor, "Type", "add")?;
+    document.set_attr(anchor, "Type", modtool_core::modop_type::ADD)?;
     document.set_attr(anchor, "Path", "/TextExport/Texts")?;
     document.append_child(root, anchor)?;
     Ok(anchor)
@@ -177,9 +212,10 @@ pub(super) fn remove_text_entry(
     Ok(removed)
 }
 
-/// Save the German text asset and copy the same bytes to all eleven other
-/// languages (all twelve [`TEXT_LANGUAGES`] plus German). Returns the written
-/// paths with the German file first.
+/// Save the German text asset and copy the same bytes to the ten other
+/// languages ([`TEXT_LANGUAGES`]) and to every other text file that lies
+/// there already (`other_text_files`). Returns the written paths with the
+/// German file first.
 pub(in crate::worldmap) fn write_all_text_languages(
     layout: &WorldMapLayout,
     document: &Document,
@@ -187,9 +223,16 @@ pub(in crate::worldmap) fn write_all_text_languages(
     let german = layout.texts_path("german");
     save_pretty(document, &german)?;
     let bytes = fs::read(&german).map_err(|source| io_error(&german, source))?;
+    let others = german
+        .parent()
+        .map(crate::translation::other_text_files)
+        .unwrap_or_default();
     let mut written = vec![german];
-    for language in TEXT_LANGUAGES {
-        let path = layout.texts_path(language);
+    for path in TEXT_LANGUAGES
+        .into_iter()
+        .map(|language| layout.texts_path(language))
+        .chain(others)
+    {
         write_atomic(&path, &bytes)?;
         written.push(path);
     }

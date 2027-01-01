@@ -2,10 +2,75 @@
 //! name / attribute / text queries.
 
 use std::borrow::Cow;
+use std::ops::Range;
 
 use super::config::{Diagnostic, Encoding};
-use super::model::{Attribute, Document, DocumentStats, NONE, NodeId, NodeKind};
+use super::model::{Attribute, Document, DocumentStats, Form, NONE, NodeId, NodeKind};
 use super::text::decode_entities;
+
+/// Locate the value span of attribute `name` inside a start-tag text, using a
+/// quote-aware walk. Returns `None` when the attribute is absent, malformed, or
+/// its raw text differs from `expected`.
+fn find_attr_value_span(tag: &str, name: &str, expected: &str) -> Option<Range<usize>> {
+    let bytes = tag.as_bytes();
+    let len = bytes.len();
+    if len < 2 || bytes[0] != b'<' || bytes[len - 1] != b'>' {
+        return None;
+    }
+    let mut i = 1;
+    while i < len && !bytes[i].is_ascii_whitespace() && !matches!(bytes[i], b'/' | b'>') {
+        i += 1;
+    }
+    while i < len {
+        while i < len && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if i >= len || bytes[i] == b'>' {
+            return None;
+        }
+        if bytes[i] == b'/' && i + 1 < len && bytes[i + 1] == b'>' {
+            return None;
+        }
+        let name_start = i;
+        while i < len && !bytes[i].is_ascii_whitespace() && !matches!(bytes[i], b'=' | b'/' | b'>')
+        {
+            i += 1;
+        }
+        if i == name_start {
+            return None;
+        }
+        let attr_name = &bytes[name_start..i];
+        while i < len && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if i >= len || bytes[i] != b'=' {
+            return None;
+        }
+        i += 1;
+        while i < len && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if i >= len || (bytes[i] != b'"' && bytes[i] != b'\'') {
+            return None;
+        }
+        let quote = bytes[i];
+        let value_start = i + 1;
+        i = value_start;
+        while i < len && bytes[i] != quote {
+            i += 1;
+        }
+        if i >= len {
+            return None;
+        }
+        let value_end = i;
+        i += 1;
+        if attr_name == name.as_bytes() {
+            let value = tag.get(value_start..value_end)?;
+            return (value == expected).then_some(value_start..value_end);
+        }
+    }
+    None
+}
 
 impl Document {
     // -- Introspection ------------------------------------------------------
@@ -269,6 +334,73 @@ impl Document {
     /// All attributes of element `id` in source order (empty for non-elements).
     pub fn attrs(&self, id: NodeId) -> &[Attribute] {
         self.tree.attrs(id.0)
+    }
+
+    /// Byte span of the whole element `id` in [`Document::source`]: from the
+    /// start of its start tag to the end of its explicit close tag, or the end
+    /// of the start tag when it is self-closing. `None` when the element was
+    /// created or edited, closed implicitly (or with Anno's `</>`), or is not
+    /// an element.
+    pub fn element_source_span(&self, id: NodeId) -> Option<Range<usize>> {
+        let node = self.tree.nodes.get(id.0 as usize)?;
+        if node.kind != NodeKind::Element {
+            return None;
+        }
+        let extra = self.tree.elements.get(node.element as usize)?;
+        if extra.dirty {
+            return None;
+        }
+        let start = node.raw.start as usize;
+        let end = match node.form {
+            Form::SelfClosing => node.raw.end as usize,
+            Form::Explicit => {
+                if extra.close_raw.is_empty() || extra.close_raw.start < node.raw.end {
+                    return None;
+                }
+                extra.close_raw.end as usize
+            }
+            Form::AnnoEmpty | Form::Implicit => return None,
+        };
+        if start >= end || end > self.source.len() {
+            return None;
+        }
+        if !self.source.is_char_boundary(start) || !self.source.is_char_boundary(end) {
+            return None;
+        }
+        Some(start..end)
+    }
+
+    /// Byte span of the raw value (between its quotes) of attribute `name` on
+    /// element `id` in [`Document::source`]. The search walks only inside the
+    /// element's start-tag span and accepts the span only when the source text
+    /// there equals the stored raw value of that attribute, so it can never
+    /// point at other text (for example a quoted `GUID="..."` inside another
+    /// attribute value or in a comment).
+    pub fn attr_value_source_span(&self, id: NodeId, name: &str) -> Option<Range<usize>> {
+        let node = self.tree.nodes.get(id.0 as usize)?;
+        if node.kind != NodeKind::Element {
+            return None;
+        }
+        let extra = self.tree.elements.get(node.element as usize)?;
+        if extra.dirty {
+            return None;
+        }
+        let attribute = extra.attrs.iter().find(|attr| attr.name() == name)?;
+        let start = node.raw.start as usize;
+        let end = node.raw.end as usize;
+        if start >= end || end > self.source.len() {
+            return None;
+        }
+        if !self.source.is_char_boundary(start) || !self.source.is_char_boundary(end) {
+            return None;
+        }
+        let tag = self.source.get(start..end)?;
+        let relative = find_attr_value_span(tag, name, attribute.raw_value())?;
+        let absolute = start + relative.start..start + relative.end;
+        if self.source.get(absolute.clone())? != attribute.raw_value() {
+            return None;
+        }
+        Some(absolute)
     }
 
     /// Decoded text content, following DOM `textContent` semantics:

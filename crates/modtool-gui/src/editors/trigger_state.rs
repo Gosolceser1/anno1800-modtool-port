@@ -18,7 +18,7 @@ pub struct TriggerTarget {
     pub guid: String,
 }
 
-/// Radio mode of CREATETRIGGERGUI / HANDLETRIGGERRADIO (57322-57390).
+/// Radio mode of CREATETRIGGERGUI (66624-66746) / HANDLETRIGGERRADIO (57322-57387).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TriggerMode {
     #[default]
@@ -30,7 +30,7 @@ pub enum TriggerMode {
     Unset,
 }
 
-/// Trigger mode for the four radio buttons (`HANDLETRIGGERRADIO`, 57322-57390).
+/// Trigger mode for the four radio buttons (`HANDLETRIGGERRADIO`, 57322-57387).
 impl TriggerMode {
     pub const ALL: [TriggerMode; 4] = [
         TriggerMode::Always,

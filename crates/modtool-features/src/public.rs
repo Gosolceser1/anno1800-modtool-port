@@ -728,7 +728,12 @@ impl PublicModel {
                 payload += &format!("<{region}><WorkforceList>{items}</WorkforceList></{region}>");
             }
             let path = "/Values/ObjectmenuCommuterHarbourScene/WorkforceToRegion";
-            return vec![ModOpRequest::new("add", "501065", path, payload)];
+            return vec![ModOpRequest::new(
+                modtool_core::modop_type::ADD,
+                "501065",
+                path,
+                payload,
+            )];
         }
         // The items that work around these buildings know their range.
         let items = match self.guid.as_str() {
@@ -746,12 +751,17 @@ impl PublicModel {
         );
         vec![
             ModOpRequest::new(
-                "remove",
+                modtool_core::modop_type::REMOVE,
                 items,
                 "/Values/EffectForward/ForwardEffectRange",
                 "",
             ),
-            ModOpRequest::new("add", items, "/Values/EffectForward", range),
+            ModOpRequest::new(
+                modtool_core::modop_type::ADD,
+                items,
+                "/Values/EffectForward",
+                range,
+            ),
         ]
     }
 }

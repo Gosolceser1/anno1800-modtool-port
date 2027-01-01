@@ -30,13 +30,13 @@ fn append_new_menu_xml_part_builds_legacy_structure() {
         items: &items,
     };
     let language_files = append_new_menu_xml_part(&layout, &mut doc, &part).unwrap();
-    assert_eq!(language_files, 13);
+    assert_eq!(language_files, 11);
     let ops = modops(&doc);
     assert_eq!(ops.len(), 2);
     let asset_op = ops[0];
     assert_eq!(
         doc.attr(asset_op, "Type").as_deref(),
-        Some("addnextsibling")
+        Some("addNextSibling")
     );
     assert_eq!(doc.attr(asset_op, "GUID").as_deref(), Some("112790"));
     assert_eq!(
@@ -162,11 +162,11 @@ fn append_new_prodchain_xml_part_maps_binary_and_ternary_slots() {
         slots: &slots,
     };
     let language_files = append_new_prodchain_xml_part(&layout, &mut doc, &part).unwrap();
-    assert_eq!(language_files, 13);
+    assert_eq!(language_files, 11);
     let ops = modops(&doc);
     assert_eq!(ops.len(), 2);
     let op = ops[0];
-    assert_eq!(doc.attr(op, "Type").as_deref(), Some("addnextsibling"));
+    assert_eq!(doc.attr(op, "Type").as_deref(), Some("addNextSibling"));
     assert_eq!(doc.attr(op, "GUID").as_deref(), Some("112790"));
     assert_eq!(
         text_of(&doc, op, &["Asset", "Template"]).as_deref(),
@@ -259,7 +259,7 @@ fn append_new_prodchain_xml_part_maps_binary_and_ternary_slots() {
         Some("14911")
     );
     let insert_op = ops[1];
-    assert_eq!(doc.attr(insert_op, "Type").as_deref(), Some("Replace"));
+    assert_eq!(doc.attr(insert_op, "Type").as_deref(), Some("replace"));
     assert_eq!(doc.attr(insert_op, "GUID").as_deref(), Some("112790"));
     let expected_path = r#"/Values/ConstructionCategory/BuildingList/Item[Building=777 or (position()=2 and (not(../Item[Building='777'])))]"#;
     assert_eq!(doc.attr(insert_op, "Path").as_deref(), Some(expected_path));
@@ -320,5 +320,34 @@ fn append_new_prodchain_xml_part_maps_binary_and_ternary_slots() {
         "Ternary Chain",
     )
     .unwrap();
-    assert_eq!(updated, 13);
+    assert_eq!(updated, 11);
+}
+
+#[test]
+fn a_text_file_the_game_cannot_show_is_kept_in_step_where_it_exists() {
+    // The custom menus of an earlier build hold `texts_brazilian.xml`. No new
+    // one is made; an existing one gets and loses its entries with the others.
+    let temp = tempfile::tempdir().unwrap();
+    let layout = temp_layout(&temp);
+    let kind = CustomAssetKind::Menu;
+    let add = modtool_features::buildmenu::add_gui_text;
+    let remove = modtool_features::buildmenu::remove_gui_text;
+
+    assert_eq!(add(&layout, kind, "1400000021", "One").unwrap(), 11);
+    let dir = layout.custom_text_dir(kind);
+    assert!(!dir.join("texts_brazilian.xml").exists());
+    fs::copy(
+        dir.join("texts_english.xml"),
+        dir.join("texts_brazilian.xml"),
+    )
+    .unwrap();
+
+    assert_eq!(add(&layout, kind, "1400000022", "Two").unwrap(), 12);
+    let old = read_file(&dir.join("texts_brazilian.xml"));
+    assert!(old.contains("<GUID>1400000021</GUID>") && old.contains("<GUID>1400000022</GUID>"));
+    assert!(!dir.join("texts_portuguese.xml").exists());
+
+    assert_eq!(remove(&layout, kind, "1400000021").unwrap(), 12);
+    let old = read_file(&dir.join("texts_brazilian.xml"));
+    assert!(!old.contains("1400000021") && old.contains("<GUID>1400000022</GUID>"));
 }

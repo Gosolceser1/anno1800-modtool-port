@@ -108,7 +108,10 @@ pub fn check_anno_1800(modops: &ModOpsDocument) -> Vec<CompatFinding> {
                     CompatSeverity::Error,
                     "asset_without_modop",
                     format!("Asset #{asset_index}"),
-                    "a bare <Asset> directly under <ModOps> is documented for Anno 117; wrap it in a <ModOp Type=\"addNextSibling\" GUID=\"…\"> for Anno 1800",
+                    format!(
+                        "a bare <Asset> directly under <ModOps> is documented for Anno 117; wrap it in a <ModOp Type=\"{}\" GUID=\"…\"> for Anno 1800",
+                        modtool_core::modop_type::ADD_NEXT_SIBLING
+                    ),
                 ));
             }
             _ => {}

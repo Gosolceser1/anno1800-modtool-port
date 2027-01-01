@@ -180,7 +180,7 @@ pub struct ExportOutputs {
     pub create_reset_trigger: bool,
 }
 
-/// `SAVELANGUAGES` inputs (53908–53958).
+/// `SAVELANGUAGE` inputs (53908–53958).
 ///
 /// Empty text fields are filled from the [`ExportRequest`] (object name,
 /// description, GUIDs, chain GUID), so a caller can provide only the

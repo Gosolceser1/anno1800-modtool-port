@@ -16,7 +16,7 @@ fn output_trigger_true_matches_autoi_bytes_exactly() {
         &names,
     );
     let expected = xml(r#"
-<ModOp Type="addnextSibling" GUID='130248'>
+<ModOp Type="addNextSibling" GUID='130248'>
 <Asset>
 <Template>Trigger</Template>
 <Values>
@@ -98,7 +98,7 @@ fn output_trigger_object_matches_autoi_bytes_exactly() {
         &names,
     );
     let expected_unhide = xml(r#"
-<ModOp Type="addnextSibling" GUID='130248'>
+<ModOp Type="addNextSibling" GUID='130248'>
 <Asset>
 <Template>Trigger</Template>
 <Values>
@@ -166,7 +166,7 @@ fn output_trigger_object_matches_autoi_bytes_exactly() {
         &names,
     );
     let expected_unlock = xml(r#"
-<ModOp Type="addnextSibling" GUID='130248'>
+<ModOp Type="addNextSibling" GUID='130248'>
 <Asset>
 <Template>Trigger</Template>
 <Values>
@@ -242,7 +242,7 @@ fn output_trigger_unlocked_matches_autoi_bytes_exactly() {
         &names,
     );
     let expected_unhide = xml(r#"
-<ModOp Type="addnextSibling" GUID='130248'>
+<ModOp Type="addNextSibling" GUID='130248'>
 <Asset>
 <Template>Trigger</Template>
 <Values>
@@ -308,7 +308,7 @@ fn output_trigger_unlocked_matches_autoi_bytes_exactly() {
         &names,
     );
     let expected_unlock = xml(r#"
-<ModOp Type="addnextSibling" GUID='130248'>
+<ModOp Type="addNextSibling" GUID='130248'>
 <Asset>
 <Template>Trigger</Template>
 <Values>
@@ -380,7 +380,7 @@ fn output_trigger_population_matches_autoi_bytes_exactly() {
         &names,
     );
     let expected_unhide = xml(r#"
-<ModOp Type="addnextSibling" GUID='130248'>
+<ModOp Type="addNextSibling" GUID='130248'>
 <Asset>
 <Template>Trigger</Template>
 <Values>
@@ -437,7 +437,7 @@ fn output_trigger_population_matches_autoi_bytes_exactly() {
         &names,
     );
     let expected_unlock = xml(r#"
-<ModOp Type="addnextSibling" GUID='130248'>
+<ModOp Type="addNextSibling" GUID='130248'>
 <Asset>
 <Template>Trigger</Template>
 <Values>
@@ -506,7 +506,7 @@ fn modcreate_trigger_document_matches_real_population_case_exactly() {
     .expect("create trigger document");
     let expected = xml(r#"
 <ModOps>
-<ModOp Type="addnextSibling" GUID='130248'>
+<ModOp Type="addNextSibling" GUID='130248'>
 <Asset>
 <Template>Trigger</Template>
 <Values>
@@ -549,7 +549,7 @@ fn modcreate_trigger_document_matches_real_population_case_exactly() {
 </Values>
 </Asset>
 </ModOp>
-<ModOp Type="addnextSibling" GUID='130248'>
+<ModOp Type="addNextSibling" GUID='130248'>
 <Asset>
 <Template>Trigger</Template>
 <Values>

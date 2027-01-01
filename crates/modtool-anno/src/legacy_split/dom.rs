@@ -237,7 +237,7 @@ pub fn import_children(
 }
 
 /// Build the extraction wrapper (C# `extract_assets` lines 650-656 / 704-708):
-/// `<ModOps><ModOp GUID='…' Type='Replace' Path ='/'><Asset>…</Asset></ModOp></ModOps>`.
+/// `<ModOps><ModOp GUID='…' Type='replace' Path ='/'><Asset>…</Asset></ModOp></ModOps>`.
 pub(super) fn build_asset_wrapper(
     source: &Document,
     asset: NodeId,
@@ -252,7 +252,7 @@ pub(super) fn build_asset_wrapper(
         .ok_or_else(|| XmlError::InvalidOperation("wrapper ModOp missing".to_owned()))?;
     // Attribute order matches the C# wrapper string: GUID, Type, Path.
     wrapper.set_attr(modop, "GUID", guid)?;
-    wrapper.set_attr(modop, "Type", "Replace")?;
+    wrapper.set_attr(modop, "Type", modtool_core::modop_type::REPLACE)?;
     wrapper.set_attr(modop, "Path", "/")?;
     let cloned = import_node(&mut wrapper, source, asset)?;
     if let Some(asset_node) = cloned {
@@ -262,7 +262,7 @@ pub(super) fn build_asset_wrapper(
 }
 
 /// Build the merge base used by C# lines 373-384:
-/// `<ModOps><ModOp GUID='…' Type='Replace' Path ='/'><Asset><Template>…
+/// `<ModOps><ModOp GUID='…' Type='replace' Path ='/'><Asset><Template>…
 /// </Template><Values></Values></Asset></ModOp></ModOps>`.
 pub(super) fn build_merge_base(guid: &str, template: &str) -> Result<Document, XmlError> {
     let mut document = Document::parse("<ModOps><ModOp></ModOp></ModOps>")?;
@@ -273,7 +273,7 @@ pub(super) fn build_merge_base(guid: &str, template: &str) -> Result<Document, X
         .child(root, "ModOp")
         .ok_or_else(|| XmlError::InvalidOperation("merge base ModOp missing".to_owned()))?;
     document.set_attr(modop, "GUID", guid)?;
-    document.set_attr(modop, "Type", "Replace")?;
+    document.set_attr(modop, "Type", modtool_core::modop_type::REPLACE)?;
     document.set_attr(modop, "Path", "/")?;
     let asset = document.new_element("Asset")?;
     let template_node = document.new_element("Template")?;

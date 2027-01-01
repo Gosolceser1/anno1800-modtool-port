@@ -165,13 +165,15 @@ pub fn wrap_asset_document(
     out.push_str("<ModOps>\n");
     if add_next_sibling {
         out.push_str(&format!(
-            "<ModOp GUID='{}' Type=\"addNextSibling\">\n",
-            options.anchor_guid
+            "<ModOp GUID='{}' Type=\"{}\">\n",
+            options.anchor_guid,
+            modtool_core::modop_type::ADD_NEXT_SIBLING
         ));
     } else {
         out.push_str(&format!(
-            "<ModOp GUID='{}' Type=\"Replace\" Path=\"{}\">\n",
+            "<ModOp GUID='{}' Type=\"{}\" Path=\"{}\">\n",
             guid,
+            modtool_core::modop_type::REPLACE,
             escape_attribute(&options.path)
         ));
     }

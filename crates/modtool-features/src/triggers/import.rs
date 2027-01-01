@@ -221,7 +221,7 @@ impl AssetPoolIndex {
     }
 
     /// Like [`Self::from_legacy_cache`]; `progress` gets the percentage and
-    /// the name of a file (`_PROGRESSSET` in 63131), unless all are known.
+    /// the name of a file (`FINDINASSETPOOL` 63144–63146 calls `_PROGRESSSET`), unless all are known.
     pub fn from_legacy_cache_with(
         editor_files_root: &Path,
         scope: AssetPoolScope,

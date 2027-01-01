@@ -150,3 +150,22 @@ fn language_table_and_defaults_match_autoit() {
     assert_eq!(LEGACY_TRANSLATION_SEED, "trans_ger.xml");
     assert_eq!(MOD_GUI_DIR, "data/config/gui");
 }
+
+#[test]
+fn a_mod_gets_one_text_file_for_each_language_the_game_can_show() {
+    // `$G_LANGUAGE_TEXTFILES` (38954) holds these eleven names, and the game's
+    // own language table has the same eleven entries. The game also ships
+    // text files for Brazilian and Portuguese, but it cannot choose them.
+    let expected: Vec<&str> = Language::ALL
+        .iter()
+        .map(|language| language.text_file_name())
+        .collect();
+    assert_eq!(GAME_TEXT_FILES.to_vec(), expected);
+    assert_eq!(GAME_TEXT_FILES.len(), 11);
+    for file in GAME_TEXT_FILES {
+        assert!(
+            !file.contains("brazilian") && !file.contains("portuguese"),
+            "{file}"
+        );
+    }
+}

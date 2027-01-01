@@ -15,7 +15,7 @@ fn clone_applies_modclone_rewrites_and_preserves_everything_else() {
     assert_eq!(result.old_guid, Guid::new(400_002));
     assert_eq!(result.new_guid, new_guid);
     assert_eq!(result.anchor_guid, Guid::new(130_248));
-    assert_eq!(result.op_type, "addnextsibling");
+    assert_eq!(result.op_type, "addNextSibling");
 
     let xml = result.xml_text().unwrap();
     assert!(xml.starts_with("<?xml version=\"1.0\"?>\n<ModOps>\n"));
@@ -33,11 +33,11 @@ fn clone_applies_modclone_rewrites_and_preserves_everything_else() {
     let op = &doc.ops()[0];
     // //ModOp[1]: Type="addnextsibling", GUID="130248", Path removed.
     assert_eq!(op.guid, Some(Guid::new(130_248)));
-    assert_eq!(op.op_type, "addnextsibling");
+    assert_eq!(op.op_type, "addNextSibling");
     assert_eq!(op.path, None);
     assert!(
         op.raw
-            .starts_with("<ModOp GUID=\"130248\" Type=\"addnextsibling\">")
+            .starts_with("<ModOp GUID=\"130248\" Type=\"addNextSibling\">")
     );
     assert_eq!(op.asset_guid(), Some(new_guid));
 
@@ -106,7 +106,7 @@ fn clone_handles_compact_single_line_wrappers() {
     assert_eq!(op.path, None);
     assert!(
         op.raw
-            .starts_with("<ModOp GUID=\"130248\" Type=\"addnextsibling\">")
+            .starts_with("<ModOp GUID=\"130248\" Type=\"addNextSibling\">")
     );
     let dom = doc.document();
     let root = dom.root_element().unwrap();
@@ -225,7 +225,7 @@ fn clone_options_override_anchor_and_validate_expected_old_guid() {
     assert!(
         doc.ops()[0]
             .raw
-            .starts_with("<ModOp GUID=\"999\" Type=\"addnextsibling\">")
+            .starts_with("<ModOp GUID=\"999\" Type=\"addNextSibling\">")
     );
 
     let error = clone_modops_xml(

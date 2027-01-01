@@ -21,6 +21,43 @@ fn chain_selection(
     }
 }
 
+/// The game holds objects the tool does not support: test buildings such as 668
+/// "TreePlanter_GGJ_TEST", which says it makes wood, and later additions such as 132777.
+#[test]
+fn an_unsupported_object_takes_no_part_in_a_chain() {
+    let mut index = FactoryIndex::from_cache_text(
+        "1010266->120008\n132777->1010232;133097\n500->120008;133185\n668->1\n501->133097;1\n",
+        "120008->1010266;668\n133185->132777\n1010196->1010267\n133097->700\n",
+        "",
+    );
+    index.keep_supported(|guid| !["668", "132777", "133097"].contains(&guid));
+    // The test planter makes no wood any more; the lumberjack stays.
+    assert_eq!(
+        index.outputs.get("120008"),
+        Some(&vec!["1010266".to_owned()])
+    );
+    // A good whose only maker is unsupported has none; an unsupported good has none.
+    assert_eq!(index.outputs.get("133185"), None);
+    assert_eq!(index.outputs.get("133097"), None);
+    assert_eq!(
+        index.outputs.get("1010196"),
+        Some(&vec!["1010267".to_owned()])
+    );
+    // An unsupported building needs nothing, and a building that needs an unsupported
+    // good is not followed (44455-44460, 44837-44841).
+    assert_eq!(index.inputs.get("668"), None);
+    assert_eq!(index.inputs.get("132777"), None);
+    assert_eq!(index.inputs.get("501"), None);
+    assert_eq!(
+        index.inputs.get("1010266"),
+        Some(&vec!["120008".to_owned()])
+    );
+    assert_eq!(
+        index.inputs.get("500"),
+        Some(&vec!["120008".to_owned(), "133185".to_owned()])
+    );
+}
+
 #[test]
 fn factory_index_from_cache_and_assets() {
     let index = FactoryIndex::from_cache_text(

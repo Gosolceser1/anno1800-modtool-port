@@ -264,3 +264,32 @@ fn fertility_update_and_save_patch_regions_and_build_farm_fix() {
     let all_unchecked = FertilityChecks::new();
     assert!(fert_save(&all_unchecked, &mut no_container, &names).is_ok());
 }
+
+#[test]
+fn farm_fix_guid_list_still_requires_irrigation() {
+    let docs = synthetic_fertility_docs();
+    let farm_fix = parse(
+        "<ModOps>\
+         <ModOp GUID=\"114490,114488\" Type=\"add\" Path=\"/Values\"><ModuleIrrigation><RequiresIrrigation>1</RequiresIrrigation></ModuleIrrigation></ModOp>\
+         </ModOps>",
+    );
+    let checks = fert_update(&docs, Some(&farm_fix)).expect("fert_update");
+    assert_eq!(checks.get(3, 14), FertilityCheck::Irrigation);
+    assert_eq!(checks.get(3, 19), FertilityCheck::Irrigation);
+}
+
+#[test]
+fn farm_fix_reads_old_type_spellings_case_insensitively() {
+    let docs = synthetic_fertility_docs();
+    for spelling in ["add", "Add", "ADD"] {
+        let farm_fix = parse(&format!(
+            "<ModOps><ModOp GUID=\"114490\" Type=\"{spelling}\" Path=\"/Values\"><ModuleIrrigation><RequiresIrrigation>1</RequiresIrrigation></ModuleIrrigation></ModOp></ModOps>"
+        ));
+        let checks = fert_update(&docs, Some(&farm_fix)).expect("fert_update");
+        assert_eq!(
+            checks.get(3, 14),
+            FertilityCheck::Irrigation,
+            "Type={spelling} must be read like add"
+        );
+    }
+}

@@ -1,5 +1,7 @@
 //! Reading the workspace: traders, triggers and used GUIDs.
 
+use modtool_mods::guid_list;
+
 use super::*;
 
 /// Summary returned by [`DocklandsController::refresh`].
@@ -159,10 +161,12 @@ impl DocklandsController {
                 }
             }
             for modop in document.descendants_named(root, "ModOp") {
-                if let Some(raw) = document.attr(modop, "GUID")
-                    && let Some(guid) = parse_guid_text(&raw)
-                {
-                    self.registry.insert(guid, format!("workspace {name}"));
+                if let Some(raw) = document.attr(modop, "GUID") {
+                    for token in guid_list(&raw) {
+                        if let Some(guid) = parse_guid_text(token) {
+                            self.registry.insert(guid, format!("workspace {name}"));
+                        }
+                    }
                 }
             }
         }

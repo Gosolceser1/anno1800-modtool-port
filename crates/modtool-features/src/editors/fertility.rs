@@ -2,9 +2,11 @@
 
 use std::io::{BufRead, BufReader};
 
+use modtool_mods::names_guid;
+
 use super::*;
 
-/// Checkbox state returned by `_ISCHECKED` (44871–44878): 0 unchecked,
+/// Checkbox state returned by `_ISCHECKED` (44892–44900): 0 unchecked,
 /// 1 checked, 2 indeterminate. Only the Africa tab has 3-state boxes.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -128,10 +130,15 @@ fn farm_fix_requires_irrigation(farm_fix: Option<&Document>, field_guid: &str) -
         return false;
     };
     for modop in doc.descendants_named(doc.root(), "ModOp") {
-        if doc.attr(modop, "GUID").as_deref() != Some(field_guid) {
+        let Some(raw) = doc.attr(modop, "GUID") else {
+            continue;
+        };
+        if !names_guid(&raw, field_guid) {
             continue;
         }
-        if doc.attr(modop, "Type").as_deref() != Some("add") {
+        if !doc.attr(modop, "Type").as_deref().is_some_and(|value| {
+            modtool_core::modop_type::is_type(value, modtool_core::modop_type::ADD)
+        }) {
             continue;
         }
         for value in doc.descendants_named(modop, "RequiresIrrigation") {
@@ -239,16 +246,28 @@ fn build_farm_fix(
         let bit = u8::from(irrigation[row]);
         for line in [
             format!("<!-- {comment} -->"),
-            format!("  <ModOp GUID=\"{field}\" Type=\"replace\" Path=\"//AssociatedRegions\">"),
+            format!(
+                "  <ModOp GUID=\"{field}\" Type=\"{}\" Path=\"//AssociatedRegions\">",
+                modtool_core::modop_type::REPLACE
+            ),
             format!("    <AssociatedRegions>{FARM_FIELD_REGIONS}</AssociatedRegions>"),
             "  </ModOp>".to_owned(),
-            format!("  <ModOp GUID=\"{field}\" Type=\"add\" Path=\"/Values\">"),
+            format!(
+                "  <ModOp GUID=\"{field}\" Type=\"{}\" Path=\"/Values\">",
+                modtool_core::modop_type::ADD
+            ),
             "    <ModuleIrrigation>".to_owned(),
             "    </ModuleIrrigation>".to_owned(),
             "  </ModOp>".to_owned(),
-            format!("  <ModOp GUID=\"{field}\" Type=\"remove\" Path=\"/Values/ModuleIrrigation\">"),
+            format!(
+                "  <ModOp GUID=\"{field}\" Type=\"{}\" Path=\"/Values/ModuleIrrigation\">",
+                modtool_core::modop_type::REMOVE
+            ),
             "  </ModOp>".to_owned(),
-            format!("  <ModOp GUID=\"{field}\" Type=\"add\" Path=\"/Values\">"),
+            format!(
+                "  <ModOp GUID=\"{field}\" Type=\"{}\" Path=\"/Values\">",
+                modtool_core::modop_type::ADD
+            ),
             "    <ModuleIrrigation>".to_owned(),
             format!("      <BoostedByIrrigation>{bit}</BoostedByIrrigation>"),
             format!("      <RequiresIrrigation>{bit}</RequiresIrrigation>"),

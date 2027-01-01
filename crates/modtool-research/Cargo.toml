@@ -1,0 +1,13 @@
+[package]
+name = "modtool-research"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Research tool: questions about the decompiled original and the port's citations of it, one command each"
+
+[[bin]]
+name = "modtool_research"
+path = "src/main.rs"
+
+[dependencies]

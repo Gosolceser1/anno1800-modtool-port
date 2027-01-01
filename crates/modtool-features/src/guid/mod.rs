@@ -45,6 +45,8 @@ pub enum GuidManagerError {
     },
     #[error("GUID allocation failed: {0}")]
     Guid(#[from] GuidError),
+    #[error("GUID rename list maps {guid} twice: a new GUID is also an old one")]
+    RenameChain { guid: u32 },
 }
 
 use modtool_core::xml::XmlFileError;

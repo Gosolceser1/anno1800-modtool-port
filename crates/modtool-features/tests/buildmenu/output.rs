@@ -225,6 +225,38 @@ fn tier_fixture() -> FactoryTierData {
 }
 
 #[test]
+fn a_chain_template_with_another_type_spelling_gives_the_documented_one() {
+    let temp = tempfile::TempDir::new().unwrap();
+    let layout = temp_layout(&temp);
+    write_file(
+        &layout.res_dir().join("chain_add.xml"),
+        &chain_template(true).replace("addNextSibling", "AddNextSibling"),
+    );
+    let names = NameTable::from_pairs([("1400000002", "Goods")]);
+    let tiers = FactoryTierData::default();
+    let outcome = output_production_chain(
+        &layout,
+        &ProductionChainExport {
+            icon: "data/modgraphics/icons/icon_goods.png",
+            object_guid: "1400000002",
+            chain_guid: "1400000009",
+            tiers: &tiers,
+        },
+        &names,
+        &mut || Ok("1400000999".to_owned()),
+    )
+    .unwrap();
+    assert!(
+        outcome.modop_xml.contains(r#"Type="addNextSibling""#),
+        "{}",
+        outcome.modop_xml
+    );
+    let written = fs::read_to_string(&outcome.t_all_file).unwrap();
+    assert!(written.contains(r#"Type="addNextSibling""#), "{written}");
+    assert!(!written.contains("AddNextSibling"), "{written}");
+}
+
+#[test]
 fn output_production_chain_templates_tiers_and_guid_allocation() {
     let temp = tempfile::TempDir::new().unwrap();
     let layout = temp_layout(&temp);

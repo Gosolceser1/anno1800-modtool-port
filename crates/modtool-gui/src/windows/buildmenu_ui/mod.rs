@@ -703,7 +703,7 @@ impl<'a> CustomWindow<'a> {
         })
     }
 
-    /// `OUTPUTTRIGGERS($APPTEMP & "temp_trigger.xml", $ID, "")` (76532)
+    /// `NEWPRODCHAINWRITEFILE` (76530) calls `OUTPUTTRIGGERS($APPTEMP & "temp_trigger.xml", $ID, "")`
     fn trigger_modops(&self) -> Option<String> {
         let IconContext {
             loaded,

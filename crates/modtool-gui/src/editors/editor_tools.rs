@@ -376,14 +376,19 @@ pub(crate) fn asset_copy(loaded: &LoadedCatalog, guid: &str) -> Result<(Document
 
 /// `Temp\export\current\assets.xml`, the file `$BTFINDER` opens in the text
 /// editor.
+fn current_asset_xml(guid: &str, asset_xml: &str) -> String {
+    format!(
+        "<ModOps>\r\n<ModOp GUID='{guid}' Type=\"{}\" Path=\"/\">\r\n{asset_xml}\r\n</ModOp>\r\n</ModOps>\r\n",
+        modtool_core::modop_type::REPLACE
+    )
+}
+
 pub(crate) fn write_current_asset(resources: &Resources, guid: &str, asset_xml: &str) {
     if !crate::program::paths::uses_home() {
         return;
     }
     let folder = crate::program::paths::home(resources).join("Temp/export/current");
-    let xml = format!(
-        "<ModOps>\r\n<ModOp GUID='{guid}' Type=\"Replace\" Path=\"/\">\r\n{asset_xml}\r\n</ModOp>\r\n</ModOps>\r\n"
-    );
+    let xml = current_asset_xml(guid, asset_xml);
     if let Err(error) =
         fs::create_dir_all(&folder).and_then(|()| fs::write(folder.join("assets.xml"), xml))
     {
@@ -431,7 +436,7 @@ pub(crate) fn model_guid_for_file(
 }
 
 /// A mod with one cloned object (`MODCLONE` 57907): the folders of
-/// `CREATEMODROOT` (69417), `assets.xml`, `modtool.tag` and the language files
+/// `CREATEMODROOT` (55975–55984), `assets.xml`, `modtool.tag` and the language files
 /// with its name and `texts`. An older mod of that name is replaced. Returns
 /// the files written.
 pub(crate) fn write_object_mod(
@@ -487,13 +492,13 @@ pub(crate) fn write_into_object_mod(
         extra_entries: texts,
         ..SaveLanguageInput::new("", name, "0", "0", guid, "0")
     };
-    GameTextDictionary::new()
+    let saved = GameTextDictionary::new()
         .save_languages_in_dir(&mod_dir.join("data/config/gui"), &input)
         .map_err(|error| error.to_string())?;
-    files.extend(
-        modtool_features::translation::GAME_TEXT_FILES
-            .map(|file| format!("data/config/gui/{file}")),
-    );
+    files.extend(saved.files.iter().filter_map(|path| {
+        let name = path.file_name()?.to_string_lossy();
+        Some(format!("data/config/gui/{name}"))
+    }));
     files.sort();
     Ok(files)
 }
@@ -920,6 +925,13 @@ mod tests {
         fs::write(&file, xml).unwrap();
         let asset = asset_in_file(&file).unwrap();
         assert!(asset.starts_with("<Asset>") && asset.contains("<Mine>7</Mine>"));
+    }
+
+    #[test]
+    fn the_current_asset_wrapper_uses_a_canonical_type() {
+        let xml = current_asset_xml("1", "<Asset/>");
+        assert!(xml.contains("Type=\"replace\""), "{xml}");
+        assert!(!xml.contains("Type=\"Replace\""), "{xml}");
     }
 
     #[test]

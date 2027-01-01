@@ -1,5 +1,7 @@
 //! Trade routes: LOADTRADEROUTE and SAVETRADEROUTE.
 
+use modtool_core::modop_type::{ADD, REMOVE, REPLACE};
+
 use super::*;
 
 /// Default path of the saved global trade-route settings:
@@ -141,7 +143,7 @@ pub fn build_traderoute_document(
         let modop = add_traderoute_modop(
             &mut document,
             root,
-            "replace",
+            REPLACE,
             Some(TRADE_ROUTE_FEATURE_GUID),
             &path,
             &[(element, value)],
@@ -159,7 +161,7 @@ pub fn build_traderoute_document(
     add_traderoute_modop(
         &mut document,
         root,
-        "replace",
+        REPLACE,
         Some(SHIP_TO_RENT_GUID),
         "/Values/ItemContainer/StackLimit",
         &[("StackLimit", &charter_max)],
@@ -167,7 +169,7 @@ pub fn build_traderoute_document(
     add_traderoute_modop(
         &mut document,
         root,
-        "replace",
+        REPLACE,
         Some(BUILDING_BASE_TILES_GUID),
         "/Values/BuildingBaseTiles/HarbourConstructionAreaRadius",
         &[("HarbourConstructionAreaRadius", &harbour)],
@@ -175,7 +177,7 @@ pub fn build_traderoute_document(
     add_traderoute_modop(
         &mut document,
         root,
-        "add",
+        ADD,
         None,
         TRADER_PROFILE_XPATH,
         &[
@@ -191,17 +193,17 @@ pub fn build_traderoute_document(
             add_traderoute_modop(
                 &mut document,
                 root,
-                "add",
+                ADD,
                 None,
                 container_path,
                 &[("StackLimit", "999")],
             )?;
             let remove_path = format!("{container_path}/StackLimit");
-            add_traderoute_modop(&mut document, root, "remove", None, &remove_path, &[])?;
+            add_traderoute_modop(&mut document, root, REMOVE, None, &remove_path, &[])?;
             add_traderoute_modop(
                 &mut document,
                 root,
-                "add",
+                ADD,
                 None,
                 container_path,
                 &[("StackLimit", stack_limit)],

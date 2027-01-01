@@ -143,6 +143,42 @@ fn exit_and_restart_plans_save_config_remove_marker_and_honour_use_cache() {
 // Intro mod: INSTALLINTRO / UNINSTALLINTRO
 // ---------------------------------------------------------------------------
 
+/// The first lines of the intro the original ships: it says `AddNextSibling`.
+const SHIPPED_INTRO: &str = "<?xml version=\"1.0\"?>\r\n<ModOps>\r\n  <ModOp GUID=\"300015\" Type=\"AddNextSibling\" Path=\"/\">\r\n    <Asset>\r\n      <Template>Video</Template>\r\n    </Asset>\r\n  </ModOp>\r\n  <ModOp Type=\"add\" GUID=\"140501\" Path=\"/Values\"><X/></ModOp>\r\n</ModOps>\r\n";
+
+#[test]
+fn the_intro_in_the_game_has_the_documented_type_spelling() {
+    let temp = scratch();
+    let app = app_with_intro(temp.path());
+    let game = game_dir(temp.path());
+    let shipped = app.join("res/ModToolLogo/data/config/export/main/asset/assets.xml");
+    let installed = game.join("mods/ModToolLogo/data/config/export/main/asset/assets.xml");
+    let documented = SHIPPED_INTRO.replace("AddNextSibling", "addNextSibling");
+    write_file(&shipped, SHIPPED_INTRO);
+
+    assert!(install_intro(&app, &game).expect("install").copied);
+    assert_eq!(fs::read_to_string(&installed).unwrap(), documented);
+    // The shipped file itself is not touched.
+    assert_eq!(fs::read_to_string(&shipped).unwrap(), SHIPPED_INTRO);
+
+    // One that the original or an older version installed is respelled too, and only that.
+    write_file(&installed, SHIPPED_INTRO);
+    assert!(
+        !install_intro(&app, &game)
+            .expect("installed already")
+            .copied
+    );
+    assert_eq!(fs::read_to_string(&installed).unwrap(), documented);
+
+    // Nothing to respell: the file is not written again.
+    let before = fs::metadata(&installed).unwrap().modified().unwrap();
+    install_intro(&app, &game).expect("again");
+    assert_eq!(
+        fs::metadata(&installed).unwrap().modified().unwrap(),
+        before
+    );
+}
+
 #[test]
 fn intro_install_repairs_partial_copies_and_uninstall_removes_video() {
     let temp = scratch();
@@ -266,6 +302,43 @@ fn intro_install_repairs_partial_copies_and_uninstall_removes_video() {
     let error = set_intro(&mut settings, &empty_app, &game2, true).expect_err("cannot enable");
     assert!(matches!(error, SettingsError::IntroSourceMissing(_)));
     assert!(settings.intro, "flag unchanged after a failed install");
+}
+
+/// The mod loader does not load a folder that starts with "-". A user who
+/// switched the intro off that way keeps it off: the start makes no second
+/// copy beside it. Ticking the box in the program brings the intro back, and
+/// switching it off in the program leaves no copy at all.
+#[test]
+fn an_intro_switched_off_with_a_dash_stays_off() {
+    let temp = scratch();
+    let app = app_with_intro(temp.path());
+    let game = game_dir(temp.path());
+    let off = game.join("mods/-ModToolLogo");
+    write_file(&off.join("data/ui/video/intro_vid.bik"), b"old");
+
+    // The start with the setting on: nothing is made, nothing is taken away.
+    let mut settings = Settings::default();
+    assert!(settings.intro);
+    let outcome = apply_intro_setting(&settings, &app, &game).expect("start");
+    assert!(!outcome.copied);
+    assert!(outcome.removed.is_empty());
+    assert!(!game.join("mods/ModToolLogo").exists());
+    assert!(off.is_dir());
+
+    // The box in the program: the intro is there again, once.
+    let outcome = set_intro(&mut settings, &app, &game, true).expect("tick");
+    assert!(outcome.copied);
+    assert!(intro_installed(&game));
+    assert!(!off.exists());
+    assert!(settings.intro);
+
+    // Switched off in the program: no copy is left, also not a switched-off one.
+    write_file(&off.join("stale.txt"), "stale");
+    let outcome = set_intro(&mut settings, &app, &game, false).expect("untick");
+    assert!(outcome.removed.contains(&off));
+    assert!(!off.exists());
+    assert!(!game.join("mods/ModToolLogo").exists());
+    assert!(!settings.intro);
 }
 
 #[test]

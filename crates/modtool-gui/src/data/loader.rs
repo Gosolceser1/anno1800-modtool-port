@@ -445,8 +445,15 @@ fn remove_mod_entries(document: &mut Document) {
         let guid = document
             .path_text(modop, &["Asset", "Values", "Standard", "GUID"])
             .unwrap_or_default();
-        // The splitter writes `Type="Replace"` and one file per GUID.
-        if document.attr(modop, "Type").as_deref() != Some("Replace")
+        // The splitter writes `Type="replace"` (older files `Type="Replace"`)
+        // and one file per GUID; the loader compares Type case-insensitively.
+        let is_replace = document
+            .attr(modop, "Type")
+            .as_deref()
+            .is_some_and(|value| {
+                modtool_core::modop_type::is_type(value, modtool_core::modop_type::REPLACE)
+            });
+        if !is_replace
             || document.find_path(modop, &["Asset", "ModTool"]).is_some()
             || !guids.insert(guid.into_owned())
         {
@@ -765,8 +772,11 @@ mod tests {
             .into_owned()
     }
 
+    static LOADER_CACHE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn collection_gives_game_objects_and_the_current_mod_files() {
+        let _lock = LOADER_CACHE_LOCK.lock().unwrap();
         let home = tempfile::tempdir().unwrap();
         let t_all = home.path().join("EditorFiles/_tAll");
         fs::create_dir_all(&t_all).unwrap();
@@ -819,5 +829,38 @@ mod tests {
         assert_eq!(loaded.record_of("1400000000", false), None);
         let shared = load_assets_file(&collection, &mut |_| {}).unwrap();
         assert!(Arc::ptr_eq(&next.document, &shared.document));
+    }
+
+    #[test]
+    fn collection_accepts_replace_type_in_any_case() {
+        let _lock = LOADER_CACHE_LOCK.lock().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        fs::create_dir_all(home.path().join("EditorFiles/_tAll")).unwrap();
+        fs::create_dir(home.path().join("bin")).unwrap();
+        let collection = home.path().join("bin").join(COLLECTION_FILE);
+        let replace = |guid: &str, spelling: &str| {
+            format!(
+                "<ModOp GUID=\"{guid}\" Type=\"{spelling}\" Path=\"/\">{}</ModOp>",
+                asset(guid, &format!("Game {guid}"), "")
+            )
+        };
+        fs::write(
+            &collection,
+            format!(
+                "<ModOps>{}{}{}</ModOps>",
+                replace("10", "Replace"),
+                replace("11", "replace"),
+                replace("12", "REPLACE"),
+            ),
+        )
+        .unwrap();
+        let loaded = load_assets_file(&collection, &mut |_| {}).unwrap();
+        for guid in ["10", "11", "12"] {
+            let record = loaded
+                .record_of(guid, false)
+                .unwrap_or_else(|| panic!("{guid} must stay a game record"));
+            assert!(!loaded.is_mod_record(record), "{guid}");
+            assert_eq!(name_of(&loaded, record), format!("Game {guid}"));
+        }
     }
 }

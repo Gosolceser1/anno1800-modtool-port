@@ -162,7 +162,11 @@ pub fn get_region(
         return String::new();
     }
     let numeric = autoit_int(raw) > 0;
-    let resolved = if numeric {
+    let resolved = if raw.bytes().all(|byte| byte.is_ascii_digit()) {
+        // A number is the whole number: the original looks for `<number>*` (47268) and so
+        // took the file of a longer number that begins with the same figures.
+        crate::object_files::find_by_id(t_all_dir, raw, prefer_mods)
+    } else if numeric {
         let pattern = t_all_dir.join(raw);
         filename_wild(&pattern.to_string_lossy(), t_all_dir, prefer_mods)
     } else {
@@ -245,23 +249,23 @@ pub const ARTISTA_HOUSE_FILE: &str = "5405 [Artista-Wohnung].xml";
 
 /// The file of the artistas' house in the form of the shipped ones, which
 /// ModTool does not bring along.
-pub const ARTISTA_HOUSE: &str = r#"<ModOps>
-  <ModOp GUID="5405" Type="replace" Path="//Residence7/ResidentMax">
-    <ResidentMax>40</ResidentMax>
-  </ModOp>
-</ModOps>
-"#;
+pub fn artista_house() -> String {
+    format!(
+        "<ModOps>\n  <ModOp GUID=\"5405\" Type=\"{}\" Path=\"//Residence7/ResidentMax\">\n    <ResidentMax>40</ResidentMax>\n  </ModOp>\n</ModOps>\n",
+        modtool_core::modop_type::REPLACE
+    )
+}
 
 /// The hacienda house of the artistas in the form of the shipped ones,
 /// which ModTool does not bring along.
 pub const HACIENDA_ARTISTA_HOUSE_FILE: &str = "6086 [Hacienda-Artista].xml";
 
-pub const HACIENDA_ARTISTA_HOUSE: &str = r#"<ModOps>
-  <ModOp GUID="6086" Type="replace" Path="//Residence7/ResidentMax">
-    <ResidentMax>30</ResidentMax>
-  </ModOp>
-</ModOps>
-"#;
+pub fn hacienda_artista_house() -> String {
+    format!(
+        "<ModOps>\n  <ModOp GUID=\"6086\" Type=\"{}\" Path=\"//Residence7/ResidentMax\">\n    <ResidentMax>30</ResidentMax>\n  </ModOp>\n</ModOps>\n",
+        modtool_core::modop_type::REPLACE
+    )
+}
 
 fn first_resident_max(doc: &Document, modop: NodeId) -> Option<String> {
     doc.child(modop, "ResidentMax")

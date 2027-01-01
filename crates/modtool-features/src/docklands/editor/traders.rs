@@ -288,7 +288,7 @@ impl DocklandsController {
             None => {
                 let node = text_document.new_element("ModOp").map_err(edit_error)?;
                 text_document
-                    .set_attr(node, "Type", "add")
+                    .set_attr(node, "Type", modtool_core::modop_type::ADD)
                     .map_err(edit_error)?;
                 text_document
                     .set_attr(node, "Path", "/TextExport/Texts")

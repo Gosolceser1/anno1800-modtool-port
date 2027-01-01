@@ -168,7 +168,8 @@ pub(super) fn render_true(
     names: &TriggerNames,
 ) -> String {
     let mut out = format!(
-        "<ModOp Type=\"addnextSibling\" GUID='{}'>\n",
+        "<ModOp Type=\"{}\" GUID='{}'>\n",
+        modtool_core::modop_type::ADD_NEXT_SIBLING,
         options.anchor_guid
     );
     out.push_str(&header(trigger_guid));
@@ -212,7 +213,8 @@ pub(super) fn render_object(
     let target_guid = target.effective_guid().unwrap_or(asset);
     let amount = target.resolved_amount();
     let mut out = format!(
-        "<ModOp Type=\"addnextSibling\" GUID='{}'>\n",
+        "<ModOp Type=\"{}\" GUID='{}'>\n",
+        modtool_core::modop_type::ADD_NEXT_SIBLING,
         options.anchor_guid
     );
     out.push_str(&header(trigger_guid));
@@ -241,7 +243,8 @@ pub(super) fn render_unlocked(
 ) -> String {
     let target_guid = target.effective_guid().unwrap_or(asset);
     let mut out = format!(
-        "<ModOp Type=\"addnextSibling\" GUID='{}'>\n",
+        "<ModOp Type=\"{}\" GUID='{}'>\n",
+        modtool_core::modop_type::ADD_NEXT_SIBLING,
         options.anchor_guid
     );
     out.push_str(&header(trigger_guid));
@@ -274,7 +277,8 @@ pub(super) fn render_population(
     let target_guid = target.effective_guid().unwrap_or(asset);
     let amount = target.resolved_amount();
     let mut out = format!(
-        "<ModOp Type=\"addnextSibling\" GUID='{}'>\n",
+        "<ModOp Type=\"{}\" GUID='{}'>\n",
+        modtool_core::modop_type::ADD_NEXT_SIBLING,
         options.anchor_guid
     );
     out.push_str(&header(trigger_guid));
@@ -616,7 +620,8 @@ pub fn trigger_asset_guids_in_document(document: &Document) -> Result<Vec<Guid>,
 /// Ends with a newline.
 pub fn render_trigger_reset_modop(reset_guid: Guid, trigger_assets: &[Guid]) -> String {
     let mut out = format!(
-        "<ModOp Type=\"addNextSibling\" GUID=\"{}\">\n<Asset>\n<Template>Trigger</Template>\n<Values>\n<Standard>\n<GUID>{reset_guid}</GUID>\n<Name>{REGISTER_TRIGGER_NAME}</Name>\n</Standard>\n<Trigger>\n<TriggerCondition>\n<Template>ConditionAlwaysTrue</Template>\n<Values>\n<Condition/>\n<ConditionAlwaysTrue/>\n</Values>\n</TriggerCondition>\n<TriggerActions>\n",
+        "<ModOp Type=\"{}\" GUID=\"{}\">\n<Asset>\n<Template>Trigger</Template>\n<Values>\n<Standard>\n<GUID>{reset_guid}</GUID>\n<Name>{REGISTER_TRIGGER_NAME}</Name>\n</Standard>\n<Trigger>\n<TriggerCondition>\n<Template>ConditionAlwaysTrue</Template>\n<Values>\n<Condition/>\n<ConditionAlwaysTrue/>\n</Values>\n</TriggerCondition>\n<TriggerActions>\n",
+        modtool_core::modop_type::ADD_NEXT_SIBLING,
         TRIGGER_RESET_ANCHOR_GUID
     );
     for asset in trigger_assets {

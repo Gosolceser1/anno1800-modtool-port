@@ -47,6 +47,15 @@ impl Document {
         sink.buf
     }
 
+    /// Encode decoded text in the document's original encoding, including the
+    /// original BOM flag. Unlike [`Document::to_bytes`], this encodes `text`
+    /// itself instead of serializing the DOM.
+    pub fn encode_text(&self, text: &str) -> Vec<u8> {
+        let mut sink = ByteSink::new(self.encoding);
+        sink.write(text);
+        sink.buf
+    }
+
     fn serialize_from<E>(
         &self,
         root: u32,

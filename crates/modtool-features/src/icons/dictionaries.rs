@@ -151,7 +151,7 @@ impl IconLibrary {
         self.inputs.get(guid).map(String::as_str)
     }
 
-    /// `DICTAPPENDITEM($ODICTOUTPUTS, $PRODUCT, $PRODUCER)` (38200–38213).
+    /// `DICTAPPENDITEM($ODICTOUTPUTS, $PRODUCT, $PRODUCER)` (38199–38210).
     ///
     /// The original compares parts of GUIDs (`StringInStr`), here whole ones.
     pub(super) fn append_output(&mut self, product: &str, producer: &str) {

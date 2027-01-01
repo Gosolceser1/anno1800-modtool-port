@@ -123,7 +123,7 @@ fn product_list_modops_position_uses_addprevsibling_and_empty_guid_is_empty() {
                 None,
             ),
             (
-                "addprevsibling".to_owned(),
+                "addPrevSibling".to_owned(),
                 "501959".to_owned(),
                 "/Values/ProductList/List/Item[Product='502037']".to_owned(),
                 Some("1400000000".to_owned()),

@@ -41,7 +41,7 @@ pub use render::*;
 // Constants
 // ---------------------------------------------------------------------------
 
-/// Anchor GUID used by `OUTPUTTRIGGER*`: `<ModOp Type="addnextSibling" GUID='130248'>`.
+/// Anchor GUID used by `OUTPUTTRIGGER*`: `<ModOp Type="addNextSibling" GUID='130248'>`.
 pub const TRIGGER_ANCHOR_GUID: Guid = Guid::new(130_248);
 /// Anchor GUID used by `XML_OUTPUTTRIGGERRESET` (`GUID="130248"`).
 pub const TRIGGER_RESET_ANCHOR_GUID: Guid = Guid::new(130_248);

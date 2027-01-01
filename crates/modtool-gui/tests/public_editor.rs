@@ -120,7 +120,7 @@ fn loads_changes_and_saves_buildings() {
 
     // A saved building without changes keeps its values and its text GUID.
     let xml = export(&mut app, &file);
-    assert!(xml.contains("<ModOp GUID='1010516' Type=\"Replace\" Path=\"/\">"));
+    assert!(xml.contains("<ModOp GUID='1010516' Type=\"replace\" Path=\"/\">"));
     assert!(xml.contains("<InfoDescription>118031</InfoDescription>"));
     // No trigger was chosen, so the building keeps the one of the game; the
     // original writes "always" here (60734).

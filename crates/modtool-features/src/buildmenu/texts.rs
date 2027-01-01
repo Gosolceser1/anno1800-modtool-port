@@ -1,10 +1,15 @@
 //! Texts of a mod in every language (ADDGUITEXT 53852, REMOVEGUITEXT 53838).
 
+use modtool_core::modop_type::ADD;
+
 use super::*;
 
 /// A new language file (53860-53864).
-const EMPTY_TEXTS: &str = "<?xml version=\"1.0\"?><ModOps>\r\n\
-    <ModOp Type=\"add\" Path=\"/TextExport/Texts\">\r\n</ModOp>\r\n</ModOps>";
+fn empty_texts() -> String {
+    format!(
+        "<?xml version=\"1.0\"?><ModOps>\r\n<ModOp Type=\"{ADD}\" Path=\"/TextExport/Texts\">\r\n</ModOp>\r\n</ModOps>"
+    )
+}
 
 /// `ADDGUITEXT($MODNAME, $GUID, $TEXT, $ROOT)` (53852–53874).
 ///
@@ -29,16 +34,11 @@ pub fn add_gui_text(
         return Ok(0);
     }
     let mut touched = 0usize;
-    for file_name in &layout.text_files {
-        let file_name = file_name.trim();
-        if file_name.is_empty() {
-            continue;
-        }
-        let path = layout.custom_text_dir(kind).join(file_name);
+    for path in text_paths(layout, kind) {
         let mut doc = if path.exists() {
             parse_document(&path)?
         } else {
-            parse_text(EMPTY_TEXTS)?
+            parse_text(&empty_texts())?
         };
         let root = root_modops(&doc)?;
         // Remove older Text entries with the same GUID anywhere below ModOps.
@@ -59,7 +59,7 @@ pub fn add_gui_text(
                 &mut doc,
                 root,
                 "ModOp",
-                &[("Type", "add"), ("Path", "/TextExport/Texts")],
+                &[("Type", ADD), ("Path", "/TextExport/Texts")],
             )?,
         };
         // _XMLCREATECHILDNODE puts a line break behind every new element.
@@ -76,6 +76,30 @@ pub fn add_gui_text(
     Ok(touched)
 }
 
+/// The language files of a custom text folder: the layout's list, then every
+/// other `texts_*.xml` that lies there already, so that a file of a language
+/// the game cannot show stays in step (`translation::other_text_files`).
+fn text_paths(layout: &BuildMenuLayout, kind: CustomAssetKind) -> Vec<PathBuf> {
+    let dir = layout.custom_text_dir(kind);
+    let listed: Vec<&str> = layout
+        .text_files
+        .iter()
+        .map(|name| name.trim())
+        .filter(|name| !name.is_empty())
+        .collect();
+    let mut paths: Vec<PathBuf> = listed.iter().map(|name| dir.join(name)).collect();
+    for other in crate::translation::other_text_files(&dir) {
+        let name = other
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        if !listed.iter().any(|known| known.eq_ignore_ascii_case(&name)) {
+            paths.push(other);
+        }
+    }
+    paths
+}
+
 /// `REMOVEGUITEXT($MODNAME, $GUID, $ROOT)` (53838–53851): remove
 /// `//ModOp/Text[GUID=<guid>]` from every existing language file.
 /// Returns the number of modified language files.
@@ -89,12 +113,7 @@ pub fn remove_gui_text(
         return Ok(0);
     }
     let mut touched = 0usize;
-    for file_name in &layout.text_files {
-        let file_name = file_name.trim();
-        if file_name.is_empty() {
-            continue;
-        }
-        let path = layout.custom_text_dir(kind).join(file_name);
+    for path in text_paths(layout, kind) {
         if !path.exists() {
             continue;
         }

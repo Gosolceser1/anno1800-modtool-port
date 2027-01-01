@@ -4,7 +4,7 @@
 //!
 //! * allocate a new GUID (`GETFREEGUID`),
 //! * copy the per-asset `<GUID> [..].xml` wrapper into the new mod folder,
-//! * rewrite `//ModOp[1]`: `Type="addnextsibling"`, `GUID="130248"`, delete
+//! * rewrite `//ModOp[1]`: `Type="addNextSibling"`, `GUID="130248"`, delete
 //!   `Path`,
 //! * delete `//Values/Locked` and `//Standard/ID`,
 //! * create `//Values/Locked/DefaultLockedState` with value `0`,
@@ -27,15 +27,15 @@ use crate::compiler::CLONE_ANCHOR_GUID;
 use crate::guid::{Guid, GuidError, GuidRegistry};
 use crate::modops::parse_utf8_document;
 
-/// Operation type written by `MODCLONE` (`_XMLSETATTRIB(…, "Type",
-/// "addnextsibling")`). The game loader treats operation types
-/// case-insensitively; the exact recovered spelling is preserved here.
-pub const CLONE_MODOP_TYPE: &str = "addnextsibling";
+/// Operation type written by `MODCLONE`. The original writes it in small letters
+/// (`_XMLSETATTRIB(…, "Type", "addnextsibling")`); the port writes the spelling of the
+/// loader's documentation, which the loader reads the same.
+pub const CLONE_MODOP_TYPE: &str = modtool_core::modop_type::ADD_NEXT_SIBLING;
 
 /// Options for cloning a ModOps wrapper.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CloneOptions {
-    /// `GUID` attribute of the rewritten `addnextsibling` operation.
+    /// `GUID` attribute of the rewritten `addNextSibling` operation.
     /// Defaults to `130248` (recovered from `MODCLONE`).
     pub anchor_guid: Guid,
     /// When set, the source asset's `Standard/GUID` must equal this value.
@@ -249,7 +249,7 @@ fn apply(
         old_guid,
     } = parts;
 
-    // //ModOp[1]: Type="addnextsibling", GUID="130248", Path removed.
+    // //ModOp[1]: Type="addNextSibling", GUID="130248", Path removed.
     document.set_attr(modop, "Type", CLONE_MODOP_TYPE)?;
     document.set_attr(modop, "GUID", &options.anchor_guid.to_string())?;
     document.remove_attr(modop, "Path")?;

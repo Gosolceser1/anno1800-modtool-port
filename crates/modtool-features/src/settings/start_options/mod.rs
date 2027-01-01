@@ -328,21 +328,29 @@ impl GlobalSwitchState {
         ));
         // Order matches 65375–65394: Africa, New World, Trelawney, Arctic.
         if self.enable_africa {
-            children.push(locked_modop("add", "112132", "/Values/Locked"));
+            children.push(locked_modop(
+                modtool_core::modop_type::ADD,
+                "112132",
+                "/Values/Locked",
+            ));
         }
         if self.enable_new_world {
-            children.push(locked_modop("add", "180025", "/Values/Locked"));
+            children.push(locked_modop(
+                modtool_core::modop_type::ADD,
+                "180025",
+                "/Values/Locked",
+            ));
         }
         if self.enable_trelawney {
             children.push(locked_modop(
-                "replace",
+                modtool_core::modop_type::REPLACE,
                 "110934",
                 "/Values/Locked/DefaultLockedState",
             ));
         }
         if self.enable_arctic {
             children.push(locked_modop(
-                "replace",
+                modtool_core::modop_type::REPLACE,
                 "180045",
                 "/Values/Locked/DefaultLockedState",
             ));

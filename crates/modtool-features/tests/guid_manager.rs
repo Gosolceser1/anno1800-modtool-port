@@ -384,6 +384,48 @@ fn guid_check_scans_values_standard_guid() {
     );
 }
 
+/// A mod that is switched off (its folder starts with "-") still holds its
+/// numbers. Given free, a new object could get one of them and clash with the
+/// mod as soon as it is switched on again. The original gives them free
+/// (47976, 47985).
+#[test]
+fn release_unused_guids_keeps_the_numbers_of_switched_off_mods() {
+    let dir = tempfile::tempdir().unwrap();
+    let game = dir.path().join("game");
+    let target = dir.path().join("new_mods");
+    mod_assets(
+        &game.join("mods/-off in the game"),
+        &[(1_500_000_011, 1_500_000_012)],
+    );
+    mod_assets(
+        &target.join("-off in new_mods"),
+        &[(1_500_000_013, 1_500_000_014)],
+    );
+    mod_assets(&target.join("_on"), &[(1_500_000_015, 1_500_000_016)]);
+    let mut previous = GuidRegistry::with_legacy_reservations();
+    for guid in [
+        1_500_000_011u32,
+        1_500_000_013,
+        1_500_000_015,
+        1_500_000_099, // in no mod any more
+    ] {
+        previous.insert(Guid::new(guid), "old-scan");
+    }
+    let roots = ReleaseRoots {
+        modtool_xml_dir: None,
+        game_mods_dir: Some(game.join("mods")),
+        target_mods_dir: Some(target),
+        target_prefix: Some("_".to_owned()),
+        docklands_texts: None,
+    };
+    let report = release_unused_guids(&previous, &roots);
+    assert_eq!(report.released, vec![1_500_000_099]);
+    for guid in 1_500_000_011u32..=1_500_000_016 {
+        assert!(report.registry.contains(Guid::new(guid)), "{guid}");
+    }
+    assert_eq!(report.scanned_files, 3);
+}
+
 #[test]
 fn release_unused_guids_rescans_and_preserves_reserved() {
     let dir = tempfile::tempdir().unwrap();
@@ -510,6 +552,9 @@ fn prefix_resolution_and_separator_detection() {
     assert_eq!(is_sep_mod("_pub_global"), Some("Global"));
     assert_eq!(is_sep_mod("_0fert_farm"), Some("Fertility"));
     assert_eq!(is_sep_mod("_normal_mod"), None);
+    // `StringLeft(...) = "yard_"` (63595) does not look at the case, and neither does Windows.
+    assert_eq!(is_sep_mod("_YARD_x"), Some("Ship yard"));
+    assert_eq!(is_sep_mod("__Field_x"), Some("Farm Field"));
     assert_eq!(GUID_MIN, 1_400_000_000);
 }
 
@@ -523,4 +568,215 @@ fn cache_save_reports_io_error_for_invalid_directory() {
     assert!(matches!(error, GuidManagerError::Io { .. }));
     let missing = GuidCache::load(&blocker.join(CACHE_FILE_NAME)).unwrap();
     assert!(missing.is_none());
+}
+
+#[test]
+fn a_changed_guid_is_replaced_inside_guid_lists() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("_ListMod");
+    let xml = "<ModOps>\n  <ModOp Type=\"add\" GUID=\"1400000001,1400000002\" Path=\"/Values\">\n    <Asset>\n      <Template>Product</Template>\n      <Values>\n        <Standard>\n          <GUID>1400000001</GUID>\n        </Standard>\n      </Values>\n    </Asset>\n  </ModOp>\n</ModOps>\n";
+    write(&folder.join(ASSETS), xml);
+    assert_eq!(
+        change_mod_guid(&folder, 1_400_000_001, 1_400_000_099).unwrap(),
+        2,
+        "Standard/GUID plus one list token"
+    );
+    let after = read(&folder.join(ASSETS));
+    assert!(after.contains("<GUID>1400000099</GUID>"));
+    assert!(
+        after.contains("GUID=\"1400000099,1400000002\""),
+        "joined GUID list must be rewritten:\n{after}"
+    );
+}
+
+#[test]
+fn fix_renumbers_guid_lists_in_a_later_mod() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("mods");
+    let a = root.join("aaa_mod");
+    let b = root.join("bbb_mod");
+    mod_assets(&a, &[(1_500_000_000, 1_500_000_001)]);
+    write(
+        &b.join(ASSETS),
+        "<ModOps>\n  <ModOp Type=\"replace\" GUID=\"1500000000,1500000002\" Path=\"/\">\n    <Asset>\n      <Template>Product</Template>\n      <Values>\n        <Standard>\n          <GUID>1500000000</GUID>\n          <InfoDescription>1500000003</InfoDescription>\n        </Standard>\n      </Values>\n    </Asset>\n  </ModOp>\n</ModOps>\n",
+    );
+    let mut registry = GuidRegistry::new();
+    let report = fix_double_guids(&root, &mut registry).unwrap();
+    assert_eq!(report.assignments.len(), 1);
+    let b_text = read(&b.join(ASSETS));
+    assert_eq!(b_text.matches("<GUID>1400000000</GUID>").count(), 1);
+    assert!(
+        b_text.contains("GUID=\"1400000000,1500000002\""),
+        "cross-mod whole-mod rename must rewrite the list token:\n{b_text}"
+    );
+}
+
+#[test]
+fn guid_lists_rewrite_first_middle_last_and_both_quotes_keeping_other_bytes() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("_Lists");
+    let xml = "<ModOps>\r\n  <!-- comment GUID=\"111,222\" and 111 stay -->\r\n  <ModOp Type=\"add\" GUID=\"111,222,333\" Path=\"/Values\"/>\r\n  <ModOp Type=\"add\" GUID=\"222,111,333\" Path=\"/Values\"/>\r\n  <ModOp Type=\"add\" GUID=\"222,333,111\" Path=\"/Values\"/>\r\n  <ModOp Type=\"add\" GUID='111,444' Path=\"/Values\"/>\r\n  <ModOp Type=\"add\" GUID = \"111,555\" Path=\"/Values\"/>\r\n</ModOps>\r\n";
+    write(&folder.join(ASSETS), xml);
+    assert_eq!(change_mod_guid(&folder, 111, 999).unwrap(), 5);
+    let expected = xml
+        .replace("GUID=\"111,222,333\"", "GUID=\"999,222,333\"")
+        .replace("GUID=\"222,111,333\"", "GUID=\"222,999,333\"")
+        .replace("GUID=\"222,333,111\"", "GUID=\"222,333,999\"")
+        .replace("GUID='111,444'", "GUID='999,444'")
+        .replace("GUID = \"111,555\"", "GUID = \"999,555\"");
+    assert_eq!(read(&folder.join(ASSETS)), expected);
+}
+
+#[test]
+fn guid_list_rewrite_keeps_prefixes_values_paths_attributes_and_comments() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("_Prefix");
+    let xml = "<ModOps>\r\n  <!-- 111 stays; comment GUID=\"1111,1112\" stays -->\r\n  <ModOp Type=\"add\" GUID=\"111,1111,1112\" Path=\"/Values/Item[Product='111']\">\r\n    <Value>111</Value>\r\n    <Value>1111</Value>\r\n    <GUID>111</GUID>\r\n  </ModOp>\r\n  <Other Tag=\"111\" />\r\n</ModOps>\r\n";
+    write(&folder.join(ASSETS), xml);
+    assert_eq!(change_mod_guid(&folder, 111, 999).unwrap(), 5);
+    let expected = xml
+        .replace("GUID=\"111,1111,1112\"", "GUID=\"999,1111,1112\"")
+        .replace(
+            "Path=\"/Values/Item[Product='111']\"",
+            "Path=\"/Values/Item[Product='999']\"",
+        )
+        .replace("<Value>111</Value>", "<Value>999</Value>")
+        .replace("<GUID>111</GUID>", "<GUID>999</GUID>")
+        .replace("<Other Tag=\"111\" />", "<Other Tag=\"999\" />");
+    assert_eq!(read(&folder.join(ASSETS)), expected);
+    assert!(read(&folder.join(ASSETS)).contains("<Value>1111</Value>"));
+    assert!(read(&folder.join(ASSETS)).contains("comment GUID=\"1111,1112\""));
+}
+
+fn encode_ansi(text: &str) -> Vec<u8> {
+    text.chars()
+        .map(|ch| match ch {
+            'ö' => 0xF6,
+            ch if ch.is_ascii() => ch as u8,
+            other => panic!("not in fixture: {other:?}"),
+        })
+        .collect()
+}
+
+fn encode_utf16_le_bom(text: &str) -> Vec<u8> {
+    let mut bytes = vec![0xFF, 0xFE];
+    for unit in text.encode_utf16() {
+        bytes.extend_from_slice(&unit.to_le_bytes());
+    }
+    bytes
+}
+
+#[test]
+fn change_mod_guid_keeps_ansi_and_utf16_encoding_and_bytes() {
+    let original_text = "<ModOps>\r\n  <!-- ö comment -->\r\n  <ModOp Type=\"add\" GUID=\"1400000001,1400000002\" Path=\"/Values\"><Value>ö</Value></ModOp>\r\n  <ModOp Type=\"add\" GUID=\"1400000001\" Path=\"/Values\"><Value>ö</Value></ModOp>\r\n</ModOps>\r\n";
+    let expected_text = original_text
+        .replace(
+            "GUID=\"1400000001,1400000002\"",
+            "GUID=\"1400000099,1400000002\"",
+        )
+        .replace("GUID=\"1400000001\"", "GUID=\"1400000099\"");
+    for (name, encoder, expected_encoding) in [
+        (
+            "ansi",
+            encode_ansi as fn(&str) -> Vec<u8>,
+            modtool_core::asset_xml::Encoding::Windows1252,
+        ),
+        (
+            "utf16",
+            encode_utf16_le_bom as fn(&str) -> Vec<u8>,
+            modtool_core::asset_xml::Encoding::Utf16Le { bom: true },
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join(name);
+        fs::create_dir_all(folder.join(ASSETS).parent().unwrap()).unwrap();
+        let original_bytes = encoder(original_text);
+        fs::write(folder.join(ASSETS), &original_bytes).unwrap();
+        assert_eq!(
+            change_mod_guid(&folder, 1_400_000_001, 1_400_000_099).unwrap(),
+            2,
+            "{name}"
+        );
+        let after = fs::read(folder.join(ASSETS)).unwrap();
+        assert_eq!(after, encoder(&expected_text), "{name}");
+        let doc = modtool_core::asset_xml::Document::parse_bytes(&after).unwrap();
+        assert_eq!(doc.encoding(), expected_encoding, "{name}");
+        if name == "ansi" {
+            assert!(after.contains(&0xF6));
+            assert!(!after.windows(2).any(|pair| pair == [0xC3, 0xB6]));
+            assert!(!after.windows(3).any(|w| w == [0xEF, 0xBF, 0xBD]));
+        }
+    }
+}
+
+type RenameModOpFact = (Option<String>, Option<String>, Option<String>, String);
+
+fn rename_modop_facts(xml: &str) -> Vec<RenameModOpFact> {
+    let document = modtool_core::asset_xml::Document::parse(xml).expect("parse XML");
+    document
+        .descendants_named(document.root(), "ModOp")
+        .map(|modop| {
+            let guid = document.attr(modop, "GUID").map(|value| value.into_owned());
+            let op_type = document.attr(modop, "Type").map(|value| value.into_owned());
+            let path = document.attr(modop, "Path").map(|value| value.into_owned());
+            let inner: String = document
+                .children(modop)
+                .map(|child| document.subtree_to_string(child))
+                .collect();
+            (guid, op_type, path, inner)
+        })
+        .collect()
+}
+
+#[test]
+fn guid_rename_ignores_modop_text_in_comment_cdata_and_attribute() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("_Edges");
+    let xml = "<ModOps>\n  <!-- <ModOp GUID=\"14000,14001\" Type=\"add\" Path=\"/fake1\"/> -->\n  <![CDATA[<ModOp GUID=\"14000,14001\" Type=\"add\" Path=\"/fake2\"/>]]>\n  <Other Note=\"<ModOp GUID='14000,14001' Type='add' Path='/fake3'>\" />\n  <ModOp GUID=\"14000,14001\" Type=\"add\" Path=\"/Values\"><Value>14000</Value></ModOp>\n</ModOps>\n";
+    write(&folder.join(ASSETS), xml);
+    assert_eq!(change_mod_guid(&folder, 14000, 99999).unwrap(), 2);
+    let after = read(&folder.join(ASSETS));
+    let expected = xml
+        .replace(
+            "<ModOp GUID=\"14000,14001\" Type=\"add\" Path=\"/Values\">",
+            "<ModOp GUID=\"99999,14001\" Type=\"add\" Path=\"/Values\">",
+        )
+        .replace("<Value>14000</Value>", "<Value>99999</Value>");
+    assert_eq!(rename_modop_facts(&after), rename_modop_facts(&expected));
+    assert_eq!(after, expected);
+    assert!(after.contains("<!-- <ModOp GUID=\"14000,14001\" Type=\"add\" Path=\"/fake1\"/> -->"));
+    assert!(
+        after.contains("<![CDATA[<ModOp GUID=\"14000,14001\" Type=\"add\" Path=\"/fake2\"/>]]>")
+    );
+    assert!(
+        after.contains("<Other Note=\"<ModOp GUID='14000,14001' Type='add' Path='/fake3'>\" />")
+    );
+}
+
+#[test]
+fn guid_rename_unclosed_element_before_modop_keeps_other_bytes() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("_Unclosed");
+    let xml = "<ModOps><Broken><ModOp GUID=\"14000,14001\" Type=\"add\" Path=\"/Values\"><Item><Building>1</Building></Item></ModOp></ModOps>";
+    write(&folder.join(ASSETS), xml);
+    assert_eq!(change_mod_guid(&folder, 14000, 99999).unwrap(), 1);
+    let after = read(&folder.join(ASSETS));
+    let expected = xml.replace("GUID=\"14000,14001\"", "GUID=\"99999,14001\"");
+    assert_eq!(rename_modop_facts(&after), rename_modop_facts(&expected));
+    assert_eq!(after, expected);
+}
+
+#[test]
+fn guid_rename_nested_modop_updates_every_listed_attribute() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("_Nested");
+    let xml = "<ModOps><ModOp GUID=\"14000,14001\" Type=\"add\" Path=\"/Outer\"><Item><ModOp GUID=\"14000,14002\" Type=\"add\" Path=\"/Inner\"><Item><Building>2</Building></Item></ModOp></Item></ModOp></ModOps>";
+    write(&folder.join(ASSETS), xml);
+    assert_eq!(change_mod_guid(&folder, 14000, 99999).unwrap(), 2);
+    let after = read(&folder.join(ASSETS));
+    let expected = xml
+        .replace("GUID=\"14000,14001\"", "GUID=\"99999,14001\"")
+        .replace("GUID=\"14000,14002\"", "GUID=\"99999,14002\"");
+    assert_eq!(rename_modop_facts(&after), rename_modop_facts(&expected));
+    assert_eq!(after, expected);
 }

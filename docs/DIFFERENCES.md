@@ -24,6 +24,7 @@ original that would lose work or show something wrong. Numbers are lines of
 - An object of the game is shown as it is in the game, unless the changed one is chosen. The original takes the first file of the folder (48409), which is the changed one when its name comes first in the alphabet.
 - Save is disabled for names that cannot be a folder name.
 - The own mod is not reported as a second user of its own GUID.
+- ModOps are written with the six `Type` spellings of the Anno 1800 loader documentation (`add`, `addNextSibling`, `addPrevSibling`, `remove`, `replace`, `merge`). The original also wrote `Replace`, `Add`, `AddNextSibling`, `addnextsibling`, `addnextSibling` and `addprevsibling`; mods with those spellings are still read, as the loader ignores case and so do the port's readers. Text that the port passes on from a shipped file gets the same spelling on the way: the intro mod (the shipped one says `AddNextSibling`), the emergency trigger and the production chain templates; the shipped files themselves are not changed.
 
 ## Product, Farm, Factory, Public
 
@@ -33,6 +34,7 @@ original that would lose work or show something wrong. Numbers are lines of
 - History: the legend button only shows or hides the legend. In the original it also switches "always on top", while the pin button keeps showing the old state (58485, 58490).
 - History: "No" on the question "Overwrite" keeps the saved workspace. In the original only Esc keeps it, No overwrites like Yes (58511).
 - GUID Manager: "… double GUIDs fixed" has an OK button; the original shows Yes and No and ignores the answer (67937).
+- "Release unused GUIDs" keeps the numbers of a mod that is switched off (its folder starts with "-"), in the game's `mods` and in the output folder. The original skips such folders and gives their numbers free (47976, 47985); a new object could then get one of them and clash with the mod as soon as it is switched on again.
 - Farm, Factory, Public: the influence type "Guildhouse" is written as `GuildHouse`, the spelling of the game. The original writes `Guildhouse` (66803), which the game does not know.
 - Product: "Mod exists. Overwrite?" comes once, for the name given in the Create Mod window. The original asks before that window too, for a mod named like the product, and deletes that mod at once (56187, 61283) — also when the window is then cancelled or another name is chosen.
 - Product: right click on the warehouse grid does not draw the construction menu over it (52394).
@@ -69,6 +71,7 @@ original that would lose work or show something wrong. Numbers are lines of
 
 ## Menus, chains, fertility and farm fields
 
+- Chains: an object the tool does not support (`res\unsupported.guid`: test buildings of the game such as 668 "TreePlanter_GGJ_TEST", which says it makes wood, and 131 more) is never a maker and is never followed, whatever the lists were made from. The original leaves them out where it reads its caches and the working files [44455-44475, 44837-44848], but lets the asset of an installed mod through [44642]; the port also made its lists from the game data when there were no caches yet, and then offered those test buildings.
 - New menu: an object that is no menu stays on the first tile. The original clears the tile and saves an empty `BuildingList` (75315).
 - Production chains: a building lists each chain once and uses the current file from `_tAll` instead of an old-named leftover; the original appends every file found by `GETPRODCHAIN`, so 23 old leftovers list the same chain twice (47567-47586).
 - Icon paths of menus and chains use `/`, as in the game files.
@@ -126,6 +129,7 @@ original that would lose work or show something wrong. Numbers are lines of
 
 - Item: the type "None" and the action "SONARPING" of the game can be chosen, too (62478, 72736).
 - Item: the propaganda and care-package buffs of the airship goods (FlyersBuff 1284-1289, CareBuff 1292-1299) can be chosen as the action buff of an item; the original's `_tBuffGuildhouse` and `_tBuffTownhall` lists miss them [72924-72931].
+- Item, Farm, Factory, Public: the lists of the town hall can be chosen. The buff picker of an item has the kind "Townhall" (its list ships with 286 buffs), and the picker of effect targets has "Townhall" with the residences. The original leaves out every folder whose name ends in "All", without regard to case, and so also `_tBuffTownhall` and `_lEffectsTownhall` (46996); for the items its author went around that with the folder `_iItemsTownhall_`, which the original shows as "Townhall_" in English. The port leaves out only the real "All" folders and shows "Townhall" [46994-47000, 72926, 68194, 71964, 72462].
 - Item: no trigger is written for objects of the game (56382).
 - Item: the chances of the trade goods of the game are kept (the original sets them all to 20); values without a field in the window are kept, too.
 - Item: "Old Nate" is not listed as an origin of the items he crafts; his two boxes show it. The original lists him by mistake (the list of 50059 is not emptied before 50069) and then saves an entry for a reward pool that he (117422) does not have.
@@ -162,6 +166,8 @@ original that would lose work or show something wrong. Numbers are lines of
 - World Map: saving without a route does nothing (the original says "Success.", 77405); "Show other" keeps the chosen session (77064).
 - World Map: a route that is thinned keeps its first and last point; the original can lose them, so the route ends before its goal (77155).
 - World Map: a single other session mod is asked about too. The original counts one too few (76818) and leaves both world maps active.
+- World Map: a session mod gets no text files for Brazilian and Portuguese. The game ships such files but cannot show these languages (its language table has eleven entries), so the two copies the original makes are never read [77526, 77540, 77827, 77841]. Where an older mod holds such a file it is still changed together with the others.
+- World Map, new session: the files of the chosen layout are taken as they lie. The original first copies them over the region's own files in its `res` folder and builds the session from those (78086-78088, 77557-77559), so it writes into its program folder with every click in the list. A layout without a map of its own gets the region's map, as it does there: the download holds the map of the Arctic layout "Drönland" under a damaged name, and it is the same file as the region's.
 - Docklands, Research: the main wharf and the research institute come from the installed game. The original exports them whole from files of 2022 (69924, 69947), so that every such mod turns them back: the institute counts as a ship for attacks, its finished-phase message and the texts of its events are missing, and both lose the names of their skins.
 - Docklands: Cancel in "Add new trader" keeps the chosen trader (69179); "Restore trigger" without a selection does nothing, the original copies an unrelated file into the mod (69903); a good without its trigger selects none, the original selects a wrong one that Delete then removes (69312); Good and Amount are grey while "AlwaysTrue" is chosen.
 - Docklands: the pictures of the goods are there when the window opens. The original draws them before the window is shown and so finds no size for them (69066).
@@ -176,7 +182,9 @@ original that would lose work or show something wrong. Numbers are lines of
 
 ## Files
 
-- A mod gets its texts in all 13 languages of the game. The original leaves out Brazilian and Portuguese, which came later (38954).
+- A file is looked up by its whole number. The original looks for `<number>*` [48418, 47268, 63489], so a number that has no file was "found" in the file of a longer number beginning with the same figures: trigger 444 in the file of 4445, a region of 101001 in that of 1010017. Now such a number has no file.
+- Of two files of one number the game's comes before a mod's unless mods are preferred; the original takes the first that Windows lists, which is a mod's when its name sorts first [48409]. Among equals the first in the order Windows keeps a folder in is taken, as before (names compared in capitals).
+- The kind of a tool-made folder (`yard_`, `0fert_`, `trade_`, ...) is told in any case everywhere, as the original does [63595]; the list of double GUIDs looked at the case and took `_YARD_x` for an ordinary mod.
 - The search field of the load window starts 0.3 seconds after the last key, not one second (46751).
 - The first start unpacks only the game data and the icons before the program opens. The models (22 GB) follow in the background; a model that is needed earlier is unpacked at once. The list of the open ones is `modgraphics\not_unpacked.txt`. As in the original, a mod's model does not replace one of the game.
 - The split of the game files keeps values that `AssetSplit.exe` loses: it replaces the first `<Item>` instead of the numbered one, for example the first accuracy of 62 ships.
@@ -185,11 +193,14 @@ original that would lose work or show something wrong. Numbers are lines of
 - The translation window also lists the four texts with `|`; the original leaves them out.
 - "Create icon library" says "Success." when it is done; the original says nothing (52234).
 - "Create icon library" also writes the icons of nine kinds of buildings that the editors open but the groups of the original leave out (38230, 38234): electrifiable farms, the two farms for build permits, the electric and the heated institutions, the cultural buildings of the New World, the Docklands main building and pier, the music pavilion.
-- Started without a console, the program writes its warnings to `warnings.log` in its data folder, new at every start. The original has no such file.
+- Started without a console, the program writes its warnings, and the reason of a crash, to `warnings.log` in its data folder, new at every start; the steps of a start with their seconds are in `Temp\start-times.log`. The original writes notes only with `g_debug=1` in its settings: 21 lines (steps of the start, failed steps of the extraction) to `debug.txt` [74495], and five notices as windows [55413]. The port has no such mode (the setting is read and written back, nothing depends on it): its notes are always written, and a mod folder that cannot be deleted is always named with the reason - "Success." is then not said, as the original does [46885-46888].
 
 - `modinfo.json` follows the mod loader of today (3.x): `"Version": "1.0.0"` instead of `"1"` (three numbers are asked for), `"IncompatibleIds": []` instead of `[null]` (a list with an entry that is no mod), and `"Anno": 7` in front. The file is named `modinfo.json`, not `modinfo.Json` (68484). Original: `MAKEJSON` 68486-68536 wrote the 2022 form.
 
+- A mod writes neighbouring alike operations on different objects as one `<ModOp GUID="1,2,3">` operation; the game does them in that order (the original writes one operation for each object). Item effect lists and this joining are applied before the final `assets.xml` is checked, and the mod folder is created only when the finished text is a valid ModOps document without Anno 117-only syntax (`Property`, `MaxRepeat`, `SkipParent`, `ModValue`).
+
 - "Show ModTool intro" (About window) is remembered. In the original the switch lives only in the variable `$G_INTRO`, which starts as 1 at every start (38487) and is never read from or written to the settings file, so the mod `ModToolLogo` came back into the game's `mods` folder at every start (43048-43049). The port keeps the choice in `AssetEditor.ini` (`intro=0`) and removes the mod at the start when it is off.
+- The intro can also be switched off the mod loader's way: a folder `-ModToolLogo` in the game's `mods` is not loaded, and the start of the program leaves it alone and makes no second copy beside it (the original copies the intro again at every start, 43048-43052 with 74484-74489). Ticking "Show ModTool intro" brings the intro back; switching it off there removes every copy, also a switched-off one.
 
 - A changed game and changed mods are noticed at the start. The original reads the game only when its copy of `assets.xml` is missing and renews its lists only after a crash, with Shift, or when a cache file is gone (`_STARTUP` 42903-43040), so after a game update it went on with the old game, and a mod installed in the game did not appear. The port keeps a note of the game's archives and of the files in `mods` (`bin\made-of.txt`: name, size, time) and at a start reads the game anew, or makes the lists anew, when the note no longer fits. The first start with this version takes the game as changed when one of its archives is newer than the copy that was read from it.
 

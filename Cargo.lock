@@ -532,6 +532,7 @@ dependencies = [
  "modtool-anno",
  "modtool-core",
  "modtool-formats",
+ "modtool-modloader",
  "modtool-mods",
  "modtool-tools",
  "serde",
@@ -608,6 +609,10 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.27",
 ]
+
+[[package]]
+name = "modtool-research"
+version = "0.1.0"
 
 [[package]]
 name = "modtool-tools"

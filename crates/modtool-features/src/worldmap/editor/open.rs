@@ -71,6 +71,17 @@ impl WorldMapEditor {
             let bytes = fs::read(&path).ok();
             text_backups.insert(path, bytes);
         }
+        // A text file of another language that lies there (a copy the
+        // original made) is rewritten too, so it is put back with the others.
+        let others = layout
+            .texts_path("german")
+            .parent()
+            .map(crate::translation::other_text_files)
+            .unwrap_or_default();
+        for path in others {
+            let bytes = fs::read(&path).ok();
+            text_backups.insert(path, bytes);
+        }
         let mut names = base_names.clone();
         for (guid, text) in &mod_texts {
             names.insert(guid.clone(), text.clone());

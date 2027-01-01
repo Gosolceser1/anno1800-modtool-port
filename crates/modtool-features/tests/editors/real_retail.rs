@@ -339,7 +339,7 @@ fn real_farm_field_clone_and_asset_insert_from_retail() {
     let root = doc.root_element().unwrap();
     assert_eq!(doc.name(root), Some("ModOps"));
     let modop = doc.child(root, "ModOp").unwrap();
-    assert_eq!(attr(&doc, modop, "Type").as_deref(), Some("addnextsibling"));
+    assert_eq!(attr(&doc, modop, "Type").as_deref(), Some("addNextSibling"));
     assert_eq!(attr(&doc, modop, "GUID").as_deref(), Some("130248"));
     assert_eq!(attr(&doc, modop, "Path"), None);
     let asset = first_asset(&doc).unwrap();
@@ -531,6 +531,12 @@ fn region_dictionary_cache_translation_and_get_region_lookup() {
     );
     assert_eq!(
         get_region(&by_guid, "999999", false, None, &t_all, false),
+        ""
+    );
+    // A number is the whole number: 101001 is not the start of 1010017 (47268 looks for
+    // `101001*` and took the potato's file).
+    assert_eq!(
+        get_region(&by_guid, "101001", false, None, &t_all, false),
         ""
     );
 }

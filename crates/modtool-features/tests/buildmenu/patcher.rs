@@ -132,3 +132,98 @@ fn merge_modops_fragment_wrapped_and_bare() {
     assert_eq!(merge_modops_fragment(&mut target, "   ").unwrap(), 0);
     assert_eq!(modops(&target).len(), 3);
 }
+
+#[test]
+fn apply_menu_modops_asset_replace_expands_guid_list() {
+    let mut base = parse_text(
+        r#"<ModOps>
+  <ModOp GUID="10" Type="Replace" Path="/">
+    <Asset><Template>ConstructionCategory</Template><Values><Standard><GUID>10</GUID><Name>Menu 10</Name></Standard>
+      <ConstructionCategory><BuildingList><Item><Building>1</Building></Item></BuildingList></ConstructionCategory></Values></Asset>
+  </ModOp>
+  <ModOp GUID="11" Type="Replace" Path="/">
+    <Asset><Template>ConstructionCategory</Template><Values><Standard><GUID>11</GUID><Name>Menu 11</Name></Standard>
+      <ConstructionCategory><BuildingList><Item><Building>2</Building></Item></BuildingList></ConstructionCategory></Values></Asset>
+  </ModOp>
+</ModOps>"#,
+    );
+    let patch = parse_text(
+        r#"<ModOps>
+  <ModOp GUID="10,11" Type="replace" Path="/">
+    <Asset><Template>ConstructionCategory</Template><Values><Standard><GUID>999</GUID><Name>Replaced</Name></Standard>
+      <ConstructionCategory><BuildingList><Item><Building>9</Building></Item></BuildingList></ConstructionCategory></Values></Asset>
+  </ModOp>
+</ModOps>"#,
+    );
+    let report = apply_menu_modops(&mut base, &patch);
+    assert_eq!(report.ops_seen, 1);
+    assert_eq!(report.ops_applied, 1);
+    assert_eq!(report.asset_ops_applied, 1);
+    assert_eq!(report.ops_skipped_no_match, 0);
+    let names: Vec<String> = base
+        .descendants_named(base.root(), "Name")
+        .filter_map(|node| base.text_content(node))
+        .map(|value| value.trim().to_owned())
+        .collect();
+    assert_eq!(names, ["Replaced", "Replaced"]);
+}
+
+#[test]
+fn apply_menu_modops_asset_add_siblings_expand_guid_list() {
+    let mut base = parse_text(
+        r#"<ModOps>
+  <ModOp GUID="10" Type="Replace" Path="/">
+    <Asset><Template>ConstructionCategory</Template><Values><Standard><GUID>10</GUID><Name>Menu 10</Name></Standard>
+      <ConstructionCategory><BuildingList><Item><Building>1</Building></Item></BuildingList></ConstructionCategory></Values></Asset>
+  </ModOp>
+  <ModOp GUID="11" Type="Replace" Path="/">
+    <Asset><Template>ConstructionCategory</Template><Values><Standard><GUID>11</GUID><Name>Menu 11</Name></Standard>
+      <ConstructionCategory><BuildingList><Item><Building>2</Building></Item></BuildingList></ConstructionCategory></Values></Asset>
+  </ModOp>
+</ModOps>"#,
+    );
+    let patch = parse_text(
+        r#"<ModOps>
+  <ModOp Type="addNextSibling" GUID="10,11">
+    <Asset><Template>ProductionChain</Template><Values><Standard><GUID>998</GUID><Name>Added Next</Name></Standard>
+      <ProductionChain><Building>500</Building></ProductionChain></Values></Asset>
+  </ModOp>
+  <ModOp Type="addPrevSibling" GUID="10,11">
+    <Asset><Template>ProductionChain</Template><Values><Standard><GUID>999</GUID><Name>Added Prev</Name></Standard>
+      <ProductionChain><Building>501</Building></ProductionChain></Values></Asset>
+  </ModOp>
+</ModOps>"#,
+    );
+    let report = apply_menu_modops(&mut base, &patch);
+    assert_eq!(report.ops_seen, 2);
+    assert_eq!(report.ops_applied, 2);
+    assert_eq!(report.asset_ops_applied, 2);
+    assert_eq!(report.ops_skipped_no_match, 0);
+    let count_with_guid = |guid: &str| {
+        base.descendants_named(base.root(), "Asset")
+            .filter(|asset| {
+                text_of(&base, *asset, &["Values", "Standard", "GUID"]).as_deref() == Some(guid)
+            })
+            .count()
+    };
+    assert_eq!(count_with_guid("998"), 2);
+    assert_eq!(count_with_guid("999"), 2);
+}
+
+#[test]
+fn old_type_spellings_patch_the_menu_like_canonical_ones() {
+    let mut base = parse_text(base_menu_xml());
+    let patch = parse_text(
+        r#"<ModOps>
+  <ModOp Type="Replace" GUID="112790" Path="/"><Asset><Template>ConstructionCategory</Template><Values><Standard><GUID>112790</GUID><Name>Old Spelling</Name></Standard><ConstructionCategory><BuildingList><Item><Building>1</Building></Item><Item><Building>2</Building></Item><Item><Building>3</Building></Item></BuildingList></ConstructionCategory></Values></Asset></ModOp>
+  <ModOp Type="AddNextSibling" GUID="112790" Path="/Values/ConstructionCategory/BuildingList/Item[Building=3]"><Item><Building>4</Building></Item></ModOp>
+  <ModOp Type="AddPrevSibling" GUID="112790" Path="/Values/ConstructionCategory/BuildingList/Item[Building=1]"><Item><Building>5</Building></Item></ModOp>
+  <ModOp Type="Add" GUID="112790" Path="/Values/ConstructionCategory/BuildingList"><Item><Building>6</Building></Item></ModOp>
+  <ModOp Type="Remove" GUID="112790" Path="/Values/ConstructionCategory/BuildingList/Item[Building=2]"/>
+</ModOps>"#,
+    );
+    let report = apply_menu_modops(&mut base, &patch);
+    assert_eq!(report.ops_seen, 5);
+    assert_eq!(report.ops_applied, 5, "{:?}", report.warnings);
+    assert_eq!(menu_items(&base, "112790"), ["5", "1", "3", "4", "6"]);
+}

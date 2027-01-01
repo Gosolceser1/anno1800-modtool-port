@@ -169,11 +169,15 @@ impl ProductApp {
         let author = modtool_author(&self.resources);
         output.push_str("<ModOps>\n");
         if is_new {
-            output.push_str("<ModOp GUID='114341' Type=\"addNextSibling\">\n");
+            output.push_str(&format!(
+                "<ModOp GUID='114341' Type=\"{}\">\n",
+                modtool_core::modop_type::ADD_NEXT_SIBLING
+            ));
         } else {
             output.push_str(&format!(
-                "<ModOp GUID='{}' Type=\"Replace\" Path=\"/\">\n",
-                model.guid
+                "<ModOp GUID='{}' Type=\"{}\" Path=\"/\">\n",
+                model.guid,
+                modtool_core::modop_type::REPLACE
             ));
         }
         output.push_str(&asset_xml);
@@ -366,18 +370,22 @@ fn product_list_modops(
     let mut entry = |list: &str, path: &str, position: &str| {
         let item = format!("<Item>\n<Product>{guid}</Product>\n</Item>\n</ModOp>\n");
         out.push_str(&format!(
-            "<ModOp Type=\"add\" GUID=\"{list}\" Path=\"{path}\">\n{item}"
+            "<ModOp Type=\"{}\" GUID=\"{list}\" Path=\"{path}\">\n{item}",
+            modtool_core::modop_type::ADD
         ));
         out.push_str(&format!(
-            "<ModOp Type=\"remove\" GUID=\"{list}\" Path=\"{path}/Item[Product={guid}]\" />\n"
+            "<ModOp Type=\"{}\" GUID=\"{list}\" Path=\"{path}/Item[Product={guid}]\" />\n",
+            modtool_core::modop_type::REMOVE
         ));
         if position.is_empty() {
             out.push_str(&format!(
-                "<ModOp Type=\"add\" GUID=\"{list}\" Path=\"{path}\">\n{item}"
+                "<ModOp Type=\"{}\" GUID=\"{list}\" Path=\"{path}\">\n{item}",
+                modtool_core::modop_type::ADD
             ));
         } else {
             out.push_str(&format!(
-                "<ModOp Type=\"addprevsibling\" GUID=\"{list}\" Path=\"{path}/Item[Product='{position}']\">\n{item}"
+                "<ModOp Type=\"{}\" GUID=\"{list}\" Path=\"{path}/Item[Product='{position}']\">\n{item}",
+                modtool_core::modop_type::ADD_PREV_SIBLING
             ));
         }
     };
@@ -404,5 +412,32 @@ pub(super) fn product_demand_fragment(
     match demand {
         Some(demand) => Ok(demand.demand_data_plan()?.to_fragment_xml()),
         None => Ok(String::new()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn product_list_modops_uses_canonical_types() {
+        let rows = [
+            crate::editors::product::WarehouseRow {
+                list: "Warehouse".to_owned(),
+                id: "1400000002".to_owned(),
+                pos: "1010017".to_owned(),
+            },
+            crate::editors::product::WarehouseRow {
+                list: "Warehouse two".to_owned(),
+                id: "1400000003".to_owned(),
+                pos: String::new(),
+            },
+        ];
+        let xml = product_list_modops("1400000001", &rows, true).unwrap();
+        assert!(xml.contains("Type=\"addPrevSibling\""), "{xml}");
+        assert!(!xml.contains("addprevsibling"), "{xml}");
+        for old in ["Type=\"Replace\"", "Type=\"Remove\"", "Type=\"Add\""] {
+            assert!(!xml.contains(old), "{old} in {xml}");
+        }
     }
 }

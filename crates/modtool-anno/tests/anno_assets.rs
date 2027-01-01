@@ -287,7 +287,7 @@ fn splitter_writes_modtool_style_files_and_sanitizes_names() {
         "400002 [Winter_ Is Coming_].xml"
     );
     let text = fs::read_to_string(&file).unwrap();
-    assert!(text.starts_with("<ModOps><ModOp GUID=\"400002\" Type=\"Replace\" Path=\"/\"><Asset>"));
+    assert!(text.starts_with("<ModOps><ModOp GUID=\"400002\" Type=\"replace\" Path=\"/\"><Asset>"));
     let document = Document::parse(&text).unwrap();
     let root = document.root_element().unwrap();
     assert_eq!(document.name(root), Some("ModOps"));

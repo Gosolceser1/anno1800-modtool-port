@@ -194,6 +194,8 @@ impl Resources {
     /// falls back to a direct case-insensitive directory scan so the file is
     /// still found.
     pub fn res_file(&self, name: &str) -> Option<PathBuf> {
+        #[cfg(debug_assertions)]
+        asked(name);
         let res_dir = self.res_dir.as_ref()?;
         let normalized = name.trim().replace('\\', "/");
         let stripped = match normalized.get(..4) {
@@ -404,6 +406,32 @@ fn candidate_bases() -> Vec<PathBuf> {
         }
     }
     bases
+}
+
+/// For finding pictures that nothing asks for: with `MODTOOL_RES_ASKED` set to
+/// a file, a test build writes every name asked of `res` into it, once.
+#[cfg(debug_assertions)]
+fn asked(name: &str) {
+    use std::collections::HashSet;
+    use std::io::Write;
+    use std::sync::{Mutex, OnceLock};
+    static FILE: OnceLock<Option<PathBuf>> = OnceLock::new();
+    static SEEN: Mutex<Option<HashSet<String>>> = Mutex::new(None);
+    let Some(file) = FILE.get_or_init(|| std::env::var_os("MODTOOL_RES_ASKED").map(PathBuf::from))
+    else {
+        return;
+    };
+    let name = name.trim().to_lowercase();
+    let Ok(mut seen) = SEEN.lock() else {
+        return;
+    };
+    if !seen.get_or_insert_with(HashSet::new).insert(name.clone()) {
+        return;
+    }
+    if let Ok(mut out) = fs::OpenOptions::new().create(true).append(true).open(file) {
+        // One write for a line: several test programs write into the same file.
+        let _ = out.write_all(format!("{name}\n").as_bytes());
+    }
 }
 
 #[cfg(test)]

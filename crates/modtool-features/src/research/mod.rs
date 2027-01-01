@@ -1,5 +1,7 @@
 //! Research editor: costs and working times of research objects, the
-//! population of the institute and its trigger (69535-69547, 69928-70585).
+//! population of the institute and its trigger (`LOADRESEARCH` 69535-69547,
+//! `CREATERESEARCHGUI` 69989-70245, `SAVERESEARCH` 70246-70331,
+//! `UPDATERESEARCH` 70332-70431).
 //!
 //! The files are copies of `EditorFiles\Godlike*`, `ProgressBalancing` and
 //! `ResearchFeature` in `Temp\Research`; an export packs them into one mod.
@@ -118,22 +120,6 @@ pub const GODLIKE_COLORS: [u32; 4] = [15_794_160, 16_773_360, 15_790_335, 16_777
 
 /// `$G_BASEGUIDLOWEST` (source 38958).
 pub const BASE_GUID_LOWEST: u32 = 1_400_000_000;
-
-/// The twelve language suffixes the text file is copied to (source 700??).
-pub const TEXT_LANGUAGES: [&str; 12] = [
-    "english",
-    "brazilian",
-    "chinese",
-    "french",
-    "italian",
-    "japanese",
-    "korean",
-    "polish",
-    "portuguese",
-    "spanish",
-    "taiwanese",
-    "russian",
-];
 
 /// Errors from the research/GODLIKE backend.
 #[derive(Debug, thiserror::Error)]

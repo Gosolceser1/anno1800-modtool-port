@@ -255,6 +255,15 @@ pub fn output_production_chain(
             template_doc.name(template_root).unwrap_or("?")
         )));
     }
+    // A template that spells its type another way still gives the documented spelling.
+    let written = template_doc.attr(template_root, "Type");
+    if let Some(name) = written
+        .as_deref()
+        .and_then(modtool_core::modop_type::canonical)
+        .filter(|name| Some(*name) != written.as_deref())
+    {
+        template_doc.set_attr(template_root, "Type", name)?;
+    }
     let mut tier_parent = None;
     substitute_chain_tokens(
         &mut template_doc,

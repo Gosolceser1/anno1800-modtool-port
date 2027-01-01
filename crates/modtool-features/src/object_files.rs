@@ -14,9 +14,10 @@ use windows_sys::Win32::Storage::FileSystem::{
     WIN32_FIND_DATAW,
 };
 
-/// Whether a file of this name belongs to a mod.
+/// Whether a file of this name belongs to a mod: `StringInStr($NEXT, "_MOD].xml")`
+/// (48404, 48432), which does not look at the case.
 pub fn is_mod_file(name: &str) -> bool {
-    name.contains("_MOD].xml")
+    name.to_ascii_lowercase().contains("_mod].xml")
 }
 
 /// `FILENAMEFROMID` (48385) for one folder: the file of the game, or the one
@@ -42,8 +43,24 @@ pub fn newest(editor_files: &Path, id: &str, shipped: &Path) -> PathBuf {
         .unwrap_or_else(|| shipped.to_owned())
 }
 
-/// `FILENAMEWILD` (48414): as [`find_by_id`] for everything that begins with
-/// `start`; `everything` is `EditorFiles\_tAll`, which is searched afterwards.
+/// [`find_by_id`] in `folder` and then in `everything`, which is `EditorFiles\_tAll`: what
+/// `FILENAMEWILD` (48414) is called for with a number. The original looks for `<number>*`
+/// there (48418), so a number that has no file was "found" in the file of a longer number
+/// that begins with the same figures.
+pub fn find_by_id_or_in(
+    folder: &Path,
+    id: &str,
+    everything: &Path,
+    prefer_mods: bool,
+) -> Option<PathBuf> {
+    [folder, everything]
+        .iter()
+        .find_map(|folder| find_by_id(folder, id, prefer_mods))
+}
+
+/// `FILENAMEWILD` (48414) for the start of a file name: as [`find_by_id`] for everything
+/// that begins with `start`; `everything` is `EditorFiles\_tAll`, which is searched
+/// afterwards. For a number use [`find_by_id_or_in`].
 pub fn find_by_start(
     folder: &Path,
     start: &str,
@@ -72,7 +89,14 @@ fn choose(
             fs::metadata(folder.join(name)).is_ok_and(|data| data.is_file() && data.len() > 0)
         })
         .collect();
-    names.sort_by_key(|name| (is_mod_file(name) != prefer_mods, name.to_lowercase()));
+    // Of several the first in the order Windows keeps the folder in, as the original's
+    // `FileFindFirstFile` finds it.
+    names.sort_by_cached_key(|name| {
+        (
+            is_mod_file(name) != prefer_mods,
+            modtool_core::files::windows_order_key(name),
+        )
+    });
     names.first().map(|name| folder.join(name))
 }
 
@@ -162,5 +186,33 @@ mod tests {
         let trigger = |start| name(find_by_start(&triggers, start, &all, false));
         assert_eq!(trigger("50"), "50 [Trigger].xml");
         assert_eq!(trigger("100"), "100 [Beer].xml");
+    }
+
+    /// `StringInStr($NEXT, "_MOD].xml")` (48404, 48432) does not look at the case.
+    #[test]
+    fn a_mod_file_is_one_in_any_case() {
+        assert!(is_mod_file("10 [Bakery_MOD].xml"));
+        assert!(is_mod_file("10 [Bakery_mod].XML"));
+        assert!(!is_mod_file("10 [Bread].xml"));
+        assert!(!is_mod_file("10 [Model].xml"));
+    }
+
+    /// Of two files of one number the first in the order Windows keeps a folder in is taken,
+    /// as `FileFindFirstFile` gives it (48392, 48419): names compared in capitals, so `B`
+    /// comes before `]`. The two files of 131764 that ship in `TradeContractFeature` are
+    /// such a pair.
+    #[test]
+    fn of_two_files_of_one_number_the_first_in_windows_order_is_taken() {
+        let home = tempfile::tempdir().unwrap();
+        for file in [
+            "131764 [TradeContractFeature].xml",
+            "131764 [TradeContractFeatureBonus].xml",
+        ] {
+            fs::write(home.path().join(file), "x").unwrap();
+        }
+        assert_eq!(
+            name(find_by_id(home.path(), "131764", false)),
+            "131764 [TradeContractFeatureBonus].xml"
+        );
     }
 }

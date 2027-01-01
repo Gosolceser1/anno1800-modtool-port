@@ -30,7 +30,7 @@ fn save_language_files_format_escaping_and_dictionary_update() {
         .save_languages_in_dir(&gui_dir, &input)
         .expect("save all languages");
     assert_eq!(report.entries_per_file, 3);
-    assert_eq!(report.files.len(), 13);
+    assert_eq!(report.files.len(), 11);
     let expected_names: Vec<PathBuf> = GAME_TEXT_FILES
         .into_iter()
         .map(|file| gui_dir.join(file))
@@ -47,8 +47,9 @@ fn save_language_files_format_escaping_and_dictionary_update() {
 \x20\x20</ModOp>\r\n</ModOps>";
     assert_eq!(read_file(&gui_dir.join("texts_english.xml")), expected);
     assert_eq!(read_file(&gui_dir.join("texts_taiwanese.xml")), expected);
-    assert_eq!(read_file(&gui_dir.join("texts_brazilian.xml")), expected);
-    assert_eq!(read_file(&gui_dir.join("texts_portuguese.xml")), expected);
+    // No file for a language the game cannot show.
+    assert!(!gui_dir.join("texts_brazilian.xml").exists());
+    assert!(!gui_dir.join("texts_portuguese.xml").exists());
     assert_mod_entries(
         &gui_dir.join("texts_german.xml"),
         &[
@@ -81,7 +82,7 @@ fn save_language_files_format_escaping_and_dictionary_update() {
         .save_languages_in_dir(&gui_dir, &second)
         .expect("save second");
     assert_eq!(report.entries_per_file, 1);
-    assert_eq!(report.files.len(), 13);
+    assert_eq!(report.files.len(), 11);
     assert_eq!(
         read_file(&gui_dir.join("texts_french.xml")),
         "<ModOps>\r\n  <ModOp Type=\"add\" Path=\"/TextExport/Texts\">\r\n    <Text>\r\n      <GUID>1400000003</GUID>\r\n      <Text>Only name</Text>\r\n    </Text>\r\n  </ModOp>\r\n</ModOps>"
@@ -217,7 +218,7 @@ fn add_and_remove_gui_text_helpers() {
     let report = add_gui_text(&root, "1400000101", "First & <text>").unwrap();
     assert!(!report.skipped_below_threshold);
     assert_eq!(report.replaced_entries, 0);
-    assert_eq!(report.written_files.len(), 13);
+    assert_eq!(report.written_files.len(), 11);
     for file in GAME_TEXT_FILES {
         let path = mod_gui_dir(&root).join(file);
         assert!(path.is_file());
@@ -228,8 +229,8 @@ fn add_and_remove_gui_text_helpers() {
 
     // Same GUID again replaces the entry in every file, never duplicates it.
     let report = add_gui_text(&root, "1400000101", "Second").unwrap();
-    assert_eq!(report.replaced_entries, 13);
-    assert_eq!(report.written_files.len(), 13);
+    assert_eq!(report.replaced_entries, 11);
+    assert_eq!(report.written_files.len(), 11);
     for file in GAME_TEXT_FILES {
         assert_mod_entries(&mod_gui_dir(&root).join(file), &[("1400000101", "Second")]);
     }
@@ -275,7 +276,7 @@ fn add_and_remove_gui_text_helpers() {
     write_file(&gui_dir.join("texts_german.xml"), "<ModOps/>");
     let report = add_gui_text(&mixed, "1400000200", "New value").unwrap();
     assert_eq!(report.replaced_entries, 2);
-    assert_eq!(report.written_files.len(), 13);
+    assert_eq!(report.written_files.len(), 11);
     let english = read_file(&gui_dir.join("texts_english.xml"));
     assert!(english.contains("<!-- keep this comment -->"));
     assert!(english.contains("<Extra><value>keep</value></Extra>"));
@@ -324,8 +325,8 @@ fn add_and_remove_gui_text_helpers() {
     add_gui_text(&removal_root, "1400000400", "Remove me").unwrap();
     add_gui_text(&removal_root, "1400000401", "Keep me").unwrap();
     let report = remove_gui_text(&removal_root, "1400000400").unwrap();
-    assert_eq!(report.removed_entries, 13);
-    assert_eq!(report.changed_files.len(), 13);
+    assert_eq!(report.removed_entries, 11);
+    assert_eq!(report.changed_files.len(), 11);
     assert!(report.missing_files.is_empty());
     for file in GAME_TEXT_FILES {
         assert_mod_entries(
@@ -343,8 +344,8 @@ fn add_and_remove_gui_text_helpers() {
     // Missing language files are reported, not errors.
     fs::remove_file(mod_gui_dir(&removal_root).join("texts_german.xml")).unwrap();
     let report = remove_gui_text(&removal_root, "1400000401").unwrap();
-    assert_eq!(report.removed_entries, 12);
-    assert_eq!(report.changed_files.len(), 12);
+    assert_eq!(report.removed_entries, 10);
+    assert_eq!(report.changed_files.len(), 10);
     assert_eq!(
         report.missing_files,
         vec![mod_gui_dir(&removal_root).join("texts_german.xml")]
@@ -377,7 +378,7 @@ fn add_and_remove_gui_text_helpers() {
     let report = remove_gui_text(&multi, "1400000500").unwrap();
     assert_eq!(report.removed_entries, 2);
     assert_eq!(report.changed_files.len(), 1);
-    assert_eq!(report.missing_files.len(), 12);
+    assert_eq!(report.missing_files.len(), 10);
     assert_mod_entries(
         &mod_gui_dir(&multi).join("texts_english.xml"),
         &[("1400000999", "Keep")],
@@ -669,4 +670,49 @@ fn update_text_all_languages_and_game_mod_paths() {
         fs::read(second_gui.join("texts_english.xml")).unwrap(),
         before
     );
+}
+
+#[test]
+fn text_files_the_game_cannot_show_are_kept_in_step_where_they_exist() {
+    // A session mod of the original, and a mod of an earlier build, hold
+    // `texts_brazilian.xml` and `texts_portuguese.xml`. A new mod gets none.
+    // An existing one is changed together with the others: the GUID checks
+    // read every text file, so a stale one would keep a removed GUID "in use".
+    let temp = scratch_dir();
+    let root = temp.path().join("old_mod");
+    add_gui_text(&root, "1400000801", "One").unwrap();
+    let gui = mod_gui_dir(&root);
+    assert!(!gui.join("texts_brazilian.xml").exists());
+    fs::copy(
+        gui.join("texts_english.xml"),
+        gui.join("texts_brazilian.xml"),
+    )
+    .unwrap();
+
+    let report = add_gui_text(&root, "1400000802", "Two").unwrap();
+    assert_eq!(report.written_files.len(), 12);
+    assert_mod_entries(
+        &gui.join("texts_brazilian.xml"),
+        &[("1400000801", "One"), ("1400000802", "Two")],
+    );
+    assert!(
+        !gui.join("texts_portuguese.xml").exists(),
+        "no new file for a language the game cannot show"
+    );
+
+    let report = remove_gui_text(&root, "1400000801").unwrap();
+    assert_eq!(report.changed_files.len(), 12);
+    assert!(report.missing_files.is_empty());
+    assert_mod_entries(&gui.join("texts_brazilian.xml"), &[("1400000802", "Two")]);
+
+    // SAVELANGUAGES writes the same text into every file of the folder.
+    let mut dictionary = GameTextDictionary::new();
+    let input = SaveLanguageInput::new("", "Name", "", "", "1400000803", "1400000804");
+    let report = dictionary.save_languages_in_dir(&gui, &input).unwrap();
+    assert_eq!(report.files.len(), 12);
+    assert_eq!(
+        read_file(&gui.join("texts_brazilian.xml")),
+        read_file(&gui.join("texts_english.xml"))
+    );
+    assert!(!gui.join("texts_portuguese.xml").exists());
 }

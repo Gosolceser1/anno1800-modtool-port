@@ -4,6 +4,7 @@
 mod build_mod;
 mod build_mod_checks;
 mod build_mod_options;
+mod joined_real_data;
 mod make_json;
 mod model;
 mod names;
@@ -14,6 +15,7 @@ mod render;
 mod save_product;
 mod split_assets;
 mod templates;
+mod type_spelling;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -237,7 +239,7 @@ fn save_with_asset_anchor(guid: &str, asset: &str, anchor: &str) -> String {
     let op = if numeric >= 1_400_000_000 {
         format!("GUID='{anchor}' Type=\"addNextSibling\"")
     } else {
-        format!("GUID='{guid}' Type=\"Replace\" Path=\"/\"")
+        format!("GUID='{guid}' Type=\"replace\" Path=\"/\"")
     };
     format!("<!-- Author: Test Author -->\n<ModOps>\n<ModOp {op}>\n{asset}\n</ModOp>\n</ModOps>\n")
 }

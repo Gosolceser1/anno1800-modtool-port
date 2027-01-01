@@ -52,7 +52,7 @@ fn build_mod_factory_full_pipeline_creates_complete_folder() {
             "missing on disk: {expected}"
         );
     }
-    let expected_files = 1 + 1 + 1 + 13 + 1 + 3;
+    let expected_files = 1 + 1 + 1 + 11 + 1 + 3;
     for language in [
         "english",
         "german",
@@ -65,12 +65,16 @@ fn build_mod_factory_full_pipeline_creates_complete_folder() {
         "russian",
         "spanish",
         "taiwanese",
-        "brazilian",
-        "portuguese",
     ] {
         let relative = format!("data/config/gui/texts_{language}.xml");
         assert!(result.files.contains(&relative), "missing {relative}");
         assert!(result.mod_dir.join(&relative).is_file());
+    }
+    // The game cannot show these two languages, so a mod gets no such file.
+    for language in ["brazilian", "portuguese"] {
+        let relative = format!("data/config/gui/texts_{language}.xml");
+        assert!(!result.files.contains(&relative), "{relative}");
+        assert!(!result.mod_dir.join(&relative).exists());
     }
     assert_eq!(result.files.len(), expected_files, "{:?}", result.files);
     // No staging leftovers in new_mods.
@@ -131,7 +135,7 @@ fn build_mod_factory_full_pipeline_creates_complete_folder() {
     assert!(ifo.ends_with("</BuildBlocker>\n</Info>\n<Trailing>kept</Trailing>\n"));
 
     // --- SAVELANGUAGES ----------------------------------------------------
-    assert_eq!(result.languages.files.len(), 13);
+    assert_eq!(result.languages.files.len(), 11);
     assert_eq!(result.languages.entries_per_file, 3);
     for file in &result.languages.files {
         assert!(
@@ -335,7 +339,7 @@ fn build_mod_factory_full_pipeline_creates_complete_folder() {
     assert_eq!(allocated, vec!["1400000000", "1400000001", "1400000002"]);
     for (index, expected_role) in [(4usize, "UnhideAssets"), (5usize, "UnlockAssets")] {
         let op = ops[index];
-        assert_eq!(assets.attr(op, "Type").as_deref(), Some("addnextSibling"));
+        assert_eq!(assets.attr(op, "Type").as_deref(), Some("addNextSibling"));
         assert_eq!(assets.attr(op, "GUID").as_deref(), Some("130248"));
         assert_eq!(
             path_text_of(&assets, op, &["Asset", "Template"]).as_deref(),

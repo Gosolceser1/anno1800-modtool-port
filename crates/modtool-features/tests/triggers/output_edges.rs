@@ -132,7 +132,7 @@ fn trigger_names_follow_text_for_id_semantics_and_sanitize_comments() {
 /// can be wrapped as a standalone `<Asset>` for DOM assertions.
 fn strip_modop(fragment: &str) -> String {
     let body = fragment
-        .strip_prefix("<ModOp Type=\"addnextSibling\" GUID='130248'>\n")
+        .strip_prefix("<ModOp Type=\"addNextSibling\" GUID='130248'>\n")
         .expect("fragment start")
         .strip_suffix("</ModOp>\n")
         .expect("fragment end");
@@ -175,5 +175,5 @@ fn output_omits_zero_passive_and_chain_guids() {
         &custom,
         &names,
     );
-    assert!(rendered.starts_with("<ModOp Type=\"addnextSibling\" GUID='123456'>\n"));
+    assert!(rendered.starts_with("<ModOp Type=\"addNextSibling\" GUID='123456'>\n"));
 }

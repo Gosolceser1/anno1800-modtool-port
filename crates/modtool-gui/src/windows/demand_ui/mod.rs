@@ -2,8 +2,8 @@
 //! demand helpers (wave 5B).
 //!
 //! AutoIt: `CREATEDEMANDPREVIEW` 74999, `UPDATEDEMANDPREVIEW` 74938,
-//! `CHECKDEMANDPREVIEW` 74926, `_GDIBLENDIMAGES` 43666,
-//! `_GDIBLENDIMAGESGETBITMAP` 43699, `GUICTRLPUREPNG` 49256,
+//! `CHECKDEMANDPREVIEW` 74926, `_GDIBLENDIMAGES` 43695,
+//! `_GDIBLENDIMAGESGETBITMAP` 43666, `GUICTRLPUREPNG` 49256,
 //! `_GUICTRLCREATEBUTTONTIP` 65910, `RESIDENTSMAX` 50272
 
 use modtool_core::autoit::autoit_int;
@@ -19,7 +19,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 use modtool_core::asset_xml::{Document, NodeId};
 use modtool_features::editors::{
-    ARTISTA_HOUSE, ARTISTA_HOUSE_FILE, HACIENDA_ARTISTA_HOUSE, HACIENDA_ARTISTA_HOUSE_FILE,
+    ARTISTA_HOUSE_FILE, HACIENDA_ARTISTA_HOUSE_FILE, artista_house, hacienda_artista_house,
 };
 use modtool_features::icons::IconLibrary;
 

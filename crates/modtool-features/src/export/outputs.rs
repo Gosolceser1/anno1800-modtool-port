@@ -1,5 +1,6 @@
 //! The ModOps and texts that belong to an object.
 
+use modtool_core::modop_type::{ADD, ADD_PREV_SIBLING, REMOVE};
 use modtool_core::xml::read_xml_document;
 
 use super::*;
@@ -302,18 +303,18 @@ pub fn product_list_modops(guid: &str, rows: &[(String, String)]) -> String {
         if list.is_empty() {
             continue;
         }
-        push_item_add(&mut out, "add", list, "/Values/ProductList/List");
+        push_item_add(&mut out, ADD, list, "/Values/ProductList/List");
         out.push_str(&format!(
-            "  <ModOp Type=\"remove\" GUID=\"{}\" Path=\"/Values/ProductList/List/Item[Product={guid_attr}]\" />\n",
+            "  <ModOp Type=\"{REMOVE}\" GUID=\"{}\" Path=\"/Values/ProductList/List/Item[Product={guid_attr}]\" />\n",
             escape_xml_text(list)
         ));
         let position = position.trim();
         if position.is_empty() {
-            push_item_add(&mut out, "add", list, "/Values/ProductList/List");
+            push_item_add(&mut out, ADD, list, "/Values/ProductList/List");
         } else {
             push_item_add(
                 &mut out,
-                "addprevsibling",
+                ADD_PREV_SIBLING,
                 list,
                 &format!("/Values/ProductList/List/Item[Product='{position}']"),
             );
@@ -321,20 +322,32 @@ pub fn product_list_modops(guid: &str, rows: &[(String, String)]) -> String {
     }
     push_item_add(
         &mut out,
-        "add",
+        ADD,
         PRODUCT_STORAGE_LIST_GUID,
         "/Values/ProductStorageList/ProductList",
     );
     out.push_str(&format!(
-        "  <ModOp Type=\"remove\" GUID=\"{PRODUCT_STORAGE_LIST_GUID}\" Path=\"/Values/ProductStorageList/ProductList/Item[Product={guid_attr}]\" />\n"
+        "  <ModOp Type=\"{REMOVE}\" GUID=\"{PRODUCT_STORAGE_LIST_GUID}\" Path=\"/Values/ProductStorageList/ProductList/Item[Product={guid_attr}]\" />\n"
     ));
     push_item_add(
         &mut out,
-        "add",
+        ADD,
         PRODUCT_STORAGE_LIST_GUID,
         "/Values/ProductStorageList/ProductList",
     );
     out
+}
+
+/// Validate an `assets.xml` text with `modtool-mods` (malformed XML and
+/// validation errors become [`ExportError`]).
+pub(super) fn validate_assets_xml(assets_xml: &str) -> Result<ModOpsDocument, ExportError> {
+    let validated = ModOpsDocument::parse(assets_xml)?;
+    if validated.has_errors() {
+        return Err(ExportError::InvalidSaveXml(summarize_issues(
+            validated.issues(),
+        )));
+    }
+    Ok(validated)
 }
 
 /// Render every `OUTPUT*` piece and the `ModTool` block onto the save XML.
@@ -343,7 +356,9 @@ pub fn product_list_modops(guid: &str, rows: &[(String, String)]) -> String {
 /// appends the production chain, pool lists, build menu, triggers and reset
 /// trigger in the original order, resolves and writes the `ModTool` values
 /// (`SAVEMODTOOLDATA`), validates the resulting document with
-/// `modtool-mods` and scans for duplicate GUIDs.  It does not write the mod
+/// `modtool-mods` and scans for duplicate GUIDs.  This validation is the
+/// intermediate check of the rendered text; [`build_mod`] validates the final
+/// text again after effect lists and joining.  It does not write the mod
 /// folder; [`build_mod`] does.  The one file side effect is the production
 /// chain wrapper in `EditorFiles/_tAll`, written by the reused
 /// [`output_production_chain`] exactly like the original.
@@ -522,12 +537,7 @@ pub fn render_export_outputs(request: &ExportRequest) -> Result<RenderedExport, 
     // BEAUTIFYXML (48850)
     let assets_xml = beautify_modops(&document.to_string())
         .map_err(|error| ExportError::InvalidInput(error.to_string()))?;
-    let validated = ModOpsDocument::parse(&assets_xml)?;
-    if validated.has_errors() {
-        return Err(ExportError::InvalidSaveXml(summarize_issues(
-            validated.issues(),
-        )));
-    }
+    let _validated = validate_assets_xml(&assets_xml)?;
     if let Some(found) = super::anno1800::not_for_anno_1800(&assets_xml) {
         return Err(ExportError::InvalidSaveXml(found));
     }

@@ -1,5 +1,6 @@
 //! "Numbers used by two mods, and changing them."
 
+use modtool_core::asset_xml::NodeKind;
 use modtool_core::xml::read_xml_document;
 
 use super::*;
@@ -50,33 +51,7 @@ pub struct DoubleGuidScan {
     pub warnings: Vec<String>,
 }
 
-/// `ISSEPMOD($MODFOLDER)` (63590-63615): recognizes the special output folders
-/// (`_yard_*`, `0fert_*`, `trade_*`, `lst_*`, `pub_*`, `dock_*`, `res_*`,
-/// `0pop_*`, `field_*`, ignoring leading underscores) that are not mods.
-pub fn is_sep_mod(folder_name: &str) -> Option<&'static str> {
-    let stripped = folder_name.trim_start_matches('_');
-    if stripped.starts_with("yard_") {
-        Some("Ship yard")
-    } else if stripped.starts_with("0fert_") {
-        Some("Fertility")
-    } else if stripped.starts_with("trade_") {
-        Some("Trade route")
-    } else if stripped.starts_with("lst_") {
-        Some("Effect list")
-    } else if stripped.starts_with("pub_") {
-        Some("Global")
-    } else if stripped.starts_with("dock_") {
-        Some("Docklands, Trade")
-    } else if stripped.starts_with("res_") {
-        Some("Research")
-    } else if stripped.starts_with("0pop_") {
-        Some("Population")
-    } else if stripped.starts_with("field_") {
-        Some("Farm Field")
-    } else {
-        None
-    }
-}
+pub use crate::modmanager::is_sep_mod;
 
 /// Resolve a mod folder under `root` the way `RELEASEUNUSEDGUIDS` intends
 /// (47957-47989): either `root/<name>` or, when `$G_MODTOOL_FIRST = 1`,
@@ -371,19 +346,133 @@ fn replace_guids_in_file(path: &Path, renames: &[(u32, u32)]) -> Result<usize, G
     if renames.is_empty() {
         return Ok(0);
     }
-    let mut text = fs::read_to_string(path).map_err(fail)?;
-    let mut places = 0;
+    let olds: std::collections::HashSet<u32> = renames.iter().map(|&(old, _)| old).collect();
+    if let Some(&(_, new)) = renames.iter().find(|(_, new)| olds.contains(new)) {
+        return Err(GuidManagerError::RenameChain { guid: new });
+    }
+    let bytes = fs::read(path).map_err(fail)?;
+    let doc = Document::parse_bytes(&bytes).map_err(|source| GuidManagerError::Xml {
+        path: path.to_path_buf(),
+        source,
+    })?;
+    let mut elements = Vec::new();
+    collect_elements(&doc, doc.root(), &mut elements);
+    let mut list_edits: Vec<(NodeId, String, Option<std::ops::Range<usize>>)> = Vec::new();
+    let mut places = 0usize;
+    for &element in &elements {
+        let Some(attribute) = doc
+            .attrs(element)
+            .iter()
+            .find(|attribute| attribute.name() == "GUID")
+        else {
+            continue;
+        };
+        let raw = attribute.raw_value();
+        if !raw.contains(',') {
+            continue;
+        }
+        let (new_value, replaced) = replace_list_tokens(raw, renames);
+        if replaced == 0 {
+            continue;
+        }
+        places += replaced;
+        let span = doc.attr_value_source_span(element, "GUID");
+        list_edits.push((element, new_value, span));
+    }
+    let fallback = list_edits.iter().any(|edit| edit.2.is_none());
+    if fallback {
+        // A needed attribute span is missing: this file takes the Document
+        // route for its list attributes (`set_attr` + `to_bytes`) before the
+        // global replacements.
+        let mut doc = doc;
+        for (element, new_value, _) in &list_edits {
+            doc.set_attr(*element, "GUID", new_value)
+                .map_err(|source| GuidManagerError::Xml {
+                    path: path.to_path_buf(),
+                    source,
+                })?;
+        }
+        let intermediate = doc.to_bytes();
+        let next =
+            Document::parse_bytes(&intermediate).map_err(|source| GuidManagerError::Xml {
+                path: path.to_path_buf(),
+                source,
+            })?;
+        let mut text = next.source().to_owned();
+        let global = apply_global_renames(&mut text, renames);
+        if places + global > 0 {
+            atomic_write(path, &next.encode_text(&text)).map_err(fail)?;
+        }
+        return Ok(places + global);
+    }
+    let spans: Vec<(usize, usize, String)> = list_edits
+        .iter()
+        .filter_map(|(_, new_value, span)| {
+            let span = span.as_ref()?;
+            Some((span.start, span.end, new_value.clone()))
+        })
+        .collect();
+    let mut text = apply_source_edits(doc.source(), &spans);
+    places += apply_global_renames(&mut text, renames);
+    if places > 0 {
+        let encoded = doc.encode_text(&text);
+        atomic_write(path, &encoded).map_err(fail)?;
+    }
+    Ok(places)
+}
+
+fn collect_elements(document: &Document, node: NodeId, out: &mut Vec<NodeId>) {
+    for child in document.children(node) {
+        if document.node_kind(child) == Some(NodeKind::Element) {
+            out.push(child);
+        }
+        collect_elements(document, child, out);
+    }
+}
+
+fn replace_list_tokens(raw: &str, renames: &[(u32, u32)]) -> (String, usize) {
+    let mut tokens: Vec<String> = raw.split(',').map(str::to_owned).collect();
+    let mut places = 0usize;
+    for &(old, new) in renames {
+        let old = old.to_string();
+        let new = new.to_string();
+        for token in &mut tokens {
+            if *token == old {
+                *token = new.clone();
+                places += 1;
+            }
+        }
+    }
+    (tokens.join(","), places)
+}
+
+fn apply_global_renames(text: &mut String, renames: &[(u32, u32)]) -> usize {
+    let mut places = 0usize;
     for (old, new) in renames {
         for (open, close) in [('>', '<'), ('"', '"'), ('\'', '\'')] {
             let old = format!("{open}{old}{close}");
             places += text.matches(&old).count();
-            text = text.replace(&old, &format!("{open}{new}{close}"));
+            *text = text.replace(&old, &format!("{open}{new}{close}"));
         }
     }
-    if places > 0 {
-        atomic_write(path, text.as_bytes()).map_err(fail)?;
+    places
+}
+
+fn apply_source_edits(text: &str, edits: &[(usize, usize, String)]) -> String {
+    let mut sorted: Vec<&(usize, usize, String)> = edits.iter().collect();
+    sorted.sort_by_key(|edit| edit.0);
+    let mut out = String::with_capacity(text.len());
+    let mut last = 0usize;
+    for (start, end, replacement) in sorted {
+        if *start < last || *end > text.len() || *start > *end {
+            continue;
+        }
+        out.push_str(&text[last..*start]);
+        out.push_str(replacement);
+        last = *end;
     }
-    Ok(places)
+    out.push_str(&text[last..]);
+    out
 }
 
 /// `GUIDCHECK($CHECKARR)` (56219-56237, dead in 5.5): scan each mod folder in
@@ -444,4 +533,35 @@ pub struct GuidCheckReport {
     pub matches: Vec<GuidCheckMatch>,
     pub scanned: usize,
     pub warnings: Vec<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn replace_guids_in_file_refuses_a_new_guid_that_is_also_an_old_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("assets.xml");
+        let original = "<ModOps>\r\n  <ModOp GUID=\"111,222\" Type=\"add\" Path=\"/Values\"/>\r\n</ModOps>\r\n";
+        fs::write(&path, original).unwrap();
+        let error = replace_guids_in_file(&path, &[(111, 222), (222, 333)]).unwrap_err();
+        assert!(
+            matches!(error, GuidManagerError::RenameChain { guid: 222 }),
+            "unexpected error: {error:?}"
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), original);
+    }
+
+    #[test]
+    fn replace_guids_in_file_ignores_truncated_markup_and_renames_the_parsed_operation() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("assets.xml");
+        let original = "<ModOps><ModOp GUID=\"111,222\" Type=\"add\" Path=\"/Values\"><Value>111</Value></ModOp><ModOp GUID=\"111,222\" Type=\"add\" Path=\"/Values\"";
+        fs::write(&path, original).unwrap();
+        assert_eq!(replace_guids_in_file(&path, &[(111, 333)]).unwrap(), 2);
+        let after = fs::read_to_string(&path).unwrap();
+        let expected = "<ModOps><ModOp GUID=\"333,222\" Type=\"add\" Path=\"/Values\"><Value>333</Value></ModOp><ModOp GUID=\"111,222\" Type=\"add\" Path=\"/Values\"";
+        assert_eq!(after, expected);
+    }
 }

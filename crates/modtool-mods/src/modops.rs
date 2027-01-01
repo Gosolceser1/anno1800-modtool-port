@@ -605,6 +605,22 @@ fn requires_path(value: &str) -> bool {
         .any(|known| value.eq_ignore_ascii_case(known))
 }
 
+/// Split a `<ModOp GUID="…">` attribute into comma-separated targets as the
+/// game's loader reads it: split at commas, no trimming, no quote stripping
+/// (whitespace and quotes inside the attribute are characters of the token).
+/// Empty tokens are dropped (they match no object in the game either); order
+/// and duplicates are kept; does not validate numbers and never matches
+/// substrings. Writers must not put blanks into a GUID list.
+pub fn guid_list(raw: &str) -> Vec<&str> {
+    raw.split(',').filter(|token| !token.is_empty()).collect()
+}
+
+/// True when a ModOp `GUID` attribute names `guid` as one comma-separated
+/// token (exact, as the game's loader reads it).
+pub fn names_guid(raw: &str, guid: &str) -> bool {
+    !guid.is_empty() && raw.split(',').any(|token| token == guid)
+}
+
 /// Parse a `<ModOp GUID="…">` attribute. Anno ModOps allow a comma-separated
 /// list of canonical decimal GUIDs to target several assets at once (the
 /// legacy `SAVEPUBLIC` companion operations write e.g.
@@ -771,15 +787,24 @@ fn build_op(
     };
 
     if op.is_type("replace")
-        && let [target] = op.guids.as_slice()
         && let Some(asset_guid) = op.asset_guid()
-        && *target != asset_guid
     {
-        issues.push(ModOpsIssue::warning(
-            IssueCode::ReplaceTargetMismatch,
-            Some(index),
-            format!("ModOp {index}: Replace targets GUID {target} but embeds asset {asset_guid}"),
-        ));
+        let mismatched: Vec<String> = op
+            .guids
+            .iter()
+            .filter(|target| **target != asset_guid)
+            .map(ToString::to_string)
+            .collect();
+        if !mismatched.is_empty() {
+            issues.push(ModOpsIssue::warning(
+                IssueCode::ReplaceTargetMismatch,
+                Some(index),
+                format!(
+                    "ModOp {index}: Replace targets GUID {} but embeds asset {asset_guid}",
+                    mismatched.join(", ")
+                ),
+            ));
+        }
     }
 
     op

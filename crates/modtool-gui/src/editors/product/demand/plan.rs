@@ -5,7 +5,7 @@ use super::*;
 /// One ModOp of [`DemandDataPlan`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DemandDataModOp {
-    /// `Type` attribute (`addnextsibling`, `add`, `remove`, `replace`).
+    /// Canonical `Type` attribute (`addNextSibling`, `add`, `remove`, `replace`).
     pub op_type: &'static str,
     /// `GUID` attribute (population GUID).
     pub guid: String,
@@ -181,7 +181,7 @@ pub fn build_demand_data_plan(
             }
         }
         ops.push(DemandDataModOp {
-            op_type: "addnextsibling",
+            op_type: modtool_core::modop_type::ADD_NEXT_SIBLING,
             guid: population.to_owned(),
             path: format!(
                 "/Values/PopulationLevel7/PopulationInputs/Item[Product={product} or (not(../Item/Product={product}))][last()]"
@@ -194,7 +194,7 @@ others: String::new(),
             }),
         });
         ops.push(DemandDataModOp {
-            op_type: "add",
+            op_type: modtool_core::modop_type::ADD,
             guid: population.to_owned(),
             path: "/Values/PopulationLevel7/PopulationInputs".to_owned(),
             item: Some(DemandDataItem {
@@ -205,13 +205,13 @@ others: String::new(),
             }),
         });
         ops.push(DemandDataModOp {
-            op_type: "remove",
+            op_type: modtool_core::modop_type::REMOVE,
             guid: population.to_owned(),
             path: format!("/Values/PopulationLevel7/PopulationInputs/Item[Product={product}]"),
             item: None,
         });
         ops.push(DemandDataModOp {
-            op_type: "replace",
+            op_type: modtool_core::modop_type::REPLACE,
             guid: population.to_owned(),
             path: "/Values/PopulationLevel7/PopulationInputs/Item[Product=999999999]".to_owned(),
             item: Some(DemandDataItem {
@@ -227,7 +227,7 @@ others: String::new(),
             continue;
         }
         ops.push(DemandDataModOp {
-            op_type: "add",
+            op_type: modtool_core::modop_type::ADD,
             guid: (*population).to_owned(),
             path: "/Values/PopulationLevel7/PopulationInputs".to_owned(),
             item: Some(DemandDataItem {
@@ -238,7 +238,7 @@ others: String::new(),
             }),
         });
         ops.push(DemandDataModOp {
-            op_type: "remove",
+            op_type: modtool_core::modop_type::REMOVE,
             guid: (*population).to_owned(),
             path: format!("/Values/PopulationLevel7/PopulationInputs/Item[Product={product}]"),
             item: None,

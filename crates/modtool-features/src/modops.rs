@@ -3,13 +3,12 @@
 /// One companion `<ModOp>` emitted by a legacy save routine that could not be
 /// expressed as a patch of the edited asset itself.
 ///
-/// `op_type` keeps the exact legacy spelling/casing (`add`, `remove`,
-/// `addnextSibling`, `addprevsibling`, `replace`, …) because mods in the
-/// wild are written by that code.  `payload` is the already-serialized child
+/// `op_type` is one of the six canonical `Type` spellings of
+/// [`modtool_core::modop_type`]. `payload` is the already-serialized child
 /// markup; `to_xml` wraps it exactly like the AutoIt line writers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModOpRequest {
-    /// `Type` attribute (legacy spelling).
+    /// `Type` attribute (canonical spelling).
     pub op_type: String,
     /// `GUID` attribute (may be a comma-separated list for the legacy
     /// `EffectForward` fixes).
@@ -39,7 +38,9 @@ impl ModOpRequest {
             escape_xml_attr(&self.guid),
             escape_xml_attr(&self.path)
         );
-        if self.payload.is_empty() && self.op_type.eq_ignore_ascii_case("remove") {
+        if self.payload.is_empty()
+            && modtool_core::modop_type::is_type(&self.op_type, modtool_core::modop_type::REMOVE)
+        {
             xml.push_str(" />");
             return xml;
         }

@@ -513,9 +513,9 @@ fn mods_compile_install_backup_and_clone_work_end_to_end() {
     assert_eq!(clone["old_guid"], "10");
     assert_eq!(clone["new_guid"], "1400000001");
     assert_eq!(clone["anchor_guid"], "130248");
-    assert_eq!(clone["op_type"], "addnextsibling");
+    assert_eq!(clone["op_type"], "addNextSibling");
     let cloned = fs::read_to_string(&cloned_path).unwrap();
-    assert!(cloned.contains("Type=\"addnextsibling\""));
+    assert!(cloned.contains("Type=\"addNextSibling\""));
     assert!(cloned.contains("GUID=\"130248\""));
     assert!(cloned.contains("<GUID>1400000001</GUID>"));
     assert!(cloned.contains("<DefaultLockedState>0</DefaultLockedState>"));

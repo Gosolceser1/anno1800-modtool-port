@@ -25,7 +25,7 @@ fn asset(guid: &str, name: &str) -> String {
 
 fn wrapper(guid: &str, name: &str) -> String {
     format!(
-        "<ModOps><ModOp GUID=\"{guid}\" Type=\"Replace\" Path=\"/\">{}</ModOp></ModOps>\n",
+        "<ModOps><ModOp GUID=\"{guid}\" Type=\"replace\" Path=\"/\">{}</ModOp></ModOps>\n",
         asset(guid, name)
     )
 }
@@ -41,7 +41,7 @@ fn compiles_legacy_multiline_and_compact_fragments_with_markers() {
     write_file(&project.join("b_compact.xml"), &compact_b);
 
     let compact_inner = format!(
-        "<ModOp GUID=\"20\" Type=\"Replace\" Path=\"/\">{}</ModOp>",
+        "<ModOp GUID=\"20\" Type=\"replace\" Path=\"/\">{}</ModOp>",
         asset("20", "Compact")
     );
     let expected = format!(
@@ -359,7 +359,7 @@ fn wraps_edited_asset_dom_with_replace_form_and_syncs_guid() {
     )
     .unwrap();
     assert!(wrapped.starts_with(
-        "<?xml version=\"1.0\"?>\n<!-- Author: Tester -->\n<ModOps>\n<ModOp GUID='1010192' Type=\"Replace\" Path=\"/\">\n<Asset>\n"
+        "<?xml version=\"1.0\"?>\n<!-- Author: Tester -->\n<ModOps>\n<ModOp GUID='1010192' Type=\"replace\" Path=\"/\">\n<Asset>\n"
     ));
     assert!(wrapped.ends_with("\n</ModOp>\n</ModOps>\n"));
     assert!(wrapped.contains("<Name>NewName</Name>"));
@@ -370,7 +370,7 @@ fn wraps_edited_asset_dom_with_replace_form_and_syncs_guid() {
     assert!(parsed.is_valid(), "{:?}", parsed.issues());
     let op = &parsed.ops()[0];
     assert_eq!(op.guid, Some(Guid::new(1_010_192)));
-    assert_eq!(op.op_type, "Replace");
+    assert_eq!(op.op_type, "replace");
     assert_eq!(op.path.as_deref(), Some("/"));
     assert_eq!(op.asset_guid(), Some(Guid::new(1_010_192)));
     assert_eq!(op.asset().unwrap().name.as_deref(), Some("NewName"));
@@ -452,7 +452,7 @@ fn wrap_uses_legacy_add_next_sibling_for_new_assets_and_clones() {
     .unwrap();
     let parsed = ModOpsDocument::parse(&wrapped_replace).unwrap();
     assert_eq!(parsed.ops()[0].guid, Some(Guid::new(1_400_000_125)));
-    assert_eq!(parsed.ops()[0].op_type, "Replace");
+    assert_eq!(parsed.ops()[0].op_type, "replace");
     assert_eq!(parsed.ops()[0].path.as_deref(), Some("/"));
     assert_eq!(parsed.ops()[0].asset_guid(), Some(Guid::new(1_400_000_125)));
 }
@@ -461,7 +461,7 @@ fn wrap_uses_legacy_add_next_sibling_for_new_assets_and_clones() {
 fn wrap_supports_rewrapping_modops_documents_and_syncing_guid() {
     let asset_body = asset_doc("1400000123", "Fresh");
     let old_wrapper = format!(
-        "<ModOps><ModOp GUID=\"999\" Type=\"Replace\" Path=\"/\">{}</ModOp></ModOps>",
+        "<ModOps><ModOp GUID=\"999\" Type=\"replace\" Path=\"/\">{}</ModOp></ModOps>",
         asset_body
             .trim_start_matches("<?xml version=\"1.0\"?>\n")
             .trim_end_matches('\n')
@@ -493,7 +493,7 @@ fn wrap_supports_rewrapping_modops_documents_and_syncing_guid() {
     let parsed = ModOpsDocument::parse(&wrapped_sync).unwrap();
     assert!(parsed.is_valid(), "{:?}", parsed.issues());
     assert_eq!(parsed.ops()[0].guid, Some(Guid::new(6)));
-    assert_eq!(parsed.ops()[0].op_type, "Replace");
+    assert_eq!(parsed.ops()[0].op_type, "replace");
     assert_eq!(parsed.ops()[0].asset_guid(), Some(Guid::new(6)));
     assert!(wrapped_sync.contains("<GUID>6</GUID>"));
     assert!(!wrapped_sync.contains("<GUID>5</GUID>"));
@@ -519,7 +519,7 @@ fn wrap_supports_rewrapping_modops_documents_and_syncing_guid() {
         &AssetWrapOptions::default().without_declaration(),
     )
     .unwrap();
-    assert!(bare.starts_with("<ModOps>\n<ModOp GUID='8' Type=\"Replace\" Path=\"/\">\n"));
+    assert!(bare.starts_with("<ModOps>\n<ModOp GUID='8' Type=\"replace\" Path=\"/\">\n"));
 }
 
 #[test]
@@ -754,8 +754,8 @@ fn duplicate_guids_are_warned_without_blocking_compilation() {
 
     // Within a single fragment the document validator reports the duplicate.
     let within = "<ModOps>\
-        <ModOp GUID=\"1400000002\" Type=\"Replace\" Path=\"/\"><Asset><Values><Standard><GUID>1400000002</GUID></Standard></Values></Asset></ModOp>\
-        <ModOp GUID=\"1400000002\" Type=\"Replace\" Path=\"/\"><Asset><Values><Standard><GUID>1400000002</GUID></Standard></Values></Asset></ModOp>\
+        <ModOp GUID=\"1400000002\" Type=\"replace\" Path=\"/\"><Asset><Values><Standard><GUID>1400000002</GUID></Standard></Values></Asset></ModOp>\
+        <ModOp GUID=\"1400000002\" Type=\"replace\" Path=\"/\"><Asset><Values><Standard><GUID>1400000002</GUID></Standard></Values></Asset></ModOp>\
         </ModOps>";
     let compiled = compile_fragments(
         &[ModOpsFragment::new("dup.xml", within)],
@@ -883,7 +883,7 @@ fn junctions_in_project_resources_are_rejected() {
 #[test]
 fn metadata_comment_is_only_added_once_and_respects_existing_comments() {
     // A fragment that already carries a ModTool comment suppresses insertion.
-    let fragment = "<ModOps>\n<!-- ModTool Old -->\n<ModOp GUID=\"1\" Type=\"Replace\" Path=\"/\"><Asset><Values><Standard><GUID>1</GUID><Name>A</Name></Standard></Values></Asset></ModOp>\n</ModOps>\n";
+    let fragment = "<ModOps>\n<!-- ModTool Old -->\n<ModOp GUID=\"1\" Type=\"replace\" Path=\"/\"><Asset><Values><Standard><GUID>1</GUID><Name>A</Name></Standard></Values></Asset></ModOp>\n</ModOps>\n";
     let compiled = compile_fragments(
         &[ModOpsFragment::new("a.xml", fragment)],
         &CompileOptions::default().with_metadata(ModMetadata::new("Product")),

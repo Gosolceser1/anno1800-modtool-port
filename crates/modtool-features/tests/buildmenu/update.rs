@@ -228,3 +228,97 @@ fn existing_working_demands_are_renewed_when_original_menu_is_missing() {
     assert!(guids.contains(&"5403".to_owned()), "{guids:?}");
     assert!(guids.contains(&"15000000".to_owned()), "{guids:?}");
 }
+
+#[test]
+fn menu_patch_relevant_expands_guid_list_against_base_guids() {
+    let temp = tempfile::TempDir::new().unwrap();
+    let layout = temp_layout(&temp);
+    write_file(
+        &layout.build_menu_path(),
+        r#"<ModOps>
+  <ModOp GUID="10" Type="Replace" Path="/">
+    <Asset><Template>ConstructionCategory</Template><Values><Standard><GUID>10</GUID><Name>Menu 10</Name></Standard>
+      <ConstructionCategory><BuildingList><Item><Building>1</Building></Item></BuildingList></ConstructionCategory></Values></Asset>
+  </ModOp>
+  <ModOp GUID="11" Type="Replace" Path="/">
+    <Asset><Template>ConstructionCategory</Template><Values><Standard><GUID>11</GUID><Name>Menu 11</Name></Standard>
+      <ConstructionCategory><BuildingList><Item><Building>2</Building></Item></BuildingList></ConstructionCategory></Values></Asset>
+  </ModOp>
+</ModOps>"#,
+    );
+    write_file(
+        &layout
+            .mods_root
+            .join("_MyMod")
+            .join("data/config/export/main/asset/assets.xml"),
+        r#"<ModOps>
+  <ModOp Type="remove" GUID="999" Path="/Values/ConstructionCategory/BuildingList/Item[Building='1']"/>
+  <ModOp Type="replace" GUID="10,11" Path="/Values/Standard/Name"><Name>Renamed Menu</Name></ModOp>
+</ModOps>"#,
+    );
+    let options = UpdateBuildMenusOptions {
+        folder: Some("_MyMod"),
+        root_folder: Some(&layout.mods_root),
+        ignore_mods: &[],
+        ..UpdateBuildMenusOptions::default()
+    };
+    let report = update_menus(&layout, &options).unwrap();
+    assert_eq!(report.menu_patches_applied, 1);
+    assert_eq!(report.menu_ops_applied, 1);
+    assert_eq!(report.ops_skipped_no_match, 1);
+    let menu_doc = parse_file(&layout.build_menu_path());
+    let names: Vec<String> = menu_doc
+        .descendants_named(menu_doc.root(), "Name")
+        .filter_map(|node| menu_doc.text_content(node))
+        .map(|value| value.trim().to_owned())
+        .collect();
+    assert_eq!(
+        names.iter().filter(|name| *name == "Renamed Menu").count(),
+        2
+    );
+}
+
+#[test]
+fn population_patch_relevant_expands_guid_list_against_base_guids() {
+    let temp = tempfile::TempDir::new().unwrap();
+    let layout = temp_layout(&temp);
+    write_file(
+        &layout.working_demands_path(),
+        r#"<ModOps>
+  <ModOp GUID="5405" Type="Replace" Path="/">
+    <Asset><Template>PopulationLevel7</Template><Values><Standard><GUID>5405</GUID><Name>Pop Original</Name>
+      <PopulationInputs><Item><Product>1</Product></Item></PopulationInputs></Standard></Values></Asset>
+  </ModOp>
+</ModOps>"#,
+    );
+    write_file(
+        &layout
+            .mods_root
+            .join("_MyMod")
+            .join("data/config/export/main/asset/assets.xml"),
+        r#"<ModOps>
+  <ModOp Type="remove" GUID="999" Path="/Values/Standard/PopulationInputs/Item[Product='1']"/>
+  <ModOp Type="replace" GUID="5405,5406" Path="/Values/Standard/Name"><Name>Renamed Pop</Name></ModOp>
+</ModOps>"#,
+    );
+    let options = UpdateBuildMenusOptions {
+        folder: Some("_MyMod"),
+        root_folder: Some(&layout.mods_root),
+        ignore_mods: &[],
+        ..UpdateBuildMenusOptions::default()
+    };
+    let report = update_menus(&layout, &options).unwrap();
+    assert_eq!(report.population_patches_applied, 1);
+    assert_eq!(report.population_ops_applied, 1);
+    assert_eq!(report.ops_skipped_no_match, 1);
+    let pop_doc = parse_file(&layout.working_demands_path());
+    assert_eq!(
+        text_of(
+            &pop_doc,
+            modops(&pop_doc)[0],
+            &["Asset", "Values", "Standard", "Name"]
+        )
+        .as_deref(),
+        Some("Renamed Pop")
+    );
+}

@@ -217,7 +217,7 @@ fn saves_changes_and_clones() {
         &unchanged,
         &[
             "<!-- Author: ",
-            "<ModOp GUID='110936' Type=\"Replace\" Path=\"/\">",
+            "<ModOp GUID='110936' Type=\"replace\" Path=\"/\">",
             "<Template>GuildhouseItem</Template>",
             // 56398
             "<Name>writing_machine</Name>",
@@ -255,7 +255,7 @@ fn saves_changes_and_clones() {
     let description = app.test_form().text("$IGUID_D");
     assert_ne!(guid, description);
     let clone = export(&mut app, &file);
-    check_xml(&clone, &changed, &["Type=\"Replace\""]);
+    check_xml(&clone, &changed, &["Type=\"replace\""]);
     check_xml(
         &clone,
         &[

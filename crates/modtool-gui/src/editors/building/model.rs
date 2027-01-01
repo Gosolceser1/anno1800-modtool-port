@@ -550,7 +550,7 @@ impl BuildingModel {
         let boosted = text_at(&["Values", "Industrializable", "BoostedByIndustrialization"]);
         let boosted_industry = match kind {
             BuildingKind::Farm => !boosted.is_empty() && boosted != "0",
-            // Factory treats an absent node as boosted (50836-50841).
+            // Factory treats an absent node as boosted (50936-50941).
             BuildingKind::Factory => boosted != "0",
         };
         let mandatory_industry =

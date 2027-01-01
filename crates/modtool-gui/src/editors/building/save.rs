@@ -108,7 +108,7 @@ impl BuildingApp {
         self.with_panel(|panel, host| panel.reload(host));
     }
 
-    /// `PERFORMSAVECHECKS` (53991), and a farm needs a model (54011).
+    /// `PERFORMSAVECHECKS` (55944–55974), and a farm needs a model (54011).
     pub(super) fn save_checks(&mut self) -> bool {
         let Some(model) = self.model.as_mut() else {
             return false;

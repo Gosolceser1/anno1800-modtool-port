@@ -1,4 +1,4 @@
-//! The window of `QUICKLOAD` (46485-46972).
+//! The window of `QUICKLOAD` (46485-46962) and `ENDQUICKLOAD` (46963-46972).
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -440,18 +440,24 @@ impl<'a> QuickLoad<'a> {
             return;
         }
         let game_mods = crate::program::paths::game_mods_dir(resources);
+        // The original names a folder that stays only in its debug mode, and says
+        // "Success." in any case (46885-46888).
+        let mut all_gone = true;
         for name in folders {
             for folder in [new_mods.join(&name), game_mods.join(&name)] {
                 if folder.is_dir()
                     && let Err(error) = std::fs::remove_dir_all(&folder)
                 {
+                    all_gone = false;
                     let text = translate(self.lists.icons.lang, "Could not delete: ");
                     let text = format!("{text}\r\n{}\r\n{error}", folder.display());
                     self.messages.error(window, &text);
                 }
             }
         }
-        self.messages.info(window, "Success.", 800, COL_GREEN);
+        if all_gone {
+            self.messages.info(window, "Success.", 800, COL_GREEN);
+        }
     }
 
     fn accept(&mut self) -> bool {
@@ -845,5 +851,49 @@ mod tests {
         assert!(dialog.rows.is_empty());
         assert!(!files.join("_tAll/1 [Fish_MOD].xml").exists());
         assert!(!ours.exists() && !installed.exists());
+        assert_eq!(dialog.messages.last(), Some("Success."));
+    }
+
+    /// A folder that is in use stays; the user is told which, and is not told "Success.".
+    #[test]
+    fn a_folder_that_cannot_be_deleted_is_named() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = tempfile::tempdir().expect("tempdir");
+        let files = dir.path().join("EditorFiles");
+        write(&files, "_pProductsMODs/1 [Fish_MOD].xml", "");
+        write(&files, "_tAll/1 [Fish_MOD].xml", "");
+        let mut resources = Resources::default();
+        resources.workspace_root = Some(dir.path().to_path_buf());
+        resources.editor_files = Some(files.clone());
+        let ours = crate::program::paths::new_mods_dir(&resources).join("1 Fish");
+        let xml = "<ModOps><ModOp><Asset><Values><Standard><GUID>1</GUID></Standard>\
+                   </Values></Asset></ModOp></ModOps>";
+        let file = modtool_features::modmanager::assets_xml_in(&ours);
+        write(&ours, &file.to_string_lossy(), xml);
+        write(&ours, "banner.png", "picture");
+        // Another program has a file of the mod open and shares it with nobody.
+        let held = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(ours.join("banner.png"))
+            .expect("a file of the mod");
+        let texts = GameTexts::default();
+        let icons = IconContext {
+            loaded: None,
+            resources: &resources,
+            texts: &texts,
+            lang: Lang::English,
+        };
+        let request = QuickRequest::new("#_pProducts", -1);
+        let mut dialog = QuickLoad::open(std::ptr::null_mut(), &icons, &request).expect("window");
+        dialog.select_row(0);
+        dialog.messages.answer(Some("yes"));
+        dialog.click_on(DELETE_WITH_MOD);
+        assert!(ours.exists(), "the folder is in use");
+        let history = dialog.messages.history().join("\n");
+        assert!(history.contains("Could not delete: "), "{history}");
+        assert!(history.contains("1 Fish"), "{history}");
+        assert!(!history.contains("Success."), "{history}");
+        drop(held);
     }
 }

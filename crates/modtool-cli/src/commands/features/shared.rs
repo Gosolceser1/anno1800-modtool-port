@@ -80,7 +80,12 @@ pub(super) fn print_guid_release_preview_text(value: &Value) {
     }
 }
 
-pub(super) const COST_PREVIEW_DOC: &str = "<ModOps><ModOp Type=\"replace\" GUID=\"0\"><Asset><Template>Asset</Template><Values/></Asset></ModOp></ModOps>";
+pub(super) fn cost_preview_doc() -> String {
+    format!(
+        "<ModOps><ModOp Type=\"{}\" GUID=\"0\"><Asset><Template>Asset</Template><Values/></Asset></ModOp></ModOps>",
+        modtool_core::modop_type::REPLACE
+    )
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum GuidFileKind {
