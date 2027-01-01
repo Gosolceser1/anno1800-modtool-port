@@ -164,7 +164,16 @@ fn switched_off(value: Option<&str>) -> bool {
 fn game_folder(resources: &Resources) -> Option<PathBuf> {
     let asked = std::env::var_os(GAME_ENV).map(PathBuf::from);
     let folder = asked.unwrap_or_else(|| crate::program::paths::game_dir(resources));
-    modtool_features::settings::is_valid_game_folder(&folder).then_some(folder)
+    if modtool_features::settings::is_valid_game_folder(&folder) {
+        return Some(folder);
+    }
+    // Said once, not for every editor that is opened.
+    static SAID: std::sync::Once = std::sync::Once::new();
+    SAID.call_once(|| {
+        let folder = folder.display();
+        eprintln!("warning: the portraits stay still pictures: the game is not in \"{folder}\"");
+    });
+    None
 }
 
 impl LivePortrait {

@@ -332,7 +332,7 @@ impl Canvas {
         let mut found = Vec::with_capacity(pixels.len());
         pixels.chunks_exact(row).rev().for_each(|own| found.extend_from_slice(own));
         // The alpha is of no use to a caller: the background is already behind the portrait.
-        found.chunks_exact_mut(4).for_each(|own| own[3] = 255);
+        found.as_chunks_mut::<4>().0.iter_mut().for_each(|own| own[3] = 255);
         found
     }
 
@@ -373,9 +373,9 @@ impl Canvas {
             return None;
         }
         let (mut found, bright) = (self.fetch(0), self.fetch(1));
-        for (own, bright) in found.chunks_exact_mut(4).zip(bright.chunks_exact(4)) {
-            let clear = cut_out([own[0], own[1], own[2]], [bright[0], bright[1], bright[2]]);
-            own.copy_from_slice(&clear);
+        for (own, bright) in found.as_chunks_mut::<4>().0.iter_mut().zip(bright.as_chunks::<4>().0)
+        {
+            *own = cut_out([own[0], own[1], own[2]], [bright[0], bright[1], bright[2]]);
         }
         Some(found)
     }
