@@ -76,10 +76,29 @@ pub fn layout_preview(
         region,
         layout: layout_name.map(str::to_owned),
         png: dir.join(format!("{stem}.png")),
-        a7t: dir.join(format!("{stem}.a7t")),
-        a7te: dir.join(format!("{stem}.a7te")),
+        a7t: map_file(&dir, region, &stem, "a7t"),
+        a7te: map_file(&dir, region, &stem, "a7te"),
         a7tinfo: dir.join(format!("{stem}.a7tinfo")),
     })
+}
+
+/// The map of a layout: its own, or the region's where it has none.
+///
+/// The original copies the files of the chosen layout over the region's
+/// (78086-78088) and builds the session from the region's (77557-77559). A copy
+/// that finds no file leaves the region's map in place, so such a layout gets
+/// that one. The download holds the Arctic layout "Drönland" so: its map and
+/// header lie there under a damaged name, and they are the same files as the
+/// region's. The port writes nothing into `res`, so it takes the region's map
+/// itself.
+fn map_file(dir: &Path, region: SessionRegion, stem: &str, extension: &str) -> PathBuf {
+    let own = dir.join(format!("{stem}.{extension}"));
+    let regions = dir.join(format!("{}.{extension}", region.dir_name()));
+    if !own.is_file() && regions.is_file() {
+        regions
+    } else {
+        own
+    }
 }
 
 pub(in crate::worldmap) fn validate_layout_name(name: &str) -> Result<(), WorldMapError> {
