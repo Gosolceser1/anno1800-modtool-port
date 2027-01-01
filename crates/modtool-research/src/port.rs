@@ -5,6 +5,7 @@ use std::fs;
 use std::path::Path;
 
 use crate::au3::Index;
+use crate::rust::{Lexed, T};
 
 pub struct SrcFile {
     /// Path from the root, with `/`.
@@ -588,6 +589,286 @@ pub fn all_cites(ix: &Index, files: &[SrcFile]) -> (Vec<Cite>, Vec<Skipped>) {
     (out, left)
 }
 
+// ------------------------------------------------ line numbers in data
+
+/// Is the file one of tests: under a `tests` or `benches` folder, or one of
+/// the names the port gives its test helpers?
+pub fn is_test_file(rel: &str) -> bool {
+    rel.contains("/tests/")
+        || rel.contains("/benches/")
+        || ["/tests.rs", "/testing.rs", "/test_drive.rs"]
+            .iter()
+            .any(|e| rel.ends_with(e))
+}
+
+/// One struct literal of the port that stands for something the original
+/// makes at a known line: a row of the tables under `tables/`,
+///
+/// ```text
+/// ControlSpec { instance: "I0017", line: 61523, function: "CREATEVEHICLEGUI",
+///     kind: Kind::Label, var: "$LBAPPTITLE", text_en: "..", .. }
+/// ```
+///
+/// or such a literal anywhere else. Its line numbers stand in data, where
+/// no comment cites them.
+#[derive(Debug, Default, Clone)]
+pub struct Row {
+    pub file: u32,
+    /// The line of the Rust file the literal starts in.
+    pub at: u32,
+    /// The type of the literal: `ControlSpec`.
+    pub ty: String,
+    /// `line:` or `source_line:` - the line of the original that makes the
+    /// thing - and the line of the Rust file the number stands in.
+    pub line: Option<(u32, u32)>,
+    /// `init_lines: &[..]`: lines of the original that set it up, each with
+    /// the line of the Rust file.
+    pub init: Vec<(u32, u32)>,
+    /// `function:`, `var:`, `instance:`; `text_en:` or `title:`; the last
+    /// word of `kind:`. Empty when the literal has no such field or the
+    /// field is no plain text.
+    pub function: String,
+    /// The line of the Rust file the `function:` field stands in; 0 when
+    /// there is none.
+    pub function_at: u32,
+    pub var: String,
+    pub instance: String,
+    pub text: String,
+    pub kind: String,
+    /// It stands in test code.
+    pub test: bool,
+}
+
+impl Row {
+    /// Every line of the original the row names, each with the line of the
+    /// Rust file it stands in.
+    pub fn lines(&self) -> impl Iterator<Item = (u32, u32)> + '_ {
+        self.line.into_iter().chain(self.init.iter().copied())
+    }
+
+    /// "ControlSpec $BTSAVE Button \"Save\"".
+    pub fn label(&self) -> String {
+        let mut s = self.ty.clone();
+        for part in [&self.var, &self.kind] {
+            if !part.is_empty() {
+                s.push(' ');
+                s.push_str(part);
+            }
+        }
+        if !self.text.is_empty() {
+            s.push_str(&format!(" \"{}\"", crate::clip(&self.text, 40)));
+        }
+        s
+    }
+}
+
+/// The rows of the given sources: every struct literal with a `line:` or
+/// `source_line:` number, or with a `var:` text that names a variable of
+/// the original.
+pub fn rows(files: &[SrcFile]) -> Vec<Row> {
+    let mut out = Vec::new();
+    for (fi, f) in files.iter().enumerate() {
+        // Only a file that can hold such a literal is read token by token.
+        if !f.text.contains("line:") && !f.text.contains("var:") {
+            continue;
+        }
+        let lx = Lexed::new(&f.text);
+        let test_file = is_test_file(&f.rel);
+        for i in 0..lx.toks.len() {
+            // A type name and `{`: a literal, or a pattern of that type.
+            if lx.toks[i].k != T::Ident
+                || !lx.is_punct(i + 1, "{")
+                || !lx.t(i).as_bytes()[0].is_ascii_uppercase()
+            {
+                continue;
+            }
+            let mut row = Row {
+                file: fi as u32,
+                at: lx.toks[i].line,
+                ty: lx.t(i).to_string(),
+                test: test_file || lx.test[i],
+                ..Row::default()
+            };
+            for (name, a, b) in lx.fields(i + 1) {
+                let number = |k: usize| {
+                    lx.num_val(k)
+                        .filter(|&n| n > 0 && n <= i64::from(u32::MAX))
+                        .map(|n| (n as u32, lx.toks[k].line))
+                };
+                let text = || (b == a + 1 && lx.toks[a].k == T::Str).then(|| lx.str_val(a));
+                match name {
+                    "line" | "source_line" if b == a + 1 => row.line = number(a).or(row.line),
+                    "init_lines" => row.init.extend((a..b).filter_map(number)),
+                    "function" => {
+                        row.function = text().unwrap_or_default();
+                        row.function_at = lx.toks[a].line;
+                    }
+                    "var" => row.var = text().unwrap_or_default(),
+                    "instance" => row.instance = text().unwrap_or_default(),
+                    "text_en" | "title" => {
+                        if let Some(t) = text().filter(|t| !t.is_empty()) {
+                            row.text = t;
+                        }
+                    }
+                    "kind" => {
+                        if let Some(k) = (a..b).rev().find(|&k| lx.toks[k].k == T::Ident) {
+                            row.kind = lx.t(k).to_string();
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            if row.line.is_some() || row.var.starts_with('$') {
+                out.push(row);
+            }
+        }
+    }
+    out
+}
+
+/// What is wrong with the lines a row names; `None` when nothing is. The
+/// row says which function makes the thing: its `line` must lie in that
+/// function. The lines that set the thing up later (`init_lines`) may
+/// stand anywhere in the original.
+pub fn row_problem(ix: &Index, r: &Row) -> Option<String> {
+    let last = ix.last_line();
+    let named = (!r.function.is_empty()).then(|| ix.find_func(&r.function));
+    if let Some(None) = named {
+        return Some(format!(
+            "names {}, which is no function of the original",
+            r.function
+        ));
+    }
+    if let Some((n, _)) = r.lines().find(|(n, _)| *n > last) {
+        return Some(format!("line {n} is outside the original (1-{last})"));
+    }
+    if let (Some((n, _)), Some(Some(f))) = (r.line, named) {
+        let f = &ix.funcs[f as usize];
+        if n < f.start || n > f.end {
+            return Some(format!(
+                "line {n} is in {}, the row says {} ({}-{})",
+                ix.func_name_at(n),
+                f.name,
+                f.start,
+                f.end
+            ));
+        }
+    }
+    None
+}
+
+/// Does a row's line count as a citation of the original? In the program's
+/// own code it does; below it (library code, where most numbers of that
+/// size are something else) only when the row names the function the line
+/// lies in.
+pub fn row_line_counts(ix: &Index, r: &Row, n: u32) -> bool {
+    if n > ix.last_line() {
+        return false;
+    }
+    n >= ix.own_from
+        || ix
+            .find_func(&r.function)
+            .is_some_and(|f| ix.func_at(n) == Some(f))
+}
+
+// ------------------------------------------------------------- by name
+
+/// A place of the port that holds the name of a function of the original
+/// in capitals, in a comment or in a text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Named {
+    pub func: u32,
+    pub file: u32,
+    pub line: u32,
+    /// In a comment; otherwise in a string literal.
+    pub comment: bool,
+}
+
+/// The words in capitals of a text that are names in `known`: where each
+/// starts and what it stands for. A word after `$` is a variable, not a
+/// function.
+fn caps_words<'a>(
+    text: &'a str,
+    known: &'a std::collections::HashMap<&str, u32>,
+) -> impl Iterator<Item = (usize, u32)> + 'a {
+    let b = text.as_bytes();
+    let mut i = 0;
+    std::iter::from_fn(move || {
+        while i < b.len() {
+            if !is_word(b[i]) {
+                i += 1;
+                continue;
+            }
+            let start = i;
+            while i < b.len() && is_word(b[i]) {
+                i += 1;
+            }
+            let w = &text[start..i];
+            if w.len() >= 2
+                && (b[start].is_ascii_uppercase() || b[start] == b'_')
+                && let Some(&f) = known.get(w)
+            {
+                return Some((start, f));
+            }
+        }
+        None
+    })
+}
+
+/// Every place where a comment or a string literal of the given sources
+/// holds the name of a function of the original, written in capitals as
+/// the original writes it. One entry for each line and function.
+pub fn named(ix: &Index, files: &[SrcFile]) -> Vec<Named> {
+    let known: std::collections::HashMap<&str, u32> = ix
+        .funcs
+        .iter()
+        .enumerate()
+        .map(|(i, f)| (f.name.as_str(), i as u32))
+        .collect();
+    let mut out: Vec<Named> = Vec::new();
+    for (fi, f) in files.iter().enumerate() {
+        let from = out.len();
+        for (line, text) in comments(&f.text) {
+            for (_, func) in caps_words(text, &known) {
+                out.push(Named {
+                    func,
+                    file: fi as u32,
+                    line,
+                    comment: true,
+                });
+            }
+        }
+        let lx = Lexed::new(&f.text);
+        for t in lx.toks.iter().filter(|t| t.k == T::Str) {
+            let raw = &f.text[t.a as usize..t.b as usize];
+            for (at, func) in caps_words(raw, &known) {
+                // In a text of several lines: the line of the word itself.
+                let down = raw.as_bytes()[..at].iter().filter(|&&c| c == b'\n').count();
+                out.push(Named {
+                    func,
+                    file: fi as u32,
+                    line: t.line + down as u32,
+                    comment: false,
+                });
+            }
+        }
+        // One entry for each line and function; a comment before a text.
+        out[from..].sort_by_key(|n| (n.line, n.func, !n.comment));
+        let mut seen: Option<(u32, u32)> = None;
+        let mut k = from;
+        for j in from..out.len() {
+            let key = (out[j].line, out[j].func);
+            if seen != Some(key) {
+                out[k] = out[j];
+                k += 1;
+                seen = Some(key);
+            }
+        }
+        out.truncate(k);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -744,6 +1025,126 @@ mod tests {
             .iter()
             .flat_map(|c| check(&ix, c))
             .collect()
+    }
+
+    #[test]
+    fn rows_of_the_data_and_names_in_comments_and_texts() {
+        let ix = sample();
+        let table = concat!(
+            "pub struct ControlSpec { pub line: u32, pub var: &'static str }\n",
+            "pub const ROWS: &[ControlSpec] = &[\n",
+            "    ControlSpec { instance: \"I1\", line: 50012, function: \"ONE\", kind: Kind::Button, \
+             var: \"$BTSAVE\", text_en: \"Save\", rect: Rect { x: 1, line: 50030 }, init_lines: &[] },\n",
+            "    ControlSpec {\n",
+            "        instance: \"I2\",\n",
+            "        line: 50025, // not 50011\n",
+            "        function: \"ONE\",\n",
+            "        kind: Kind::Label,\n",
+            "        var: form::NAME,\n",
+            "        text_en: \"\",\n",
+            "        init_lines: &[50013, 50022],\n",
+            "    },\n",
+            "];\n",
+            "pub const WIN: WindowSpec = WindowSpec { title: \"Win\", function: \"TWO\", source_line: 50021 };\n",
+            "const MENU: MenuSpec = MenuSpec { var: \"$MENU\", line: 50014, items: &[MenuItemSpec { var: \
+             \"$M_ONE\", text_en: \"One\", line: 50015 }] };\n",
+            "const PLAIN: Named = Named { var: \"$ONLYNAMED\" };\n",
+            "const OTHER: Pos = Pos { line: 7, col: 2 };\n",
+            "#[cfg(test)]\n",
+            "const T: ControlSpec = ControlSpec { line: 1, function: \"TEST_X\", var: \"\" };\n",
+        );
+        let files = [SrcFile {
+            rel: "crates/gui/src/tables/win.rs".to_string(),
+            text: table.to_string(),
+        }];
+        let rows = rows(&files);
+        let got: Vec<String> = rows
+            .iter()
+            .map(|r| {
+                format!(
+                    "{} {} {:?} {:?} {}{}",
+                    r.at,
+                    r.label(),
+                    r.line,
+                    r.init,
+                    r.function,
+                    if r.test { " test" } else { "" }
+                )
+            })
+            .collect();
+        assert_eq!(
+            got,
+            [
+                // The field of the literal inside (`Rect`) is not the row's:
+                // that literal is one of its own.
+                "3 ControlSpec $BTSAVE Button \"Save\" Some((50012, 3)) [] ONE",
+                "3 Rect Some((50030, 3)) [] ",
+                // Many lines; a constant as `var` is no text; a number in a
+                // comment is no field.
+                "4 ControlSpec Label Some((50025, 6)) [(50013, 11), (50022, 11)] ONE",
+                "14 WindowSpec \"Win\" Some((50021, 14)) [] TWO",
+                "15 MenuSpec $MENU Some((50014, 15)) [] ",
+                "15 MenuItemSpec $M_ONE \"One\" Some((50015, 15)) [] ",
+                // A literal with a variable of the original and no line.
+                "16 Named $ONLYNAMED None [] ",
+                "17 Pos Some((7, 17)) [] ",
+                "19 ControlSpec Some((1, 19)) [] TEST_X test",
+            ]
+        );
+        let problems: Vec<Option<String>> = rows.iter().map(|r| row_problem(&ix, r)).collect();
+        assert_eq!(problems[0], None);
+        // Its `line` lies in TWO; the lines that set it up may stand anywhere.
+        assert_eq!(
+            problems[2].as_deref(),
+            Some("line 50025 is in TWO, the row says ONE (50010-50020)")
+        );
+        assert_eq!(problems[3], None);
+        assert_eq!(
+            problems[8].as_deref(),
+            Some("names TEST_X, which is no function of the original")
+        );
+        // A line of the own code counts; a number below it only in the
+        // function the row names.
+        let counts = |k: usize| {
+            rows[k]
+                .lines()
+                .map(|(l, _)| row_line_counts(&ix, &rows[k], l))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(counts(0), [true]);
+        assert_eq!(counts(2), [true, true, true]);
+        assert_eq!(counts(7), [false]);
+        assert_eq!(counts(8), [false]);
+        assert!(is_test_file("crates/gui/tests/a.rs"));
+        assert!(is_test_file("crates/gui/src/editors/item/testing.rs"));
+        assert!(!is_test_file("crates/gui/src/contests.rs"));
+
+        // Names: in capitals, in a comment or a text; not after `$`, not
+        // as a part of a longer word, not in the code itself.
+        let text = concat!(
+            "// as ONE does, and TWO; ONE again\n",
+            "const ONE: &str = \"call of TWO\"; // not $ONE, not ONES, not one\n",
+            "let s = \"a text\n of two lines with ONE\";\n",
+        );
+        let files = [SrcFile {
+            rel: "crates/a/src/x.rs".to_string(),
+            text: text.to_string(),
+        }];
+        let one = ix.find_func("ONE").unwrap();
+        let two = ix.find_func("TWO").unwrap();
+        let got: Vec<(u32, u32, bool)> = named(&ix, &files)
+            .iter()
+            .map(|n| (n.line, n.func, n.comment))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                (1, one, true),
+                (1, two, true),
+                (2, two, false),
+                (4, one, false),
+            ]
+        );
     }
 
     #[test]

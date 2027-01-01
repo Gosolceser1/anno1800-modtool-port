@@ -51,13 +51,12 @@ The port is the workspace around the current folder, or `--root <dir>`.
 Names are matched without regard to case. `--max <n>` changes how many rows a
 list shows.
 
-### `about <word | line>`
+### `about <word | line> [--no-names]`
 
 Everything about a name on one screen: a function (range, parameters, callers,
 callees), a global (declaration with its first value, writers, readers), a GUI
 control variable (the line that creates it, its text and position), string
-literals holding the word, the Rust lines that name it or cite its lines, the
-docs (`DIFFERENCES.md` first).
+literals holding the word, the port, the docs (`DIFFERENCES.md` first).
 
 ```
 > modtool_research about OUTPUTBUILDMENU
@@ -65,15 +64,56 @@ FUNCTION OUTPUTBUILDMENU  54533-54612  80 lines
   parameters: $OUTFILE, $GUID, $CHAINGUID = ""
   callers: 3 calls, from 3 places (`callers OUTPUTBUILDMENU`)
   callees (1 own): FILENAMEWILD
-PORT: 20 Rust lines (15 name it, 9 citations point into 54533-54612)
+PORT: 9 citations point into 54533-54612, 0 rows of the port's data name it; ~12 more lines name it without a line number
+  crates/modtool-features/src/buildmenu/rows.rs:158: /// `OUTPUTBUILDMENU($OUTFILE, $GUID, $CHAINGUID = "")` (54533–54612).
+  ~ crates/modtool-features/src/export/outputs.rs:425: // 3. OUTPUTBUILDMENU.
+DOCS: 0 lines hold the name as the original writes it, 3 more give a line number of it without the name
+  docs/DIFFERENCES.md:106: [54533-54612] - Factory: an unchanged factory with several chains ...
 ```
+
+The port part has three kinds of lines. First what points at the lines of the
+thing: a comment with a line number of it, or a row of the port's data (see
+`cover`). Then, marked `~`, what only names it: the name written as the
+original writes it, in capitals, in a comment or a text (for a variable: with
+its `$`). `--no-names` leaves the `~` lines out. Last, counted and not listed,
+the lines that hold the same letters in small or mixed case or in the code
+itself: those are plain words. `about STATUS` has 1 citation, 1 `~` line and
+147 lines with `log.status(..)` and the like; `about GT` must not count
+`&gt;`.
 
 ```
 > modtool_research about 54603
 LINE 54603 is in OUTPUTBUILDMENU  54533-54612  (80 lines)
  >54603: $LINE = "<ModOp Type=""remove"" GUID=" & "'" & $MENUID & "'" & " Path=""" & $XPATH & ...
-PORT: 4 citations cover line 54603 (narrowest first)
-  crates/modtool-features/src/buildmenu/rows.rs:264: [54603] /// it. The port writes the remove ModOp ...
+PORT: 4 citations cover line 54603 (narrowest first): 1 comment gives the number, 3 comments give a range around it, 0 rows of the port's data name it
+  cited as 54603 at crates/modtool-features/src/buildmenu/rows.rs:265: /// it. The port writes the remove ModOp ...
+  inside the cited range 54533-54612 at crates/modtool-features/src/buildmenu/rows.rs:158: /// `OUTPUTBUILDMENU(...)` (54533–54612).
+DOCS: 0 lines hold 54603, 3 hold a range around it
+  inside the range 54533-54612 at docs/DIFFERENCES.md:106: - Factory: an unchanged factory ...
+```
+
+For a line, three things count as the port pointing at it: a comment that
+gives its number, a comment that gives a range around it (`inside the cited
+range A-B at file:line`), and a row of the port's data that names it (`table
+row at file:line`, see `cover`). The docs are read the same way: the number
+itself, or a range that holds it.
+
+When nothing covers the line, the answer says what is next to it: the block
+the line stands in when the line that opens that block is cited (a comment on
+an `If` line often means what stands under it), and the nearest cited lines
+above and below in the same function.
+
+```
+> modtool_research about 42941
+LINE 42941 is in _STARTUP  42903-43082  (180 lines)
+ >42941: SHOWINFOMSG("", "Anno 1800 ModTool" & @CRLF & @CRLF & GUI_TRANSLATE("Mod folder not found. ...
+PORT: 0 citations cover line 42941: no comment gives the number or a range around it, and no row of the port's data names it
+  it stands under 42939 `If Not FileExists($GGANNOPATH & "\mods") Then` (block 42939-42942), and that line is cited: crates/modtool-gui/src/program/startup.rs:138 [42939]
+  the nearest cited lines in _STARTUP:
+    42939 (2 lines above): crates/modtool-gui/src/program/startup.rs:138 [42939]
+    42944 (3 lines below): crates/modtool-gui/src/program/resources.rs:176 [42944]
+DOCS: 0 lines hold 42941, 1 holds a range around it
+  inside the range 42903-43040 at docs/DIFFERENCES.md:214: - A changed game and changed mods are noticed at the start. ...
 ```
 
 ```
@@ -82,6 +122,9 @@ GLOBAL $BTADDSKIN
   declared 39608 in <top level>: Global $BTADDSKIN = 0
 GUI CONTROL $BTADDSKIN  created 1 times
   61675 in CREATEVEHICLEGUI: GUICtrlCreateButton text="" pos=$DX + -96,$DY size=24x24
+PORT: 0 citations point into 39608, 61675, 1 row of the port's data names it; ~5 more lines name it without a line number
+  ~ crates/modtool-gui/src/editors/vehicle/commands.rs:212: "$BTADDSKIN" => self.pick_skins(),
+  crates/modtool-gui/src/tables/vehicle.rs:164: ControlSpec { instance: "I0145", line: 61675, function: "CREATEVEHICLEGUI", kind: Kind::Button, var: "$BTAD...
 ```
 
 ### `func <NAME> [--full]`
@@ -126,6 +169,33 @@ KEYPROC1 (43143-43146): 0 calls, 1 by name, from 1 places
 38282  <top level>                  by name (HotKeySet) HotKeySet("^k", KEYPROC1)
 ```
 
+**Counting calls.** `callers` is the sure way to count how often something is
+called: it reads statements, so a call is the word alone before `(`. It works
+for the built-ins of AutoIt too (`Run`, `FileDelete`, `MsgBox`, ...), in the
+library part and in the program's own code, counted apart. `where "Run("`
+counts lines of text instead: it also finds `NRUN(`, `SHOWFIRSTRUN(` and the
+word inside a text, 16 lines for 7 calls.
+
+```
+> modtool_research callers Run
+Run is no function of the file: a built-in of AutoIt. 7 real calls: 5 in the program's own code (from line 38141), 2 in library code
+43037  _STARTUP                     Run($APPBIN & "CreateCache.exe -c", $APPBIN, "", $G_SHOWMODE)
+43749  ENSUREWATCHDOG               Run($APPBIN & "WatchDog.exe " & $G_LANG_NAMES[$G_LANG], $APPBIN, $G_EXT_SHOWMODE)
+functions of the file whose names hold the word (other functions, not counted here): __IECOMERRORUNRECOVERABLE, NRUN, OUTPUTTRIGGERUNLOCKED, SHOWFIRSTRUN
+```
+
+```
+> modtool_research callers --count Run RunWait ShellExecute SHOWFIRSTRUN
+Run              7 calls: 5 in own code, 2 in library code   (a built-in)
+RunWait          5 calls: 5 in own code, 0 in library code   (a built-in)
+ShellExecute    19 calls: 18 in own code, 1 in library code   (a built-in)
+SHOWFIRSTRUN     6 calls: 6 in own code, 0 in library code   (function 54998-55007)
+```
+
+A method of an object (`$O.Run(`) is not a call of the built-in. For a
+function of the file `--count` counts the direct calls and says how many more
+name it (`+ 1 by name`).
+
 ```
 > modtool_research callees CREATEMOD
 CREATEMOD (53064-53283) calls 24 own functions and 11 library functions
@@ -143,6 +213,16 @@ a function declares `Local` or `Static`, has as a parameter, or assigns
 without a global of that name existing, is that function's local variable and
 is not counted (the rule of AutoIt); `Dim` in a function takes the global when
 there is one.
+
+A `Global` line inside a function is shown as a declaration and counted as a
+writer too, when it gives a value or dimensions: it runs whenever the function
+does, and "declaring the same variable name again will erase all array values
+and reset the dimensions" (AutoIt help, keyword `Dim`). The original has two:
+39820 in `_GUILISTVIEWEX_CLOSE` (the second declaration of `$AGLVEX_DATA`) and
+44735 in `RECURSIVEFILESEARCH` (the only declaration of `$RFSARRAY`). `Global
+$X` without a value and without dimensions changes nothing and is no writer;
+at the top level a declaration runs once, at the start, and is the declaration
+alone.
 
 ```
 > modtool_research global G_USEDGUIDS
@@ -234,27 +314,82 @@ Type spellings, as written (- = the write gives no Type; "" = an empty text; {..
      6  addnextSibling
 ```
 
-### `cover [--uncited] [--func NAME]`
+### `cover [--uncited] [--func NAME] [--no-names]`
 
-How much of the original's own code the Rust comments cite.
+How much of the original's own code the port points at with a line number.
 
-**"cited" means that a comment in the Rust sources points at the line. It does
-not mean that the line is ported, or ported correctly.**
+**"cited" means that the port points at the line. It does not mean that the
+line is ported, or ported correctly.**
+
+Two kinds of line numbers are read:
+
+* a number in a comment, alone or as a range (`cites` says which numbers
+  count);
+* a number in the port's data, kind **table**: the field `line: N` or
+  `source_line: N` of a struct literal, and the numbers of `init_lines:
+  &[..]`. The windows of the port are tables of such rows (`ControlSpec {
+  instance: "I0017", line: 61523, function: "CREATEVEHICLEGUI", kind:
+  Kind::Label, var: "$LBAPPTITLE", .. }`), 3,307 rows with 3,369 line
+  numbers. A table row says that the control made at that line exists in the
+  port, nothing about the lines between.
+
+A third kind of evidence is weaker and marked `~`: **by name**. The
+function's name stands in capitals in a comment or a text of the port, at a
+place where no line number points into the function. It does not say which
+lines were looked at, and a short name may be a plain word there.
+`--no-names` leaves the mark, the column and the sentence about it out.
 
 ```
 > modtool_research cover
-COVERAGE of the original's own code (lines 38141-78572) by citations in Rust comments
-functions 779   lines in functions 38945   cited lines 18739 (48.1%)   never cited: 284 functions, 7001 lines
-38199-38210     12    11   92     1  DICTAPPENDITEM
+COVERAGE of the original's own code (lines 38141-78572) by the line numbers the port gives
+functions 779   lines in functions 38945   cited lines 20008 (51.4%): 18905 by comments, 1103 more by table rows only   never cited: 278 functions, 6824 lines
+top level (globals, start-up): 1487 lines, 375 cited   read: 2716 citations in comments, 3369 line numbers in 3307 table rows, in 732 files
+by name: of the 278 never cited functions, 39 are named in the port all the same.
+range        lines cited    % table sites ~names  name
+38199-38210     12    12  100     0     1         DICTAPPENDITEM
+61510-61808    299   101   34    88     5     ~1  CREATEVEHICLEGUI
 ```
 
-`--uncited` lists the functions no comment points at, largest first.
-`--func NAME` lists the line ranges of one function that no comment points at.
+`cited` counts the lines a comment or a table row points at, `table` those of
+them that only a table row names, `sites` the comments that cite a line of
+the function, `~names` the places that only name it.
+
+`--uncited` lists the functions nothing points at, largest first, with the
+number of places that name them. `--func NAME` lists the lines of one function
+that only a table row names and the line ranges nothing points at.
 The own code starts after the last library function (all 2,690 functions
 before line 38141 have a name that starts with `_`); `--own-from <n>` sets
 another start.
 
-### `cites [--bad] [--all] [--skipped]`
+### `port <FUNC> [--no-names]`
+
+Every place of the port that points at a line of one function: the comments
+by crate (file:line, the cited lines, the text of the comment line), then the
+rows of the port's data, then the places that only name the function (`~`,
+left out with `--no-names`), then the lines of the function nothing points
+at. `cover --func` counts; this lists.
+
+```
+> modtool_research port CREATEMODTAG
+PORT of CREATEMODTAG (69447-69461, 15 lines): 5 comments cite its lines in 5 files, 0 table rows name a line of it; 15 of its lines are pointed at
+crates/modtool-features: 2 citations in 2 files
+  src/docklands/mod.rs:155       [69447]  /// (`CREATEMODTAG` 69447).
+  src/docklands/packages.rs:254  [69447]  /// `CREATEMODTAG` (69447): write `modtool.tag` with the content type and
+crates/modtool-mods: 1 citation in 1 file
+  src/metadata.rs:6  [69447-69461]  //! * `CREATEMODTAG` (5.5 lines 69447–69461) writes
+BY NAME ONLY (~): 10 places hold the name where no line number points into the function
+  ~ crates/modtool-mods/src/metadata.rs:65: /// Render `modtool.tag` exactly in the format written by `CREATEMODTAG`:
+NOT CITED: none - every line of the function is pointed at
+```
+
+```
+> modtool_research port CREATEGUIDMGR --no-names
+TABLE ROWS (a line number in the port's data, `line: N`): 14
+  crates/modtool-gui/src/tables/guid_manager.rs:18  [67859]  WindowSpec  (function CREATEGUIDMGR)
+  crates/modtool-gui/src/tables/guid_manager.rs:43  [67877]  ControlSpec $BTCHANGEGUID Button "Change selected GUID"  (function CREATEGUIDMGR)
+```
+
+### `cites [--bad] [--all] [--skipped] [--tables]`
 
 Checks the line numbers in the Rust comments. A citation is a five-digit
 number, or a range of two, in a comment (`//`, `///`, `//!`, `/* */`; not in
@@ -276,6 +411,25 @@ crates/modtool-gui/src/editors/building/load.rs:6: [50839] names LOADFARMXML (51
     /// `LOADFARMXML` (50839) and `LOADFACTORYXML` (51291); `quiet` at the start
 ```
 
+`--tables` checks the line numbers that stand in the port's data (see
+`cover`): the rows by type of the literal and by file, and every row whose
+`line` lies outside the function the row names, or holds a number outside the
+original. The lines that set a control up later (`init_lines`) may stand in
+another function. A literal whose number is no line of the original's own
+code and that names no function of it (the made-up rows of tests: `line: 1,
+function: "TEST_X"`) is left out and counted.
+
+```
+> modtool_research cites --tables
+3307 rows of the port's data name 3369 lines of the original (`line: N`, `source_line: N`, `init_lines: &[..]` in a struct literal); 0 flagged
+15 more literals have a number that is no such line (made-up rows, as tests write them): left out.
+ rows in tests  type of the literal
+ 3078        0  ControlSpec
+  167        3  MenuItemSpec
+   22        1  MenuSpec
+   40        0  WindowSpec
+```
+
 ### `where <text>`
 
 The same text in the original (line and function), in the port and in the
@@ -287,6 +441,12 @@ docs; the counts first.
   63447 FINDTRIGGERS: Local $RES = QUICKCHOICE(GUI_TRANSLATE("Multiple triggers found"), ...
   crates/modtool-gui/src/data/save_tools.rs:285: title: &translate(lang, "Multiple triggers found"),
 ```
+
+`where` compares text, without regard to case and anywhere in a line. It is
+not the way to count calls: `where "Run("` gives 16 lines, among them
+`NRUN(`, `SHOWFIRSTRUN(` and texts. When the text is a name and `(`, the
+answer says so and gives the real number (`callers Run`, `callers --count
+Run`).
 
 ### `effects <FUNC | line> [--deep] [--depth N]`
 
@@ -466,10 +626,55 @@ that may leave are named, and have to be read.
 
 ### `at <line>`
 
-The function around a line, the read of the message before it, every line on
-the way that uses the message (`*` marks those that may leave), and every
-`Case` of the `Select`/`Switch` blocks around the line up to it, each judged
-at message 0.
+The function around a line; every block around the line; the read of the
+message before it, every line on the way that uses the message (`*` marks
+those that may leave), and every `Case` of the `Select`/`Switch` blocks around
+the line up to it, each judged at message 0.
+
+**Blocks.** Under `BLOCKS around the line` stands every block the line is in,
+outermost first, one line each with the block's own line number, its text and
+the line that closes it: `If`, `For`, `While`, `Do`, `With`, `Select`,
+`Switch`. When the line stands in a later branch of a block, that branch
+follows on a line of its own, moved in: the `ElseIf`, `Else` or `Case` with
+its number in the block and the lines it runs. This works for every function,
+also one that reads no message, and for the start-up code.
+
+```
+> modtool_research at 69131
+69131: SHOWINFOMSG("", GUI_TRANSLATE("Trigger assigned."), 1000, $COL_GREEN, 0)
+in CREATEDOCKLANDSGUI 68911-69253: Func CREATEDOCKLANDSGUI()
+BLOCKS around the line, outermost first (each with its own line; `..` the line that closes it):
+  69071  While 1                                                      .. 69252
+  69091  Select                                                       .. 69251
+  69124      Case $NMSG = $GUI_EVENT_PRIMARYUP                        case 2 of 20, runs 69125-69142
+  69125  If $DRAGOBJ <> + -1 Then                                     .. 69141
+  69127  If IsArray($ACUR) Then                                       .. 69140
+  69128  For $Z = 0 To 19                                             .. 69139
+  69129  If $ACUR[4] = $BTDOCKLANDTRADERGOODS[$Z] Then                .. 69138
+```
+
+A line that opens a block is the last row (`<- the line: it opens this
+block`); a line under no block says `none - it runs whenever the function
+gets as far as it`. A one-line `If ... Then statement` opens no block: its
+condition stands in the line itself.
+
+**A line outside every function** runs once, when the program starts. The
+answer says which statement of the start-up code it is and shows the
+top-level lines round it, with the functions that lie between them:
+
+```
+> modtool_research at 38234
+38234: Global $__TEMPLATES_PUBLIC[64] =["PowerplantBuilding", "PublicServiceBuilding", ...
+outside every function (top level): it runs once, when the program starts - statement 47 of the 1487 top-level statements of the program's own code (lines 38141-78572)
+the top-level lines round it:
+   38233: Global $__TEMPLATES_VEHICLES[64] =["AirShip", "DivingBellShip", "TradeShip", ...
+ > 38234: Global $__TEMPLATES_PUBLIC[64] =["PowerplantBuilding", "PublicServiceBuilding", ...
+   38235: Local $__NDLL = @AutoItX64 ? "bin\au3_mt64.dll" : "bin\au3_mt.dll"
+BLOCKS around the line: none - no condition and no loop stands around it
+```
+
+**The message.** Below the blocks: the read before the line, the way message
+0 takes to it, and the Cases of the `Select`/`Switch` blocks around the line.
 
 ```
 > modtool_research at 74121
@@ -534,8 +739,11 @@ Remembers where the original is, for later runs from any folder.
 * `writes` follows variables inside one function only. A value that another
   function puts into a global or into a `ByRef` parameter is shown by its
   name.
-* `cover` and `cites` read comments. They say nothing about the code under
-  the comment.
+* `cover`, `port` and `cites` read line numbers: in comments and in the
+  port's data. They say nothing about the code under the comment. A function
+  the port handles without ever writing one of its line numbers shows as
+  never cited; the `~` mark (its name stands somewhere) is the only hint, and
+  a weak one.
 * `effects` reads what a function can do, not what it does on a given run:
   see the list under `effects`.
 
@@ -545,10 +753,16 @@ Remembers where the original is, for later runs from any folder.
 cargo test --offline -p modtool-research
 ```
 
-The parser, the ModOp table, the citation scanner, the message-loop reading
-(`idle`, `at`), the `ByRef` writers, the dumps, the value and path reading
-and `effects` are tested on small sources written for the tests. Two tests
-check facts of the real original (function ranges, the first line of the own
-code, that `If`/`For`/`Select` blocks pair up in all 3,469 functions; known
-rows of `effects` for eight functions); they are skipped on a machine that
-does not have the file.
+The parser, the ModOp table, the citation scanner, the reader of Rust
+sources (strings, comments, struct literals), the rows of the port's data and
+the by-name places, the message-loop reading (`idle`, `at`), the blocks
+around a line, the `ByRef` writers, the `Global` line inside a function, the
+calls of built-ins, the dumps, the value and path reading and `effects` are
+tested on small sources written for the tests; `cover`, `port`, `about
+<line>` and `cites --tables` on a small original with a small port made up
+for them. Four tests check facts of the real original (function ranges, the
+first line of the own code, that `If`/`For`/`Select` blocks pair up in all
+3,469 functions; known rows of `effects` for eight functions; the calls of
+`Run`, `RunWait` and `ShellExecute` and the writers of `$AGLVEX_DATA` and
+`$RFSARRAY`; the blocks around six lines); they are skipped on a machine
+that does not have the file.

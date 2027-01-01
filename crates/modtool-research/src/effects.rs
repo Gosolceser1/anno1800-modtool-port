@@ -4621,7 +4621,7 @@ pub fn effects(cx: &Ctx, name: &str, opts: &Opts, out: &mut String) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tests::{ctx, real};
+    use crate::tests::{ctx, lines_in, real};
 
     /// A small program: four library functions in front (their names begin
     /// with `_`), then the program's own.
@@ -4758,19 +4758,6 @@ EndFunc
 
     fn one(cx: &Ctx, name: &str) -> String {
         run(cx, name, &Opts::default())
-    }
-
-    /// Every line of `want` stands in `out`, in this order, each as a whole
-    /// line without regard to the blanks in front.
-    #[track_caller]
-    fn lines_in(out: &str, want: &[&str]) {
-        let mut rest = out.lines();
-        for w in want {
-            assert!(
-                rest.any(|l| l.trim_start() == *w),
-                "missing, or not in this order: `{w}` in\n{out}"
-            );
-        }
     }
 
     #[test]

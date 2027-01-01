@@ -889,10 +889,13 @@ impl<'a> World<'a> {
         let mut found: Option<(usize, usize, usize, &'static str)> = None;
         let mut lines = 0;
         let declared = t.decls.iter().map(|&l| (l, true));
+        // A `Global` line in a function is a declaration and a writer: it
+        // is looked at once, as the declaration.
         let written = t
             .writers
             .iter()
-            .flat_map(|w| w.1.iter().map(|&l| (l, false)));
+            .flat_map(|w| w.1.iter().map(|&l| (l, false)))
+            .filter(|(l, _)| !t.decls.contains(l));
         for (line, is_decl) in declared.chain(written) {
             let Some(si) = ix.stmt_at(line) else {
                 return GlobalValue::Open;

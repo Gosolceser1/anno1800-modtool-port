@@ -285,6 +285,13 @@ pub struct VarRef {
     pub func: Option<u32>,
     pub write: bool,
     pub decl: Decl,
+    /// The write changes what the variable holds. False only for a
+    /// declaring word without a value and without dimensions (`Global $A`,
+    /// `Dim $A`): "Declaring a variable with a simple value in the same
+    /// scope will not change the value in the variable" (AutoIt help,
+    /// keyword Dim). With dimensions the array is made anew, and the
+    /// members of an `Enum` get the values it counts out.
+    pub sets: bool,
 }
 
 pub struct StrLit {
@@ -1204,6 +1211,7 @@ impl Index {
                                     func: st.func,
                                     write: false,
                                     decl: Decl::None,
+                                    sets: false,
                                 });
                             }
                             continue;
@@ -1222,12 +1230,23 @@ impl Index {
                             }
                             _ => {}
                         }
+                        let sets = match w {
+                            Some(_) if decl == Decl::None => true,
+                            Some(&(p, _)) => {
+                                let j = skip_index(st, p + 1);
+                                j != p + 1
+                                    || st.is_op(j, "=")
+                                    || (0..p).any(|k| st.is(k, K::Ident, "ENUM"))
+                            }
+                            None => false,
+                        };
                         self.refs.push(VarRef {
                             var,
                             line: st.line,
                             func: st.func,
                             write: w.is_some(),
                             decl,
+                            sets,
                         });
                     }
                     _ => {}

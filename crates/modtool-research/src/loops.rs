@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 use std::fmt::Write;
 
 use crate::au3::{Index, K, Stmt, closing};
+use crate::expr::Arms;
 use crate::flow::{Block, Facts, Judge, Reach, Tri, Verdict, block_effect, block_end, blocks};
 use crate::{Ctx, clip};
 
@@ -535,6 +536,190 @@ pub fn idle(cx: &Ctx, only: Option<&str>, out: &mut String) {
     }
 }
 
+/// Every block around a statement, outermost first, one line each: the
+/// line that opens it (`If`, `For`, `While`, `Do`, `With`, `Select`,
+/// `Switch`) and, under it, the branch the statement stands in when that is
+/// a later one (`ElseIf`, `Else`, `Case`). `[from, to)` are the statements
+/// the blocks are looked for in: a function body, or the whole file.
+fn blocks_around(ix: &Index, si: usize, from: usize, to: usize, out: &mut String) {
+    let st = &ix.stmts[si];
+    if let Some(f) = st.func {
+        let fu = &ix.funcs[f as usize];
+        if st.line == fu.start || si >= to {
+            let which = if st.line == fu.start { "first" } else { "last" };
+            w!(
+                out,
+                "BLOCKS around the line: none - it is the {which} line of the function"
+            );
+            return;
+        }
+    }
+    let arms = Arms::new(ix, from, to);
+    let mut chain = Vec::new();
+    let mut a = arms.of(si);
+    while a != 0 && a != u32::MAX {
+        let arm = *arms.arm(a);
+        chain.push(arm);
+        a = arm.parent;
+    }
+    chain.reverse();
+    let (opens, _, closes) = block_effect(st);
+    let line_of = |i: usize| ix.stmts[i.min(ix.stmts.len() - 1)].line;
+    if chain.is_empty() && !opens {
+        let when = match st.func {
+            Some(_) => "it runs whenever the function gets as far as it",
+            None => "no condition and no loop stands around it",
+        };
+        w!(out, "BLOCKS around the line: none - {when}");
+        return;
+    }
+    w!(
+        out,
+        "BLOCKS around the line, outermost first (each with its own line; `..` the line that \
+         closes it):"
+    );
+    for arm in &chain {
+        let open = &ix.stmts[arm.open];
+        let end = block_end(ix, arm.open);
+        let mark = |i: usize| if i == si { "   <- the line" } else { "" };
+        w!(
+            out,
+            "  {:>5}  {:<60} .. {}{}",
+            open.line,
+            clip(&open.text, 60),
+            line_of(end),
+            mark(arm.open)
+        );
+        if arm.head == arm.open {
+            continue;
+        }
+        // A later branch of that block.
+        let head = &ix.stmts[arm.head];
+        let all = branch_lines(ix, arm.open);
+        let nr = match all.iter().position(|&b| b == arm.head) {
+            // The lines under `If` are its first branch.
+            Some(k) if open.head() == "IF" => {
+                format!("branch {} of {}, ", k + 2, all.len() + 1)
+            }
+            Some(k) => format!("case {} of {}, ", k + 1, all.len()),
+            None => String::new(),
+        };
+        let runs = if arm.end > arm.head + 1 {
+            format!("runs {}-{}", line_of(arm.head + 1), line_of(arm.end - 1))
+        } else {
+            "holds no line".to_string()
+        };
+        w!(
+            out,
+            "  {:>5}      {:<56} {nr}{runs}{}",
+            head.line,
+            clip(&head.text, 56),
+            mark(arm.head)
+        );
+    }
+    if opens {
+        w!(
+            out,
+            "  {:>5}  {:<60} .. {}   <- the line: it opens this block",
+            st.line,
+            clip(&st.text, 60),
+            line_of(block_end(ix, si))
+        );
+    } else if closes {
+        w!(
+            out,
+            "  the line closes a block; the list is what stands around that block"
+        );
+    }
+}
+
+/// The `ElseIf`, `Else` and `Case` lines of the block opened at `open`.
+fn branch_lines(ix: &Index, open: usize) -> Vec<usize> {
+    let mut depth = 0i32;
+    let mut found = Vec::new();
+    for (i, st) in ix.stmts.iter().enumerate().skip(open) {
+        let (opens, branch, closes) = block_effect(st);
+        if opens {
+            depth += 1;
+        } else if closes {
+            depth -= 1;
+            if depth <= 0 {
+                break;
+            }
+        } else if branch && depth == 1 {
+            found.push(i);
+        }
+    }
+    found
+}
+
+/// A line outside every function: where it stands in the code that runs
+/// when the program starts, and the top-level lines round it.
+fn top_level(ix: &Index, si: usize, out: &mut String) {
+    let (own, _) = own_range(ix);
+    let tops = |from: usize, to: usize| {
+        ix.stmts[from..to]
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| s.func.is_none())
+            .map(move |(k, _)| from + k)
+    };
+    if si < own {
+        w!(
+            out,
+            "outside every function (top level), in the library part: it runs once when the \
+             program starts, before the program's own code (from line {})",
+            ix.own_from
+        );
+    } else {
+        let nr = tops(own, si + 1).count();
+        let all = tops(own, ix.stmts.len()).count();
+        w!(
+            out,
+            "outside every function (top level): it runs once, when the program starts - \
+             statement {nr} of the {all} top-level statements of the program's own code \
+             (lines {}-{})",
+            ix.own_from,
+            ix.last_line()
+        );
+    }
+    // Three top-level statements before it and three after it; a function
+    // that lies between two of them is named.
+    let before: Vec<usize> = {
+        let mut v: Vec<usize> = tops(0, si).rev().take(3).collect();
+        v.reverse();
+        v
+    };
+    let after: Vec<usize> = tops(si + 1, ix.stmts.len()).take(3).collect();
+    w!(out, "the top-level lines round it:");
+    let mut last: Option<usize> = None;
+    for &i in before.iter().chain(std::iter::once(&si)).chain(&after) {
+        if let Some(l) = last
+            && i > l + 1
+        {
+            let first = &ix.stmts[l + 1];
+            let n = ix.stmts[l + 1..i]
+                .iter()
+                .filter(|s| s.func.is_some_and(|f| ix.funcs[f as usize].start == s.line))
+                .count();
+            let what = match n {
+                1 => format!("function {}", ix.func_name_at(first.line)),
+                n => format!("{n} functions"),
+            };
+            w!(
+                out,
+                "         ... {what}, lines {}-{} ...",
+                first.line,
+                ix.stmts[i - 1].line
+            );
+        }
+        let s = &ix.stmts[i];
+        let mark = if i == si { ">" } else { " " };
+        w!(out, " {mark}{:>6}: {}", s.line, clip(&s.text, 120));
+        last = Some(i);
+    }
+}
+
 pub fn at(cx: &Ctx, arg: &str, out: &mut String) {
     let ix = &cx.ix;
     let Ok(line) = arg.trim().parse::<u32>() else {
@@ -577,17 +762,22 @@ pub fn at(cx: &Ctx, arg: &str, out: &mut String) {
             ix.body(f)
         }
         None => {
-            w!(out, "outside every function (top level)");
+            top_level(ix, si, out);
             own_range(ix)
         }
     };
+    match func {
+        Some(_) => blocks_around(ix, si, lo, hi, out),
+        None => blocks_around(ix, si, 0, ix.stmts.len(), out),
+    }
     // How the message comes in.
     let vars = fx.msg_vars(ix, func);
     if vars.is_empty() {
-        w!(
-            out,
-            "message: this function reads no GUI message and gets none handed in"
-        );
+        let who = match func {
+            Some(_) => "this function reads no GUI message and gets none handed in",
+            None => "the top-level code reads no GUI message",
+        };
+        w!(out, "message: {who}");
     }
     let r = j.reach(lo, si);
     for &v in &vars {
@@ -720,7 +910,7 @@ pub fn at(cx: &Ctx, arg: &str, out: &mut String) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tests::ctx;
+    use crate::tests::{ctx, lines_in};
 
     const SAMPLE: &str = r#"Global $BTSAVE, $BTGONE, $BTALSO, $BTZERO = 0
 Func BUILD()
@@ -872,6 +1062,210 @@ EndFunc
         assert!(
             out.contains("the line stands in no Select or Switch."),
             "{out}"
+        );
+    }
+
+    /// A function without any message, and top-level code round functions.
+    const BLOCKS: &str = r#"Func _LIB()
+EndFunc
+Global $T = 1
+Func SAVE($A)
+If $A = 1 Then
+For $I = 0 To 3
+With $OBJ
+If $I Then
+X($I)
+ElseIf $I = 2 Then
+Y($I)
+Else
+Do
+Z($I)
+Until $I
+EndIf
+EndWith
+Next
+EndIf
+Switch $A
+Case 1
+While $A
+If $A Then Return
+WEnd
+EndSwitch
+Return 1
+EndFunc
+If $T Then
+$T = 2
+EndIf
+Func AFTER()
+EndFunc
+$T = 3
+"#;
+
+    #[test]
+    fn at_lists_every_block_around_the_line() {
+        let cx = ctx(BLOCKS);
+        let said = |line: &str| {
+            let mut out = String::new();
+            at(&cx, line, &mut out);
+            out
+        };
+        // If, For, With, a later branch of an If, Do: outermost first.
+        let out = said("14");
+        lines_in(
+            &out,
+            &[
+                "14: Z($I)",
+                "in SAVE 4-27: Func SAVE($A)",
+                "BLOCKS around the line, outermost first (each with its own line; `..` the \
+             line that closes it):",
+                "5  If $A = 1 Then                                               .. 19",
+                "6  For $I = 0 To 3                                              .. 18",
+                "7  With $OBJ                                                    .. 17",
+                "8  If $I Then                                                   .. 16",
+                "12      Else                                                     branch 3 of 3, runs 13-15",
+                "13  Do                                                           .. 15",
+                "message: this function reads no GUI message and gets none handed in",
+            ],
+        );
+        // The branch line itself, and the line that opens a block.
+        let out = said("10");
+        assert!(
+            out.contains(
+                "     10      ElseIf $I = 2 Then                                       branch 2 \
+                 of 3, runs 11-11   <- the line"
+            ),
+            "{out}"
+        );
+        let out = said("22");
+        lines_in(
+            &out,
+            &[
+                "20  Switch $A                                                    .. 25",
+                "21      Case 1                                                   case 1 of 1, runs 22-24",
+                "22  While $A                                                     .. 24   <- the line: it opens this block",
+            ],
+        );
+        // A line that closes a block, a line under no block, the first line.
+        assert!(
+            said("18")
+                .contains("  the line closes a block; the list is what stands around that block"),
+            "{}",
+            said("18")
+        );
+        assert!(
+            said("26").contains(
+                "BLOCKS around the line: none - it runs whenever the function gets as far as it"
+            ),
+            "{}",
+            said("26")
+        );
+        assert!(
+            said("4")
+                .contains("BLOCKS around the line: none - it is the first line of the function"),
+            "{}",
+            said("4")
+        );
+        // The top level: where the line stands in the start-up code, the
+        // lines round it with the functions between them, and its blocks.
+        let out = said("29");
+        lines_in(
+            &out,
+            &[
+                "29: $T = 2",
+                "outside every function (top level): it runs once, when the program starts - \
+             statement 3 of the 5 top-level statements of the program's own code (lines \
+             3-33)",
+                "the top-level lines round it:",
+                "3: Global $T = 1",
+                "... function SAVE, lines 4-27 ...",
+                "28: If $T Then",
+                ">    29: $T = 2",
+                "30: EndIf",
+                "... function AFTER, lines 31-32 ...",
+                "33: $T = 3",
+                "BLOCKS around the line, outermost first (each with its own line; `..` the \
+             line that closes it):",
+                "28  If $T Then                                                   .. 30",
+                "message: the top-level code reads no GUI message",
+            ],
+        );
+        assert!(
+            said("33").contains(
+                "BLOCKS around the line: none - no condition and no loop stands around it"
+            ),
+            "{}",
+            said("33")
+        );
+    }
+
+    /// The lines the audit named: the blocks inside a Case, a line in no
+    /// Select at all, and a line of the start-up code.
+    #[test]
+    fn blocks_in_the_real_original() {
+        let Some(cx) = crate::tests::real() else {
+            return;
+        };
+        let said = |line: &str| {
+            let mut out = String::new();
+            at(&cx, line, &mut out);
+            out
+        };
+        lines_in(
+            &said("69131"),
+            &[
+                "in CREATEDOCKLANDSGUI 68911-69253: Func CREATEDOCKLANDSGUI()",
+                "69071  While 1                                                      .. 69252",
+                "69091  Select                                                       .. 69251",
+                "69124      Case $NMSG = $GUI_EVENT_PRIMARYUP                        case 2 of 20, runs 69125-69142",
+                "69125  If $DRAGOBJ <> + -1 Then                                     .. 69141",
+                "69127  If IsArray($ACUR) Then                                       .. 69140",
+                "69128  For $Z = 0 To 19                                             .. 69139",
+                "69129  If $ACUR[4] = $BTDOCKLANDTRADERGOODS[$Z] Then                .. 69138",
+            ],
+        );
+        lines_in(
+            &said("73673"),
+            &[
+                "73605  While 1                                                      .. 73860",
+                "73645  Select                                                       .. 73859",
+                "73670      Case $NMSG = $BTCLONESKIN                                case 5 of 38, runs 73671-73693",
+                "73673  If $SGUID <> \"\" And $SNAME <> \"\" Then                        .. 73693   <- the line: it opens this block",
+            ],
+        );
+        lines_in(
+            &said("73805"),
+            &[
+                "73801      Case $NMSG = $BTSAVETRADE                                case 34 of 38, runs 73802-73818",
+                "73805  If StringLen($MODNAME) Then                                  .. 73818   <- the line: it opens this block",
+            ],
+        );
+        // In no Select: a plain If under the loop.
+        lines_in(
+            &said("77136"),
+            &[
+                "77050  While 1                                                      .. 77467",
+                "77132  If $IDHITLIST = GUICtrlGetHandle($CONNECTS) Then             .. 77209",
+                "77136  If $FROM <> \"\" And $TO <> \"\" Then                            .. 77169   <- the line: it opens this block",
+            ],
+        );
+        // A function that reads no message: the Else branch of an If.
+        lines_in(
+            &said("36173"),
+            &[
+                "36161  If $FE And Not $FOVERWRITE Then                              .. 36176",
+                "36172      Else                                                     branch 2 of 2, runs 36173-36175",
+            ],
+        );
+        lines_in(
+            &said("38234"),
+            &[
+                "outside every function (top level): it runs once, when the program starts - \
+                 statement 47 of the 1487 top-level statements of the program's own code (lines \
+                 38141-78572)",
+                "the top-level lines round it:",
+                "BLOCKS around the line: none - no condition and no loop stands around it",
+                "message: the top-level code reads no GUI message",
+            ],
         );
     }
 
