@@ -642,7 +642,21 @@ fn product_clone_export_matches_the_original_tool() {
 
     let expected = product_list_operations(original);
     assert_eq!(expected.len(), 21);
-    assert_eq!(product_list_operations(&exported), expected);
+    // The port writes one operation for neighbours that differ only in the GUID
+    // (`export/joined.rs`); taken apart again they are the operations of the original.
+    let apart: Vec<[String; 4]> = product_list_operations(&exported)
+        .into_iter()
+        .flat_map(|operation| {
+            let guids: Vec<String> = operation[1].split(',').map(str::to_owned).collect();
+            guids.into_iter().map(move |guid| {
+                let mut one = operation.clone();
+                one[1] = guid;
+                one
+            })
+        })
+        .collect();
+    assert_eq!(apart, expected);
+    assert!(exported.contains("GUID=\"502037,501959\""), "{exported}");
     let icon_line = "<IconFilename>data/modgraphics/icons/icon_beweis_getreide.png</IconFilename>";
     assert!(original.contains(icon_line));
     assert!(exported.contains(icon_line), "{exported}");
