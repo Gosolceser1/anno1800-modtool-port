@@ -16,8 +16,10 @@ use crate::translation::{CleanStringMode, clean_string};
 pub const ITEM_ANCHOR_GUID: &str = "191388";
 /// `UseProjectile` of the checkbox for flamethrowers
 const FLAMETHROWER: &str = "111134";
-/// `$G_ALLOCATIONS` (39103) without the trailing empty slot.
-pub const ALLOCATIONS: [&str; 13] = [
+/// `$G_ALLOCATIONS` (39103) without the trailing empty slot, in the spelling
+/// of the game: the original has `Airship`, which no object of the game has.
+/// `Pavilion` is the music pavilion; the list of the original misses it.
+pub const ALLOCATIONS: [&str; 14] = [
     "GuildHouse",
     "TownHall",
     "Lodge",
@@ -31,6 +33,7 @@ pub const ALLOCATIONS: [&str; 13] = [
     "SteamShip",
     "Warship",
     "DivingVessel",
+    "Pavilion",
 ];
 /// `$INFLUENCERNAMES` (39556)
 const INFLUENCER_NAMES: [&str; 4] = [

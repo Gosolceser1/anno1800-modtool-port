@@ -511,9 +511,12 @@ fn keep_warnings(home: &std::path::Path) {
     if !current.is_null() && current != windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE {
         return;
     }
-    if let Ok(file) = std::fs::File::create(home.join("warnings.log")) {
+    let log = home.join("warnings.log");
+    if let Ok(file) = std::fs::File::create(&log) {
         // The handle stays open until the program ends.
         unsafe { SetStdHandle(STD_ERROR_HANDLE, file.into_raw_handle().cast()) };
+        // Without a console nobody would see why the program ended.
+        crate::program::crash::tell_of_a_crash(log);
     }
 }
 
