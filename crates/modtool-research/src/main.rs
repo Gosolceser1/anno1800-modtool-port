@@ -8,6 +8,7 @@ macro_rules! w {
 
 mod au3;
 mod cmd;
+mod dump;
 mod flow;
 mod loops;
 mod modops;
@@ -32,8 +33,10 @@ modtool_research - look things up in the decompiled original and in the port
                            modtool_research callers MENUSUSING
   callees <NAME>         what it calls
                            modtool_research callees CREATEMOD
-  global <NAME>          a global: declaration, writers and readers by function
-                           modtool_research global G_BASEGUIDLOWEST
+  global <NAME>          a global: declaration, its value when it is a constant (an Enum
+                         member, a Const), writers and readers by function, and every
+                         hand-over to a ByRef parameter with what the called function does
+                           modtool_research global G_USEDGUIDS
   writes [FUNC]          where the original writes mod XML: <ModOp ...> in a string, a ModOp
                          node made with _XMLCREATECHILDWATTR, an attribute set on a ModOp;
                          with Type, GUID and Path as written
@@ -55,6 +58,10 @@ modtool_research - look things up in the decompiled original and in the port
   at <line>              the function around a line, how its loop reads the message, and
                          every Case of the Select/Switch blocks around the line, up to it
                            modtool_research at 74121
+  dump <functions|globals|calls|controls>
+                         what the tool knows as tab-separated lines without headers, to
+                         compare all of it with another reading in one run
+                           modtool_research dump globals
   source <file>          remember where the original is, for later runs
 
 options, before or after the command:
@@ -341,6 +348,7 @@ fn run(cx: &Ctx, command: &str, mut args: Vec<String>, out: &mut String) -> Resu
         "where" => cmd::where_(cx, &need(&args, "a text")?, out),
         "idle" => loops::idle(cx, args.first().map(String::as_str), out),
         "at" => loops::at(cx, &need(&args, "a line number")?, out),
+        "dump" => dump::dump(cx, &need(&args, &format!("one of: {}", dump::KINDS))?, out)?,
         other => {
             return Err(format!(
                 "unknown command `{other}`; see `modtool_research help`"

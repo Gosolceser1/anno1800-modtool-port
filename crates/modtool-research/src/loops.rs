@@ -3,10 +3,8 @@
 use std::collections::BTreeSet;
 use std::fmt::Write;
 
-use crate::au3::{Index, K, Stmt};
-use crate::flow::{
-    Block, Facts, Judge, Reach, Tri, Verdict, block_effect, block_end, blocks, closing,
-};
+use crate::au3::{Index, K, Stmt, closing};
+use crate::flow::{Block, Facts, Judge, Reach, Tri, Verdict, block_effect, block_end, blocks};
 use crate::{Ctx, clip};
 
 /// `$NAME` of a variable.
@@ -144,10 +142,14 @@ fn reach_lines(
         let hs = handers(j, f, p);
         let (stopped, open): (Vec<_>, Vec<_>) = hs.iter().partition(|(_, s)| s.is_some());
         out.push(format!(
-            "the message is parameter {} ({}); {} callers hand it in",
+            "the message is parameter {} ({}); {}",
             p + 1,
             var(ix, v),
-            hs.len()
+            if hs.len() == 1 {
+                "1 caller hands it in".to_string()
+            } else {
+                format!("{} callers hand it in", hs.len())
+            }
         ));
         let list = |v: &[&(usize, Option<usize>)]| {
             let mut s: Vec<String> = v.iter().take(max).map(|(c, _)| place(ix, *c)).collect();
@@ -184,14 +186,14 @@ fn reach_lines(
     // Only lines that do not use the message may leave: they are counted,
     // not listed.
     let only_others = r.leave.is_empty() && r.other_leaves > 0;
-    let others = format!(
-        "one of {} leaves first, under a condition without the message",
-        if r.other_leaves == 1 {
-            "1 line".to_string()
-        } else {
-            format!("{} lines", r.other_leaves)
-        }
-    );
+    let others = if r.other_leaves == 1 {
+        "1 line leaves first, under a condition without the message".to_string()
+    } else {
+        format!(
+            "one of {} lines leaves first, under a condition without the message",
+            r.other_leaves
+        )
+    };
     let star = if only_others {
         others.as_str()
     } else if all {
@@ -352,8 +354,12 @@ pub fn idle(cx: &Ctx, only: Option<&str>, out: &mut String) {
     }
     w!(
         out,
-        "{} Select/Switch blocks have a Case that is true when the message is 0 (nothing happened),",
-        found.len()
+        "{} a Case that is true when the message is 0 (nothing happened),",
+        if found.len() == 1 {
+            "1 Select/Switch block has".to_string()
+        } else {
+            format!("{} Select/Switch blocks have", found.len())
+        }
     );
     w!(
         out,
@@ -779,7 +785,7 @@ EndFunc
             "HELPER 23-31  Switch $M 25-29, 2 cases",
             "  27  case 2: Case $BTZERO",
             "         $BTZERO only ever 0 (1)",
-            "  the message is parameter 1 ($M); 1 callers hand it in",
+            "  the message is parameter 1 ($M); 1 caller hands it in",
             "    nothing sure stops message 0 before the call in 1: LOOP 8",
             "  inside this function message 0 gets here unless one of these leaves first:",
             "    24: If $M = $BTSAVE Then Return 1",
@@ -800,7 +806,7 @@ EndFunc
         // One function only.
         let mut out = String::new();
         idle(&cx, Some("quiet"), &mut out);
-        assert!(out.starts_with("1 Select/Switch blocks"));
+        assert!(out.starts_with("1 Select/Switch block has a Case"));
         assert!(!out.contains("HELPER"));
     }
 
@@ -845,7 +851,7 @@ EndFunc
         let mut out = String::new();
         at(&cx, "28", &mut out);
         let want = [
-            "the message is parameter 1 ($M); 1 callers hand it in",
+            "the message is parameter 1 ($M); 1 caller hands it in",
             "  nothing sure stops message 0 before the call in 1: LOOP 8",
             "inside this function message 0 gets here unless a line marked * leaves first:",
             "  * 24: If $M = $BTSAVE Then Return 1",

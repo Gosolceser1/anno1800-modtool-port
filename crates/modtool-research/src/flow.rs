@@ -9,7 +9,10 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::au3::{ASSIGN_OPS, Decl, Index, K, Param, Stmt, arg_ranges, params_of, writes_of};
+use crate::au3::{
+    ASSIGN_OPS, Decl, EnumVal, Index, K, Param, Stmt, arg_ranges, closing, enum_line, item_end,
+    number, params_of, signed_number, skip_index, writes_of,
+};
 
 /// What a global holds, over the whole file.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -70,28 +73,6 @@ enum Given {
     Other,
 }
 
-/// The value of a number token: `12`, `0.5`, `0x1F`.
-pub fn number(text: &str) -> Option<f64> {
-    if let Some(hex) = text.strip_prefix("0x").or_else(|| text.strip_prefix("0X")) {
-        return u64::from_str_radix(hex, 16).ok().map(|v| v as f64);
-    }
-    text.parse::<f64>().ok()
-}
-
-/// A number with its signs, as the decompiler writes it: `5`, `+ -1`.
-pub fn signed_number(st: &Stmt, a: usize, b: usize) -> Option<f64> {
-    let mut i = a;
-    let mut neg = false;
-    while i < b && st.toks[i].k == K::Op && matches!(st.t(i), "+" | "-") {
-        neg ^= st.t(i) == "-";
-        i += 1;
-    }
-    if i + 1 != b || st.toks[i].k != K::Num {
-        return None;
-    }
-    number(st.t(i)).map(|v| if neg { -v } else { v })
-}
-
 /// What the expression in the tokens `[a, b)` is, as a value given.
 fn given(st: &Stmt, a: usize, b: usize) -> Given {
     if a >= b {
@@ -123,67 +104,6 @@ fn given(st: &Stmt, a: usize, b: usize) -> Given {
     Given::Other
 }
 
-/// The token after the index groups `[..][..]` that start at `j`.
-pub fn skip_index(st: &Stmt, mut j: usize) -> usize {
-    let n = st.toks.len();
-    while st.is_op(j, "[") {
-        let mut depth = 0i32;
-        while j < n {
-            if st.toks[j].k == K::Op {
-                match st.t(j) {
-                    "[" | "(" => depth += 1,
-                    "]" | ")" => depth -= 1,
-                    _ => {}
-                }
-            }
-            j += 1;
-            if depth == 0 {
-                break;
-            }
-        }
-    }
-    j
-}
-
-/// Where the list item that starts at `from` ends: the next comma outside
-/// brackets, or the end of the statement.
-fn item_end(st: &Stmt, from: usize) -> usize {
-    let mut depth = 0i32;
-    for j in from..st.toks.len() {
-        if st.toks[j].k != K::Op {
-            continue;
-        }
-        match st.t(j) {
-            "(" | "[" => depth += 1,
-            ")" | "]" => depth -= 1,
-            "," if depth == 0 => return j,
-            _ => {}
-        }
-    }
-    st.toks.len()
-}
-
-/// The token of the bracket that closes the one at `open`.
-pub fn closing(st: &Stmt, open: usize) -> Option<usize> {
-    let mut depth = 0i32;
-    for j in open..st.toks.len() {
-        if st.toks[j].k != K::Op {
-            continue;
-        }
-        match st.t(j) {
-            "(" | "[" => depth += 1,
-            ")" | "]" => {
-                depth -= 1;
-                if depth == 0 {
-                    return Some(j);
-                }
-            }
-            _ => {}
-        }
-    }
-    None
-}
-
 /// One call of a function of the file.
 pub struct Call {
     pub stmt: u32,
@@ -212,6 +132,46 @@ pub struct Facts {
     msg_params: HashSet<(u32, usize)>,
     /// Statements that read a message into a variable.
     reads: HashSet<u32>,
+    /// For each global: the calls that hand it to a `ByRef` parameter.
+    handed: HashMap<u32, Vec<HandOver>>,
+    /// (function, parameter number) pairs the function writes, with where.
+    writes_param: HashMap<(u32, usize), ParamWrite>,
+}
+
+/// Where a function writes one of its `ByRef` parameters.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ParamWrite {
+    /// The first line of the function that assigns to it or ReDims it.
+    Here(u32),
+    /// The line that hands it on to a `ByRef` parameter that is written.
+    Through {
+        line: u32,
+        callee: u32,
+        param: usize,
+    },
+}
+
+/// What a function does with a `ByRef` parameter.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ByRefDoes {
+    /// It assigns to the parameter or to an element of it, ReDims it, or
+    /// hands it on `ByRef` to a function that does.
+    Writes,
+    Reads,
+    /// `Const ByRef`: it cannot write it.
+    Const,
+}
+
+/// One hand-over of a global to a `ByRef` parameter.
+#[derive(Clone, Copy, Debug)]
+pub struct HandOver {
+    pub var: u32,
+    /// The statement of the call.
+    pub stmt: u32,
+    pub callee: u32,
+    /// Which parameter, counted from 0.
+    pub param: u32,
+    pub does: ByRefDoes,
 }
 
 impl Facts {
@@ -233,6 +193,8 @@ impl Facts {
             msg: HashSet::new(),
             msg_params: HashSet::new(),
             reads: HashSet::new(),
+            handed: HashMap::new(),
+            writes_param: HashMap::new(),
         };
         fx.read_calls(ix);
         let local_writes = fx.read_values(ix);
@@ -243,6 +205,17 @@ impl Facts {
 
     pub fn global(&self, var: u32) -> Option<&Global> {
         self.globals.get(&var)
+    }
+
+    /// The calls that hand this global to a `ByRef` parameter, in file order.
+    pub fn handed(&self, var: u32) -> &[HandOver] {
+        self.handed.get(&var).map_or(&[], Vec::as_slice)
+    }
+
+    /// Where the function writes this parameter (counted from 0); None when
+    /// it does not.
+    pub fn writes_param(&self, func: u32, param: usize) -> Option<ParamWrite> {
+        self.writes_param.get(&(func, param)).copied()
     }
 
     /// Does this variable hold a GUI message in this function?
@@ -355,9 +328,10 @@ impl Facts {
     }
 
     /// What every line gives the globals. Returns the (function, variable)
-    /// pairs of local variables a function writes.
-    fn read_values(&mut self, ix: &Index) -> HashSet<(u32, u32)> {
-        let mut local_writes = HashSet::new();
+    /// pairs of local variables a function writes, each with the first line
+    /// that does.
+    fn read_values(&mut self, ix: &Index) -> HashMap<(u32, u32), u32> {
+        let mut local_writes = HashMap::new();
         for st in &ix.stmts {
             let ws = writes_of(st);
             let Some(&(first, _)) = ws.first() else {
@@ -365,22 +339,8 @@ impl Facts {
             };
             let n = st.toks.len();
             let is_for = first > 0 && st.is(first - 1, K::Ident, "FOR");
-            let is_enum = (0..first).any(|i| st.is(i, K::Ident, "ENUM"));
-            // `Enum Step *2 $A, $B`: how the next value comes from the last.
-            let mut step = (b'+', 1.0f64);
-            if let Some(s) = (0..first).find(|&i| st.is(i, K::Ident, "STEP")) {
-                let mut j = s + 1;
-                if j < first && st.toks[j].k == K::Op {
-                    step.0 = st.t(j).as_bytes()[0];
-                    j += 1;
-                }
-                if j < first && st.toks[j].k == K::Num {
-                    step.1 = number(st.t(j)).unwrap_or(1.0);
-                }
-            }
-            // The value an Enum counts from; None once it cannot be named.
-            let mut count: Option<f64> = None;
-            let mut counting = true;
+            // The members of an `Enum` line get the values it counts out.
+            let members = enum_line(st);
             for &(p, decl) in &ws {
                 let Some(var) = ix.find_var(st.t(p)) else {
                     continue;
@@ -409,29 +369,17 @@ impl Facts {
                 } else {
                     given(st, j + 1, end)
                 };
-                if is_enum {
-                    if has_value {
-                        count = signed_number(st, j + 1, end);
-                        counting = count.is_some();
-                    } else if counting {
-                        count = Some(match (count, step.0) {
-                            (None, b'*') => 1.0,
-                            (None, _) => 0.0,
-                            (Some(v), b'*') => v * step.1,
-                            (Some(v), b'-') => v - step.1,
-                            (Some(v), _) => v + step.1,
-                        });
-                    }
-                    g = match count {
-                        Some(v) if counting && v == 0.0 => Given::Zero,
-                        Some(_) if counting => Given::Number,
+                if let Some(e) = &members {
+                    g = match e.members.iter().find(|m| m.0 == p).map(|m| &m.1) {
+                        Some(EnumVal::Number(v)) if *v == 0.0 => Given::Zero,
+                        Some(EnumVal::Number(_)) => Given::Number,
                         _ => Given::Other,
                     };
                 }
                 match (global, st.func) {
                     (true, _) => self.give(var, st.line, st.func.is_none(), g),
                     (false, Some(f)) => {
-                        local_writes.insert((f, var));
+                        local_writes.entry((f, var)).or_insert(st.line);
                     }
                     _ => {}
                 }
@@ -440,23 +388,30 @@ impl Facts {
         local_writes
     }
 
-    /// A global handed to a `ByRef` parameter that the function writes gets
-    /// a value there.
+    /// Which `ByRef` parameters their function writes, and every hand-over
+    /// of a global to a `ByRef` parameter. A global handed to a parameter
+    /// that is written gets a value there.
     fn read_byref(
         &mut self,
         ix: &Index,
         param_vars: &[Vec<u32>],
-        local_writes: &HashSet<(u32, u32)>,
+        local_writes: &HashMap<(u32, u32), u32>,
     ) {
-        let mut may: HashSet<(u32, usize)> = HashSet::new();
+        // The function assigns to the parameter or to an element of it, or
+        // ReDims it. `Const ByRef` cannot be written.
+        let mut may: HashMap<(u32, usize), ParamWrite> = HashMap::new();
         for (f, ps) in self.params.iter().enumerate() {
             for (i, p) in ps.iter().enumerate() {
-                if p.byref && local_writes.contains(&(f as u32, param_vars[f][i])) {
-                    may.insert((f as u32, i));
+                if p.byref
+                    && !p.constant
+                    && let Some(&line) = local_writes.get(&(f as u32, param_vars[f][i]))
+                {
+                    may.insert((f as u32, i), ParamWrite::Here(line));
                 }
             }
         }
-        // A parameter handed on to a parameter that is written is written.
+        // A parameter handed on to a parameter that is written is written:
+        // followed until nothing changes.
         loop {
             let mut changed = false;
             for c in &self.calls {
@@ -464,15 +419,22 @@ impl Facts {
                     continue;
                 };
                 for (j, &var) in c.vars.iter().enumerate() {
-                    if var == u32::MAX || !may.contains(&(c.callee, j)) {
+                    if var == u32::MAX || !may.contains_key(&(c.callee, j)) {
                         continue;
                     }
                     let mine = (0..param_vars[g as usize].len()).find(|&i| {
-                        param_vars[g as usize][i] == var && self.params[g as usize][i].byref
+                        let p = &self.params[g as usize][i];
+                        param_vars[g as usize][i] == var && p.byref && !p.constant
                     });
                     if let Some(i) = mine
-                        && may.insert((g, i))
+                        && !may.contains_key(&(g, i))
                     {
+                        let through = ParamWrite::Through {
+                            line: ix.stmts[c.stmt as usize].line,
+                            callee: c.callee,
+                            param: j,
+                        };
+                        may.insert((g, i), through);
                         changed = true;
                     }
                 }
@@ -481,22 +443,44 @@ impl Facts {
                 break;
             }
         }
-        let mut given: Vec<(u32, u32, bool)> = Vec::new();
+        let mut handed: Vec<HandOver> = Vec::new();
         for c in &self.calls {
             let st = &ix.stmts[c.stmt as usize];
             for (j, &var) in c.vars.iter().enumerate() {
-                if var != u32::MAX
-                    && may.contains(&(c.callee, j))
-                    && ix.globals.contains(&var)
-                    && !ix.is_local_at(st.func, var, st.line)
+                let Some(p) = self.params[c.callee as usize].get(j) else {
+                    continue;
+                };
+                if var == u32::MAX
+                    || !p.byref
+                    || !ix.globals.contains(&var)
+                    || ix.is_local_at(st.func, var, st.line)
                 {
-                    given.push((var, st.line, st.func.is_none()));
+                    continue;
                 }
+                let does = if p.constant {
+                    ByRefDoes::Const
+                } else if may.contains_key(&(c.callee, j)) {
+                    ByRefDoes::Writes
+                } else {
+                    ByRefDoes::Reads
+                };
+                handed.push(HandOver {
+                    var,
+                    stmt: c.stmt,
+                    callee: c.callee,
+                    param: j as u32,
+                    does,
+                });
             }
         }
-        for (var, line, top) in given {
-            self.give(var, line, top, Given::Other);
+        for h in handed {
+            if h.does == ByRefDoes::Writes {
+                let st = &ix.stmts[h.stmt as usize];
+                self.give(h.var, st.line, st.func.is_none(), Given::Other);
+            }
+            self.handed.entry(h.var).or_default().push(h);
         }
+        self.writes_param = may;
     }
 
     fn read_messages(&mut self, ix: &Index, param_vars: &[Vec<u32>]) {

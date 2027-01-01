@@ -165,6 +165,8 @@ pub struct Param {
     /// The name in capitals, without `$`.
     pub name: String,
     pub byref: bool,
+    /// `Const`: the function cannot write it.
+    pub constant: bool,
     /// It has a default value: a caller may leave it out.
     pub optional: bool,
 }
@@ -176,6 +178,7 @@ pub fn params_of(text: &str) -> Vec<Param> {
     let mut depth = 0i32;
     let mut cur: Option<Param> = None;
     let mut byref = false;
+    let mut constant = false;
     for t in &toks {
         let s = &text[t.s as usize..t.e as usize];
         match t.k {
@@ -184,6 +187,7 @@ pub fn params_of(text: &str) -> Vec<Param> {
             K::Op if s == "," && depth == 0 => {
                 out.extend(cur.take());
                 byref = false;
+                constant = false;
             }
             K::Op if s == "=" && depth == 0 => {
                 if let Some(p) = cur.as_mut() {
@@ -193,10 +197,14 @@ pub fn params_of(text: &str) -> Vec<Param> {
             K::Ident if depth == 0 && cur.is_none() && s.eq_ignore_ascii_case("ByRef") => {
                 byref = true;
             }
+            K::Ident if depth == 0 && cur.is_none() && s.eq_ignore_ascii_case("Const") => {
+                constant = true;
+            }
             K::Var if depth == 0 && cur.is_none() => {
                 cur = Some(Param {
                     name: s[1..].to_ascii_uppercase(),
                     byref,
+                    constant,
                     optional: false,
                 });
             }
@@ -301,8 +309,12 @@ pub struct Index {
     pub locals: HashMap<(u32, u32), u32>,
     pub globals: HashSet<u32>,
     pub strings: Vec<StrLit>,
-    /// (variable, statement) where a GUI creation is assigned to a variable.
+    /// (variable, statement) where a GUI creation is assigned to a variable,
+    /// in statement order.
     pub gui: Vec<(u32, u32)>,
+    /// The functions of the file that give back a window or a control they
+    /// make, with what they make.
+    pub makers: HashMap<u32, Maker>,
     /// First line of the program's own code; before it stand the libraries.
     pub own_from: u32,
     /// `#OnAutoItStartRegister "NAME"` lines: (line, name).
@@ -439,6 +451,284 @@ pub fn writes_of(st: &Stmt) -> Vec<(usize, Decl)> {
     out
 }
 
+/// The value of a number token: `12`, `0.5`, `0x1F`.
+pub fn number(text: &str) -> Option<f64> {
+    if let Some(hex) = text.strip_prefix("0x").or_else(|| text.strip_prefix("0X")) {
+        return u64::from_str_radix(hex, 16).ok().map(|v| v as f64);
+    }
+    text.parse::<f64>().ok()
+}
+
+/// A number with its signs, as the decompiler writes it: `5`, `+ -1`.
+pub fn signed_number(st: &Stmt, a: usize, b: usize) -> Option<f64> {
+    let mut i = a;
+    let mut neg = false;
+    while i < b && st.toks[i].k == K::Op && matches!(st.t(i), "+" | "-") {
+        neg ^= st.t(i) == "-";
+        i += 1;
+    }
+    if i + 1 != b || st.toks[i].k != K::Num {
+        return None;
+    }
+    number(st.t(i)).map(|v| if neg { -v } else { v })
+}
+
+/// A number as text: whole numbers without a fraction.
+pub fn show_number(v: f64) -> String {
+    if v.fract() == 0.0 && v.abs() < 1e15 {
+        format!("{}", v as i64)
+    } else {
+        format!("{v}")
+    }
+}
+
+/// The token after the index groups `[..][..]` that start at `j`.
+pub fn skip_index(st: &Stmt, mut j: usize) -> usize {
+    let n = st.toks.len();
+    while st.is_op(j, "[") {
+        let mut depth = 0i32;
+        while j < n {
+            if st.toks[j].k == K::Op {
+                match st.t(j) {
+                    "[" | "(" => depth += 1,
+                    "]" | ")" => depth -= 1,
+                    _ => {}
+                }
+            }
+            j += 1;
+            if depth == 0 {
+                break;
+            }
+        }
+    }
+    j
+}
+
+/// Where the list item that starts at `from` ends: the next comma outside
+/// brackets, or the end of the statement.
+pub fn item_end(st: &Stmt, from: usize) -> usize {
+    let mut depth = 0i32;
+    for j in from..st.toks.len() {
+        if st.toks[j].k != K::Op {
+            continue;
+        }
+        match st.t(j) {
+            "(" | "[" => depth += 1,
+            ")" | "]" => depth -= 1,
+            "," if depth == 0 => return j,
+            _ => {}
+        }
+    }
+    st.toks.len()
+}
+
+/// The token of the bracket that closes the one at `open`.
+pub fn closing(st: &Stmt, open: usize) -> Option<usize> {
+    let mut depth = 0i32;
+    for j in open..st.toks.len() {
+        if st.toks[j].k != K::Op {
+            continue;
+        }
+        match st.t(j) {
+            "(" | "[" => depth += 1,
+            ")" | "]" => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(j);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The text of the tokens `[a, b)` as written.
+pub fn text_of(st: &Stmt, a: usize, b: usize) -> &str {
+    if a >= b || b > st.toks.len() {
+        return "";
+    }
+    &st.text[st.toks[a].s as usize..st.toks[b - 1].e as usize]
+}
+
+/// The value of a member of an `Enum` line.
+#[derive(Clone, Debug, PartialEq)]
+pub enum EnumVal {
+    Number(f64),
+    /// What the line gives as the start, and how many steps after it.
+    Expr {
+        base: String,
+        steps: u32,
+    },
+}
+
+/// One `Enum` line: its step, and each member with its value.
+pub struct EnumLine {
+    /// `+`, `-` or `*`, and by how much.
+    pub step: (u8, f64),
+    /// (token of the member, its value), in the order of the line.
+    pub members: Vec<(usize, EnumVal)>,
+}
+
+impl EnumLine {
+    pub fn show(&self, v: &EnumVal) -> String {
+        match v {
+            EnumVal::Number(n) => show_number(*n),
+            EnumVal::Expr { base, steps: 0 } => base.clone(),
+            EnumVal::Expr { base, steps } => {
+                let by = show_number(self.step.1 * f64::from(*steps));
+                match self.step.0 {
+                    b'*' => format!("{base}, {steps} steps of *{}", show_number(self.step.1)),
+                    b'-' => format!("{base} - {by}"),
+                    _ => format!("{base} + {by}"),
+                }
+            }
+        }
+    }
+}
+
+/// The members of an `Enum` line with their values; None for another line.
+/// The first member is 0 and each next one is one more; with `Step *n` the
+/// first is 1 and each next one is n times the last; a member with `= value`
+/// starts from there (AutoIt help, keyword Enum).
+pub fn enum_line(st: &Stmt) -> Option<EnumLine> {
+    let ws = writes_of(st);
+    let &(first, _) = ws.first()?;
+    if !(0..first).any(|i| st.is(i, K::Ident, "ENUM")) {
+        return None;
+    }
+    let mut step = (b'+', 1.0f64);
+    if let Some(s) = (0..first).find(|&i| st.is(i, K::Ident, "STEP")) {
+        let mut j = s + 1;
+        if j < first && st.toks[j].k == K::Op {
+            step.0 = st.t(j).as_bytes()[0];
+            j += 1;
+        }
+        if j < first && st.toks[j].k == K::Num {
+            step.1 = number(st.t(j)).unwrap_or(1.0);
+        }
+    }
+    let mut members = Vec::new();
+    let mut last: Option<EnumVal> = None;
+    for &(p, _) in &ws {
+        let val = if st.is_op(p + 1, "=") {
+            let end = item_end(st, p + 1);
+            match signed_number(st, p + 2, end) {
+                Some(v) => EnumVal::Number(v),
+                None => EnumVal::Expr {
+                    base: text_of(st, p + 2, end).to_string(),
+                    steps: 0,
+                },
+            }
+        } else {
+            match &last {
+                None => EnumVal::Number(if step.0 == b'*' { 1.0 } else { 0.0 }),
+                Some(EnumVal::Number(v)) => EnumVal::Number(match step.0 {
+                    b'*' => v * step.1,
+                    b'-' => v - step.1,
+                    _ => v + step.1,
+                }),
+                Some(EnumVal::Expr { base, steps }) => EnumVal::Expr {
+                    base: base.clone(),
+                    steps: steps + 1,
+                },
+            }
+        };
+        last = Some(val.clone());
+        members.push((p, val));
+    }
+    Some(EnumLine { step, members })
+}
+
+/// What a creating call makes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Maker {
+    /// `Button`, `Input` ...; `GUI` for a window.
+    pub kind: String,
+    /// Which argument of the call is the text of the control, counted from
+    /// 0; None when the kind has no text or it cannot be told.
+    pub text: Option<usize>,
+}
+
+/// The controls whose first argument is no text (AutoIt help, the
+/// GUICtrlCreate... pages).
+const NO_TEXT: &[&str] = &[
+    "TAB",
+    "PROGRESS",
+    "SLIDER",
+    "GRAPHIC",
+    "DUMMY",
+    "OBJ",
+    "UPDOWN",
+    "CONTEXTMENU",
+    "TREEVIEW",
+];
+
+/// What a built-in creating call makes: `GUICreate` a window,
+/// `GUICtrlCreate<Kind>` a control of that kind.
+pub fn builtin_maker(name: &str) -> Option<Maker> {
+    if name.eq_ignore_ascii_case("GUICreate") {
+        return Some(Maker {
+            kind: "GUI".to_string(),
+            text: Some(0),
+        });
+    }
+    let kind = name
+        .get(13..)
+        .filter(|k| !k.is_empty() && name[..13].eq_ignore_ascii_case("GUICtrlCreate"))?;
+    Some(Maker {
+        kind: kind.to_string(),
+        text: (!NO_TEXT.iter().any(|n| kind.eq_ignore_ascii_case(n))).then_some(0),
+    })
+}
+
+/// The token of `Return` in a statement that returns: at its start, or
+/// after the `Then` of a one-line `If`.
+pub fn return_at(st: &Stmt) -> Option<usize> {
+    if st.is(0, K::Ident, "RETURN") {
+        return Some(0);
+    }
+    if !st.is(0, K::Ident, "IF") {
+        return None;
+    }
+    let mut depth = 0i32;
+    for i in 1..st.toks.len() {
+        match st.toks[i].k {
+            K::Op => match st.t(i) {
+                "(" | "[" => depth += 1,
+                ")" | "]" => depth -= 1,
+                _ => {}
+            },
+            K::Ident if depth == 0 && st.t(i).eq_ignore_ascii_case("Then") => {
+                return st.is(i + 1, K::Ident, "RETURN").then_some(i + 1);
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Is the value in the tokens `[a, b)` nothing, a number, a text or a
+/// keyword such as `False`: a value that is no window and no control?
+fn plain_value(st: &Stmt, a: usize, b: usize) -> bool {
+    a >= b
+        || signed_number(st, a, b).is_some()
+        || (a + 1 == b
+            && (st.toks[a].k == K::Str
+                || ["FALSE", "TRUE", "NULL", "DEFAULT"]
+                    .iter()
+                    .any(|w| st.is(a, K::Ident, w))))
+}
+
+/// The token of the name when the tokens `[a, b)` are one call `NAME(..)`.
+fn whole_call(st: &Stmt, a: usize, b: usize) -> Option<usize> {
+    (b >= a + 3
+        && st.toks[a].k == K::Ident
+        && st.is_op(a + 1, "(")
+        && closing(st, a + 1) == Some(b - 1))
+    .then_some(a)
+}
+
 /// Is this name a GUI creation call (`GUICreate`, `GUICtrlCreate*`,
 /// `_GUICtrl*_Create`)?
 pub fn is_gui_create(upper: &str) -> bool {
@@ -486,11 +776,13 @@ impl Index {
             globals: HashSet::new(),
             strings: Vec::new(),
             gui: Vec::new(),
+            makers: HashMap::new(),
             own_from: 1,
             start_registers: Vec::new(),
         };
         ix.read_stmts();
         ix.read_uses();
+        ix.read_makers();
         ix.own_from = ix.guess_own_from();
         if numbered && first != usize::MAX {
             ix.own_from = ix.own_from.max(first as u32);
@@ -514,6 +806,155 @@ impl Index {
             Some(f) => &self.funcs[f as usize].name,
             None => "<top level>",
         }
+    }
+
+    /// What a call of this name makes: a built-in creating call, or a
+    /// function of the file that gives back what it makes.
+    pub fn maker(&self, name: &str) -> Option<Maker> {
+        builtin_maker(name).or_else(|| {
+            let f = self.func_by_name.get(&name.to_ascii_uppercase())?;
+            self.makers.get(f).cloned()
+        })
+    }
+
+    /// Which functions give back a window or a control they make: every
+    /// `Return` that gives more than a plain value gives a creation of the
+    /// same kind. Then the variables that take what such a function gives.
+    fn read_makers(&mut self) {
+        // The Return statements of each function: (statement, first token
+        // of the value).
+        let mut returns: Vec<Vec<(usize, usize)>> = vec![Vec::new(); self.funcs.len()];
+        for (si, st) in self.stmts.iter().enumerate() {
+            if let Some(f) = st.func
+                && let Some(r) = return_at(st)
+            {
+                returns[f as usize].push((si, r + 1));
+            }
+        }
+        // A function that returns what another maker gives is a maker:
+        // round after round until no new one is found.
+        loop {
+            let mut found = Vec::new();
+            for f in 0..self.funcs.len() as u32 {
+                if returns[f as usize].is_empty() || self.makers.contains_key(&f) {
+                    continue;
+                }
+                if let Some(m) = self.made_by(f, &returns[f as usize]) {
+                    found.push((f, m));
+                }
+            }
+            if found.is_empty() {
+                break;
+            }
+            self.makers.extend(found);
+        }
+        if self.makers.is_empty() {
+            return;
+        }
+        let known: HashSet<u32> = self.gui.iter().map(|g| g.1).collect();
+        let mut more: Vec<(u32, u32)> = Vec::new();
+        for c in &self.calls {
+            if c.kind != CallKind::Call || !self.makers.contains_key(&c.callee) {
+                continue;
+            }
+            let Some(si) = self.stmt_at(c.line) else {
+                continue;
+            };
+            let st = &self.stmts[si];
+            let Some(&(p, _)) = writes_of(st).first() else {
+                continue;
+            };
+            let j = skip_index(st, p + 1);
+            if st.is_op(j, "=")
+                && st.is(j + 1, K::Ident, &self.funcs[c.callee as usize].name)
+                && st.is_op(j + 2, "(")
+                && !known.contains(&(si as u32))
+                && let Some(var) = self.find_var(st.t(p))
+            {
+                more.push((var, si as u32));
+            }
+        }
+        self.gui.extend(more);
+        self.gui.sort_by_key(|g| g.1);
+        self.gui.dedup();
+    }
+
+    /// What function `f` gives back, when that is a window or a control.
+    fn made_by(&self, f: u32, returns: &[(usize, usize)]) -> Option<Maker> {
+        let (a, b) = self.body(f);
+        let params = params_of(&self.funcs[f as usize].params);
+        let mut out: Option<Maker> = None;
+        for &(si, from) in returns {
+            let st = &self.stmts[si];
+            let n = st.toks.len();
+            // The way out of a failure: nothing, a number, a text.
+            if plain_value(st, from, n) {
+                continue;
+            }
+            // The calls that make what this Return gives: (statement, name).
+            let mut calls: Vec<(usize, usize)> = Vec::new();
+            if from + 1 == n && st.toks[from].k == K::Var {
+                // `Return $RET`: every line of the function that gives the
+                // variable a value must give it a creation.
+                let var = self.find_var(st.t(from));
+                for k in a..b {
+                    let s = &self.stmts[k];
+                    for (p, _) in writes_of(s) {
+                        if self.find_var(s.t(p)) != var {
+                            continue;
+                        }
+                        if !s.is_op(p + 1, "=") {
+                            // `Local $RET` gives no value; `$RET[..] =`
+                            // and `$RET &=` give another kind of value.
+                            if s.toks.get(p + 1).is_none_or(|_| s.is_op(p + 1, ",")) {
+                                continue;
+                            }
+                            return None;
+                        }
+                        let end = item_end(s, p + 2);
+                        if plain_value(s, p + 2, end) {
+                            continue;
+                        }
+                        calls.push((k, whole_call(s, p + 2, end)?));
+                    }
+                }
+                if calls.is_empty() {
+                    return None;
+                }
+            } else {
+                calls.push((si, whole_call(st, from, n)?));
+            }
+            for (k, at) in calls {
+                let s = &self.stmts[k];
+                let made = self.maker(s.t(at))?;
+                // The text of the control: the parameter of this function
+                // that is handed on as the text.
+                let text = made
+                    .text
+                    .and_then(|t| arg_ranges(s, at).get(t).copied())
+                    .filter(|&(x, y)| x + 1 == y && s.toks[x].k == K::Var)
+                    .and_then(|(x, _)| {
+                        let name = &s.t(x)[1..];
+                        params
+                            .iter()
+                            .position(|q| q.name.eq_ignore_ascii_case(name))
+                    });
+                let new = Maker {
+                    kind: made.kind,
+                    text,
+                };
+                match &mut out {
+                    None => out = Some(new),
+                    Some(o) if o.kind == new.kind => {
+                        if o.text != new.text {
+                            o.text = None;
+                        }
+                    }
+                    _ => return None,
+                }
+            }
+        }
+        out
     }
 
     pub fn find_func(&self, name: &str) -> Option<u32> {
@@ -743,8 +1184,27 @@ impl Index {
                     K::Var => {
                         let var = self.var_id(st.t(i));
                         if is_decl {
-                            if let Some(f) = st.func {
-                                self.locals.entry((f, var)).or_insert(st.line);
+                            // The name of a parameter stands at the start of
+                            // its item; a name in a default value is read
+                            // there: `Func F($A, $B = $G_SIZE)`.
+                            let named = stack.len() == 1
+                                && i > 0
+                                && (st.is_op(i - 1, "(")
+                                    || st.is_op(i - 1, ",")
+                                    || st.is(i - 1, K::Ident, "BYREF")
+                                    || st.is(i - 1, K::Ident, "CONST"));
+                            if named {
+                                if let Some(f) = st.func {
+                                    self.locals.entry((f, var)).or_insert(st.line);
+                                }
+                            } else {
+                                self.refs.push(VarRef {
+                                    var,
+                                    line: st.line,
+                                    func: st.func,
+                                    write: false,
+                                    decl: Decl::None,
+                                });
                             }
                             continue;
                         }
@@ -1053,6 +1513,155 @@ EndFunc
         assert!(!ix.globals.contains(&ix.find_var("NEWLOCAL").unwrap()));
         // Parameters are local.
         assert!(!ix.globals.contains(&ix.find_var("A").unwrap()));
+    }
+
+    /// Six ways a line writes or declares a variable, and a call that
+    /// stands in a default value: each was checked against the real
+    /// original by an independent reading.
+    #[test]
+    fn six_ways_to_write_a_variable() {
+        let ix = Index::parse(concat!(
+            "Global $G_A, $G_ARR[3], $G_C\n",
+            "Func TRANSLATE($T)\n",
+            "Return $T\n",
+            "EndFunc\n",
+            "Func DEFSAVE($MSG = TRANSLATE(\"Saving...\"))\n",
+            "$G_ARR[1] = 5\n",
+            "If $MSG Then $G_A = 1\n",
+            "Global $G_NEW = 2\n",
+            "Dim $G_C = 3\n",
+            "Dim $NOTGLOBAL = 4\n",
+            "Static $S_COUNT = 0\n",
+            "EndFunc\n",
+            "Func OTHER()\n",
+            "$G_NEW = 7\n",
+            "$S_COUNT = 1\n",
+            "$NOTGLOBAL = 2\n",
+            "EndFunc\n",
+        ));
+        let v = |n: &str| ix.find_var(n).unwrap();
+        let f = |n: &str| ix.find_func(n);
+        let writes = |n: &str| -> Vec<(u32, Decl)> {
+            ix.refs
+                .iter()
+                .filter(|r| r.var == v(n) && r.write && ix.is_global_use(r))
+                .map(|r| (r.line, r.decl))
+                .collect()
+        };
+        // A call inside a default parameter value is a call by that function.
+        let c = ix.calls.iter().find(|c| c.line == 5).unwrap();
+        assert_eq!(
+            (c.callee, c.caller, c.kind),
+            (f("TRANSLATE").unwrap(), f("DEFSAVE"), CallKind::Call)
+        );
+        // 1. A write to an element of an array writes the array.
+        assert_eq!(writes("G_ARR"), [(1, Decl::Global), (6, Decl::None)]);
+        // 2. `If .. Then $X = ..` on one line writes.
+        assert_eq!(writes("G_A"), [(1, Decl::Global), (7, Decl::None)]);
+        // 3. `Global` inside a function makes a global; another function
+        // writes that global.
+        assert_eq!(writes("G_NEW"), [(8, Decl::Global), (14, Decl::None)]);
+        // 4. `Dim` inside a function takes the global when there is one ...
+        assert_eq!(writes("G_C"), [(1, Decl::Global), (9, Decl::Dim)]);
+        // 5. ... and makes a local when there is none.
+        assert!(!ix.globals.contains(&v("NOTGLOBAL")));
+        // 6. `Static` is a local of its function; the same name in another
+        // function is that function's own.
+        assert!(!ix.globals.contains(&v("S_COUNT")));
+        assert!(ix.is_local_at(f("DEFSAVE"), v("S_COUNT"), 11));
+        assert!(!ix.is_local_at(f("DEFSAVE"), v("S_COUNT"), 10));
+        // A parameter with a default value is a local from the Func line on.
+        assert!(ix.is_local_at(f("DEFSAVE"), v("MSG"), 5));
+    }
+
+    /// A global named in a default value is read there, and stays the
+    /// global inside the function; an earlier parameter named there is the
+    /// parameter.
+    #[test]
+    fn a_default_value_reads_the_global() {
+        let ix = Index::parse(concat!(
+            "Global $G_SIZE = 5, $G_LIST[3]\n",
+            "Func F($A, $B = $G_SIZE, ByRef $C = $G_LIST[0], $D = $A + G($G_SIZE, $A))\n",
+            "Return $G_SIZE + $B\n",
+            "EndFunc\n",
+            "Func G($X, $Y)\n",
+            "Return $X\n",
+            "EndFunc\n",
+        ));
+        let v = |n: &str| ix.find_var(n).unwrap();
+        let f = ix.find_func("F");
+        let reads = |n: &str| -> Vec<u32> {
+            ix.refs
+                .iter()
+                .filter(|r| r.var == v(n) && !r.write && ix.is_global_use(r))
+                .map(|r| r.line)
+                .collect()
+        };
+        assert_eq!(reads("G_SIZE"), [2, 2, 3]);
+        assert_eq!(reads("G_LIST"), [2]);
+        assert!(!ix.is_local_at(f, v("G_SIZE"), 3));
+        for p in ["A", "B", "C", "D"] {
+            assert!(ix.is_local_at(f, v(p), 2), "{p}");
+        }
+        // `$A` in the default value of `$D` is the parameter: one use, local.
+        let a: Vec<_> = ix.refs.iter().filter(|r| r.var == v("A")).collect();
+        assert_eq!(a.len(), 2);
+        assert!(a.iter().all(|r| !ix.is_global_use(r)));
+    }
+
+    #[test]
+    fn parameters_and_enum_values() {
+        let ps = params_of("$A, ByRef $B, Const ByRef $C, $D = F(1, 2), ByRef Const $E, $F = $A");
+        let got: Vec<(&str, bool, bool, bool)> = ps
+            .iter()
+            .map(|p| (p.name.as_str(), p.byref, p.constant, p.optional))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("A", false, false, false),
+                ("B", true, false, false),
+                ("C", true, true, false),
+                ("D", false, false, true),
+                ("E", true, true, false),
+                ("F", false, false, true),
+            ]
+        );
+        assert!(params_of("").is_empty());
+        let values = |line: &str| -> Vec<String> {
+            let ix = Index::parse(line);
+            let e = enum_line(&ix.stmts[0]).unwrap();
+            e.members.iter().map(|m| e.show(&m.1)).collect()
+        };
+        assert_eq!(values("Enum $A, $B, $C"), ["0", "1", "2"]);
+        assert_eq!(values("Global Enum $A = 1, $B, $C"), ["1", "2", "3"]);
+        assert_eq!(values("Enum Step *2 $A, $B, $C, $D"), ["1", "2", "4", "8"]);
+        assert_eq!(values("Enum Step +5 $A, $B"), ["0", "5"]);
+        assert_eq!(values("Enum Step -1 $A, $B"), ["0", "-1"]);
+        assert_eq!(
+            values("Enum $A, $B = 10, $C, $D = + -2, $E"),
+            ["0", "10", "11", "-2", "-1"]
+        );
+        // A start that is no number is shown as written.
+        assert_eq!(
+            values("Local Enum $I = $COUNT, $J, $K"),
+            ["$COUNT", "$COUNT + 1", "$COUNT + 2"]
+        );
+        let ix = Index::parse("Global $A = 1, $B\nFor $I = 0 To 5\n");
+        assert!(enum_line(&ix.stmts[0]).is_none());
+        // The arguments of a call, as token ranges.
+        let ix = Index::parse("$X = F($A, G(1, 2), $B[3]) + H()\n");
+        let st = &ix.stmts[0];
+        let texts: Vec<&str> = arg_ranges(st, 2)
+            .iter()
+            .map(|&(a, b)| text_of(st, a, b))
+            .collect();
+        assert_eq!(texts, ["$A", "G(1, 2)", "$B[3]"]);
+        let h = (0..st.toks.len())
+            .find(|&i| st.is(i, K::Ident, "H"))
+            .unwrap();
+        assert!(arg_ranges(st, h).is_empty());
+        assert_eq!(ix.stmt_at(1), Some(0));
     }
 
     #[test]

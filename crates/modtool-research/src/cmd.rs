@@ -3,8 +3,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
-use crate::au3::{CallKind, Decl, Func, Index, K, Stmt, is_gui_create, writes_of};
-use crate::flow::block_effect;
+use crate::au3::{
+    CallKind, Decl, Func, Index, K, Stmt, VarRef, enum_line, is_gui_create, item_end, show_number,
+    signed_number, skip_index, text_of, writes_of,
+};
+use crate::flow::{ByRefDoes, Facts, HandOver, ParamWrite, block_effect};
 use crate::modops::{self, ModOpRow, Trouble, kind_of};
 use crate::port::SrcFile;
 use crate::{Ctx, clip, find_ci, has_word_ci};
@@ -27,6 +30,15 @@ fn need_func<'a>(cx: &'a Ctx, name: &str, out: &mut String) -> Option<(u32, &'a 
         w!(out, "names holding it: {}", near.join(", "));
     }
     None
+}
+
+/// "1 line", "7 lines".
+pub fn count(n: usize, word: &str) -> String {
+    if n == 1 {
+        format!("1 {word}")
+    } else {
+        format!("{n} {word}s")
+    }
 }
 
 fn lines_list(lines: &[u32], max: usize) -> String {
@@ -78,18 +90,24 @@ fn print_hits(out: &mut String, files: &[SrcFile], hits: &[(u32, u32, &str)], ma
 }
 
 /// What a GUI creation call says: its text, place and size.
-fn gui_summary(st: &Stmt) -> String {
+fn gui_summary(ix: &Index, st: &Stmt) -> String {
     let Some(at) = (0..st.toks.len()).find(|&i| {
         st.toks[i].k == K::Ident
             && st.is_op(i + 1, "(")
-            && is_gui_create(&st.t(i).to_ascii_uppercase())
+            && (is_gui_create(&st.t(i).to_ascii_uppercase()) || ix.maker(st.t(i)).is_some())
     }) else {
         return String::new();
     };
     let name = st.t(at).to_ascii_uppercase();
     let a = Index::call_args(st, at);
     let g = |i: usize| a.get(i).map_or("?", String::as_str);
-    if name == "GUICREATE" {
+    if ix.func_by_name.contains_key(&name) {
+        // A function of the file: what it gives back, when that is known.
+        let makes = ix
+            .maker(st.t(at))
+            .map_or(String::new(), |m| format!("  [gives back a {}]", m.kind));
+        format!("{}({}){makes}", st.t(at), clip(&a.join(", "), 90))
+    } else if name == "GUICREATE" {
         format!(
             "{} title={} size={}x{} pos={},{}",
             st.t(at),
@@ -185,49 +203,19 @@ pub fn about(cx: &Ctx, word: &str, out: &mut String) {
         && ix.globals.contains(&v)
     {
         known = true;
-        let uses: Vec<_> = ix
-            .refs
-            .iter()
-            .filter(|r| r.var == v && ix.is_global_use(r))
-            .collect();
-        let mut decls: Vec<u32> = uses
-            .iter()
-            .filter(|r| r.decl == Decl::Global)
-            .map(|r| r.line)
-            .collect();
-        if decls.is_empty() {
-            decls = uses
-                .iter()
-                .filter(|r| r.write && r.func.is_none())
-                .map(|r| r.line)
-                .take(1)
-                .collect();
-        }
-        decls.dedup();
+        let refs = refs_of(ix, v);
+        let t = tally(ix, cx.facts(), v, &refs);
         w!(out, "GLOBAL ${}", ix.var_names[v as usize]);
-        for d in decls.iter().take(4) {
+        for d in t.decls.iter().take(4) {
             ranges.push((*d, *d));
-            w!(
-                out,
-                "  declared {d} in {}: {}",
-                ix.func_name_at(*d),
-                clip(&ix.lines[*d as usize], 110)
-            );
         }
-        let wr: Vec<_> = uses
-            .iter()
-            .filter(|r| r.write && r.decl != Decl::Global)
-            .collect();
-        let rd: Vec<_> = uses.iter().filter(|r| !r.write).collect();
-        let fw: BTreeSet<_> = wr.iter().map(|r| r.func).collect();
-        let fr: BTreeSet<_> = rd.iter().map(|r| r.func).collect();
+        kind_lines(ix, &t, out);
         w!(
             out,
-            "  written {} times in {} places, read {} times in {} places (`global {}`)",
-            wr.len(),
-            fw.len(),
-            rd.len(),
-            fr.len(),
+            "  written: {}; read: {} in {} (`global {}`)",
+            writers_line(ix, &t),
+            count(t.reader_lines(), "line"),
+            count(t.readers.len(), "place"),
             ix.var_names[v as usize]
         );
     } else if let Some(v) = ix.find_var(name) {
@@ -270,7 +258,7 @@ pub fn about(cx: &Ctx, word: &str, out: &mut String) {
                     "  {} in {}: {}",
                     st.line,
                     ix.func_name_at(st.line),
-                    gui_summary(st)
+                    gui_summary(ix, st)
                 );
             }
             more(out, 6.min(made.len()), made.len());
@@ -675,19 +663,43 @@ pub fn func(cx: &Ctx, name: &str, full: bool, out: &mut String) {
 
 // ------------------------------------------------------ callers, callees
 
+/// How often each function is named, by the kind of use: direct calls,
+/// by name (AdlibRegister, HotKeySet ...), as a value, and the same word as
+/// a text elsewhere. `only`: count for that function alone.
+pub fn call_tally(ix: &Index, only: Option<u32>) -> Vec<[u32; 4]> {
+    let mut t = vec![[0u32; 4]; ix.funcs.len()];
+    for c in &ix.calls {
+        if only.is_some_and(|f| f != c.callee) {
+            continue;
+        }
+        let k = match c.kind {
+            CallKind::Call => 0,
+            CallKind::ByName => 1,
+            CallKind::ByRef => 2,
+            CallKind::ByNameMaybe => 3,
+        };
+        t[c.callee as usize][k] += 1;
+    }
+    t
+}
+
 /// "12 calls, 1 by name, ... from 9 places" for one function.
 fn caller_counts(ix: &Index, fi: u32) -> String {
-    let sites: Vec<_> = ix.calls.iter().filter(|c| c.callee == fi).collect();
-    let count = |k: CallKind| sites.iter().filter(|c| c.kind == k).count();
-    let from: BTreeSet<_> = sites.iter().map(|c| c.caller).collect();
-    let mut s = format!("{} calls", count(CallKind::Call));
+    let t = call_tally(ix, Some(fi))[fi as usize];
+    let from: BTreeSet<_> = ix
+        .calls
+        .iter()
+        .filter(|c| c.callee == fi)
+        .map(|c| c.caller)
+        .collect();
+    let mut s = format!("{} calls", t[0]);
     for (k, what) in [
-        (CallKind::ByName, "by name"),
-        (CallKind::ByRef, "as a value"),
-        (CallKind::ByNameMaybe, "by name? (the same word as a text)"),
+        (1, "by name"),
+        (2, "as a value"),
+        (3, "by name? (the same word as a text)"),
     ] {
-        if count(k) > 0 {
-            let _ = write!(s, ", {} {what}", count(k));
+        if t[k] > 0 {
+            let _ = write!(s, ", {} {what}", t[k]);
         }
     }
     let _ = write!(s, ", from {} places", from.len());
@@ -783,6 +795,274 @@ pub fn callees(cx: &Ctx, name: &str, out: &mut String) {
 
 // --------------------------------------------------------------- global
 
+/// How a global is declared.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum GlobalKind {
+    Global,
+    Const,
+    Enum,
+    /// No declaring line: first written at the top level.
+    Implicit,
+}
+
+impl GlobalKind {
+    pub fn word(self) -> &'static str {
+        match self {
+            GlobalKind::Global => "global",
+            GlobalKind::Const => "const",
+            GlobalKind::Enum => "enum",
+            GlobalKind::Implicit => "implicit",
+        }
+    }
+}
+
+/// The uses of one global. `global`, `about` and `dump globals` all count
+/// with this.
+pub struct Tally<'a> {
+    /// The lines that declare it: `Global`, or `Enum`, `Const`, `Dim`,
+    /// `Local` at the top level.
+    pub decls: Vec<u32>,
+    pub kind: GlobalKind,
+    /// Its value when it is a constant: an Enum member, a `Const`, or a
+    /// global that gets a literal where it is declared and is never
+    /// written again.
+    pub value: Option<String>,
+    /// For an Enum member: its place in the line, and how many the line has.
+    pub member: Option<(usize, usize)>,
+    /// Per function the lines that write it: assignments, and hand-overs
+    /// to a `ByRef` parameter that the called function writes.
+    pub writers: Vec<(Option<u32>, Vec<u32>)>,
+    pub readers: Vec<(Option<u32>, Vec<u32>)>,
+    /// How many of the writer lines assign to it themselves.
+    pub direct: usize,
+    /// Every hand-over to a `ByRef` parameter.
+    pub handed: &'a [HandOver],
+    /// Functions in which the name is their own Local or parameter.
+    pub local_in: Vec<u32>,
+}
+
+impl Tally<'_> {
+    pub fn writer_lines(&self) -> usize {
+        self.writers.iter().map(|w| w.1.len()).sum()
+    }
+    pub fn reader_lines(&self) -> usize {
+        self.readers.iter().map(|w| w.1.len()).sum()
+    }
+    /// The lines that change it through a `ByRef` parameter.
+    pub fn byref_lines(&self, ix: &Index) -> Vec<u32> {
+        let mut lines: Vec<u32> = self
+            .handed
+            .iter()
+            .filter(|h| h.does == ByRefDoes::Writes)
+            .map(|h| ix.stmts[h.stmt as usize].line)
+            .collect();
+        lines.dedup();
+        lines
+    }
+}
+
+/// How the line declares the variable, and its value when it is a constant.
+fn decl_info(
+    ix: &Index,
+    var: u32,
+    line: u32,
+) -> (GlobalKind, Option<String>, Option<(usize, usize)>, bool) {
+    let none = (GlobalKind::Global, None, None, false);
+    let Some(st) = ix.stmt_at(line).map(|i| &ix.stmts[i]) else {
+        return none;
+    };
+    let ws = writes_of(st);
+    let Some(&(p, _)) = ws.iter().find(|(p, _)| ix.find_var(st.t(*p)) == Some(var)) else {
+        return none;
+    };
+    let first = ws[0].0;
+    if let Some(e) = enum_line(st)
+        && let Some(k) = e.members.iter().position(|m| m.0 == p)
+    {
+        return (
+            GlobalKind::Enum,
+            Some(e.show(&e.members[k].1)),
+            Some((k + 1, e.members.len())),
+            true,
+        );
+    }
+    let j = skip_index(st, p + 1);
+    let end = item_end(st, j);
+    let text = if st.is_op(j, "=") {
+        let shown = match signed_number(st, j + 1, end) {
+            Some(v) => show_number(v),
+            None => text_of(st, j + 1, end).to_string(),
+        };
+        Some(shown)
+    } else {
+        None
+    };
+    if (0..first).any(|i| st.is(i, K::Ident, "CONST")) {
+        return (GlobalKind::Const, text, None, true);
+    }
+    // A plain global: its first value counts as a value only when it is a
+    // literal (a number, a text, a keyword).
+    let literal = st.is_op(j, "=")
+        && (signed_number(st, j + 1, end).is_some()
+            || (j + 2 == end && matches!(st.toks[j + 1].k, K::Str | K::Ident)));
+    (GlobalKind::Global, text, None, literal)
+}
+
+/// Counts the uses of one global from all the places that name it.
+pub fn tally<'a>(ix: &Index, fx: &'a Facts, var: u32, refs: &[&VarRef]) -> Tally<'a> {
+    let mut t = Tally {
+        decls: Vec::new(),
+        kind: GlobalKind::Implicit,
+        value: None,
+        member: None,
+        writers: Vec::new(),
+        readers: Vec::new(),
+        direct: 0,
+        handed: fx.handed(var),
+        local_in: Vec::new(),
+    };
+    fn add(by: &mut Vec<(Option<u32>, Vec<u32>)>, func: Option<u32>, line: u32) {
+        match by.iter_mut().find(|b| b.0 == func) {
+            Some(b) => {
+                if !b.1.contains(&line) {
+                    b.1.push(line)
+                }
+            }
+            None => by.push((func, vec![line])),
+        }
+    }
+    for r in refs {
+        if !ix.is_global_use(r) {
+            if let Some(f) = r.func
+                && !t.local_in.contains(&f)
+            {
+                t.local_in.push(f);
+            }
+            continue;
+        }
+        // A declaration: `Global` anywhere; `Enum`, `Const`, `Dim`, `Local`
+        // at the top level (`ReDim` changes a variable that exists).
+        let declares = r.write
+            && (r.decl == Decl::Global
+                || (r.func.is_none()
+                    && r.decl != Decl::None
+                    && !ix
+                        .stmt_at(r.line)
+                        .is_some_and(|i| ix.stmts[i].is(0, K::Ident, "REDIM"))));
+        if declares {
+            if t.decls.last() != Some(&r.line) {
+                t.decls.push(r.line);
+            }
+        } else if r.write {
+            add(&mut t.writers, r.func, r.line);
+        } else {
+            add(&mut t.readers, r.func, r.line);
+        }
+    }
+    t.direct = t.writer_lines();
+    for h in t.handed.iter().filter(|h| h.does == ByRefDoes::Writes) {
+        let st = &ix.stmts[h.stmt as usize];
+        add(&mut t.writers, st.func, st.line);
+    }
+    for w in &mut t.writers {
+        w.1.sort_unstable();
+    }
+    t.writers.sort_by_key(|w| w.1[0]);
+    if let Some(&d) = t.decls.first() {
+        let (kind, value, member, constant) = decl_info(ix, var, d);
+        t.kind = kind;
+        t.member = member;
+        // A plain global is a constant only when nothing writes it again.
+        let fixed = constant
+            && (kind != GlobalKind::Global || (t.writers.is_empty() && t.decls.len() == 1));
+        t.value = if fixed { value } else { None };
+    }
+    t
+}
+
+/// All the places that name a variable, in file order.
+fn refs_of(ix: &Index, var: u32) -> Vec<&VarRef> {
+    ix.refs.iter().filter(|r| r.var == var).collect()
+}
+
+/// "7 lines in 5 places" with what came through a ByRef parameter.
+fn writers_line(ix: &Index, t: &Tally) -> String {
+    let total = t.writer_lines();
+    let byref = t.byref_lines(ix).len();
+    let mut s = format!(
+        "{} in {}",
+        count(total, "line"),
+        count(t.writers.len(), "place")
+    );
+    if byref > 0 && t.direct == 0 {
+        s.push_str(", all through a ByRef parameter");
+    } else if byref > 0 {
+        let _ = write!(s, ", {byref} of them through a ByRef parameter");
+    }
+    s
+}
+
+/// Where a function writes its `ByRef` parameter: the line that assigns to
+/// it, or the hand-overs that lead to that line.
+fn how_written(ix: &Index, fx: &Facts, func: u32, param: usize) -> String {
+    let mut s = String::new();
+    let (mut func, mut param) = (func, param);
+    for _ in 0..8 {
+        match fx.writes_param(func, param) {
+            Some(ParamWrite::Here(line)) => {
+                let _ = write!(s, "at {line}");
+                return s;
+            }
+            Some(ParamWrite::Through {
+                line,
+                callee,
+                param: p,
+            }) => {
+                let _ = write!(
+                    s,
+                    "hands it on at {line} to {}, which writes it ",
+                    ix.funcs[callee as usize].name
+                );
+                (func, param) = (callee, p);
+            }
+            None => break,
+        }
+    }
+    s.push_str("further on");
+    s
+}
+
+/// The lines of `global` that say what kind of global it is and its value.
+fn kind_lines(ix: &Index, t: &Tally, out: &mut String) {
+    if t.decls.is_empty() {
+        w!(out, "  no declaring line; first written at the top level");
+    }
+    for (k, d) in t.decls.iter().enumerate() {
+        let text = clip(&ix.lines[*d as usize], 120);
+        match (k, t.kind, t.member) {
+            (0, GlobalKind::Enum, Some((pos, of))) => {
+                w!(
+                    out,
+                    "  Enum member, declared {d}, value {} (position {pos} of {of} in: {text})",
+                    t.value.as_deref().unwrap_or("?")
+                );
+            }
+            _ => {
+                w!(out, "  declared {d} in {}: {text}", ix.func_name_at(*d));
+            }
+        }
+    }
+    match (t.kind, &t.value) {
+        (GlobalKind::Const, Some(v)) => {
+            w!(out, "  value: {v}  (a constant)");
+        }
+        (GlobalKind::Global, Some(v)) => {
+            w!(out, "  value: {v}  (no line writes it again)");
+        }
+        _ => {}
+    }
+}
+
 pub fn global(cx: &Ctx, name: &str, out: &mut String) {
     let ix = &cx.ix;
     let Some(v) = ix.find_var(name).filter(|v| ix.globals.contains(v)) else {
@@ -836,49 +1116,91 @@ pub fn global(cx: &Ctx, name: &str, out: &mut String) {
         }
         return;
     };
-    let uses: Vec<_> = ix
-        .refs
-        .iter()
-        .filter(|r| r.var == v && ix.is_global_use(r))
-        .collect();
+    let fx = cx.facts();
+    let refs = refs_of(ix, v);
+    let t = tally(ix, fx, v, &refs);
+    let max = cx.max.unwrap_or(20);
     w!(out, "GLOBAL ${}", ix.var_names[v as usize]);
-    let mut decls: Vec<u32> = uses
-        .iter()
-        .filter(|r| r.decl == Decl::Global)
-        .map(|r| r.line)
-        .collect();
-    decls.dedup();
-    if decls.is_empty() {
-        w!(out, "  no `Global` line; first written at the top level");
+    kind_lines(ix, &t, out);
+    let name_of = |f: &Option<u32>| f.map_or("<top level>", |f| ix.funcs[f as usize].name.as_str());
+    w!(out, "WRITERS: {}", writers_line(ix, &t));
+    for (f, lines) in &t.writers {
+        w!(out, "  {:<30} {}", name_of(f), lines_list(lines, max));
     }
-    for d in &decls {
+    if !t.handed.is_empty() {
+        let mut all: Vec<u32> = t
+            .handed
+            .iter()
+            .map(|h| ix.stmts[h.stmt as usize].line)
+            .collect();
+        all.dedup();
         w!(
             out,
-            "  declared {d} in {}: {}",
-            ix.func_name_at(*d),
-            clip(&ix.lines[*d as usize], 120)
+            "CHANGED THROUGH A ByRef PARAMETER: {} (of {} that hand it to a ByRef parameter)",
+            count(t.byref_lines(ix).len(), "line"),
+            all.len()
         );
-    }
-    for (title, write) in [("WRITERS", true), ("READERS", false)] {
-        let mut by: Vec<(Option<u32>, Vec<u32>)> = Vec::new();
-        for r in uses
-            .iter()
-            .filter(|r| r.write == write && !(write && r.decl == Decl::Global))
-        {
-            match by.iter_mut().find(|b| b.0 == r.func) {
-                Some(b) => {
-                    if b.1.last() != Some(&r.line) {
-                        b.1.push(r.line)
-                    }
+        let shown = cx.max.unwrap_or(60);
+        for h in t.handed.iter().take(shown) {
+            let st = &ix.stmts[h.stmt as usize];
+            let callee = &ix.funcs[h.callee as usize];
+            let p = &fx.params[h.callee as usize][h.param as usize];
+            let does = match h.does {
+                ByRefDoes::Writes => {
+                    format!(
+                        "writes it ({})",
+                        how_written(ix, fx, h.callee, h.param as usize)
+                    )
                 }
-                None => by.push((r.func, vec![r.line])),
-            }
+                ByRefDoes::Reads => "does not write it (a reader only)".to_string(),
+                ByRefDoes::Const => "Const ByRef: cannot write".to_string(),
+            };
+            w!(
+                out,
+                "  {:5}  {:<26} {} parameter {}: {}ByRef ${}  - {does}",
+                st.line,
+                ix.func_name_at(st.line),
+                callee.name,
+                h.param + 1,
+                if p.constant { "Const " } else { "" },
+                p.name
+            );
         }
-        let total: usize = by.iter().map(|b| b.1.len()).sum();
-        w!(out, "{title}: {total} lines in {} places", by.len());
-        for (f, lines) in &by {
-            let n = f.map_or("<top level>", |f| &ix.funcs[f as usize].name);
-            w!(out, "  {n:<30} {}", lines_list(lines, cx.max.unwrap_or(20)));
+        more(out, shown.min(t.handed.len()), t.handed.len());
+    }
+    w!(
+        out,
+        "READERS: {} in {}",
+        count(t.reader_lines(), "line"),
+        count(t.readers.len(), "place")
+    );
+    for (f, lines) in &t.readers {
+        w!(out, "  {:<30} {}", name_of(f), lines_list(lines, max));
+    }
+    if !t.local_in.is_empty() {
+        let names: Vec<&str> = t
+            .local_in
+            .iter()
+            .take(12)
+            .map(|f| ix.funcs[*f as usize].name.as_str())
+            .collect();
+        let tail = if t.local_in.len() > 12 { " ..." } else { "" };
+        if t.writers.is_empty() && t.readers.is_empty() {
+            w!(
+                out,
+                "every use of the name is a local: it is used in {}, in all of them as \
+                 their own Local or parameter ({}{tail})",
+                count(t.local_in.len(), "function"),
+                names.join(", ")
+            );
+        } else {
+            w!(
+                out,
+                "the name is also a Local or parameter of {}; their uses are not counted \
+                 here: {}{tail}",
+                count(t.local_in.len(), "function"),
+                names.join(", ")
+            );
         }
     }
 }
@@ -1415,6 +1737,169 @@ mod tests {
     use super::*;
 
     use crate::tests::ctx;
+
+    const BYREF: &str = r#"Global $LIST[1], $SEEN, $FIXED, $TWO
+Func ADD(ByRef $ARR, $V)
+ReDim $ARR[UBound($ARR) + 1]
+$ARR[UBound($ARR) - 1] = $V
+EndFunc
+Func LOOK(ByRef $ARR)
+Return UBound($ARR)
+EndFunc
+Func FIND(Const ByRef $ARR, $V)
+Return 0
+EndFunc
+Func OUTER(ByRef $A)
+INNER($A)
+EndFunc
+Func INNER(ByRef $B)
+$B = 5
+EndFunc
+Func USE()
+ADD($LIST, 1)
+LOOK($SEEN)
+FIND($FIXED, 2)
+OUTER($TWO)
+$X = FIND($LIST, 1)
+EndFunc
+"#;
+
+    fn said(cx: &Ctx, name: &str) -> String {
+        let mut out = String::new();
+        global(cx, name, &mut out);
+        out
+    }
+
+    #[test]
+    fn a_global_changed_through_a_byref_parameter_has_writers() {
+        let cx = ctx(BYREF);
+        // The function assigns to an element of the parameter and ReDims it.
+        let out = said(&cx, "LIST");
+        for want in [
+            "WRITERS: 1 line in 1 place, all through a ByRef parameter",
+            "  USE                            19",
+            "CHANGED THROUGH A ByRef PARAMETER: 1 line (of 2 that hand it to a ByRef parameter)",
+            "     19  USE                        ADD parameter 1: ByRef $ARR  - writes it (at 3)",
+            "     23  USE                        FIND parameter 1: Const ByRef $ARR  - Const ByRef: cannot write",
+            "READERS: 2 lines in 1 place",
+        ] {
+            assert!(out.contains(want), "missing `{want}` in:\n{out}");
+        }
+        // The function only reads the parameter: a reader, no writer.
+        let out = said(&cx, "SEEN");
+        for want in [
+            "WRITERS: 0 lines in 0 places",
+            "CHANGED THROUGH A ByRef PARAMETER: 0 lines (of 1 that hand it to a ByRef parameter)",
+            "LOOK parameter 1: ByRef $ARR  - does not write it (a reader only)",
+            "READERS: 1 line in 1 place",
+        ] {
+            assert!(out.contains(want), "missing `{want}` in:\n{out}");
+        }
+        // Const ByRef cannot be written.
+        let out = said(&cx, "FIXED");
+        assert!(out.contains("WRITERS: 0 lines in 0 places"), "{out}");
+        assert!(
+            out.contains("FIND parameter 1: Const ByRef $ARR  - Const ByRef: cannot write"),
+            "{out}"
+        );
+        // Handed on to a second function that writes it: two steps.
+        let out = said(&cx, "TWO");
+        assert!(
+            out.contains("WRITERS: 1 line in 1 place, all through a ByRef parameter"),
+            "{out}"
+        );
+        assert!(
+            out.contains(
+                "OUTER parameter 1: ByRef $A  - writes it (hands it on at 13 to INNER, which \
+                 writes it at 16)"
+            ),
+            "{out}"
+        );
+        // `idle` and `global` count with the same facts.
+        let fx = cx.facts();
+        let worth = |n: &str| fx.global(cx.ix.find_var(n).unwrap()).unwrap().worth;
+        use crate::flow::Worth;
+        assert_eq!(worth("LIST"), Worth::Live);
+        assert_eq!(worth("TWO"), Worth::Live);
+        assert_eq!(worth("SEEN"), Worth::Never);
+        assert_eq!(worth("FIXED"), Worth::Never);
+        let f = |n: &str| cx.ix.find_func(n).unwrap();
+        use crate::flow::ParamWrite;
+        assert_eq!(fx.writes_param(f("ADD"), 0), Some(ParamWrite::Here(3)));
+        assert_eq!(
+            fx.writes_param(f("OUTER"), 0),
+            Some(ParamWrite::Through {
+                line: 13,
+                callee: f("INNER"),
+                param: 0
+            })
+        );
+        assert_eq!(fx.writes_param(f("LOOK"), 0), None);
+        assert_eq!(fx.writes_param(f("FIND"), 0), None);
+        // A parameter by value is the function's own copy.
+        assert_eq!(fx.writes_param(f("ADD"), 1), None);
+    }
+
+    #[test]
+    fn global_says_the_value_of_a_constant() {
+        let cx = ctx(concat!(
+            "Enum $E_A, $E_B, $E_C\n",
+            "Global Enum Step *2 $F_A, $F_B, $F_C\n",
+            "Global Enum $H_A = 5, $H_B, $H_C = 20, $H_D\n",
+            "Global Const $C_CLOSE = + -3, $C_NAME = \"abc\"\n",
+            "Global $PLAIN = \"1400000000\", $LATER = 1, $ASSETS = 0\n",
+            "Func USE()\n",
+            "Local $ASSETS = $E_B\n",
+            "$LATER = $PLAIN & $C_NAME\n",
+            "EndFunc\n",
+            "Func OTHER($ASSETS)\n",
+            "Return $ASSETS\n",
+            "EndFunc\n",
+        ));
+        let out = said(&cx, "E_B");
+        assert!(
+            out.contains(
+                "  Enum member, declared 1, value 1 (position 2 of 3 in: Enum $E_A, $E_B, $E_C)"
+            ),
+            "{out}"
+        );
+        assert!(out.contains("WRITERS: 0 lines in 0 places"), "{out}");
+        assert!(out.contains("READERS: 1 line in 1 place"), "{out}");
+        // `Step *2` starts at 1 and doubles.
+        assert!(said(&cx, "F_A").contains("value 1 (position 1 of 3"));
+        assert!(said(&cx, "F_C").contains("value 4 (position 3 of 3"));
+        // A member with `= value` starts anew from there.
+        assert!(said(&cx, "H_B").contains("value 6 (position 2 of 4"));
+        assert!(said(&cx, "H_D").contains("value 21 (position 4 of 4"));
+        let out = said(&cx, "C_CLOSE");
+        assert!(out.contains("  value: -3  (a constant)"), "{out}");
+        assert!(said(&cx, "C_NAME").contains("  value: \"abc\"  (a constant)"));
+        let out = said(&cx, "PLAIN");
+        assert!(
+            out.contains("  value: \"1400000000\"  (no line writes it again)"),
+            "{out}"
+        );
+        // Written again: no constant.
+        assert!(!said(&cx, "LATER").contains("value:"));
+        // Every use of the name is a local of the same name.
+        let out = said(&cx, "ASSETS");
+        for want in [
+            "  declared 5 in <top level>: Global $PLAIN",
+            "  value: 0  (no line writes it again)",
+            "WRITERS: 0 lines in 0 places",
+            "READERS: 0 lines in 0 places",
+            "every use of the name is a local: it is used in 2 functions, in all of them as their own Local or parameter (USE, OTHER)",
+        ] {
+            assert!(out.contains(want), "missing `{want}` in:\n{out}");
+        }
+        // `about` counts the same way.
+        let mut out = String::new();
+        about(&cx, "E_B", &mut out);
+        assert!(
+            out.contains("  written: 0 lines in 0 places; read: 1 line in 1 place"),
+            "{out}"
+        );
+    }
 
     #[test]
     fn writes_table() {
