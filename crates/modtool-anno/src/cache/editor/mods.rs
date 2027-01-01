@@ -115,12 +115,7 @@ impl EditorCache {
             }
             directories.push((name, path));
         }
-        directories.sort_by(|left, right| {
-            left.0
-                .to_lowercase()
-                .cmp(&right.0.to_lowercase())
-                .then_with(|| left.0.cmp(&right.0))
-        });
+        directories.sort_by_cached_key(|(name, _)| modtool_core::files::windows_order_key(name));
         report.mods_scanned = directories.len();
 
         for (name, mod_dir) in directories {
@@ -203,7 +198,7 @@ impl EditorCache {
                     })
                     .filter(|(dir_name, _)| dir_name != "config")
                     .collect();
-                names.sort_by(|left, right| left.0.cmp(&right.0));
+                names.sort_by_cached_key(|(name, _)| modtool_core::files::windows_order_key(name));
                 for (dir_name, source) in names {
                     match SafeRelativePath::parse(&dir_name) {
                         Ok(safe) if safe.components().len() == 1 => {
@@ -241,5 +236,66 @@ impl EditorCache {
             });
         }
         report
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn write_empty_mod(mod_dir: &Path) {
+        let assets = mod_dir.join("data/config/export/main/asset/assets.xml");
+        fs::create_dir_all(assets.parent().unwrap()).unwrap();
+        fs::write(assets, "<ModOps></ModOps>").unwrap();
+    }
+
+    #[test]
+    fn add_external_mods_scans_mod_folders_in_windows_order() {
+        let temp = tempfile::tempdir().unwrap();
+        let mods_root = temp.path().join("mods");
+        let names = [
+            "mod_-m", "mod_1", "mod_a", "mod_B1", "mod_b10", "mod_b9", "mod_k", "mod__u",
+        ];
+        for name in names {
+            write_empty_mod(&mods_root.join(name));
+        }
+        let mut expected = names;
+        expected.sort_by_cached_key(|name| modtool_core::files::windows_order_key(name));
+        assert_eq!(expected, names, "test names are in Windows folder order");
+
+        let layout = CacheLayout::from_app_root(temp.path().join("app"));
+        let mut cache = EditorCache::new("english");
+        let mut log = BuildLog::default();
+        let report =
+            cache.add_external_mods(&mods_root, "ModTool: ", &layout, names.len(), &mut log);
+        assert_eq!(report.mods_scanned, names.len());
+        let actual: Vec<String> = log.mods.iter().map(|scan| scan.name.clone()).collect();
+        let expected: Vec<String> = names.iter().map(|name| (*name).to_owned()).collect();
+        assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn add_external_mods_lists_graphics_data_folders_in_windows_order() {
+        let temp = tempfile::tempdir().unwrap();
+        let mods_root = temp.path().join("mods");
+        let mod_dir = mods_root.join("GraphicsMod");
+        write_empty_mod(&mod_dir);
+        let names = ["-m", "1", "a", "B1", "b10", "b9", "k", "_u"];
+        for name in names {
+            fs::create_dir_all(mod_dir.join("data").join(name)).unwrap();
+        }
+        let mut expected = names;
+        expected.sort_by_cached_key(|name| modtool_core::files::windows_order_key(name));
+        assert_eq!(expected, names, "test names are in Windows folder order");
+
+        let layout = CacheLayout::from_app_root(temp.path().join("app"));
+        let mut cache = EditorCache::new("english");
+        let mut log = BuildLog::default();
+        let report = cache.add_external_mods(&mods_root, "ModTool: ", &layout, 1, &mut log);
+        assert_eq!(report.mods_integrated, 1);
+        assert_eq!(log.mods.len(), 1);
+        let actual = &log.mods[0].graphics_dirs;
+        let expected: Vec<String> = names.iter().map(|name| (*name).to_owned()).collect();
+        assert_eq!(actual, &expected);
     }
 }

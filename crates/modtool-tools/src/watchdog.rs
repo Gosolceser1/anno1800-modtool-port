@@ -118,6 +118,10 @@ fn has_visible_children(document: &Document, node: NodeId) -> bool {
         })
 }
 
+fn sort_copy_dirs(copy_dirs: &mut [(String, PathBuf)]) {
+    copy_dirs.sort_by_cached_key(|(name, _)| modtool_core::files::windows_order_key(name));
+}
+
 /// Build a package folder from the mods in `mods_dir` (C# `Compose`). A line is
 /// `<mod>*<type>`. Nothing is written when a mod cannot be read. Returns what
 /// was left out.
@@ -213,7 +217,7 @@ pub fn compose_package(
             }
             copy_dirs.push((dir_name, entry.path()));
         }
-        copy_dirs.sort_by(|left, right| left.0.cmp(&right.0));
+        sort_copy_dirs(&mut copy_dirs);
         let mut texts = Vec::with_capacity(COMPOSE_LANGUAGES.len());
         for language in COMPOSE_LANGUAGES {
             let texts_path = data_dir
@@ -353,6 +357,16 @@ mod tests {
 
     fn read(folder: &Path, file: &str) -> String {
         fs::read_to_string(folder.join(file)).expect(file)
+    }
+
+    #[test]
+    fn copy_dirs_follow_windows_folder_order() {
+        let mut copy_dirs: Vec<(String, PathBuf)> = ["-m", "1", "a", "B1", "b10", "b9", "k", "_u"]
+            .map(|name| (name.to_owned(), PathBuf::from(name)))
+            .to_vec();
+        sort_copy_dirs(&mut copy_dirs);
+        let names: Vec<_> = copy_dirs.iter().map(|(name, _)| name.as_str()).collect();
+        assert_eq!(names, ["-m", "1", "a", "B1", "b10", "b9", "k", "_u"]);
     }
 
     #[test]

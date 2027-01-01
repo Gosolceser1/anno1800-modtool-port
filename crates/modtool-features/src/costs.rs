@@ -689,7 +689,11 @@ pub fn resolve_default_template(
                 .unwrap_or(false)
         })
         .collect();
-    candidates.sort();
+    candidates.sort_by_cached_key(|path| {
+        modtool_core::files::windows_order_key(
+            &path.file_name().unwrap_or_default().to_string_lossy(),
+        )
+    });
     candidates
         .into_iter()
         .next()
@@ -803,5 +807,18 @@ mod tests {
         assert_eq!(inactive_amount("3"), "1");
         assert_eq!(inactive_amount("0"), "0");
         assert_eq!(inactive_amount("-3"), "-1");
+    }
+
+    #[test]
+    fn default_template_first_match_uses_windows_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let wanted = "DefaultT";
+        for name in ["a", "B1", "b10", "b9", "k", "_u"] {
+            fs::write(dir.path().join(format!("{wanted}{name}.xml")), b"<A/>").unwrap();
+        }
+        assert_eq!(
+            resolve_default_template(wanted, dir.path()).unwrap(),
+            dir.path().join(format!("{wanted}a.xml"))
+        );
     }
 }

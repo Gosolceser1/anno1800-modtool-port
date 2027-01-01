@@ -211,7 +211,7 @@ pub(super) fn read_dir_optional(directory: &Path) -> Result<Vec<(String, PathBuf
             entry.path(),
         ));
     }
-    result.sort_by(|a, b| a.0.cmp(&b.0));
+    result.sort_by_cached_key(|entry| modtool_core::files::windows_order_key(&entry.0));
     Ok(result)
 }
 
@@ -222,7 +222,11 @@ pub(super) fn xml_files_in(directory: &Path) -> Result<Vec<PathBuf>, TriggerErro
         .map(|(_, path)| path)
         .filter(|path| path.is_file())
         .collect();
-    files.sort();
+    files.sort_by_cached_key(|path| {
+        modtool_core::files::windows_order_key(
+            &path.file_name().unwrap_or_default().to_string_lossy(),
+        )
+    });
     Ok(files)
 }
 
@@ -740,5 +744,44 @@ pub(super) fn cache_amount_field(
             ));
             None
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn read_dir_optional_lists_names_in_windows_order() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["-m", "1", "a", "B1", "b10", "b9", "k", "_u"] {
+            std::fs::write(dir.path().join(name), b"").unwrap();
+        }
+        let names: Vec<String> = read_dir_optional(dir.path())
+            .unwrap()
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect();
+        assert_eq!(names, ["-m", "1", "a", "B1", "b10", "b9", "k", "_u"]);
+    }
+
+    #[test]
+    fn xml_files_in_lists_in_windows_order() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["-m", "1", "a", "B1", "b10", "b9", "k", "_u"] {
+            std::fs::write(dir.path().join(format!("{name}.xml")), b"").unwrap();
+        }
+        std::fs::write(dir.path().join("ignored.txt"), b"").unwrap();
+        let names: Vec<String> = xml_files_in(dir.path())
+            .unwrap()
+            .into_iter()
+            .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "-m.xml", "1.xml", "a.xml", "B1.xml", "b10.xml", "b9.xml", "k.xml", "_u.xml"
+            ]
+        );
     }
 }

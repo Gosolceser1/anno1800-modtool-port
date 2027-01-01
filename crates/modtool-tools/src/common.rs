@@ -576,14 +576,10 @@ pub fn find_prefixed_xml(dir: &Path, prefix: &str) -> Result<Vec<PathBuf>, Tools
             matches.push(entry.path());
         }
     }
-    matches.sort_by(|left, right| {
-        left.file_name()
-            .map(|name| name.to_string_lossy().to_ascii_lowercase())
-            .cmp(
-                &right
-                    .file_name()
-                    .map(|name| name.to_string_lossy().to_ascii_lowercase()),
-            )
+    matches.sort_by_cached_key(|path| {
+        modtool_core::files::windows_order_key(
+            &path.file_name().unwrap_or_default().to_string_lossy(),
+        )
     });
     Ok(matches)
 }
@@ -672,8 +668,16 @@ fn copy_tree_inner(
             files.push(entry.path());
         }
     }
-    files.sort_by_key(|path| path.file_name().map(|name| name.to_os_string()));
-    directories.sort_by_key(|path| path.file_name().map(|name| name.to_os_string()));
+    files.sort_by_cached_key(|path| {
+        modtool_core::files::windows_order_key(
+            &path.file_name().unwrap_or_default().to_string_lossy(),
+        )
+    });
+    directories.sort_by_cached_key(|path| {
+        modtool_core::files::windows_order_key(
+            &path.file_name().unwrap_or_default().to_string_lossy(),
+        )
+    });
 
     for file in files {
         let Some(name) = file.file_name() else {

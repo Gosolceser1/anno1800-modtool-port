@@ -100,7 +100,7 @@ pub(super) fn list_mod_folders(folder: &Path) -> Result<Vec<(String, PathBuf, Pa
             )
         })
         .collect();
-    mods.sort_by_key(|module| module.0.to_ascii_lowercase());
+    mods.sort_by_cached_key(|(name, _)| modtool_core::files::windows_order_key(name));
     Ok(mods
         .into_iter()
         .map(|(name, root)| {
@@ -136,7 +136,11 @@ pub(super) fn gui_texts_files(gui_dir: &Path) -> Vec<PathBuf> {
                 name.starts_with("texts_") && name.ends_with(".xml")
             })
             .collect();
-        extra.sort();
+        extra.sort_by_cached_key(|path| {
+            modtool_core::files::windows_order_key(
+                &path.file_name().unwrap_or_default().to_string_lossy(),
+            )
+        });
         for path in extra {
             if !found.iter().any(|existing| existing == &path) {
                 found.push(path);
@@ -176,5 +180,39 @@ mod tests {
         assert_eq!(is_sep_mod("_field_x"), Some("Farm Field"));
         assert_eq!(is_sep_mod("_my_mod"), None);
         assert_eq!(is_sep_mod("yard"), None);
+    }
+
+    #[test]
+    fn list_mod_folders_uses_windows_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let names = ["-m", "1", "a", "B1", "b10", "b9", "k", "_u"];
+        for name in names {
+            std::fs::create_dir_all(dir.path().join(name)).unwrap();
+        }
+        let actual: Vec<String> = list_mod_folders(dir.path())
+            .unwrap()
+            .into_iter()
+            .map(|(name, _, _)| name)
+            .collect();
+        let expected: Vec<String> = names.iter().map(|name| (*name).to_owned()).collect();
+        assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn gui_texts_files_lists_in_windows_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let names = ["-m", "1", "a", "B1", "b10", "b9", "k", "_u"];
+        for name in names {
+            std::fs::write(dir.path().join(format!("texts_{name}.xml")), b"<A/>").unwrap();
+        }
+        let actual: Vec<String> = gui_texts_files(dir.path())
+            .into_iter()
+            .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        let expected: Vec<String> = names
+            .iter()
+            .map(|name| format!("texts_{name}.xml"))
+            .collect();
+        assert_eq!(actual, expected);
     }
 }

@@ -27,8 +27,8 @@ pub struct CollectionFiles {
 /// mirroring the files `integrate` wrote into `_tAll` before `CreateCollection`
 /// ran.
 ///
-/// Files are sorted case-insensitively by name (NTFS enumeration order); the
-/// C# uses the raw filesystem order.
+/// Files are sorted in the order Windows keeps a folder in (NTFS enumeration
+/// order); the C# uses the raw filesystem order.
 pub fn create_collection(
     editor_files_dir: &Path,
     generated_mod_files: &[GeneratedModFile],
@@ -105,9 +105,9 @@ pub(super) fn collection_part(document: &Document) -> CollectionPart {
 /// Merge the files into the collection and menu documents. The last file of a
 /// name (case-insensitive) counts, exactly like the C# saving over the file.
 pub(super) fn join_collection(files: Vec<NamedPart>, log: &mut BuildLog) -> CollectionFiles {
-    let ordered: std::collections::BTreeMap<String, _> = files
+    let ordered: std::collections::BTreeMap<Vec<u16>, _> = files
         .into_iter()
-        .map(|(name, part)| (name.to_lowercase(), (name, part)))
+        .map(|(name, part)| (modtool_core::files::windows_order_key(&name), (name, part)))
         .collect();
     let mut result = CollectionFiles {
         collection_xml: "<ModOps>\r\n".to_owned(),
@@ -147,4 +147,54 @@ pub(super) fn join_collection(files: Vec<NamedPart>, log: &mut BuildLog) -> Coll
     result.collection_xml.push_str("</ModOps>");
     result.menus_xml.push_str("</ModOps>");
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn part(modop: &str) -> Result<CollectionPart, String> {
+        Ok(CollectionPart {
+            modops: vec![(modop.to_owned(), false)],
+        })
+    }
+
+    #[test]
+    fn join_collection_sorts_files_in_windows_folder_order() {
+        let names = [
+            "-m.xml", "1.xml", "a.xml", "B1.xml", "b10.xml", "b9.xml", "k.xml", "_u.xml",
+        ];
+        let mut expected = names;
+        expected.sort_by_cached_key(|name| modtool_core::files::windows_order_key(name));
+        assert_eq!(expected, names, "test names are in Windows folder order");
+
+        let files = names
+            .iter()
+            .map(|name| ((*name).to_owned(), part(name)))
+            .collect();
+        let mut log = BuildLog::default();
+        let result = join_collection(files, &mut log);
+        let actual: Vec<String> = result
+            .collection_xml
+            .lines()
+            .skip(1)
+            .filter(|line| line.starts_with("  "))
+            .map(|line| line.trim().to_owned())
+            .collect();
+        let expected: Vec<String> = names.iter().map(|name| (*name).to_owned()).collect();
+        assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn join_collection_keeps_the_last_case_insensitive_file() {
+        let files = vec![
+            ("Dup.xml".to_owned(), part("old")),
+            ("dup.xml".to_owned(), part("new")),
+        ];
+        let mut log = BuildLog::default();
+        let result = join_collection(files, &mut log);
+        assert_eq!(result.modop_count, 1);
+        assert!(result.collection_xml.contains("  new\r\n"));
+        assert!(!result.collection_xml.contains("  old"));
+    }
 }

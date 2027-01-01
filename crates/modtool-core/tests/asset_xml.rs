@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use modtool_core::asset_xml::{
     DiagnosticKind, Document, Encoding, EncodingPolicy, NodeKind, ParseLimits, ParseOptions,
-    XmlError,
+    XmlError, apply_source_edits,
 };
 
 // ---------------------------------------------------------------------------
@@ -1861,4 +1861,25 @@ fn source_spans_are_none_for_edited_and_unclosed_elements() {
     let root = tolerant.root_element().unwrap();
     let modop = tolerant.children_named(root, "ModOp").next().unwrap();
     assert_eq!(tolerant.element_source_span(modop), None);
+}
+
+#[test]
+fn apply_source_edits_takes_any_order_skips_overlaps_and_past_the_end() {
+    let edit = |start, end, text: &str| (start, end, text.to_owned());
+    // Given out of order: both edits apply at their own offsets.
+    assert_eq!(
+        apply_source_edits("abcdef", &[edit(4, 5, "X"), edit(1, 3, "Y")]),
+        "aYdXf"
+    );
+    // Overlapping: the second edit is skipped, the first stands.
+    assert_eq!(
+        apply_source_edits("abcdef", &[edit(1, 3, "Y"), edit(2, 4, "Z")]),
+        "aYdef"
+    );
+    // Past the end: skipped, the text before and after stays as it was.
+    assert_eq!(
+        apply_source_edits("abcdef", &[edit(4, 10, "Z"), edit(1, 2, "Y")]),
+        "aYcdef"
+    );
+    assert_eq!(apply_source_edits("abcdef", &[]), "abcdef");
 }

@@ -86,7 +86,7 @@ fn folders_starting_with(editor_files: &Path, start: &str) -> Vec<String> {
         .filter_map(|entry| entry.file_name().into_string().ok())
         .filter(|name| starts_with(name, start))
         .collect();
-    found.sort_by_key(|name| name.to_lowercase());
+    found.sort_by_cached_key(|name| modtool_core::files::windows_order_key(name));
     found
 }
 
@@ -388,6 +388,18 @@ mod tests {
         let path = editor_files.join(name);
         fs::create_dir_all(path.parent().expect("folder")).expect("folder");
         fs::write(path, text).expect("file");
+    }
+
+    #[test]
+    fn folders_starting_with_keeps_windows_folder_order() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        for name in ["-m", "1", "a", "B1", "b10", "b9", "k", "_u"] {
+            fs::create_dir_all(dir.path().join(name)).expect("folder");
+        }
+        assert_eq!(
+            folders_starting_with(dir.path(), ""),
+            ["-m", "1", "a", "B1", "b10", "b9", "k", "_u"]
+        );
     }
 
     #[test]

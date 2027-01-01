@@ -72,7 +72,9 @@ fn copy_all(
         }
     };
     let mut entries: Vec<_> = entries.flatten().collect();
-    entries.sort_by_key(|entry| entry.file_name());
+    entries.sort_by_cached_key(|entry| {
+        modtool_core::files::windows_order_key(&entry.file_name().to_string_lossy())
+    });
     for entry in entries {
         let path = entry.path();
         let Ok(file_type) = entry.file_type() else {
@@ -111,5 +113,48 @@ fn copy_all(
                 path: Some(path.clone()),
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    thread_local! {
+        static COPIED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    }
+
+    fn record(path: &Path) {
+        COPIED.with(|copied| {
+            copied
+                .borrow_mut()
+                .push(path.file_name().unwrap().to_string_lossy().into_owned());
+        });
+    }
+
+    #[test]
+    fn copy_tree_visits_entries_in_windows_folder_order() {
+        let temp = tempfile::tempdir().unwrap();
+        let source = temp.path().join("source");
+        let target = temp.path().join("target");
+        fs::create_dir_all(&source).unwrap();
+        let names = [
+            "-m.txt", "1.txt", "a.txt", "B1.txt", "b10.txt", "b9.txt", "k.txt", "_u.txt",
+        ];
+        for name in names {
+            fs::write(source.join(name), name).unwrap();
+        }
+        let mut expected = names;
+        expected.sort_by_cached_key(|name| modtool_core::files::windows_order_key(name));
+        assert_eq!(expected, names, "test names are in Windows folder order");
+
+        COPIED.with(|copied| copied.borrow_mut().clear());
+        let mut diagnostics = Vec::new();
+        let report = copy_tree(&source, &target, false, record, &mut diagnostics);
+        assert_eq!(report.files_copied, names.len());
+        let actual = COPIED.with(|copied| copied.borrow().clone());
+        let expected: Vec<String> = names.iter().map(|name| (*name).to_owned()).collect();
+        assert_eq!(actual, expected);
     }
 }

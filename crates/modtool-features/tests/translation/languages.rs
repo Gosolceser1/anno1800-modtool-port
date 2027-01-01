@@ -169,3 +169,31 @@ fn a_mod_gets_one_text_file_for_each_language_the_game_can_show() {
         );
     }
 }
+
+#[test]
+fn refresh_texts_visits_mod_folders_in_windows_order() {
+    let temp = scratch_dir();
+    let root = temp.path().join("mods");
+    let names = ["m-m", "m1", "ma", "mB1", "mb10", "mb9", "mk", "m_u"];
+    for name in names {
+        let gui = root.join(name).join("data/config/gui");
+        fs::create_dir_all(gui.join("texts_english.xml")).unwrap();
+    }
+    let mut dictionary = GameTextDictionary::new();
+    let report = refresh_texts(&mut dictionary, &root, &game_language("english"), false);
+    let visited: Vec<String> = report
+        .errors
+        .iter()
+        .map(|(path, _)| {
+            path.strip_prefix(&root)
+                .unwrap()
+                .components()
+                .next()
+                .unwrap()
+                .as_os_str()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    assert_eq!(visited, names);
+}

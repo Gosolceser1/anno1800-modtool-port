@@ -100,7 +100,7 @@ pub(super) fn is_link_or_reparse(metadata: &fs::Metadata) -> bool {
 /// The order in which Windows lists a folder (and `_FILELISTTOARRAY` with it):
 /// upper case letters are compared, so `_` comes after `Z`.
 pub(crate) fn sort_names(names: &mut [String]) {
-    names.sort_by_cached_key(|name| name.to_uppercase());
+    names.sort_by_cached_key(|name| modtool_core::files::windows_order_key(name));
 }
 
 /// Immediate directory names of `dir` in folder order, excluding
@@ -311,7 +311,9 @@ pub(crate) fn copy_dir_merge(
         .map_err(|error| io_error(source, error))?
         .filter_map(Result::ok)
         .collect();
-    entries.sort_by_key(|entry| entry.file_name());
+    entries.sort_by_cached_key(|entry| {
+        modtool_core::files::windows_order_key(&entry.file_name().to_string_lossy())
+    });
     let mut stats = CopyStats::default();
     for entry in entries {
         let path = entry.path();
@@ -343,4 +345,41 @@ pub struct ModMoveOutcome {
     /// An existing destination folder was removed first (explicit
     /// `overwrite`).
     pub replaced_existing: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn list_child_dirs_uses_windows_folder_order() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["-m", "1", "a", "B1", "b10", "b9", "k", "_u", "ß"] {
+            fs::create_dir(dir.path().join(name)).unwrap();
+        }
+        let names = list_child_dirs(dir.path());
+        assert_eq!(names, ["-m", "1", "a", "B1", "b10", "b9", "k", "_u", "ß"]);
+    }
+
+    #[test]
+    fn copy_dir_merge_visits_entries_in_windows_order() {
+        let temp = tempfile::tempdir().unwrap();
+        let source = temp.path().join("source");
+        let destination = temp.path().join("destination");
+        let names = ["-m", "1", "a", "B1", "b10", "b9", "k", "_u"];
+        fs::create_dir_all(&source).unwrap();
+        fs::create_dir_all(&destination).unwrap();
+        for name in names {
+            fs::create_dir(source.join(name)).unwrap();
+        }
+        for name in ["a", "B1", "b10", "b9", "k", "_u"] {
+            fs::write(destination.join(name), b"block").unwrap();
+        }
+        let error = copy_dir_merge(&source, &destination).unwrap_err();
+        let expected = destination.join("a");
+        match error {
+            ModManagerError::Io { path, .. } => assert_eq!(path, expected),
+            other => panic!("unexpected error: {other:?}"),
+        }
+    }
 }

@@ -287,7 +287,11 @@ fn docklands_release_texts(temp_dir: &Path, game_language: &GameLanguage) -> Opt
                 })
         })
         .collect();
-    candidates.sort();
+    candidates.sort_by_cached_key(|path| {
+        modtool_core::files::windows_order_key(
+            &path.file_name().unwrap_or_default().to_string_lossy(),
+        )
+    });
     candidates.into_iter().next()
 }
 
@@ -354,4 +358,22 @@ pub fn execute_release_unused_guids(
         cache_entries,
         registry: report.registry,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn docklands_release_texts_takes_first_file_in_windows_order() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path().join("Docklands/data/config/gui");
+        fs::create_dir_all(&dir).unwrap();
+        for name in ["texts_a.xml", "texts_B1.xml", "texts__u.xml"] {
+            fs::write(dir.join(name), "<TextExport/>").unwrap();
+        }
+        let chosen =
+            docklands_release_texts(temp.path(), &GameLanguage::new("german").unwrap()).unwrap();
+        assert_eq!(chosen, dir.join("texts_a.xml"));
+    }
 }

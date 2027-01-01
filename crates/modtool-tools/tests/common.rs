@@ -550,3 +550,79 @@ fn find_prefixed_xml_is_case_insensitive_and_sorted() {
     let error = find_prefixed_xml(&workspace.path("nope"), "").unwrap_err();
     assert!(matches!(error, ToolsError::MissingDirectory(_)));
 }
+
+#[test]
+fn find_prefixed_xml_lists_in_windows_order() {
+    let workspace = Workspace::new();
+    for name in ["-m", "1", "a", "B1", "b10", "b9", "k", "_u"] {
+        workspace.write(&format!("dir/{name}.xml"), "<a />");
+    }
+    let names: Vec<_> = find_prefixed_xml(&workspace.path("dir"), "")
+        .unwrap()
+        .into_iter()
+        .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "-m.xml", "1.xml", "a.xml", "B1.xml", "b10.xml", "b9.xml", "k.xml", "_u.xml"
+        ]
+    );
+}
+
+#[test]
+fn find_prefixed_xml_takes_first_match_in_windows_order() {
+    let workspace = Workspace::new();
+    workspace.write("dir/a.xml", "<a />");
+    workspace.write("dir/_u.xml", "<a />");
+    let first = find_prefixed_xml(&workspace.path("dir"), "")
+        .unwrap()
+        .into_iter()
+        .next()
+        .unwrap();
+    assert_eq!(first.file_name().unwrap(), "a.xml");
+}
+
+#[test]
+fn copy_tree_files_follow_windows_order() {
+    let workspace = Workspace::new();
+    for name in ["-m", "1", "a", "B1", "b10", "b9", "k", "_u"] {
+        workspace.write(&format!("src/{name}.txt"), name);
+    }
+    let report = copy_tree(&workspace.path("src"), &workspace.path("dst"), true, false).unwrap();
+    let names: Vec<_> = report
+        .log
+        .iter()
+        .map(|line| line.rsplit('\\').next().unwrap().to_owned())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "-m.txt", "1.txt", "a.txt", "B1.txt", "b10.txt", "b9.txt", "k.txt", "_u.txt"
+        ]
+    );
+}
+
+#[test]
+fn copy_tree_directories_follow_windows_order() {
+    let workspace = Workspace::new();
+    for name in ["-m", "1", "a", "B1", "b10", "b9", "k", "_u"] {
+        fs::create_dir_all(workspace.path(&format!("src/{name}"))).unwrap();
+    }
+    let dst = workspace.path("dst");
+    fs::create_dir_all(&dst).unwrap();
+    for name in ["a", "B1", "b10", "b9", "k", "_u"] {
+        fs::write(dst.join(name), b"block").unwrap();
+    }
+    let error = copy_tree(&workspace.path("src"), &dst, false, false).unwrap_err();
+    let expected = dst.join("a");
+    match error {
+        ToolsError::UnsafePath(message) => {
+            assert!(
+                message.contains(&expected.display().to_string()),
+                "{message}"
+            )
+        }
+        other => panic!("unexpected error: {other:?}"),
+    }
+}

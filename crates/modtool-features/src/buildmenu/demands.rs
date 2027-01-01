@@ -24,7 +24,11 @@ pub fn game_demands(editor_files: &Path) -> Result<Option<String>, BuildMenuErro
     if let Ok(entries) = fs::read_dir(editor_files.join("PopulationLevel7/org")) {
         let mut files: Vec<_> = entries.flatten().map(|entry| entry.path()).collect();
         files.retain(|path| path.extension().is_some_and(|ext| ext == "xml"));
-        files.sort();
+        files.sort_by_cached_key(|path| {
+            modtool_core::files::windows_order_key(
+                &path.file_name().unwrap_or_default().to_string_lossy(),
+            )
+        });
         for file in files {
             if let Ok(game) = Document::parse(&read_text_lossy(&file)?) {
                 populations.extend(operations(&game));
@@ -106,5 +110,30 @@ mod tests {
         assert!(!text.contains("old"));
         let places = ["game", "kept", "new"].map(|product| text.find(product).unwrap());
         assert!(places.is_sorted());
+    }
+
+    #[test]
+    fn demands_files_are_merged_in_windows_order() {
+        let folder = tempfile::tempdir().unwrap();
+        let files = folder.path();
+        fs::create_dir_all(files.join("Population")).unwrap();
+        fs::write(files.join(DEMANDS_RELATIVE_PATH), "<ModOps></ModOps>").unwrap();
+        let org = files.join("PopulationLevel7/org");
+        fs::create_dir_all(&org).unwrap();
+        let names = ["-m", "1", "a", "B1", "b10", "b9", "k", "_u"];
+        for (index, name) in names.iter().enumerate() {
+            let guid = format!("15000000{:02}", index + 1);
+            let text = format!(
+                "<ModOps><ModOp GUID=\"{guid}\"><Asset><Values><Standard><GUID>{guid}</GUID></Standard><P>{name}</P></Values></Asset></ModOp></ModOps>"
+            );
+            fs::write(org.join(format!("{name}.xml")), text).unwrap();
+        }
+        let output = game_demands(files).unwrap().unwrap();
+        let products: Vec<&str> = output
+            .split("<P>")
+            .skip(1)
+            .filter_map(|part| part.split("</P>").next())
+            .collect();
+        assert_eq!(products, names);
     }
 }

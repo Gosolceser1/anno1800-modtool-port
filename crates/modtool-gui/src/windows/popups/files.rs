@@ -107,7 +107,7 @@ impl FileWindow {
             })
             .filter_map(|path| Some(path.file_name()?.to_str()?.to_owned()))
             .collect();
-        names.sort_by_key(|name| name.to_lowercase());
+        names.sort_by_cached_key(|name| modtool_core::files::windows_order_key(name));
         for name in names {
             self.form.listview_add_row(LIST, &[name]);
         }
@@ -174,6 +174,30 @@ impl ToolDialog for FileWindow {
 mod tests {
     use super::*;
     use crate::test_drive::{Drive, ESCAPE};
+
+    #[test]
+    fn file_dialog_lists_files_in_windows_order() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let names = [
+            "-m.wsp", "1.wsp", "a.wsp", "B1.wsp", "b10.wsp", "b9.wsp", "k.wsp", "_u.wsp",
+        ];
+        for name in names {
+            std::fs::write(dir.path().join(name), "").expect("write");
+        }
+        let window = FileWindow::open(
+            std::ptr::null_mut(),
+            Lang::English,
+            &Resources::default(),
+            "Save workspace",
+            dir.path(),
+            "wsp",
+        )
+        .expect("window");
+        let rows: Vec<String> = (0..window.form.listview_count(LIST))
+            .map(|row| window.form.listview_cell(LIST, row, 0))
+            .collect();
+        assert_eq!(rows, names);
+    }
 
     #[test]
     fn a_file_is_chosen_typed_or_deleted() {

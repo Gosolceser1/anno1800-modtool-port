@@ -287,7 +287,9 @@ pub(super) fn list_mod_files(root: &Path) -> Result<Vec<String>, ExportError> {
         let mut entries: Vec<_> = entries
             .collect::<Result<Vec<_>, _>>()
             .map_err(|error| io_error(&dir, error))?;
-        entries.sort_by_key(|entry| entry.file_name());
+        entries.sort_by_cached_key(|entry| {
+            modtool_core::files::windows_order_key(&entry.file_name().to_string_lossy())
+        });
         for entry in entries {
             let file_type = entry
                 .file_type()
@@ -301,7 +303,7 @@ pub(super) fn list_mod_files(root: &Path) -> Result<Vec<String>, ExportError> {
             }
         }
     }
-    files.sort();
+    files.sort_by_cached_key(|file| modtool_core::files::windows_order_key(file));
     Ok(files)
 }
 
@@ -620,4 +622,20 @@ pub fn build_mod(request: &ExportRequest) -> Result<ExportResult, ExportError> {
         duplicate_guids,
         created: true,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn list_mod_files_lists_in_windows_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let names = ["-m", "1", "a", "B1", "b10", "b9", "k", "_u"];
+        for name in names {
+            fs::write(dir.path().join(name), b"x").unwrap();
+        }
+        let expected: Vec<String> = names.iter().map(|name| (*name).to_owned()).collect();
+        assert_eq!(list_mod_files(dir.path()).unwrap(), expected);
+    }
 }

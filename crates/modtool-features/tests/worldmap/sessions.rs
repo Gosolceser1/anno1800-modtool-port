@@ -5,6 +5,24 @@ use super::*;
 // ---------------------------------------------------------------------------
 
 #[test]
+fn new_session_fill_lists_layouts_in_windows_order() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let layout = WorldMapLayout::new(temp.path().join("game"), temp.path());
+    let dir = layout
+        .res_sessions_dir()
+        .join(SessionRegion::Moderate.dir_name());
+    fs::create_dir_all(&dir).unwrap();
+    for name in ["-m", "1", "a", "B1", "b10", "b9", "k", "_u"] {
+        fs::write(dir.join(format!("{name}.a7tinfo")), b"").unwrap();
+    }
+    fs::write(dir.join("Moderate.a7tinfo"), b"").unwrap();
+    assert_eq!(
+        new_session_fill(&layout, SessionRegion::Moderate).expect("layouts"),
+        ["-m", "1", "a", "B1", "b10", "b9", "k", "_u"]
+    );
+}
+
+#[test]
 fn session_names_layouts_and_dialog_follow_getsessionname() {
     let Some((_temp, layout)) = real_layout() else {
         eprintln!("skipping session-name test: bundled res/Sessions not present");

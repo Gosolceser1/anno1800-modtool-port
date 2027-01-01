@@ -248,6 +248,22 @@ pub fn read(path: &Path) -> Result<Vec<u8>, String> {
     }
 }
 
+/// The order Windows keeps a folder in (NTFS), the same as
+/// `modtool_core::files::windows_order_key`.
+fn windows_order_key(name: &str) -> Vec<u16> {
+    let mut key = Vec::with_capacity(name.len());
+    let mut units = [0u16; 2];
+    for letter in name.chars() {
+        let mut capitals = letter.to_uppercase();
+        let capital = match (capitals.next(), capitals.next()) {
+            (Some(capital), None) if capital.len_utf16() == 1 && letter.len_utf16() == 1 => capital,
+            _ => letter,
+        };
+        key.extend_from_slice(capital.encode_utf16(&mut units));
+    }
+    key
+}
+
 /// What is in a *folder*, by name.
 pub fn sorted(folder: &Path) -> Result<Vec<PathBuf>, String> {
     let told = |why: String| format!("{}: {why}", folder.display());
@@ -263,7 +279,9 @@ pub fn sorted(folder: &Path) -> Result<Vec<PathBuf>, String> {
             all.flatten().map(|own| own.path()).collect()
         }
     };
-    all.sort();
+    all.sort_by_cached_key(|path| {
+        windows_order_key(&path.file_name().unwrap_or_default().to_string_lossy())
+    });
     Ok(all)
 }
 
@@ -371,7 +389,7 @@ pub(crate) mod tests {
         assert!(is_dir(&own.0) && is_dir(&root) && is_dir(&root.join("maps")));
         assert!(!is_dir(&root.join("Data/A.cfg")) && is_file(&root.join("data/a.CFG")));
         assert_eq!(sorted(&own.0).unwrap(), std::slice::from_ref(&root));
-        assert_eq!(sorted(&root).unwrap(), ["Data", "b.txt", "maps"].map(|own| root.join(own)));
+        assert_eq!(sorted(&root).unwrap(), ["b.txt", "Data", "maps"].map(|own| root.join(own)));
         assert_eq!(read(&root.join("Data/../data/a.cfg")).unwrap(), b"one");
         // 2026-12-29T13:14:16Z
         assert_eq!(about(&root.join("b.txt")), Some((3, 1_798_550_056)));
@@ -409,6 +427,24 @@ pub(crate) mod tests {
         let own = place("other", &other);
         assert_eq!(read(&own.0.join("a.cfg")).unwrap_err(), "it is damaged");
         assert!(read(&own.0.join("b.cfg")).is_err());
+    }
+
+    #[test]
+    fn sorted_lists_a_folder_in_windows_order() {
+        let dir = std::env::temp_dir().join(format!("anno-order-{}", std::process::id()));
+        _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let names = ["-m", "1", "a", "B1", "b10", "b9", "k", "_u"];
+        for name in names {
+            fs::write(dir.join(name), b"x").unwrap();
+        }
+        let listed: Vec<String> = sorted(&dir)
+            .unwrap()
+            .into_iter()
+            .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        _ = fs::remove_dir_all(&dir);
+        assert_eq!(listed, names);
     }
 
     #[test]

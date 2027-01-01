@@ -4,8 +4,8 @@ use super::*;
 
 /// The map layout names offered by `NEWSESSIONFILL` (source 77867–77878):
 /// every `*.a7tinfo` in `res/Sessions/<Region>` whose stem is not the region's
-/// own `<Region>.a7tinfo`, sorted case-insensitively. A missing region folder
-/// yields an empty list.
+/// own `<Region>.a7tinfo`, in the order Windows keeps the folder. A missing
+/// region folder yields an empty list.
 pub fn new_session_fill(
     layout: &WorldMapLayout,
     region: SessionRegion,
@@ -35,7 +35,7 @@ pub fn new_session_fill(
         let original_stem = &name[..name.len() - ".a7tinfo".len()];
         layouts.push(original_stem.to_owned());
     }
-    layouts.sort_by_key(|name| name.to_ascii_lowercase());
+    layouts.sort_by_cached_key(|name| modtool_core::files::windows_order_key(name));
     Ok(layouts)
 }
 

@@ -161,11 +161,40 @@ fn local_install_report(path: &Path) -> Result<Value> {
             );
         }
     }
-    rdas.sort();
+    rdas.sort_by_cached_key(|name| modtool_core::files::windows_order_key(name));
     Ok(json!({
         "game_root": path.display().to_string(),
         "maindata": maindata.display().to_string(),
         "rda_count": rdas.len(),
         "rda_files": rdas,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn local_install_report_lists_rda_files_in_windows_order() {
+        let temp = tempfile::tempdir().unwrap();
+        let names = [
+            "-m.rda", "1.rda", "a.rda", "B1.rda", "b10.rda", "b9.rda", "k.rda", "_u.rda",
+        ];
+        for name in names {
+            fs::write(temp.path().join(name), b"").unwrap();
+        }
+        let mut expected = names;
+        expected.sort_by_cached_key(|name| modtool_core::files::windows_order_key(name));
+        assert_eq!(expected, names, "test names are in Windows folder order");
+
+        let report = local_install_report(temp.path()).unwrap();
+        let actual: Vec<String> = report["rda_files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|value| value.as_str().unwrap().to_owned())
+            .collect();
+        let expected: Vec<String> = names.iter().map(|name| (*name).to_owned()).collect();
+        assert_eq!(actual, expected);
+    }
 }

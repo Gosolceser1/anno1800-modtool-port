@@ -436,6 +436,61 @@ fn guildhouse_culture_and_shipyard() {
     assert!(!below(&doc, &["Values", "LogisticNode"]).contains("PathLayers"));
 }
 
+/// The hidden Public panel never sets the scope or a category other than
+/// "none"; saving another value must leave them as the game wrote them.
+#[test]
+fn public_building_keeps_its_scope_and_plain_category() {
+    let mut wharf = document(
+        "DocklandMain",
+        "<ItemContainer><SocketCount>3</SocketCount><SocketAllocation>RadiusBuilding;HarborOffice;Dockland</SocketAllocation><SocketScope>Radius</SocketScope><SocketScopeRadius>30</SocketScopeRadius><SocketScopeRadiusOverlapCategory>HarborOffice</SocketScopeRadiusOverlapCategory><UnsocketSound>247106</UnsocketSound></ItemContainer>",
+    );
+    let mut model = load(&wharf);
+    assert_eq!(model.full_distance, "30");
+    model.full_distance = "35".to_owned();
+    let container = saved(&mut wharf, &model, &["Values", "ItemContainer"]);
+    assert!(
+        container.contains("<SocketScope>Radius</SocketScope>"),
+        "{container}"
+    );
+    assert!(
+        container.contains(
+            "<SocketScopeRadiusOverlapCategory>HarborOffice</SocketScopeRadiusOverlapCategory>"
+        ),
+        "{container}"
+    );
+    assert!(
+        container.contains("<SocketScopeRadius>35</SocketScopeRadius>"),
+        "{container}"
+    );
+    assert!(
+        container
+            .contains("<SocketAllocation>RadiusBuilding;HarborOffice;Dockland</SocketAllocation>"),
+        "{container}"
+    );
+
+    let mut town_hall = document(
+        "Guildhouse",
+        "<ItemContainer><SocketCount>3</SocketCount><SocketAllocation>RadiusBuilding;TownHall</SocketAllocation><SocketScopeRadiusOverlapCategory>Townhall</SocketScopeRadiusOverlapCategory><UnsocketSound>247106</UnsocketSound></ItemContainer>",
+    );
+    let mut model = load(&town_hall);
+    model.full_distance = "25".to_owned();
+    let container = saved(&mut town_hall, &model, &["Values", "ItemContainer"]);
+    assert!(
+        container.contains(
+            "<SocketScopeRadiusOverlapCategory>Townhall</SocketScopeRadiusOverlapCategory>"
+        ),
+        "{container}"
+    );
+    assert!(
+        container.contains("<SocketScopeRadius>25</SocketScopeRadius>"),
+        "{container}"
+    );
+    assert!(
+        container.contains("<SocketAllocation>RadiusBuilding;TownHall</SocketAllocation>"),
+        "{container}"
+    );
+}
+
 #[test]
 fn name_icon_and_model() {
     let mut doc = document("Market", "<Object><Variations /></Object>");

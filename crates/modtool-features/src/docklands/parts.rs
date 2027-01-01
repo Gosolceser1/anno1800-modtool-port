@@ -194,7 +194,9 @@ fn copy_tree_inner(
     let mut entries: Vec<_> = entries
         .collect::<Result<Vec<_>, _>>()
         .map_err(|error| io_error(source, error))?;
-    entries.sort_by_key(|entry| entry.file_name());
+    entries.sort_by_cached_key(|entry| {
+        modtool_core::files::windows_order_key(&entry.file_name().to_string_lossy())
+    });
     for entry in entries {
         let name = entry.file_name().to_string_lossy().into_owned();
         let child = entry.path();
@@ -234,7 +236,7 @@ pub(super) fn list_files(directory: &Path) -> Result<Vec<(String, PathBuf)>, Doc
             result.push((entry.file_name().to_string_lossy().into_owned(), path));
         }
     }
-    result.sort_by(|left, right| left.0.cmp(&right.0));
+    result.sort_by_cached_key(|entry| modtool_core::files::windows_order_key(&entry.0));
     Ok(result)
 }
 
@@ -494,4 +496,48 @@ pub(super) fn append_comment_child(
     let comment = document.new_comment(&sanitize_comment_text(text))?;
     append_pretty_child(document, parent, comment)?;
     Ok(comment)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+
+    use super::*;
+
+    const WINDOWS_ORDER: [&str; 8] = ["-m", "1", "a", "B1", "b10", "b9", "k", "_u"];
+
+    #[test]
+    fn copy_tree_visits_entries_in_windows_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("source");
+        fs::create_dir(&source).unwrap();
+        for name in WINDOWS_ORDER {
+            fs::write(source.join(name), b"").unwrap();
+        }
+        let seen = RefCell::new(Vec::new());
+        let copied = copy_tree(&source, &dir.path().join("target"), &|relative| {
+            // `skip` is asked both in the folder loop and at the entry.
+            if seen.borrow().last().map(String::as_str) != Some(relative) {
+                seen.borrow_mut().push(relative.to_owned());
+            }
+            false
+        })
+        .unwrap();
+        assert_eq!(copied, 8);
+        assert_eq!(*seen.borrow(), WINDOWS_ORDER);
+    }
+
+    #[test]
+    fn list_files_lists_in_windows_order() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in WINDOWS_ORDER {
+            fs::write(dir.path().join(name), b"").unwrap();
+        }
+        let names: Vec<String> = list_files(dir.path())
+            .unwrap()
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect();
+        assert_eq!(names, WINDOWS_ORDER);
+    }
 }

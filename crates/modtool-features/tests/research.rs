@@ -1480,3 +1480,33 @@ fn restore_without_shipped_files_keeps_the_work() {
     assert!(restore_research(&layout, false, true).is_err());
     assert!(mine.is_file());
 }
+
+#[test]
+fn bonus_toggle_lists_files_in_windows_folder_order() {
+    let temp = tempfile::tempdir().unwrap();
+    let layout = write_synthetic_layout(temp.path());
+    let bonus_dir = layout.editor_files().join("GodlikeBonus");
+    fs::create_dir_all(&bonus_dir).unwrap();
+    let names =
+        ["-m", "1", "a", "B1", "b10", "b9", "k", "_u"].map(|name| format!("2000006 {name}.xml"));
+    for name in &names {
+        fs::write(bonus_dir.join(name), "<ModOps/>").unwrap();
+    }
+    let mut editor = ResearchEditor::new(layout, NameTable::new(), false);
+    let report = editor.toggle_bonus_mods(true).expect("bonus on");
+    let copied: Vec<String> = report
+        .copied_files
+        .iter()
+        .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(copied, names);
+    let report = editor.toggle_bonus_mods(false).expect("bonus off");
+    let removed: Vec<String> = report
+        .removed_files
+        .iter()
+        .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
+        .collect();
+    let mut expected = names.to_vec();
+    expected.push("2000006004 [Godlike].xml".to_owned());
+    assert_eq!(removed, expected);
+}

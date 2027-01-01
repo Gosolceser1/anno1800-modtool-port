@@ -32,7 +32,7 @@ pub fn find_alien_sessions(layout: &WorldMapLayout) -> Result<Vec<String>, World
             sessions.push(name);
         }
     }
-    sessions.sort_by_key(|name| name.to_ascii_lowercase());
+    sessions.sort_by_cached_key(|name| modtool_core::files::windows_order_key(name));
     Ok(sessions)
 }
 
@@ -131,4 +131,33 @@ pub fn disable_alien_sessions(
         report.moved.push((name.clone(), destination_name));
     }
     Ok(report)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn find_alien_sessions_lists_in_windows_order() {
+        let temp = tempfile::tempdir().unwrap();
+        let game = temp.path().join("game");
+        let app = temp.path().join("app");
+        std::fs::create_dir_all(app.join("res/Sessions")).unwrap();
+        let layout = WorldMapLayout::new(&game, &app);
+        let mods = layout.mods_dir();
+        std::fs::create_dir_all(&mods).unwrap();
+        let names = ["-m", "1", "a", "B1", "b10", "b9", "k", "_u"];
+        for name in names {
+            let dir = mods.join(name);
+            let fc = dir.join(WORLD_MAP_DIR_REL).join(WORLD_MAP_FC);
+            std::fs::create_dir_all(fc.parent().unwrap()).unwrap();
+            std::fs::write(fc, b"x").unwrap();
+        }
+        let actual = find_alien_sessions(&layout).unwrap();
+        let expected: Vec<String> = ["1", "a", "B1", "b10", "b9", "k", "_u"]
+            .iter()
+            .map(|name| (*name).to_owned())
+            .collect();
+        assert_eq!(actual, expected);
+    }
 }

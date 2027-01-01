@@ -38,7 +38,8 @@ pub enum SortedDirError {
     InvalidName(String),
 }
 
-/// Read a directory as `(file name, path)` pairs sorted by name.
+/// Read a directory as `(file name, path)` pairs in the order Windows keeps the
+/// folder ([`windows_order_key`]).
 pub fn sorted_entries(dir: &Path) -> Result<Vec<(String, PathBuf)>, SortedDirError> {
     let io = |source| SortedDirError::Io(dir.to_path_buf(), source);
     let mut entries: Vec<(String, PathBuf)> = fs::read_dir(dir)
@@ -51,7 +52,7 @@ pub fn sorted_entries(dir: &Path) -> Result<Vec<(String, PathBuf)>, SortedDirErr
             Ok((name, entry.path()))
         })
         .collect::<Result<_, _>>()?;
-    entries.sort_by(|a, b| a.0.cmp(&b.0));
+    entries.sort_by_cached_key(|entry| windows_order_key(&entry.0));
     Ok(entries)
 }
 
@@ -147,14 +148,15 @@ mod tests {
     #[test]
     fn sorted_entries_reads_names_in_order() {
         let folder = tempfile::tempdir().unwrap();
-        fs::write(folder.path().join("b"), b"").unwrap();
-        fs::write(folder.path().join("a"), b"").unwrap();
+        for name in ["-m", "1", "a", "B1", "b10", "b9", "k", "_u"] {
+            fs::write(folder.path().join(name), b"").unwrap();
+        }
         let names: Vec<String> = sorted_entries(folder.path())
             .unwrap()
             .into_iter()
             .map(|(name, _)| name)
             .collect();
-        assert_eq!(names, ["a", "b"]);
+        assert_eq!(names, ["-m", "1", "a", "B1", "b10", "b9", "k", "_u"]);
     }
 
     #[test]

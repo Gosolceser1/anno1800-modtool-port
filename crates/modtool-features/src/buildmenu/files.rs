@@ -99,7 +99,7 @@ impl AssetFiles {
 pub(super) fn find_file_with_prefix(dir: &Path, prefix: &str) -> Option<PathBuf> {
     let mut names = crate::object_files::names_starting_with(dir, prefix);
     names.retain(|name| name.starts_with(prefix));
-    names.sort();
+    names.sort_by_cached_key(|name| modtool_core::files::windows_order_key(name));
     names.first().map(|name| dir.join(name.as_str()))
 }
 
@@ -117,7 +117,11 @@ pub(super) fn xml_files_in(dir: &Path) -> Result<Vec<PathBuf>, BuildMenuError> {
                 .is_some_and(|ext| ext.eq_ignore_ascii_case("xml"))
         })
         .collect();
-    files.sort();
+    files.sort_by_cached_key(|path| {
+        modtool_core::files::windows_order_key(
+            &path.file_name().unwrap_or_default().to_string_lossy(),
+        )
+    });
     Ok(files)
 }
 
@@ -130,5 +134,42 @@ pub fn chain_id_from_file(path: &Path) -> Option<String> {
         None
     } else {
         Some(token.to_owned())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn find_file_with_prefix_takes_the_first_in_windows_order() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["1a", "1B1"] {
+            fs::write(dir.path().join(name), b"").unwrap();
+        }
+        assert_eq!(
+            find_file_with_prefix(dir.path(), "1"),
+            Some(dir.path().join("1a"))
+        );
+    }
+
+    #[test]
+    fn xml_files_in_dir_lists_in_windows_order() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["-m", "1", "a", "B1", "b10", "b9", "k", "_u"] {
+            fs::write(dir.path().join(format!("{name}.xml")), b"").unwrap();
+        }
+        fs::write(dir.path().join("ignored.txt"), b"").unwrap();
+        let names: Vec<String> = xml_files_in(dir.path())
+            .unwrap()
+            .into_iter()
+            .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "-m.xml", "1.xml", "a.xml", "B1.xml", "b10.xml", "b9.xml", "k.xml", "_u.xml"
+            ]
+        );
     }
 }

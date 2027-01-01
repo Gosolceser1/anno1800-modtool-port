@@ -224,7 +224,7 @@ impl Resources {
                         .is_some_and(|file| file.to_string_lossy().to_lowercase() == key)
             })
             .collect();
-        matches.sort();
+        sort_windows_order(&mut matches);
         matches.into_iter().next()
     }
 
@@ -374,6 +374,14 @@ impl Resources {
     pub fn font_file(&self) -> Option<PathBuf> {
         self.res_file("BOOKOS.TTF")
     }
+}
+
+fn sort_windows_order(matches: &mut [PathBuf]) {
+    matches.sort_by_cached_key(|path| {
+        modtool_core::files::windows_order_key(
+            &path.file_name().unwrap_or_default().to_string_lossy(),
+        )
+    });
 }
 
 /// Directories from which the project root/original tree may be found. Keeps
@@ -546,5 +554,20 @@ mod tests {
         let text = |lang| res.load_texts(lang).unwrap().text_for_id("1");
         assert_eq!(text(Lang::Polish), "Zboze");
         assert_eq!(text(Lang::Korean), "Grain");
+    }
+
+    #[test]
+    fn fallback_scan_sorts_like_windows_folder() {
+        let names = ["-m", "1", "a", "B1", "b10", "b9", "k", "_u"];
+        let mut paths: Vec<PathBuf> = names
+            .iter()
+            .map(|name| Path::new("res").join(name))
+            .collect();
+        sort_windows_order(&mut paths);
+        let sorted: Vec<&str> = paths
+            .iter()
+            .filter_map(|path| path.file_name().and_then(|name| name.to_str()))
+            .collect();
+        assert_eq!(sorted, names);
     }
 }

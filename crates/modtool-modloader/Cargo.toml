@@ -7,3 +7,4 @@ publish.workspace = true
 description = "What the game's mod loader does with the ModOps of a mod, in memory"
 
 [dependencies]
+modtool-core = { path = "../modtool-core" }
