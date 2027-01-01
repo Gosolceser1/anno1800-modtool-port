@@ -36,7 +36,7 @@ fn append_new_menu_xml_part_builds_legacy_structure() {
     let asset_op = ops[0];
     assert_eq!(
         doc.attr(asset_op, "Type").as_deref(),
-        Some("addnextsibling")
+        Some("addNextSibling")
     );
     assert_eq!(doc.attr(asset_op, "GUID").as_deref(), Some("112790"));
     assert_eq!(
@@ -166,7 +166,7 @@ fn append_new_prodchain_xml_part_maps_binary_and_ternary_slots() {
     let ops = modops(&doc);
     assert_eq!(ops.len(), 2);
     let op = ops[0];
-    assert_eq!(doc.attr(op, "Type").as_deref(), Some("addnextsibling"));
+    assert_eq!(doc.attr(op, "Type").as_deref(), Some("addNextSibling"));
     assert_eq!(doc.attr(op, "GUID").as_deref(), Some("112790"));
     assert_eq!(
         text_of(&doc, op, &["Asset", "Template"]).as_deref(),
@@ -259,7 +259,7 @@ fn append_new_prodchain_xml_part_maps_binary_and_ternary_slots() {
         Some("14911")
     );
     let insert_op = ops[1];
-    assert_eq!(doc.attr(insert_op, "Type").as_deref(), Some("Replace"));
+    assert_eq!(doc.attr(insert_op, "Type").as_deref(), Some("replace"));
     assert_eq!(doc.attr(insert_op, "GUID").as_deref(), Some("112790"));
     let expected_path = r#"/Values/ConstructionCategory/BuildingList/Item[Building=777 or (position()=2 and (not(../Item[Building='777'])))]"#;
     assert_eq!(doc.attr(insert_op, "Path").as_deref(), Some(expected_path));

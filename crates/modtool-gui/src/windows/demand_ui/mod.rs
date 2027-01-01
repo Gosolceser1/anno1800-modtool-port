@@ -19,7 +19,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 use modtool_core::asset_xml::{Document, NodeId};
 use modtool_features::editors::{
-    ARTISTA_HOUSE, ARTISTA_HOUSE_FILE, HACIENDA_ARTISTA_HOUSE, HACIENDA_ARTISTA_HOUSE_FILE,
+    ARTISTA_HOUSE_FILE, HACIENDA_ARTISTA_HOUSE_FILE, artista_house, hacienda_artista_house,
 };
 use modtool_features::icons::IconLibrary;
 

@@ -47,7 +47,7 @@ pub enum SplitError {
 
 /// Split an `assets.xml` file into the original ModTool-style per-asset
 /// wrapper files: `<GUID> [<Name>].xml`, each containing
-/// `<ModOps><ModOp GUID="…" Type="Replace" Path="/"><Asset>…</Asset></ModOp></ModOps>`.
+/// `<ModOps><ModOp GUID="…" Type="replace" Path="/"><Asset>…</Asset></ModOp></ModOps>`.
 pub fn split_file(
     assets_xml: &Path,
     out_dir: &Path,
@@ -125,7 +125,9 @@ pub fn split_bytes(
             .unwrap_or_default();
         let mut xml = String::from("<ModOps><ModOp GUID=\"");
         xml.push_str(&escape_attribute(&guid));
-        xml.push_str("\" Type=\"Replace\" Path=\"/\">");
+        xml.push_str("\" Type=\"");
+        xml.push_str(modtool_core::modop_type::REPLACE);
+        xml.push_str("\" Path=\"/\">");
         serialize_element(&document, node, &mut xml)?;
         xml.push_str("</ModOp></ModOps>\n");
 

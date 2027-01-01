@@ -208,7 +208,7 @@ fn a_changed_ship_of_the_game_is_replaced() {
     let file = Export::write(&mut app, &path("unchanged.xml"));
     // The ship and its place in the shipyard. Its two skins stay as the game
     // has them.
-    let expected = [("Replace", "100438")].map(|(kind, guid)| (kind.to_owned(), guid.to_owned()));
+    let expected = [("replace", "100438")].map(|(kind, guid)| (kind.to_owned(), guid.to_owned()));
     assert_eq!(file.operations(), expected);
     let first = file.0.select("/ModOps/ModOp")[0];
     assert_eq!(file.0.attr(first, "Path").as_deref(), Some("/"));
@@ -341,7 +341,7 @@ fn an_airship_keeps_its_costs_and_the_cargo_follows_the_settings() {
     let file = Export::write(&mut app, &folder.path().join("airship.xml"));
     assert_eq!(
         file.operations()[0],
-        ("Replace".to_owned(), "114166".to_owned())
+        ("replace".to_owned(), "114166".to_owned())
     );
     assert_eq!(file.all("Cost/Costs/Item/Amount"), ["30", "50", "25"]);
     file.assert_values(&[

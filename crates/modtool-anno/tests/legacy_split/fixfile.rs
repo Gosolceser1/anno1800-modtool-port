@@ -22,7 +22,7 @@ fn fixlist_merge_builds_complete_asset_from_template_defaults_and_values() {
     assert_eq!(modop_guid(&doc), "1001");
     let (modop, values) = asset_values(&doc);
     // Wrapper shape from C# lines 704-708 / 376.
-    assert_eq!(doc.attr(modop, "Type").as_deref(), Some("Replace"));
+    assert_eq!(doc.attr(modop, "Type").as_deref(), Some("replace"));
     assert_eq!(doc.attr(modop, "Path").as_deref(), Some("/"));
     let asset = doc.child(modop, "Asset").unwrap();
     assert_eq!(element_names(&doc, asset), vec!["Template", "Values"]);

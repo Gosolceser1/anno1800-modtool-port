@@ -28,9 +28,15 @@ pub(crate) fn modops_wrapper_after(
     // "--" is not allowed in an XML comment.
     let author = author.replace("--", "-");
     let operation = if is_mod_guid(guid) {
-        format!("<ModOp GUID='{anchor}' Type=\"addNextSibling\">")
+        format!(
+            "<ModOp GUID='{anchor}' Type=\"{}\">",
+            modtool_core::modop_type::ADD_NEXT_SIBLING
+        )
     } else {
-        format!("<ModOp GUID='{guid}' Type=\"Replace\" Path=\"/\">")
+        format!(
+            "<ModOp GUID='{guid}' Type=\"{}\" Path=\"/\">",
+            modtool_core::modop_type::REPLACE
+        )
     };
     format!(
         "<?xml version=\"1.0\"?>\n<!-- Author: {author} -->\n<ModOps>\n{operation}\n{asset_xml}\n</ModOp>\n</ModOps>\n"
@@ -45,7 +51,7 @@ mod tests {
     fn a_ship_of_the_game_is_replaced_and_an_own_one_added() {
         assert!(!is_mod_guid("100438") && is_mod_guid("1400000000"));
         let game = modops_wrapper("Pogobuckel", "100438", "<Asset/>");
-        assert!(game.contains("<ModOp GUID='100438' Type=\"Replace\" Path=\"/\">"));
+        assert!(game.contains("<ModOp GUID='100438' Type=\"replace\" Path=\"/\">"));
         assert!(game.ends_with("</ModOps>\n"));
         let own = modops_wrapper("Pogobuckel", "1400000000", "<Asset/>");
         assert!(own.contains("<ModOp GUID='114341' Type=\"addNextSibling\">"));

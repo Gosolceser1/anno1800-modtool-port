@@ -42,7 +42,7 @@ pub const BASE_GUID_LOWEST: u32 = 1_400_000_000;
 pub const BASE_GUID: u32 = 1_400_000_000;
 /// Number of tiles in the new-menu/new-chain editors (`$NUMENTRIES = 36`).
 pub const MENU_EDITOR_ENTRIES: usize = 36;
-/// Anchor GUID used by `NEWMENU*`/`NEWPRODCHAIN*` for new assets (`Type="addnextsibling"`).
+/// Anchor GUID used by `NEWMENU*`/`NEWPRODCHAIN*` for new assets (`Type="addNextSibling"`).
 pub const NEW_ASSET_ANCHOR_GUID: &str = "112790";
 /// Asset wrapper path inside a mod (`$G_ASSETXML`).
 pub const ASSET_RELATIVE_PATH: &str = "data/config/export/main/asset/assets.xml";

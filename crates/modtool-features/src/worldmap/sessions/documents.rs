@@ -144,18 +144,17 @@ fn ensure_text_anchor(document: &mut Document) -> Result<NodeId, WorldMapError> 
         if document.name(child) != Some("ModOp") {
             continue;
         }
-        let is_anchor = document
-            .attr(child, "Type")
-            .is_some_and(|value| value == "add")
-            && document
-                .attr(child, "Path")
-                .is_some_and(|value| value == "/TextExport/Texts");
+        let is_anchor = document.attr(child, "Type").is_some_and(|value| {
+            modtool_core::modop_type::is_type(&value, modtool_core::modop_type::ADD)
+        }) && document
+            .attr(child, "Path")
+            .is_some_and(|value| value == "/TextExport/Texts");
         if is_anchor {
             return Ok(child);
         }
     }
     let anchor = document.new_element("ModOp")?;
-    document.set_attr(anchor, "Type", "add")?;
+    document.set_attr(anchor, "Type", modtool_core::modop_type::ADD)?;
     document.set_attr(anchor, "Path", "/TextExport/Texts")?;
     document.append_child(root, anchor)?;
     Ok(anchor)

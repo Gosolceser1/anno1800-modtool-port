@@ -170,8 +170,8 @@ pub struct PopulationCopyReport {
 /// The houses beside the houses of ModTool.
 fn add_missing_houses(population: &Path) -> Result<(), String> {
     for (file, xml) in [
-        (ARTISTA_HOUSE_FILE, ARTISTA_HOUSE),
-        (HACIENDA_ARTISTA_HOUSE_FILE, HACIENDA_ARTISTA_HOUSE),
+        (ARTISTA_HOUSE_FILE, artista_house()),
+        (HACIENDA_ARTISTA_HOUSE_FILE, hacienda_artista_house()),
     ] {
         let path = population.join(file);
         if !path.exists() {

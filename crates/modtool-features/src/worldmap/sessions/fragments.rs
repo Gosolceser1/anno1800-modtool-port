@@ -1,5 +1,7 @@
 //! The assets of a new session.
 
+use modtool_core::modop_type::{ADD, ADD_NEXT_SIBLING, REPLACE};
+
 use super::*;
 
 /// A session reference used for the `SessionSwitch` list and comments.
@@ -35,7 +37,7 @@ impl TransferPeer {
 
 pub(super) fn modop_session_switch(peer: &SessionPeer) -> String {
     format!(
-        "<ModOp Type=\"add\" GUID=\"{SESSION_SWITCH_ANCHOR_GUID}\" Path=\"//RouteAlchemy/SessionSwitch\">\n\
+        "<ModOp Type=\"{}\" GUID=\"{SESSION_SWITCH_ANCHOR_GUID}\" Path=\"//RouteAlchemy/SessionSwitch\">\n\
          <Item>\n\
          <!-- {} -->\n\
          <LeavingSession>{}</LeavingSession>\n\
@@ -43,6 +45,7 @@ pub(super) fn modop_session_switch(peer: &SessionPeer) -> String {
          <UpgradedGood>{SESSION_SWITCH_UPGRADED_GOOD}</UpgradedGood>\n\
          </Item>\n\
          </ModOp>\n",
+        ADD,
         comment_text(&peer.name),
         escape_xml_text(&peer.guid)
     )
@@ -52,7 +55,7 @@ pub(super) fn modop_session_switch(peer: &SessionPeer) -> String {
 /// and 77595–77615).
 pub(in crate::worldmap) fn modop_trelawney() -> String {
     format!(
-        "<ModOp Type=\"Replace\" GUID=\"{MAP_TEMPLATE_ANCHOR_GUID}\" Path=\"/\">\n\
+        "<ModOp Type=\"{}\" GUID=\"{MAP_TEMPLATE_ANCHOR_GUID}\" Path=\"/\">\n\
          <Asset>\n\
          <Template>MapTemplate</Template>\n\
          <Values>\n\
@@ -78,7 +81,8 @@ pub(in crate::worldmap) fn modop_trelawney() -> String {
          </MapTemplate>\n\
          </Values>\n\
          </Asset>\n\
-         </ModOp>\n"
+         </ModOp>\n",
+        REPLACE
     )
 }
 
@@ -97,7 +101,7 @@ fn transfer_item(peer_guid: &str, comment: &str, duration: i64, direction: &str)
 
 fn icon_asset_fragment(anchor: &str, guid: &str, name: &str, icon_filename: &str) -> String {
     format!(
-        "<ModOp Type=\"addNextSibling\" GUID=\"{anchor}\">\n\
+        "<ModOp Type=\"{}\" GUID=\"{anchor}\">\n\
          <Asset>\n\
          <Template>Icon</Template>\n\
          <Values>\n\
@@ -109,6 +113,7 @@ fn icon_asset_fragment(anchor: &str, guid: &str, name: &str, icon_filename: &str
          </Values>\n\
          </Asset>\n\
          </ModOp>\n",
+        ADD_NEXT_SIBLING,
         escape_xml_text(guid),
         escape_xml_text(name),
         escape_xml_text(icon_filename)
@@ -155,7 +160,7 @@ pub(super) fn build_session_fragments(
         None => String::new(),
     };
     let session_asset = format!(
-        "<ModOp Type=\"addNextSibling\" GUID=\"{SESSION_ANCHOR_GUID}\">\n\
+        "<ModOp Type=\"{}\" GUID=\"{SESSION_ANCHOR_GUID}\">\n\
          <Asset>\n\
          <Template>{}</Template>\n\
          <Values>\n\
@@ -203,6 +208,7 @@ pub(super) fn build_session_fragments(
          </ModTool>\n\
          </Asset>\n\
          </ModOp>\n",
+        ADD_NEXT_SIBLING,
         region.template_name(),
         escape_xml_text(session_guid),
         escape_xml_text(clean_name),
@@ -214,12 +220,13 @@ pub(super) fn build_session_fragments(
 
     // 4. Coop session icon notification item.
     fragments.push_str(&format!(
-        "<ModOp Type=\"add\" GUID=\"500927\" Path=\"/Values/SideNotificationsArchive/CoopSessionIcons\">\n\
+        "<ModOp Type=\"{}\" GUID=\"500927\" Path=\"/Values/SideNotificationsArchive/CoopSessionIcons\">\n\
          <Item>\n\
          <Session>{}</Session>\n\
          <Icon>data/ui/2kimages/main/icons/icon_session_{}.png</Icon>\n\
          </Item>\n\
          </ModOp>\n",
+        ADD,
         escape_xml_text(session_guid),
         escape_xml_text(clean_name)
     ));
@@ -246,7 +253,7 @@ pub(super) fn build_session_fragments(
 
     // 8. Session list entry.
     fragments.push_str(&format!(
-        "<ModOp Type=\"add\" GUID=\"501680\" Path=\"/Values/SessionScene/SessionList\">\n\
+        "<ModOp Type=\"{}\" GUID=\"501680\" Path=\"/Values/SessionScene/SessionList\">\n\
          <Item>\n\
          <Session>{}</Session>\n\
          <Icon>{guid_trading_icon}</Icon>\n\
@@ -254,16 +261,18 @@ pub(super) fn build_session_fragments(
          <Background>{guid_trading_background}</Background>\n\
          </Item>\n\
          </ModOp>\n",
+        ADD,
         escape_xml_text(session_guid)
     ));
 
     // 9. World-map release list.
     fragments.push_str(&format!(
-        "<ModOp Type=\"add\" GUID=\"180036\" Path=\"/Values/WorldMap/ReleaseSessions\">\n\
+        "<ModOp Type=\"{}\" GUID=\"180036\" Path=\"/Values/WorldMap/ReleaseSessions\">\n\
          <Item>\n\
          <Session>{}</Session>\n\
          </Item>\n\
          </ModOp>\n",
+        ADD,
         escape_xml_text(session_guid)
     ));
 
@@ -274,8 +283,9 @@ pub(super) fn build_session_fragments(
         let (peer_x, peer_z) = peer.coordinates().unwrap_or((0.0, 0.0));
         let direction = get_direction(peer_x, request.world_x, peer_z, request.world_z);
         fragments.push_str(&format!(
-            "<ModOp Type=\"add\" GUID=\"{}\" Path=\"/Values/Session/TransferData\">\n\
+            "<ModOp Type=\"{}\" GUID=\"{}\" Path=\"/Values/Session/TransferData\">\n\
              {}</ModOp>\n",
+            ADD,
             escape_xml_text(&peer.guid),
             transfer_item(session_guid, session_name, *duration, direction)
         ));
@@ -292,7 +302,7 @@ pub(super) fn build_session_fragments(
         }
     }
     fragments.push_str(&format!(
-        "<ModOp Type=\"addNextSibling\" GUID=\"{MAP_TEMPLATE_ANCHOR_GUID}\">\n\
+        "<ModOp Type=\"{}\" GUID=\"{MAP_TEMPLATE_ANCHOR_GUID}\">\n\
          <Asset>\n\
          <Template>MapTemplate</Template>\n\
          <Values>\n\
@@ -312,6 +322,7 @@ pub(super) fn build_session_fragments(
          </Values>\n\
          </Asset>\n\
          </ModOp>\n",
+        ADD_NEXT_SIBLING,
         escape_xml_text(guid_template),
         escape_xml_text(clean_name),
         escape_xml_text(clean_name),
@@ -321,7 +332,7 @@ pub(super) fn build_session_fragments(
 
     // 12. Key binding.
     fragments.push_str(&format!(
-        "<ModOp Type=\"add\" GUID=\"2001271\" Path=\"/Values/GUIConfig/KeyBindings\">\n\
+        "<ModOp Type=\"{}\" GUID=\"2001271\" Path=\"/Values/GUIConfig/KeyBindings\">\n\
          <Item>\n\
          <DefaultKey>{}</DefaultKey>\n\
          <Command>{KEY_BINDING_COMMAND_PREFIX}({})</Command>\n\
@@ -330,6 +341,7 @@ pub(super) fn build_session_fragments(
          <Identifier>{}</Identifier>\n\
          </Item>\n\
          </ModOp>\n",
+        ADD,
         escape_xml_text(request.keyboard_shortcut),
         escape_xml_text(session_guid),
         escape_xml_text(session_guid)

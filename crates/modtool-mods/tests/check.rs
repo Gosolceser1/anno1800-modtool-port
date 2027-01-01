@@ -782,3 +782,34 @@ fn check_modops_malformed_xml_and_invalid_modop_are_warnings() {
     assert!(!report.complete);
     assert!(report.skipped.iter().any(|reason| reason.contains("xml")));
 }
+
+#[test]
+fn old_type_spellings_pass_the_1800_lint() {
+    let document = ModOpsDocument::parse(
+        r#"<ModOps>
+  <ModOp GUID="1" Type="Replace" Path="/"><Asset><Template>T</Template><Values><Standard><GUID>1</GUID></Standard></Values></Asset></ModOp>
+  <ModOp GUID="2" Type="Add" Path="/Values"/>
+  <ModOp GUID="3" Type="Remove" Path="/Values"/>
+  <ModOp GUID="4" Type="AddNextSibling"/>
+  <ModOp GUID="5" Type="addnextsibling"/>
+  <ModOp GUID="6" Type="addnextSibling"/>
+  <ModOp GUID="7" Type="AddPrevSibling"/>
+  <ModOp GUID="8" Type="addprevsibling" Path="/Values"/>
+  <ModOp GUID="9" Type="Merge" Path="/Values"/>
+</ModOps>"#,
+    )
+    .expect("parses");
+    let findings = check_anno_1800(&document);
+    assert!(
+        !findings
+            .iter()
+            .any(|finding| finding.code == "unknown_type"),
+        "{findings:?}"
+    );
+    assert!(
+        findings
+            .iter()
+            .all(|finding| finding.code != "missing_path"),
+        "{findings:?}"
+    );
+}

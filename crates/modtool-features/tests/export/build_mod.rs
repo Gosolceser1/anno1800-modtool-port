@@ -335,7 +335,7 @@ fn build_mod_factory_full_pipeline_creates_complete_folder() {
     assert_eq!(allocated, vec!["1400000000", "1400000001", "1400000002"]);
     for (index, expected_role) in [(4usize, "UnhideAssets"), (5usize, "UnlockAssets")] {
         let op = ops[index];
-        assert_eq!(assets.attr(op, "Type").as_deref(), Some("addnextSibling"));
+        assert_eq!(assets.attr(op, "Type").as_deref(), Some("addNextSibling"));
         assert_eq!(assets.attr(op, "GUID").as_deref(), Some("130248"));
         assert_eq!(
             path_text_of(&assets, op, &["Asset", "Template"]).as_deref(),

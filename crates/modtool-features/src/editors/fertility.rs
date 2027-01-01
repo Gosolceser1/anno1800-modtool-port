@@ -136,7 +136,9 @@ fn farm_fix_requires_irrigation(farm_fix: Option<&Document>, field_guid: &str) -
         if !names_guid(&raw, field_guid) {
             continue;
         }
-        if doc.attr(modop, "Type").as_deref() != Some("add") {
+        if !doc.attr(modop, "Type").as_deref().is_some_and(|value| {
+            modtool_core::modop_type::is_type(value, modtool_core::modop_type::ADD)
+        }) {
             continue;
         }
         for value in doc.descendants_named(modop, "RequiresIrrigation") {
@@ -244,16 +246,28 @@ fn build_farm_fix(
         let bit = u8::from(irrigation[row]);
         for line in [
             format!("<!-- {comment} -->"),
-            format!("  <ModOp GUID=\"{field}\" Type=\"replace\" Path=\"//AssociatedRegions\">"),
+            format!(
+                "  <ModOp GUID=\"{field}\" Type=\"{}\" Path=\"//AssociatedRegions\">",
+                modtool_core::modop_type::REPLACE
+            ),
             format!("    <AssociatedRegions>{FARM_FIELD_REGIONS}</AssociatedRegions>"),
             "  </ModOp>".to_owned(),
-            format!("  <ModOp GUID=\"{field}\" Type=\"add\" Path=\"/Values\">"),
+            format!(
+                "  <ModOp GUID=\"{field}\" Type=\"{}\" Path=\"/Values\">",
+                modtool_core::modop_type::ADD
+            ),
             "    <ModuleIrrigation>".to_owned(),
             "    </ModuleIrrigation>".to_owned(),
             "  </ModOp>".to_owned(),
-            format!("  <ModOp GUID=\"{field}\" Type=\"remove\" Path=\"/Values/ModuleIrrigation\">"),
+            format!(
+                "  <ModOp GUID=\"{field}\" Type=\"{}\" Path=\"/Values/ModuleIrrigation\">",
+                modtool_core::modop_type::REMOVE
+            ),
             "  </ModOp>".to_owned(),
-            format!("  <ModOp GUID=\"{field}\" Type=\"add\" Path=\"/Values\">"),
+            format!(
+                "  <ModOp GUID=\"{field}\" Type=\"{}\" Path=\"/Values\">",
+                modtool_core::modop_type::ADD
+            ),
             "    <ModuleIrrigation>".to_owned(),
             format!("      <BoostedByIrrigation>{bit}</BoostedByIrrigation>"),
             format!("      <RequiresIrrigation>{bit}</RequiresIrrigation>"),

@@ -1,5 +1,6 @@
 //! The list "construction menu" of an object and what it writes into a mod (OUTPUTBUILDMENU 54533).
 
+use modtool_core::modop_type::{ADD, ADD_NEXT_SIBLING, ADD_PREV_SIBLING, REMOVE, REPLACE};
 use serde::Serialize;
 
 use super::*;
@@ -41,14 +42,14 @@ impl InsertMode {
         }
     }
 
-    /// ModOp `Type` used by [`append_new_menu_xml_part`] /
+    /// Canonical ModOp `Type` used by [`append_new_menu_xml_part`] /
     /// [`append_new_prodchain_xml_part`] (`addPrevSibling`, `addNextSibling`,
-    /// `Replace` — the capitalization used by the AutoIt writers).
+    /// `replace`).
     pub const fn command(self) -> &'static str {
         match self {
-            Self::Before => "addPrevSibling",
-            Self::After => "addNextSibling",
-            Self::Replace => "Replace",
+            Self::Before => ADD_PREV_SIBLING,
+            Self::After => ADD_NEXT_SIBLING,
+            Self::Replace => REPLACE,
         }
     }
 }
@@ -211,9 +212,9 @@ pub fn output_build_menu(
         match row.mode {
             InsertMode::Before | InsertMode::After => {
                 let op_type = if row.mode == InsertMode::Before {
-                    "addPrevSibling"
+                    ADD_PREV_SIBLING
                 } else {
-                    "addNextSibling"
+                    ADD_NEXT_SIBLING
                 };
                 let command = if row.mode == InsertMode::Before {
                     "prev"
@@ -237,13 +238,13 @@ pub fn output_build_menu(
                 output.xml.push_str(replace_building_comment());
                 output.xml.push('\n');
                 output.xml.push_str(&format!(
-                    "<ModOp Type=\"addPrevSibling\" GUID='{menu_id}' Path=\"{path}\">\n<Item>\n<Building>{effective}</Building>\n</Item>\n</ModOp>\n"
+                    "<ModOp Type=\"{ADD_PREV_SIBLING}\" GUID='{menu_id}' Path=\"{path}\">\n<Item>\n<Building>{effective}</Building>\n</Item>\n</ModOp>\n"
                 ));
                 output.xml.push_str(&format!(
-                    "<ModOp Type=\"addPrevSibling\" GUID='{menu_id}' Path=\"/Values/ConstructionCategory/BuildingList/Item[1]\">\n<Item>\n<Building>{position_id}</Building>\n</Item>\n</ModOp>\n"
+                    "<ModOp Type=\"{ADD_PREV_SIBLING}\" GUID='{menu_id}' Path=\"/Values/ConstructionCategory/BuildingList/Item[1]\">\n<Item>\n<Building>{position_id}</Building>\n</Item>\n</ModOp>\n"
                 ));
                 output.xml.push_str(&format!(
-                    "<ModOp Type=\"remove\" GUID='{menu_id}' Path=\"{replace_path}\" />\n\n"
+                    "<ModOp Type=\"{REMOVE}\" GUID='{menu_id}' Path=\"{replace_path}\" />\n\n"
                 ));
                 menu_string.push_str(&format!("replace;{menu_id};{position_id};{emergency};"));
                 output.rows_written += 1;
@@ -273,7 +274,7 @@ pub fn output_removed_menu_rows(removed: &[(&str, &str)]) -> Result<String, Buil
         let menu_id = validate_token(menu_id, "menu GUID")?;
         let entry_id = validate_token(entry_id, "factory entry GUID")?;
         xml.push_str(&format!(
-            "<ModOp Type=\"remove\" GUID='{menu_id}' Path=\"/Values/ConstructionCategory/BuildingList/Item[Building='{entry_id}']\" />\n"
+            "<ModOp Type=\"{REMOVE}\" GUID='{menu_id}' Path=\"/Values/ConstructionCategory/BuildingList/Item[Building='{entry_id}']\" />\n"
         ));
     }
     Ok(xml)
@@ -312,7 +313,7 @@ pub fn output_pool_lists(rows: &[PoolListRow], object_guid: &str) -> Option<Stri
         .join(",");
     let mut out = String::new();
     out.push_str(&format!(
-        "<ModOp Type=\"add\" GUID='{guids}' Path=\"/Values/ItemEffectTargetPool/EffectTargetGUIDs\">\n"
+        "<ModOp Type=\"{ADD}\" GUID='{guids}' Path=\"/Values/ItemEffectTargetPool/EffectTargetGUIDs\">\n"
     ));
     out.push_str("<!-- Pool Lists -->\n");
     out.push_str("<Item>\n");

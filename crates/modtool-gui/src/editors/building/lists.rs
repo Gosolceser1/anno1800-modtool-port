@@ -260,9 +260,15 @@ pub fn modops_wrapper(kind: BuildingKind, guid: &str, author: &str, asset_xml: &
         .parse::<u64>()
         .is_ok_and(|value| value >= MOD_GUID_BASE);
     let open = if own {
-        "<ModOp GUID='100451' Type=\"addNextSibling\">".to_owned()
+        format!(
+            "<ModOp GUID='100451' Type=\"{}\">",
+            modtool_core::modop_type::ADD_NEXT_SIBLING
+        )
     } else {
-        format!("<ModOp GUID='{guid}' Type=\"replace\" Path=\"/\">")
+        format!(
+            "<ModOp GUID='{guid}' Type=\"{}\" Path=\"/\">",
+            modtool_core::modop_type::REPLACE
+        )
     };
     let author = author.replace("--", "-");
     format!(

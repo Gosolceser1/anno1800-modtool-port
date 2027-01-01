@@ -339,7 +339,7 @@ fn real_farm_field_clone_and_asset_insert_from_retail() {
     let root = doc.root_element().unwrap();
     assert_eq!(doc.name(root), Some("ModOps"));
     let modop = doc.child(root, "ModOp").unwrap();
-    assert_eq!(attr(&doc, modop, "Type").as_deref(), Some("addnextsibling"));
+    assert_eq!(attr(&doc, modop, "Type").as_deref(), Some("addNextSibling"));
     assert_eq!(attr(&doc, modop, "GUID").as_deref(), Some("130248"));
     assert_eq!(attr(&doc, modop, "Path"), None);
     let asset = first_asset(&doc).unwrap();

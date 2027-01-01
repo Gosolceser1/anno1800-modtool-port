@@ -98,9 +98,16 @@ impl Skin {
         let asset =
             serialize_asset_xml(&self.document, self.asset).map_err(|error| error.to_string())?;
         let operation = if is_mod_guid(&self.guid) {
-            format!("<ModOp GUID='{SKIN_ANCHOR}' Type=\"addNextSibling\">")
+            format!(
+                "<ModOp GUID='{SKIN_ANCHOR}' Type=\"{}\">",
+                modtool_core::modop_type::ADD_NEXT_SIBLING
+            )
         } else {
-            format!("<ModOp GUID='{}' Type=\"Replace\" Path=\"/\">", self.guid)
+            format!(
+                "<ModOp GUID='{}' Type=\"{}\" Path=\"/\">",
+                self.guid,
+                modtool_core::modop_type::REPLACE
+            )
         };
         Ok(format!("{operation}\n{}\n</ModOp>\n", asset.trim()))
     }
@@ -179,7 +186,7 @@ mod tests {
             [("5001", "133344"), ("5002", "5002")].map(|(a, b)| (a.to_owned(), b.to_owned()))
         );
         let xml = skin.modop_xml().unwrap();
-        assert!(xml.starts_with("<ModOp GUID='133344' Type=\"Replace\" Path=\"/\">"));
+        assert!(xml.starts_with("<ModOp GUID='133344' Type=\"replace\" Path=\"/\">"));
         assert!(xml.contains("<DefaultLockedState>0</DefaultLockedState>"));
 
         let ids = ["1400000001", "1400000002", "1400000003"];

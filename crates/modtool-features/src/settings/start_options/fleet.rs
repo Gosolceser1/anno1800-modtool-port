@@ -131,7 +131,7 @@ pub(super) fn fleet_modop(kind: FleetKind, fleet: &FleetList) -> XmlNode {
         ships = ships.child(item);
     }
     XmlNode::new("ModOp")
-        .attr("Type", "replace")
+        .attr("Type", modtool_core::modop_type::REPLACE)
         .attr("GUID", "2002450")
         .attr(
             "Path",

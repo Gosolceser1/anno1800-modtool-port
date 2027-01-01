@@ -1401,6 +1401,15 @@ fn save_research_with_trigger_persistence_writes_trigger_file_and_cache() {
         layout.work_dir().join("ResearchInstituteTrigger.xml")
     );
     assert!(trigger_path.is_file());
+    let trigger_text = fs::read_to_string(&trigger_path).expect("trigger text");
+    assert!(
+        trigger_text.contains("Type=\"addNextSibling\""),
+        "{trigger_text}"
+    );
+    assert!(
+        !trigger_text.contains("Type=\"addnextsibling\""),
+        "{trigger_text}"
+    );
     let trigger = read_document(&trigger_path).expect("trigger XML");
     assert_eq!(
         select(&trigger, "//TriggerCondition/Template"),

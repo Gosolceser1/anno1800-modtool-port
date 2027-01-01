@@ -321,13 +321,15 @@ pub fn building_extras(
     let mut xml = String::new();
     if boosted && !model.add_to_productivity {
         xml.push_str(&format!(
-            "<ModOp Type=\"remove\" GUID=\"25000087\" Path=\"{}\" />\n",
+            "<ModOp Type=\"{}\" GUID=\"25000087\" Path=\"{}\" />\n",
+            modtool_core::modop_type::REMOVE,
             boost_item(&model.guid)
         ));
     }
     if model.add_to_productivity && !boosted {
         xml.push_str(&format!(
-            "<ModOp Type=\"Add\" GUID=\"25000087\" Path=\"/Values/WorkforceMenu/BoostableFactories\">\n<Item>\n<Factory>{}</Factory>\n</Item>\n</ModOp>\n",
+            "<ModOp Type=\"{}\" GUID=\"25000087\" Path=\"/Values/WorkforceMenu/BoostableFactories\">\n<Item>\n<Factory>{}</Factory>\n</Item>\n</ModOp>\n",
+            modtool_core::modop_type::ADD,
             model.guid
         ));
     }
@@ -339,7 +341,8 @@ pub fn building_extras(
         let (document, node) = asset_copy(loaded, &model.module_guid)?;
         let asset = serialize_asset_xml(&document, node).map_err(|error| error.to_string())?;
         xml.push_str(&format!(
-            "<ModOp Type=\"addNextSibling\" GUID=\"502338\">\n{asset}\n</ModOp>\n"
+            "<ModOp Type=\"{}\" GUID=\"502338\">\n{asset}\n</ModOp>\n",
+            modtool_core::modop_type::ADD_NEXT_SIBLING
         ));
         return Ok(xml);
     }
@@ -376,12 +379,15 @@ pub fn building_extras(
     };
     if widen {
         xml.push_str(&format!(
-            "<ModOp Type=\"replace\" GUID=\"{field}\" Path=\"/Values/Building/AssociatedRegions\">\n<AssociatedRegions>Moderate;Colony01;Africa;Arctic</AssociatedRegions>\n</ModOp>\n"
+            "<ModOp Type=\"{}\" GUID=\"{field}\" Path=\"/Values/Building/AssociatedRegions\">\n<AssociatedRegions>Moderate;Colony01;Africa;Arctic</AssociatedRegions>\n</ModOp>\n",
+            modtool_core::modop_type::REPLACE
         ));
     }
     if irrigated && model.region_string() != "Africa" {
         xml.push_str(&format!(
-            "<ModOp Type=\"add\" GUID=\"{field}\" Path=\"/Values\">\n<ModuleIrrigation />\n</ModOp>\n<ModOp Type=\"remove\" GUID=\"{field}\" Path=\"/Values/ModuleIrrigation\" />\n"
+            "<ModOp Type=\"{}\" GUID=\"{field}\" Path=\"/Values\">\n<ModuleIrrigation />\n</ModOp>\n<ModOp Type=\"{}\" GUID=\"{field}\" Path=\"/Values/ModuleIrrigation\" />\n",
+            modtool_core::modop_type::ADD,
+            modtool_core::modop_type::REMOVE
         ));
     }
     Ok(xml)
@@ -431,5 +437,30 @@ mod tests {
         let list = build_menu_list(&[row]);
         assert_eq!(list.rows[0].mode, InsertMode::After);
         assert_eq!(list.rows[0].emergency_position, 4);
+    }
+
+    #[test]
+    fn building_extras_emits_canonical_types() {
+        let home = tempfile::tempdir().unwrap();
+        let t_all = home.path().join("EditorFiles/_tAll");
+        std::fs::create_dir_all(&t_all).unwrap();
+        std::fs::create_dir(home.path().join("bin")).unwrap();
+        let collection = home.path().join("bin/collection.xml");
+        std::fs::write(
+            &collection,
+            "<ModOps><ModOp GUID=\"1\" Type=\"Replace\" Path=\"/\"><Asset><Template>FactoryBuilding7</Template><Values><Standard><GUID>1</GUID></Standard></Values></Asset></ModOp></ModOps>",
+        )
+        .unwrap();
+        let loaded = crate::data::loader::load_assets_file(&collection, &mut |_| {}).unwrap();
+        let document = Document::parse(
+            "<Asset><Template>FactoryBuilding7</Template><Values><Standard><GUID>1400000001</GUID></Standard></Values></Asset>",
+        )
+        .unwrap();
+        let node = document.root_element().unwrap();
+        let mut model = BuildingModel::from_xml(&document, node, BuildingKind::Factory);
+        model.add_to_productivity = true;
+        let xml = building_extras(BuildingKind::Factory, &model, &loaded, false).unwrap();
+        assert!(xml.contains("Type=\"add\""), "{xml}");
+        assert!(!xml.contains("Type=\"Add\""), "{xml}");
     }
 }

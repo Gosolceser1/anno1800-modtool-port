@@ -435,7 +435,7 @@ fn the_lists_of_the_game_get_the_item() {
         })
         .concat();
     let pool = format!(
-        "<ModOp Type=\"addnextSibling\" GUID=\"193483\" Path=\"\"><Asset>\
+        "<ModOp Type=\"addNextSibling\" GUID=\"193483\" Path=\"\"><Asset>\
          <Template>RewardPool</Template><Values><Standard><GUID>8</GUID>\
          <Name>reward pool</Name></Standard><RewardPool><ItemsPool>{goods}</ItemsPool>\
          <GenerateUniqueRewards>0</GenerateUniqueRewards></RewardPool></Values></Asset></ModOp>"

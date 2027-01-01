@@ -209,3 +209,21 @@ fn apply_menu_modops_asset_add_siblings_expand_guid_list() {
     assert_eq!(count_with_guid("998"), 2);
     assert_eq!(count_with_guid("999"), 2);
 }
+
+#[test]
+fn old_type_spellings_patch_the_menu_like_canonical_ones() {
+    let mut base = parse_text(base_menu_xml());
+    let patch = parse_text(
+        r#"<ModOps>
+  <ModOp Type="Replace" GUID="112790" Path="/"><Asset><Template>ConstructionCategory</Template><Values><Standard><GUID>112790</GUID><Name>Old Spelling</Name></Standard><ConstructionCategory><BuildingList><Item><Building>1</Building></Item><Item><Building>2</Building></Item><Item><Building>3</Building></Item></BuildingList></ConstructionCategory></Values></Asset></ModOp>
+  <ModOp Type="AddNextSibling" GUID="112790" Path="/Values/ConstructionCategory/BuildingList/Item[Building=3]"><Item><Building>4</Building></Item></ModOp>
+  <ModOp Type="AddPrevSibling" GUID="112790" Path="/Values/ConstructionCategory/BuildingList/Item[Building=1]"><Item><Building>5</Building></Item></ModOp>
+  <ModOp Type="Add" GUID="112790" Path="/Values/ConstructionCategory/BuildingList"><Item><Building>6</Building></Item></ModOp>
+  <ModOp Type="Remove" GUID="112790" Path="/Values/ConstructionCategory/BuildingList/Item[Building=2]"/>
+</ModOps>"#,
+    );
+    let report = apply_menu_modops(&mut base, &patch);
+    assert_eq!(report.ops_seen, 5);
+    assert_eq!(report.ops_applied, 5, "{:?}", report.warnings);
+    assert_eq!(menu_items(&base, "112790"), ["5", "1", "3", "4", "6"]);
+}

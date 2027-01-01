@@ -48,7 +48,7 @@ fn product_demand_fragment_emits_savedemanddata_modops() {
     let _ = demand.save_demand_values();
     let fragment = product_demand_fragment(Some(&demand)).expect("demand fragment");
     assert!(
-        fragment.contains("<ModOp Type=\"addnextsibling\" GUID=\"112642\""),
+        fragment.contains("<ModOp Type=\"addNextSibling\" GUID=\"112642\""),
         "{fragment}"
     );
     assert!(fragment.contains("<Product>114890</Product>"), "{fragment}");
@@ -331,7 +331,7 @@ fn ammunition_goods_open_save_unchanged_and_keep_their_sections() {
     let export_path = dir.path().join("ammunition_846.xml");
     let xml = app.test_export_to(&export_path).expect("unchanged export");
     assert!(
-        xml.contains("<ModOp GUID='846' Type=\"Replace\" Path=\"/\">"),
+        xml.contains("<ModOp GUID='846' Type=\"replace\" Path=\"/\">"),
         "{xml}"
     );
     assert!(
@@ -773,7 +773,7 @@ fn product_export_checks_final_aw_folder_overwrite_and_removes_old_guid_wrappers
     let author = &request.export.layout.author;
     let expected = format!(
         r#"<ModOps>
-  <ModOp GUID="1010253" Type="Replace" Path="/">
+  <ModOp GUID="1010253" Type="replace" Path="/">
     <Asset>
       <Values>
         <Standard>

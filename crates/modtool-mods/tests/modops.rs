@@ -520,3 +520,37 @@ fn replace_target_mismatch_checks_every_listed_guid() {
     .unwrap();
     assert!(warnings(&ok).is_empty());
 }
+
+#[test]
+fn old_type_spellings_read_like_the_loader() {
+    let xml = r#"<ModOps>
+  <ModOp GUID="1" Type="Replace" Path="/"><Asset><Template>T</Template><Values><Standard><GUID>1</GUID></Standard></Values></Asset></ModOp>
+  <ModOp GUID="2" Type="Add" Path="/Values"/>
+  <ModOp GUID="3" Type="Remove" Path="/Values"/>
+  <ModOp GUID="4" Type="AddNextSibling"/>
+  <ModOp GUID="5" Type="addnextsibling"/>
+  <ModOp GUID="6" Type="addnextSibling"/>
+  <ModOp GUID="7" Type="addprevsibling" Path="/Values"/>
+  <ModOp GUID="8" Type="Merge" Path="/Values"/>
+</ModOps>"#;
+    let doc = ModOpsDocument::parse(xml).unwrap();
+    assert!(doc.is_valid(), "{:?}", doc.issues());
+    assert!(doc.warnings().next().is_none(), "{:?}", doc.issues());
+    for (index, canonical) in [
+        "replace",
+        "add",
+        "remove",
+        "addNextSibling",
+        "addNextSibling",
+        "addNextSibling",
+        "addPrevSibling",
+        "merge",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert!(doc.ops()[index].is_type(canonical), "op {}", index + 1);
+    }
+    // `Replace` still counts its target GUID as defined, in any casing.
+    assert_eq!(doc.ops()[0].defined_guids(), vec![Guid::new(1)]);
+}

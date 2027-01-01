@@ -82,7 +82,7 @@ fn serialization_reproduces_net_xmldocument_save_formatting() {
     assert_eq!(summary.formatted_files, 1);
     let actual = fs::read_to_string(fixture.out().join("6006 [ser].xml")).unwrap();
     let expected_lf = r#"<ModOps>
-  <ModOp GUID="6006" Type="Replace" Path="/">
+  <ModOp GUID="6006" Type="replace" Path="/">
     <Asset>
       <Template>SerializationSample</Template>
       <Values>

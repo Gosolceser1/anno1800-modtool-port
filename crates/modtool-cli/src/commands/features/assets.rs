@@ -336,7 +336,7 @@ pub(super) fn costs(
     let standalone = &editor.costs;
 
     let preview_json = if preview {
-        let mut preview_doc = Document::parse(COST_PREVIEW_DOC)
+        let mut preview_doc = Document::parse(&cost_preview_doc())
             .map_err(|error| anyhow!("cannot build cost preview skeleton: {error}"))?;
         let options = CostWriteOptions {
             all_six: true,

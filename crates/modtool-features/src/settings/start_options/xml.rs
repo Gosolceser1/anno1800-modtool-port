@@ -98,7 +98,7 @@ pub(super) fn render_modops_document(children: &[XmlNode]) -> String {
 
 pub(super) fn start_credits_modop(path: &str, amount: u32) -> XmlNode {
     XmlNode::new("ModOp")
-        .attr("Type", "replace")
+        .attr("Type", modtool_core::modop_type::REPLACE)
         .attr("GUID", "2002450")
         .attr("Path", path)
         .child(
@@ -118,7 +118,7 @@ pub(super) fn locked_modop(kind: &str, guid: &str, path: &str) -> XmlNode {
 
 pub(super) fn remove_islands_modop(guids: &str) -> XmlNode {
     XmlNode::new("ModOp")
-        .attr("Type", "remove")
+        .attr("Type", modtool_core::modop_type::REMOVE)
         .attr("GUID", guids)
         .attr(
             "Path",
@@ -128,7 +128,7 @@ pub(super) fn remove_islands_modop(guids: &str) -> XmlNode {
 
 pub(super) fn southern_island_add_modop(guid: &str, allow_sandbox: bool) -> XmlNode {
     let mut node = XmlNode::new("ModOp")
-        .attr("Type", "add")
+        .attr("Type", modtool_core::modop_type::ADD)
         .attr("GUID", guid)
         .attr("Path", "/Values/RandomIsland")
         .child(XmlNode::text("IslandRegion", "Colony01"))

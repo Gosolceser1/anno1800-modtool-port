@@ -248,7 +248,8 @@ impl<'a> EffectListDialog<'a> {
         let guid = (self.free_guid)();
         let asset = effect_list_asset(&guid, name, guids).map_err(|error| error.to_string())?;
         let modops = beautify_modops(&format!(
-            "<ModOps><ModOp GUID=\"{ANCHOR}\" Type=\"AddNextSibling\">{asset}</ModOp></ModOps>"
+            "<ModOps><ModOp GUID=\"{ANCHOR}\" Type=\"{}\">{asset}</ModOp></ModOps>",
+            modtool_core::modop_type::ADD_NEXT_SIBLING
         ))
         .map_err(|error| error.to_string())?;
         validate_export_modops(&modops)?;
@@ -406,6 +407,7 @@ mod tests {
         let assets = folder.join("data/config/export/main/asset/assets.xml");
         let assets = fs::read_to_string(assets).expect("assets");
         assert!(assets.contains("<Name>my_list</Name>"), "{assets}");
+        assert!(assets.contains("Type=\"addNextSibling\""), "{assets}");
         let tag = fs::read_to_string(folder.join("modtool.tag")).expect("tag");
         assert_eq!(tag, "[ModTool]\r\nEffect list\r\n");
         for folder in ["_lEffectsMODs", "_lEffects", "_tAll"] {

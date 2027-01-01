@@ -135,12 +135,12 @@ fn a_ship_takes_its_place_in_the_shipyard() {
         [
             "<ModOp Type=\"add\" GUID=\"1010520\" Path=\"/Values/Shipyard/AssemblyOptions\"><Item><Vehicle>100438</Vehicle></Item></ModOp>",
             "<ModOp Type=\"remove\" GUID=\"1010520\" Path=\"/Values/Shipyard/AssemblyOptions/Item[Vehicle='100438']\" />",
-            "<ModOp Type=\"addprevsibling\" GUID=\"1010520\" Path=\"/Values/Shipyard/AssemblyOptions/Item[Vehicle='100437']\"><Item><Vehicle>100438</Vehicle></Item></ModOp>",
+            "<ModOp Type=\"addPrevSibling\" GUID=\"1010520\" Path=\"/Values/Shipyard/AssemblyOptions/Item[Vehicle='100437']\"><Item><Vehicle>100438</Vehicle></Item></ModOp>",
         ]
     );
     assert_eq!(text, "1010520;1004380;100437;");
     let (modops, text) = yard.placement("100437").unwrap();
-    assert_eq!(modops[2].op_type, "addnextsibling");
+    assert_eq!(modops[2].op_type, "addNextSibling");
     assert_eq!(text, "1010520;1004370;100438;");
     assert!(yard.placement("5").is_none());
     let saved = format!("<ModOps>{}</ModOps>", yard.replacement().to_xml());

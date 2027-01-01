@@ -5,6 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use modtool_core::asset_xml::{Document, NodeId, NodeKind};
+use modtool_core::modop_type::{ADD_NEXT_SIBLING, REPLACE};
 use serde::Serialize;
 
 use super::*;
@@ -69,9 +70,9 @@ pub(super) fn new_asset_modop_attrs<'a>(
     id: &'a str,
 ) -> Vec<(&'static str, &'a str)> {
     if layout.is_mod_guid(id) {
-        vec![("Type", "addnextsibling"), ("GUID", NEW_ASSET_ANCHOR_GUID)]
+        vec![("Type", ADD_NEXT_SIBLING), ("GUID", NEW_ASSET_ANCHOR_GUID)]
     } else {
-        vec![("Type", "replace"), ("GUID", id), ("Path", "/")]
+        vec![("Type", REPLACE), ("GUID", id), ("Path", "/")]
     }
 }
 
@@ -164,7 +165,7 @@ pub struct NewMenuPart<'a> {
 /// (matching the original call order):
 ///
 /// ```xml
-/// <ModOp Type="replace" GUID="…" Path="/">            <!-- or addnextsibling 112790 -->
+/// <ModOp Type="replace" GUID="…" Path="/">            <!-- or addNextSibling 112790 -->
 ///   <Asset><Template>ConstructionCategory</Template>
 ///     <Values><Standard><GUID>…</GUID><Name>clean</Name><IconFilename>…</IconFilename></Standard>
 ///       <ConstructionCategory><BuildingList><Item><Building>…</Building></Item>…</BuildingList></ConstructionCategory>

@@ -840,12 +840,20 @@ impl ItemModel {
     ) -> Result {
         const LAST: &str = "//ModOps/ModOp[last()]";
         if self.has_trade_pool() && !pool.is_empty() {
-            let attributes = [("Type", "addnextSibling"), ("GUID", "193483"), ("Path", "")];
+            let attributes = [
+                ("Type", modtool_core::modop_type::ADD_NEXT_SIBLING),
+                ("GUID", "193483"),
+                ("Path", ""),
+            ];
             document.create_child_with_attributes("//ModOps", "ModOp", &attributes, "")?;
             write_pool(document, pool, &self.passive_trade.pool_items)?;
         }
         let mut add = |list: &str, path: &str, rows: &[(&str, &str)]| -> Result {
-            let attributes = [("Type", "add"), ("GUID", list), ("Path", path)];
+            let attributes = [
+                ("Type", modtool_core::modop_type::ADD),
+                ("GUID", list),
+                ("Path", path),
+            ];
             document.create_child_with_attributes("//ModOps", "ModOp", &attributes, "")?;
             document.create_child_node(LAST, "Item", "")?;
             for (tag, value) in rows {

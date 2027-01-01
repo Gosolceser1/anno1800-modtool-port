@@ -678,7 +678,7 @@ fn ensure_modops(document: &mut Document, path: &Path) -> Result<Vec<NodeId>, Tr
         .new_element("ModOp")
         .map_err(|source| xml_edit(path, source))?;
     document
-        .set_attr(modop, "Type", "add")
+        .set_attr(modop, "Type", modtool_core::modop_type::ADD)
         .map_err(|source| xml_edit(path, source))?;
     document
         .set_attr(modop, "Path", "/TextExport/Texts")
@@ -758,8 +758,10 @@ fn remove_any_text_entries(
 /// A language file of a mod as `BeautifyXML.exe` leaves it (53957): CRLF, two
 /// spaces per level, no line break at the end.
 pub fn language_file_xml<'a>(entries: impl IntoIterator<Item = (&'a str, &'a str)>) -> String {
-    let mut output =
-        String::from("<ModOps>\r\n  <ModOp Type=\"add\" Path=\"/TextExport/Texts\">\r\n");
+    let mut output = format!(
+        "<ModOps>\r\n  <ModOp Type=\"{}\" Path=\"/TextExport/Texts\">\r\n",
+        modtool_core::modop_type::ADD
+    );
     for (guid, text) in entries {
         // The original's XML parser turns every line break into one LF.
         let text = text.replace("\r\n", "\n").replace('\r', "\n");
@@ -777,7 +779,8 @@ pub fn language_file_xml<'a>(entries: impl IntoIterator<Item = (&'a str, &'a str
 /// XML declaration); formatted with two-space indentation.
 fn render_new_gui_text_file(guid: &str, text: &str) -> String {
     format!(
-        "<?xml version=\"1.0\"?>\n<ModOps>\n  <ModOp Type=\"add\" Path=\"/TextExport/Texts\">\n    <Text>\n      <GUID>{}</GUID>\n      <Text>{}</Text>\n    </Text>\n  </ModOp>\n</ModOps>\n",
+        "<?xml version=\"1.0\"?>\n<ModOps>\n  <ModOp Type=\"{}\" Path=\"/TextExport/Texts\">\n    <Text>\n      <GUID>{}</GUID>\n      <Text>{}</Text>\n    </Text>\n  </ModOp>\n</ModOps>\n",
+        modtool_core::modop_type::ADD,
         escape_xml_text(guid),
         escape_xml_text(text)
     )

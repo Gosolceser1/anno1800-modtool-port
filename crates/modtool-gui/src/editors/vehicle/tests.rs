@@ -110,7 +110,7 @@ fn a_changed_shipyard_list_is_written() {
         xml.contains("AssemblyOptions/Item[Vehicle='100438']"),
         "{xml}"
     );
-    assert!(xml.contains("addprevsibling"), "{xml}");
+    assert!(xml.contains("addPrevSibling"), "{xml}");
 }
 
 #[test]

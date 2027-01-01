@@ -18,7 +18,7 @@ fn triggers_render_previews_all_modes_and_writes_out() {
     assert_eq!(report["triggers"][0]["kind"], "always_true");
     assert_eq!(report["triggers"][0]["fallback"], false);
     let xml = report["xml"].as_str().unwrap();
-    assert!(xml.contains("<ModOp Type=\"addnextSibling\" GUID='130248'>"));
+    assert!(xml.contains("<ModOp Type=\"addNextSibling\" GUID='130248'>"));
     assert!(xml.contains("<Template>ConditionAlwaysTrue</Template>"));
     assert!(xml.contains("<Asset>1400000005</Asset>"), "{xml}");
 

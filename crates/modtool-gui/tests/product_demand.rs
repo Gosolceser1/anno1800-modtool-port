@@ -1903,7 +1903,7 @@ fn demand_data_plan_matches_savedemanddata_and_is_valid_xml() {
 
     // Farmers block: addnextsibling → add → remove → replace.
     let farmers = &plan.ops[0..4];
-    assert_eq!(farmers[0].op_type, "addnextsibling");
+    assert_eq!(farmers[0].op_type, "addNextSibling");
     assert_eq!(farmers[0].guid, "15000000");
     assert_eq!(
         farmers[0].path,

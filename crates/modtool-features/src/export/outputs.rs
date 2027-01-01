@@ -1,5 +1,6 @@
 //! The ModOps and texts that belong to an object.
 
+use modtool_core::modop_type::{ADD, ADD_PREV_SIBLING, REMOVE};
 use modtool_core::xml::read_xml_document;
 
 use super::*;
@@ -302,18 +303,18 @@ pub fn product_list_modops(guid: &str, rows: &[(String, String)]) -> String {
         if list.is_empty() {
             continue;
         }
-        push_item_add(&mut out, "add", list, "/Values/ProductList/List");
+        push_item_add(&mut out, ADD, list, "/Values/ProductList/List");
         out.push_str(&format!(
-            "  <ModOp Type=\"remove\" GUID=\"{}\" Path=\"/Values/ProductList/List/Item[Product={guid_attr}]\" />\n",
+            "  <ModOp Type=\"{REMOVE}\" GUID=\"{}\" Path=\"/Values/ProductList/List/Item[Product={guid_attr}]\" />\n",
             escape_xml_text(list)
         ));
         let position = position.trim();
         if position.is_empty() {
-            push_item_add(&mut out, "add", list, "/Values/ProductList/List");
+            push_item_add(&mut out, ADD, list, "/Values/ProductList/List");
         } else {
             push_item_add(
                 &mut out,
-                "addprevsibling",
+                ADD_PREV_SIBLING,
                 list,
                 &format!("/Values/ProductList/List/Item[Product='{position}']"),
             );
@@ -321,16 +322,16 @@ pub fn product_list_modops(guid: &str, rows: &[(String, String)]) -> String {
     }
     push_item_add(
         &mut out,
-        "add",
+        ADD,
         PRODUCT_STORAGE_LIST_GUID,
         "/Values/ProductStorageList/ProductList",
     );
     out.push_str(&format!(
-        "  <ModOp Type=\"remove\" GUID=\"{PRODUCT_STORAGE_LIST_GUID}\" Path=\"/Values/ProductStorageList/ProductList/Item[Product={guid_attr}]\" />\n"
+        "  <ModOp Type=\"{REMOVE}\" GUID=\"{PRODUCT_STORAGE_LIST_GUID}\" Path=\"/Values/ProductStorageList/ProductList/Item[Product={guid_attr}]\" />\n"
     ));
     push_item_add(
         &mut out,
-        "add",
+        ADD,
         PRODUCT_STORAGE_LIST_GUID,
         "/Values/ProductStorageList/ProductList",
     );

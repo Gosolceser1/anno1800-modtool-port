@@ -407,14 +407,30 @@ impl Shipyard {
     pub fn placement(&self, ship: &str) -> Option<(Vec<ModOpRequest>, String)> {
         let position = self.ships.iter().position(|entry| entry == ship)?;
         let (operation, neighbour) = match position {
-            0 => ("addprevsibling", self.ships.get(1)?),
-            _ => ("addnextsibling", &self.ships[position - 1]),
+            0 => (
+                modtool_core::modop_type::ADD_PREV_SIBLING,
+                self.ships.get(1)?,
+            ),
+            _ => (
+                modtool_core::modop_type::ADD_NEXT_SIBLING,
+                &self.ships[position - 1],
+            ),
         };
         let entry = |guid: &str| format!("{ASSEMBLY}/Item[Vehicle='{guid}']");
         let item = format!("<Item><Vehicle>{ship}</Vehicle></Item>");
         let modops = vec![
-            ModOpRequest::new("add", &self.guid, ASSEMBLY, item.clone()),
-            ModOpRequest::new("remove", &self.guid, &entry(ship), ""),
+            ModOpRequest::new(
+                modtool_core::modop_type::ADD,
+                &self.guid,
+                ASSEMBLY,
+                item.clone(),
+            ),
+            ModOpRequest::new(
+                modtool_core::modop_type::REMOVE,
+                &self.guid,
+                &entry(ship),
+                "",
+            ),
             ModOpRequest::new(operation, &self.guid, &entry(neighbour), item),
         ];
         // 59184: no ";" between the ship and the 0.
@@ -429,7 +445,12 @@ impl Shipyard {
             .map(|ship| format!("<Item><Vehicle>{ship}</Vehicle></Item>"))
             .collect();
         let list = format!("<AssemblyOptions>{items}</AssemblyOptions>");
-        ModOpRequest::new("replace", &self.guid, ASSEMBLY, list)
+        ModOpRequest::new(
+            modtool_core::modop_type::REPLACE,
+            &self.guid,
+            ASSEMBLY,
+            list,
+        )
     }
 }
 

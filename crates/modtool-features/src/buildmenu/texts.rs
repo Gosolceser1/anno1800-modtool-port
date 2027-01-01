@@ -1,10 +1,15 @@
 //! Texts of a mod in every language (ADDGUITEXT 53852, REMOVEGUITEXT 53838).
 
+use modtool_core::modop_type::ADD;
+
 use super::*;
 
 /// A new language file (53860-53864).
-const EMPTY_TEXTS: &str = "<?xml version=\"1.0\"?><ModOps>\r\n\
-    <ModOp Type=\"add\" Path=\"/TextExport/Texts\">\r\n</ModOp>\r\n</ModOps>";
+fn empty_texts() -> String {
+    format!(
+        "<?xml version=\"1.0\"?><ModOps>\r\n<ModOp Type=\"{ADD}\" Path=\"/TextExport/Texts\">\r\n</ModOp>\r\n</ModOps>"
+    )
+}
 
 /// `ADDGUITEXT($MODNAME, $GUID, $TEXT, $ROOT)` (53852–53874).
 ///
@@ -38,7 +43,7 @@ pub fn add_gui_text(
         let mut doc = if path.exists() {
             parse_document(&path)?
         } else {
-            parse_text(EMPTY_TEXTS)?
+            parse_text(&empty_texts())?
         };
         let root = root_modops(&doc)?;
         // Remove older Text entries with the same GUID anywhere below ModOps.
@@ -59,7 +64,7 @@ pub fn add_gui_text(
                 &mut doc,
                 root,
                 "ModOp",
-                &[("Type", "add"), ("Path", "/TextExport/Texts")],
+                &[("Type", ADD), ("Path", "/TextExport/Texts")],
             )?,
         };
         // _XMLCREATECHILDNODE puts a line break behind every new element.

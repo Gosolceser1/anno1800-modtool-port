@@ -245,23 +245,23 @@ pub const ARTISTA_HOUSE_FILE: &str = "5405 [Artista-Wohnung].xml";
 
 /// The file of the artistas' house in the form of the shipped ones, which
 /// ModTool does not bring along.
-pub const ARTISTA_HOUSE: &str = r#"<ModOps>
-  <ModOp GUID="5405" Type="replace" Path="//Residence7/ResidentMax">
-    <ResidentMax>40</ResidentMax>
-  </ModOp>
-</ModOps>
-"#;
+pub fn artista_house() -> String {
+    format!(
+        "<ModOps>\n  <ModOp GUID=\"5405\" Type=\"{}\" Path=\"//Residence7/ResidentMax\">\n    <ResidentMax>40</ResidentMax>\n  </ModOp>\n</ModOps>\n",
+        modtool_core::modop_type::REPLACE
+    )
+}
 
 /// The hacienda house of the artistas in the form of the shipped ones,
 /// which ModTool does not bring along.
 pub const HACIENDA_ARTISTA_HOUSE_FILE: &str = "6086 [Hacienda-Artista].xml";
 
-pub const HACIENDA_ARTISTA_HOUSE: &str = r#"<ModOps>
-  <ModOp GUID="6086" Type="replace" Path="//Residence7/ResidentMax">
-    <ResidentMax>30</ResidentMax>
-  </ModOp>
-</ModOps>
-"#;
+pub fn hacienda_artista_house() -> String {
+    format!(
+        "<ModOps>\n  <ModOp GUID=\"6086\" Type=\"{}\" Path=\"//Residence7/ResidentMax\">\n    <ResidentMax>30</ResidentMax>\n  </ModOp>\n</ModOps>\n",
+        modtool_core::modop_type::REPLACE
+    )
+}
 
 fn first_resident_max(doc: &Document, modop: NodeId) -> Option<String> {
     doc.child(modop, "ResidentMax")

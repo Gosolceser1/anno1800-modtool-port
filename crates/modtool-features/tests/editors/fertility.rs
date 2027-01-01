@@ -277,3 +277,19 @@ fn farm_fix_guid_list_still_requires_irrigation() {
     assert_eq!(checks.get(3, 14), FertilityCheck::Irrigation);
     assert_eq!(checks.get(3, 19), FertilityCheck::Irrigation);
 }
+
+#[test]
+fn farm_fix_reads_old_type_spellings_case_insensitively() {
+    let docs = synthetic_fertility_docs();
+    for spelling in ["add", "Add", "ADD"] {
+        let farm_fix = parse(&format!(
+            "<ModOps><ModOp GUID=\"114490\" Type=\"{spelling}\" Path=\"/Values\"><ModuleIrrigation><RequiresIrrigation>1</RequiresIrrigation></ModuleIrrigation></ModOp></ModOps>"
+        ));
+        let checks = fert_update(&docs, Some(&farm_fix)).expect("fert_update");
+        assert_eq!(
+            checks.get(3, 14),
+            FertilityCheck::Irrigation,
+            "Type={spelling} must be read like add"
+        );
+    }
+}

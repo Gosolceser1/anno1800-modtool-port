@@ -293,3 +293,112 @@ fn alien_session_detection_and_disable_rename_only_mods_with_session_maps() {
     let missing = WorldMapLayout::new(temp.path().join("no-game"), &app);
     assert!(find_alien_sessions(&missing).expect("missing").is_empty());
 }
+
+// ---------------------------------------------------------------------------
+// Canonical ModOp Type spelling and old-spelling readers
+// ---------------------------------------------------------------------------
+
+fn assert_canonical_type_spelling(label: &str, xml: &str) {
+    for quote in ['"', '\''] {
+        let needle = format!("Type={quote}");
+        let mut rest = xml;
+        let mut found = 0;
+        while let Some(start) = rest.find(&needle) {
+            rest = &rest[start + needle.len()..];
+            let Some(end) = rest.find(quote) else { break };
+            let value = &rest[..end];
+            rest = &rest[end + quote.len_utf8()..];
+            found += 1;
+            assert!(
+                modtool_core::modop_type::ALL.contains(&value),
+                "{label}: non-canonical Type={quote}{value}{quote} in: {xml}"
+            );
+        }
+        assert!(
+            found > 0 || quote == '\'',
+            "{label}: no Type found in: {xml}"
+        );
+    }
+}
+
+#[test]
+fn world_map_export_emits_only_canonical_types() {
+    let Some((_temp, layout)) = real_layout() else {
+        eprintln!("skipping worldmap canonical test: bundled data not present");
+        return;
+    };
+    let mut editor = WorldMapEditor::open(layout.clone(), base_names()).expect("open");
+    editor
+        .set_replace_trelawney(true)
+        .expect("enable trelawney");
+    assert_canonical_type_spelling(
+        "worldmap trelawney",
+        &fs::read_to_string(layout.asset_path()).expect("assets.xml"),
+    );
+
+    let mut registry = GuidRegistry::new();
+    let selection = NewSessionSelection {
+        name: "Spelling Session".to_owned(),
+        region: SessionRegion::Colony01,
+        traders: [false; 6],
+        keyboard_shortcut: "Keypad 7".to_owned(),
+        layout: Some("Cuba Libre".to_owned()),
+    };
+    editor
+        .add_session(&mut registry, MapPixel::new(500, 400), &selection)
+        .expect("add session");
+    assert_canonical_type_spelling(
+        "worldmap session assets",
+        &fs::read_to_string(layout.asset_path()).expect("assets.xml"),
+    );
+    let gui = layout.session_mod_dir().join("data/config/gui");
+    for entry in fs::read_dir(&gui).expect("gui texts") {
+        let path = entry.expect("entry").path();
+        if path.extension().is_some_and(|ext| ext == "xml") {
+            assert_canonical_type_spelling(
+                "worldmap texts",
+                &fs::read_to_string(&path).expect("text file"),
+            );
+        }
+    }
+}
+
+#[test]
+fn world_map_texts_reuse_an_old_spelling_anchor() {
+    let Some((_temp, layout)) = real_layout() else {
+        eprintln!("skipping worldmap old anchor test: bundled data not present");
+        return;
+    };
+    let gui = layout.session_mod_dir().join("data/config/gui");
+    fs::create_dir_all(&gui).expect("gui dir");
+    fs::write(
+        gui.join("texts_german.xml"),
+        "<ModOps><ModOp Type=\"Add\" Path=\"/TextExport/Texts\"><Text><GUID>1</GUID><Text>alt</Text></Text></ModOp></ModOps>",
+    )
+    .expect("write old texts");
+
+    let mut editor = WorldMapEditor::open(layout.clone(), base_names()).expect("open");
+    let mut registry = GuidRegistry::new();
+    let selection = NewSessionSelection {
+        name: "Old Anchor".to_owned(),
+        region: SessionRegion::Colony01,
+        traders: [false; 6],
+        keyboard_shortcut: "Keypad 7".to_owned(),
+        layout: Some("Cuba Libre".to_owned()),
+    };
+    editor
+        .add_session(&mut registry, MapPixel::new(500, 400), &selection)
+        .expect("add session");
+    let texts = read_xml(&gui.join("texts_german.xml"));
+    let anchors =
+        modtool_tools::xpath::select_nodes(&texts, texts.root_element().expect("root"), "//ModOp")
+            .expect("xpath");
+    assert_eq!(
+        anchors.len(),
+        1,
+        "old anchor Type=\"Add\" must be reused, got: {}",
+        texts
+    );
+    assert!(texts.to_string().contains("Type=\"Add\""));
+    assert!(texts.to_string().contains("Old Anchor"));
+}
