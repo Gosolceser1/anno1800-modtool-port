@@ -33,6 +33,7 @@ original that would lose work or show something wrong. Numbers are lines of
 - History: the legend button only shows or hides the legend. In the original it also switches "always on top", while the pin button keeps showing the old state (58485, 58490).
 - History: "No" on the question "Overwrite" keeps the saved workspace. In the original only Esc keeps it, No overwrites like Yes (58511).
 - GUID Manager: "… double GUIDs fixed" has an OK button; the original shows Yes and No and ignores the answer (67937).
+- "Release unused GUIDs" keeps the numbers of a mod that is switched off (its folder starts with "-"), in the game's `mods` and in the output folder. The original skips such folders and gives their numbers free (47976, 47985); a new object could then get one of them and clash with the mod as soon as it is switched on again.
 - Farm, Factory, Public: the influence type "Guildhouse" is written as `GuildHouse`, the spelling of the game. The original writes `Guildhouse` (66803), which the game does not know.
 - Product: "Mod exists. Overwrite?" comes once, for the name given in the Create Mod window. The original asks before that window too, for a mod named like the product, and deletes that mod at once (56187, 61283) — also when the window is then cancelled or another name is chosen.
 - Product: right click on the warehouse grid does not draw the construction menu over it (52394).

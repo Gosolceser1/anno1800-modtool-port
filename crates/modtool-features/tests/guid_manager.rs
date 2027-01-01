@@ -384,6 +384,48 @@ fn guid_check_scans_values_standard_guid() {
     );
 }
 
+/// A mod that is switched off (its folder starts with "-") still holds its
+/// numbers. Given free, a new object could get one of them and clash with the
+/// mod as soon as it is switched on again. The original gives them free
+/// (47976, 47985).
+#[test]
+fn release_unused_guids_keeps_the_numbers_of_switched_off_mods() {
+    let dir = tempfile::tempdir().unwrap();
+    let game = dir.path().join("game");
+    let target = dir.path().join("new_mods");
+    mod_assets(
+        &game.join("mods/-off in the game"),
+        &[(1_500_000_011, 1_500_000_012)],
+    );
+    mod_assets(
+        &target.join("-off in new_mods"),
+        &[(1_500_000_013, 1_500_000_014)],
+    );
+    mod_assets(&target.join("_on"), &[(1_500_000_015, 1_500_000_016)]);
+    let mut previous = GuidRegistry::with_legacy_reservations();
+    for guid in [
+        1_500_000_011u32,
+        1_500_000_013,
+        1_500_000_015,
+        1_500_000_099, // in no mod any more
+    ] {
+        previous.insert(Guid::new(guid), "old-scan");
+    }
+    let roots = ReleaseRoots {
+        modtool_xml_dir: None,
+        game_mods_dir: Some(game.join("mods")),
+        target_mods_dir: Some(target),
+        target_prefix: Some("_".to_owned()),
+        docklands_texts: None,
+    };
+    let report = release_unused_guids(&previous, &roots);
+    assert_eq!(report.released, vec![1_500_000_099]);
+    for guid in 1_500_000_011u32..=1_500_000_016 {
+        assert!(report.registry.contains(Guid::new(guid)), "{guid}");
+    }
+    assert_eq!(report.scanned_files, 3);
+}
+
 #[test]
 fn release_unused_guids_rescans_and_preserves_reserved() {
     let dir = tempfile::tempdir().unwrap();
