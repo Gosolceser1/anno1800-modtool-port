@@ -525,6 +525,8 @@ mod worker {
         // ms, so each frame is timed from when the one before was due, not
         // from when it was drawn: late frames are made up for.
         let mut due = Instant::now();
+        // The wish that the frame on the card was begun for.
+        let mut begun = None;
         loop {
             answer_windows();
             let wanted = {
@@ -577,17 +579,26 @@ mod worker {
             let Some((_, portrait, since)) = shown.as_ref() else {
                 continue;
             };
+            // The frame that the card was told to draw the last time round is
+            // fetched now, when it has long finished it: waiting for the card
+            // is what would cost the processor's time.
+            let fetched = canvas
+                .finish_cut_out()
+                .filter(|_| begun == Some(wanted.number));
             let bones = portrait.bones(SEQUENCE, since.elapsed().as_secs_f64());
-            let size = [wanted.size.0, wanted.size.1];
-            let mut pixels = canvas.draw_cut_out(&bones, size)?;
-            if pixels.len() != wanted.backdrop.len() {
-                return Err("a frame has not the size of its backdrop".into());
-            }
-            over(&mut pixels, &wanted.backdrop);
+            canvas.start_cut_out(&bones, [wanted.size.0, wanted.size.1])?;
+            begun = Some(wanted.number);
+            let fetched = fetched.filter(|pixels| pixels.len() == wanted.backdrop.len());
+            let pixels = fetched.map(|mut pixels| {
+                over(&mut pixels, &wanted.backdrop);
+                pixels
+            });
             let mut state = shared.state();
             if state.number == wanted.number {
                 let number = wanted.number;
-                state.frame = Some(Frame { number, pixels });
+                if let Some(pixels) = pixels {
+                    state.frame = Some(Frame { number, pixels });
+                }
                 // The rest of the frame's time is slept; a new wish ends the sleep.
                 let now = Instant::now();
                 due = (due + FRAME).max(now);

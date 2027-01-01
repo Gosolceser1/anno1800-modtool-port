@@ -58,7 +58,10 @@ pub struct Canvas {
     renderer: Renderer,
     looks: Looks,
     finish: Finish,
-    target: Target,
+    /// The second one is only for `start_cut_out`.
+    targets: [Target; 2],
+    /// Whether `start_cut_out` has drawn what `finish_cut_out` has not fetched yet.
+    started: bool,
     studio: Studio,
     /// The light of the game and its sky that shines back, if one was taken (`lit`).
     light: Option<Light>,
@@ -107,7 +110,8 @@ impl Canvas {
             renderer,
             looks,
             finish,
-            target: Target::default(),
+            targets: Default::default(),
+            started: false,
             studio,
             light: None,
             sky: None,
@@ -248,8 +252,18 @@ impl Canvas {
     /// Draw the portrait that was taken, posed by *bones* (`Portrait::bones`), into a picture of
     /// that *size*. Gives its pixels as red, green, blue, alpha, row by row from the top.
     pub fn draw(&mut self, bones: &[[f32; 16]], size: [u32; 2]) -> Result<Vec<u8>, String> {
-        let [wide, high] = size.map(|side| side.clamp(1, 16384) as i32);
         let begins = Instant::now();
+        self.paint(bones, size, 0)?;
+        let drawn = begins.elapsed().as_secs_f64();
+        let found = self.fetch(0);
+        self.spent = Spent { draw: drawn, read: begins.elapsed().as_secs_f64() - drawn };
+        Ok(found)
+    }
+
+    /// Tell the card to draw the posed portrait into the picture *which*. The pixels are not
+    /// waited for (but with `timed`): `fetch` brings them.
+    fn paint(&mut self, bones: &[[f32; 16]], size: [u32; 2], which: usize) -> Result<(), String> {
+        let [wide, high] = size.map(|side| side.clamp(1, 16384) as i32);
         if self.skinned {
             if bones.len() != self.bones {
                 return Err(format!("{} bones were given for {}", bones.len(), self.bones));
@@ -275,7 +289,7 @@ impl Canvas {
         let mut before = 0;
         // SAFETY: the context is current on this thread (`new`); the driver writes one number.
         unsafe { (self.renderer.gl().glGetIntegerv)(FRAMEBUFFER_BINDING, &mut before) };
-        self.ready([wide, high])?;
+        self.ready([wide, high], which)?;
         let gl = self.renderer.gl();
         let samples = finish::samples(gl).find(|&own| own <= SMOOTHEST).unwrap_or(0);
         self.finish.begin(gl, [wide, high], samples)?;
@@ -283,7 +297,7 @@ impl Canvas {
         let middle = |block: &anno_render::scene::Block| block.middle;
         self.renderer.draw_blended(&frame, &view, middle, |_gl| Settings::new(), None)?;
         let gl = self.renderer.gl();
-        self.finish.end(gl, self.target.frame, self.background, None, &light)?;
+        self.finish.end(gl, self.targets[which].frame, self.background, None, &light)?;
         if self.timed {
             // SAFETY: the context is current on this thread (`new`); the fence is made, waited for
             // and given back here, and a driver that makes none gives null, which the others take.
@@ -293,23 +307,33 @@ impl Canvas {
                 (gl.glDeleteSync)(fence);
             }
         }
-        let drawn = begins.elapsed().as_secs_f64();
+        gl.glBindFramebuffer(FRAMEBUFFER, before as u32);
+        Ok(())
+    }
+
+    /// Bring back the pixels of the picture *which*, row by row from the top. This waits until
+    /// the card has drawn it.
+    fn fetch(&mut self, which: usize) -> Vec<u8> {
+        let gl = self.renderer.gl();
+        let target = &self.targets[which];
+        let [wide, high] = target.size;
         let mut pixels = vec![0_u8; wide as usize * high as usize * 4];
-        gl.glBindFramebuffer(FRAMEBUFFER, self.target.frame);
-        // SAFETY: the context is current on this thread (`new`); `pixels` has four bytes for each
-        // pixel of the picture, which is what the driver writes.
+        let mut before = 0;
+        // SAFETY: the context is current on this thread (`new`); the driver writes one number, and
+        // `pixels` has four bytes for each pixel of the picture, which is what it writes there.
         unsafe {
+            (gl.glGetIntegerv)(FRAMEBUFFER_BINDING, &mut before);
+            gl.glBindFramebuffer(FRAMEBUFFER, target.frame);
             (gl.glReadPixels)(0, 0, wide, high, RGBA, UNSIGNED_BYTE, pixels.as_mut_ptr().cast());
         }
         gl.glBindFramebuffer(FRAMEBUFFER, before as u32);
         // OpenGL has the lowest row first.
-        let row = wide as usize * 4;
+        let row = (wide as usize * 4).max(1);
         let mut found = Vec::with_capacity(pixels.len());
         pixels.chunks_exact(row).rev().for_each(|own| found.extend_from_slice(own));
         // The alpha is of no use to a caller: the background is already behind the portrait.
         found.chunks_exact_mut(4).for_each(|own| own[3] = 255);
-        self.spent = Spent { draw: drawn, read: begins.elapsed().as_secs_f64() - drawn };
-        Ok(found)
+        found
     }
 
     /// The same picture without a background: where the portrait is not, the pixels are clear, and
@@ -320,31 +344,53 @@ impl Canvas {
     /// so the portrait is drawn twice, before black and before white; what differs between the two
     /// pictures is background. That takes twice the time of `draw`.
     pub fn draw_cut_out(&mut self, bones: &[[f32; 16]], size: [u32; 2]) -> Result<Vec<u8>, String> {
+        self.start_cut_out(bones, size)?;
+        self.finish_cut_out().ok_or_else(|| "the card has no picture to give".to_owned())
+    }
+
+    /// The first half of `draw_cut_out`: tell the card to draw, and do not wait for it.
+    ///
+    /// Waiting is what costs: a driver keeps the processor busy until the card is done. A caller
+    /// that draws a frame every so often (a live view) fetches each frame with `finish_cut_out`
+    /// when the next one is due: the card has long finished it then, and nothing is waited for.
+    pub fn start_cut_out(&mut self, bones: &[[f32; 16]], size: [u32; 2]) -> Result<(), String> {
+        self.started = false;
         let kept = self.background;
         self.background = [0.0; 3];
-        let dark = self.draw(bones, size);
+        let dark = self.paint(bones, size, 0);
         self.background = [1.0; 3];
-        let bright = self.draw(bones, size);
+        let bright = self.paint(bones, size, 1);
         self.background = kept;
-        let (mut found, bright) = (dark?, bright?);
+        dark.and(bright)?;
+        self.renderer.gl().glFlush(); // or the card may not begin before it is asked for the pixels
+        self.started = true;
+        Ok(())
+    }
+
+    /// The second half of `draw_cut_out`: the picture that `start_cut_out` began, once.
+    pub fn finish_cut_out(&mut self) -> Option<Vec<u8>> {
+        if !std::mem::take(&mut self.started) {
+            return None;
+        }
+        let (mut found, bright) = (self.fetch(0), self.fetch(1));
         for (own, bright) in found.chunks_exact_mut(4).zip(bright.chunks_exact(4)) {
             let clear = cut_out([own[0], own[1], own[2]], [bright[0], bright[1], bright[2]]);
             own.copy_from_slice(&clear);
         }
-        Ok(found)
+        Some(found)
     }
 
-    /// Make the picture to read back from that *size*, if it is not.
-    fn ready(&mut self, size: [i32; 2]) -> Result<(), String> {
-        if self.target.size == size && self.target.frame != 0 {
+    /// Make the picture *which* to read back from that *size*, if it is not.
+    fn ready(&mut self, size: [i32; 2], which: usize) -> Result<(), String> {
+        if self.targets[which].size == size && self.targets[which].frame != 0 {
             return Ok(());
         }
         let gl = self.renderer.gl();
-        gl.deletes_frame(self.target.frame);
-        gl.deletes_texture(self.target.texture);
-        self.target = Target { size, ..Target::default() };
-        gl.makes_texture(&mut self.target.texture);
-        gl.glBindTexture(TEXTURE_2D, self.target.texture);
+        gl.deletes_frame(self.targets[which].frame);
+        gl.deletes_texture(self.targets[which].texture);
+        self.targets[which] = Target { size, ..Target::default() };
+        gl.makes_texture(&mut self.targets[which].texture);
+        gl.glBindTexture(TEXTURE_2D, self.targets[which].texture);
         // SAFETY: the context is current on this thread (`new`); null says that nothing is copied.
         unsafe {
             let nothing = std::ptr::null();
@@ -369,9 +415,15 @@ impl Canvas {
             gl.glTexParameteri(TEXTURE_2D, what, value);
         }
         gl.glBindTexture(TEXTURE_2D, 0);
-        gl.makes_frame(&mut self.target.frame);
-        gl.glBindFramebuffer(FRAMEBUFFER, self.target.frame);
-        gl.glFramebufferTexture2D(FRAMEBUFFER, COLOR_PLACE, TEXTURE_2D, self.target.texture, 0);
+        gl.makes_frame(&mut self.targets[which].frame);
+        gl.glBindFramebuffer(FRAMEBUFFER, self.targets[which].frame);
+        gl.glFramebufferTexture2D(
+            FRAMEBUFFER,
+            COLOR_PLACE,
+            TEXTURE_2D,
+            self.targets[which].texture,
+            0,
+        );
         if gl.glCheckFramebufferStatus(FRAMEBUFFER) != FRAMEBUFFER_COMPLETE {
             return Err(format!(
                 "the card makes no picture of {} by {} to draw to",
@@ -384,9 +436,11 @@ impl Canvas {
     /// Give back what is on the card. The context has to be current still.
     pub fn forget(&mut self) {
         let gl = self.renderer.gl();
-        gl.deletes_frame(self.target.frame);
-        gl.deletes_texture(self.target.texture);
-        self.target = Target::default();
+        for own in std::mem::take(&mut self.targets) {
+            gl.deletes_frame(own.frame);
+            gl.deletes_texture(own.texture);
+        }
+        self.started = false;
         if let Some(mut sky) = self.sky.take() {
             sky.forget(gl);
         }
