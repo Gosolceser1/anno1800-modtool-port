@@ -90,3 +90,26 @@ pub const FORMS: &[FormSpec] = &[
 pub fn form(id: &str) -> Option<&'static FormSpec> {
     FORMS.iter().find(|form| form.id == id)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::public::PUBLIC_CONTROLS;
+    use crate::ui::form::Kind;
+
+    /// 74768–74770: the original creates the checkbox and then repeats the two lines that gave
+    /// the button above it (74765–74767) its picture and its tip "Scroll down".
+    #[test]
+    fn the_power_checkbox_of_the_shipyard_has_no_tip_of_the_scroll_button() {
+        let power = PUBLIC_CONTROLS
+            .iter()
+            .find(|control| control.var == "$CNEEDSPOWER")
+            .expect("the checkbox of the shipyard");
+        assert_eq!(power.kind, Kind::Checkbox);
+        assert_eq!(power.text_en, "Electricity mandatory");
+        assert_eq!(
+            (power.tooltip_key, power.tooltip_en, power.tooltip_de),
+            ("", "", "")
+        );
+        assert_eq!((power.image, power.images), ("", &[][..]));
+    }
+}
