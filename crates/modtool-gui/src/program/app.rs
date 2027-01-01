@@ -284,6 +284,7 @@ pub fn run(options: LaunchOptions) -> Result<(), String> {
     let _ = take_in_process_restart();
     let _ = take_auto_install_models();
     let _history = crate::windows::history::CloseOnExit;
+    let _portraits = crate::editors::live_portrait::EndOnExit;
     let mut exit_guard: Option<StartupExitGuard> = None;
     let mut first_editor = true;
     let mut old_editor: OldEditor = None;

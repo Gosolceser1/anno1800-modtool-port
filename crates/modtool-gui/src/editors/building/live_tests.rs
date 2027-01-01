@@ -17,6 +17,10 @@ const VAR: &str = "$BTPARTIMG";
 const FARMER: usize = 0;
 const EXPLORER: usize = 7;
 const ELDER: usize = 10;
+/// How long a portrait is waited for. The first one is there after 1 to 1.5
+/// seconds and the next ones after 0.1 (the test prints what it took); a
+/// computer that is busy with other work was seen to need 14 seconds.
+const PATIENCE: Duration = Duration::from_secs(60);
 
 /// The picture that the control shows.
 fn shown(app: &BuildingApp) -> RgbaImage {
@@ -117,6 +121,11 @@ fn processor_share(app: &BuildingApp, long: Duration) -> f64 {
     (processor_seconds() - used) * 100.0 / begins.elapsed().as_secs_f64()
 }
 
+/// How many frames the editor has put on the control.
+fn frames_of(app: &BuildingApp) -> u64 {
+    app.test_live().frames
+}
+
 fn real_game() -> Option<PathBuf> {
     let game = std::env::var_os(GAME_ENV).map(PathBuf::from)?;
     modtool_features::settings::is_valid_game_folder(&game).then_some(game)
@@ -134,16 +143,16 @@ fn the_participant_is_shown_alive_and_the_thread_ends_with_the_editor() {
     // `MODTOOL_LIVE_PORTRAITS_MEASURE` is the seconds to watch each.
     let measure = std::env::var("MODTOOL_LIVE_PORTRAITS_MEASURE").ok();
     let measure = measure.and_then(|seconds| seconds.parse().ok().map(Duration::from_secs));
-    let before = measure.map(|long| (processor_share(&app, long), memory_megabytes()));
+    let memory_before = memory_megabytes();
 
     app.test_live()
         .test_source(Some(game), Some(PathBuf::from(assets)));
     app.test_select_participant(FARMER);
     assert_eq!(shown(&app), stills[0], "the still picture comes first");
     // The first one opens the game and the graphics card as well.
-    let first = changes_within(&app, &stills[0], Duration::from_secs(3));
+    let first = changes_within(&app, &stills[0], PATIENCE);
     let seen = app.test_form().is_visible_var(VAR);
-    let first = first.unwrap_or_else(|| panic!("no frame within 3 seconds (seen: {seen})"));
+    let first = first.unwrap_or_else(|| panic!("no frame within {PATIENCE:?} (seen: {seen})"));
     assert!(
         app.test_live()
             .shows(VAR, PARTICIPANTS[FARMER].portrait.value())
@@ -151,43 +160,50 @@ fn the_participant_is_shown_alive_and_the_thread_ends_with_the_editor() {
 
     let one = shown(&app);
     run_for(&app, Duration::from_millis(500));
+    let moved = changes_within(&app, &one, PATIENCE).expect("it moves");
     let other = shown(&app);
-    assert_ne!(one, other, "half a second later it has moved");
     assert_eq!(one.dimensions(), stills[0].dimensions());
 
     let mut last = other;
     let mut took = Vec::new();
     for (index, still) in [(EXPLORER, &stills[1]), (ELDER, &stills[2])] {
         app.test_select_participant(index);
-        let arrived = arrives_within(&app, index, Duration::from_secs(3));
-        took.push(arrived.expect("the next portrait within 3 seconds"));
+        let arrived = arrives_within(&app, index, PATIENCE);
+        took.push(arrived.expect("the next portrait"));
         let now = shown(&app);
         assert_ne!(now, last, "another participant, another picture");
         assert_ne!(now, *still, "and not its still picture");
         last = now;
     }
 
-    if let (Some(long), Some((still_share, still_memory))) = (measure, before) {
-        let (frames, spent) = (app.test_live().frames, app.test_live().spent);
+    if let Some(long) = measure {
+        let counted = |app: &BuildingApp| {
+            let live = app.test_live();
+            (live.frames, live.spent)
+        };
+        let (frames, spent) = counted(&app);
         let share = processor_share(&app, long);
-        let (drawn, took) = (
-            app.test_live().frames - frames,
-            app.test_live().spent - spent,
-        );
+        let (drawn, took) = (counted(&app).0 - frames, counted(&app).1 - spent);
+        let memory = memory_megabytes();
+        // The same editor with the control hidden: nothing is drawn, the
+        // game stays open.
+        app.test_form().set_visible_var(VAR, false);
+        run_for(&app, Duration::from_millis(500));
+        let still_share = processor_share(&app, long);
+        app.test_form().set_visible_var(VAR, true);
         eprintln!(
             "live portrait, measured for {long:?}: {share:.2} % of one processor with it, \
-             {still_share:.2} % with the still picture; {:.1} frames a second, {:.3} ms to put \
-             one on the control; memory {:.0} MB with it, {still_memory:.0} MB before",
+             {still_share:.2} % while it is not drawn; {:.1} frames a second, {:.3} ms to put \
+             one on the control; memory {memory:.0} MB with it, {memory_before:.0} MB before",
             drawn as f64 / long.as_secs_f64(),
             took.as_secs_f64() * 1000.0 / drawn.max(1) as f64,
-            memory_megabytes()
         );
     }
 
     // Six frames from the control itself, 0.3 seconds apart, side by side.
     if let Some(file) = std::env::var_os("MODTOOL_LIVE_PORTRAITS_PROOF") {
         app.test_select_participant(FARMER);
-        arrives_within(&app, FARMER, Duration::from_secs(3)).expect("the farmer again");
+        arrives_within(&app, FARMER, PATIENCE).expect("the farmer again");
         let (width, height) = last.dimensions();
         let mut sheet = RgbaImage::new(width * 6, height);
         for frame in 0..6 {
@@ -205,23 +221,21 @@ fn the_participant_is_shown_alive_and_the_thread_ends_with_the_editor() {
         (live.frames, live.spent)
     };
     app.test_form().set_visible_var(VAR, false);
-    run_for(&app, Duration::from_millis(300));
-    let hidden = app.test_live().frames;
-    run_for(&app, Duration::from_millis(500));
-    assert_eq!(
-        app.test_live().frames,
-        hidden,
-        "no frame while nobody sees it"
-    );
+    // The frame that was being drawn may still come.
+    run_for(&app, Duration::from_secs(2));
+    let hidden = frames_of(&app);
+    run_for(&app, Duration::from_secs(1));
+    assert_eq!(frames_of(&app), hidden, "no frame while nobody sees it");
     app.test_form().set_visible_var(VAR, true);
-    run_for(&app, Duration::from_millis(500));
-    assert!(
-        app.test_live().frames > hidden,
-        "and frames again when it is back"
-    );
+    let begins = Instant::now();
+    while frames_of(&app) == hidden && begins.elapsed() < PATIENCE {
+        run_for(&app, Duration::from_millis(10));
+    }
+    assert!(frames_of(&app) > hidden, "and frames again when it is back");
 
     eprintln!(
-        "live portrait: first frame after {first:?}, the next portraits after {took:?}; {frames} \
+        "live portrait: first frame after {first:?}, the next portraits after {took:?}, it moved \
+         after {moved:?}; {frames} \
          frames put on the control in {:.3} ms each",
         spent.as_secs_f64() * 1000.0 / frames.max(1) as f64
     );
@@ -230,7 +244,7 @@ fn the_participant_is_shown_alive_and_the_thread_ends_with_the_editor() {
     let closes = Instant::now();
     drop(app);
     let closed = closes.elapsed();
-    while !over() && closes.elapsed() < Duration::from_secs(5) {
+    while !over() && closes.elapsed() < PATIENCE {
         std::thread::sleep(Duration::from_millis(5));
     }
     assert!(over(), "the thread ends when the editor closes");
@@ -273,7 +287,8 @@ fn a_game_that_cannot_be_read_leaves_the_still_picture() {
     app.test_select_participant(FARMER);
     let over = app.test_live().test_thread().expect("a thread was started");
     let begins = Instant::now();
-    while !over() && begins.elapsed() < Duration::from_secs(10) {
+    // It has its turn only after the thread of another test that runs now.
+    while !over() && begins.elapsed() < 3 * PATIENCE {
         run_for(&app, Duration::from_millis(10));
     }
     assert!(over(), "the thread gives up by itself");
