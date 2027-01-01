@@ -51,6 +51,11 @@ pub struct ReleaseReport {
 /// 3. `<target>\<mod>\data\config\export\main\asset\assets.xml`
 ///    (`<mod>` may carry the `_` prefix from [`ReleaseRoots::target_prefix`]).
 ///
+/// A mod that is switched off (`-name`) keeps its numbers in 2 and 3. The
+/// original skips those folders (47976, 47985) and gives their numbers free;
+/// a new object could then get one and clash with the mod once it is switched
+/// on again.
+///
 /// Each file contributes `//Standard/GUID`, `//Standard/InfoDescription`,
 /// `//Skin/SkinName` and `//Skin/SkinDescription` values at or above the
 /// registry base (`RELEASEUNUSEDGUIDS_XMLGET`). Hard-coded reservations and
@@ -154,9 +159,6 @@ pub fn release_unused_guids(previous: &GuidRegistry, roots: &ReleaseRoots) -> Re
                 children.sort_by_key(|child| child.0.to_ascii_lowercase());
                 let prefix = roots.target_prefix.as_deref().unwrap_or("");
                 for (name, child) in children {
-                    if name.starts_with('.') || name.starts_with('-') {
-                        continue;
-                    }
                     let root = resolve_mod_folder(dir, &name, prefix).unwrap_or(child);
                     let assets = root.join(ASSETS_XML_RELATIVE);
                     if !assets.is_file() {

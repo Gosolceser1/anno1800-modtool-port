@@ -141,17 +141,20 @@ pub const DEFAULT_SESSION_NAME: &str = "Pogobuckel's Paradise";
 pub const RES_SESSIONS_REL: &str = "res/Sessions";
 /// `names.txt` in `res/Sessions`.
 pub const SESSION_NAMES_FILE: &str = "names.txt";
-/// Languages that receive copies of `texts_german.xml` (source 70097 etc.).
-pub const TEXT_LANGUAGES: [&str; 12] = [
+/// Languages that receive copies of `texts_german.xml` (77524-77547,
+/// 77825-77848).
+///
+/// The original copies to Brazilian and Portuguese as well (77526, 77540).
+/// The game cannot show these two, so no copy is made for them; one that
+/// exists is kept in step (`translation::other_text_files`).
+pub const TEXT_LANGUAGES: [&str; 10] = [
     "english",
-    "brazilian",
     "chinese",
     "french",
     "italian",
     "japanese",
     "korean",
     "polish",
-    "portuguese",
     "spanish",
     "taiwanese",
     "russian",

@@ -180,21 +180,7 @@ impl ItemApp {
         let Some(files) = self.resources.editor_files.as_ref() else {
             return;
         };
-        // FileFindFirstFile("?????? [<list>*.xml")
-        let guid = fs::read_dir(files.join("_tAll"))
-            .into_iter()
-            .flatten()
-            .flatten()
-            .filter_map(|file| file.file_name().into_string().ok())
-            .filter(|name| {
-                let name = name.to_lowercase();
-                name.split_once(" [").is_some_and(|(guid, rest)| {
-                    guid.len() == 6 && rest.starts_with(&list.to_lowercase())
-                })
-            })
-            .min()
-            .and_then(|name| Some(name.split_once(" [")?.0.to_owned()));
-        if let Some(guid) = guid {
+        if let Some(guid) = research_pool(&files.join("_tAll"), &list) {
             self.add_objects("$LORIGINSLIST", &[guid]);
         }
     }
@@ -342,6 +328,29 @@ fn research_list(template: &str, item_type: &str, rarity: &str) -> String {
     format!("{base}{kind}{rarity}")
 }
 
+/// `FileFindFirstFile("?????? [<list>*.xml")` (73373): the number of the game's research
+/// pool of that name. Six characters are meant: every research pool of the game has a number
+/// of six figures (25 of 25 in the game of today), while an object of a mod that happens to
+/// carry the same name has ten and is no pool of the Research Institute. Only a real `.xml`
+/// counts; of several the first in the order Windows keeps the folder in.
+fn research_pool(all: &std::path::Path, list: &str) -> Option<String> {
+    let list = list.to_lowercase();
+    fs::read_dir(all)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|file| file.file_name().into_string().ok())
+        .filter(|name| {
+            let name = name.to_lowercase();
+            name.ends_with(".xml")
+                && name.split_once(" [").is_some_and(|(guid, rest)| {
+                    guid.chars().count() == 6 && rest.starts_with(&list)
+                })
+        })
+        .min_by_key(|name| modtool_core::files::windows_order_key(name))
+        .and_then(|name| Some(name.split_once(" [")?.0.to_owned()))
+}
+
 /// `Random(2, 10, 1)`
 fn random_cycle() -> i64 {
     let time = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
@@ -351,6 +360,30 @@ fn random_cycle() -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_research_pool_is_the_games_and_a_real_xml() {
+        let home = tempfile::tempdir().unwrap();
+        for name in [
+            "123549 [ProdTechRare].xml",
+            "123550 [ProdTechEpic].xml",
+            // A copy somebody left behind: smaller number, but no `.xml`.
+            "123548 [ProdTechRare].xml.bak",
+            // An object of a mod with the same name: ten figures.
+            "1400000001 [ProdTechRare].xml",
+            "12354 [ProdTechRare].xml",
+        ] {
+            fs::write(home.path().join(name), "x").unwrap();
+        }
+        let pool = |list| research_pool(home.path(), list);
+        assert_eq!(pool("ProdTechRare").as_deref(), Some("123549"));
+        assert_eq!(pool("prodtechepic").as_deref(), Some("123550"));
+        assert_eq!(pool("ProdTechLegendary"), None);
+        assert_eq!(
+            research_pool(&home.path().join("none"), "ProdTechRare"),
+            None
+        );
+    }
 
     #[test]
     fn research_lists() {

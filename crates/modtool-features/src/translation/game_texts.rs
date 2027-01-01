@@ -365,7 +365,8 @@ impl GameTextDictionary {
 
     /// Port of `SAVELANGUAGES` (53899–53907): write all
     /// `texts_<language>.xml` files into `gui_dir`, then update the dictionary
-    /// via `OBJTOLANGDICT`.
+    /// via `OBJTOLANGDICT`. A text file of another language that lies there
+    /// already ([`other_text_files`]) gets the same content.
     ///
     /// Files are written before the dictionary is updated; an I/O error leaves
     /// the dictionary unchanged. The directory is created if needed.
@@ -382,8 +383,11 @@ impl GameTextDictionary {
                 .map(|(guid, text)| (guid.as_str(), text.as_str())),
         );
         let mut files = Vec::new();
-        for file in GAME_TEXT_FILES {
-            let target = gui_dir.join(file);
+        for target in GAME_TEXT_FILES
+            .into_iter()
+            .map(|file| gui_dir.join(file))
+            .chain(other_text_files(gui_dir))
+        {
             write_text(&target, &content)?;
             files.push(target);
         }
@@ -463,7 +467,7 @@ impl GameTextDictionary {
     /// `texts_brazilian.xml`/`texts_portuguese.xml`).
     ///
     /// Fixes the original hard-coded German update: session files are copied
-    /// to twelve languages, so a rename must update all existing copies. Files
+    /// to the other languages, so a rename must update all existing copies. Files
     /// are parsed and edited in memory first, then written; a malformed file
     /// aborts before anything is written. A directory with no `texts_*.xml`
     /// files returns an empty report without requiring a dictionary entry.
@@ -790,7 +794,8 @@ fn render_new_gui_text_file(guid: &str, text: &str) -> String {
 ///
 /// `mod_root` is the mod folder (`$GGTARGET & SORTER() & $MODNAME`); the
 /// `data/config/gui` directory is created and all `texts_*.xml` files
-/// are created or updated. GUIDs below [`BASE_GUID_LOWEST`] are skipped. A
+/// are created or updated; a text file of another language is updated where
+/// it exists ([`other_text_files`]). GUIDs below [`BASE_GUID_LOWEST`] are skipped. A
 /// same-GUID entry is replaced in every file. Existing files keep their
 /// content/encoding; a missing `<ModOp>` is created; a root other than
 /// `<ModOps>` is an error.
@@ -808,8 +813,11 @@ pub fn add_gui_text(
     let gui_dir = mod_gui_dir(mod_root);
     let mut plans: Vec<(PathBuf, Vec<u8>)> = Vec::new();
     let mut replaced_entries = 0;
-    for file in GAME_TEXT_FILES {
-        let path = gui_dir.join(file);
+    for path in GAME_TEXT_FILES
+        .into_iter()
+        .map(|file| gui_dir.join(file))
+        .chain(other_text_files(&gui_dir))
+    {
         let bytes = if path.exists() {
             let mut document = read_xml_document(&path)?;
             let modops = ensure_modops(&mut document, &path)?;
@@ -835,6 +843,35 @@ pub fn add_gui_text(
     })
 }
 
+/// The text files in `gui_dir` that are not in [`GAME_TEXT_FILES`], sorted.
+///
+/// The original copies a session's texts to Brazilian and Portuguese as well
+/// (77526, 77540), and an earlier build of this program gave every mod both.
+/// The game cannot show these languages, so no new file is made for them; one
+/// that exists is changed together with the others. The GUID checks read
+/// every text file, and a stale one would keep a removed number "in use".
+pub fn other_text_files(gui_dir: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = fs::read_dir(gui_dir) else {
+        return Vec::new();
+    };
+    let mut found: Vec<PathBuf> = entries
+        .filter_map(Result::ok)
+        .filter(modtool_core::files::is_file)
+        .map(|entry| entry.path())
+        .filter(|path| {
+            let name = path
+                .file_name()
+                .map(|name| name.to_string_lossy().to_ascii_lowercase())
+                .unwrap_or_default();
+            name.starts_with("texts_")
+                && name.ends_with(".xml")
+                && !GAME_TEXT_FILES.contains(&name.as_str())
+        })
+        .collect();
+    found.sort();
+    found
+}
+
 /// Port of `REMOVEGUITEXT` (53838–53851).
 ///
 /// `mod_root` is the mod folder; all existing `texts_*.xml` files are scanned
@@ -848,8 +885,11 @@ pub fn remove_gui_text(
     let gui_dir = mod_gui_dir(mod_root);
     let mut report = RemoveGuiTextReport::default();
     let mut writes: Vec<(PathBuf, Vec<u8>)> = Vec::new();
-    for file in GAME_TEXT_FILES {
-        let path = gui_dir.join(file);
+    for path in GAME_TEXT_FILES
+        .into_iter()
+        .map(|file| gui_dir.join(file))
+        .chain(other_text_files(&gui_dir))
+    {
         if !path.exists() {
             report.missing_files.push(path);
             continue;

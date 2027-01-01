@@ -153,6 +153,39 @@ fn build_mod_validation_and_non_fatal_warnings() {
     assert!(result.assets_xml_path().is_file());
 }
 
+/// What only the loader of Anno 117 reads is never written: Anno 1800 would
+/// leave such an operation undone without a word.
+#[test]
+fn a_mod_with_what_only_anno_117_reads_is_not_written() {
+    let temp = tempfile::TempDir::new().unwrap();
+    let app = test_app(&temp);
+    let layout = layout_for(&app, &temp.path().join("new_mods"));
+    let good = save_with_asset(
+        "1400001400",
+        &asset_body("1400001400", "GuildhouseItem", "For 117", "0"),
+    );
+    let request = |save: String| {
+        ExportRequest::new(layout.clone(), LegacyEditor::Item, "For 117", "1400001400")
+            .with_save_xml(save)
+    };
+    for extra in [
+        "<ModOp Type=\"add\" GUID=\"1010017\" Path=\"/Values/Cost\" MaxRepeat=\"2\"><A>1</A></ModOp>",
+        "<ModOp Type=\"merge\" GUID=\"1010017\" Property=\"/Values/Cost\"><A>1</A></ModOp>",
+        "<ModOp Type=\"merge\" GUID=\"1010017\" Path=\"/Values/Cost\"><A><ModValue Add=\"1\"/></A></ModOp>",
+    ] {
+        let save = good.replace("</ModOps>", &format!("{extra}</ModOps>"));
+        assert_ne!(save, good);
+        let error = build_mod(&request(save)).unwrap_err();
+        assert!(
+            matches!(&error, ExportError::InvalidSaveXml(text) if text.contains("Anno 117")),
+            "{extra}: {error}"
+        );
+        assert!(!layout.new_mods_dir.exists(), "{extra}");
+    }
+    // The same mod without it is written.
+    build_mod(&request(good)).unwrap();
+}
+
 /// `add_effect_lists` appends the item's effect list ModOps after the render
 /// validation; the finished `assets.xml` is checked again before anything is
 /// written.

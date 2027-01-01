@@ -55,6 +55,27 @@ pub fn sorted_entries(dir: &Path) -> Result<Vec<(String, PathBuf)>, SortedDirErr
     Ok(entries)
 }
 
+/// The order Windows keeps a folder in (NTFS): names compared in capitals, 16-bit unit by unit.
+/// So `_x` comes after `Zebra`, and `[`, `]`, `^`, `_` lie between the capitals and the small
+/// letters: sorting by the name in small letters gives another order for exactly these.
+/// `FileFindFirstFile` and `_FileListToArray` of the original give files in this order, so
+/// "the first file found" and the order of a list are decided by it. Use it as
+/// `names.sort_by_cached_key(|name| windows_order_key(name))`.
+pub fn windows_order_key(name: &str) -> Vec<u16> {
+    let mut key = Vec::with_capacity(name.len());
+    let mut units = [0u16; 2];
+    for letter in name.chars() {
+        // Windows' table maps one unit to one unit; a letter whose capital is longer (ß) stays.
+        let mut capitals = letter.to_uppercase();
+        let capital = match (capitals.next(), capitals.next()) {
+            (Some(capital), None) if capital.len_utf16() == 1 && letter.len_utf16() == 1 => capital,
+            _ => letter,
+        };
+        key.extend_from_slice(capital.encode_utf16(&mut units));
+    }
+    key
+}
+
 /// Whether an entry of a folder is a file, links followed like `Path::is_file`. Windows tells it
 /// together with the folder's list; asking for each path again costs a second per 10,000 files.
 pub fn is_file(entry: &fs::DirEntry) -> bool {
@@ -88,6 +109,26 @@ pub fn copy_tree(source: &Path, target: &Path) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The order a real folder with these eight names came back in from `FileFindFirstFile`
+    /// on NTFS, and the two shipped files of 131764.
+    #[test]
+    fn names_sort_as_windows_keeps_a_folder() {
+        let mut names = ["k", "_u", "b9", "B1", "a", "1", "-m", "b10"];
+        names.sort_by_cached_key(|name| windows_order_key(name));
+        assert_eq!(names, ["-m", "1", "a", "B1", "b10", "b9", "k", "_u"]);
+        let mut names = [
+            "131764 [TradeContractFeature].xml",
+            "131764 [TradeContractFeatureBonus].xml",
+        ];
+        names.sort_by_cached_key(|name| windows_order_key(name));
+        assert!(names[0].contains("Bonus"), "B comes before ]");
+        assert_eq!(windows_order_key("ä"), windows_order_key("Ä"));
+        assert_eq!(
+            windows_order_key("ß"),
+            "ß".encode_utf16().collect::<Vec<_>>()
+        );
+    }
 
     #[test]
     fn writes_and_copies_leave_no_temporary_files() {

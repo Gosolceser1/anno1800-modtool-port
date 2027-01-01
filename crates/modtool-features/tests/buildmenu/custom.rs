@@ -116,7 +116,7 @@ fn delete_custom_asset_removes_modops_and_gui_text() {
         "Custom Menu",
     )
     .unwrap();
-    assert_eq!(touched, 13);
+    assert_eq!(touched, 11);
     let english = layout
         .custom_text_dir(CustomAssetKind::Menu)
         .join("texts_english.xml");
@@ -166,7 +166,7 @@ fn delete_custom_asset_removes_modops_and_gui_text() {
     );
     let report = delete_custom_asset(&layout, CustomAssetKind::Menu, "1400000001").unwrap();
     assert_eq!(report.modops_removed, 4);
-    assert_eq!(report.text_files_updated, 13);
+    assert_eq!(report.text_files_updated, 11);
     assert!(report.changed);
     let doc = parse_file(&aggregate);
     assert_eq!(modops(&doc).len(), 1);

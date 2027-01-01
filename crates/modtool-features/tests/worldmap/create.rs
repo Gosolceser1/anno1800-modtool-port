@@ -138,6 +138,84 @@ fn create_session_africa_uses_south_america_template_and_validates_request() {
     ));
 }
 
+// ---------------------------------------------------------------------------
+// Every layout the window offers makes a session
+// ---------------------------------------------------------------------------
+
+/// The download holds the map of the Arctic layout "Drönland" under a damaged
+/// name (`Dr├Ânland.a7t`, `Dr├Ânland.a7te`; its `.a7tinfo` and `.png` are named
+/// rightly). The original copies the chosen layout's files over the region's
+/// and builds the session from the region's (78086-78088, 77557-77559): a copy
+/// that finds no file leaves the region's map, which is the same file for
+/// every layout of the Arctic. So the layout works there, and has to here.
+#[test]
+fn every_offered_layout_makes_a_session() {
+    let Some((_temp, layout)) = real_layout() else {
+        eprintln!("skipping the layouts test: bundled data not present");
+        return;
+    };
+    let mut offered = 0;
+    for region in SessionRegion::ALL {
+        for name in new_session_fill(&layout, region).expect("layouts") {
+            offered += 1;
+            let preview = layout_preview(&layout, region, Some(&name)).expect("preview");
+            for file in [&preview.a7t, &preview.a7te, &preview.a7tinfo] {
+                assert!(
+                    file.is_file(),
+                    "{region:?} {name}: {} is not there",
+                    file.display()
+                );
+            }
+            // The facts of the layout are its own, never the region's.
+            assert!(preview.a7tinfo.ends_with(format!("{name}.a7tinfo")));
+        }
+    }
+    assert!(offered >= 15, "only {offered} layouts offered");
+
+    let mut registry = GuidRegistry::new();
+    let guid = registry
+        .allocate_from(modtool_mods::Guid::new(SESSION_GUID_BASE), "test")
+        .expect("guid")
+        .to_string();
+    let custom_sessions = vec![SessionPeer {
+        guid: guid.clone(),
+        name: "Ice Test".to_owned(),
+    }];
+    let request = CreateSessionRequest {
+        session_guid: &guid,
+        session_name: "Ice Test",
+        region: SessionRegion::Arctic,
+        layout: Some("Drönland"),
+        traders: [false; 6],
+        keyboard_shortcut: "Keypad 7",
+        world_x: 1.0,
+        world_z: 2.0,
+        transfer_peers: &[],
+        custom_sessions: &custom_sessions,
+        replace_trelawney: false,
+    };
+    let report = create_session(&layout, &request, &mut registry).expect("create Drönland");
+    let arctic = layout.res_sessions_dir().join("Arctic");
+    let made = |extension: &str| {
+        fs::read(report.session_dir.join(format!("ice_test.{extension}"))).expect("made")
+    };
+    assert_eq!(
+        made("a7tinfo"),
+        fs::read(arctic.join("Drönland.a7tinfo")).expect("info"),
+        "the layout's own facts"
+    );
+    assert_eq!(
+        made("a7t"),
+        fs::read(arctic.join("Arctic.a7t")).expect("map"),
+        "the region's map"
+    );
+    assert_eq!(
+        made("a7te"),
+        fs::read(arctic.join("Arctic.a7te")).expect("header"),
+        "the region's header"
+    );
+}
+
 #[test]
 fn create_session_removes_joined_session_switch_modop() {
     let Some((_temp, layout)) = real_layout() else {

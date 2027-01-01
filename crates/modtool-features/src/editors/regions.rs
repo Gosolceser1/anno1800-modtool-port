@@ -162,7 +162,11 @@ pub fn get_region(
         return String::new();
     }
     let numeric = autoit_int(raw) > 0;
-    let resolved = if numeric {
+    let resolved = if raw.bytes().all(|byte| byte.is_ascii_digit()) {
+        // A number is the whole number: the original looks for `<number>*` (47268) and so
+        // took the file of a longer number that begins with the same figures.
+        crate::object_files::find_by_id(t_all_dir, raw, prefer_mods)
+    } else if numeric {
         let pattern = t_all_dir.join(raw);
         filename_wild(&pattern.to_string_lossy(), t_all_dir, prefer_mods)
     } else {

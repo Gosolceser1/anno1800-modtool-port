@@ -533,6 +533,12 @@ fn region_dictionary_cache_translation_and_get_region_lookup() {
         get_region(&by_guid, "999999", false, None, &t_all, false),
         ""
     );
+    // A number is the whole number: 101001 is not the start of 1010017 (47268 looks for
+    // `101001*` and took the potato's file).
+    assert_eq!(
+        get_region(&by_guid, "101001", false, None, &t_all, false),
+        ""
+    );
 }
 
 #[test]

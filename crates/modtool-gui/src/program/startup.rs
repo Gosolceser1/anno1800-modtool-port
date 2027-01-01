@@ -650,6 +650,7 @@ impl Stamp {
                 && [
                     modtool_features::settings::INTRO_MOD_NAME,
                     modtool_features::settings::INTRO_DISABLED_MOD_NAME,
+                    modtool_features::settings::INTRO_SWITCHED_OFF_MOD_NAME,
                 ]
                 .iter()
                 .any(|name| entry.file_name().eq_ignore_ascii_case(name))
